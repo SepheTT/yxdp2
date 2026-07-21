@@ -1,0 +1,543 @@
+"use client";
+
+import Link from "next/link";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import {
+  Archive,
+  Bot,
+  ChevronLeft,
+  ChevronRight,
+  MoreHorizontal,
+  PackageX,
+  Pencil,
+  Play,
+  RotateCcw,
+  Search,
+  Share2,
+  Sparkles,
+  Store,
+  Trash2,
+  Wrench,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import {
+  ApiRequestError,
+  type CapabilityLibraryItem,
+  type CapabilityLibraryResult,
+  type CapabilityPresentation,
+  type CapabilityRelation,
+  type LaunchContract,
+  type PreferredEntryShell,
+  type SkillLifecycleImpact,
+  archiveSkill,
+  deleteSkill,
+  getFeatureFlagsResult,
+  getSkillLifecycleImpact,
+  listCapabilityLibrary,
+  restoreSkill,
+  setSkillVisibility,
+  uninstallMarketSkill,
+} from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import {
+  CATEGORY_OPTIONS,
+  PRESENTATION_OPTIONS,
+  RELATION_OPTIONS,
+  capabilityCategoryLabel,
+  capabilityCurrentHref,
+  capabilityInputSummary,
+  capabilityOutputSummary,
+  capabilityRelationLabels,
+  capabilityUnavailableLabel,
+  capabilityUseMode,
+  parseCapabilityPage,
+  parseCapabilityPresentation,
+  parseCapabilityRelation,
+} from "@/lib/capability-library-presenter";
+import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+
+type LifecycleAction = "archive" | "restore" | "delete" | "uninstall";
+
+type PendingLifecycleOp = {
+  action: LifecycleAction;
+  skillId: string;
+  skillName: string;
+  installId?: string;
+  impact?: SkillLifecycleImpact | null;
+  loadingImpact: boolean;
+};
+
+const ACTION_LABELS: Record<LifecycleAction, { title: string; verb: string }> = {
+  archive: { title: "归档能力", verb: "归档" },
+  restore: { title: "恢复能力", verb: "恢复" },
+  delete: { title: "永久删除能力", verb: "删除" },
+  uninstall: { title: "卸载能力", verb: "卸载" },
+};
+
+function CapabilityCard({
+  item,
+  returnTo,
+  storeScroll,
+  onShare,
+  onLifecycle,
+}: {
+  item: CapabilityLibraryItem;
+  returnTo: string;
+  storeScroll: () => void;
+  onShare: (item: CapabilityLibraryItem) => void;
+  onLifecycle: (action: LifecycleAction, item: CapabilityLibraryItem) => void;
+}) {
+  const relationLabels = capabilityRelationLabels(item);
+  const launchHref = getSkillPrimaryRunHref(
+    item.skill_id,
+    item.preferred_entry_shell as PreferredEntryShell | null,
+    item.launch_contract as LaunchContract,
+  );
+  const detailHref = item.presentation === "agent" && item.agent_detail_available
+    ? `/agents/${encodeURIComponent(item.skill_id)}?returnTo=${encodeURIComponent(returnTo)}`
+    : null;
+  const hasMenu = item.lifecycle.can_edit
+    || item.lifecycle.can_share
+    || item.lifecycle.can_archive
+    || item.lifecycle.can_delete
+    || item.lifecycle.can_uninstall
+    || item.lifecycle.status === "archived";
+
+  return (
+    <Card className="flex min-h-[292px] flex-col overflow-hidden rounded-md border-border bg-surface shadow-sm transition-colors hover:border-border-loud hover:bg-surface-raised">
+      <CardHeader className="space-y-3 pb-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary">
+            {item.presentation === "agent" ? <Bot className="size-5" aria-hidden="true" /> : <Wrench className="size-5" aria-hidden="true" />}
+          </div>
+          <Badge variant={item.presentation === "agent" ? "info" : "secondary"}>
+            {item.presentation === "agent" ? "智能体" : "技能"}
+          </Badge>
+        </div>
+        <div className="space-y-1.5">
+          <h2 className="line-clamp-2 text-card-title">{item.display.name}</h2>
+          <p className="line-clamp-3 min-h-[60px] text-caption leading-5 text-muted-foreground">
+            {item.display.description || "暂无说明"}
+          </p>
+        </div>
+      </CardHeader>
+      <CardContent className="flex-1 space-y-3 pt-0">
+        <div className="flex flex-wrap gap-1.5">
+          <Badge variant="outline">{capabilityCategoryLabel(item.display.category)}</Badge>
+          <Badge variant="outline">{capabilityUseMode(item)}</Badge>
+          {relationLabels.map((label) => <Badge key={label} variant="secondary">{label}</Badge>)}
+        </div>
+        <dl className="grid gap-2 text-caption">
+          <div className="grid grid-cols-[44px_minmax(0,1fr)] gap-2">
+            <dt className="text-muted-foreground">输入</dt>
+            <dd className="line-clamp-2 text-foreground">{capabilityInputSummary(item)}</dd>
+          </div>
+          <div className="grid grid-cols-[44px_minmax(0,1fr)] gap-2">
+            <dt className="text-muted-foreground">产出</dt>
+            <dd className="line-clamp-2 text-foreground">{capabilityOutputSummary(item)}</dd>
+          </div>
+        </dl>
+      </CardContent>
+      <CardFooter className="flex flex-wrap gap-2 border-t border-border-faint bg-surface-raised/50 px-4 py-3">
+        {item.availability.can_launch ? (
+          <Button asChild className="min-w-0 flex-1">
+            <Link href={launchHref} onClick={storeScroll}><Play className="size-4" />开始使用</Link>
+          </Button>
+        ) : (
+          <div className="flex h-9 min-w-0 flex-1 items-center justify-center rounded-md border border-border bg-surface px-3 text-caption text-muted-foreground">
+            {capabilityUnavailableLabel(item.availability.reason)}
+          </div>
+        )}
+        {detailHref ? (
+          <Button asChild variant="outline"><Link href={detailHref} onClick={storeScroll}>查看详情</Link></Button>
+        ) : null}
+        {hasMenu ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="icon" aria-label={`管理 ${item.display.name}`}><MoreHorizontal className="size-4" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {item.lifecycle.can_edit ? (
+                <DropdownMenuItem asChild>
+                  <Link href={`/skills/${item.skill_id}/edit?returnTo=${encodeURIComponent(returnTo)}`} onClick={storeScroll}>
+                    <Pencil className="mr-2 size-4" />编辑
+                  </Link>
+                </DropdownMenuItem>
+              ) : null}
+              {item.lifecycle.can_share ? (
+                <DropdownMenuItem onSelect={() => onShare(item)}><Share2 className="mr-2 size-4" />{item.relations.shared ? "取消分享" : "分享"}</DropdownMenuItem>
+              ) : null}
+              {item.lifecycle.status === "archived" ? (
+                <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("restore", item), 0)}><RotateCcw className="mr-2 size-4" />恢复</DropdownMenuItem>
+              ) : null}
+              {item.lifecycle.can_archive ? (
+                <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("archive", item), 0)}><Archive className="mr-2 size-4" />归档</DropdownMenuItem>
+              ) : null}
+              {item.lifecycle.can_uninstall ? (
+                <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("uninstall", item), 0)}><PackageX className="mr-2 size-4" />卸载</DropdownMenuItem>
+              ) : null}
+              {item.lifecycle.can_delete ? (
+                <DropdownMenuItem className="text-danger-fg" onSelect={() => setTimeout(() => onLifecycle("delete", item), 0)}><Trash2 className="mr-2 size-4" />删除</DropdownMenuItem>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
+      </CardFooter>
+    </Card>
+  );
+}
+
+function LifecycleConfirmDialog({
+  op,
+  executing,
+  isAdmin,
+  onCancel,
+  onConfirm,
+}: {
+  op: PendingLifecycleOp | null;
+  executing: boolean;
+  isAdmin: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const impact = op?.impact;
+  const blockedDelete = Boolean(op?.action === "delete" && impact && impact.can_delete === false);
+  const blockedArchive = Boolean(op?.action === "archive" && impact && impact.can_archive === false);
+  const disabled = !op || executing || op.loadingImpact || blockedArchive || (blockedDelete && !isAdmin);
+  const label = op ? ACTION_LABELS[op.action] : null;
+  return (
+    <AlertDialog open={Boolean(op)} onOpenChange={(open) => { if (!open && !executing) onCancel(); }}>
+      <AlertDialogContent>
+        {op && label ? (
+          <>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{label.title}</AlertDialogTitle>
+              <AlertDialogDescription asChild>
+                <div className="space-y-2">
+                  <p>确认{label.verb}「<span className="font-semibold text-foreground">{op.skillName}</span>」吗？</p>
+                  {op.loadingImpact ? <p>正在加载真实影响面…</p> : null}
+                  {impact ? (
+                    <div className="rounded-md border border-border-faint bg-surface-subtle p-2 text-xs">
+                      历史运行 {impact.historical_run_count}，active install {impact.active_install_count}，定时任务 {impact.scheduled_task_count}，市场记录 {impact.listing_count}。
+                      {blockedDelete ? <div className="mt-1 text-danger-fg">删除受阻：{impact.delete_block_reasons.join("、") || "存在依赖"}</div> : null}
+                      {blockedArchive ? <div className="mt-1 text-warning-fg">当前不允许归档。</div> : null}
+                    </div>
+                  ) : null}
+                  {op.action === "uninstall" ? <p>卸载后，本人 install entitlement 立即消失；能力本身不会被删除。</p> : null}
+                  {op.action === "delete" ? <p className="text-danger-fg">删除不可逆；管理员在存在阻塞依赖时会执行现有强制级联语义。</p> : null}
+                </div>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={executing}>取消</AlertDialogCancel>
+              <AlertDialogAction disabled={disabled} onClick={(event) => { event.preventDefault(); if (!disabled) onConfirm(); }}>
+                {executing ? "处理中…" : blockedDelete && isAdmin ? "强制删除" : `确认${label.verb}`}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </>
+        ) : null}
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+export function CapabilityLibraryPage() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const queryString = searchParams.toString();
+  const { user } = useAuth();
+  const presentation = parseCapabilityPresentation(searchParams.get("presentation"));
+  const relation = parseCapabilityRelation(searchParams.get("relation"));
+  const query = searchParams.get("q")?.trim() ?? "";
+  const category = searchParams.get("category")?.trim() ?? "";
+  const page = parseCapabilityPage(searchParams.get("page"));
+  const returnTo = useMemo(() => capabilityCurrentHref(pathname, queryString), [pathname, queryString]);
+  const [queryInput, setQueryInput] = useState(query);
+  const [result, setResult] = useState<CapabilityLibraryResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [flags, setFlags] = useState({ skill_market: false, skill_studio: false });
+  const [pendingOp, setPendingOp] = useState<PendingLifecycleOp | null>(null);
+  const [executing, setExecuting] = useState(false);
+  const isAdmin = user?.role === "admin";
+  const canCreate = user?.role === "member" || isAdmin;
+  const title = user?.role === "viewer" ? "可用能力" : "我的能力";
+
+  useEffect(() => { setQueryInput(query); }, [query]);
+  useEffect(() => {
+    let active = true;
+    void getFeatureFlagsResult().then((response) => {
+      if (active) setFlags({ skill_market: response.flags.skill_market, skill_studio: response.flags.skill_studio });
+    });
+    return () => { active = false; };
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    setPermissionDenied(false);
+    try {
+      const data = await listCapabilityLibrary({
+        presentation,
+        relation,
+        q: query || undefined,
+        category: category || undefined,
+        page,
+        page_size: 24,
+      });
+      setResult(data);
+    } catch (loadError) {
+      setResult(null);
+      if (loadError instanceof ApiRequestError && (loadError.status === 401 || loadError.status === 403)) {
+        setPermissionDenied(true);
+      } else {
+        setError(loadError instanceof Error ? loadError.message : "能力列表加载失败");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [category, page, presentation, query, relation]);
+
+  useEffect(() => { void load(); }, [load, reloadKey]);
+  useEffect(() => {
+    if (loading) return;
+    const stored = sessionStorage.getItem(`capability-library-scroll:${returnTo}`);
+    if (!stored) return;
+    sessionStorage.removeItem(`capability-library-scroll:${returnTo}`);
+    const top = Number.parseInt(stored, 10);
+    if (Number.isFinite(top)) requestAnimationFrame(() => window.scrollTo({ top }));
+  }, [loading, returnTo]);
+
+  function storeScroll() {
+    sessionStorage.setItem(`capability-library-scroll:${returnTo}`, String(window.scrollY));
+  }
+
+  function updateQuery(updates: Record<string, string | number | null | undefined>, replace = false) {
+    const next = new URLSearchParams(queryString);
+    for (const [key, value] of Object.entries(updates)) {
+      const normalized = String(value ?? "").trim();
+      if (!normalized || normalized === "all" || (key === "page" && normalized === "1")) next.delete(key);
+      else next.set(key, normalized);
+    }
+    const href = next.toString() ? `${pathname}?${next.toString()}` : pathname;
+    if (replace) router.replace(href, { scroll: false });
+    else router.push(href, { scroll: false });
+  }
+
+  function applySearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    updateQuery({ q: queryInput.trim(), page: 1 });
+  }
+
+  function clearFilters() {
+    setQueryInput("");
+    router.push(pathname, { scroll: false });
+  }
+
+  async function handleShare(item: CapabilityLibraryItem) {
+    try {
+      await setSkillVisibility(item.skill_id, item.relations.shared ? "user" : "shared");
+      toast.success(item.relations.shared ? "已取消分享" : "已分享能力");
+      await load();
+    } catch (shareError) {
+      toast.error(shareError instanceof Error ? shareError.message : "分享操作失败");
+    }
+  }
+
+  function requestLifecycle(action: LifecycleAction, item: CapabilityLibraryItem) {
+    const needsImpact = action === "archive" || action === "delete";
+    setPendingOp({
+      action,
+      skillId: item.skill_id,
+      skillName: item.display.name,
+      installId: item.install.install_id ?? undefined,
+      impact: null,
+      loadingImpact: needsImpact,
+    });
+    if (needsImpact) {
+      void getSkillLifecycleImpact(item.skill_id)
+        .then((impact) => setPendingOp((current) => current?.skillId === item.skill_id ? { ...current, impact, loadingImpact: false } : current))
+        .catch((impactError) => {
+          toast.error(impactError instanceof Error ? impactError.message : "影响面加载失败");
+          setPendingOp((current) => current?.skillId === item.skill_id ? { ...current, loadingImpact: false } : current);
+        });
+    }
+  }
+
+  async function executeLifecycle() {
+    if (!pendingOp) return;
+    setExecuting(true);
+    try {
+      if (pendingOp.action === "archive") await archiveSkill(pendingOp.skillId);
+      if (pendingOp.action === "restore") await restoreSkill(pendingOp.skillId);
+      if (pendingOp.action === "delete") {
+        await deleteSkill(pendingOp.skillId, isAdmin && pendingOp.impact?.can_delete === false ? { force: true } : undefined);
+      }
+      if (pendingOp.action === "uninstall") {
+        if (!pendingOp.installId) throw new Error("缺少本人 active install 记录");
+        await uninstallMarketSkill(pendingOp.installId);
+      }
+      toast.success(`${ACTION_LABELS[pendingOp.action].verb}完成`);
+      setPendingOp(null);
+      await load();
+    } catch (lifecycleError) {
+      toast.error(lifecycleError instanceof Error ? lifecycleError.message : "操作失败");
+    } finally {
+      setExecuting(false);
+    }
+  }
+
+  const totalPages = Math.max(1, Math.ceil((result?.total ?? 0) / (result?.page_size ?? 24)));
+  const hasFilters = presentation !== "all" || relation !== "all" || Boolean(query) || Boolean(category);
+  const categoryOptions = category && !CATEGORY_OPTIONS.some((option) => option.value === category)
+    ? [...CATEGORY_OPTIONS, { value: category, label: category }]
+    : CATEGORY_OPTIONS;
+  const activeFilterLabels = [
+    presentation !== "all" ? PRESENTATION_OPTIONS.find((option) => option.value === presentation)?.label : null,
+    relation !== "all" ? RELATION_OPTIONS.find((option) => option.value === relation)?.label : null,
+    category ? capabilityCategoryLabel(category) : null,
+    query ? `搜索“${query}”` : null,
+  ].filter((label): label is string => Boolean(label));
+  const summaryItems: Array<{
+    label: string;
+    value: number;
+    updates: Record<string, string>;
+    active: boolean;
+  }> = [
+    { label: "全部", value: result?.facets.all ?? 0, updates: { presentation: "all", relation: "all" }, active: presentation === "all" && relation === "all" },
+    { label: "智能体", value: result?.facets.agent ?? 0, updates: { presentation: "agent", relation: "all" }, active: presentation === "agent" && relation === "all" },
+    { label: "技能", value: result?.facets.skill ?? 0, updates: { presentation: "skill", relation: "all" }, active: presentation === "skill" && relation === "all" },
+    { label: "我创建的", value: result?.facets.created ?? 0, updates: { relation: "created" }, active: relation === "created" },
+    { label: "已安装", value: result?.facets.installed ?? 0, updates: { relation: "installed" }, active: relation === "installed" },
+    { label: "全院可用", value: result?.facets.system ?? 0, updates: { relation: "system" }, active: relation === "system" },
+    { label: "已共享", value: result?.facets.shared ?? 0, updates: { relation: "shared" }, active: relation === "shared" },
+  ];
+
+  return (
+    <>
+      <Header fixed breadcrumbs={[{ label: "首页", href: "/" }, { label: title }]} />
+      <Main className="space-y-5">
+        <section className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+          <div>
+            <h1 className="text-page-title">{title}</h1>
+            <p className="mt-1 max-w-2xl text-body text-muted-foreground">统一查看智能体和技能；展示形态不改变底层 Skill 授权、运行和产物链路。</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {canCreate && flags.skill_market ? <Button asChild variant="outline"><Link href="/market"><Store className="size-4" />能力广场</Link></Button> : null}
+            {canCreate && flags.skill_studio ? (
+              <Button asChild><Link href={isAdmin ? "/skill-studio" : `/skill-studio/ai-create?returnTo=${encodeURIComponent(returnTo)}`}><Sparkles className="size-4" />创建能力</Link></Button>
+            ) : null}
+          </div>
+        </section>
+
+        <section aria-label="能力摘要" className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-7">
+          {summaryItems.map(({ label, value, updates, active }) => (
+            <button
+              key={label}
+              type="button"
+              aria-label={`${label}：${value} 个能力`}
+              aria-pressed={active}
+              onClick={() => updateQuery({ ...updates, page: 1 })}
+              className={`rounded-md border px-3 py-2 text-left shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${active ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/30" : "border-border bg-surface hover:bg-surface-hover"}`}
+            >
+              <span className={`block text-caption ${active ? "font-medium text-primary" : "text-muted-foreground"}`}>{label}</span>
+              <span className="text-lg font-semibold text-foreground">{value}</span>
+            </button>
+          ))}
+        </section>
+
+        <section aria-label="能力筛选" className="rounded-md border border-border bg-surface p-3 shadow-sm">
+          <form onSubmit={applySearch} className="grid gap-3 xl:grid-cols-[minmax(220px,1fr)_160px_170px_180px_auto]">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input aria-label="搜索能力" value={queryInput} onChange={(event) => setQueryInput(event.target.value)} className="pl-9" placeholder="搜索名称、说明、场景或标签" />
+            </div>
+            <Select value={presentation} onValueChange={(value) => updateQuery({ presentation: value as CapabilityPresentation, page: 1 })}>
+              <SelectTrigger aria-label="按展示类型筛选"><SelectValue /></SelectTrigger>
+              <SelectContent>{PRESENTATION_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+            </Select>
+            <Select value={relation} onValueChange={(value) => updateQuery({ relation: value as CapabilityRelation, page: 1 })}>
+              <SelectTrigger aria-label="按关系筛选"><SelectValue /></SelectTrigger>
+              <SelectContent>{RELATION_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+            </Select>
+            <Select value={category || "all"} onValueChange={(value) => updateQuery({ category: value, page: 1 })}>
+              <SelectTrigger aria-label="按分类筛选"><SelectValue /></SelectTrigger>
+              <SelectContent>{categoryOptions.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+            </Select>
+            <Button type="submit">搜索</Button>
+          </form>
+          {hasFilters ? (
+            <div role="status" aria-label="当前能力筛选" className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-faint pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-caption font-medium text-foreground">当前筛选</span>
+                {activeFilterLabels.map((label) => <Badge key={label} variant="secondary">{label}</Badge>)}
+              </div>
+              <Button type="button" size="sm" variant="outline" onClick={clearFilters}>清除筛选，查看全部能力</Button>
+            </div>
+          ) : null}
+        </section>
+
+        {permissionDenied ? (
+          <Alert variant="destructive"><AlertDescription>当前账号无权访问能力中心。请重新登录或联系管理员核对账号角色。</AlertDescription></Alert>
+        ) : error ? (
+          <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center justify-between gap-3"><span>能力列表加载失败：{error}</span><Button size="sm" variant="outline" onClick={() => setReloadKey((value) => value + 1)}>重新加载</Button></AlertDescription></Alert>
+        ) : loading ? (
+          <section aria-label="正在加载能力" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-[292px] rounded-md" />)}</section>
+        ) : result && result.items.length > 0 ? (
+          <>
+            <div className="flex items-center justify-between text-caption text-muted-foreground"><span>共 {result.total} 个能力</span><span>第 {result.page} / {totalPages} 页</span></div>
+            <section aria-label="能力列表" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {result.items.map((item) => <CapabilityCard key={item.skill_id} item={item} returnTo={returnTo} storeScroll={storeScroll} onShare={(value) => void handleShare(value)} onLifecycle={requestLifecycle} />)}
+            </section>
+            {totalPages > 1 ? (
+              <nav aria-label="能力分页" className="flex items-center justify-center gap-2">
+                <Button variant="outline" disabled={page <= 1} onClick={() => updateQuery({ page: Math.max(1, page - 1) })}><ChevronLeft className="size-4" />上一页</Button>
+                <Button variant="outline" disabled={page >= totalPages} onClick={() => updateQuery({ page: Math.min(totalPages, page + 1) })}>下一页<ChevronRight className="size-4" /></Button>
+              </nav>
+            ) : null}
+          </>
+        ) : (
+          <section className="rounded-md border border-border bg-surface">
+            {hasFilters ? (
+              <EmptyState icon={<Search />} title="没有符合条件的能力" description="调整展示类型、关系、分类或关键词后重试。" action={<Button variant="outline" onClick={clearFilters}>清除筛选</Button>} />
+            ) : (
+              <EmptyState icon={<Sparkles />} title="暂时没有可用能力" description="当前账号没有 owner、本人 active install、system 或 shared 分发的 active Published 能力。" action={canCreate && flags.skill_studio ? <Button asChild variant="outline"><Link href={isAdmin ? "/skill-studio" : "/skill-studio/ai-create"}>创建能力</Link></Button> : undefined} />
+            )}
+          </section>
+        )}
+      </Main>
+      <LifecycleConfirmDialog op={pendingOp} executing={executing} isAdmin={isAdmin} onCancel={() => !executing && setPendingOp(null)} onConfirm={() => void executeLifecycle()} />
+    </>
+  );
+}

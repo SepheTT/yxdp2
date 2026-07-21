@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Query
+
+from app.api.deps import get_current_user, get_db
+from app.schemas.auth import CurrentUser
+from app.schemas.common import ok
+from app.services.capability_library_service import list_capability_library
+
+router = APIRouter(prefix="/capability-library", tags=["capability-library"])
+
+
+def _subject(current_user: CurrentUser) -> dict:
+    return {
+        "user_id": current_user.user_id,
+        "role": current_user.role,
+        "department": current_user.department,
+        "is_department_head": current_user.is_department_head,
+        "is_clinical_reviewer": current_user.is_clinical_reviewer,
+    }
+
+
+@router.get("")
+def get_capability_library(
+    presentation: Literal["all", "agent", "skill"] = Query(default="all"),
+    relation: Literal["all", "created", "installed", "system", "shared"] = Query(default="all"),
+    q: str | None = Query(default=None, max_length=120),
+    category: str | None = Query(default=None, max_length=64),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=24, ge=1, le=48),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    return ok(list_capability_library(
+        conn,
+        subject=_subject(current_user),
+        presentation=presentation,
+        relation=relation,
+        query=q,
+        category=category,
+        page=page,
+        page_size=page_size,
+    ))

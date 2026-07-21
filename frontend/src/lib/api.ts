@@ -1019,6 +1019,82 @@ export type AgentCatalogList = {
   filter: AgentCatalogFilter;
 };
 
+export type CapabilityPresentation = "all" | "agent" | "skill";
+export type CapabilityRelation = "all" | "created" | "installed" | "system" | "shared";
+
+export type CapabilityLibraryItem = {
+  skill_id: string;
+  presentation: "agent" | "skill";
+  display: {
+    name: string;
+    description?: string | null;
+    category?: string | null;
+    tags: string[];
+  };
+  relations: {
+    created_by_me: boolean;
+    installed: boolean;
+    system: boolean;
+    shared: boolean;
+  };
+  install: {
+    install_id?: string | null;
+    installed_at?: string | null;
+  };
+  availability: {
+    can_browse: boolean;
+    can_launch: boolean;
+    reason?: string | null;
+  };
+  lifecycle: {
+    status: string;
+    can_edit: boolean;
+    can_share: boolean;
+    can_archive: boolean;
+    can_delete: boolean;
+    can_uninstall: boolean;
+  };
+  launch_contract: LaunchContract | Record<string, unknown>;
+  entry_shell_policy?: EntryShellPolicy | string | null;
+  preferred_entry_shell?: PreferredEntryShell | string | null;
+  output_object_types: string[];
+  agent_detail_available: boolean;
+};
+
+export type CapabilityLibraryResult = {
+  items: CapabilityLibraryItem[];
+  facets: {
+    all: number;
+    agent: number;
+    skill: number;
+    created: number;
+    installed: number;
+    system: number;
+    shared: number;
+  };
+  page: number;
+  page_size: number;
+  total: number;
+};
+
+export async function listCapabilityLibrary(query?: {
+  presentation?: CapabilityPresentation;
+  relation?: CapabilityRelation;
+  q?: string;
+  category?: string;
+  page?: number;
+  page_size?: number;
+}): Promise<CapabilityLibraryResult> {
+  return requestJson<CapabilityLibraryResult>(withQuery("/capability-library", {
+    presentation: query?.presentation,
+    relation: query?.relation,
+    q: query?.q,
+    category: query?.category,
+    page: query?.page,
+    page_size: query?.page_size,
+  }));
+}
+
 export type SkillRunConfig = {
   skill_id: string;
   skill_name: string;

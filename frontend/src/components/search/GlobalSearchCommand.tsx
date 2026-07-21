@@ -4,10 +4,12 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
   FolderOpen,
+  Bot,
   LayoutGrid,
   MessageSquare,
   Search,
   Sparkles,
+  Wrench,
 } from "lucide-react";
 import {
   CommandDialog,
@@ -22,7 +24,7 @@ import {
 import {
   getFileHref,
   getSearchPageHref,
-  getSkillHref,
+  getCapabilityHref,
   useUnifiedSearch,
 } from "@/components/search/useUnifiedSearch";
 import { OPEN_GLOBAL_SEARCH_EVENT } from "@/components/search/global-search-events";
@@ -48,7 +50,7 @@ export function GlobalSearchCommand() {
   const {
     chatBucket,
     fileBucket,
-    skillBucket,
+    capabilityBucket,
     pageBucket,
     totalResults,
     hasLoading,
@@ -138,9 +140,17 @@ export function GlobalSearchCommand() {
                 <FolderOpen className="size-4" />
                 打开资料库
               </CommandItem>
-              <CommandItem value="go-skills" onSelect={() => navigateTo("/my-skills")}>
+              <CommandItem value="go-capability-center" onSelect={() => navigateTo("/my-skills")}>
                 <Sparkles className="size-4" />
-                打开我的能力
+                打开能力中心
+              </CommandItem>
+              <CommandItem value="go-agents" onSelect={() => navigateTo("/my-skills?presentation=agent")}>
+                <Bot className="size-4" />
+                查看智能体
+              </CommandItem>
+              <CommandItem value="go-skills" onSelect={() => navigateTo("/my-skills?presentation=skill")}>
+                <Wrench className="size-4" />
+                查看技能
               </CommandItem>
             </CommandGroup>
           </>
@@ -152,7 +162,7 @@ export function GlobalSearchCommand() {
               <CommandGroup heading="搜索中">
                 <CommandItem disabled value="search-loading">
                   <Search className="size-4" />
-                  正在搜索对话、文件和技能...
+                  正在搜索对话、文件和能力...
                 </CommandItem>
               </CommandGroup>
             ) : null}
@@ -219,21 +229,21 @@ export function GlobalSearchCommand() {
               </CommandGroup>
             ) : null}
 
-            {skillBucket.items.length > 0 ? (
-              <CommandGroup heading="技能">
-                {skillBucket.items.map((skill) => (
+            {capabilityBucket.items.length > 0 ? (
+              <CommandGroup heading="能力">
+                {capabilityBucket.items.map((capability) => (
                   <CommandItem
-                    key={skill.skill_id}
-                    value={`${skill.skill_name} ${skill.skill_code} ${skill.status ?? ""}`}
-                    onSelect={() => navigateTo(getSkillHref(skill))}
+                    key={capability.skill_id}
+                    value={`${capability.display.name} ${capability.display.description ?? ""} ${capability.presentation}`}
+                    onSelect={() => navigateTo(getCapabilityHref(capability))}
                   >
-                    <Sparkles className="size-4" />
+                    {capability.presentation === "agent" ? <Bot className="size-4" /> : <Wrench className="size-4" />}
                     <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="truncate text-sm font-medium">{skill.skill_name}</div>
+                        <div className="truncate text-sm font-medium">{capability.display.name}</div>
                         <div className="truncate text-xs text-muted-foreground">
-                          {skill.skill_code}
-                          {skill.current_version ? ` · v${skill.current_version}` : ""}
+                          {capability.presentation === "agent" ? "智能体" : "技能"}
+                          {capability.display.category ? ` · ${capability.display.category}` : ""}
                         </div>
                       </div>
                     </div>

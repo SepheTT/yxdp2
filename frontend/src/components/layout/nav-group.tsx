@@ -2,7 +2,7 @@
 
 import { type ReactNode } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { ChevronRight } from 'lucide-react'
 import {
   Collapsible,
@@ -39,6 +39,7 @@ import {
 export function NavGroup({ title, items }: NavGroupProps) {
   const { state, isMobile } = useSidebar()
   const pathname = usePathname()
+  const query = useSearchParams().toString()
   return (
     <SidebarGroup>
       <SidebarGroupLabel>{title}</SidebarGroupLabel>
@@ -47,14 +48,14 @@ export function NavGroup({ title, items }: NavGroupProps) {
           const key = `${item.title}-${item.url}`
 
           if (!item.items)
-            return <SidebarMenuLink key={key} item={item} pathname={pathname} />
+            return <SidebarMenuLink key={key} item={item} pathname={pathname} query={query} />
 
           if (state === 'collapsed' && !isMobile)
             return (
-              <SidebarMenuCollapsedDropdown key={key} item={item} pathname={pathname} />
+              <SidebarMenuCollapsedDropdown key={key} item={item} pathname={pathname} query={query} />
             )
 
-          return <SidebarMenuCollapsible key={key} item={item} pathname={pathname} />
+          return <SidebarMenuCollapsible key={key} item={item} pathname={pathname} query={query} />
         })}
       </SidebarMenu>
     </SidebarGroup>
@@ -65,7 +66,7 @@ function NavBadge({ children }: { children: ReactNode }) {
   return <Badge className='rounded-full px-1 py-0 text-xs'>{children}</Badge>
 }
 
-function SidebarMenuLink({ item, pathname }: { item: NavLink; pathname: string }) {
+function SidebarMenuLink({ item, pathname, query }: { item: NavLink; pathname: string; query: string }) {
   const { isMobile, state, setOpen, setOpenMobile } = useSidebar()
 
   function handleLinkClick() {
@@ -86,7 +87,7 @@ function SidebarMenuLink({ item, pathname }: { item: NavLink; pathname: string }
     <SidebarMenuItem>
       <SidebarMenuButton
         asChild
-        isActive={checkIsActive(pathname, item)}
+        isActive={checkIsActive(pathname, query, item)}
         tooltip={item.title}
       >
         <Link href={item.url} onClick={handleLinkClick}>
@@ -102,9 +103,11 @@ function SidebarMenuLink({ item, pathname }: { item: NavLink; pathname: string }
 function SidebarMenuCollapsible({
   item,
   pathname,
+  query,
 }: {
   item: NavCollapsible
   pathname: string
+  query: string
 }) {
   const { isMobile, setOpen, setOpenMobile } = useSidebar()
 
@@ -121,7 +124,7 @@ function SidebarMenuCollapsible({
   return (
     <Collapsible
       asChild
-      defaultOpen={checkIsActive(pathname, item, true)}
+      defaultOpen={checkIsActive(pathname, query, item, true)}
       className='group/collapsible'
     >
       <SidebarMenuItem>
@@ -139,7 +142,7 @@ function SidebarMenuCollapsible({
               <SidebarMenuSubItem key={subItem.title}>
                 <SidebarMenuSubButton
                   asChild
-                  isActive={checkIsActive(pathname, subItem)}
+                  isActive={checkIsActive(pathname, query, subItem)}
                 >
                   <Link href={subItem.url} onClick={() => handleSubItemClick(subItem)}>
                     {subItem.icon && <subItem.icon />}
@@ -159,9 +162,11 @@ function SidebarMenuCollapsible({
 function SidebarMenuCollapsedDropdown({
   item,
   pathname,
+  query,
 }: {
   item: NavCollapsible
   pathname: string
+  query: string
 }) {
   const { setOpen } = useSidebar()
   return (
@@ -170,7 +175,7 @@ function SidebarMenuCollapsedDropdown({
         <DropdownMenuTrigger asChild>
           <SidebarMenuButton
             tooltip={item.title}
-            isActive={checkIsActive(pathname, item)}
+            isActive={checkIsActive(pathname, query, item, true)}
           >
             {item.icon && <item.icon />}
             <span>{item.title}</span>
@@ -188,7 +193,7 @@ function SidebarMenuCollapsedDropdown({
               <Link
                 href={sub.url}
                 onClick={() => setOpen(true)}
-                className={`${checkIsActive(pathname, sub) ? 'bg-secondary' : ''}`}
+                className={`${checkIsActive(pathname, query, sub) ? 'bg-secondary' : ''}`}
               >
                 {sub.icon && <sub.icon />}
                 <span className='max-w-52 text-wrap'>{sub.title}</span>
@@ -204,34 +209,68 @@ function SidebarMenuCollapsedDropdown({
   )
 }
 
-function checkIsActive(pathname: string, item: NavItem, mainNav = false) {
-  const cleanPath = pathname.split('?')[0]
+function isSkillRuntimePath(pathname: string): boolean {
+  return /^\/skills\/[^/]+\/(chat|run|case|workspace)(?:\/|$)/.test(pathname)
+}
 
-  // Exact match
-  if (cleanPath === item.url) return true
+export function checkIsActive(pathname: string, query: string, item: NavItem, mainNav = false) {
+  const cleanPath = pathname.split('?')[0] || '/'
+  const params = new URLSearchParams(query)
+  const presentation = params.get('presentation')
 
-  // For leaf items (no sub-items): use startsWith for nested route matching
-  // e.g. /skills highlights on /skills/[skillId]/edit
+  switch (item.activeMatch) {
+    case 'capability_group':
+      return cleanPath === '/my-skills'
+        || cleanPath === '/agents'
+        || cleanPath.startsWith('/agents/')
+        || cleanPath === '/market'
+        || cleanPath.startsWith('/market/')
+        || cleanPath === '/skill-studio'
+        || cleanPath.startsWith('/skill-studio/')
+        || isSkillRuntimePath(cleanPath)
+    case 'capability_root':
+      return cleanPath === '/my-skills' && presentation !== 'agent' && presentation !== 'skill'
+    case 'capability_agent':
+      return (cleanPath === '/my-skills' && presentation === 'agent')
+        || cleanPath === '/agents'
+        || cleanPath.startsWith('/agents/')
+    case 'capability_skill':
+      return cleanPath === '/my-skills' && presentation === 'skill'
+    case 'capability_market':
+      return cleanPath === '/market' || cleanPath.startsWith('/market/')
+    case 'capability_create':
+      return cleanPath === '/skill-studio' || cleanPath.startsWith('/skill-studio/')
+    case 'management_group':
+      return ['/platform-config', '/users', '/departments', '/skills', '/skill-platform', '/releases', '/sandbox', '/kb', '/rule-assets', '/kb-submissions', '/document-distillation', '/admin-settings', '/branding', '/external-apis', '/external-tenants', '/nanobot', '/audits', '/offline-delivery', '/api-readiness', '/runtime-diagnostics']
+        .some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
+        && !isSkillRuntimePath(cleanPath)
+    case 'management_home':
+      return cleanPath === '/platform-config'
+    case 'management_people':
+      return ['/users', '/departments'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
+    case 'management_capabilities':
+      return ['/skills', '/skill-platform', '/releases', '/sandbox'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
+        && !isSkillRuntimePath(cleanPath)
+    case 'management_knowledge':
+      return ['/kb', '/rule-assets', '/kb-submissions', '/document-distillation'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
+    case 'management_platform':
+      return ['/admin-settings', '/branding', '/external-apis', '/external-tenants', '/nanobot'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
+    case 'management_operations':
+      return ['/audits', '/offline-delivery', '/api-readiness', '/runtime-diagnostics'].some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
+  }
+
   if (!item.items && item.url) {
-    const url = item.url
-    // Routes where we want exact-only matching (siblings share a prefix)
-    const exactOnly: string[] = []
-    if (!exactOnly.includes(url) && cleanPath.startsWith(url + '/')) {
-      return true
+    const parsed = new URL(item.url, 'http://local')
+    if (cleanPath === parsed.pathname) {
+      return [...parsed.searchParams].every(([key, value]) => params.get(key) === value)
     }
+    if (cleanPath.startsWith(`${parsed.pathname}/`)) return true
   }
 
-  // Check if any sub-item matches
-  if (item.items?.some((i) => cleanPath === i.url || cleanPath.startsWith(i.url + '/'))) {
-    return true
+  if (item.items?.some((child) => checkIsActive(cleanPath, query, child))) return true
+  if (mainNav && 'url' in item && item.url) {
+    const itemPath = new URL(item.url, 'http://local').pathname
+    return cleanPath.split('/')[1] === itemPath.split('/')[1]
   }
-
-  // For mainNav (collapsible parent), match on first path segment
-  if (mainNav && item.url) {
-    const seg = cleanPath.split('/')[1]
-    const itemSeg = item.url.split('/')[1]
-    if (seg && seg === itemSeg) return true
-  }
-
   return false
 }

@@ -10,17 +10,19 @@
 
 **上位约束：** [`architecture-decisions.md`](./architecture-decisions.md) 仍为 Canonical；本文只细化导航、页面、文案、交互、角色可见性和能力保全。
 
+**2026-07-20 目标态修订：** 本轮实施与验收以 [`../../tasks/capability-center-agent-skill-target-state-execution-plan-2026-07-20.md`](../../tasks/capability-center-agent-skill-target-state-execution-plan-2026-07-20.md) 为 Source of Truth。本文中“普通用户只看智能体”“`/agents` 是唯一能力入口”“AI 写作保留为固定工具”和 Agent Workspace 前置等旧结论均已被取代。
+
 ## 0. 硬结论
 
 新的方向已经通过实施门禁并完成本轮核心建设；后续能力继续遵守真实需求和 Feature Flag 门禁。
 
 截至 2026-07-20，桌面端五个普通入口（首页、智能体、对话、任务、知识）、移动端四导航、五域管理中心、Product Capability Registry、Product Profile、Exposure Diagnostics 和 Agent Catalog/Detail 已完成代码实施与真实界面验收。PPI Profile 仍保持 disabled，属于独立业务上线门禁，不影响本轮 UI/UX 核心架构完成。Chat/Case Agent Workspace、Execution/Artifact 统一读取、WorkContext 和目录扩大均改为需求驱动的可选后续项，不构成本轮完成条件。
 
-推荐把普通用户一级导航收敛为：
+普通用户一级导航收敛为：
 
 ```text
 首页
-智能体
+能力（我的/可用能力、智能体、技能、能力广场、创建能力）
 对话
 任务
 知识
@@ -115,7 +117,7 @@
 | 上一版“智能体”和“AI 应用中心”并列 | 智能体页内设“可使用 / 应用广场”，安装、创建和分发范围作为筛选与状态 | 发现、安装、使用形成连续路径，又不混淆用户关系与分发范围 |
 | 当前任务看板与计划执行分散 | 任务页设“运行记录 / 计划执行” | 一次运行和重复运行使用同一心智模型 |
 | 当前管理入口扁平且不完整 | 管理中心按五个领域分组并可搜索全部能力 | 管理员先选目标领域，再进入专业工作台 |
-| 当前“能力/技能/智能体”混用 | 普通用户称“智能体”，管理端保留“Skill（能力）” | 业务语义和技术语义各自稳定 |
+| 当前“能力/技能/智能体”混用 | 普通用户总称“能力”，并明确区分 Agent/Skill 两种展示形态；管理端保留 Skill 技术语义 | 既保留业务可理解性，也不隐藏未配置 Agent Profile 的真实能力 |
 
 ### 3.2 若处理不当会退步
 
@@ -135,11 +137,12 @@
 ```text
 齐鲁智脑
 ├─ 首页
-├─ 智能体
-│  ├─ 可使用
-│  │  └─ 全部 / 我创建的 / 已安装 / 全院可用 / 已共享（目标；首个切片暂缓）
-│  ├─ 应用广场
-│  └─ 创建智能体（Member+，按 Feature Flag）
+├─ 能力
+│  ├─ 我的能力（Member/Admin）/ 可用能力（Viewer）
+│  ├─ 智能体
+│  ├─ 技能
+│  ├─ 能力广场（Member/Admin，按 Feature Flag）
+│  └─ 创建能力（Member/Admin，按 Feature Flag）
 ├─ 对话（按 Chat Feature Flag）
 │  ├─ 新建对话
 │  └─ 历史会话
@@ -213,14 +216,14 @@
 
 ### 6.1 桌面端
 
-- 桌面 Sidebar 只保留首页、智能体、对话、任务、知识五个一级入口；管理员在底部增加“管理中心”。
+- 桌面 Sidebar 只保留首页、能力、对话、任务、知识五个一级入口；管理员在底部增加“管理中心”。
 - 当前页面父级高亮，二级页面通过页内 Tab、Breadcrumb 和局部侧栏表达。
 - Sidebar 折叠后保留 Tooltip 和可辨识的选中态。
 - “新建”只做真实动作：新建对话、上传文件、创建计划、创建智能体；按权限动态显示。
 
 ### 6.2 移动端
 
-- 底部四导航：首页、智能体、任务、知识；
+- 底部四导航：首页、能力、任务、知识；
 - 新建对话使用顶部按钮或明确 FAB，历史会话从 Chat Shell 内的会话 Sheet 打开；
 - Admin 从顶部个人菜单中的“管理中心”进入管理抽屉，不把管理入口塞进底部四导航；
 - 普通用户核心流程在 <768px 完整可用，任务和知识等核心表格按需要转为卡片；
@@ -233,7 +236,7 @@
 - 搜索输入；
 - 最近访问；
 - 快捷入口；
-- 对话、文件、智能体分组结果；
+- 对话、文件、能力分组结果，能力项标注智能体/技能；
 - Admin 的管理功能跳转结果。
 
 必须明确写出范围：
@@ -275,7 +278,9 @@ Chat Shell 的历史列表使用现有 `limit/offset/total` 接口分页浏览�
 - Admin 快捷入口只显示 3—5 个常用项，完整能力始终由管理中心承接；
 - `/workspace` 若保留，只作为相同 WorkContext 的深链/兼容入口，不再成为一级导航。
 
-### 7.2 智能体目录 `/agents`
+### 7.2 统一能力中心 `/my-skills`
+
+`/my-skills` 是唯一能力列表 owner；`/agents` 服务端重定向到 `/my-skills?presentation=agent`。统一列表覆盖 owner、本人 active install、system distribution 和 shared distribution，并按 `skill_id` 去重。Agent 使用有效启用 Product Profile 展示；其他能力作为普通 Skill 展示，两者都复用同一 Skill Runtime 与启动路由。
 
 页头：
 
@@ -346,10 +351,9 @@ Viewer 不显示创建动作；草稿、测试中和未发布能力从 Skill Stu
 
 AI 写作处理：
 
-- `/writing` 保留专用编辑器；
-- 在智能体页作为固定“AI 写作”快捷工具展示；
-- 首页“新建”可提供“开始写作”；
-- 不因一级菜单收敛而隐藏该能力。
+- 删除 Sidebar、首页、全局搜索和能力目录中的独立 AI 写作入口；
+- `/writing` 仅保留兼容重定向到普通 Skill 写作筛选；
+- 通用内容创作继续由普通 Skills 承担，不删除底层 Runtime 或历史 Artifact。
 
 ### 7.3 Agent 详情 `/agents/[skillId]`
 
@@ -579,7 +583,7 @@ type ProductCapabilityEntry = {
 
 | 技术/旧文案 | 普通用户 | 管理员 |
 |---|---|---|
-| Skill | 智能体/能力 | Skill（能力） |
+| Skill | 技能/能力 | Skill（能力） |
 | Skill Run | 任务/运行 | Skill Run |
 | Scheduled Task | 计划执行 | 定时任务配置 |
 | Artifact | 产物 | Artifact（产物） |
@@ -710,9 +714,9 @@ Phase 0 未通过，不得隐藏当前 Sidebar 项。
 
 Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契约未评审通过前，只允许复用现有组件做数据契约和技术验证，不得开发新页面模板或新壳层视觉。
 
-### Phase 2：Agent 产品层
+### Phase 2：Agent 产品层（列表已被统一能力中心吸收）
 
-1. 实现 Agent Catalog/Detail API，并冻结“可使用/应用广场”和筛选数据规则；
+1. Agent Detail/API、Profile 和 Exposure 工程资产继续保留；普通列表由 `/my-skills` 统一能力中心承接；
 2. 只有真实业务 Agent 存在时，才用通过 D-05 `AgentExposureContract` 判定的首批 Skill 验证并开放 Catalog/Detail；
 3. 通过服务器权威 Feature Flag 按测试环境、用户白名单、试点用户顺序切换 `/agents`；
 4. 只有真实 Chat Agent 业务需求出现且 Catalog 稳定时，才实施并灰度 Chat Agent Workspace；
@@ -827,8 +831,9 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 | `/settings` | 个人菜单 | 所有用户 | 保留 |
 | `/chat`, `/chat/[sessionId]` | 对话 / Chat Shell（历史会话 canonical owner） | 有 Chat 权限 | 桌面 Sidebar“对话”进入工作区，顶部“新建对话”直接创建会话；Chat Shell 的会话侧栏和移动 Sheet 通过分页浏览全部历史，标题过滤和全局搜索暂限最近 50 条，首页只做辅助入口 |
 | `/search` | 顶部全局搜索 | 有搜索权限 | 保留，诚实说明范围 |
-| `/writing` | 智能体/首页新建 | Member+ | 保留专用编辑器 |
-| `/my-skills` | 智能体 | Member+ | Phase 1 兼容入口；Phase 2 仅在 Agent 门禁通过后迁入 `/agents` |
+| `/writing` | 兼容入口 | Member+ | 重定向 `/my-skills?presentation=skill&q=写作`，无主动入口 |
+| `/my-skills` | 统一能力中心 | Viewer/Member/Admin | Agent/Skill 唯一列表 owner，支持 presentation/relation/search/category/page URL 状态 |
+| `/agents` | 智能体筛选兼容入口 | Viewer/Member/Admin | 重定向 `/my-skills?presentation=agent`，不维护第二套列表 |
 | `/market` | 智能体 > 应用广场 | Member+ | 保留安装流程 |
 | `/general-tasks` | 智能体 > 可使用（通用文本） | Member+ + `general_engine` | Phase 1 保留现有通用任务启动器；Phase 2 仅在通用 Skill 逐个通过 Product Profile、D-05 判定和启动 parity 后，旧 URL 才可重定向到带“通用文本”筛选的 `/agents`；回滚仍返回本页 |
 | `/skill-runs`, `/skill-runs/[runId]` | 任务 > 运行记录 | 按现有权限 | 主入口保留；迁移 Phase 5 的 `feature_execution_view_v1` 开启后再接入统一状态、证据和产物增强字段 |
@@ -903,11 +908,11 @@ Phase 1 第 3 步是第 4 步的硬前置门禁，不得并行倒置：视觉契
 
 这次 UI/UX 改造有必要，但必要的是“信息架构重组和产品语义升级”，不是重写现有 Runtime 页面。
 
-推荐实施范围：
+目标实施范围：
 
 - 做桌面五入口、移动四导航壳层；
 - 做完整管理中心；
-- 做 Agent 产品目录、详情和简洁启动；
+- 做统一能力中心、Agent 详情和同一 Skill 启动链；
 - 复用现有 Chat、Run、Library、Studio、Workflow 和治理页面；
 - 用前端 Product Capability Registry、后端独立鉴权和路由可达性测试保证零能力丢失；
 - 用现有 Design Tokens 和组件体系形成下位视觉应用规范，不另建一套视觉系统。

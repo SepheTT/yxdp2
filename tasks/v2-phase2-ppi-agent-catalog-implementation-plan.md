@@ -5,6 +5,8 @@ Merge anchor: `main@4930a4dd7d5109358d7d24d6770447a207f7be0a`
 Branch baseline: `main@da33cb48b9fce1a3d11348e33d7cd34f79acb235`
 Real-demand pilot: PPI prescription-table batch review
 
+> 2026-07-20 target-state supersession: Catalog/Detail、Profile、Exposure 与回滚资产继续保留；独立 `/agents` 列表已被统一 `/my-skills` 能力中心吸收。Agent 激活门禁只决定 Agent 展示形态和 Detail/API，不得隐藏或阻断同一底层 Skill 作为普通能力被授权用户使用。实施与验收以 `tasks/capability-center-agent-skill-target-state-execution-plan-2026-07-20.md` 为准。
+
 ## 1. Frozen product slice
 
 The first Agent product is the existing canonical Skill below. No new Agent or Skill entity is created.
@@ -42,14 +44,14 @@ Business boundary: a pharmacist uploads a prescription table and receives a batc
 - List/detail return business profile, resolved Launch Contract, relation filters and launch/browse state. Ordinary payloads do not expose Skill code, Runtime Adapter, Prompt or DSL.
 - Viewer may browse an otherwise valid system Agent but cannot launch; Member/Admin keep the existing launch permission boundary.
 
-### 2C — Catalog/Detail UI
+### 2C — Unified Capability Center / Detail UI
 
-- `/agents`: search, category, all/created/installed/system filters, card input/output/use mode, distinct global/filtered empty states, exclusive error/loading/content states and pagination.
+- `/my-skills`: unified Agent/Skill search, category, presentation/relation filters, distinct global/filtered empty states, exclusive error/loading/content states and pagination.
 - The “已共享” filter is deferred until shared discovery/install semantics are frozen and testable; the payload may still describe an item's real distribution relation.
 - `/agents/[skillId]`: use cases, input contract, output/export, evidence requirements, availability and existing task-history link.
 - Member/Admin receive “开始使用”; Viewer receives a truthful browse-only state.
 - Admin additionally receives links to the existing Skill editor and Exposure Diagnostics.
-- Product-shell navigation switches from `/my-skills` to `/agents` only when the server flag is true. Member/Admin retain a visible “我的能力” path. Flag failure/off, including backend `404 agent_catalog_disabled`, returns list and deep-detail routes to `/my-skills` without deleting the legacy route.
+- Product-shell navigation always owns capability discovery at `/my-skills`; `agent_catalog_v1` no longer switches or removes that entry. `/agents` redirects to the Agent-filtered unified view; detail remains flag protected.
 
 ### 2D — controlled activation
 

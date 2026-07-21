@@ -12,11 +12,11 @@ import { Bot, BookOpen, Building2, Settings, ShieldCheck } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const DOMAINS = [
-  { id: "people", title: "人员与组织", description: "用户、角色、工作模式与部门结构", icon: Building2 },
-  { id: "agent_admin", title: "能力与智能体", description: "Skill 创作、产品展示、测试、发布与曝光诊断", icon: Bot },
+  { id: "people", title: "人员与权限", description: "用户、角色、职责与部门结构", icon: Building2 },
+  { id: "agent_admin", title: "能力治理与发布", description: "能力创作、展示、测试、发布与曝光诊断", icon: Bot },
   { id: "knowledge_admin", title: "知识与规则", description: "资料、知识库、文档蒸馏与规则资产", icon: BookOpen },
-  { id: "platform", title: "平台配置", description: "模型、品牌、外部接口和平台参数", icon: Settings },
-  { id: "operations", title: "运行与运维", description: "运行诊断、审计、离线交付与就绪状态", icon: ShieldCheck },
+  { id: "platform", title: "平台与集成", description: "模型、品牌、外部接口和平台参数", icon: Settings },
+  { id: "operations", title: "运维与审计", description: "运行诊断、审计、离线交付与就绪状态", icon: ShieldCheck },
 ] as const;
 
 function domainFor(entry: ProductCapabilityEntry): string {
@@ -55,7 +55,7 @@ export default function PlatformConfigPage() {
       <Header fixed>
         <div className="flex items-center gap-3">
           <h1 className="text-page-title">管理中心</h1>
-          <span className="text-caption text-muted-foreground">五个管理域，保留全部专业入口</span>
+          <span className="text-caption text-muted-foreground">五个治理域，保留全部专业入口</span>
         </div>
       </Header>
       <Main>

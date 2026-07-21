@@ -110,6 +110,25 @@ class AgentExposureServiceTests(unittest.TestCase):
         self.assertTrue(result["can_browse"])
         self.assertFalse(result["can_launch"])
 
+    def test_current_user_active_install_grants_private_agent_read(self):
+        with (
+            patch("app.services.agent_exposure_service.fetch_one", return_value=skill(visibility_scope="user", owner_user_id="other")),
+            patch("app.services.agent_exposure_service.fetch_all", side_effect=[
+                [version()],
+                [{"pin_version": False, "installed_version_id": None, "user_id": "member"}],
+            ]),
+            patch("app.services.agent_exposure_service.resolve_runtime_policy", return_value={
+                "can_run": True,
+                "version_id": "v1",
+                "relationship": "user_install",
+                "reason": None,
+            }),
+        ):
+            result = evaluate_agent_exposure(object(), "skill-1", subject=SUBJECT)
+        self.assertTrue(result["can_browse"])
+        self.assertTrue(result["can_launch"])
+        self.assertEqual(result["relationship"], "user_install")
+
     def test_unknown_resolver_reason_fails_contract(self):
         with self.assertRaisesRegex(RuntimeError, "unmapped Agent resolver reason"):
             self.evaluate(runtime={"can_run": False, "reason": "new_unmapped_reason"})

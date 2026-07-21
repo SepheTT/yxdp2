@@ -69,11 +69,12 @@ Schema：
 7. Runtime/Bundle readiness 通过；
 8. 不是隐藏平台 substrate。
 
-目录语义：
+目录语义（由 `tasks/capability-center-agent-skill-target-state-execution-plan-2026-07-20.md` 修订）：
 
-- `/agents` 只展示已授权且当前可启动的 Agent；Viewer 可浏览，但 `can_launch=false`。
-- `install_required` 的能力不进入“我的智能体”，而进入 AI 应用中心/安装流程。
-- Profile 缺失、Profile 非法或 Contract 不完整的 Skill 不进入普通用户目录。
+- AgentExposureContract 继续决定产品级 Agent 详情与可启动状态，但不再决定底层 Skill 是否从统一能力中心消失。
+- `/my-skills` 是 Agent 与普通 Skill 的唯一统一列表 owner；`/agents` 只作 Agent 筛选兼容入口，`/agents/[skillId]` 保留丰富详情。
+- `install_required` 的能力不进入“我的能力”，继续进入能力广场/安装流程。
+- Profile 缺失、禁用或非法的能力按普通 Skill 展示；Contract/Runtime 暂不可用时如实显示不可用状态，不伪装成可启动。
 - 管理员通过诊断接口查看排除原因，不向普通用户暴露内部 Skill 信息。
 
 稳定 reason code：
@@ -133,6 +134,13 @@ Department 只用于：
 
 不得把 Knowledge 或 Run 的 `department_id` 推导为 Skill/Agent 分发授权。
 
+“我的能力”授权来源冻结为 owner、当前用户本人 active install、system distribution 和 shared distribution：
+
+- active install 只授权 install owner 本人读取和启动对应 active Published Skill；inactive/uninstall 后授权消失，不能扩散给其他用户；
+- `visibility_scope=shared` 对 Member/Admin 无需安装即可按 `shared_distribution` 使用；Viewer 只可浏览，不能启动；
+- Product Profile 只决定 Agent 展示形态，不能扩大或缩小底层 Skill 授权；
+- 不新增指定用户、用户组或 Department Agent 分享模型。
+
 未来若确实需要部门分发，必须单独扩展 Skill visibility/runtime policy，并提交新 RFC；不得只在 Agent API 或前端增加 `department` scope。
 
 ## D-07 唯一版本解析路径
@@ -146,7 +154,8 @@ backend/app/services/skill_runtime_policy.py::resolve_runtime_policy
 规则：
 
 - 不得自行查询 latest Published Version 作为 Agent 版本。
-- 必须尊重 user install、system distribution pin、explicit version、bundle readiness 和 Runtime readiness。
+- 必须尊重 explicit version、当前用户 install pin、system distribution pin、Published Version、bundle readiness 和 Runtime readiness。
+- 运行关系优先级固定为 `admin/owner > user_install > system_distribution > shared_distribution > install_required`；`shared_distribution` 只适用于既有 `visibility_scope=shared`。
 - Agent 列表/详情中的版本是预览；创建 Run 时必须再次调用同一 resolver，Run 创建结果为最终权威版本。
 - 若页面展示版本与启动时版本发生变化，启动响应返回实际版本并要求前端刷新 Agent Context。
 - Phase 0 必须审计多 Published Version、非法 visibility、失效 pin 和缺失 Contract。
@@ -251,7 +260,7 @@ feature_work_context_v1
 
 - 后端 API fail-closed：关闭时返回 404/feature_disabled；
 - 前端只读取服务器 features 响应，不维护独立默认开启值；
-- 前端取不到 flag 时隐藏新导航并回退旧入口；
+- 前端取不到 flag 时按逐项失败策略回退；`feature_agent_catalog_v1` 只保护 Agent Detail/API，不再切换 Sidebar 能力总入口，也不得隐藏普通 Skills；
 - 测试环境先开，生产先使用用户 allowlist，再全量；
 - 旧 `/my-skills`、`/skills/...`、`/skill-runs` 路由始终作为回退入口。
 
@@ -317,7 +326,7 @@ product_pilot_status=ppi_table_batch_selected_activation_blocked
 
 现有 Chat、Case、Workflow Skill 只用于只读数据审计和兼容性回归；不得为过门禁补 Product Profile、制造负向样本、改变 visibility 或包装成 Agent 产品。
 
-普通 `/agents` Catalog 或某类 Agent Workspace 准备开放时，才按真实业务需求选择对应 Skill。门禁按实际开放面生效，不预设固定数量或必须覆盖 Chat/Case/Workflow：
+Agent Product Profile 激活和 Agent Detail/API 开放时，仍按真实业务需求选择对应 Skill；这些门禁只约束 Agent 产品形态，不约束普通 Skill 在统一能力中心的可见和可运行。门禁按实际开放面生效，不预设固定数量或必须覆盖 Chat/Case/Workflow：
 
 - Catalog 开放前至少有一个真实业务 Agent；
 - 某类 Workspace 开放前至少有一个该 Runtime 的真实业务 Agent；

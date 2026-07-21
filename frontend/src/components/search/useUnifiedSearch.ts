@@ -4,11 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import {
   listChatSessions,
   listLibraryFiles,
-  listSkills,
+  listCapabilityLibrary,
   getFeatureFlagsResult,
   type ChatSession,
   type LibraryFile,
-  type SkillItem,
+  type CapabilityLibraryItem,
+  type LaunchContract,
+  type PreferredEntryShell,
 } from "@/lib/api";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { useAuth } from "@/lib/auth-context";
@@ -67,11 +69,11 @@ export function getFileHref(file: LibraryFile): string {
   return `/library?${params.toString()}`;
 }
 
-export function getSkillHref(skill: SkillItem): string {
+export function getCapabilityHref(skill: CapabilityLibraryItem): string {
   return getSkillPrimaryRunHref(
     skill.skill_id,
-    skill.preferred_entry_shell ?? null,
-    skill.launch_contract ?? skill.default_launch_contract,
+    skill.preferred_entry_shell as PreferredEntryShell | null,
+    skill.launch_contract as LaunchContract,
   );
 }
 
@@ -97,7 +99,7 @@ export function useUnifiedSearch(
   const [debouncedQuery, setDebouncedQuery] = useState(query);
   const [chatBucket, setChatBucket] = useState<SearchBucket<ChatSession>>(() => emptyBucket<ChatSession>());
   const [fileBucket, setFileBucket] = useState<SearchBucket<LibraryFile>>(() => emptyBucket<LibraryFile>());
-  const [skillBucket, setSkillBucket] = useState<SearchBucket<SkillItem>>(() => emptyBucket<SkillItem>());
+  const [capabilityBucket, setCapabilityBucket] = useState<SearchBucket<CapabilityLibraryItem>>(() => emptyBucket<CapabilityLibraryItem>());
   const [pageBucket, setPageBucket] = useState<SearchBucket<ProductCapabilityEntry>>(() => emptyBucket<ProductCapabilityEntry>());
   const [featureFlags, setFeatureFlags] = useState<Record<string, boolean>>({});
 
@@ -127,7 +129,7 @@ export function useUnifiedSearch(
     if (!enabled) {
       setChatBucket(emptyBucket());
       setFileBucket(emptyBucket());
-      setSkillBucket(emptyBucket());
+      setCapabilityBucket(emptyBucket());
       setPageBucket(emptyBucket());
       return;
     }
@@ -136,7 +138,7 @@ export function useUnifiedSearch(
     if (!trimmed) {
       setChatBucket(emptyBucket());
       setFileBucket(emptyBucket());
-      setSkillBucket(emptyBucket());
+      setCapabilityBucket(emptyBucket());
       setPageBucket(emptyBucket());
       return;
     }
@@ -146,7 +148,7 @@ export function useUnifiedSearch(
 
     setChatBucket({ items: [], loading: true, error: null });
     setFileBucket({ items: [], loading: true, error: null });
-    setSkillBucket({ items: [], loading: true, error: null });
+    setCapabilityBucket({ items: [], loading: true, error: null });
     setPageBucket({
       items: user ? getSearchableProductCapabilities(trimmed, {
         role: user.role as ProductRole,
@@ -203,21 +205,21 @@ export function useUnifiedSearch(
         });
       });
 
-    void listSkills({ keyword: trimmed })
-      .then((items) => {
+    void listCapabilityLibrary({ q: trimmed, page: 1, page_size: perGroupLimit })
+      .then((result) => {
         if (cancelled) {
           return;
         }
-        setSkillBucket({ items: items.slice(0, perGroupLimit), loading: false, error: null });
+        setCapabilityBucket({ items: result.items, loading: false, error: null });
       })
       .catch((error) => {
         if (cancelled) {
           return;
         }
-        setSkillBucket({
+        setCapabilityBucket({
           items: [],
           loading: false,
-          error: error instanceof Error ? error.message : "加载技能结果失败",
+          error: error instanceof Error ? error.message : "加载能力结果失败",
         });
       });
 
@@ -236,22 +238,23 @@ export function useUnifiedSearch(
     if (fileBucket.items[0]) {
       return getFileHref(fileBucket.items[0]);
     }
-    if (skillBucket.items[0]) {
-      return getSkillHref(skillBucket.items[0]);
+    if (capabilityBucket.items[0]) {
+      return getCapabilityHref(capabilityBucket.items[0]);
     }
     return null;
-  }, [chatBucket.items, fileBucket.items, pageBucket.items, skillBucket.items]);
+  }, [capabilityBucket.items, chatBucket.items, fileBucket.items, pageBucket.items]);
 
-  const totalResults = pageBucket.items.length + chatBucket.items.length + fileBucket.items.length + skillBucket.items.length;
-  const hasLoading = chatBucket.loading || fileBucket.loading || skillBucket.loading;
-  const hasError = Boolean(chatBucket.error || fileBucket.error || skillBucket.error);
+  const totalResults = pageBucket.items.length + chatBucket.items.length + fileBucket.items.length + capabilityBucket.items.length;
+  const hasLoading = chatBucket.loading || fileBucket.loading || capabilityBucket.loading;
+  const hasError = Boolean(chatBucket.error || fileBucket.error || capabilityBucket.error);
 
   return {
     debouncedQuery,
     chatBucket,
     fileBucket,
-    skillBucket,
+    capabilityBucket,
     pageBucket,
+    featureFlags,
     firstHref,
     totalResults,
     hasLoading,
