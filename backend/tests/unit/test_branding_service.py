@@ -14,7 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.services.branding_service import (
     MAX_LOGO_SIZE_BYTES,
     get_public_branding,
+    resolve_product_logo,
     store_login_logo,
+    store_product_logo,
     update_branding_text,
 )
 
@@ -70,20 +72,38 @@ class BrandingServiceTest(unittest.TestCase):
 
         self.assertEqual(result["app_name"], "MedAI OS")
         self.assertEqual(result["app_subtitle"], "AI Skill Workspace")
+        self.assertEqual(result["institution_name"], "")
+        self.assertEqual(result["institution_logo_mode"], "hidden")
+        self.assertEqual(result["product_logo_mode"], "default")
+        self.assertEqual(result["login_hero_title"], "知识有据，\n行动有章。")
         self.assertIsNone(result["login_logo_url"])
+        self.assertIsNone(result["product_logo_url"])
 
     def test_update_branding_text_trims_and_persists(self):
         conn = _Conn()
 
         result = update_branding_text(
             conn,
+            institution_name="  山东大学齐鲁医院  ",
             app_name="  齐鲁医院药学点评系统  ",
             app_subtitle=" 医院工作台 ",
+            login_hero_title=" 知识有据，行动有章。 ",
+            login_hero_description=" 组织经验沉淀为能力。 ",
+            login_support_line=" 有据 · 可追 · 可审 ",
+            login_footer_note=" 院内账号登录 ",
+            institution_logo_mode="default",
+            product_logo_mode="hidden",
             updated_by="admin-1",
         )
 
+        self.assertEqual(result["institution_name"], "山东大学齐鲁医院")
         self.assertEqual(result["app_name"], "齐鲁医院药学点评系统")
         self.assertEqual(result["app_subtitle"], "医院工作台")
+        self.assertEqual(result["login_hero_description"], "组织经验沉淀为能力。")
+        self.assertEqual(result["login_support_line"], "有据 · 可追 · 可审")
+        self.assertEqual(result["login_footer_note"], "院内账号登录")
+        self.assertEqual(result["institution_logo_mode"], "default")
+        self.assertEqual(result["product_logo_mode"], "hidden")
         self.assertEqual(conn.writes[-1][3], "admin-1")
 
     def test_update_branding_text_rejects_empty_app_name(self):
@@ -95,10 +115,28 @@ class BrandingServiceTest(unittest.TestCase):
                 updated_by="admin-1",
             )
 
+    def test_update_branding_rejects_invalid_image_modes(self):
+        for field in ("institution_logo_mode", "product_logo_mode"):
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, f"invalid_{field}"):
+                    update_branding_text(
+                        _Conn(),
+                        **{field: "automatic"},
+                        updated_by="admin-1",
+                    )
+
     def test_polluted_logo_keys_are_ignored(self):
         for key in ("../etc/passwd", "/tmp/logo.png", "uploads/logo.png"):
             result = get_public_branding(_Conn({"login_logo_storage_key": key}))
             self.assertIsNone(result["login_logo_url"])
+
+    def test_existing_login_logo_defaults_to_custom_mode(self):
+        storage = _Storage()
+        storage.saved["branding/legacy.png"] = b"legacy"
+        with patch("app.services.branding_service.get_storage", return_value=storage):
+            result = get_public_branding(_Conn({"login_logo_storage_key": "branding/legacy.png"}))
+        self.assertEqual(result["institution_logo_mode"], "custom")
+        self.assertEqual(result["institution_logo_url"], result["login_logo_url"])
 
     def test_store_login_logo_accepts_png_and_exposes_public_url(self):
         storage = _Storage()
@@ -110,6 +148,19 @@ class BrandingServiceTest(unittest.TestCase):
 
         self.assertTrue(next(iter(storage.saved)).startswith("branding/login-logo-"))
         self.assertTrue(result["login_logo_url"].startswith("/api/v1/branding/login-logo"))
+        self.assertEqual(result["institution_logo_mode"], "custom")
+
+    def test_store_product_logo_accepts_webp_and_switches_to_custom_mode(self):
+        storage = _Storage()
+        payload = b"RIFF\x08\x00\x00\x00WEBPfake"
+        upload = UploadFile(filename="product.webp", file=io.BytesIO(payload))
+
+        with patch("app.services.branding_service.get_storage", return_value=storage):
+            result = store_product_logo(_Conn(), upload=upload, updated_by="admin-1")
+
+        self.assertTrue(next(iter(storage.saved)).startswith("branding/product-logo-"))
+        self.assertTrue(result["product_logo_url"].startswith("/api/v1/branding/product-logo"))
+        self.assertEqual(result["product_logo_mode"], "custom")
 
     def test_store_login_logo_rejects_empty_file(self):
         upload = UploadFile(filename="logo.png", file=io.BytesIO(b""))
@@ -148,6 +199,39 @@ class BrandingServiceTest(unittest.TestCase):
 
         self.assertEqual(storage.saved, {})
         self.assertEqual(len(storage.deleted), 1)
+
+    def test_store_product_logo_cleans_new_file_when_setting_write_fails(self):
+        class FailingConn(_Conn):
+            def execute(self, query, params=()):
+                if query.lstrip().upper().startswith("SELECT"):
+                    return _Result(self.row)
+                raise RuntimeError("db unavailable")
+
+        storage = _Storage()
+        upload = UploadFile(
+            filename="product.webp",
+            file=io.BytesIO(b"RIFF\x08\x00\x00\x00WEBPfake"),
+        )
+
+        with patch("app.services.branding_service.get_storage", return_value=storage):
+            with self.assertRaisesRegex(RuntimeError, "db unavailable"):
+                store_product_logo(FailingConn(), upload=upload, updated_by="admin-1")
+
+        self.assertEqual(storage.saved, {})
+        self.assertEqual(len(storage.deleted), 1)
+
+    def test_resolve_product_logo_rejects_missing_stored_file(self):
+        storage = _Storage()
+        conn = _Conn(
+            {
+                "product_logo_storage_key": "branding/missing.webp",
+                "product_logo_content_type": "image/webp",
+            }
+        )
+
+        with patch("app.services.branding_service.get_storage", return_value=storage):
+            with self.assertRaisesRegex(FileNotFoundError, "product_logo_missing"):
+                resolve_product_logo(conn)
 
     def test_store_login_logo_ignores_old_logo_delete_failure(self):
         storage = _Storage(fail_delete=True)
