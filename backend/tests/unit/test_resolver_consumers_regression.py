@@ -211,7 +211,7 @@ class TestSkillServiceReadPathRegression(unittest.TestCase):
             "rn_latest": 1,
             "rn_pub": 1,
         }
-        mock_fetch_all.side_effect = [[skill_row], [polluted_version_row]]
+        mock_fetch_all.side_effect = [[skill_row], [polluted_version_row], []]
 
         result = list_skills(
             MagicMock(),
