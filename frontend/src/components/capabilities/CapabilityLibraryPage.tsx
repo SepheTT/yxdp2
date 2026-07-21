@@ -423,6 +423,26 @@ export function CapabilityLibraryPage() {
   const categoryOptions = category && !CATEGORY_OPTIONS.some((option) => option.value === category)
     ? [...CATEGORY_OPTIONS, { value: category, label: category }]
     : CATEGORY_OPTIONS;
+  const activeFilterLabels = [
+    presentation !== "all" ? PRESENTATION_OPTIONS.find((option) => option.value === presentation)?.label : null,
+    relation !== "all" ? RELATION_OPTIONS.find((option) => option.value === relation)?.label : null,
+    category ? capabilityCategoryLabel(category) : null,
+    query ? `搜索“${query}”` : null,
+  ].filter((label): label is string => Boolean(label));
+  const summaryItems: Array<{
+    label: string;
+    value: number;
+    updates: Record<string, string>;
+    active: boolean;
+  }> = [
+    { label: "全部", value: result?.facets.all ?? 0, updates: { presentation: "all", relation: "all" }, active: presentation === "all" && relation === "all" },
+    { label: "智能体", value: result?.facets.agent ?? 0, updates: { presentation: "agent", relation: "all" }, active: presentation === "agent" && relation === "all" },
+    { label: "技能", value: result?.facets.skill ?? 0, updates: { presentation: "skill", relation: "all" }, active: presentation === "skill" && relation === "all" },
+    { label: "我创建的", value: result?.facets.created ?? 0, updates: { relation: "created" }, active: relation === "created" },
+    { label: "已安装", value: result?.facets.installed ?? 0, updates: { relation: "installed" }, active: relation === "installed" },
+    { label: "全院可用", value: result?.facets.system ?? 0, updates: { relation: "system" }, active: relation === "system" },
+    { label: "已共享", value: result?.facets.shared ?? 0, updates: { relation: "shared" }, active: relation === "shared" },
+  ];
 
   return (
     <>
@@ -442,18 +462,17 @@ export function CapabilityLibraryPage() {
         </section>
 
         <section aria-label="能力摘要" className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-7">
-          {[
-            ["全部", result?.facets.all ?? 0, { presentation: "all", relation: "all" }],
-            ["智能体", result?.facets.agent ?? 0, { presentation: "agent", relation: "all" }],
-            ["技能", result?.facets.skill ?? 0, { presentation: "skill", relation: "all" }],
-            ["我创建的", result?.facets.created ?? 0, { relation: "created" }],
-            ["已安装", result?.facets.installed ?? 0, { relation: "installed" }],
-            ["全院可用", result?.facets.system ?? 0, { relation: "system" }],
-            ["已共享", result?.facets.shared ?? 0, { relation: "shared" }],
-          ].map(([label, value, updates]) => (
-            <button key={String(label)} type="button" onClick={() => updateQuery({ ...(updates as Record<string, string>), page: 1 })} className="rounded-md border border-border bg-surface px-3 py-2 text-left shadow-sm transition-colors hover:bg-surface-hover">
-              <span className="block text-caption text-muted-foreground">{String(label)}</span>
-              <span className="text-lg font-semibold text-foreground">{String(value)}</span>
+          {summaryItems.map(({ label, value, updates, active }) => (
+            <button
+              key={label}
+              type="button"
+              aria-label={`${label}：${value} 个能力`}
+              aria-pressed={active}
+              onClick={() => updateQuery({ ...updates, page: 1 })}
+              className={`rounded-md border px-3 py-2 text-left shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${active ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/30" : "border-border bg-surface hover:bg-surface-hover"}`}
+            >
+              <span className={`block text-caption ${active ? "font-medium text-primary" : "text-muted-foreground"}`}>{label}</span>
+              <span className="text-lg font-semibold text-foreground">{value}</span>
             </button>
           ))}
         </section>
@@ -478,6 +497,15 @@ export function CapabilityLibraryPage() {
             </Select>
             <Button type="submit">搜索</Button>
           </form>
+          {hasFilters ? (
+            <div role="status" aria-label="当前能力筛选" className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-faint pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-caption font-medium text-foreground">当前筛选</span>
+                {activeFilterLabels.map((label) => <Badge key={label} variant="secondary">{label}</Badge>)}
+              </div>
+              <Button type="button" size="sm" variant="outline" onClick={clearFilters}>清除筛选，查看全部能力</Button>
+            </div>
+          ) : null}
         </section>
 
         {permissionDenied ? (

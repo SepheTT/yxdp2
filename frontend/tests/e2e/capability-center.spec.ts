@@ -283,6 +283,19 @@ test("presentation, relation, search and category filters are URL-backed", async
   await expect(page).toHaveURL(/presentation=agent/);
 });
 
+test("summary filters expose their selected state and a direct return to all capabilities", async ({ page }) => {
+  await mockProduct(page);
+  await page.goto("/my-skills?presentation=skill&relation=shared");
+  await expect(page.getByRole("button", { name: "已共享：1 个能力" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("status", { name: "当前能力筛选" })).toContainText("技能");
+  await expect(page.getByRole("status", { name: "当前能力筛选" })).toContainText("已共享");
+  await page.screenshot({ path: resolve(screenshotDir, "my-skills-filtered-1280.png"), fullPage: true });
+  await page.getByRole("button", { name: "清除筛选，查看全部能力" }).click();
+  await expect(page).toHaveURL(/\/my-skills$/);
+  await expect(page.getByRole("button", { name: "全部：3 个能力" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("status", { name: "当前能力筛选" })).toHaveCount(0);
+});
+
 test("Agent detail preserves ReturnTo and exposes the same run and history destinations", async ({ page }) => {
   await mockProduct(page, { role: "admin" });
   await page.goto("/my-skills?presentation=agent&relation=installed");
