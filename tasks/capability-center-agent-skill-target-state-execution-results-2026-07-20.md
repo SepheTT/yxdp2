@@ -1,12 +1,14 @@
 # Capability Center + Agent/Skill Target-State Execution Results
 
-Date: 2026-07-20
+Date: 2026-07-21
 
-Worktree: `/Users/ryan/Documents/dev/vscodeprjs/yxdp2-artifact-file-validation`
+Worktree: `/Users/ryan/Documents/dev/vscodeprjs/yxdp2-capability-center-main-integration`
 
-Branch: `codex/chat-sidebar-entry`
+Branch: `codex/capability-center-main-integration`
 
-Start anchor: `ab066f62d735c6e737dbe27c39d19a4fa75eb87b`
+Integration base: `main@d87a0996d0ec56fbf03e41cc7ec546b950c25b62`
+
+Source implementation: `codex/chat-sidebar-entry@ac75a2ba`
 
 Status: **COMPLETE**
 
@@ -21,19 +23,30 @@ Status: **COMPLETE**
 - Standard Sidebar now exposes Home, an expandable Capability group, Chat, Tasks, and Knowledge. Admin gets an expandable Management Center with five governance domains. Mobile navigation uses the same unified capability owner.
 - Home, global search, management copy, profile navigation, and Registry use the target Capability/Agent/Skill language. There is no active standalone AI Writing entry.
 - Existing edit, share, archive, restore, delete, and uninstall controls and confirmations remain available according to the server projection.
+- Summary cards are visibly selectable controls with `aria-pressed`, active/focus styling, a `当前筛选` status, and an explicit `清除筛选，查看全部能力` action. A relation Facet such as `已共享：2` can no longer be mistaken for the total capability count.
 
 ## 2. Local commits
 
 | Boundary | Commit | Scope |
 |---|---|---|
-| Commit 1 | `5bfdf987` | Canonical product contract |
-| Commit 2 | `69426a57` | Capability Library API and authorization |
-| Commit 3 | `611da665` | Unified capability center and redirects |
-| Commit 4 | `711f1805` | Sidebar, mobile navigation, Registry, query active state |
-| Commit 5 | `6a470d81` | Home, search, management language, writing-entry removal |
-| Commit 6 | `37b6073c` | Full regression, Playwright, screenshots, and this Results record |
+| Commit 1 | `a80b3e07` | Canonical product contract |
+| Commit 2 | `f8aefd6e` | Capability Library API and authorization |
+| Commit 3 | `7f97c13a` | Unified capability center and redirects |
+| Commit 4 | `040005ef` | Sidebar, mobile navigation, Registry, query active state |
+| Commit 5 | `27852dc1` | Home, search, management language, writing-entry removal |
+| Commit 6 | `83d8f8ff` | Full regression, Playwright, screenshots, and Results record |
+| Results anchor | `543af7ad` | Original execution record anchor |
+| Integration UX fix | `d65c0669` | Active filter semantics and explicit clear-filter recovery |
 
-No push, PR, or merge was performed.
+All source commits were cherry-picked cleanly onto current `main`. Comparing the integrated tree with the source feature tree produced no content diff before the UX fix, which closes the reviewed #418/#419 reconciliation risk. No push, PR, or merge was performed.
+
+## 2.1 Review finding closure
+
+| Review finding | Result | Evidence |
+|---|---|---|
+| P1-1: target absent from current main checkout | Closed in integration worktree | This branch is based on `main@d87a0996` and contains all capability-center boundaries. All target tests, build, and live checks ran here. |
+| P1-2: #418/#419 overlap required reconciliation | Closed | Seven source commits cherry-picked without conflict; pre-UX-fix tree matched the source implementation; login branding and Chat navigation remain in the production build and target Sidebar. |
+| P2-1: `2`-item relation Facet looked like the total | Closed | `d65c0669`; Playwright verifies selected summary state, URL-backed current-filter status, and clearing back to all 267 capabilities. |
 
 ## 3. Authorization evidence
 
@@ -138,12 +151,13 @@ Executed with working directory `frontend/`:
 npm run test:e2e:capability-center
 ```
 
-Result: **16 passed, 0 failed**, one worker. Covered:
+Result: **17 passed, 0 failed**, one worker. Covered:
 
 - Agent/Skill deduplication and shared Skill launch routes;
 - owner create/edit/share/archive/delete entry points;
 - Agent=0 fallback;
 - URL-backed presentation/relation/search/category state;
+- summary-card selected state, current-filter announcement, and explicit clear-filter recovery;
 - Agent Detail, ReturnTo, history, and Admin diagnostic deep links;
 - `/agents` query mapping and `/writing` redirect;
 - Viewer, Member, Admin, and Chat-first behavior;
@@ -160,16 +174,17 @@ scripts/dev/doctor-local-stack.sh
 scripts/dev/status-local-stack.sh
 ```
 
-Result: exit 0. Native PostgreSQL, Redis, Qdrant, OCR, backend, all workers/scheduler, and frontend were running. Backend health was `ok`, OCR was `ready`, frontend was `ok`, and DB sentinel `chart_qc_0603` was present. Colima guard resolved to `/Volumes/KIOXIA1T/colima`; no restart, reset, prune, or rebuild occurred. Doctor's Docker-daemon notice is non-blocking for the canonical native stack and reported no sandbox containers.
+Result: exit 0. Native PostgreSQL, Redis, and Qdrant were ready; OCR was `ready`, backend health was `ok`, frontend was `ok`, and DB sentinel `chart_qc_0603` was present. The scripts correctly reported that the canonical 3000/8000 listeners are externally owned from this integration worktree's PID-file perspective. Colima guard resolved to `/Volumes/KIOXIA1T/colima`; no canonical service, database, worker, Colima state, or infrastructure was restarted, reset, pruned, or rebuilt.
 
 ## 6. Browser acceptance
 
-The browser was connected to the live frontend on port 3000 and live backend on port 8000 in this exact worktree. Browser console error log after acceptance: **0 errors**.
+The browser was connected to an isolated frontend on port 3103 and isolated backend on port 8100 from this exact integration worktree. The backend used the real local PostgreSQL data, `LLM_MOCK_MODE=true`, `--lifespan off`, and temporary process-only Flag overrides; it did not run startup cleanup or mutate the database. The canonical 3000/8000 stack was left untouched. Both isolated processes were stopped after acceptance.
 
 | Page | Actual observation |
 |---|---|
 | `/` | Capability-first home links visible; no AI Writing product entry |
-| `/my-skills` | Live Admin account: all 267, Agent 0, Skill 267, created 2, installed 0, system 181, shared 2; 24 launchable cards on page 1 |
+| `/my-skills` | Live Admin account: all 267, Agent 0, Skill 267, created 2, installed 0, system 181, shared 2; 24 launchable cards on page 1; `全部` had `aria-pressed=true` |
+| `/my-skills?relation=shared` | Exactly 2 shared Skills; `已共享：2 个能力` had `aria-pressed=true`; `当前筛选 · 已共享` and `清除筛选，查看全部能力` were visible; clearing returned to bare `/my-skills` and 267 |
 | `/my-skills?presentation=agent` | Correct Agent-filter empty state; existing Skills are not described as absent from the system |
 | `/my-skills?presentation=skill` | Ordinary Skills remain visible and launchable |
 | `/market` | Existing capability marketplace and install actions remain visible |
@@ -179,6 +194,7 @@ The browser was connected to the live frontend on port 3000 and live backend on 
 | `/platform-config` | Personnel & Permissions, Capability Governance & Publishing, Knowledge & Rules, Platform & Integration, Operations & Audit all visible |
 | `/writing` | Redirected to `/my-skills?presentation=skill&q=写作`; no legacy writer UI |
 | `/search?q=PPI` | Returned five capability results labeled as Skills, all targeting existing Skill run routes |
+| `/chat/bc365108-8b2a-4d4b-a9fe-e0151a14267f` | Existing `药品明细.csv` card exposed `查看结果`, download, and `保存到资料库`; direct download returned HTTP 200, `text/csv`, 2,834 bytes |
 
 Responsive screenshots:
 
@@ -186,6 +202,7 @@ Responsive screenshots:
 - `tasks/capability-center-screenshots/my-skills-640.png` — 640×800
 - `tasks/capability-center-screenshots/my-skills-768.png` — 768×900
 - `tasks/capability-center-screenshots/my-skills-1280.png` — 1280×900
+- `tasks/capability-center-screenshots/my-skills-filtered-1280.png` — selected relation filter and explicit clear-filter state
 
 ## 7. Scope and data safety
 
@@ -193,9 +210,9 @@ Responsive screenshots:
 - No migration, schema rewrite, history backfill, Product Profile generation, or profile enablement was performed.
 - No Agent Workspace, Agent Runtime, `launch_source=agent`, multi-agent, memory, organization, or department-sharing model was added.
 - Marketplace, Skill Studio, workflow editor, and runtime pages were not rewritten.
-- `.qdrant-initialized` and `backend/.venv` remain untracked and are absent from every commit/diff. No unrelated worktree content is included.
+- `backend/.venv` is an untracked local dependency symlink and is absent from every commit/diff. `.qdrant-initialized` is absent from this worktree. No unrelated worktree content is included.
 - The only existing-test correction aligns `test_chat_artifact` with production's already-established support for extra Artifact attributes; no Artifact production behavior was changed in this boundary.
 
 ## 8. Remaining issues
 
-**None.** All required gates completed with no final test, build, browser, authorization, runtime, artifact, responsive, route-ledger, or scope failure.
+**None.** All required gates completed on the current-main integration branch with no final test, build, browser, authorization, runtime, artifact, responsive, route-ledger, reconciliation, or scope failure. Landing to `main` remains intentionally unperformed because this task authorized local integration only.
