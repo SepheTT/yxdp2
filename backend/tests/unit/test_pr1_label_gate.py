@@ -159,6 +159,24 @@ class TestLabelTextConsistencyGate(unittest.TestCase):
         results = self._postprocess([f])
         self.assertEqual(results[0]["finding_type"], "insufficient")
 
+    def test_chart_qc_0519_extraction_gap_surfaces_review_needed_reason(self):
+        f = self._make_finding(
+            "insufficient_info",
+            "结论：[insufficient_info] 系统抽取缺口，暂不能自动完成该质控项。",
+            recommendation="请复核 OCR/文书识别或补充结构化字段抽取规则。",
+            dedupe_key="0519·病历首页管理::3.3.1",
+            _source_unit="0519·病历首页管理",
+            rule_ref="0519规则3.3.1",
+            missing_required_inputs=["extraction_gap:3.3.1:入院时间、出院时间、实际住院天数"],
+        )
+
+        results = self._postprocess([f])
+
+        self.assertEqual(results[0]["finding_type"], "insufficient")
+        self.assertIn("需复核：系统未能自动抽取入院时间、出院时间、实际住院天数", results[0]["reasoning_path"])
+        self.assertIn("不应直接解读为病历原文一定缺少", results[0]["reasoning_path"])
+        self.assertNotIn("缺失关键信息：信息不足", results[0]["reasoning_path"])
+
 
 class TestPlaceholderInterception(unittest.TestCase):
     """PR1-B: placeholder checkpoint detection and replacement."""

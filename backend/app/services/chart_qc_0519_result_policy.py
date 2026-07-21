@@ -40,6 +40,7 @@ _SECTION_ROLE_LABELS = {
 
 _SECTION_MISSING_RE = re.compile(r"^section:([^:]+):(.+)$")
 _EXTRACTION_GAP_RE = re.compile(r"^extraction_gap:([^:]+):(.+)$")
+_UNCERTAIN_RE = re.compile(r"^uncertain:([^:]+):(.+)$")
 
 
 def is_chart_qc_0519_detail(detail: Mapping[str, Any] | None) -> bool:
@@ -247,23 +248,58 @@ def _convert_0519_rule_result(item: Any) -> Any:
 def _convert_0519_finding(item: Any, checkpoint_ids: set[str]) -> Any:
     if not isinstance(item, dict):
         return item
-    finding_type = _status(item.get("finding_type"))
-    if finding_type not in _INSUFFICIENT_STATUSES:
-        return item
     if not _finding_matches_0519(item, checkpoint_ids):
         return item
+    converted = _sanitize_0519_finding_payload(item)
+    finding_type = _status(item.get("finding_type"))
+    if finding_type not in _INSUFFICIENT_STATUSES:
+        return converted
     if item.get("conversion_policy") == CHART_QC_0519_PUBLIC_POLICY:
-        return item
-    converted = dict(item)
+        return converted
     converted["original_finding_type"] = finding_type
     converted["finding_type"] = "issue"
     converted["conversion_policy"] = CHART_QC_0519_PUBLIC_POLICY
     converted["risk_level"] = converted.get("risk_level") or "low"
     text = _issue_rationale_for_outcome(item)
+    converted["conclusion"] = text
     converted["conclusion_text"] = text
     converted["reasoning_path"] = text
     if not str(converted.get("recommendation") or "").strip():
         converted["recommendation"] = "请补充或复核上述缺失的病历依据。"
+    converted = _sanitize_0519_finding_payload(converted)
+    return converted
+
+
+def _sanitize_0519_finding_payload(item: Mapping[str, Any]) -> dict[str, Any]:
+    converted = dict(item)
+    payload = converted.get("payload")
+    if not isinstance(payload, Mapping):
+        return converted
+    payload_copy = dict(payload)
+    replacement_reasoning = str(
+        converted.get("reasoning_path")
+        or converted.get("conclusion_text")
+        or converted.get("conclusion")
+        or ""
+    ).strip()
+    replacement_conclusion = str(
+        converted.get("conclusion")
+        or converted.get("conclusion_text")
+        or converted.get("reasoning_path")
+        or ""
+    ).strip()
+    stale_phrases = ("缺失关键信息：信息不足", "未找到可支持")
+    if any(phrase in str(payload_copy.get("reasoning_path") or "") for phrase in stale_phrases):
+        if replacement_reasoning:
+            payload_copy["reasoning_path"] = replacement_reasoning
+        else:
+            payload_copy.pop("reasoning_path", None)
+    if any(phrase in str(payload_copy.get("conclusion") or "") for phrase in stale_phrases):
+        if replacement_conclusion:
+            payload_copy["conclusion"] = replacement_conclusion
+        else:
+            payload_copy.pop("conclusion", None)
+    converted["payload"] = payload_copy
     return converted
 
 
@@ -393,6 +429,8 @@ def _missing_labels(outcome: Mapping[str, Any]) -> list[str]:
             continue
         if _EXTRACTION_GAP_RE.match(text):
             continue
+        if _UNCERTAIN_RE.match(text):
+            continue
         labels.append(text)
     deduped: list[str] = []
     seen: set[str] = set()
@@ -419,6 +457,69 @@ def _extraction_gap_reasons(outcome: Mapping[str, Any]) -> list[str]:
     return deduped
 
 
+def _uncertain_reasons(outcome: Mapping[str, Any]) -> list[str]:
+    reasons: list[str] = []
+    for raw in outcome.get("missing_required_inputs") or []:
+        text = str(raw or "").strip()
+        match = _UNCERTAIN_RE.match(text)
+        if match:
+            reasons.append(match.group(2).strip())
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for reason in reasons:
+        if reason and reason not in seen:
+            seen.add(reason)
+            deduped.append(reason)
+    return deduped
+
+
+def _fallback_review_topic(outcome: Mapping[str, Any]) -> str:
+    checkpoint_ids = _checkpoint_keys(outcome)
+    checkpoint_topics = {
+        "1.8.3": "病危/病重护理记录是否完整、及时",
+        "1.9.2": "异常检查检验结果是否在病程记录中记录并处置",
+        "1.10.3": "会诊意见执行情况是否记录",
+        "2.2.1": "三级医师查房制度执行情况是否符合要求",
+        "2.2.2": "主治医师查房时限和查房内容是否符合要求",
+        "2.2.3": "首次上级医师查房是否在入院48小时内完成，并包含诊疗计划或嘱托",
+        "2.7.2": "医嘱、输血、手术等查对记录是否符合查对制度",
+    }
+    for checkpoint_id in sorted(checkpoint_ids):
+        if checkpoint_id in checkpoint_topics:
+            return checkpoint_topics[checkpoint_id]
+    if "3.1.2" in checkpoint_ids:
+        return "医嘱中的检查/检验项目是否均有对应报告单"
+    if "3.1.4" in checkpoint_ids:
+        return "出院记录、入院记录、病程记录、会诊记录、知情同意书的医师及患方签字是否齐全"
+    text = " ".join(
+        str(outcome.get(key) or "")
+        for key in ("rule_name", "standardName", "checkpoint_text", "problem", "rationale", "reason")
+    )
+    compact = re.sub(r"\s+", "", text)
+    unit_name = re.sub(r"\s+", "", str(outcome.get("unit_name") or ""))
+    unit_topics = (
+        ("三级查房", "三级医师查房制度相关记录是否符合要求"),
+        ("检查检验", "检查检验报告、异常结果记录及处置是否符合要求"),
+        ("会诊", "会诊申请、时限、意见及执行记录是否符合要求"),
+        ("护理", "护理记录是否完整、及时、规范"),
+        ("查对", "查对制度相关记录是否符合要求"),
+        ("病历首页", "病案首页字段是否完整准确"),
+        ("首页管理", "病案首页字段是否完整准确"),
+    )
+    for marker, topic in unit_topics:
+        if marker in unit_name:
+            return topic
+    if any(marker in compact for marker in ("签字", "签名", "授权委托", "知情同意")):
+        return "签字、授权委托书或知情同意书是否齐全规范"
+    if any(marker in compact for marker in ("手术", "麻醉", "有创操作", "输血")):
+        return "相关手术、操作、麻醉、输血文书及告知记录是否齐全"
+    if any(marker in compact for marker in ("首页", "入院时间", "出院时间", "住院天数", "主要诊断")):
+        return "病案首页字段是否完整准确"
+    if any(marker in compact for marker in ("诊疗记录完整", "病历资料完整", "文书齐全")):
+        return "病历文书是否齐全"
+    return "该质控项"
+
+
 def _issue_rationale_for_outcome(outcome: Mapping[str, Any]) -> str:
     extraction_gaps = _extraction_gap_reasons(outcome)
     if extraction_gaps:
@@ -437,14 +538,18 @@ def _issue_rationale_for_outcome(outcome: Mapping[str, Any]) -> str:
             lines.append(f"- 另有 {len(missing) - 12} 项缺失")
         return "\n".join(lines)
 
-    rule_name = str(
-        outcome.get("rule_name")
-        or outcome.get("standardName")
-        or outcome.get("checkpoint_text")
-        or outcome.get("problem")
-        or "该质控项"
-    ).strip()
+    uncertain = _uncertain_reasons(outcome)
+    if uncertain:
+        lines = ["结论：[issue] 需复核：暂不能自动确认该质控项。", "需复核内容："]
+        lines.extend(f"- {label}" for label in uncertain[:12])
+        if len(uncertain) > 12:
+            lines.append(f"- 另有 {len(uncertain) - 12} 项需复核")
+        lines.append("说明：这表示当前自动质控没有形成可验证的明确缺失项，不应直接解读为病历原文缺少上述内容。")
+        return "\n".join(lines)
+
+    topic = _fallback_review_topic(outcome)
     return (
-        f"结论：[issue] 不符合：病历中未找到可支持“{rule_name}”通过的依据，"
-        "按 0519 病历质控规则应作为问题项处理。"
+        f"结论：[issue] 需复核：暂不能自动确认{topic}。\n"
+        f"需要人工看的内容：{topic}。\n"
+        "说明：当前自动质控没有定位到明确缺失项；不要把这条直接解读为病历原文缺少某项内容。"
     )

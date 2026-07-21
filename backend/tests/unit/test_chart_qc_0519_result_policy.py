@@ -62,7 +62,9 @@ class ChartQc0519ResultPolicyTests(unittest.TestCase):
         finding = normalized["findings"][0]
         self.assertEqual(finding["finding_type"], "issue")
         self.assertEqual(finding["original_finding_type"], "insufficient")
-        self.assertIn("不符合", finding["conclusion_text"])
+        self.assertIn("需复核", finding["conclusion"])
+        self.assertIn("需复核", finding["conclusion_text"])
+        self.assertNotIn("未找到可支持", finding["conclusion_text"])
 
         aggregated = json.loads(normalized["aggregated_findings_json"])
         self.assertEqual(aggregated[0]["finding_type"], "issue")
@@ -137,6 +139,134 @@ class ChartQc0519ResultPolicyTests(unittest.TestCase):
         self.assertIn("自动质控抽取缺口", item["reason"])
         self.assertIn("缺死亡病例讨论时间", item["reason"])
         self.assertNotIn("缺少必需病历内容", item["reason"])
+
+    def test_uncertain_public_text_is_review_needed_not_missing(self) -> None:
+        from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_external_result
+
+        normalized = normalize_chart_qc_0519_external_result(
+            {
+                "schema_version": "case_review_report/v1",
+                "rule_results": [
+                    {
+                        "rule_id": "chart_qc_0519_rule_3_4_1",
+                        "rule_code": "3.4.1",
+                        "rule_name": "家属签字时有授权同意书和知情同意书，签署或填写规范",
+                        "status": "insufficient_info",
+                        "missing_required_inputs": ["uncertain:3.4.1:无法自动确认患方签名或授权委托书"],
+                    }
+                ],
+            }
+        )
+
+        item = normalized["rule_results"][0]
+        self.assertEqual(item["status"], "issue")
+        self.assertIn("需复核", item["reason"])
+        self.assertIn("无法自动确认患方签名或授权委托书", item["reason"])
+        self.assertNotIn("缺少必需病历内容", item["reason"])
+        self.assertNotIn("未找到可支持", item["reason"])
+
+    def test_empty_0519_insufficient_fallback_does_not_quote_rule_text_as_missing(self) -> None:
+        from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_external_result
+
+        normalized = normalize_chart_qc_0519_external_result(
+            {
+                "schema_version": "case_review_report/v1",
+                "rule_results": [
+                    {
+                        "rule_id": "chart_qc_0519_rule_3_4_1",
+                        "rule_code": "3.4.1",
+                        "rule_name": "家属签字时有授权同意书和知情同意书，签署或填写规范",
+                        "status": "insufficient_info",
+                    }
+                ],
+            }
+        )
+
+        reason = normalized["rule_results"][0]["reason"]
+        self.assertIn("需复核", reason)
+        self.assertIn("签字、授权委托书或知情同意书是否齐全规范", reason)
+        self.assertNotIn("未找到可支持", reason)
+        self.assertNotIn("通过的依据", reason)
+
+    def test_empty_0519_fallback_uses_checkpoint_specific_review_topic(self) -> None:
+        from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_external_result
+
+        normalized = normalize_chart_qc_0519_external_result(
+            {
+                "schema_version": "case_review_report/v1",
+                "rule_results": [
+                    {
+                        "rule_id": "chart_qc_0519_rule_3_1_2",
+                        "rule_code": "3.1.2",
+                        "rule_name": "检查检验等报告单齐全，粘贴格式规范",
+                        "status": "insufficient_info",
+                    },
+                    {
+                        "rule_id": "chart_qc_0519_rule_3_1_4",
+                        "rule_code": "3.1.4",
+                        "rule_name": "医师、患者或家属签字无遗漏",
+                        "status": "insufficient_info",
+                    },
+                    {
+                        "unit_id": "chart_qc_0519_unit_2_2",
+                        "unit_name": "0519·三级查房制度",
+                        "rule_id": "chart_qc_0519_rule_2_2_3",
+                        "rule_code": "2.2.3",
+                        "rule_name": "首次上级医师查房记录完整",
+                        "status": "insufficient_info",
+                    },
+                ],
+            }
+        )
+
+        first_reason = normalized["rule_results"][0]["reason"]
+        second_reason = normalized["rule_results"][1]["reason"]
+        third_reason = normalized["rule_results"][2]["reason"]
+        self.assertIn("医嘱中的检查/检验项目是否均有对应报告单", first_reason)
+        self.assertIn("出院记录、入院记录、病程记录、会诊记录、知情同意书的医师及患方签字是否齐全", second_reason)
+        self.assertIn("首次上级医师查房是否在入院48小时内完成", third_reason)
+        self.assertNotIn("病案首页字段是否完整准确", first_reason)
+        self.assertNotIn("病案首页字段是否完整准确", second_reason)
+        self.assertNotIn("病案首页字段是否完整准确", third_reason)
+
+    def test_public_detail_sanitizes_stale_payload_reasoning(self) -> None:
+        from app.services.chart_qc_0519_result_policy import normalize_chart_qc_0519_public_detail
+
+        normalized = normalize_chart_qc_0519_public_detail(
+            {
+                "trace": {
+                    "unit_outcomes": [
+                        {
+                            "unit_id": "chart_qc_0519_unit_3_3",
+                            "checkpoint_id": "3.3.1",
+                            "rule_id": "chart_qc_0519_rule_3_3_1",
+                            "status": "pass",
+                        }
+                    ]
+                },
+                "findings": [
+                    {
+                        "finding_id": "f-cover",
+                        "finding_type": "issue",
+                        "_checkpoint_id": "3.3.1",
+                        "dedupe_key": "0519·病历首页管理::3.3.1",
+                        "conclusion": "[insufficient] 需复核：系统未能自动抽取入院时间、出院时间、实际住院天数",
+                        "reasoning_path": (
+                            "结论：[insufficient] 需复核：系统未能自动抽取入院时间、出院时间、实际住院天数。"
+                        ),
+                        "payload": {
+                            "conclusion": "[insufficient] 缺失关键信息：信息不足",
+                            "reasoning_path": "结论：[insufficient] 缺失关键信息：信息不足",
+                        },
+                    }
+                ],
+            }
+        )
+
+        payload = normalized["findings"][0]["payload"]
+        self.assertIn("需复核", payload["conclusion"])
+        self.assertIn("系统未能自动抽取", payload["reasoning_path"])
+        self.assertNotIn("缺失关键信息：信息不足", json.dumps(normalized, ensure_ascii=False))
 
     def test_normalizes_unified_skill_run_case_detail_trace(self) -> None:
         from app.services.chart_qc_0519_result_policy import CHART_QC_0519_PUBLIC_POLICY

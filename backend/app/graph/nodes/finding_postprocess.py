@@ -90,6 +90,7 @@ _CONCLUSION_LABEL_PATTERN = re.compile(
     re.IGNORECASE,
 )
 _INSUFFICIENT_REASON_PATTERN = re.compile(r"缺失关键信息[：:]\s*([^\n]+)")
+_EXTRACTION_GAP_MARKER = re.compile(r"^extraction_gap:([^:]+):(.+)$")
 
 
 def _replace_visible_label(text: str, expected_label: str) -> str:
@@ -125,6 +126,47 @@ def _derive_insufficient_reason(finding: dict[str, Any]) -> str:
     return "关键信息缺失，暂无法形成可靠判定"
 
 
+def _extraction_gap_reasons(finding: dict[str, Any]) -> list[str]:
+    reasons: list[str] = []
+    for raw in finding.get("missing_required_inputs") or []:
+        match = _EXTRACTION_GAP_MARKER.match(str(raw or "").strip())
+        if match:
+            reason = match.group(2).strip()
+            if reason:
+                reasons.append(reason)
+    return reasons
+
+
+def _is_chart_qc_0519_finding(finding: dict[str, Any]) -> bool:
+    dedupe_key = str(finding.get("dedupe_key") or "")
+    source_unit = str(finding.get("_source_unit") or finding.get("source_unit") or "")
+    rule_ref = str(finding.get("rule_ref") or "")
+    return (
+        dedupe_key.startswith("0519·")
+        or source_unit.startswith("0519·")
+        or rule_ref.startswith("0519规则")
+    )
+
+
+def _apply_0519_extraction_gap_surface(finding: dict[str, Any]) -> bool:
+    if not _is_chart_qc_0519_finding(finding):
+        return False
+    reasons = _extraction_gap_reasons(finding)
+    if not reasons:
+        return False
+
+    joined = "、".join(dict.fromkeys(reasons))
+    summary = f"需复核：系统未能自动抽取{joined}"
+    finding["conclusion"] = f"[insufficient] {summary}"[:100]
+    finding["reasoning_path"] = (
+        f"结论：[insufficient] {summary}。\n"
+        "说明：这表示 OCR、文书识别或字段抽取没有拿到可计算字段，不应直接解读为病历原文一定缺少上述内容。"
+    )
+    finding["recommendation"] = finding.get("recommendation") or "请人工查看对应病历原文，或补充更稳定的字段抽取规则。"
+    finding["missing_fact"] = None
+    return True
+
+
 def sync_finding_surface_with_type(finding: dict[str, Any]) -> None:
     """Keep visible text aligned with the final post-gate finding_type.
 
@@ -144,6 +186,8 @@ def sync_finding_surface_with_type(finding: dict[str, Any]) -> None:
         return
 
     if finding_type == "insufficient":
+        if _apply_0519_extraction_gap_surface(finding):
+            return
         reason = _derive_insufficient_reason(finding)
         summary = f"缺失关键信息：{reason[:80]}"
         original = str(finding.get("raw_reasoning_path") or "").strip()

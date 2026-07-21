@@ -28,10 +28,183 @@ def _role_map() -> dict[str, list[str]]:
         "出院记录": ["discharge_summary"],
         "首次病程记录": ["initial_progress_note"],
         "日常病程记录": ["daily_progress_note"],
+        "医嘱单": ["orders"],
+        "检查检验报告": ["diagnostic_report"],
+        "体温单": ["nursing_temperature_sheet"],
+        "手术记录": ["procedure_note"],
+        "知情同意书": ["consent_form"],
+        "手术安全核查表": ["surgical_safety_checklist"],
+        "手术物品清点记录": ["surgical_count_sheet"],
+        "麻醉记录": ["anesthesia_record"],
+        "麻醉术前访视记录": ["anesthesia_preop_visit"],
+        "麻醉术后访视记录": ["anesthesia_postop_visit"],
     }
 
 
 class ChartQc0519DeterministicTests(unittest.TestCase):
+    def test_document_completeness_reports_specific_missing_applicable_documents(self) -> None:
+        sections = [
+            {"index": 0, "section_type": "病案首页", "text": "病案首页 患者死亡"},
+            {"index": 1, "section_type": "入院记录", "text": "入院记录"},
+            {"index": 2, "section_type": "首次病程记录", "text": "首次病程记录"},
+            {"index": 3, "section_type": "日常病程记录", "text": "日常病程记录"},
+            {"index": 4, "section_type": "医嘱单", "text": "医嘱单 告病危"},
+            {"index": 5, "section_type": "死亡记录", "text": "死亡记录 死亡时间：2024-09-18 06:30"},
+        ]
+
+        result = resolve_chart_qc_0519_checkpoint(
+            unit=_unit(),
+            checkpoint=_checkpoint("3.1.1"),
+            section_files=sections,
+            role_map=_role_map(),
+            state={},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["result"], "fail")
+        self.assertEqual(result["source"], "deterministic_0519_document_completeness")
+        self.assertIn("体温单", result["missing_required_inputs"])
+        self.assertIn("病危（重）通知书", result["missing_required_inputs"])
+        self.assertNotIn("出院记录", result["missing_required_inputs"])
+        self.assertNotIn("手术同意书", "、".join(result["missing_required_inputs"]))
+        self.assertIn("缺少：", result["reasoning"])
+        self.assertIn("已找到：", result["reasoning"])
+        self.assertNotIn("未找到可支持", result["reasoning"])
+
+    def test_document_completeness_triggers_surgical_documents_only_for_surgery(self) -> None:
+        sections = [
+            {"index": 0, "section_type": "病案首页", "text": "病案首页"},
+            {"index": 1, "section_type": "入院记录", "text": "入院记录"},
+            {"index": 2, "section_type": "日常病程记录", "text": "日常病程记录"},
+            {"index": 3, "section_type": "出院记录", "text": "出院记录"},
+            {"index": 4, "section_type": "医嘱单", "text": "医嘱单"},
+            {"index": 5, "section_type": "体温单", "text": "体温单"},
+            {"index": 6, "section_type": "手术记录", "text": "手术记录：肛门病损切除术。麻醉方法：局部麻醉。"},
+            {
+                "index": 7,
+                "section_type": "知情同意书",
+                "text": (
+                    "知情同意模板：非局部麻醉时需另行签署麻醉知情同意。"
+                    "是否需要输血：□是 □否 ☑进一步诊治后再定。"
+                    "可能使用血液制品(红细胞、血浆、血小板等)。"
+                ),
+            },
+        ]
+
+        result = resolve_chart_qc_0519_checkpoint(
+            unit=_unit(),
+            checkpoint=_checkpoint("3.1.1"),
+            section_files=sections,
+            role_map=_role_map(),
+            state={},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["result"], "fail")
+        self.assertIn("手术同意书或操作同意书", result["missing_required_inputs"])
+        self.assertIn("手术安全核查记录", result["missing_required_inputs"])
+        self.assertIn("手术清点记录", result["missing_required_inputs"])
+        self.assertNotIn("麻醉记录", result["missing_required_inputs"])
+        self.assertNotIn("输血治疗知情同意书", result["missing_required_inputs"])
+
+    def test_document_completeness_recognizes_operation_consent_wording(self) -> None:
+        sections = [
+            {"index": 0, "section_type": "病案首页", "text": "病案首页"},
+            {"index": 1, "section_type": "入院记录", "text": "入院记录"},
+            {"index": 2, "section_type": "日常病程记录", "text": "日常病程记录"},
+            {"index": 3, "section_type": "出院记录", "text": "出院记录"},
+            {"index": 4, "section_type": "医嘱单", "text": "医嘱单"},
+            {"index": 5, "section_type": "体温单", "text": "体温单"},
+            {"index": 6, "section_type": "手术记录", "text": "手术记录：肛门病损切除术。麻醉方法：局部麻醉。"},
+            {"index": 7, "section_type": "手术安全核查表", "text": "手术安全核查表"},
+            {"index": 8, "section_type": "手术物品清点记录", "text": "手术物品清点记录"},
+            {
+                "index": 9,
+                "section_type": "知情同意书",
+                "text": "知情同意书 医师已经告知患者将要进行的手术方式和操作方式，患者表示同意。",
+            },
+        ]
+
+        result = resolve_chart_qc_0519_checkpoint(
+            unit=_unit(),
+            checkpoint=_checkpoint("3.1.1"),
+            section_files=sections,
+            role_map=_role_map(),
+            state={},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["result"], "pass")
+        self.assertIn("手术同意书或操作同意书", result["reasoning"])
+
+    def test_order_report_completeness_reports_missing_report_when_orders_have_tests(self) -> None:
+        sections = [
+            {"index": 1, "section_type": "医嘱单", "text": "长期医嘱\nJ凝血酶散 口服\n血常规\n肝肾功能\n胸部CT检查"},
+            {"index": 2, "section_type": "入院记录", "text": "入院记录"},
+        ]
+
+        result = resolve_chart_qc_0519_checkpoint(
+            unit=_unit(),
+            checkpoint=_checkpoint("3.1.2"),
+            section_files=sections,
+            role_map=_role_map(),
+            state={},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["result"], "fail")
+        self.assertEqual(result["source"], "deterministic_0519_order_report_completeness")
+        self.assertEqual(result["missing_required_inputs"], ["检查检验报告单"])
+        self.assertIn("医嘱中存在检查/检验相关项目", result["reasoning"])
+        self.assertIn("血常规", result["reasoning"])
+        self.assertNotIn("凝血酶散", result["reasoning"])
+        self.assertNotIn("未找到可支持", result["reasoning"])
+
+    def test_order_report_completeness_requests_review_for_item_matching_when_reports_exist(self) -> None:
+        sections = [
+            {"index": 1, "section_type": "医嘱单", "text": "临时医嘱\n心电图检查\n血气分析"},
+            {"index": 2, "section_type": "检查检验报告", "text": "心电图检查报告单：窦性心律。"},
+        ]
+
+        result = resolve_chart_qc_0519_checkpoint(
+            unit=_unit(),
+            checkpoint=_checkpoint("3.1.2"),
+            section_files=sections,
+            role_map=_role_map(),
+            state={},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["result"], "insufficient_info")
+        self.assertEqual(result["source"], "deterministic_0519_order_report_completeness")
+        self.assertIn("uncertain:3.1.2", result["missing_required_inputs"][0])
+        self.assertIn("逐项一一对应核对", result["reasoning"])
+        self.assertNotIn("缺失内容：\n- 血气分析", result["reasoning"])
+
+    def test_signature_checkpoint_is_review_needed_not_made_up_missing_signature(self) -> None:
+        sections = [
+            {"index": 1, "section_type": "入院记录", "text": "入院记录\n主诉：腹痛。"},
+            {"index": 2, "section_type": "日常病程记录", "text": "日常病程记录\n继续治疗。"},
+            {"index": 3, "section_type": "会诊记录", "text": "会诊记录\n建议对症处理。"},
+            {"index": 4, "section_type": "知情同意书", "text": "知情同意书\n患者已了解风险。"},
+        ]
+
+        result = resolve_chart_qc_0519_checkpoint(
+            unit=_unit(),
+            checkpoint=_checkpoint("3.1.4"),
+            section_files=sections,
+            role_map=_role_map(),
+            state={},
+        )
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["result"], "insufficient_info")
+        self.assertEqual(result["source"], "deterministic_0519_signature_review_needed")
+        self.assertIn("uncertain:3.1.4", result["missing_required_inputs"][0])
+        self.assertIn("医师签字：", result["reasoning"])
+        self.assertIn("患方签字：入院记录、知情同意书", result["reasoning"])
+        self.assertNotIn("缺少必需病历内容", result["reasoning"])
+
     def test_consultation_timing_pairs_split_application_and_opinion_sections(self) -> None:
         sections = [
             {
