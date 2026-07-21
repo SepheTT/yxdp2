@@ -33,6 +33,7 @@ from app.services.branding_service import (
     MAX_LOGO_SIZE_BYTES,
     get_public_branding,
     store_login_logo,
+    store_product_logo,
     update_branding_text,
 )
 
@@ -50,8 +51,15 @@ class PdfParseEngineHealthRequest(BaseModel):
 
 
 class BrandingUpdate(BaseModel):
+    institution_name: Optional[str] = None
     app_name: Optional[str] = None
     app_subtitle: Optional[str] = None
+    login_hero_title: Optional[str] = None
+    login_hero_description: Optional[str] = None
+    login_support_line: Optional[str] = None
+    login_footer_note: Optional[str] = None
+    institution_logo_mode: Optional[str] = None
+    product_logo_mode: Optional[str] = None
 
 
 def _raise_branding_error(exc: ValueError) -> None:
@@ -61,12 +69,16 @@ def _raise_branding_error(exc: ValueError) -> None:
         "unsupported_logo_type": 415,
         "logo_empty": 400,
         "app_name_required": 400,
+        "invalid_institution_logo_mode": 400,
+        "invalid_product_logo_mode": 400,
     }.get(code, 400)
     detail = {
         "logo_too_large": f"Logo 文件不能超过 {MAX_LOGO_SIZE_BYTES // (1024 * 1024)}MB",
         "unsupported_logo_type": "仅支持 PNG、JPG/JPEG、WebP 格式的登录页 Logo",
         "logo_empty": "Logo 文件为空",
         "app_name_required": "系统名称不能为空",
+        "invalid_institution_logo_mode": "机构标识显示方式无效",
+        "invalid_product_logo_mode": "产品标识显示方式无效",
     }.get(code, code)
     raise HTTPException(status_code=status, detail=detail) from exc
 
@@ -90,8 +102,15 @@ def update_platform_branding_settings(
     try:
         result = update_branding_text(
             conn,
+            institution_name=payload.institution_name,
             app_name=payload.app_name,
             app_subtitle=payload.app_subtitle,
+            login_hero_title=payload.login_hero_title,
+            login_hero_description=payload.login_hero_description,
+            login_support_line=payload.login_support_line,
+            login_footer_note=payload.login_footer_note,
+            institution_logo_mode=payload.institution_logo_mode,
+            product_logo_mode=payload.product_logo_mode,
             updated_by=current_user.user_id,
         )
     except ValueError as exc:
@@ -108,6 +127,20 @@ def upload_login_logo(
     """Upload the login-page logo. Admin only."""
     try:
         result = store_login_logo(conn, upload=file, updated_by=current_user.user_id)
+    except ValueError as exc:
+        _raise_branding_error(exc)
+    return ok(result)
+
+
+@router.post("/branding/product-logo")
+def upload_product_logo(
+    file: UploadFile = File(...),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Upload the optional product/project mark. Admin only."""
+    try:
+        result = store_product_logo(conn, upload=file, updated_by=current_user.user_id)
     except ValueError as exc:
         _raise_branding_error(exc)
     return ok(result)

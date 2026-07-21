@@ -2068,21 +2068,47 @@ const API_BASE = (typeof window === "undefined" && process.env.API_INTERNAL_URL)
   : _publicBase;
 export { API_BASE };
 
+export type BrandImageMode = "custom" | "default" | "hidden";
+
 export type PlatformBranding = {
+  institution_name: string;
   app_name: string;
   app_subtitle: string;
+  login_hero_title: string;
+  login_hero_description: string;
+  login_support_line: string;
+  login_footer_note: string;
+  institution_logo_mode: BrandImageMode;
+  institution_logo_url: string | null;
   login_logo_url: string | null;
   login_logo_updated_at?: string | null;
+  product_logo_mode: BrandImageMode;
+  product_logo_url: string | null;
+  product_logo_updated_at?: string | null;
 };
 
 export const DEFAULT_PLATFORM_BRANDING: PlatformBranding = {
+  institution_name: "",
   app_name: "MedAI OS",
   app_subtitle: "AI Skill Workspace",
+  login_hero_title: "知识有据，\n行动有章。",
+  login_hero_description: "把组织经验沉淀为可执行、可追溯的能力。",
+  login_support_line: "知识有据 · 过程可追 · 结果可审",
+  login_footer_note: "院内账号登录 · 后续可接入医院 SSO",
+  institution_logo_mode: "hidden",
+  institution_logo_url: null,
   login_logo_url: null,
   login_logo_updated_at: null,
+  product_logo_mode: "default",
+  product_logo_url: null,
+  product_logo_updated_at: null,
 };
 
-function resolveApiAssetUrl(url: string | null | undefined): string | null {
+function normalizeBrandImageMode(value: unknown, fallback: BrandImageMode): BrandImageMode {
+  return value === "custom" || value === "default" || value === "hidden" ? value : fallback;
+}
+
+export function resolveApiAssetUrl(url: string | null | undefined): string | null {
   if (!url) return null;
   if (/^https?:\/\//i.test(url)) return url;
   const apiOrigin = API_BASE.replace(/\/api\/v1$/, "");
@@ -2092,12 +2118,31 @@ function resolveApiAssetUrl(url: string | null | undefined): string | null {
   return `${API_BASE}/${url.replace(/^\/+/, "")}`;
 }
 
-function normalizePlatformBranding(branding: PlatformBranding): PlatformBranding {
+export function normalizePlatformBranding(
+  branding: Partial<PlatformBranding>,
+): PlatformBranding {
+  const institutionLogoUrl = resolveApiAssetUrl(
+    branding.institution_logo_url ?? branding.login_logo_url,
+  );
   return {
+    institution_name: branding.institution_name?.trim() ?? DEFAULT_PLATFORM_BRANDING.institution_name,
     app_name: branding.app_name?.trim() || DEFAULT_PLATFORM_BRANDING.app_name,
     app_subtitle: branding.app_subtitle ?? DEFAULT_PLATFORM_BRANDING.app_subtitle,
-    login_logo_url: resolveApiAssetUrl(branding.login_logo_url),
+    login_hero_title: branding.login_hero_title ?? DEFAULT_PLATFORM_BRANDING.login_hero_title,
+    login_hero_description:
+      branding.login_hero_description ?? DEFAULT_PLATFORM_BRANDING.login_hero_description,
+    login_support_line: branding.login_support_line ?? DEFAULT_PLATFORM_BRANDING.login_support_line,
+    login_footer_note: branding.login_footer_note ?? DEFAULT_PLATFORM_BRANDING.login_footer_note,
+    institution_logo_mode: normalizeBrandImageMode(
+      branding.institution_logo_mode,
+      institutionLogoUrl ? "custom" : "hidden",
+    ),
+    institution_logo_url: institutionLogoUrl,
+    login_logo_url: institutionLogoUrl,
     login_logo_updated_at: branding.login_logo_updated_at ?? null,
+    product_logo_mode: normalizeBrandImageMode(branding.product_logo_mode, "default"),
+    product_logo_url: resolveApiAssetUrl(branding.product_logo_url),
+    product_logo_updated_at: branding.product_logo_updated_at ?? null,
   };
 }
 
@@ -2121,8 +2166,15 @@ export async function getPlatformBranding(): Promise<PlatformBranding> {
 }
 
 export async function updatePlatformBranding(payload: {
+  institution_name?: string;
   app_name?: string;
   app_subtitle?: string;
+  login_hero_title?: string;
+  login_hero_description?: string;
+  login_support_line?: string;
+  login_footer_note?: string;
+  institution_logo_mode?: BrandImageMode;
+  product_logo_mode?: BrandImageMode;
 }): Promise<PlatformBranding> {
   const data = await requestJson<PlatformBranding>("/settings/branding", {
     method: "PATCH",
@@ -2135,6 +2187,13 @@ export async function uploadPlatformLoginLogo(file: File): Promise<PlatformBrand
   const formData = new FormData();
   formData.append("file", file);
   const data = await requestFormData<PlatformBranding>("/settings/branding/login-logo", formData);
+  return normalizePlatformBranding(data);
+}
+
+export async function uploadPlatformProductLogo(file: File): Promise<PlatformBranding> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const data = await requestFormData<PlatformBranding>("/settings/branding/product-logo", formData);
   return normalizePlatformBranding(data);
 }
 

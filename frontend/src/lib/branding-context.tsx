@@ -19,6 +19,7 @@ import {
 // API_INTERNAL_URL may be container-only and must not leak into browser img srcs.
 type BrandingContextValue = {
   branding: PlatformBranding;
+  isLoaded: boolean;
   refreshBranding: () => Promise<PlatformBranding>;
 };
 
@@ -26,6 +27,7 @@ const BrandingContext = createContext<BrandingContextValue | null>(null);
 
 export function BrandingProvider({ children }: { children: ReactNode }) {
   const [branding, setBranding] = useState<PlatformBranding>(DEFAULT_PLATFORM_BRANDING);
+  const [isLoaded, setIsLoaded] = useState(false);
 
   const refreshBranding = useCallback(async () => {
     try {
@@ -35,6 +37,8 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     } catch {
       setBranding(DEFAULT_PLATFORM_BRANDING);
       return DEFAULT_PLATFORM_BRANDING;
+    } finally {
+      setIsLoaded(true);
     }
   }, []);
 
@@ -49,8 +53,8 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   }, [branding.app_name]);
 
   const value = useMemo(
-    () => ({ branding, refreshBranding }),
-    [branding, refreshBranding],
+    () => ({ branding, isLoaded, refreshBranding }),
+    [branding, isLoaded, refreshBranding],
   );
 
   return <BrandingContext.Provider value={value}>{children}</BrandingContext.Provider>;
@@ -63,6 +67,7 @@ export function useBranding(): BrandingContextValue {
   }
   return {
     branding: DEFAULT_PLATFORM_BRANDING,
+    isLoaded: true,
     refreshBranding: async () => DEFAULT_PLATFORM_BRANDING,
   };
 }
