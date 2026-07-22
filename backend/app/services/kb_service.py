@@ -591,6 +591,8 @@ def create_kb_document_async(
 
 
 KB_REPAIR_LOCK_ID = 20260320  # Fixed advisory lock ID for repair
+KB_REPAIR_MAX_DOCUMENTS = 20
+KB_REPAIR_CANDIDATE_BATCH_SIZE = 200
 
 
 def ensure_kb_chunk_index(conn, *, force: bool = False) -> int:
@@ -598,6 +600,10 @@ def ensure_kb_chunk_index(conn, *, force: bool = False) -> int:
 
     Does NOT parse or do remote index refresh — only discovers and enqueues.
     Uses pg_try_advisory_lock for global mutex (only one process runs repair).
+
+    Trigger contract: backend startup is the only automatic caller.  A
+    kb-worker-only restart intentionally does not run repair; operators can use
+    POST /api/v1/kb/repair when the backend remains long-running.
     """
     # Try to acquire global repair lock
     lock_row = fetch_one(conn, "SELECT pg_try_advisory_lock(%s) AS acquired", (KB_REPAIR_LOCK_ID,))
@@ -611,22 +617,164 @@ def ensure_kb_chunk_index(conn, *, force: bool = False) -> int:
         fetch_one(conn, "SELECT pg_advisory_unlock(%s)", (KB_REPAIR_LOCK_ID,))
 
 
+def _has_repairable_local_source(conn, doc_id: str) -> bool:
+    """Return whether a document can safely run the full parse+index job.
+
+    Seed documents and virtual assets can be searchable without a local source
+    file.  Treating their pending parse marker as an interrupted upload causes
+    startup repair to enqueue a job that can never succeed.  The worker also
+    requires the source file to exist, so validate that invariant before
+    mutating document state or creating an ARQ job.
+    """
+    row = fetch_one(
+        conn,
+        """
+        SELECT f.storage_backend, f.storage_key, f.stored_path
+        FROM kb_documents d
+        JOIN files f ON f.file_id = d.source_file_id
+        WHERE d.doc_id = %s
+          AND f.lifecycle_status = 'active'
+          AND f.storage_backend = 'local'
+        """,
+        (doc_id,),
+    )
+    if not row:
+        logger.info("KB repair: skipping doc %s without an active local source", doc_id)
+        return False
+    try:
+        source_path = require_local_path(row)
+    except Exception as exc:
+        logger.info("KB repair: skipping doc %s with unresolvable source: %s", doc_id, exc)
+        return False
+    if not source_path.is_file():
+        logger.info("KB repair: skipping doc %s because source file is missing", doc_id)
+        return False
+    return True
+
+
+def _fetch_no_chunk_repair_candidates(
+    conn,
+    limit: int,
+    *,
+    after_created_at: str | None = None,
+    after_doc_id: str = "",
+) -> list[dict]:
+    return fetch_all(conn, """
+        SELECT d.doc_id, d.created_at AS candidate_created_at FROM kb_documents d
+        JOIN files f ON f.file_id = d.source_file_id
+        LEFT JOIN (SELECT doc_id, COUNT(1) AS cnt FROM kb_chunks GROUP BY doc_id) kc ON kc.doc_id = d.doc_id
+        WHERE f.lifecycle_status = 'active'
+          AND f.storage_backend = 'local'
+          AND COALESCE(f.storage_status, 'unknown') <> 'missing'
+          AND COALESCE(kc.cnt, 0) = 0
+          AND d.parse_status NOT IN ('pending', 'running')
+          AND (
+            %s::text IS NULL
+            OR d.created_at > %s
+            OR (d.created_at = %s AND d.doc_id > %s)
+          )
+        ORDER BY d.created_at ASC, d.doc_id ASC LIMIT %s
+    """, (after_created_at, after_created_at, after_created_at, after_doc_id, limit))
+
+
+def _fetch_orphan_repair_candidates(
+    conn,
+    limit: int,
+    *,
+    after_created_at: str | None = None,
+    after_doc_id: str = "",
+) -> list[dict]:
+    return fetch_all(conn, """
+        SELECT d.doc_id, d.created_at AS candidate_created_at FROM kb_documents d
+        JOIN files f ON f.file_id = d.source_file_id
+        WHERE f.lifecycle_status = 'active'
+          AND f.storage_backend = 'local'
+          AND COALESCE(f.storage_status, 'unknown') <> 'missing'
+          AND d.parse_status = 'pending'
+          AND d.active_job_id IS NULL
+          AND (
+            %s::text IS NULL
+            OR d.created_at > %s
+            OR (d.created_at = %s AND d.doc_id > %s)
+          )
+        ORDER BY d.created_at ASC, d.doc_id ASC LIMIT %s
+    """, (after_created_at, after_created_at, after_created_at, after_doc_id, limit))
+
+
+def _fetch_stale_repair_candidates(
+    conn,
+    limit: int,
+    *,
+    after_created_at: str | None = None,
+    after_doc_id: str = "",
+) -> list[dict]:
+    return fetch_all(conn, """
+        SELECT d.doc_id, d.parse_status, d.index_status, d.active_job_id,
+               d.created_at AS candidate_created_at
+        FROM kb_documents d
+        WHERE (d.parse_status IN ('pending', 'running') OR d.index_status IN ('queued', 'running'))
+          AND (d.status_updated_at IS NULL OR d.status_updated_at < NOW() - INTERVAL '35 minutes')
+          AND (
+            d.parse_status NOT IN ('pending', 'running')
+            OR EXISTS (
+                SELECT 1 FROM files f
+                WHERE f.file_id = d.source_file_id
+                  AND f.lifecycle_status = 'active'
+                  AND f.storage_backend = 'local'
+                  AND COALESCE(f.storage_status, 'unknown') <> 'missing'
+              )
+          )
+          AND (
+            %s::text IS NULL
+            OR d.created_at > %s
+            OR (d.created_at = %s AND d.doc_id > %s)
+          )
+        ORDER BY d.created_at ASC, d.doc_id ASC LIMIT %s
+    """, (after_created_at, after_created_at, after_created_at, after_doc_id, limit))
+
+
+def _iter_repair_candidates(conn, fetch_page):
+    """Yield every SQL candidate in bounded keyset pages.
+
+    The processing cap is enforced by the caller.  Paging is intentionally
+    independent so filesystem-invalid rows cannot starve later valid rows,
+    while no query or in-memory list grows without bound.
+    """
+    after_created_at: str | None = None
+    after_doc_id = ""
+    while True:
+        rows = fetch_page(
+            conn,
+            KB_REPAIR_CANDIDATE_BATCH_SIZE,
+            after_created_at=after_created_at,
+            after_doc_id=after_doc_id,
+        )
+        if not rows:
+            return
+        for row in rows:
+            yield row
+        if len(rows) < KB_REPAIR_CANDIDATE_BATCH_SIZE:
+            return
+        last = rows[-1]
+        after_created_at = str(last["candidate_created_at"])
+        after_doc_id = str(last["doc_id"])
+
+
 def _do_repair(conn, *, force: bool = False) -> int:
     """Internal repair logic. Discovers and enqueues, max 20 docs per run."""
     repaired = 0
-    max_repair = 20
+    max_repair = KB_REPAIR_MAX_DOCUMENTS
 
     # a. Docs with no chunks → enqueue full parse+index
-    no_chunk_rows = fetch_all(conn, """
-        SELECT d.doc_id FROM kb_documents d
-        LEFT JOIN (SELECT doc_id, COUNT(1) AS cnt FROM kb_chunks GROUP BY doc_id) kc ON kc.doc_id = d.doc_id
-        WHERE COALESCE(kc.cnt, 0) = 0 AND d.parse_status NOT IN ('pending', 'running')
-        ORDER BY d.created_at ASC LIMIT %s
-    """, (max_repair,))
-    for row in no_chunk_rows:
+    # Page beyond the processing cap because source existence is a filesystem
+    # invariant and cannot be decided by SQL.  Otherwise old unknown/missing
+    # paths can permanently hide valid candidates later in created_at order.
+    for row in _iter_repair_candidates(conn, _fetch_no_chunk_repair_candidates):
         if repaired >= max_repair:
             break
         did = row["doc_id"]
+        if not _has_repairable_local_source(conn, did):
+            continue
         # Save old state for rollback
         old = fetch_one(conn, "SELECT parse_status FROM kb_documents WHERE doc_id = %s", (did,))
         old_parse = (old or {}).get("parse_status", "failed")
@@ -648,15 +796,12 @@ def _do_repair(conn, *, force: bool = False) -> int:
 
     # a2. Docs stuck in pending with no active job (job was lost) → re-enqueue
     if repaired < max_repair:
-        orphan_rows = fetch_all(conn, """
-            SELECT doc_id FROM kb_documents
-            WHERE parse_status = 'pending' AND active_job_id IS NULL
-            ORDER BY created_at ASC LIMIT %s
-        """, (max_repair - repaired,))
-        for row in orphan_rows:
+        for row in _iter_repair_candidates(conn, _fetch_orphan_repair_candidates):
             if repaired >= max_repair:
                 break
             did = row["doc_id"]
+            if not _has_repairable_local_source(conn, did):
+                continue
             try:
                 job_id = _generate_job_id(did, "repair-orphan")
                 execute(conn, """UPDATE kb_documents SET
@@ -706,17 +851,14 @@ def _do_repair(conn, *, force: bool = False) -> int:
     #    legitimate long-running VLM OCR jobs (~17 min worst case).
     #    For docs with active_job_id, we also check ARQ job state when possible.
     if repaired < max_repair:
-        stale_rows = fetch_all(conn, """
-            SELECT doc_id, parse_status, index_status, active_job_id FROM kb_documents
-            WHERE (parse_status IN ('pending', 'running') OR index_status IN ('queued', 'running'))
-              AND (status_updated_at IS NULL OR status_updated_at < NOW() - INTERVAL '35 minutes')
-            ORDER BY created_at ASC LIMIT %s
-        """, (max_repair - repaired,))
-        for row in stale_rows:
+        for row in _iter_repair_candidates(conn, _fetch_stale_repair_candidates):
             if repaired >= max_repair:
                 break
             did = row["doc_id"]
             job_id = row.get("active_job_id")
+
+            if row["parse_status"] in ("pending", "running") and not _has_repairable_local_source(conn, did):
+                continue
 
             # If doc has a job_id, verify it's truly gone before resetting
             if job_id:

@@ -327,7 +327,49 @@ postgres_server_ready() {
 }
 
 redis_ready() {
-  "$(redis_cli_bin)" -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -q PONG
+  redis_listener_is_expected \
+    && "$(redis_cli_bin)" -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -q PONG
+}
+
+redis_listener_pids() {
+  lsof -tiTCP:6379 -sTCP:LISTEN 2>/dev/null || true
+}
+
+redis_listener_is_expected() {
+  local listener_pids pid command_line command_path
+  listener_pids="${1-}"
+  if [[ -z "$listener_pids" ]]; then
+    listener_pids="$(redis_listener_pids)"
+  fi
+  [[ -n "$listener_pids" ]] || return 1
+  for pid in $listener_pids; do
+    command_line="$(ps -p "$pid" -o comm= 2>/dev/null || true)"
+    command_path="${command_line%% *}"
+    if [[ "${command_path##*/}" != "redis-server" ]]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+wait_redis() {
+  local timeout="${1:-30}"
+  local start
+  start="$(date +%s)"
+  until redis_ready; do
+    local listener_pids
+    listener_pids="$(redis_listener_pids)"
+    if [[ -n "$listener_pids" ]] && ! redis_listener_is_expected "$listener_pids"; then
+      show_port_owner 6379
+      die "port 6379 is owned by an unexpected process"
+    fi
+    if (( "$(date +%s)" - start > timeout )); then
+      show_port_owner 6379
+      die "Redis did not become ready within ${timeout}s"
+    fi
+    sleep 1
+  done
+  log "Redis ready: 127.0.0.1:6379"
 }
 
 qdrant_ready() {
@@ -372,17 +414,12 @@ start_postgres() {
 
 start_redis() {
   if port_is_open 6379; then
-    redis_ready || {
-      show_port_owner 6379
-      die "port 6379 is open but not the expected Redis"
-    }
-    log "Redis already ready on 127.0.0.1:6379"
+    wait_redis 30
     return
   fi
   mkdir -p "$REDIS_DATA_DIR"
   start_daemon redis-local 'exec '"$(redis_server_bin)"' --bind 127.0.0.1 --port 6379 --dir '"$REDIS_DATA_DIR"' --appendonly yes --daemonize no'
-  wait_port 6379 "Redis" 30
-  redis_ready || die "Redis started but ping failed"
+  wait_redis 30
 }
 
 start_qdrant() {

@@ -379,7 +379,12 @@ def _build_external_payload(
 
 
 async def _kb_worker_startup(ctx: dict) -> None:
-    """Run health checks and KB repair on worker startup."""
+    """Run dependency health checks before accepting KB ingest jobs.
+
+    Backend startup is the single automatic owner of KB repair.  Running the
+    same repair here races bootstrap and can enqueue duplicate work before seed
+    and virtual document rows are stable.
+    """
     logger.info("kb-worker starting: running health checks")
 
     # Check Qdrant availability before accepting jobs
@@ -395,21 +400,6 @@ async def _kb_worker_startup(ctx: dict) -> None:
     except Exception as exc:
         logger.warning("kb-worker: Qdrant not reachable at %s — indexing will fail until Qdrant is available: %s",
                        getattr(get_settings(), "qdrant_url", "unknown"), exc)
-
-    # Run startup repair
-    logger.info("kb-worker: running startup repair")
-    try:
-        from app.services.kb_service import ensure_kb_chunk_index
-        from app.core.database import init_pool, get_conn
-        init_pool()
-        with get_conn() as conn:
-            repaired = ensure_kb_chunk_index(conn)
-            conn.commit()
-        if repaired:
-            logger.info("kb-worker startup repair: processed %d documents", repaired)
-    except Exception:
-        logger.exception("kb-worker startup repair failed")
-
 
 class KBWorkerSettings:
     """ARQ worker configuration for KB ingest queue."""
