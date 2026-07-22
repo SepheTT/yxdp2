@@ -1922,7 +1922,11 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 system_prompt="system",
                 user_input="search",
                 bound_files=[],
-                agent_policy={"max_steps": 4, "network_enabled": True},
+                agent_policy={
+                    "max_steps": 4,
+                    "web_tools_enabled": True,
+                    "network_enabled": False,
+                },
                 version_meta={"bundle_root_path": "/bundle"},
                 host_conn=_NoCancelHostConn(),
             )

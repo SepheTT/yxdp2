@@ -18,6 +18,7 @@ from app.services.default_agent_constants import (
 DEFAULT_AGENT_POLICY: dict[str, Any] = {
     "task_tools_enabled": True,
     "orchestration_tools_enabled": True,
+    "web_tools_enabled": True,
     "network_enabled": False,
     "allow_code_execution": True,
     "sandbox_image": "skill-runtime:latest",
@@ -384,7 +385,7 @@ def ensure_default_agent_chat_skill(conn: Any) -> dict[str, Any]:
         VALUES (%s, %s, %s, 'platform', 'general_task',
                 'general', 'default_agent_chat', 'published', 'general_flexible',
                 'package', 'general', 'agent',
-                'system', 'system', 'user', %s, %s)
+                'system', 'system', 'system', %s, %s)
         ON CONFLICT (skill_id) DO UPDATE
            SET skill_name = EXCLUDED.skill_name,
                skill_code = EXCLUDED.skill_code,
@@ -399,7 +400,7 @@ def ensure_default_agent_chat_skill(conn: Any) -> dict[str, Any]:
                capability_family = EXCLUDED.capability_family,
                updated_by = 'system',
                owner_user_id = 'system',
-               visibility_scope = 'user',
+               visibility_scope = 'system',
                updated_at = EXCLUDED.updated_at
         """,
         (
