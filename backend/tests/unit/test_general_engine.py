@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import json
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-import httpx
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -508,22 +508,36 @@ class TestDefaultToolLoop(unittest.TestCase):
             )
         )
 
-    def test_execute_default_turns_bad_tool_json_into_tool_error(self):
+    def test_execute_default_recovers_without_replaying_bad_tool_json(self):
         from app.services.general_task_service import _execute_default
 
         calls: list[list[dict]] = []
+        executed_args: list[dict] = []
 
         def _mock_llm(messages, tools, **_kwargs):
-            calls.append(messages)
+            calls.append(deepcopy(messages))
             if len(calls) == 1:
                 return {
-                    "content": "",
+                    "content": "正在准备查询",
                     "tool_calls": [
                         {
                             "id": "call-1",
                             "function": {
                                 "name": "query_data_table",
                                 "arguments": "{bad json",
+                            },
+                        }
+                    ],
+                }
+            if len(calls) == 2:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-2",
+                            "function": {
+                                "name": "query_data_table",
+                                "arguments": json.dumps({"sql": "SELECT 1"}),
                             },
                         }
                     ],
@@ -535,17 +549,229 @@ class TestDefaultToolLoop(unittest.TestCase):
                 {"logic_notes": "你是助手", "skill_md_path": None},
                 "查询数据",
                 tools=[{"type": "function", "function": {"name": "query_data_table"}}],
-                tool_executors={},
-                run_id="run-1",
+                tool_executors={
+                    "query_data_table": lambda args, _run_id=None: (
+                        executed_args.append(args) or json.dumps({"ok": True})
+                    )
+                },
             )
 
         self.assertEqual(result["output"], "done")
+        self.assertEqual(executed_args, [{"sql": "SELECT 1"}])
+        self.assertEqual(len(calls), 3)
+        self.assertFalse(any(msg.get("tool_calls") for msg in calls[1]))
+        self.assertFalse(any(msg.get("role") == "tool" for msg in calls[1]))
         self.assertTrue(
-            any(
-                msg.get("role") == "tool" and "参数 JSON 解析失败" in msg.get("content", "")
-                for msg in calls[1]
-            )
+            any(msg.get("role") == "assistant" and msg.get("content") == "正在准备查询" for msg in calls[1])
         )
+        self.assertTrue(
+            any(msg.get("role") == "user" and "不要重复上一轮的损坏参数" in msg.get("content", "") for msg in calls[1])
+        )
+        self.assertIn("tool_call_protocol_recovered", result["warnings"])
+        self.assertEqual(
+            [event["event"] for event in result["trace"]["tool_call_protocol"]],
+            [
+                "tool_call_protocol_error",
+                "tool_call_protocol_retry",
+                "tool_call_protocol_recovered",
+            ],
+        )
+
+    def test_execute_default_rejects_entire_batch_when_one_call_is_invalid(self):
+        from app.services.general_task_service import _execute_default
+
+        executor = MagicMock(return_value=json.dumps({"ok": True}))
+        responses = [
+            {
+                "content": "",
+                "tool_calls": [
+                    {"id": "good", "function": {"name": "task_list", "arguments": "{}"}},
+                    {"id": "bad", "function": {"name": "task_list", "arguments": "{bad"}},
+                ],
+            },
+            {"content": "done", "tool_calls": None},
+        ]
+
+        with patch("app.services.general_task_service._call_llm_with_tools", side_effect=responses):
+            result = _execute_default(
+                {"logic_notes": "你是助手", "skill_md_path": None},
+                "list",
+                tools=[{"type": "function", "function": {"name": "task_list"}}],
+                tool_executors={"task_list": executor},
+            )
+
+        self.assertEqual(result["output"], "done")
+        executor.assert_not_called()
+        self.assertIn("tool_call_protocol_recovered", result["warnings"])
+
+    def test_execute_default_canonicalizes_empty_zero_arg_call_in_history(self):
+        from app.services.general_task_service import _execute_default
+
+        calls: list[list[dict]] = []
+        executed_args: list[dict] = []
+
+        def _mock_llm(messages, tools, **_kwargs):
+            calls.append(deepcopy(messages))
+            if len(calls) == 1:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        {"id": "call-list", "function": {"name": "task_list", "arguments": ""}}
+                    ],
+                }
+            return {"content": "done", "tool_calls": None}
+
+        with patch("app.services.general_task_service._call_llm_with_tools", side_effect=_mock_llm):
+            result = _execute_default(
+                {"logic_notes": "你是助手", "skill_md_path": None},
+                "list",
+                tools=[{"type": "function", "function": {"name": "task_list"}}],
+                tool_executors={
+                    "task_list": lambda args, _run_id=None: (
+                        executed_args.append(args) or json.dumps({"ok": True})
+                    )
+                },
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual(executed_args, [{}])
+        assistant_call = next(msg for msg in calls[1] if msg.get("tool_calls"))
+        self.assertEqual(assistant_call["tool_calls"][0]["function"]["arguments"], "{}")
+
+    def test_execute_default_protocol_exhaustion_is_typed_and_has_no_tool_side_effect(self):
+        from app.services.general_task_service import _execute_default
+        from app.services.tool_call_protocol import ToolCallProtocolExhaustedError
+
+        executor = MagicMock()
+        calls: list[list[dict]] = []
+
+        def _mock_llm(messages, tools, **_kwargs):
+            calls.append(deepcopy(messages))
+            return {
+                "content": "",
+                "tool_calls": [
+                    {"id": f"bad-{len(calls)}", "function": {"name": "task_list", "arguments": "{bad"}}
+                ],
+            }
+
+        with patch("app.services.general_task_service._call_llm_with_tools", side_effect=_mock_llm):
+            with self.assertRaises(ToolCallProtocolExhaustedError) as ctx:
+                _execute_default(
+                    {"logic_notes": "你是助手", "skill_md_path": None},
+                    "list",
+                    tools=[{"type": "function", "function": {"name": "task_list"}}],
+                    tool_executors={"task_list": executor},
+                )
+
+        self.assertEqual(len(calls), 3)
+        executor.assert_not_called()
+        self.assertEqual(ctx.exception.code, "tool_call_protocol_exhausted")
+        self.assertEqual(ctx.exception.error_stage, "execution")
+        self.assertIn("protocol_events", ctx.exception.partial_trace)
+        for retry_messages in calls[1:]:
+            self.assertFalse(any(msg.get("tool_calls") for msg in retry_messages))
+            self.assertFalse(any(msg.get("role") == "tool" for msg in retry_messages))
+
+
+class TestToolCallProtocolFailurePropagation(unittest.TestCase):
+    def test_sync_protocol_exhaustion_persists_failed_terminal_state(self):
+        from app.services.general_task_service import run_skill_sync
+        from app.services.tool_call_protocol import ToolCallProtocolExhaustedError
+
+        failure = ToolCallProtocolExhaustedError(
+            "tool_call_protocol_exhausted",
+            partial_trace={"protocol_events": [{"event": "tool_call_protocol_exhausted"}]},
+        )
+        conn = MagicMock()
+        version = {
+            "skill_id": "skill-1",
+            "skill_version_id": "version-1",
+            "runtime_mode": "default",
+            "logic_notes": "prompt",
+            "skill_md_path": None,
+        }
+
+        with patch("app.services.general_task_service._ensure_skill_runs_create_accept"), \
+             patch("app.services.general_task_service._enrich_version_with_skill_metadata", return_value=version), \
+             patch("app.services.general_task_service._validate_launch_contract_runtime_files"), \
+             patch("app.services.general_task_service._build_file_role_context", return_value={"system": "", "data": ""}), \
+             patch("app.services.general_task_service._build_skill_runtime_tools", return_value=([], {}, [])), \
+             patch("app.services.general_task_service._execute_default", side_effect=failure), \
+             patch("app.services.general_task_service.fetch_one", side_effect=[None, {"run_id": "run-protocol"}]) as fetch_one, \
+             patch("app.services.general_task_service.execute"), \
+             patch("app.services.general_task_service.append_general_run_event") as append_event, \
+             patch("app.services.general_task_service.build_general_run_trace_payload", return_value={"error_stage": "execution"}):
+            with self.assertRaises(ToolCallProtocolExhaustedError):
+                run_skill_sync(
+                    conn,
+                    skill_id="skill-1",
+                    version=version,
+                    input_text="test",
+                    lifecycle_enforcement="allow_non_active",
+                    run_purpose="eval",
+                    run_id_override="run-protocol",
+                )
+
+        failed_updates = [call for call in fetch_one.call_args_list if "SET status = 'failed'" in call.args[1]]
+        self.assertEqual(len(failed_updates), 1)
+        self.assertEqual(failed_updates[0].args[2][3], "execution")
+        failed_events = [
+            call for call in append_event.call_args_list
+            if call.kwargs.get("event_type") == "failed"
+        ]
+        self.assertEqual(len(failed_events), 1)
+
+    def test_async_protocol_exhaustion_persists_failed_terminal_state(self):
+        from app.services.general_task_service import _run_task
+        from app.services.tool_call_protocol import ToolCallProtocolExhaustedError
+
+        failure = ToolCallProtocolExhaustedError(
+            "tool_call_protocol_exhausted",
+            partial_trace={"protocol_events": [{"event": "tool_call_protocol_exhausted"}]},
+        )
+        conn = MagicMock()
+        conn_context = MagicMock()
+        conn_context.__enter__.return_value = conn
+        conn_context.__exit__.return_value = False
+        run_row = {
+            "bound_files_snapshot_json": None,
+            "input_files_json": None,
+            "user_id": "user-1",
+            "caller_is_admin": 0,
+            "department_id": None,
+            "file_role_context_snapshot": json.dumps({"system": "", "data": ""}),
+            "run_purpose": "eval",
+            "external_run_id": None,
+            "runtime_origin": "internal",
+            "skill_status": "draft",
+            "skill_archived_at": None,
+        }
+        version = {
+            "skill_id": "skill-1",
+            "skill_version_id": "version-1",
+            "runtime_mode": "default",
+        }
+
+        with patch("app.services.general_task_service.get_conn", return_value=conn_context), \
+             patch("app.services.general_task_service._enrich_version_with_skill_metadata", return_value=version), \
+             patch("app.services.general_task_service._build_skill_runtime_tools", return_value=([], {}, [])), \
+             patch("app.services.general_task_service._execute_default", side_effect=failure), \
+             patch(
+                 "app.services.general_task_service.fetch_one",
+                 side_effect=[{"run_id": "run-protocol"}, run_row, {"run_id": "run-protocol"}],
+             ) as fetch_one, \
+             patch("app.services.general_task_service.append_general_run_event") as append_event, \
+             patch("app.services.general_task_service.build_general_run_trace_payload", return_value={"error_stage": "execution"}):
+            _run_task("run-protocol", {"input_text": "test", "options": {}}, version)
+
+        failed_updates = [call for call in fetch_one.call_args_list if "SET status = 'failed'" in call.args[1]]
+        self.assertEqual(len(failed_updates), 1)
+        self.assertEqual(failed_updates[0].args[2][2], "execution")
+        failed_events = [
+            call for call in append_event.call_args_list
+            if call.kwargs.get("event_type") == "failed"
+        ]
+        self.assertEqual(len(failed_events), 1)
 
 
 # ─── Regression Tests ────────────────────────────────────────────────
@@ -664,11 +890,10 @@ class TestCommitBeforeThread(unittest.TestCase):
 class TestCallLlmRawUrlConstruction(unittest.TestCase):
     """T-G15: Local URL construction logic."""
 
-    @patch("app.services.general_task_service.time.sleep")
-    @patch("app.services.general_task_service.httpx.Client")
+    @patch("app.llm.registry_runtime.post_chat_completion")
     @patch("app.services.general_task_service.get_settings")
-    def test_call_llm_raw_url_construction(self, mock_settings, mock_client_cls, mock_sleep):
-        """T-G15: URL normalization + raw call payload/retry behavior."""
+    def test_call_llm_raw_url_construction(self, mock_settings, mock_post_chat):
+        """T-G15: URL normalization + current registry-runtime delegation."""
         from app.services.general_task_service import _call_llm_raw, _normalize_chat_url
 
         self.assertEqual(_normalize_chat_url("http://localhost:8000"), "http://localhost:8000/v1/chat/completions")
@@ -676,39 +901,25 @@ class TestCallLlmRawUrlConstruction(unittest.TestCase):
         self.assertEqual(_normalize_chat_url("http://localhost:8000/v1/chat/completions"), "http://localhost:8000/v1/chat/completions")
         self.assertEqual(_normalize_chat_url("http://localhost:8000/"), "http://localhost:8000/v1/chat/completions")
 
-        # Also verify remote raw-call payload aligns with global LLM settings and retries on timeout.
+        # HTTP retries and provider payload transport are owned by registry_runtime;
+        # this wrapper must delegate the current settings without rebuilding them.
         mock_settings.return_value.llm_enabled = True
         mock_settings.return_value.llm_mock_mode = False
         mock_settings.return_value.llm_api_key = "test-key"
-        mock_settings.return_value.llm_api_base = "http://localhost:8000"
-        mock_settings.return_value.llm_model_name = "test-model"
         mock_settings.return_value.llm_temperature = 0.1
         mock_settings.return_value.llm_top_p = 0.8
         mock_settings.return_value.llm_max_tokens = 321
-        mock_settings.return_value.llm_timeout_seconds = 5
-        mock_settings.return_value.llm_retry_attempts = 1
-        mock_settings.return_value.llm_retry_backoff_seconds = 0.2
-        mock_settings.return_value.llm_enable_thinking = False
         mock_settings.return_value.llm_reasoning_split = True
-
-        mock_client = MagicMock()
-        mock_client_cls.return_value.__enter__.return_value = mock_client
-
-        timeout_exc = httpx.TimeoutException("timeout")
-        ok_resp = MagicMock()
-        ok_resp.raise_for_status.return_value = None
-        ok_resp.json.return_value = {"choices": [{"message": {"content": "ok"}}]}
-        mock_client.post.side_effect = [timeout_exc, ok_resp]
+        mock_post_chat.return_value = {"choices": [{"message": {"content": "ok"}}]}
 
         result = _call_llm_raw("system", "user")
         self.assertEqual(result, "ok")
-        self.assertEqual(mock_client.post.call_count, 2)
-        self.assertTrue(mock_sleep.called)
-
-        post_kwargs = mock_client.post.call_args.kwargs
-        self.assertEqual(post_kwargs["json"]["top_p"], 0.8)
-        self.assertNotIn("enable_thinking", post_kwargs["json"])
-        self.assertEqual(post_kwargs["json"]["extra_body"], {"reasoning_split": True})
+        mock_post_chat.assert_called_once()
+        call_kwargs = mock_post_chat.call_args.kwargs
+        self.assertEqual(call_kwargs["task_name"], "general_task")
+        self.assertEqual(call_kwargs["temperature"], 0.1)
+        self.assertEqual(call_kwargs["max_tokens"], 321)
+        self.assertEqual(call_kwargs["extra_payload"], {"top_p": 0.8})
 
 
 class TestSkillMdPathTraversal(unittest.TestCase):

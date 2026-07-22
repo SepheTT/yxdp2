@@ -100,6 +100,12 @@ from app.services.tool_runtime.rich_document_draft_tools import (
     build_rich_document_draft_tool_specs,
 )
 from app.services.web_search_provider_service import is_web_search_provider_enabled
+from app.services.tool_call_protocol import (
+    ToolCallProtocolError,
+    WRITE_FILE_RECOVERY_MAX_CONTENT_CHARS,
+    build_tool_call_protocol_nudge,
+    validate_tool_call_response,
+)
 from app.services.tool_runtime.task_tools import (
     TASK_TOOL_NAMES,
     build_task_tool_catalog,
@@ -121,6 +127,7 @@ _WRITE_FILE_MAX_CHARS = 256 * 1024
 _READ_FILE_MAX_CHARS = 12_000
 _MAX_LIST_ENTRIES = 200
 _MAX_PROTOCOL_ERRORS = 2
+_MAX_RECOVERY_CONTINUATION_RETRIES = 2
 _TOOL_RUNTIME_DEFAULT_MAX_TOKENS = 4000
 _CONSTRAINED_HTML_MAX_TOKENS = 3000
 _MAX_CONSTRAINED_STALL_ROUNDS = 3
@@ -141,6 +148,13 @@ _YIBAO_PROTECTED_WRITE_PATHS = {
     "/output/医保综合审核报告.md",
     "/output/医保申诉报告.md",
 }
+
+
+class ToolRuntimeProtocolExhaustedError(DeepAgentError):
+    """Typed terminal failure after bounded malformed tool-call recovery."""
+
+    code = "tool_call_protocol_exhausted"
+    error_stage = "execution"
 
 
 def _shell_quote(value: str) -> str:
@@ -1426,7 +1440,15 @@ def _build_tool_schemas() -> list[dict[str, Any]]:
                     "type": "object",
                     "properties": {
                         "path": {"type": "string"},
-                        "content": {"type": "string"},
+                        "content": {
+                            "type": "string",
+                            "maxLength": WRITE_FILE_RECOVERY_MAX_CONTENT_CHARS,
+                            "description": (
+                                "UTF-8 text for this chunk. Keep each call at or below "
+                                f"{WRITE_FILE_RECOVERY_MAX_CONTENT_CHARS} characters and use append=true "
+                                "for later chunks."
+                            ),
+                        },
                         "overwrite": {"type": "boolean", "default": True},
                         "append": {
                             "type": "boolean",
@@ -3034,6 +3056,8 @@ def run_tool_runtime_agent(
                 {"role": "user", "content": user_input},
             ]
             output_text = ""
+            protocol_recovered_once = False
+            recovery_continuation_retries = 0
             llm_source_context = {
                 "source_kind": "general_run",
                 "source_id": run_id,
@@ -3106,12 +3130,84 @@ def run_tool_runtime_agent(
                         "display_summary": f"第 {round_idx + 1} 轮",
                     },
                 )
-                response = _call_llm_with_tools(
-                    messages,
-                    tool_schemas,
-                    source_context=llm_source_context,
-                    **llm_kwargs,
-                )
+                try:
+                    response = _call_llm_with_tools(
+                        messages,
+                        tool_schemas,
+                        source_context=llm_source_context,
+                        **llm_kwargs,
+                    )
+                    # Reuse the same boundary for mocked/future callers that
+                    # bypass the provider wrapper's validation marker.
+                    response = validate_tool_call_response(response)
+                except ToolCallProtocolError as exc:
+                    counters.protocol_errors += 1
+                    error_metadata = exc.audit_metadata()
+                    warnings.append(f"tool_runtime_protocol_error:{exc.reason_code}")
+                    trace_steps.append(
+                        {
+                            "step": round_idx + 1,
+                            "tool": "tool_call_protocol_error",
+                            **error_metadata,
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                    emit(
+                        "tool_call_protocol_error",
+                        "error",
+                        "工具调用参数无效",
+                        detail="模型返回的工具参数不完整，正在安全恢复",
+                        payload=error_metadata,
+                    )
+                    if exc.content:
+                        messages.append({"role": "assistant", "content": exc.content})
+                    if counters.protocol_errors > _MAX_PROTOCOL_ERRORS:
+                        trace_steps.append(
+                            {
+                                "step": round_idx + 1,
+                                "tool": "tool_call_protocol_exhausted",
+                                "code": ToolRuntimeProtocolExhaustedError.code,
+                                "timestamp": utc_now_iso(),
+                            }
+                        )
+                        emit(
+                            "tool_call_protocol_exhausted",
+                            "error",
+                            "工具调用恢复失败",
+                            detail="模型连续返回无效工具参数，本次执行已安全停止",
+                            payload={"code": ToolRuntimeProtocolExhaustedError.code},
+                        )
+                        raise ToolRuntimeProtocolExhaustedError(
+                            "tool_call_protocol_exhausted: 模型连续返回无效工具参数，本次执行已安全停止，可重试或缩小单次生成内容",
+                            partial_trace=_build_partial_trace(
+                                trace_steps,
+                                dispatch_ctx,
+                                warnings=warnings,
+                                total_duration_ms=int((time.monotonic() - total_start) * 1000),
+                            ),
+                        ) from exc
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": build_tool_call_protocol_nudge(exc),
+                        }
+                    )
+                    trace_steps.append(
+                        {
+                            "step": round_idx + 1,
+                            "tool": "tool_call_protocol_retry",
+                            "retry": counters.protocol_errors,
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                    emit(
+                        "tool_call_protocol_retry",
+                        "running",
+                        "正在重新生成工具调用",
+                        detail=f"协议恢复 {counters.protocol_errors}/{_MAX_PROTOCOL_ERRORS}",
+                        payload={"retry": counters.protocol_errors},
+                    )
+                    continue
                 if _general_run_cancel_requested(host_conn, run_id):
                     return _cancelled_result()
                 tool_calls = response.get("tool_calls") or []
@@ -3154,6 +3250,24 @@ def run_tool_runtime_agent(
                                 ),
                             )
                         continue
+                    if counters.protocol_errors:
+                        protocol_recovered_once = True
+                        warnings.append("tool_call_protocol_recovered")
+                        trace_steps.append(
+                            {
+                                "step": round_idx + 1,
+                                "tool": "tool_call_protocol_recovered",
+                                "retries": counters.protocol_errors,
+                                "timestamp": utc_now_iso(),
+                            }
+                        )
+                        emit(
+                            "tool_call_protocol_recovered",
+                            "done",
+                            "工具调用已恢复",
+                            detail="模型已返回合法响应",
+                            payload={"retries": counters.protocol_errors},
+                        )
                     counters.protocol_errors = 0
 
                     if (
@@ -3283,9 +3397,81 @@ def run_tool_runtime_agent(
                             )
                         continue
 
+                    if protocol_recovered_once:
+                        task_counts = dispatch_ctx.task_state.counts()
+                        unfinished_tasks = int(task_counts.get("pending") or 0) + int(
+                            task_counts.get("in_progress") or 0
+                        )
+                        if unfinished_tasks:
+                            recovery_continuation_retries += 1
+                            if "tool_call_protocol_recovery_task_incomplete" not in warnings:
+                                warnings.append("tool_call_protocol_recovery_task_incomplete")
+                            trace_steps.append(
+                                {
+                                    "step": round_idx + 1,
+                                    "tool": "tool_call_protocol_continuation_required",
+                                    "retry": recovery_continuation_retries,
+                                    "unfinished_tasks": unfinished_tasks,
+                                    "timestamp": utc_now_iso(),
+                                }
+                            )
+                            emit(
+                                "tool_call_protocol_continuation_required",
+                                "running",
+                                "恢复后继续完成任务",
+                                detail="模型尝试在运行任务完成前结束，已要求继续执行",
+                                payload={
+                                    "retry": recovery_continuation_retries,
+                                    "unfinished_tasks": unfinished_tasks,
+                                },
+                            )
+                            if recovery_continuation_retries > _MAX_RECOVERY_CONTINUATION_RETRIES:
+                                raise DeepAgentError(
+                                    "tool runtime recovery ended with unfinished tasks",
+                                    partial_trace=_build_partial_trace(
+                                        trace_steps,
+                                        dispatch_ctx,
+                                        warnings=warnings,
+                                        total_duration_ms=int((time.monotonic() - total_start) * 1000),
+                                    ),
+                                )
+                            if content:
+                                messages.append({"role": "assistant", "content": content})
+                            messages.append(
+                                {
+                                    "role": "user",
+                                    "content": (
+                                        "[系统] 你在协议恢复前创建的任务仍处于 pending/in_progress，不能结束本轮。"
+                                        "请继续原用户请求，优先检查并修复已有 /work 内容，不要无理由从头重写。"
+                                        "如果用户要求可下载文件，必须先验证真实文件已生成到 /output 并发布；"
+                                        "然后用 task_update 标记 completed，最后再给出与原请求相关的答复。"
+                                        "不要用问候语或无关内容结束。"
+                                    ),
+                                }
+                            )
+                            continue
+
                     output_text = content or "任务完成。"
                     break
                 counters.constrained_stall_rounds = 0
+                if counters.protocol_errors:
+                    protocol_recovered_once = True
+                    warnings.append("tool_call_protocol_recovered")
+                    trace_steps.append(
+                        {
+                            "step": round_idx + 1,
+                            "tool": "tool_call_protocol_recovered",
+                            "retries": counters.protocol_errors,
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                    emit(
+                        "tool_call_protocol_recovered",
+                        "done",
+                        "工具调用已恢复",
+                        detail="模型已返回合法工具参数",
+                        payload={"retries": counters.protocol_errors},
+                    )
                 counters.protocol_errors = 0
 
                 remaining_tool_budget = max_steps - counters.tool_calls_executed
@@ -3341,7 +3527,9 @@ def run_tool_runtime_agent(
                 )
                 blocked_after_bootstrap = False
 
-                for tool_call in tool_calls:
+                parsed_tool_args = (response.get("parsed_tool_args") or [])[:len(tool_calls)]
+
+                for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
                     if _general_run_cancel_requested(host_conn, run_id):
                         return _cancelled_result()
                     counters.tool_calls_executed += 1
@@ -3354,24 +3542,6 @@ def run_tool_runtime_agent(
                     if budget_shadow_enabled:
                         counters.record_shadow_tool_call(budget_class)
                     setattr(dispatch_ctx, "current_tool_call_id", str(tool_call.get("id") or ""))
-                    try:
-                        tool_args = json.loads(function.get("arguments") or "{}")
-                    except (json.JSONDecodeError, TypeError) as exc:
-                        tool_result = json.dumps({"ok": False, "error": f"参数 JSON 解析失败: {exc}"}, ensure_ascii=False)
-                        if budget_shadow_enabled:
-                            counters.record_shadow_tool_result(
-                                budget_class,
-                                ok=False,
-                                preview=tool_result[:800],
-                            )
-                        messages.append(
-                            {
-                                "role": "tool",
-                                "tool_call_id": tool_call.get("id"),
-                                "content": tool_result,
-                            }
-                        )
-                        continue
 
                     _record_required_coverage_event(
                         dispatch_ctx,
