@@ -1093,8 +1093,17 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
   const warningSummary = summarizeWarnings(warnings);
   const activityDetails = uniqueByKey(consumedTools.flatMap((tool) => tool.details));
   const bodies = consumedTools.map(bodyFromTool).filter((body): body is TurnBody => Boolean(body));
+  const hasDefaultAgentChatInlineBody = consumedTools.some((tool) => (
+    tool.isDefaultAgentChatInline
+    && bodies.some((body) => body.key === `${tool.toolCallId}:formatted-output`)
+  ));
   const resultUnits = Array.from(resultUnitMap.values());
-  const summaryFromText = textSummaryFromBlocks(assistantText, { allowStructured: !resultUnits.length && bodies.length === 0 });
+  // chat_inline already renders the model output as the canonical turn body.
+  // Its adjacent assistant text is the streaming/persistence copy, not a second
+  // user-facing summary.
+  const summaryFromText = hasDefaultAgentChatInlineBody
+    ? ""
+    : textSummaryFromBlocks(assistantText, { allowStructured: !resultUnits.length && bodies.length === 0 });
   const outputSummary = summarizeText(consumedTools.map((tool) => tool.formattedOutput).filter(Boolean).join("\n\n"));
   const hasArtifactGroup = resultUnits.length > 1;
   const hasArtifactResult = resultUnits.length > 0;
