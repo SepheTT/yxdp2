@@ -169,6 +169,90 @@ test("default agent chat_inline keeps full body and does not promote artifact pa
   assert(view.consumedToolCallIds.includes("tool-inline"));
 });
 
+test("short default agent chat_inline text renders once without a derived summary", () => {
+  const output = "你好！😊 我在呢，一切正常。有什么需要帮忙的随时说～";
+  const message: MessageLike = {
+    id: "m-inline-short-text",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "tool-inline-short-text",
+          toolName: "default_agent",
+          state: "result",
+          result: toolResult({
+            output,
+            output_format: "text",
+            answer_surface: "chat_inline",
+            surface_reason: "ordinary_answer",
+            artifacts: [],
+            artifact_metas: [],
+            answer_projection: undefined,
+          }),
+        },
+      },
+      { type: "text", text: output },
+    ],
+  };
+
+  const view = derive(message);
+
+  assert(view.kind === "text_result");
+  assert(view.bodies.length === 1);
+  assert(view.bodies[0].type === "text");
+  assert(view.bodies[0].content === output);
+  assert(!view.summary);
+});
+
+test("short structured chat_inline markdown does not add a stripped list summary", () => {
+  const output = [
+    "你好！😊 沙箱一切正常，随时可以为你效劳。",
+    "",
+    "有什么需要我帮忙的吗？比如：",
+    "",
+    "- **知识库检索** — 查询药品、PPI 点评、临床指南等信息",
+    "- **文件分析** — 上传 Excel/CSV 做处方点评或数据统计",
+    "- **文档输出** — 生成报告、表格、图表或可下载文件",
+    "- **调用技能** — 运行平台上已有的自动化 Skill",
+    "- **网络搜索** — 查询最新公开信息（可用时）",
+    "",
+    "直接告诉我就好！",
+  ].join("\n");
+  const message: MessageLike = {
+    id: "m-inline-short-markdown",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "tool-inline-short-markdown",
+          toolName: "default_agent",
+          state: "result",
+          result: toolResult({
+            output,
+            output_format: "markdown",
+            answer_surface: "chat_inline",
+            surface_reason: "ordinary_answer",
+            artifacts: [],
+            artifact_metas: [],
+            answer_projection: undefined,
+          }),
+        },
+      },
+      { type: "text", text: output },
+    ],
+  };
+
+  const view = derive(message);
+
+  assert(view.kind === "text_result");
+  assert(view.bodies.length === 1);
+  assert(view.bodies[0].type === "markdown");
+  assert(view.bodies[0].content === output);
+  assert(!view.summary);
+});
+
 test("default agent artifact with trace warning becomes partial success and consumes text/tool", () => {
   const message: MessageLike = {
     id: "m-weather",
