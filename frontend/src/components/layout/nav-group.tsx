@@ -124,7 +124,7 @@ function SidebarMenuCollapsible({
   return (
     <Collapsible
       asChild
-      defaultOpen={checkIsActive(pathname, query, item, true)}
+      defaultOpen
       className='group/collapsible'
     >
       <SidebarMenuItem>
