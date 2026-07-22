@@ -1598,7 +1598,8 @@ def _resolve_network_tools_enabled(
     agent_policy: dict[str, Any],
     warnings: list[str],
 ) -> bool:
-    if (agent_policy or {}).get("network_enabled") is not True:
+    policy = agent_policy or {}
+    if policy.get("web_tools_enabled") is not True and policy.get("network_enabled") is not True:
         return False
     if not bool(getattr(get_settings(), "tool_runtime_network_tools_enabled", False)):
         warnings.append("tool_runtime_network_tools_disabled")

@@ -95,9 +95,10 @@ class TestDefaultAgentChatService(unittest.TestCase):
     def test_bootstrap_refreshes_logic_notes_and_skill_md_with_artifact_rules(self) -> None:
         from app.services import default_agent_chat_service as service
 
-        captured: dict[str, list] = {"version_payloads": [], "version_queries": []}
+        captured: dict[str, list] = {"queries": [], "version_payloads": [], "version_queries": []}
 
         def fake_execute(_conn, _query, params=()):
+            captured["queries"].append(_query)
             if isinstance(params, dict) and params.get("skill_version_id"):
                 captured["version_payloads"].append(params)
                 captured["version_queries"].append(_query)
@@ -131,6 +132,8 @@ class TestDefaultAgentChatService(unittest.TestCase):
         for payload in captured["version_payloads"]:
             agent_policy = json.loads(payload["agent_policy_json"])
             self.assertEqual(agent_policy["max_steps"], 300)
+            self.assertIs(agent_policy["web_tools_enabled"], True)
+            self.assertIs(agent_policy["network_enabled"], False)
             tool_runtime_tools = json.loads(payload["tool_runtime_tools_json"])
             self.assertEqual(tool_runtime_tools["schema_version"], "tool_runtime_tools_v1")
             self.assertEqual(tool_runtime_tools["enabled_tools"], ["search_skill_kb"])
@@ -139,7 +142,12 @@ class TestDefaultAgentChatService(unittest.TestCase):
             captured["version_queries"][0],
         )
         self.assertNotIn("tool_runtime_tools_json = NULL", captured["version_queries"][0])
-        self.assertEqual(json.loads(row["agent_policy_json"])["max_steps"], 300)
+        self.assertIn("'system', 'system', 'system'", captured["queries"][0])
+        self.assertIn("visibility_scope = 'system'", captured["queries"][0])
+        row_policy = json.loads(row["agent_policy_json"])
+        self.assertEqual(row_policy["max_steps"], 300)
+        self.assertIs(row_policy["web_tools_enabled"], True)
+        self.assertIs(row_policy["network_enabled"], False)
 
 
 if __name__ == "__main__":

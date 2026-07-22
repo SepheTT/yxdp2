@@ -236,7 +236,7 @@ class TestToolRuntimeNetworkTools(unittest.TestCase):
             {"ok": False, "error": "web_search_not_configured"},
         )
 
-    def test_policy_gate_requires_skill_network_and_global_flag(self):
+    def test_policy_gate_requires_chat_or_skill_grant_and_global_flag(self):
         from app.services.deep_agent_tool_runtime_service import _resolve_network_tools_enabled
 
         warnings: list[str] = []
@@ -256,6 +256,15 @@ class TestToolRuntimeNetworkTools(unittest.TestCase):
             "app.services.deep_agent_tool_runtime_service.get_settings",
             return_value=SimpleNamespace(tool_runtime_network_tools_enabled=True),
         ):
+            self.assertTrue(
+                _resolve_network_tools_enabled(
+                    agent_policy={
+                        "web_tools_enabled": True,
+                        "network_enabled": False,
+                    },
+                    warnings=[],
+                )
+            )
             self.assertTrue(
                 _resolve_network_tools_enabled(
                     agent_policy={"network_enabled": True},
