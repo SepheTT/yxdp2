@@ -46,6 +46,12 @@ from app.services.trace_view_service import (
     build_general_run_trace_payload,
     parse_general_run_trace_view,
 )
+from app.services.tool_call_protocol import (
+    ToolCallProtocolError,
+    ToolCallProtocolExhaustedError,
+    build_tool_call_protocol_nudge,
+    validate_tool_call_response,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -2726,6 +2732,7 @@ def _semantic_rerank(top_k: list[dict], query: str, query_tokens: list[str]) -> 
 # ─── Execution dispatch ──────────────────────────────────────────────
 
 _DEFAULT_MAX_TOOL_ROUNDS = 30
+_MAX_TOOL_CALL_PROTOCOL_ERRORS = 2
 
 
 def _build_skill_runtime_tools(
@@ -3179,6 +3186,204 @@ def _coerce_message_content(content: Any) -> str:
     return str(content)
 
 
+def _tool_call_attempt_generation_params(
+    generation_params: dict[str, Any],
+    *,
+    response: dict[str, Any] | None = None,
+    error: ToolCallProtocolError | None = None,
+) -> dict[str, Any]:
+    audit_params = dict(generation_params)
+    if response is not None:
+        audit_params["finish_reason"] = response.get("finish_reason")
+        audit_params["sse_done_seen"] = response.get("sse_done_seen")
+        audit_params["tool_call_count"] = len(response.get("tool_calls") or [])
+    if error is not None:
+        audit_params["finish_reason"] = error.finish_reason
+        audit_params["sse_done_seen"] = error.sse_done_seen
+        audit_params["tool_call_protocol"] = error.audit_metadata()
+    return audit_params
+
+
+def _parse_non_stream_tool_response(
+    body: Any,
+    *,
+    strip_think: bool,
+) -> dict[str, Any]:
+    if not isinstance(body, dict):
+        raise ToolCallProtocolError(
+            "tool_call_response_not_object",
+            "chat completion response must be an object",
+        )
+    choices = body.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ToolCallProtocolError(
+            "tool_call_response_choices_missing",
+            "chat completion response must contain a choice",
+        )
+    choice = choices[0]
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise ToolCallProtocolError(
+            "tool_call_response_message_missing",
+            "chat completion choice must contain a message",
+            finish_reason=str(choice.get("finish_reason")) if choice.get("finish_reason") is not None else None,
+        )
+    content = _coerce_message_content(message.get("content", ""))
+    content = _sanitize_user_visible_llm_text(content, strip_think=strip_think)
+    usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+    return validate_tool_call_response(
+        {
+            "content": content.strip(),
+            "tool_calls": message.get("tool_calls") or None,
+            "finish_reason": (
+                str(choice.get("finish_reason"))
+                if choice.get("finish_reason") is not None
+                else None
+            ),
+            "sse_done_seen": None,
+            "usage": usage,
+        }
+    )
+
+
+def _parse_stream_tool_response(
+    response_text: str,
+    *,
+    strip_think: bool,
+) -> dict[str, Any]:
+    """Assemble one complete streaming response before protocol validation."""
+
+    content_parts: list[str] = []
+    tool_calls_map: dict[int, dict[str, Any]] = {}
+    finish_reason: str | None = None
+    sse_done_seen = False
+    usage: dict[str, Any] = {}
+    invalid_fragment: tuple[int, str | None] | None = None
+
+    for raw_line in response_text.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("data: "):
+            continue
+        data_str = line[6:]
+        if data_str == "[DONE]":
+            sse_done_seen = True
+            break
+        try:
+            chunk = _json.loads(data_str)
+        except (_json.JSONDecodeError, TypeError):
+            # Preserve existing compatibility with provider heartbeat/noise lines.
+            continue
+        if not isinstance(chunk, dict):
+            continue
+        if isinstance(chunk.get("usage"), dict):
+            usage = chunk["usage"]
+        choices = chunk.get("choices")
+        if not isinstance(choices, list):
+            continue
+        for choice in choices:
+            if not isinstance(choice, dict):
+                continue
+            if choice.get("finish_reason") is not None:
+                finish_reason = str(choice.get("finish_reason"))
+            delta = choice.get("delta")
+            if not isinstance(delta, dict):
+                continue
+
+            content_delta = _coerce_message_content(delta.get("content"))
+            if content_delta:
+                content_parts.append(content_delta)
+
+            raw_tool_deltas = delta.get("tool_calls") or []
+            if not isinstance(raw_tool_deltas, list):
+                raise ToolCallProtocolError(
+                    "tool_call_delta_not_list",
+                    "streaming tool_calls delta must be a list",
+                    finish_reason=finish_reason,
+                    sse_done_seen=sse_done_seen,
+                    usage=usage,
+                )
+            for raw_tool_delta in raw_tool_deltas:
+                if not isinstance(raw_tool_delta, dict):
+                    raise ToolCallProtocolError(
+                        "tool_call_delta_not_object",
+                        "streaming tool call delta must be an object",
+                        finish_reason=finish_reason,
+                        sse_done_seen=sse_done_seen,
+                        usage=usage,
+                    )
+                try:
+                    index = int(raw_tool_delta.get("index", 0))
+                except (TypeError, ValueError) as exc:
+                    raise ToolCallProtocolError(
+                        "tool_call_index_invalid",
+                        "streaming tool call index must be an integer",
+                        finish_reason=finish_reason,
+                        sse_done_seen=sse_done_seen,
+                        usage=usage,
+                    ) from exc
+                if index not in tool_calls_map:
+                    tool_calls_map[index] = {
+                        "id": "",
+                        "type": "function",
+                        "function": {"name": "", "arguments": ""},
+                        "_arg_parts": [],
+                    }
+                entry = tool_calls_map[index]
+                if raw_tool_delta.get("id"):
+                    entry["id"] = raw_tool_delta["id"]
+                if raw_tool_delta.get("type"):
+                    entry["type"] = raw_tool_delta["type"]
+                function_delta = raw_tool_delta.get("function") or {}
+                if not isinstance(function_delta, dict):
+                    invalid_fragment = (index, None)
+                    continue
+                if function_delta.get("name"):
+                    entry["function"]["name"] = function_delta["name"]
+                arguments_delta = function_delta.get("arguments")
+                if arguments_delta is not None:
+                    if not isinstance(arguments_delta, str):
+                        invalid_fragment = (
+                            index,
+                            str(entry["function"].get("name") or "")[:128] or None,
+                        )
+                    else:
+                        entry["_arg_parts"].append(arguments_delta)
+
+    full_content = "".join(content_parts)
+    full_content = _sanitize_user_visible_llm_text(full_content, strip_think=strip_think).strip()
+
+    if invalid_fragment is not None:
+        index, tool_name = invalid_fragment
+        raise ToolCallProtocolError(
+            "tool_call_arguments_fragment_not_string",
+            "streaming tool argument fragments must be strings",
+            content=full_content,
+            finish_reason=finish_reason,
+            sse_done_seen=sse_done_seen,
+            tool_index=index,
+            tool_name=tool_name,
+            usage=usage,
+        )
+
+    assembled_tools: list[dict[str, Any]] | None = None
+    if tool_calls_map:
+        assembled_tools = []
+        for index in sorted(tool_calls_map):
+            entry = tool_calls_map[index]
+            entry["function"]["arguments"] = "".join(entry.pop("_arg_parts"))
+            assembled_tools.append(entry)
+
+    return validate_tool_call_response(
+        {
+            "content": full_content,
+            "tool_calls": assembled_tools,
+            "finish_reason": finish_reason,
+            "sse_done_seen": sse_done_seen,
+            "usage": usage,
+        }
+    )
+
+
 def _call_llm_with_tools(
     messages: list[dict[str, Any]],
     tools: list[dict[str, Any]],
@@ -3189,7 +3394,7 @@ def _call_llm_with_tools(
     force_tool: bool = False,
     source_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Call LLM with optional tools, aligned with _call_llm_raw retry behavior."""
+    """Call the LLM and return only a fully validated assistant response."""
     settings = get_settings()
 
     if not settings.llm_enabled or settings.llm_mock_mode:
@@ -3250,7 +3455,6 @@ def _call_llm_with_tools(
     }
 
     attempts = max(1, settings.llm_retry_attempts + 1)
-    resp: Optional[httpx.Response] = None
     last_error: Optional[Exception] = None
     logical_call_id = new_logical_call_id()
     req_hash = request_hash(payload)
@@ -3267,13 +3471,54 @@ def _call_llm_with_tools(
                 )
                 status_code = getattr(resp, "status_code", None)
                 resp.raise_for_status()
-                usage = {}
-                if not payload.get("stream"):
-                    try:
-                        body = resp.json()
-                        usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
-                    except Exception:
-                        usage = {}
+                try:
+                    if payload.get("stream"):
+                        parsed_response = _parse_stream_tool_response(
+                            resp.text,
+                            strip_think=settings.llm_reasoning_split,
+                        )
+                    else:
+                        parsed_response = _parse_non_stream_tool_response(
+                            resp.json(),
+                            strip_think=settings.llm_reasoning_split,
+                        )
+                except ToolCallProtocolError as exc:
+                    record_chat_completion_attempt(
+                        target,
+                        logical_call_id=logical_call_id,
+                        retry_index=attempt,
+                        request_hash_value=req_hash,
+                        status_code=status_code,
+                        elapsed_ms=int((time.monotonic() - started) * 1000),
+                        usage=exc.usage,
+                        error=exc,
+                        generation_params=_tool_call_attempt_generation_params(
+                            generation_params,
+                            error=exc,
+                        ),
+                    )
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    protocol_error = ToolCallProtocolError(
+                        "tool_call_response_parse_error",
+                        "chat completion response could not be parsed",
+                        sse_done_seen=False if payload.get("stream") else None,
+                    )
+                    record_chat_completion_attempt(
+                        target,
+                        logical_call_id=logical_call_id,
+                        retry_index=attempt,
+                        request_hash_value=req_hash,
+                        status_code=status_code,
+                        elapsed_ms=int((time.monotonic() - started) * 1000),
+                        usage={},
+                        error=protocol_error,
+                        generation_params=_tool_call_attempt_generation_params(
+                            generation_params,
+                            error=protocol_error,
+                        ),
+                    )
+                    raise protocol_error from exc
                 record_chat_completion_attempt(
                     target,
                     logical_call_id=logical_call_id,
@@ -3281,12 +3526,14 @@ def _call_llm_with_tools(
                     request_hash_value=req_hash,
                     status_code=status_code,
                     elapsed_ms=int((time.monotonic() - started) * 1000),
-                    usage=usage,
+                    usage=parsed_response.get("usage") or {},
                     error=None,
-                    generation_params=generation_params,
+                    generation_params=_tool_call_attempt_generation_params(
+                        generation_params,
+                        response=parsed_response,
+                    ),
                 )
-                last_error = None
-                break
+                return parsed_response
             except (
                 httpx.TimeoutException,
                 httpx.ConnectError,
@@ -3331,82 +3578,7 @@ def _call_llm_with_tools(
                 else:
                     raise
 
-    if last_error is not None or resp is None:
-        raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
-
-    if not payload.get("stream"):
-        body = resp.json()
-        message = body.get("choices", [{}])[0].get("message", {})
-        content = _coerce_message_content(message.get("content", ""))
-        content = _sanitize_user_visible_llm_text(
-            content,
-            strip_think=settings.llm_reasoning_split,
-        )
-        return {
-            "content": content.strip(),
-            "tool_calls": message.get("tool_calls") or None,
-        }
-
-    # ── Streaming: assemble SSE chunks into a complete message ──
-    content_parts: list[str] = []
-    tool_calls_map: dict[int, dict] = {}  # index → {id, name, arguments_parts[]}
-
-    for line in resp.text.split("\n"):
-        line = line.strip()
-        if not line.startswith("data: "):
-            continue
-        data_str = line[6:]
-        if data_str == "[DONE]":
-            break
-        try:
-            chunk = _json.loads(data_str)
-        except (_json.JSONDecodeError, TypeError):
-            continue
-        delta = chunk.get("choices", [{}])[0].get("delta", {})
-
-        # Content
-        c = delta.get("content")
-        if c:
-            content_parts.append(c)
-
-        # Tool calls
-        for tc in delta.get("tool_calls", []):
-            idx = tc.get("index", 0)
-            if idx not in tool_calls_map:
-                tool_calls_map[idx] = {
-                    "id": tc.get("id", ""),
-                    "type": "function",
-                    "function": {"name": "", "arguments": ""},
-                    "_arg_parts": [],
-                }
-            entry = tool_calls_map[idx]
-            if tc.get("id"):
-                entry["id"] = tc["id"]
-            fn = tc.get("function", {})
-            if fn.get("name"):
-                entry["function"]["name"] = fn["name"]
-            if fn.get("arguments") is not None:
-                entry["_arg_parts"].append(fn["arguments"])
-
-    # Assemble
-    full_content = "".join(content_parts)
-    full_content = _sanitize_user_visible_llm_text(
-        full_content,
-        strip_think=settings.llm_reasoning_split,
-    )
-
-    assembled_tools = None
-    if tool_calls_map:
-        assembled_tools = []
-        for idx in sorted(tool_calls_map):
-            entry = tool_calls_map[idx]
-            entry["function"]["arguments"] = "".join(entry.pop("_arg_parts"))
-            assembled_tools.append(entry)
-
-    return {
-        "content": full_content.strip(),
-        "tool_calls": assembled_tools,
-    }
+    raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
 
 
 def _execute_default(
@@ -3457,6 +3629,9 @@ def _execute_default(
     ]
     executors = tool_executors or {}
     tool_trace: list[dict] = []  # Collect tool call trace for audit
+    protocol_trace: list[dict[str, Any]] = []
+    runtime_warnings: list[str] = []
+    protocol_errors = 0
     _TOOL_RESULT_HISTORY_LIMIT = 2000  # Truncate older tool results in message history
 
     # ── Tool-name → human-readable label for progress events ──
@@ -3468,7 +3643,14 @@ def _execute_default(
         "run_script": "正在执行脚本",
     }
 
-    def _emit_progress(label: str, detail: str = "") -> None:
+    def _emit_progress(
+        label: str,
+        detail: str = "",
+        *,
+        event_type: str = "tool_call",
+        status: str = "running",
+        payload: dict[str, Any] | None = None,
+    ) -> None:
         """Write a progress event visible to the Chat SSE stream."""
         if not run_id:
             return
@@ -3478,10 +3660,11 @@ def _execute_default(
             with _gc() as _c:
                 append_general_run_event(
                     _c, run_id,
-                    event_type="tool_call",
-                    status="running",
+                    event_type=event_type,
+                    status=status,
                     label=label,
                     detail=detail,
+                    payload=payload or {},
                 )
                 _c.commit()
         except Exception:
@@ -3497,22 +3680,116 @@ def _execute_default(
                 if msg.get("role") == "tool" and len(msg.get("content", "")) > _TOOL_RESULT_HISTORY_LIMIT:
                     msg["content"] = msg["content"][:_TOOL_RESULT_HISTORY_LIMIT] + "\n...[历史结果已压缩]"
 
-        response = _call_llm_with_tools(
-            messages,
-            tools,
-            model=model,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            source_context={
-                "source_kind": "general_run",
-                "source_id": run_id or "unknown",
-                "general_run_id": run_id,
-            },
-        )
+        try:
+            response = _call_llm_with_tools(
+                messages,
+                tools,
+                model=model,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                source_context={
+                    "source_kind": "general_run",
+                    "source_id": run_id or "unknown",
+                    "general_run_id": run_id,
+                },
+            )
+            # Keep the same boundary active when tests or future callers mock
+            # the provider wrapper and return an unvalidated response.
+            response = validate_tool_call_response(response)
+        except ToolCallProtocolError as exc:
+            protocol_errors += 1
+            error_metadata = exc.audit_metadata()
+            protocol_trace.append(
+                {
+                    "round": _round + 1,
+                    "event": "tool_call_protocol_error",
+                    **error_metadata,
+                }
+            )
+            runtime_warnings.append(f"tool_call_protocol_error:{exc.reason_code}")
+            _emit_progress(
+                "工具调用参数无效",
+                "模型返回的工具参数不完整，正在安全恢复",
+                event_type="tool_call_protocol_error",
+                status="error",
+                payload=error_metadata,
+            )
+            if exc.content:
+                messages.append({"role": "assistant", "content": exc.content})
+            if protocol_errors > _MAX_TOOL_CALL_PROTOCOL_ERRORS:
+                protocol_trace.append(
+                    {
+                        "round": _round + 1,
+                        "event": "tool_call_protocol_exhausted",
+                        "code": ToolCallProtocolExhaustedError.code,
+                    }
+                )
+                _emit_progress(
+                    "工具调用恢复失败",
+                    "模型连续返回无效工具参数，本次执行已安全停止",
+                    event_type="tool_call_protocol_exhausted",
+                    status="error",
+                    payload={"code": ToolCallProtocolExhaustedError.code},
+                )
+                raise ToolCallProtocolExhaustedError(
+                    "tool_call_protocol_exhausted: 模型连续返回无效工具参数，本次执行已安全停止，可重试或缩小单次生成内容",
+                    partial_trace={
+                        "tool_calls": tool_trace,
+                        "protocol_events": protocol_trace,
+                        "warnings": runtime_warnings,
+                    },
+                ) from exc
+            messages.append(
+                {
+                    "role": "user",
+                    "content": build_tool_call_protocol_nudge(exc),
+                }
+            )
+            protocol_trace.append(
+                {
+                    "round": _round + 1,
+                    "event": "tool_call_protocol_retry",
+                    "retry": protocol_errors,
+                }
+            )
+            _emit_progress(
+                "正在重新生成工具调用",
+                f"协议恢复 {protocol_errors}/{_MAX_TOOL_CALL_PROTOCOL_ERRORS}",
+                event_type="tool_call_protocol_retry",
+                payload={"retry": protocol_errors},
+            )
+            continue
+
+        if protocol_errors:
+            protocol_trace.append(
+                {
+                    "round": _round + 1,
+                    "event": "tool_call_protocol_recovered",
+                    "retries": protocol_errors,
+                }
+            )
+            runtime_warnings.append("tool_call_protocol_recovered")
+            _emit_progress(
+                "工具调用已恢复",
+                "模型已返回合法工具参数",
+                event_type="tool_call_protocol_recovered",
+                status="done",
+                payload={"retries": protocol_errors},
+            )
+            protocol_errors = 0
+
         tool_calls = response.get("tool_calls") or []
         if not tool_calls:
             _emit_progress("正在生成结果", "")
-            return _finalize_default_result(response.get("content", ""), linearrag_trace=linearrag_trace, tool_trace=tool_trace)
+            result = _finalize_default_result(
+                response.get("content", ""),
+                warnings=runtime_warnings,
+                linearrag_trace=linearrag_trace,
+                tool_trace=tool_trace,
+            )
+            if protocol_trace:
+                result.setdefault("trace", {})["tool_call_protocol"] = protocol_trace
+            return result
 
         messages.append(
             {
@@ -3522,24 +3799,10 @@ def _execute_default(
             }
         )
 
-        for tool_call in tool_calls:
+        parsed_tool_args = response.get("parsed_tool_args") or []
+        for tool_call, tool_args in zip(tool_calls, parsed_tool_args):
             function = tool_call.get("function", {})
             tool_name = function.get("name", "")
-            try:
-                tool_args = _json.loads(function.get("arguments") or "{}")
-            except (_json.JSONDecodeError, TypeError) as exc:
-                tool_result = _json.dumps(
-                    {"error": f"参数 JSON 解析失败: {exc}"},
-                    ensure_ascii=False,
-                )
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tool_call.get("id"),
-                        "content": tool_result,
-                    }
-                )
-                continue
 
             executor = executors.get(tool_name)
             if executor is None:
@@ -3588,12 +3851,15 @@ def _execute_default(
             "general_run_id": run_id,
         },
     )
-    return _finalize_default_result(
+    result = _finalize_default_result(
         response.get("content", ""),
-        warnings=["tool_loop_max_rounds_reached"],
+        warnings=[*runtime_warnings, "tool_loop_max_rounds_reached"],
         linearrag_trace=linearrag_trace,
         tool_trace=tool_trace,
     )
+    if protocol_trace:
+        result.setdefault("trace", {})["tool_call_protocol"] = protocol_trace
+    return result
 
 
 def _extract_explicit_rule_scope(runtime_options: dict[str, Any] | None) -> dict[str, list[str]]:

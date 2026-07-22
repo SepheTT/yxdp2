@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 import unittest
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch, call
@@ -3047,6 +3048,165 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIsNone(result["sandbox_session_id"])
         mock_create_session.assert_not_called()
 
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_protocol_recovery_does_not_accept_final_text_with_unfinished_task(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        captured_messages: list[list[dict]] = []
+        events: list[dict] = []
+
+        responses = [
+            {
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "bad-write",
+                        "function": {"name": "write_file", "arguments": '{"path":"/output/a.txt"'},
+                    }
+                ],
+            },
+            {
+                "content": "",
+                "tool_calls": [_tool_call("task_create", {"subject": "生成文件"}, call_id="task-create")],
+            },
+            {"content": "您好！请问有什么我可以帮您的吗？", "tool_calls": []},
+            {
+                "content": "",
+                "tool_calls": [
+                    _tool_call(
+                        "task_update",
+                        {"task_id": "1", "status": "completed"},
+                        call_id="task-complete",
+                    )
+                ],
+            },
+            {"content": "原任务已完成。", "tool_calls": []},
+        ]
+
+        def _mock_llm(messages, _tools, **_kwargs):
+            captured_messages.append(deepcopy(messages))
+            return responses[len(captured_messages) - 1]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                execution_budget_shadow_enabled=True,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("task-only recovery must not start sandbox")
+            mock_call_llm.side_effect = _mock_llm
+
+            result = run_tool_runtime_agent(
+                run_id="run-protocol-recovery-task-continuation",
+                system_prompt="system",
+                user_input="生成文件",
+                bound_files=[],
+                agent_policy={"max_steps": 8, "task_tools_enabled": True},
+                version_meta={"bundle_root_path": "/bundle"},
+                progress_callback=events.append,
+            )
+
+        self.assertEqual(result["output"], "原任务已完成。")
+        self.assertEqual(result["trace"]["tasks"][0]["status"], "completed")
+        continuation_messages = captured_messages[3]
+        self.assertTrue(
+            any(
+                msg.get("role") == "user" and "不能结束本轮" in str(msg.get("content") or "")
+                for msg in continuation_messages
+            )
+        )
+        self.assertIn(
+            "tool_call_protocol_continuation_required",
+            [event["event_type"] for event in events],
+        )
+        self.assertIn("tool_call_protocol_recovery_task_incomplete", result["warnings"])
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_protocol_recovery_unfinished_task_continuation_is_bounded(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import DeepAgentError, run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("unfinished task guard must not start sandbox")
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "bad-write",
+                            "function": {"name": "write_file", "arguments": '{"path":"/output/a.txt"'},
+                        }
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [_tool_call("task_create", {"subject": "生成文件"}, call_id="task-create")],
+                },
+                {"content": "结束一", "tool_calls": []},
+                {"content": "结束二", "tool_calls": []},
+                {"content": "结束三", "tool_calls": []},
+            ]
+
+            with self.assertRaises(DeepAgentError) as ctx:
+                run_tool_runtime_agent(
+                    run_id="run-protocol-recovery-task-continuation-bounded",
+                    system_prompt="system",
+                    user_input="生成文件",
+                    bound_files=[],
+                    agent_policy={"max_steps": 8, "task_tools_enabled": True},
+                    version_meta={"bundle_root_path": "/bundle"},
+                )
+
+        self.assertIn("unfinished tasks", str(ctx.exception))
+        self.assertEqual(ctx.exception.partial_trace["tasks"][0]["status"], "pending")
+        continuation_steps = [
+            step
+            for step in ctx.exception.partial_trace["steps"]
+            if step.get("tool") == "tool_call_protocol_continuation_required"
+        ]
+        self.assertEqual(len(continuation_steps), 3)
+        mock_create_session.assert_not_called()
+
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
@@ -5160,6 +5320,160 @@ class TestToolRuntimeRunner(unittest.TestCase):
         second_call_messages = mock_call_llm.call_args_list[1].args[0]
         assistant_with_tools = next(msg for msg in second_call_messages if msg.get("role") == "assistant" and msg.get("tool_calls"))
         self.assertEqual(len(assistant_with_tools["tool_calls"]), 1)
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_recovers_from_malformed_tool_call_without_replaying_history(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        captured_messages: list[list[dict]] = []
+        events: list[dict] = []
+
+        def _mock_llm(messages, tools, **_kwargs):
+            captured_messages.append(deepcopy(messages))
+            if len(captured_messages) == 1:
+                return {
+                    "content": "正在准备文件",
+                    "tool_calls": [
+                        {
+                            "id": "bad-call",
+                            "function": {"name": "write_file", "arguments": '{"path":"/output/result.txt"'},
+                        }
+                    ],
+                }
+            return {"content": "done", "tool_calls": []}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                execution_budget_shadow_enabled=True,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("malformed tool call must not start sandbox")
+            mock_call_llm.side_effect = _mock_llm
+
+            result = run_tool_runtime_agent(
+                run_id="run-malformed-recovery",
+                system_prompt="system",
+                user_input="write a file",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={"bundle_root_path": "/bundle"},
+                progress_callback=events.append,
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        self.assertIn("tool_call_protocol_recovered", result["warnings"])
+        self.assertEqual(result["trace"]["execution_budget_shadow"]["usage"]["frame_total_tool_calls"], 0)
+        self.assertFalse(any(msg.get("tool_calls") for msg in captured_messages[1]))
+        self.assertFalse(any(msg.get("role") == "tool" for msg in captured_messages[1]))
+        self.assertTrue(
+            any(
+                msg.get("role") == "user"
+                and "append=true" in str(msg.get("content") or "")
+                for msg in captured_messages[1]
+            )
+        )
+        event_types = [event["event_type"] for event in events]
+        self.assertIn("tool_call_protocol_error", event_types)
+        self.assertIn("tool_call_protocol_retry", event_types)
+        self.assertIn("tool_call_protocol_recovered", event_types)
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_protocol_exhaustion_is_typed_and_side_effect_free(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+    ):
+        from app.services.deep_agent_tool_runtime_service import (
+            ToolRuntimeProtocolExhaustedError,
+            run_tool_runtime_agent,
+        )
+
+        captured_messages: list[list[dict]] = []
+        events: list[dict] = []
+
+        def _mock_llm(messages, tools, **_kwargs):
+            captured_messages.append(deepcopy(messages))
+            return {
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": f"bad-{len(captured_messages)}",
+                        "function": {"name": "write_file", "arguments": "{bad"},
+                    }
+                ],
+            }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+                execution_budget_shadow_enabled=True,
+            )
+            mock_stage_input.return_value = input_dir
+            mock_create_session.side_effect = AssertionError("malformed tool call must not start sandbox")
+            mock_call_llm.side_effect = _mock_llm
+
+            with self.assertRaises(ToolRuntimeProtocolExhaustedError) as ctx:
+                run_tool_runtime_agent(
+                    run_id="run-malformed-exhausted",
+                    system_prompt="system",
+                    user_input="write a file",
+                    bound_files=[],
+                    agent_policy={"max_steps": 4},
+                    version_meta={"bundle_root_path": "/bundle"},
+                    progress_callback=events.append,
+                )
+
+        self.assertEqual(len(captured_messages), 3)
+        self.assertEqual(ctx.exception.code, "tool_call_protocol_exhausted")
+        self.assertEqual(ctx.exception.error_stage, "execution")
+        self.assertTrue(ctx.exception.partial_trace)
+        shadow = ctx.exception.partial_trace["execution_budget_shadow"]
+        self.assertEqual(shadow["usage"]["llm_rounds"], 3)
+        self.assertEqual(shadow["usage"]["frame_total_tool_calls"], 0)
+        self.assertIn(
+            "tool_call_protocol_exhausted",
+            [step.get("tool") for step in ctx.exception.partial_trace["steps"]],
+        )
+        for retry_messages in captured_messages[1:]:
+            self.assertFalse(any(msg.get("tool_calls") for msg in retry_messages))
+            self.assertFalse(any(msg.get("role") == "tool" for msg in retry_messages))
+        self.assertIn("tool_call_protocol_exhausted", [event["event_type"] for event in events])
+        mock_create_session.assert_not_called()
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
