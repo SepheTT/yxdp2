@@ -54,6 +54,7 @@ Local stack rules:
 - Never delete, reset, prune, recreate, or `rm -rf` Colima, Lima disks, Docker data, or `/Volumes/KIOXIA1T/colima`.
 - Startup refuses to continue if the local DB does not contain sentinel skill `chart_qc_0603` (`病历质控0603`), to avoid silently mounting/starting the wrong database.
 - Process logs and pid files live under `storage/dev-processes/`.
+- KB repair has one automatic owner: backend startup. Restarting only `kb-worker` does not run repair; on a long-running backend use the admin `POST /api/v1/kb/repair` endpoint for an explicit repair pass.
 
 ### Backend
 ```bash
