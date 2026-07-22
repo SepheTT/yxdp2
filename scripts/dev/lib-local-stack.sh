@@ -330,6 +330,20 @@ redis_ready() {
   "$(redis_cli_bin)" -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -q PONG
 }
 
+wait_redis() {
+  local timeout="${1:-30}"
+  local start
+  start="$(date +%s)"
+  until redis_ready; do
+    if (( "$(date +%s)" - start > timeout )); then
+      show_port_owner 6379
+      die "Redis did not become ready within ${timeout}s"
+    fi
+    sleep 1
+  done
+  log "Redis ready: 127.0.0.1:6379"
+}
+
 qdrant_ready() {
   curl -fsS --max-time 5 "http://127.0.0.1:6333/healthz" >/dev/null 2>&1
 }
@@ -381,8 +395,7 @@ start_redis() {
   fi
   mkdir -p "$REDIS_DATA_DIR"
   start_daemon redis-local 'exec '"$(redis_server_bin)"' --bind 127.0.0.1 --port 6379 --dir '"$REDIS_DATA_DIR"' --appendonly yes --daemonize no'
-  wait_port 6379 "Redis" 30
-  redis_ready || die "Redis started but ping failed"
+  wait_redis 30
 }
 
 start_qdrant() {

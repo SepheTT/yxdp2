@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 import uuid
+from contextlib import contextmanager
 
 from app.core.database import close_pool, dumps_json, execute, get_conn, init_db, utc_now_iso
 from app.services.chart_qc_baseline_service import (
@@ -20,8 +21,17 @@ class TestChartQcBaselineService(unittest.TestCase):
     def tearDownClass(cls) -> None:
         close_pool()
 
+    @contextmanager
+    def _test_conn(self):
+        """Use the real PostgreSQL schema without committing synthetic rows."""
+        with get_conn() as conn:
+            try:
+                yield conn
+            finally:
+                conn.rollback()
+
     def _insert_run(self, conn, *, duration_ms: int, logical_calls: int, tokens: int) -> str:
-        suffix = uuid.uuid4().hex
+        suffix = f"chart-qc-baseline-test-{uuid.uuid4().hex}"
         case_id = f"case-{suffix}"
         run_id = f"run-{suffix}"
         now = utc_now_iso()
@@ -76,7 +86,7 @@ class TestChartQcBaselineService(unittest.TestCase):
         trace: dict | None = None,
         warning_text: str | None = None,
     ) -> str:
-        suffix = uuid.uuid4().hex
+        suffix = f"chart-qc-baseline-test-{uuid.uuid4().hex}"
         case_id = f"case-{suffix}"
         run_id = f"run-{suffix}"
         now = utc_now_iso()
@@ -113,10 +123,9 @@ class TestChartQcBaselineService(unittest.TestCase):
         return run_id
 
     def test_builds_snapshot_with_shared_fixture_ids(self) -> None:
-        with get_conn() as conn:
+        with self._test_conn() as conn:
             run1 = self._insert_run(conn, duration_ms=1000, logical_calls=2, tokens=200)
             run2 = self._insert_run(conn, duration_ms=3000, logical_calls=4, tokens=400)
-            conn.commit()
             snapshot = build_chart_qc_baseline_snapshot(
                 conn,
                 run_ids=[run1, run2],
@@ -133,9 +142,8 @@ class TestChartQcBaselineService(unittest.TestCase):
         self.assertEqual(snapshot["shared_fixture_hashes"]["shared_ocr_degraded_synthetic_v1"], "sha256:ocr")
 
     def test_requires_two_shared_fixtures(self) -> None:
-        with get_conn() as conn:
+        with self._test_conn() as conn:
             run_id = self._insert_run(conn, duration_ms=1000, logical_calls=1, tokens=100)
-            conn.commit()
             with self.assertRaisesRegex(ValueError, "baseline_requires_two_shared_fixture_ids"):
                 build_chart_qc_baseline_snapshot(
                     conn,
@@ -146,7 +154,7 @@ class TestChartQcBaselineService(unittest.TestCase):
                     )
 
     def test_builds_stabilization_baseline_with_events_and_trace(self) -> None:
-        suffix = uuid.uuid4().hex
+        suffix = f"chart-qc-baseline-test-{uuid.uuid4().hex}"
         case_id = f"case-{suffix}"
         run_id = f"run-{suffix}"
         file_id = f"file-{suffix}"
@@ -172,7 +180,7 @@ class TestChartQcBaselineService(unittest.TestCase):
                 }
             ],
         }
-        with get_conn() as conn:
+        with self._test_conn() as conn:
             execute(
                 conn,
                 "INSERT INTO review_cases(case_id, case_name, patient_id_masked, created_at) VALUES (%s, %s, %s, %s)",
@@ -252,8 +260,6 @@ class TestChartQcBaselineService(unittest.TestCase):
                 """,
                 (f"audit-{uuid.uuid4().hex}", f"logical-{run_id}", run_id, run_id),
             )
-            conn.commit()
-
             snapshot = build_chart_qc_stabilization_baseline(conn, run_ids=[run_id])
 
         self.assertEqual(snapshot["sample"]["run_count"], 1)
@@ -269,7 +275,7 @@ class TestChartQcBaselineService(unittest.TestCase):
         self.assertIn("unit-a", rendered)
 
     def test_event_gap_uses_run_window_not_queue_wait(self) -> None:
-        with get_conn() as conn:
+        with self._test_conn() as conn:
             run_id = self._insert_chart_qc_run(
                 conn,
                 duration_ms=25000,
@@ -300,8 +306,6 @@ class TestChartQcBaselineService(unittest.TestCase):
                 """,
                 (f"evt-{uuid.uuid4().hex}", run_id, "2026-05-14T01:00:25+00:00"),
             )
-            conn.commit()
-
             snapshot = build_chart_qc_stabilization_baseline(conn, run_ids=[run_id])
 
         self.assertEqual(snapshot["metrics"]["max_silent_interval_ms"]["p50"], 25000)
@@ -311,7 +315,7 @@ class TestChartQcBaselineService(unittest.TestCase):
         self.assertFalse(snapshot["runs"][0]["silent_interval_clamped_to_duration"])
 
     def test_event_gap_marks_duration_clamp_when_terminal_event_lags(self) -> None:
-        with get_conn() as conn:
+        with self._test_conn() as conn:
             run_id = self._insert_chart_qc_run(
                 conn,
                 duration_ms=1000,
@@ -334,8 +338,6 @@ class TestChartQcBaselineService(unittest.TestCase):
                 """,
                 (f"evt-{uuid.uuid4().hex}", run_id, "2026-05-14T01:00:01.500000+00:00"),
             )
-            conn.commit()
-
             snapshot = build_chart_qc_stabilization_baseline(conn, run_ids=[run_id])
 
         self.assertEqual(snapshot["runs"][0]["raw_max_silent_interval_ms"], 1500)
@@ -350,7 +352,7 @@ class TestChartQcBaselineService(unittest.TestCase):
             "2026-05-14T01:00:05+00:00",
         ]
         run_ids: list[str] = []
-        with get_conn() as conn:
+        with self._test_conn() as conn:
             for duration_ms, ended_at in zip(durations, end_times):
                 run_id = self._insert_chart_qc_run(
                     conn,
@@ -375,8 +377,6 @@ class TestChartQcBaselineService(unittest.TestCase):
                     """,
                     (f"evt-{uuid.uuid4().hex}", run_id, ended_at),
                 )
-            conn.commit()
-
             snapshot = build_chart_qc_stabilization_baseline(conn, run_ids=run_ids)
 
         self.assertEqual(snapshot["metrics"]["wall_clock_duration_ms"], {"p50": 3000, "p95": 4800, "max": 5000})
@@ -408,9 +408,8 @@ class TestChartQcBaselineService(unittest.TestCase):
                 }
             ],
         }
-        with get_conn() as conn:
+        with self._test_conn() as conn:
             run_id = self._insert_chart_qc_run(conn, status="failed", duration_ms=1000, trace=trace)
-            conn.commit()
             snapshot = build_chart_qc_stabilization_baseline(conn, run_ids=[run_id])
 
         failures = snapshot["json_parse_failures"]
@@ -419,7 +418,7 @@ class TestChartQcBaselineService(unittest.TestCase):
         self.assertEqual(failures["signature_count"], 3)
 
     def test_http_error_pattern_does_not_count_plain_http_context(self) -> None:
-        with get_conn() as conn:
+        with self._test_conn() as conn:
             run_id = self._insert_chart_qc_run(conn, duration_ms=1000)
             for error_kind, error_text in (
                 ("http_client_v2", "provider url https://api.example.invalid/v1/chat"),
@@ -446,15 +445,13 @@ class TestChartQcBaselineService(unittest.TestCase):
                         error_text,
                     ),
                 )
-            conn.commit()
-
             snapshot = build_chart_qc_stabilization_baseline(conn, run_ids=[run_id])
 
         self.assertEqual(snapshot["llm_audit"]["error_attempt_count"], 2)
         self.assertEqual(snapshot["llm_audit"]["http_or_timeout_error_count"], 1)
 
     def test_cancel_latency_with_collapsed_timestamps_is_unmeasurable(self) -> None:
-        with get_conn() as conn:
+        with self._test_conn() as conn:
             run_id = self._insert_chart_qc_run(
                 conn,
                 status="cancelled",
@@ -471,7 +468,6 @@ class TestChartQcBaselineService(unittest.TestCase):
                 """,
                 (f"evt-{uuid.uuid4().hex}", run_id, "2026-05-14T01:00:05+00:00"),
             )
-            conn.commit()
             snapshot = build_chart_qc_stabilization_baseline(conn, run_ids=[run_id])
 
         self.assertIsNone(snapshot["runs"][0]["cancel_to_terminal_ms"])
