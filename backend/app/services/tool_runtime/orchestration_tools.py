@@ -257,13 +257,22 @@ def _list_skills_schema() -> dict[str, Any]:
         "type": "function",
         "function": {
             "name": LIST_SKILLS_TOOL_NAME,
-            "description": "List visible published yxdp2 Skills that the Default Agent may call.",
+            "description": (
+                "List visible published yxdp2 Skills that the Default Agent may call. "
+                "Always provide a focused semantic keyword derived from the requested deliverable. "
+                "A truncated result is incomplete and requires the one allowed narrower retry."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "keyword": {"type": "string", "description": "Optional search keyword."},
+                    "keyword": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Focused semantic keyword for the requested deliverable.",
+                    },
                     "limit": {"type": "integer", "default": _DEFAULT_LIST_LIMIT},
                 },
+                "required": ["keyword"],
                 "additionalProperties": False,
             },
         },
@@ -385,6 +394,12 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 if dispatch_ctx.capability_decision_state.enabled:
                     if truncated:
                         dispatch_ctx.capability_decision_state.record_discovery_failure()
+                        payload.update({
+                            "ok": False,
+                            "code": "capability_discovery_truncated",
+                            "error": "Discovery is incomplete. Retry list_skills once with a narrower keyword.",
+                            "display_summary": f"结果不完整（{len(skills)}/{total}），请缩小关键词",
+                        })
                     else:
                         dispatch_ctx.capability_decision_state.record_pending(skills)
                 return ToolDispatchResult(payload)

@@ -117,12 +117,21 @@ class CapabilityDecisionState:
             return None
         if self.phase == "delivered":
             return None
+        failed = self.phase == "failed"
         return {
             "ok": False,
             "code": "capability_discovery_required",
-            "error": "Protected execution requires a completed list_skills result delivered in a prior LLM round.",
+            "error": (
+                "Discovery is incomplete. Call list_skills once more with a focused keyword before protected execution."
+                if failed
+                else "Protected execution requires a completed list_skills result delivered in a prior LLM round."
+            ),
             "display_title": "需要先完成能力发现",
-            "display_summary": "请先调用 list_skills，并在下一轮选择能力或执行原生工具",
+            "display_summary": (
+                "上次结果不完整，请用更聚焦的关键词重试"
+                if failed
+                else "请先调用 list_skills，并在下一轮选择能力或执行原生工具"
+            ),
         }
 
     def terminalize(self, reason: str) -> None:

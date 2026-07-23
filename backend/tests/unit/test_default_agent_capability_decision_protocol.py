@@ -184,6 +184,11 @@ class CapabilityDecisionRegistryTests(unittest.TestCase):
 
 
 class CapabilityDecisionOrchestrationTests(unittest.TestCase):
+    def test_list_skills_schema_requires_a_focused_keyword(self) -> None:
+        schema = build_orchestration_tool_catalog()["list_skills"].schema["function"]
+        self.assertEqual(schema["parameters"]["required"], ["keyword"])
+        self.assertIn("focused semantic keyword", schema["description"])
+
     @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
     def test_selection_accepts_only_delivered_subset_and_becomes_terminal(self, mock_project) -> None:
         mock_project.return_value = {
@@ -263,9 +268,13 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
         )
 
         self.assertTrue(result.payload["truncated"])
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual(result.payload["code"], "capability_discovery_truncated")
         self.assertEqual(ctx.capability_decision_state.phase, "failed")
         self.assertFalse(ctx.capability_decision_state.deliver_pending_for_round(2))
-        self.assertIsNotNone(ctx.capability_decision_state.discovery_guard_payload())
+        guard = ctx.capability_decision_state.discovery_guard_payload()
+        self.assertIsNotNone(guard)
+        self.assertIn("focused keyword", guard["error"])
 
     @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
     def test_entry_shell_target_returns_cta_without_starting_child(self, mock_project) -> None:
