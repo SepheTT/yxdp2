@@ -3182,6 +3182,15 @@ def run_tool_runtime_agent(
                         break
                     terminal_finalization_started = True
                     round_tool_schemas = []
+                    messages.append({
+                        "role": "system",
+                        "content": (
+                            "The capability decision is terminal. Produce only a concise final status from the "
+                            "tool result already in history. Do not claim that you will or did execute native "
+                            "tools, Python, another Skill, or any fallback after this terminal result. If the "
+                            "child Skill failed, state that failure honestly and suggest retrying later."
+                        ),
+                    })
                 emit(
                     "llm_round_started",
                     "running",

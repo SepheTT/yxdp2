@@ -1963,8 +1963,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
 
         mock_library.return_value = {"items": [candidate("skill-1"), candidate("skill-2")], "total": 2, "page": 1, "page_size": 20}
         tools_by_round: list[list[dict]] = []
+        messages_by_round: list[list[dict]] = []
 
         def llm_side_effect(_messages, tools, **_kwargs):
+            messages_by_round.append(list(_messages))
             tools_by_round.append(list(tools))
             if len(tools_by_round) == 1:
                 return {"content": "", "tool_calls": [_tool_call("list_skills", {"keyword": "candidate"}, call_id="call-list")]}
@@ -2018,6 +2020,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertEqual(result["output"], "请从候选能力中选择。")
         self.assertEqual(len(tools_by_round), 3)
         self.assertEqual(tools_by_round[2], [])
+        self.assertTrue(any(
+            message.get("role") == "system" and "Do not claim that you will or did execute native tools" in str(message.get("content"))
+            for message in messages_by_round[2]
+        ))
         previews = [step["result_preview"] for step in result["trace"]["steps"]]
         self.assertTrue(any("selection_required" in preview for preview in previews))
         self.assertTrue(any("capability_terminal_locked" in preview for preview in previews))
