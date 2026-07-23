@@ -30,6 +30,7 @@
         "scenario": "ambiguous_child_run_selection",
         "session_id": "393bcb98-fdf2-4fd9-aad9-36dbea3ae0ea",
         "run_id": "50a4ad62-bddb-4122-bd64-108c86e7da6c",
+        "observed_at_local_minute": "2026-07-23 14:48 Asia/Shanghai",
         "terminal_state_observed": true,
         "cta_visible": true,
         "cta_labels": [
@@ -43,6 +44,7 @@
         "scenario": "confirmation_required_selection",
         "session_id": "a4610b91-dae6-4ecc-9089-ac537fc4f896",
         "run_id": "8520b7a1-e362-40a4-836e-8d369200349f",
+        "observed_at_local_minute": "2026-07-23 14:54 Asia/Shanghai",
         "terminal_state_observed": true,
         "cta_visible": true,
         "cta_labels": [
@@ -53,6 +55,7 @@
         "scenario": "entry_shell_selection",
         "session_id": "796fdf44-f3ae-4c0e-a2df-d29aa4ef92b0",
         "run_id": "cb767c89-780a-489d-a6eb-4700996b9fd2",
+        "observed_at_local_minute": "2026-07-23 14:56 Asia/Shanghai",
         "terminal_state_observed": true,
         "cta_visible": true,
         "cta_labels": [
@@ -60,7 +63,12 @@
           "通用病历质控 v2",
           "病历质控（样板）"
         ],
-        "cta_kind": "canonical_links"
+        "cta_kind": "canonical_links",
+        "cta_hrefs": [
+          "/skills/5d284e36-8318-40ea-8397-c9f244e57f20/case",
+          "/skills/bc5f383b-205d-485a-9dc3-00ce3d0c65e3/case",
+          "/skills/ef908677-b8ed-4039-b9d4-e885d7c59047/case"
+        ]
       }
     ],
     "historical_artifact_observations": {
