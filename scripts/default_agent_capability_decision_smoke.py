@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Thin, read-only evidence collector for Default Agent capability decisions."""
+"""Deterministic, read-only evidence collector for Default Agent capability decisions."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from app.core.database import get_conn, loads_json
 from app.services.artifact_file_validation import validate_run_artifact_file
@@ -15,14 +15,26 @@ from app.services.capability_library_service import list_capability_library
 from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID
 
 
+SCHEMA_VERSION = "default-agent-capability-decision-evidence/v2"
+EXPECTED_MODEL = "qwen3.6-27b"
+SELECTION_TOOL = "request_skill_selection"
+
+
 def _args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--user-id", required=True)
     parser.add_argument("--ppt-skill-id", required=True)
     parser.add_argument("--ppt-version-id", required=True)
+    parser.add_argument("--ppt-parent-run-id", required=True)
     parser.add_argument("--architecture-skill-id", required=True)
     parser.add_argument("--architecture-version-id", required=True)
+    parser.add_argument("--architecture-parent-run-id", required=True)
+    parser.add_argument("--ambiguous-selection-run-id", required=True)
+    parser.add_argument("--confirmation-selection-run-id", required=True)
     parser.add_argument("--entry-shell-skill-id", required=True)
+    parser.add_argument("--entry-shell-selection-run-id", required=True)
+    parser.add_argument("--requested-target-run-id", required=True)
+    parser.add_argument("--native-after-discovery-run-id", required=True)
     parser.add_argument("--output", required=True, help="JSON evidence output path; a sibling .md is also written")
     return parser.parse_args()
 
@@ -40,7 +52,7 @@ def _events(conn: Any, run_id: str) -> list[dict[str, Any]]:
     rows = _all(
         conn,
         """
-        SELECT seq, event_type, status, label, payload_json
+        SELECT seq, event_type, status, label, detail, payload_json
         FROM general_run_events
         WHERE run_id = %s
         ORDER BY seq
@@ -52,18 +64,111 @@ def _events(conn: Any, run_id: str) -> list[dict[str, Any]]:
     return rows
 
 
-def _tool_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _tool_name(event: dict[str, Any]) -> str:
+    return str((event.get("payload") or {}).get("tool") or "")
+
+
+def _matching_tool_events(
+    events: list[dict[str, Any]],
+    *,
+    event_type: str,
+    tool: str,
+) -> list[dict[str, Any]]:
     return [
-        {
-            "seq": row["seq"],
-            "event_type": row["event_type"],
-            "status": row["status"],
-            "tool": str((row.get("payload") or {}).get("tool") or ""),
-            "synthetic_decision_source": (row.get("payload") or {}).get("synthetic_decision_source"),
-        }
-        for row in events
-        if row["event_type"] in {"tool_call_started", "tool_call_finished", "tool_call_failed"}
+        event
+        for event in events
+        if event["event_type"] == event_type and _tool_name(event) == tool
     ]
+
+
+def _only_event(events: list[dict[str, Any]], *, event_type: str, tool: str) -> dict[str, Any]:
+    matches = _matching_tool_events(events, event_type=event_type, tool=tool)
+    if len(matches) != 1:
+        raise AssertionError(f"expected exactly one {event_type}/{tool}; found {len(matches)}")
+    return matches[0]
+
+
+def _assert_later_llm_round(
+    events: list[dict[str, Any]],
+    *,
+    after_seq: int,
+    before_seq: int,
+    run_id: str,
+) -> None:
+    if not any(
+        event["event_type"] == "llm_round_started"
+        and after_seq < int(event["seq"]) < before_seq
+        for event in events
+    ):
+        raise AssertionError(
+            f"missing later llm_round_started between seq {after_seq} and {before_seq} for {run_id}"
+        )
+
+
+def _assert_no_synthetic_tool_calls(events: list[dict[str, Any]], *, run_id: str) -> None:
+    synthetic = [
+        event
+        for event in events
+        if event["event_type"] in {"tool_call_started", "tool_call_finished", "tool_call_failed"}
+        and (event.get("payload") or {}).get("synthetic_decision_source") not in {None, ""}
+    ]
+    if synthetic:
+        raise AssertionError(f"synthetic tool-call evidence is forbidden for {run_id}")
+
+
+def _event_evidence(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    evidence: list[dict[str, Any]] = []
+    for event in events:
+        payload = event.get("payload") or {}
+        if event["event_type"] == "llm_round_started":
+            evidence.append(
+                {
+                    "seq": event["seq"],
+                    "event_type": event["event_type"],
+                    "round": payload.get("round"),
+                }
+            )
+            continue
+        if event["event_type"] not in {"tool_call_started", "tool_call_finished", "tool_call_failed"}:
+            continue
+        item: dict[str, Any] = {
+            "seq": event["seq"],
+            "event_type": event["event_type"],
+            "status": event["status"],
+            "tool": _tool_name(event),
+            "synthetic_decision_source": payload.get("synthetic_decision_source"),
+        }
+        args = payload.get("args")
+        if isinstance(args, dict):
+            if item["tool"] == "list_skills":
+                item["args"] = {
+                    "keyword": args.get("keyword"),
+                    "limit": args.get("limit"),
+                }
+            elif item["tool"] == SELECTION_TOOL:
+                item["args"] = {
+                    "reason": args.get("reason"),
+                    "skill_ids": args.get("skill_ids"),
+                }
+            elif item["tool"] == "run_skill":
+                item["args"] = {"skill_id": args.get("skill_id")}
+        selection = payload.get("selection")
+        if isinstance(selection, dict):
+            item["selection"] = {
+                "reason": selection.get("reason"),
+                "candidates": [
+                    {
+                        "skill_id": candidate.get("skill_id"),
+                        "skill_name": candidate.get("skill_name"),
+                        "execution_route": candidate.get("execution_route"),
+                        "preferred_entry_shell": candidate.get("preferred_entry_shell"),
+                    }
+                    for candidate in selection.get("candidates") or []
+                    if isinstance(candidate, dict)
+                ],
+            }
+        evidence.append(item)
+    return evidence
 
 
 def _audit_models(conn: Any, run_id: str) -> list[str]:
@@ -78,6 +183,36 @@ def _audit_models(conn: Any, run_id: str) -> list[str]:
         (run_id,),
     )
     return [str(row["model_name"]) for row in rows]
+
+
+def _assert_qwen(conn: Any, run_id: str) -> list[str]:
+    models = _audit_models(conn, run_id)
+    if EXPECTED_MODEL not in models:
+        raise AssertionError(f"{EXPECTED_MODEL} audit missing for {run_id}: {models}")
+    return models
+
+
+def _default_agent_run(conn: Any, *, user_id: str, run_id: str) -> dict[str, Any]:
+    run = _one(
+        conn,
+        """
+        SELECT run_id, user_id, skill_id, skill_version_id, status, created_at,
+               output_artifacts_json
+        FROM general_runs
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+    if run is None:
+        raise AssertionError(f"missing explicit parent Run {run_id}")
+    if (
+        run["user_id"] != user_id
+        or run["skill_id"] != DEFAULT_AGENT_SKILL_ID
+        or run["skill_version_id"] != DEFAULT_AGENT_VERSION_ID
+        or run["status"] != "success"
+    ):
+        raise AssertionError(f"explicit parent Run identity/status mismatch for {run_id}")
+    return run
 
 
 def _artifact_evidence(run: dict[str, Any]) -> list[dict[str, Any]]:
@@ -103,123 +238,225 @@ def _artifact_evidence(run: dict[str, Any]) -> list[dict[str, Any]]:
     return evidence
 
 
-def _latest_auto_child(
+def _auto_child(
     conn: Any,
     *,
     user_id: str,
+    parent_run_id: str,
     skill_id: str,
     version_id: str,
 ) -> dict[str, Any]:
-    child = _one(
+    parent = _default_agent_run(conn, user_id=user_id, run_id=parent_run_id)
+    children = _all(
         conn,
         """
-        SELECT child.run_id, child.parent_run_id, child.skill_id, child.skill_version_id,
-               child.status, child.created_at, child.output_artifacts_json
-        FROM general_runs child
-        JOIN general_runs parent ON parent.run_id = child.parent_run_id
-        WHERE child.user_id = %s
-          AND child.skill_id = %s
-          AND child.skill_version_id = %s
-          AND child.status = 'success'
-          AND parent.skill_id = %s
-          AND parent.skill_version_id = %s
-        ORDER BY child.created_at DESC
-        LIMIT 1
+        SELECT run_id, parent_run_id, skill_id, skill_version_id, status, created_at,
+               output_artifacts_json
+        FROM general_runs
+        WHERE parent_run_id = %s
+          AND user_id = %s
+          AND skill_id = %s
+          AND skill_version_id = %s
+        ORDER BY created_at
         """,
-        (user_id, skill_id, version_id, DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID),
+        (parent_run_id, user_id, skill_id, version_id),
     )
-    if child is None:
-        raise AssertionError(f"missing successful child evidence for {skill_id}/{version_id}")
-    parent_id = str(child["parent_run_id"])
-    events = _events(conn, parent_id)
-    tools = _tool_events(events)
-    list_seqs = [row["seq"] for row in tools if row["event_type"] == "tool_call_finished" and row["tool"] == "list_skills"]
-    run_seqs = [row["seq"] for row in tools if row["event_type"] == "tool_call_started" and row["tool"] == "run_skill"]
-    if not list_seqs or not run_seqs or min(run_seqs) <= max(list_seqs):
-        raise AssertionError(f"list -> next round -> run_skill order missing for {parent_id}")
-    models = _audit_models(conn, parent_id)
-    if "qwen3.6-27b" not in models:
-        raise AssertionError(f"qwen3.6-27b audit missing for {parent_id}: {models}")
+    if len(children) != 1 or children[0]["status"] != "success":
+        raise AssertionError(
+            f"expected one successful exact child for {parent_run_id}/{skill_id}/{version_id}"
+        )
+    child = children[0]
+    events = _events(conn, parent_run_id)
+    _assert_no_synthetic_tool_calls(events, run_id=parent_run_id)
+    run_started = _only_event(events, event_type="tool_call_started", tool="run_skill")
+    run_finished = _only_event(events, event_type="tool_call_finished", tool="run_skill")
+    if str((run_started.get("payload") or {}).get("args", {}).get("skill_id") or "") != skill_id:
+        raise AssertionError(f"run_skill exact skill_id mismatch for {parent_run_id}")
+    if int(run_finished["seq"]) <= int(run_started["seq"]):
+        raise AssertionError(f"run_skill finish order mismatch for {parent_run_id}")
+    list_finished = [
+        event
+        for event in _matching_tool_events(events, event_type="tool_call_finished", tool="list_skills")
+        if int(event["seq"]) < int(run_started["seq"]) and bool((event.get("payload") or {}).get("ok"))
+    ]
+    if not list_finished:
+        raise AssertionError(f"successful list_skills missing before run_skill for {parent_run_id}")
+    delivered = max(list_finished, key=lambda event: int(event["seq"]))
+    _assert_later_llm_round(
+        events,
+        after_seq=int(delivered["seq"]),
+        before_seq=int(run_started["seq"]),
+        run_id=parent_run_id,
+    )
     artifacts = _artifact_evidence(child)
     if not artifacts or not all(item["valid"] for item in artifacts):
         raise AssertionError(f"valid Artifact missing for child {child['run_id']}")
     return {
-        "parent_run_id": parent_id,
+        "parent_run_id": parent_run_id,
+        "parent_created_at": parent["created_at"],
         "child_run_id": child["run_id"],
         "skill_id": child["skill_id"],
         "skill_version_id": child["skill_version_id"],
         "status": child["status"],
-        "models": models,
-        "tool_events": tools,
+        "models": _assert_qwen(conn, parent_run_id),
+        "protocol_events": _event_evidence(events),
         "artifacts": artifacts,
     }
 
 
-def _latest_event_run(
+def _selection(
     conn: Any,
     *,
     user_id: str,
-    marker: str,
-    matches: Callable[[list[dict[str, Any]]], bool],
+    run_id: str,
+    projection_by_id: dict[str, dict[str, Any]],
+    expected_reason: str,
+    expected_route: str,
+    expected_count: int | None = None,
+    minimum_count: int | None = None,
 ) -> dict[str, Any]:
-    rows = _all(
-        conn,
-        """
-        SELECT DISTINCT r.run_id, r.status, r.created_at
-        FROM general_runs r
-        JOIN general_run_events e ON e.run_id = r.run_id
-        WHERE r.user_id = %s
-          AND r.skill_id = %s
-          AND r.status = 'success'
-          AND (
-            e.payload_json LIKE %s
-            OR COALESCE(r.agent_trace_json, '') LIKE %s
-            OR COALESCE(r.trace_json, '') LIKE %s
-          )
-        ORDER BY r.created_at DESC
-        LIMIT 50
-        """,
-        (
-            user_id,
-            DEFAULT_AGENT_SKILL_ID,
-            f"%{marker}%",
-            f"%{marker}%",
-            f"%{marker}%",
-        ),
+    run = _default_agent_run(conn, user_id=user_id, run_id=run_id)
+    events = _events(conn, run_id)
+    _assert_no_synthetic_tool_calls(events, run_id=run_id)
+    started = _only_event(events, event_type="tool_call_started", tool=SELECTION_TOOL)
+    finished = _only_event(events, event_type="tool_call_finished", tool=SELECTION_TOOL)
+    if int(finished["seq"]) <= int(started["seq"]) or not bool((finished.get("payload") or {}).get("ok")):
+        raise AssertionError(f"successful selection completion missing for {run_id}")
+    args = (started.get("payload") or {}).get("args") or {}
+    reason = str(args.get("reason") or "")
+    skill_ids = [str(value) for value in args.get("skill_ids") or []]
+    if reason != expected_reason or len(skill_ids) != len(set(skill_ids)):
+        raise AssertionError(f"selection reason/ids invalid for {run_id}")
+    if expected_count is not None and len(skill_ids) != expected_count:
+        raise AssertionError(f"selection candidate count mismatch for {run_id}")
+    if minimum_count is not None and len(skill_ids) < minimum_count:
+        raise AssertionError(f"selection candidate count below minimum for {run_id}")
+    selection = (finished.get("payload") or {}).get("selection") or {}
+    candidates = [candidate for candidate in selection.get("candidates") or [] if isinstance(candidate, dict)]
+    result_ids = [str(candidate.get("skill_id") or "") for candidate in candidates]
+    routes = [str(candidate.get("execution_route") or "") for candidate in candidates]
+    if (
+        str(selection.get("reason") or "") != expected_reason
+        or result_ids != skill_ids
+        or any(route != expected_route for route in routes)
+    ):
+        raise AssertionError(f"selection result does not match exact action for {run_id}")
+    for skill_id, route in zip(result_ids, routes):
+        projected = projection_by_id.get(skill_id)
+        if projected is None or str(projected.get("execution_route") or "") != route:
+            raise AssertionError(f"selection candidate is not in current canonical projection: {skill_id}")
+    list_finished = [
+        event
+        for event in _matching_tool_events(events, event_type="tool_call_finished", tool="list_skills")
+        if int(event["seq"]) < int(started["seq"]) and bool((event.get("payload") or {}).get("ok"))
+    ]
+    if not list_finished:
+        raise AssertionError(f"successful list_skills missing before selection for {run_id}")
+    delivered = max(list_finished, key=lambda event: int(event["seq"]))
+    _assert_later_llm_round(
+        events,
+        after_seq=int(delivered["seq"]),
+        before_seq=int(started["seq"]),
+        run_id=run_id,
     )
-    for row in rows:
-        events = _events(conn, str(row["run_id"]))
-        tools = _tool_events(events)
-        if matches(tools):
-            models = _audit_models(conn, str(row["run_id"]))
-            if "qwen3.6-27b" not in models:
-                continue
-            return {
-                **row,
-                "models": models,
-                "tool_events": tools,
+    unexpected_started = [
+        _tool_name(event)
+        for event in events
+        if event["event_type"] == "tool_call_started"
+        and _tool_name(event) not in {"list_skills", SELECTION_TOOL}
+    ]
+    if unexpected_started:
+        raise AssertionError(f"selection Run executed unrelated tools for {run_id}: {unexpected_started}")
+    child_count = _one(
+        conn,
+        "SELECT COUNT(*) AS count FROM general_runs WHERE parent_run_id = %s",
+        (run_id,),
+    )
+    if int((child_count or {}).get("count") or 0) != 0:
+        raise AssertionError(f"selection Run unexpectedly created a child for {run_id}")
+    return {
+        "run_id": run_id,
+        "created_at": run["created_at"],
+        "status": run["status"],
+        "reason": reason,
+        "candidate_ids": skill_ids,
+        "candidates": [
+            {
+                "skill_id": candidate.get("skill_id"),
+                "skill_name": candidate.get("skill_name"),
+                "execution_route": candidate.get("execution_route"),
+                "preferred_entry_shell": candidate.get("preferred_entry_shell"),
             }
-    raise AssertionError(f"missing structurally valid event evidence for marker {marker}")
+            for candidate in candidates
+        ],
+        "models": _assert_qwen(conn, run_id),
+        "protocol_events": _event_evidence(events),
+        "child_run_count": 0,
+    }
 
 
-def _ordered_tool_events(
-    tools: list[dict[str, Any]],
-    expected: list[tuple[str, str]],
-) -> bool:
-    position = -1
-    for event_type, tool_name in expected:
-        match = next(
-            (
-                index
-                for index, row in enumerate(tools)
-                if index > position and row["event_type"] == event_type and row["tool"] == tool_name
-            ),
-            None,
-        )
-        if match is None:
-            return False
-        position = match
-    return True
+def _requested_target(conn: Any, *, user_id: str, run_id: str) -> dict[str, Any]:
+    run = _default_agent_run(conn, user_id=user_id, run_id=run_id)
+    events = _events(conn, run_id)
+    if any(_tool_name(event) == "list_skills" for event in events):
+        raise AssertionError(f"requested-target Run performed discovery for {run_id}")
+    started = _only_event(events, event_type="tool_call_started", tool="run_skill")
+    finished = _only_event(events, event_type="tool_call_finished", tool="run_skill")
+    if (
+        (started.get("payload") or {}).get("synthetic_decision_source") != "requested_target"
+        or (finished.get("payload") or {}).get("synthetic_decision_source") != "requested_target"
+        or int(finished["seq"]) <= int(started["seq"])
+    ):
+        raise AssertionError(f"requested-target provenance/order mismatch for {run_id}")
+    return {
+        "run_id": run_id,
+        "created_at": run["created_at"],
+        "status": run["status"],
+        "models": _assert_qwen(conn, run_id),
+        "protocol_events": _event_evidence(events),
+    }
+
+
+def _native_after_discovery(conn: Any, *, user_id: str, run_id: str) -> dict[str, Any]:
+    run = _default_agent_run(conn, user_id=user_id, run_id=run_id)
+    events = _events(conn, run_id)
+    _assert_no_synthetic_tool_calls(events, run_id=run_id)
+    write_started = _matching_tool_events(events, event_type="tool_call_started", tool="write_file")
+    write_failed = _matching_tool_events(events, event_type="tool_call_failed", tool="write_file")
+    write_finished = _matching_tool_events(events, event_type="tool_call_finished", tool="write_file")
+    if len(write_started) < 2 or len(write_failed) != 1 or len(write_finished) != 1:
+        raise AssertionError(f"native discovery-guard shape mismatch for {run_id}")
+    first_write = min(write_started, key=lambda event: int(event["seq"]))
+    final_write = max(write_started, key=lambda event: int(event["seq"]))
+    list_finished = [
+        event
+        for event in _matching_tool_events(events, event_type="tool_call_finished", tool="list_skills")
+        if bool((event.get("payload") or {}).get("ok"))
+    ]
+    if len(list_finished) != 1:
+        raise AssertionError(f"native discovery evidence needs one successful list_skills for {run_id}")
+    delivered = list_finished[0]
+    if not (
+        int(first_write["seq"])
+        < int(write_failed[0]["seq"])
+        < int(delivered["seq"])
+        < int(final_write["seq"])
+        < int(write_finished[0]["seq"])
+    ):
+        raise AssertionError(f"native discovery-guard event order mismatch for {run_id}")
+    _assert_later_llm_round(
+        events,
+        after_seq=int(delivered["seq"]),
+        before_seq=int(final_write["seq"]),
+        run_id=run_id,
+    )
+    return {
+        "run_id": run_id,
+        "created_at": run["created_at"],
+        "status": run["status"],
+        "models": _assert_qwen(conn, run_id),
+        "protocol_events": _event_evidence(events),
+    }
 
 
 def collect(args: argparse.Namespace) -> dict[str, Any]:
@@ -289,91 +526,93 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
             page=1,
             page_size=10_000,
         )
-        entry = next(
-            (row for row in projection.get("items") or [] if row.get("skill_id") == args.entry_shell_skill_id),
-            None,
-        )
+        projection_by_id = {
+            str(row.get("skill_id") or ""): row
+            for row in projection.get("items") or []
+            if isinstance(row, dict) and row.get("skill_id")
+        }
+        entry = projection_by_id.get(args.entry_shell_skill_id)
         if not entry or entry.get("execution_route") != "entry_shell":
             raise AssertionError("entry-shell canary is not projected as entry_shell")
 
         report = {
+            "schema_version": SCHEMA_VERSION,
+            "evidence_scope": "generated_runtime_only",
             "verdict": "PASS",
-            "user_id": args.user_id,
+            "inputs": {
+                "user_id": args.user_id,
+                "ppt_parent_run_id": args.ppt_parent_run_id,
+                "architecture_parent_run_id": args.architecture_parent_run_id,
+                "ambiguous_selection_run_id": args.ambiguous_selection_run_id,
+                "confirmation_selection_run_id": args.confirmation_selection_run_id,
+                "entry_shell_selection_run_id": args.entry_shell_selection_run_id,
+                "requested_target_run_id": args.requested_target_run_id,
+                "native_after_discovery_run_id": args.native_after_discovery_run_id,
+            },
             "default_agent_version_id": DEFAULT_AGENT_VERSION_ID,
             "enabled_versions": enabled,
             "published_versions": published,
             "version_facts": versions,
-            "entry_shell": {
+            "entry_shell_projection": {
                 "skill_id": entry.get("skill_id"),
                 "name": (entry.get("display") or {}).get("name"),
                 "execution_route": entry.get("execution_route"),
                 "preferred_entry_shell": entry.get("preferred_entry_shell"),
             },
             "auto_selection": {
-                "pptx": _latest_auto_child(
+                "pptx": _auto_child(
                     conn,
                     user_id=args.user_id,
+                    parent_run_id=args.ppt_parent_run_id,
                     skill_id=args.ppt_skill_id,
                     version_id=args.ppt_version_id,
                 ),
-                "architecture": _latest_auto_child(
+                "architecture": _auto_child(
                     conn,
                     user_id=args.user_id,
+                    parent_run_id=args.architecture_parent_run_id,
                     skill_id=args.architecture_skill_id,
                     version_id=args.architecture_version_id,
                 ),
             },
-            "selection": _latest_event_run(
-                conn,
-                user_id=args.user_id,
-                marker="plain_text_candidate_names",
-                matches=lambda tools: _ordered_tool_events(
-                    tools,
-                    [
-                        ("tool_call_finished", "list_skills"),
-                        ("tool_call_started", "request_skill_selection"),
-                        ("tool_call_finished", "request_skill_selection"),
-                    ],
+            "selection": {
+                "ambiguous": _selection(
+                    conn,
+                    user_id=args.user_id,
+                    run_id=args.ambiguous_selection_run_id,
+                    projection_by_id=projection_by_id,
+                    expected_reason="ambiguous",
+                    expected_route="child_run",
+                    minimum_count=2,
                 ),
-            ),
-            "entry_shell_selection": _latest_event_run(
-                conn,
-                user_id=args.user_id,
-                marker='"execution_route": "entry_shell"',
-                matches=lambda tools: _ordered_tool_events(
-                    tools,
-                    [
-                        ("tool_call_finished", "list_skills"),
-                        ("tool_call_started", "request_skill_selection"),
-                        ("tool_call_finished", "request_skill_selection"),
-                    ],
+                "confirmation_required": _selection(
+                    conn,
+                    user_id=args.user_id,
+                    run_id=args.confirmation_selection_run_id,
+                    projection_by_id=projection_by_id,
+                    expected_reason="confirmation_required",
+                    expected_route="child_run",
+                    expected_count=1,
                 ),
-            ),
-            "requested_target": _latest_event_run(
-                conn,
-                user_id=args.user_id,
-                marker='"synthetic_decision_source": "requested_target"',
-                matches=lambda tools: any(
-                    row["event_type"] == "tool_call_started"
-                    and row["tool"] == "run_skill"
-                    and row["synthetic_decision_source"] == "requested_target"
-                    for row in tools
-                )
-                and not any(row["tool"] == "list_skills" for row in tools),
-            ),
-            "native_after_discovery": _latest_event_run(
-                conn,
-                user_id=args.user_id,
-                marker="capability_discovery_required",
-                matches=lambda tools: _ordered_tool_events(
-                    tools,
-                    [
-                        ("tool_call_failed", "write_file"),
-                        ("tool_call_finished", "list_skills"),
-                        ("tool_call_started", "write_file"),
-                        ("tool_call_finished", "write_file"),
-                    ],
+                "entry_shell": _selection(
+                    conn,
+                    user_id=args.user_id,
+                    run_id=args.entry_shell_selection_run_id,
+                    projection_by_id=projection_by_id,
+                    expected_reason="ambiguous",
+                    expected_route="entry_shell",
+                    minimum_count=2,
                 ),
+            },
+            "requested_target": _requested_target(
+                conn,
+                user_id=args.user_id,
+                run_id=args.requested_target_run_id,
+            ),
+            "native_after_discovery": _native_after_discovery(
+                conn,
+                user_id=args.user_id,
+                run_id=args.native_after_discovery_run_id,
             ),
         }
         conn.rollback()
@@ -383,21 +622,25 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
 def _markdown(report: dict[str, Any]) -> str:
     ppt = report["auto_selection"]["pptx"]
     architecture = report["auto_selection"]["architecture"]
+    selection = report["selection"]
     return "\n".join(
         [
-            "# Default Agent capability decision evidence",
+            "# Default Agent capability decision runtime evidence",
             "",
+            f"- Schema: `{report['schema_version']}`",
+            f"- Scope: `{report['evidence_scope']}`",
             f"- Verdict: **{report['verdict']}**",
             f"- Enabled exact Versions: {len(report['enabled_versions'])}",
             f"- PPTX: parent `{ppt['parent_run_id']}`, child `{ppt['child_run_id']}`, Version `{ppt['skill_version_id']}`",
             f"- Architecture: parent `{architecture['parent_run_id']}`, child `{architecture['child_run_id']}`, Version `{architecture['skill_version_id']}`",
-            f"- Selection CTA parent: `{report['selection']['run_id']}`",
-            f"- Entry Shell CTA parent: `{report['entry_shell_selection']['run_id']}`",
-            f"- Requested-target parent: `{report['requested_target']['run_id']}`",
-            f"- Native-after-discovery parent: `{report['native_after_discovery']['run_id']}`",
-            f"- Entry Shell: `{report['entry_shell']['skill_id']}` → `{report['entry_shell']['preferred_entry_shell']}`",
+            f"- Ambiguous selection: `{selection['ambiguous']['run_id']}` → {len(selection['ambiguous']['candidate_ids'])} exact candidates",
+            f"- Confirmation selection: `{selection['confirmation_required']['run_id']}` → `{selection['confirmation_required']['candidate_ids'][0]}`",
+            f"- Entry Shell selection: `{selection['entry_shell']['run_id']}` → {len(selection['entry_shell']['candidate_ids'])} exact candidates",
+            f"- Requested-target: `{report['requested_target']['run_id']}`",
+            f"- Native-after-discovery: `{report['native_after_discovery']['run_id']}`",
             "",
-            "The JSON sibling contains exact tool order, model audit, Artifact validation, SHA-256, Version facts, and enabled-state evidence.",
+            "The JSON sibling is generated only from read-only runtime, Version, projection, Artifact, event, and LLM-audit facts.",
+            "Manual release, browser, PR, and test attestations are intentionally stored separately in `tasks/default-agent-capability-decision-release-attestation-2026-07-23.json`.",
             "",
         ]
     )
@@ -410,7 +653,17 @@ def main() -> int:
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     output.with_suffix(".md").write_text(_markdown(report), encoding="utf-8")
-    print(json.dumps({"verdict": report["verdict"], "json": str(output), "markdown": str(output.with_suffix('.md'))}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "verdict": report["verdict"],
+                "schema_version": report["schema_version"],
+                "json": str(output),
+                "markdown": str(output.with_suffix(".md")),
+            },
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 

@@ -1,0 +1,186 @@
+{
+  "schema_version": "default-agent-capability-decision-release-attestation/v1",
+  "evidence_scope": "manual_and_external_attestations",
+  "machine_generated": false,
+  "runtime_evidence": {
+    "json_path": "tasks/default-agent-capability-decision-evidence-2026-07-23.json",
+    "markdown_path": "tasks/default-agent-capability-decision-evidence-2026-07-23.md",
+    "generator": "scripts/default_agent_capability_decision_smoke.py",
+    "schema_version": "default-agent-capability-decision-evidence/v2",
+    "json_sha256": "e0f0ae6ce9c503ec398f14f231b3e1c39c8d22a6fa7e37efd8c55f2fc6ed2773",
+    "markdown_sha256": "ea7c9d7e64d6b8778ee34d8f028e1b43d1e7ab0a856b896cc67359a999abdc30",
+    "reproduction": {
+      "result": "byte_identical",
+      "source": "local_command",
+      "notes": "The generator was run once to /tmp and once to the checked paths with the same explicit Run IDs; cmp succeeded for both JSON and Markdown."
+    },
+    "negative_control": {
+      "run_id": "3116aba1-a9c8-4c87-b726-6921e600f748",
+      "expected_result": "rejected",
+      "actual_result": "rejected",
+      "reason": "synthetic tool-call evidence is forbidden",
+      "output_written": false
+    }
+  },
+  "browser": {
+    "source": "in_app_browser_dom_snapshot",
+    "model": "qwen3.6-27b",
+    "observations": [
+      {
+        "scenario": "ambiguous_child_run_selection",
+        "session_id": "393bcb98-fdf2-4fd9-aad9-36dbea3ae0ea",
+        "run_id": "50a4ad62-bddb-4122-bd64-108c86e7da6c",
+        "observed_at_local_minute": "2026-07-23 14:48 Asia/Shanghai",
+        "terminal_state_observed": true,
+        "cta_visible": true,
+        "cta_labels": [
+          "pptx-generator2",
+          "magazine-web-ppt",
+          "html-ppt",
+          "frontend-slides"
+        ]
+      },
+      {
+        "scenario": "confirmation_required_selection",
+        "session_id": "a4610b91-dae6-4ecc-9089-ac537fc4f896",
+        "run_id": "8520b7a1-e362-40a4-836e-8d369200349f",
+        "observed_at_local_minute": "2026-07-23 14:54 Asia/Shanghai",
+        "terminal_state_observed": true,
+        "cta_visible": true,
+        "cta_labels": [
+          "pdf-convert-to-word"
+        ]
+      },
+      {
+        "scenario": "entry_shell_selection",
+        "session_id": "796fdf44-f3ae-4c0e-a2df-d29aa4ef92b0",
+        "run_id": "cb767c89-780a-489d-a6eb-4700996b9fd2",
+        "observed_at_local_minute": "2026-07-23 14:56 Asia/Shanghai",
+        "terminal_state_observed": true,
+        "cta_visible": true,
+        "cta_labels": [
+          "病历质控（平台版 V2）",
+          "通用病历质控 v2",
+          "病历质控（样板）"
+        ],
+        "cta_kind": "canonical_links",
+        "cta_hrefs": [
+          "/skills/5d284e36-8318-40ea-8397-c9f244e57f20/case",
+          "/skills/bc5f383b-205d-485a-9dc3-00ce3d0c65e3/case",
+          "/skills/ef908677-b8ed-4039-b9d4-e885d7c59047/case"
+        ]
+      }
+    ],
+    "historical_artifact_observations": {
+      "source": "PR #428 and prior checked attestation",
+      "pptx_session_id": "b1b192b7-1918-407c-ac6a-684df212c813",
+      "architecture_session_id": "9cb3a208-dc52-4775-a7c0-a6745dd64825",
+      "pptx_download_clicked": true,
+      "architecture_download_clicked": true
+    }
+  },
+  "provider_compatibility": {
+    "source": "llm_call_audit and provider response body",
+    "rejected_probe": {
+      "session_id": "ad9b541e-3a0e-4bd5-9d24-7c073c938fb1",
+      "run_id": "4beed33c-f596-4d29-b098-9be5b4c4f33a",
+      "status_code": 400,
+      "tool_choice": "required",
+      "provider_message": "The tool_choice parameter does not support being set to required or object in thinking mode."
+    },
+    "resolved_by": {
+      "pull_request": 431,
+      "url": "https://github.com/SepheTT/yxdp2/pull/431",
+      "merge_commit": "74bd1b11c87d8fb5a91b2f02c102c7a322a8712b",
+      "strategy": "Keep tool_choice=auto and narrow the bounded retry schema to decision-committing tools."
+    }
+  },
+  "promotion_receipt": {
+    "source": "historical receipt preserved from PR #428/#429; the before-state cannot be regenerated after promotion",
+    "before": {
+      "default_agent_auto_select_enabled_versions": [],
+      "pptx_published_versions": [
+        "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
+        "57f66adf-92bf-4cb1-9268-c4e2260d0b76"
+      ],
+      "pptx_listing_id": "b404fb06-a5f0-47bc-bf24-b81b32f1dcd0",
+      "pptx_listing_version_id": "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
+      "architecture_published_versions": [
+        "c46cd539-0fdb-426f-a16b-0eb19a23510b"
+      ]
+    },
+    "after": {
+      "source": "runtime evidence v2 current read-only facts",
+      "default_agent_auto_select_enabled_versions": [
+        "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
+        "c46cd539-0fdb-426f-a16b-0eb19a23510b"
+      ],
+      "pptx_published_versions": [
+        "6f90020a-68a1-48cc-8f86-a8a00d56aa3d"
+      ],
+      "architecture_published_versions": [
+        "c46cd539-0fdb-426f-a16b-0eb19a23510b"
+      ]
+    }
+  },
+  "merged_pull_requests": [
+    {
+      "number": 426,
+      "url": "https://github.com/SepheTT/yxdp2/pull/426",
+      "merge_commit": "8fd1c92487692862502cdb06e683e4b2e67ddc11"
+    },
+    {
+      "number": 427,
+      "url": "https://github.com/SepheTT/yxdp2/pull/427",
+      "merge_commit": "aa608599a811ce23334a09b385d2c65333ee71b7"
+    },
+    {
+      "number": 428,
+      "url": "https://github.com/SepheTT/yxdp2/pull/428",
+      "merge_commit": "23575c5f0e61428e5fa7c2c5d4d104d64b906f8a"
+    },
+    {
+      "number": 429,
+      "url": "https://github.com/SepheTT/yxdp2/pull/429",
+      "merge_commit": "524ffbe40e731ae2db6b74941bb16ef49c576308"
+    },
+    {
+      "number": 430,
+      "url": "https://github.com/SepheTT/yxdp2/pull/430",
+      "merge_commit": "78ca2b4450a4eebab3bf4ba91a398306b36e8098"
+    },
+    {
+      "number": 431,
+      "url": "https://github.com/SepheTT/yxdp2/pull/431",
+      "merge_commit": "74bd1b11c87d8fb5a91b2f02c102c7a322a8712b"
+    }
+  ],
+  "evidence_pull_request": {
+    "branch": "codex/reproducible-capability-evidence",
+    "number": 432,
+    "url": "https://github.com/SepheTT/yxdp2/pull/432",
+    "merge_commit": null
+  },
+  "tests": {
+    "runtime_protocol_repair": {
+      "command_scope": [
+        "backend.tests.unit.test_deep_agent_runtime",
+        "backend.tests.unit.test_default_agent_capability_decision_protocol",
+        "backend.tests.unit.test_tool_call_protocol"
+      ],
+      "result": "232 passed"
+    },
+    "general_engine_and_tool_protocol": {
+      "command_scope": [
+        "backend.tests.unit.test_general_engine",
+        "backend.tests.unit.test_tool_call_protocol"
+      ],
+      "result": "51 passed"
+    },
+    "full_backend_unittest": {
+      "result": "not rerun by this repair",
+      "strict_plan_gate": "INCOMPLETE",
+      "reason": "No same-environment frozen-baseline comparison by failing test identity exists; historical non-green counts are not promoted to PASS."
+    }
+  }
+}
