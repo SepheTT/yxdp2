@@ -105,19 +105,6 @@ class CapabilityDecisionStateTests(unittest.TestCase):
         self.assertTrue(state.deliver_pending_for_round(2))
         self.assertEqual(set(state.delivered_candidates), {"skill-1", "skill-2"})
 
-    def test_plain_text_selection_only_matches_exact_delivered_public_names(self) -> None:
-        state = CapabilityDecisionState(enabled=True)
-        state.set_current_round(1)
-        state.record_pending([_snapshot("skill-1"), _snapshot("skill-2")])
-        state.deliver_pending_for_round(2)
-
-        self.assertEqual(
-            state.plain_text_selection("请选择 Capability skill-1 或 Capability skill-2"),
-            (["skill-1", "skill-2"], "ambiguous"),
-        )
-        self.assertIsNone(state.plain_text_selection("请选择一个适合的能力"))
-
-
 class CapabilityDecisionRegistryTests(unittest.TestCase):
     def test_protected_side_effect_is_guarded_but_run_state_is_exempt(self) -> None:
         called: list[str] = []

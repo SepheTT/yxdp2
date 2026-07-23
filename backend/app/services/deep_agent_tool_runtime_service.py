@@ -3404,18 +3404,6 @@ def run_tool_runtime_agent(
                         and decision_state.phase == "delivered"
                         and not decision_state.decision_path_committed
                     ):
-                        normalized_selection = decision_state.plain_text_selection(content)
-                        if normalized_selection is not None:
-                            selection_ids, selection_reason = normalized_selection
-                            _dispatch_synthetic_decision_tool(
-                                "request_skill_selection",
-                                {
-                                    "skill_ids": selection_ids,
-                                    "reason": selection_reason,
-                                },
-                                source="plain_text_candidate_names",
-                            )
-                            continue
                         capability_decision_retries += 1
                         if capability_decision_retries > 1:
                             warnings.append("capability_decision_not_declared")
