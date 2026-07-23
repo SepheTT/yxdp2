@@ -1,8 +1,29 @@
 {
+  "schema_version": "default-agent-capability-decision-evidence/v2",
+  "evidence_scope": "generated_runtime_only",
   "verdict": "PASS",
-  "user_id": "default",
+  "inputs": {
+    "user_id": "default",
+    "ppt_parent_run_id": "5619ee4e-5cc4-4649-a56e-ed732ef21eea",
+    "architecture_parent_run_id": "0116218d-e18e-4c03-baff-04f7c80f0836",
+    "ambiguous_selection_run_id": "50a4ad62-bddb-4122-bd64-108c86e7da6c",
+    "confirmation_selection_run_id": "8520b7a1-e362-40a4-836e-8d369200349f",
+    "entry_shell_selection_run_id": "cb767c89-780a-489d-a6eb-4700996b9fd2",
+    "requested_target_run_id": "c1fe12a9-014d-4c4a-961e-7370249d729c",
+    "native_after_discovery_run_id": "e64af21f-4c87-4101-bb48-922a6a6cf821"
+  },
   "default_agent_version_id": "platform-default-agent-chat-v2",
   "enabled_versions": [
+    {
+      "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+      "skill_version_id": "6f90020a-68a1-48cc-8f86-a8a00d56aa3d"
+    },
+    {
+      "skill_id": "cff0a737-0dcf-437c-adba-364dda7b88e5",
+      "skill_version_id": "c46cd539-0fdb-426f-a16b-0eb19a23510b"
+    }
+  ],
+  "published_versions": [
     {
       "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
       "skill_version_id": "6f90020a-68a1-48cc-8f86-a8a00d56aa3d"
@@ -30,7 +51,7 @@
       "default_agent_auto_select_enabled": true
     }
   ],
-  "entry_shell": {
+  "entry_shell_projection": {
     "skill_id": "531f9af5-610a-4ad3-8660-a85b4f4aaa89",
     "name": "病历质控0508",
     "execution_route": "entry_shell",
@@ -39,6 +60,7 @@
   "auto_selection": {
     "pptx": {
       "parent_run_id": "5619ee4e-5cc4-4649-a56e-ed732ef21eea",
+      "parent_created_at": "2026-07-23T02:53:17.110060+00:00",
       "child_run_id": "8bf1c961-6bf1-4254-ad93-c220b53f8026",
       "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
       "skill_version_id": "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
@@ -46,13 +68,22 @@
       "models": [
         "qwen3.6-27b"
       ],
-      "tool_events": [
+      "protocol_events": [
+        {
+          "seq": 2,
+          "event_type": "llm_round_started",
+          "round": 1
+        },
         {
           "seq": 3,
           "event_type": "tool_call_started",
           "status": "running",
           "tool": "list_skills",
-          "synthetic_decision_source": null
+          "synthetic_decision_source": null,
+          "args": {
+            "keyword": "PPTX 演示文稿",
+            "limit": null
+          }
         },
         {
           "seq": 4,
@@ -62,11 +93,19 @@
           "synthetic_decision_source": null
         },
         {
+          "seq": 5,
+          "event_type": "llm_round_started",
+          "round": 2
+        },
+        {
           "seq": 6,
           "event_type": "tool_call_started",
           "status": "running",
           "tool": "run_skill",
-          "synthetic_decision_source": null
+          "synthetic_decision_source": null,
+          "args": {
+            "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6"
+          }
         },
         {
           "seq": 9,
@@ -74,6 +113,11 @@
           "status": "done",
           "tool": "run_skill",
           "synthetic_decision_source": null
+        },
+        {
+          "seq": 10,
+          "event_type": "llm_round_started",
+          "round": 3
         }
       ],
       "artifacts": [
@@ -90,6 +134,7 @@
     },
     "architecture": {
       "parent_run_id": "0116218d-e18e-4c03-baff-04f7c80f0836",
+      "parent_created_at": "2026-07-23T02:55:33.462017+00:00",
       "child_run_id": "51cf87d0-c1ba-4b98-b999-557519c94aa8",
       "skill_id": "cff0a737-0dcf-437c-adba-364dda7b88e5",
       "skill_version_id": "c46cd539-0fdb-426f-a16b-0eb19a23510b",
@@ -97,7 +142,12 @@
       "models": [
         "qwen3.6-27b"
       ],
-      "tool_events": [
+      "protocol_events": [
+        {
+          "seq": 2,
+          "event_type": "llm_round_started",
+          "round": 1
+        },
         {
           "seq": 3,
           "event_type": "tool_call_started",
@@ -113,11 +163,20 @@
           "synthetic_decision_source": null
         },
         {
+          "seq": 5,
+          "event_type": "llm_round_started",
+          "round": 2
+        },
+        {
           "seq": 6,
           "event_type": "tool_call_started",
           "status": "running",
           "tool": "list_skills",
-          "synthetic_decision_source": null
+          "synthetic_decision_source": null,
+          "args": {
+            "keyword": "HTML SVG 架构图",
+            "limit": null
+          }
         },
         {
           "seq": 7,
@@ -127,11 +186,19 @@
           "synthetic_decision_source": null
         },
         {
+          "seq": 8,
+          "event_type": "llm_round_started",
+          "round": 3
+        },
+        {
           "seq": 9,
           "event_type": "tool_call_started",
           "status": "running",
           "tool": "run_skill",
-          "synthetic_decision_source": null
+          "synthetic_decision_source": null,
+          "args": {
+            "skill_id": "cff0a737-0dcf-437c-adba-364dda7b88e5"
+          }
         },
         {
           "seq": 12,
@@ -139,6 +206,11 @@
           "status": "done",
           "tool": "run_skill",
           "synthetic_decision_source": null
+        },
+        {
+          "seq": 13,
+          "event_type": "llm_round_started",
+          "round": 4
         }
       ],
       "artifacts": [
@@ -156,95 +228,365 @@
     }
   },
   "selection": {
-    "run_id": "3116aba1-a9c8-4c87-b726-6921e600f748",
-    "status": "success",
-    "created_at": "2026-07-23T03:24:27.237221+00:00",
-    "models": [
-      "qwen3.6-27b"
-    ],
-    "tool_events": [
-      {
-        "seq": 3,
-        "event_type": "tool_call_started",
-        "status": "running",
-        "tool": "list_skills",
-        "synthetic_decision_source": null
-      },
-      {
-        "seq": 4,
-        "event_type": "tool_call_finished",
-        "status": "done",
-        "tool": "list_skills",
-        "synthetic_decision_source": null
-      },
-      {
-        "seq": 6,
-        "event_type": "tool_call_started",
-        "status": "running",
-        "tool": "request_skill_selection",
-        "synthetic_decision_source": "plain_text_candidate_names"
-      },
-      {
-        "seq": 7,
-        "event_type": "tool_call_finished",
-        "status": "done",
-        "tool": "request_skill_selection",
-        "synthetic_decision_source": "plain_text_candidate_names"
-      }
-    ]
-  },
-  "entry_shell_selection": {
-    "run_id": "850dc4d7-e7d8-4d4b-a72d-2b969ec38f6e",
-    "status": "success",
-    "created_at": "2026-07-23T03:43:08.342879+00:00",
-    "models": [
-      "qwen3.6-27b"
-    ],
-    "tool_events": [
-      {
-        "seq": 3,
-        "event_type": "tool_call_started",
-        "status": "running",
-        "tool": "list_skills",
-        "synthetic_decision_source": null
-      },
-      {
-        "seq": 4,
-        "event_type": "tool_call_finished",
-        "status": "done",
-        "tool": "list_skills",
-        "synthetic_decision_source": null
-      },
-      {
-        "seq": 6,
-        "event_type": "tool_call_started",
-        "status": "running",
-        "tool": "request_skill_selection",
-        "synthetic_decision_source": null
-      },
-      {
-        "seq": 7,
-        "event_type": "tool_call_finished",
-        "status": "done",
-        "tool": "request_skill_selection",
-        "synthetic_decision_source": null
-      }
-    ]
+    "ambiguous": {
+      "run_id": "50a4ad62-bddb-4122-bd64-108c86e7da6c",
+      "created_at": "2026-07-23T06:47:59.444848+00:00",
+      "status": "success",
+      "reason": "ambiguous",
+      "candidate_ids": [
+        "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+        "c052a528-3303-4eb6-925f-629b3f1ec59f",
+        "d2ce707b-3d26-463b-8e3d-98e59b1cf677",
+        "4ecae31d-92ee-4cfc-8b2a-5b78b1379134"
+      ],
+      "candidates": [
+        {
+          "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+          "skill_name": "pptx-generator2",
+          "execution_route": "child_run",
+          "preferred_entry_shell": "chat"
+        },
+        {
+          "skill_id": "c052a528-3303-4eb6-925f-629b3f1ec59f",
+          "skill_name": "magazine-web-ppt",
+          "execution_route": "child_run",
+          "preferred_entry_shell": "chat"
+        },
+        {
+          "skill_id": "d2ce707b-3d26-463b-8e3d-98e59b1cf677",
+          "skill_name": "html-ppt",
+          "execution_route": "child_run",
+          "preferred_entry_shell": "chat"
+        },
+        {
+          "skill_id": "4ecae31d-92ee-4cfc-8b2a-5b78b1379134",
+          "skill_name": "frontend-slides",
+          "execution_route": "child_run",
+          "preferred_entry_shell": "chat"
+        }
+      ],
+      "models": [
+        "qwen3.6-27b"
+      ],
+      "protocol_events": [
+        {
+          "seq": 2,
+          "event_type": "llm_round_started",
+          "round": 1
+        },
+        {
+          "seq": 3,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "list_skills",
+          "synthetic_decision_source": null,
+          "args": {
+            "keyword": "系统架构图 演示文稿 PPT",
+            "limit": 20
+          }
+        },
+        {
+          "seq": 4,
+          "event_type": "tool_call_finished",
+          "status": "done",
+          "tool": "list_skills",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 5,
+          "event_type": "llm_round_started",
+          "round": 2
+        },
+        {
+          "seq": 7,
+          "event_type": "llm_round_started",
+          "round": 3
+        },
+        {
+          "seq": 8,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "request_skill_selection",
+          "synthetic_decision_source": null,
+          "args": {
+            "reason": "ambiguous",
+            "skill_ids": [
+              "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+              "c052a528-3303-4eb6-925f-629b3f1ec59f",
+              "d2ce707b-3d26-463b-8e3d-98e59b1cf677",
+              "4ecae31d-92ee-4cfc-8b2a-5b78b1379134"
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "event_type": "tool_call_finished",
+          "status": "done",
+          "tool": "request_skill_selection",
+          "synthetic_decision_source": null,
+          "selection": {
+            "reason": "ambiguous",
+            "candidates": [
+              {
+                "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+                "skill_name": "pptx-generator2",
+                "execution_route": "child_run",
+                "preferred_entry_shell": "chat"
+              },
+              {
+                "skill_id": "c052a528-3303-4eb6-925f-629b3f1ec59f",
+                "skill_name": "magazine-web-ppt",
+                "execution_route": "child_run",
+                "preferred_entry_shell": "chat"
+              },
+              {
+                "skill_id": "d2ce707b-3d26-463b-8e3d-98e59b1cf677",
+                "skill_name": "html-ppt",
+                "execution_route": "child_run",
+                "preferred_entry_shell": "chat"
+              },
+              {
+                "skill_id": "4ecae31d-92ee-4cfc-8b2a-5b78b1379134",
+                "skill_name": "frontend-slides",
+                "execution_route": "child_run",
+                "preferred_entry_shell": "chat"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 10,
+          "event_type": "llm_round_started",
+          "round": 4
+        }
+      ],
+      "child_run_count": 0
+    },
+    "confirmation_required": {
+      "run_id": "8520b7a1-e362-40a4-836e-8d369200349f",
+      "created_at": "2026-07-23T06:53:52.437298+00:00",
+      "status": "success",
+      "reason": "confirmation_required",
+      "candidate_ids": [
+        "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9"
+      ],
+      "candidates": [
+        {
+          "skill_id": "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9",
+          "skill_name": "pdf-convert-to-word",
+          "execution_route": "child_run",
+          "preferred_entry_shell": "chat"
+        }
+      ],
+      "models": [
+        "qwen3.6-27b"
+      ],
+      "protocol_events": [
+        {
+          "seq": 2,
+          "event_type": "llm_round_started",
+          "round": 1
+        },
+        {
+          "seq": 3,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "list_skills",
+          "synthetic_decision_source": null,
+          "args": {
+            "keyword": "PDF",
+            "limit": null
+          }
+        },
+        {
+          "seq": 4,
+          "event_type": "tool_call_finished",
+          "status": "done",
+          "tool": "list_skills",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 5,
+          "event_type": "llm_round_started",
+          "round": 2
+        },
+        {
+          "seq": 7,
+          "event_type": "llm_round_started",
+          "round": 3
+        },
+        {
+          "seq": 8,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "request_skill_selection",
+          "synthetic_decision_source": null,
+          "args": {
+            "reason": "confirmation_required",
+            "skill_ids": [
+              "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9"
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "event_type": "tool_call_finished",
+          "status": "done",
+          "tool": "request_skill_selection",
+          "synthetic_decision_source": null,
+          "selection": {
+            "reason": "confirmation_required",
+            "candidates": [
+              {
+                "skill_id": "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9",
+                "skill_name": "pdf-convert-to-word",
+                "execution_route": "child_run",
+                "preferred_entry_shell": "chat"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 10,
+          "event_type": "llm_round_started",
+          "round": 4
+        }
+      ],
+      "child_run_count": 0
+    },
+    "entry_shell": {
+      "run_id": "cb767c89-780a-489d-a6eb-4700996b9fd2",
+      "created_at": "2026-07-23T06:56:31.900555+00:00",
+      "status": "success",
+      "reason": "ambiguous",
+      "candidate_ids": [
+        "5d284e36-8318-40ea-8397-c9f244e57f20",
+        "bc5f383b-205d-485a-9dc3-00ce3d0c65e3",
+        "ef908677-b8ed-4039-b9d4-e885d7c59047"
+      ],
+      "candidates": [
+        {
+          "skill_id": "5d284e36-8318-40ea-8397-c9f244e57f20",
+          "skill_name": "病历质控（平台版 V2）",
+          "execution_route": "entry_shell",
+          "preferred_entry_shell": "case_workspace"
+        },
+        {
+          "skill_id": "bc5f383b-205d-485a-9dc3-00ce3d0c65e3",
+          "skill_name": "通用病历质控 v2",
+          "execution_route": "entry_shell",
+          "preferred_entry_shell": "case_workspace"
+        },
+        {
+          "skill_id": "ef908677-b8ed-4039-b9d4-e885d7c59047",
+          "skill_name": "病历质控（样板）",
+          "execution_route": "entry_shell",
+          "preferred_entry_shell": "case_workspace"
+        }
+      ],
+      "models": [
+        "qwen3.6-27b"
+      ],
+      "protocol_events": [
+        {
+          "seq": 2,
+          "event_type": "llm_round_started",
+          "round": 1
+        },
+        {
+          "seq": 3,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "list_skills",
+          "synthetic_decision_source": null,
+          "args": {
+            "keyword": "病历质控",
+            "limit": 20
+          }
+        },
+        {
+          "seq": 4,
+          "event_type": "tool_call_finished",
+          "status": "done",
+          "tool": "list_skills",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 5,
+          "event_type": "llm_round_started",
+          "round": 2
+        },
+        {
+          "seq": 6,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "request_skill_selection",
+          "synthetic_decision_source": null,
+          "args": {
+            "reason": "ambiguous",
+            "skill_ids": [
+              "5d284e36-8318-40ea-8397-c9f244e57f20",
+              "bc5f383b-205d-485a-9dc3-00ce3d0c65e3",
+              "ef908677-b8ed-4039-b9d4-e885d7c59047"
+            ]
+          }
+        },
+        {
+          "seq": 7,
+          "event_type": "tool_call_finished",
+          "status": "done",
+          "tool": "request_skill_selection",
+          "synthetic_decision_source": null,
+          "selection": {
+            "reason": "ambiguous",
+            "candidates": [
+              {
+                "skill_id": "5d284e36-8318-40ea-8397-c9f244e57f20",
+                "skill_name": "病历质控（平台版 V2）",
+                "execution_route": "entry_shell",
+                "preferred_entry_shell": "case_workspace"
+              },
+              {
+                "skill_id": "bc5f383b-205d-485a-9dc3-00ce3d0c65e3",
+                "skill_name": "通用病历质控 v2",
+                "execution_route": "entry_shell",
+                "preferred_entry_shell": "case_workspace"
+              },
+              {
+                "skill_id": "ef908677-b8ed-4039-b9d4-e885d7c59047",
+                "skill_name": "病历质控（样板）",
+                "execution_route": "entry_shell",
+                "preferred_entry_shell": "case_workspace"
+              }
+            ]
+          }
+        },
+        {
+          "seq": 8,
+          "event_type": "llm_round_started",
+          "round": 3
+        }
+      ],
+      "child_run_count": 0
+    }
   },
   "requested_target": {
     "run_id": "c1fe12a9-014d-4c4a-961e-7370249d729c",
-    "status": "success",
     "created_at": "2026-07-23T03:24:53.554437+00:00",
+    "status": "success",
     "models": [
       "qwen3.6-27b"
     ],
-    "tool_events": [
+    "protocol_events": [
       {
         "seq": 2,
         "event_type": "tool_call_started",
         "status": "running",
         "tool": "run_skill",
-        "synthetic_decision_source": "requested_target"
+        "synthetic_decision_source": "requested_target",
+        "args": {
+          "skill_id": "48470b5d-b9b8-45b7-8079-c7bb9fbba9c9"
+        }
       },
       {
         "seq": 5,
@@ -252,17 +594,27 @@
         "status": "done",
         "tool": "run_skill",
         "synthetic_decision_source": "requested_target"
+      },
+      {
+        "seq": 6,
+        "event_type": "llm_round_started",
+        "round": 1
       }
     ]
   },
   "native_after_discovery": {
     "run_id": "e64af21f-4c87-4101-bb48-922a6a6cf821",
-    "status": "success",
     "created_at": "2026-07-23T03:17:45.706291+00:00",
+    "status": "success",
     "models": [
       "qwen3.6-27b"
     ],
-    "tool_events": [
+    "protocol_events": [
+      {
+        "seq": 2,
+        "event_type": "llm_round_started",
+        "round": 1
+      },
       {
         "seq": 3,
         "event_type": "tool_call_started",
@@ -278,11 +630,20 @@
         "synthetic_decision_source": null
       },
       {
+        "seq": 5,
+        "event_type": "llm_round_started",
+        "round": 2
+      },
+      {
         "seq": 6,
         "event_type": "tool_call_started",
         "status": "running",
         "tool": "list_skills",
-        "synthetic_decision_source": null
+        "synthetic_decision_source": null,
+        "args": {
+          "keyword": "write file",
+          "limit": 20
+        }
       },
       {
         "seq": 7,
@@ -290,6 +651,11 @@
         "status": "done",
         "tool": "list_skills",
         "synthetic_decision_source": null
+      },
+      {
+        "seq": 8,
+        "event_type": "llm_round_started",
+        "round": 3
       },
       {
         "seq": 9,
@@ -304,76 +670,12 @@
         "status": "done",
         "tool": "write_file",
         "synthetic_decision_source": null
-      }
-    ]
-  },
-  "promotion_receipt": {
-    "before": {
-      "default_agent_auto_select_enabled_versions": [],
-      "pptx_published_versions": [
-        "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
-        "57f66adf-92bf-4cb1-9268-c4e2260d0b76"
-      ],
-      "pptx_listing_id": "b404fb06-a5f0-47bc-bf24-b81b32f1dcd0",
-      "pptx_listing_version_id": "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
-      "architecture_published_versions": [
-        "c46cd539-0fdb-426f-a16b-0eb19a23510b"
-      ]
-    },
-    "after": {
-      "default_agent_auto_select_enabled_versions": [
-        "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
-        "c46cd539-0fdb-426f-a16b-0eb19a23510b"
-      ],
-      "pptx_published_versions": [
-        "6f90020a-68a1-48cc-8f86-a8a00d56aa3d"
-      ],
-      "architecture_published_versions": [
-        "c46cd539-0fdb-426f-a16b-0eb19a23510b"
-      ]
-    }
-  },
-  "release_verification": {
-    "production_runtime_sha": "aa608599a811ce23334a09b385d2c65333ee71b7",
-    "merged_prs": [
-      {
-        "number": 426,
-        "url": "https://github.com/SepheTT/yxdp2/pull/426",
-        "merge_commit": "8fd1c92487692862502cdb06e683e4b2e67ddc11"
       },
       {
-        "number": 427,
-        "url": "https://github.com/SepheTT/yxdp2/pull/427",
-        "merge_commit": "aa608599a811ce23334a09b385d2c65333ee71b7"
+        "seq": 12,
+        "event_type": "llm_round_started",
+        "round": 4
       }
-    ],
-    "evidence_pr": {
-      "number": 428,
-      "url": "https://github.com/SepheTT/yxdp2/pull/428",
-      "branch": "codex/skill-first-runtime-evidence"
-    },
-    "tests": {
-      "general_engine_and_tool_protocol": "51 passed",
-      "focused_backend": "288 passed",
-      "frontend_typescript": "passed",
-      "frontend_artifact_and_chat_tests": "passed",
-      "frontend_build": "passed",
-      "full_backend_unittest": "6311 run; 78 failures, 190 errors, 45 skipped; repository baseline not green"
-    },
-    "browser": {
-      "desktop_pptx_session_id": "b1b192b7-1918-407c-ac6a-684df212c813",
-      "desktop_architecture_session_id": "9cb3a208-dc52-4775-a7c0-a6745dd64825",
-      "mobile_selection_session_id": "e5ad3d73-0867-4c80-a6e2-2e18dd48543f",
-      "entry_shell_session_id": "52c15a4c-ebe8-4b0a-881f-e0f2a866326c",
-      "mobile_viewport": "390x844",
-      "selection_cta_visible": true,
-      "entry_shell_cta_visible": true,
-      "pptx_download_clicked": true,
-      "architecture_download_clicked": true,
-      "page_errors": [],
-      "console_errors": [
-        "Radix DialogContent requires DialogTitle when the session-files dialog opens (2 duplicate accessibility diagnostics; download remained functional)"
-      ]
-    }
+    ]
   }
 }
