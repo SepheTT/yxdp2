@@ -1,0 +1,379 @@
+{
+  "verdict": "PASS",
+  "user_id": "default",
+  "default_agent_version_id": "platform-default-agent-chat-v2",
+  "enabled_versions": [
+    {
+      "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+      "skill_version_id": "6f90020a-68a1-48cc-8f86-a8a00d56aa3d"
+    },
+    {
+      "skill_id": "cff0a737-0dcf-437c-adba-364dda7b88e5",
+      "skill_version_id": "c46cd539-0fdb-426f-a16b-0eb19a23510b"
+    }
+  ],
+  "version_facts": [
+    {
+      "skill_version_id": "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
+      "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+      "is_published": 1,
+      "validation_result": "pass",
+      "runtime_status": "ready",
+      "default_agent_auto_select_enabled": true
+    },
+    {
+      "skill_version_id": "c46cd539-0fdb-426f-a16b-0eb19a23510b",
+      "skill_id": "cff0a737-0dcf-437c-adba-364dda7b88e5",
+      "is_published": 1,
+      "validation_result": "pass",
+      "runtime_status": "ready",
+      "default_agent_auto_select_enabled": true
+    }
+  ],
+  "entry_shell": {
+    "skill_id": "531f9af5-610a-4ad3-8660-a85b4f4aaa89",
+    "name": "病历质控0508",
+    "execution_route": "entry_shell",
+    "preferred_entry_shell": "case_workspace"
+  },
+  "auto_selection": {
+    "pptx": {
+      "parent_run_id": "5619ee4e-5cc4-4649-a56e-ed732ef21eea",
+      "child_run_id": "8bf1c961-6bf1-4254-ad93-c220b53f8026",
+      "skill_id": "71a193d9-ffc1-43aa-a7e2-0d6181a14af6",
+      "skill_version_id": "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
+      "status": "success",
+      "models": [
+        "qwen3.6-27b"
+      ],
+      "tool_events": [
+        {
+          "seq": 3,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "list_skills",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 4,
+          "event_type": "tool_call_finished",
+          "status": "done",
+          "tool": "list_skills",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 6,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "run_skill",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 9,
+          "event_type": "tool_call_finished",
+          "status": "done",
+          "tool": "run_skill",
+          "synthetic_decision_source": null
+        }
+      ],
+      "artifacts": [
+        {
+          "name": "target-mode-validation.pptx",
+          "relative_path": "target-mode-validation.pptx",
+          "stored_path": "/Users/ryan/.yxdp2/storage/artifacts/8bf1c961-6bf1-4254-ad93-c220b53f8026/target-mode-validation.pptx",
+          "size_bytes": 28835,
+          "valid": true,
+          "validation_reason": "",
+          "sha256": "0e6a1e54a4c9f5ecce4ec84e340d4cc3fe662d29d8a6c7d9345af567f9d6cd18"
+        }
+      ]
+    },
+    "architecture": {
+      "parent_run_id": "0116218d-e18e-4c03-baff-04f7c80f0836",
+      "child_run_id": "51cf87d0-c1ba-4b98-b999-557519c94aa8",
+      "skill_id": "cff0a737-0dcf-437c-adba-364dda7b88e5",
+      "skill_version_id": "c46cd539-0fdb-426f-a16b-0eb19a23510b",
+      "status": "success",
+      "models": [
+        "qwen3.6-27b"
+      ],
+      "tool_events": [
+        {
+          "seq": 3,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "write_file",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 4,
+          "event_type": "tool_call_failed",
+          "status": "error",
+          "tool": "write_file",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 6,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "list_skills",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 7,
+          "event_type": "tool_call_finished",
+          "status": "done",
+          "tool": "list_skills",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 9,
+          "event_type": "tool_call_started",
+          "status": "running",
+          "tool": "run_skill",
+          "synthetic_decision_source": null
+        },
+        {
+          "seq": 12,
+          "event_type": "tool_call_finished",
+          "status": "done",
+          "tool": "run_skill",
+          "synthetic_decision_source": null
+        }
+      ],
+      "artifacts": [
+        {
+          "name": "architecture.html",
+          "relative_path": "architecture.html",
+          "stored_path": "/Users/ryan/.yxdp2/storage/artifacts/51cf87d0-c1ba-4b98-b999-557519c94aa8/architecture.html",
+          "size_bytes": 13436,
+          "valid": true,
+          "validation_reason": "",
+          "sha256": "488a4e3339c0d807aaa71e6cc257d510b6bdd49e76991f41a7e5bf91b88a3b4f",
+          "contains_svg": true
+        }
+      ]
+    }
+  },
+  "selection": {
+    "run_id": "3116aba1-a9c8-4c87-b726-6921e600f748",
+    "status": "success",
+    "created_at": "2026-07-23T03:24:27.237221+00:00",
+    "models": [
+      "qwen3.6-27b"
+    ],
+    "tool_events": [
+      {
+        "seq": 3,
+        "event_type": "tool_call_started",
+        "status": "running",
+        "tool": "list_skills",
+        "synthetic_decision_source": null
+      },
+      {
+        "seq": 4,
+        "event_type": "tool_call_finished",
+        "status": "done",
+        "tool": "list_skills",
+        "synthetic_decision_source": null
+      },
+      {
+        "seq": 6,
+        "event_type": "tool_call_started",
+        "status": "running",
+        "tool": "request_skill_selection",
+        "synthetic_decision_source": "plain_text_candidate_names"
+      },
+      {
+        "seq": 7,
+        "event_type": "tool_call_finished",
+        "status": "done",
+        "tool": "request_skill_selection",
+        "synthetic_decision_source": "plain_text_candidate_names"
+      }
+    ]
+  },
+  "entry_shell_selection": {
+    "run_id": "850dc4d7-e7d8-4d4b-a72d-2b969ec38f6e",
+    "status": "success",
+    "created_at": "2026-07-23T03:43:08.342879+00:00",
+    "models": [
+      "qwen3.6-27b"
+    ],
+    "tool_events": [
+      {
+        "seq": 3,
+        "event_type": "tool_call_started",
+        "status": "running",
+        "tool": "list_skills",
+        "synthetic_decision_source": null
+      },
+      {
+        "seq": 4,
+        "event_type": "tool_call_finished",
+        "status": "done",
+        "tool": "list_skills",
+        "synthetic_decision_source": null
+      },
+      {
+        "seq": 6,
+        "event_type": "tool_call_started",
+        "status": "running",
+        "tool": "request_skill_selection",
+        "synthetic_decision_source": null
+      },
+      {
+        "seq": 7,
+        "event_type": "tool_call_finished",
+        "status": "done",
+        "tool": "request_skill_selection",
+        "synthetic_decision_source": null
+      }
+    ]
+  },
+  "requested_target": {
+    "run_id": "c1fe12a9-014d-4c4a-961e-7370249d729c",
+    "status": "success",
+    "created_at": "2026-07-23T03:24:53.554437+00:00",
+    "models": [
+      "qwen3.6-27b"
+    ],
+    "tool_events": [
+      {
+        "seq": 2,
+        "event_type": "tool_call_started",
+        "status": "running",
+        "tool": "run_skill",
+        "synthetic_decision_source": "requested_target"
+      },
+      {
+        "seq": 5,
+        "event_type": "tool_call_finished",
+        "status": "done",
+        "tool": "run_skill",
+        "synthetic_decision_source": "requested_target"
+      }
+    ]
+  },
+  "native_after_discovery": {
+    "run_id": "e64af21f-4c87-4101-bb48-922a6a6cf821",
+    "status": "success",
+    "created_at": "2026-07-23T03:17:45.706291+00:00",
+    "models": [
+      "qwen3.6-27b"
+    ],
+    "tool_events": [
+      {
+        "seq": 3,
+        "event_type": "tool_call_started",
+        "status": "running",
+        "tool": "write_file",
+        "synthetic_decision_source": null
+      },
+      {
+        "seq": 4,
+        "event_type": "tool_call_failed",
+        "status": "error",
+        "tool": "write_file",
+        "synthetic_decision_source": null
+      },
+      {
+        "seq": 6,
+        "event_type": "tool_call_started",
+        "status": "running",
+        "tool": "list_skills",
+        "synthetic_decision_source": null
+      },
+      {
+        "seq": 7,
+        "event_type": "tool_call_finished",
+        "status": "done",
+        "tool": "list_skills",
+        "synthetic_decision_source": null
+      },
+      {
+        "seq": 9,
+        "event_type": "tool_call_started",
+        "status": "running",
+        "tool": "write_file",
+        "synthetic_decision_source": null
+      },
+      {
+        "seq": 11,
+        "event_type": "tool_call_finished",
+        "status": "done",
+        "tool": "write_file",
+        "synthetic_decision_source": null
+      }
+    ]
+  },
+  "promotion_receipt": {
+    "before": {
+      "default_agent_auto_select_enabled_versions": [],
+      "pptx_published_versions": [
+        "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
+        "57f66adf-92bf-4cb1-9268-c4e2260d0b76"
+      ],
+      "pptx_listing_id": "b404fb06-1c55-4684-876f-e3bc8d9a9b54",
+      "pptx_listing_version_id": "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
+      "architecture_published_versions": [
+        "c46cd539-0fdb-426f-a16b-0eb19a23510b"
+      ]
+    },
+    "after": {
+      "default_agent_auto_select_enabled_versions": [
+        "6f90020a-68a1-48cc-8f86-a8a00d56aa3d",
+        "c46cd539-0fdb-426f-a16b-0eb19a23510b"
+      ],
+      "pptx_published_versions": [
+        "6f90020a-68a1-48cc-8f86-a8a00d56aa3d"
+      ],
+      "architecture_published_versions": [
+        "c46cd539-0fdb-426f-a16b-0eb19a23510b"
+      ]
+    }
+  },
+  "release_verification": {
+    "production_runtime_sha": "aa608599a811ce23334a09b385d2c65333ee71b7",
+    "merged_prs": [
+      {
+        "number": 426,
+        "url": "https://github.com/SepheTT/yxdp2/pull/426",
+        "merge_commit": "8fd1c92487692862502cdb06e683e4b2e67ddc11"
+      },
+      {
+        "number": 427,
+        "url": "https://github.com/SepheTT/yxdp2/pull/427",
+        "merge_commit": "aa608599a811ce23334a09b385d2c65333ee71b7"
+      }
+    ],
+    "evidence_pr": {
+      "number": 428,
+      "url": "https://github.com/SepheTT/yxdp2/pull/428",
+      "branch": "codex/skill-first-runtime-evidence"
+    },
+    "tests": {
+      "general_engine_and_tool_protocol": "51 passed",
+      "focused_backend": "288 passed",
+      "frontend_typescript": "passed",
+      "frontend_artifact_and_chat_tests": "passed",
+      "frontend_build": "passed",
+      "full_backend_unittest": "6311 run; 78 failures, 190 errors, 45 skipped; repository baseline not green"
+    },
+    "browser": {
+      "desktop_pptx_session_id": "b1b192b7-1918-407c-ac6a-684df212c813",
+      "desktop_architecture_session_id": "9cb3a208-dc52-4775-a7c0-a6745dd64825",
+      "mobile_selection_session_id": "e5ad3d73-0867-4c80-a6e2-2e18dd48543f",
+      "entry_shell_session_id": "52c15a4c-ebe8-4b0a-881f-e0f2a866326c",
+      "mobile_viewport": "390x844",
+      "selection_cta_visible": true,
+      "entry_shell_cta_visible": true,
+      "pptx_download_clicked": true,
+      "architecture_download_clicked": true,
+      "page_errors": [],
+      "console_errors": [
+        "Radix DialogContent requires DialogTitle when the session-files dialog opens (2 duplicate accessibility diagnostics; download remained functional)"
+      ]
+    }
+  }
+}
