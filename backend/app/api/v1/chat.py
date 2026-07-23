@@ -2839,11 +2839,20 @@ def _freeze_default_agent_target(
     )
     if not decision.get("can_run") or not decision.get("version_id"):
         raise ValueError(str(decision.get("reason") or "structured_skill_target_not_runnable"))
-    return {
+    target = {
         "source": source,
         "skill_id": skill_id,
         "skill_version_id": str(decision.get("version_id") or ""),
     }
+    skill = decision.get("skill") if isinstance(decision.get("skill"), dict) else {}
+    version = decision.get("version") if isinstance(decision.get("version"), dict) else {}
+    skill_name = str(skill.get("skill_name") or "").strip()
+    description = str(version.get("clinical_intent") or skill.get("description") or "").strip()
+    if skill_name:
+        target["skill_name"] = skill_name[:200]
+    if description:
+        target["description"] = description[:800]
+    return target
 
 
 async def _handle_default_agent_turn(

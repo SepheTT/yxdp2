@@ -3942,6 +3942,24 @@ def _build_tool_runtime_audit_source_context(
         value = str(options.get(key) or "").strip()
         if value:
             context[key] = value
+    structured_target = options.get("structured_skill_target")
+    if isinstance(structured_target, dict):
+        source = str(structured_target.get("source") or "").strip()
+        skill_id = str(structured_target.get("skill_id") or "").strip()
+        version_id = str(structured_target.get("skill_version_id") or "").strip()
+        if source in {"requested", "default"} and skill_id and version_id:
+            target = {
+                "source": source,
+                "skill_id": skill_id,
+                "skill_version_id": version_id,
+            }
+            skill_name = str(structured_target.get("skill_name") or "").strip()
+            description = str(structured_target.get("description") or "").strip()
+            if skill_name:
+                target["skill_name"] = skill_name[:200]
+            if description:
+                target["description"] = description[:800]
+            context["structured_skill_target"] = target
     runtime_file_ids: list[str] = []
     for row in runtime_files or []:
         if not isinstance(row, dict):

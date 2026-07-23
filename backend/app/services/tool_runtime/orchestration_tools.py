@@ -4,13 +4,19 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.database import fetch_all, fetch_one, get_conn
+from app.core.database import fetch_all, fetch_one, get_conn, loads_json
+from app.services.launch_input_validator import LaunchInputValidationError, validate_launch_input_files
 from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID
-from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec
+from app.services.tool_runtime.registry import BudgetClass, Realm, ToolBuilder, ToolDispatchResult, ToolSpec
 
 LIST_SKILLS_TOOL_NAME = "list_skills"
 RUN_SKILL_TOOL_NAME = "run_skill"
-ORCHESTRATION_TOOL_NAMES = (LIST_SKILLS_TOOL_NAME, RUN_SKILL_TOOL_NAME)
+REQUEST_SKILL_SELECTION_TOOL_NAME = "request_skill_selection"
+ORCHESTRATION_TOOL_NAMES = (
+    LIST_SKILLS_TOOL_NAME,
+    REQUEST_SKILL_SELECTION_TOOL_NAME,
+    RUN_SKILL_TOOL_NAME,
+)
 
 _DEFAULT_LIST_LIMIT = 20
 _MAX_LIST_LIMIT = 50
@@ -75,6 +81,84 @@ def _error_payload(message: str, *, code: str = "orchestration_tool_error") -> d
     }
 
 
+def _terminal_result(dispatch_ctx: Any, payload: dict[str, Any], *, reason: str) -> ToolDispatchResult:
+    state = dispatch_ctx.capability_decision_state
+    state.terminalize(reason)
+    if state.enabled:
+        payload["terminal"] = True
+        payload["terminal_reason"] = reason
+    return ToolDispatchResult(payload)
+
+
+def _structured_target_from_audit_context(run_ctx: Any) -> dict[str, str] | None:
+    audit = run_ctx.audit_source_context if isinstance(run_ctx.audit_source_context, dict) else {}
+    raw_target = audit.get("structured_skill_target")
+    if not isinstance(raw_target, dict):
+        return None
+    source = str(raw_target.get("source") or "").strip()
+    skill_id = str(raw_target.get("skill_id") or "").strip()
+    version_id = str(raw_target.get("skill_version_id") or "").strip()
+    if source not in {"requested", "default"} or not skill_id or not version_id:
+        return None
+    target = {"source": source, "skill_id": skill_id, "skill_version_id": version_id}
+    skill_name = str(raw_target.get("skill_name") or "").strip()
+    description = str(raw_target.get("description") or "").strip()
+    if skill_name:
+        target["skill_name"] = skill_name[:200]
+    if description:
+        target["description"] = description[:800]
+    return target
+
+
+def _project_capabilities(run_ctx: Any, dispatch_ctx: Any) -> dict[str, dict[str, Any]]:
+    from app.services.capability_library_service import list_capability_library
+
+    projection = list_capability_library(
+        dispatch_ctx.host_conn,
+        subject={"user_id": run_ctx.user_id, "role": run_ctx.effective_role},
+        page=1,
+        page_size=10_000,
+    )
+    return {
+        str(row.get("skill_id") or "").strip(): row
+        for row in (projection.get("items") or [])
+        if str(row.get("skill_id") or "").strip()
+    }
+
+
+def _candidate_from_projection(row: dict[str, Any]) -> dict[str, Any]:
+    display = row.get("display") if isinstance(row.get("display"), dict) else {}
+    availability = row.get("availability") if isinstance(row.get("availability"), dict) else {}
+    return {
+        "skill_id": str(row.get("skill_id") or "").strip(),
+        "skill_name": str(display.get("name") or "").strip(),
+        "description": str(display.get("description") or "")[:240],
+        "category": display.get("category") or "",
+        "tags": list(display.get("tags") or []),
+        "can_launch": bool(availability.get("can_launch")),
+        "runnable": bool(availability.get("can_launch")),
+        "can_auto_select": bool(availability.get("can_auto_select")),
+        "availability_reason": availability.get("reason"),
+        "auto_select_reason": availability.get("auto_select_reason"),
+        "resolved_version_id": str(row.get("resolved_version_id") or "").strip(),
+        "execution_route": row.get("execution_route") or "child_run",
+        "preferred_entry_shell": row.get("preferred_entry_shell"),
+        "launch_contract": row.get("launch_contract") or {},
+        "output_object_types": row.get("output_object_types") or [],
+    }
+
+
+def _selection_candidate(row: dict[str, Any]) -> dict[str, Any]:
+    candidate = _candidate_from_projection(row)
+    return {
+        "skill_id": candidate["skill_id"],
+        "skill_name": candidate["skill_name"],
+        "description": candidate["description"],
+        "execution_route": candidate["execution_route"],
+        "preferred_entry_shell": candidate["preferred_entry_shell"],
+    }
+
+
 def display_list_skills(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, Any]:
     payload = payload if isinstance(payload, dict) else {}
     keyword = str(args.get("keyword") or "").strip()
@@ -99,14 +183,29 @@ def display_list_skills(args: dict[str, Any], payload: dict[str, Any] | None = N
     return display
 
 
-def display_run_skill(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, str]:
+def display_run_skill(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, Any]:
     payload = payload if isinstance(payload, dict) else {}
     target = str(args.get("skill_id") or "").strip()
     status = str(payload.get("status") or "").strip()
     summary = target or "调用现有 Skill"
     if status:
         summary = f"{summary} · {status}"
-    return {"display_title": "调用子技能", "display_summary": summary}
+    result: dict[str, Any] = {"display_title": "调用子技能", "display_summary": summary}
+    if isinstance(payload.get("entry_shell"), dict):
+        result["entry_shell"] = payload["entry_shell"]
+    return result
+
+
+def display_request_skill_selection(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    payload = payload if isinstance(payload, dict) else {}
+    result = {
+        "display_title": "请选择能力",
+        "display_summary": "需要你确认本轮使用的能力",
+        "suppress_suffix": True,
+    }
+    if isinstance(payload.get("selection"), dict):
+        result["selection"] = payload["selection"]
+    return result
 
 
 def _version_is_runnable(version: dict[str, Any] | None) -> bool:
@@ -158,13 +257,22 @@ def _list_skills_schema() -> dict[str, Any]:
         "type": "function",
         "function": {
             "name": LIST_SKILLS_TOOL_NAME,
-            "description": "List visible published yxdp2 Skills that the Default Agent may call.",
+            "description": (
+                "List visible published yxdp2 Skills that the Default Agent may call. "
+                "Always provide a focused semantic keyword derived from the requested deliverable. "
+                "A truncated result is incomplete and requires the one allowed narrower retry."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "keyword": {"type": "string", "description": "Optional search keyword."},
+                    "keyword": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Focused semantic keyword for the requested deliverable.",
+                    },
                     "limit": {"type": "integer", "default": _DEFAULT_LIST_LIMIT},
                 },
+                "required": ["keyword"],
                 "additionalProperties": False,
             },
         },
@@ -198,9 +306,46 @@ def _run_skill_schema() -> dict[str, Any]:
     }
 
 
+def _request_skill_selection_schema() -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": REQUEST_SKILL_SELECTION_TOOL_NAME,
+            "description": "Required structured action when delivered discovery leaves multiple suitable candidates or a non-auto candidate needs confirmation. Never replace this call with a plain-text candidate list. Candidate ids must come from the delivered list_skills result.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "minItems": 1,
+                        "maxItems": 5,
+                        "uniqueItems": True,
+                    },
+                    "reason": {
+                        "type": "string",
+                        "enum": ["ambiguous", "confirmation_required"],
+                    },
+                },
+                "required": ["skill_ids", "reason"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
 def build_orchestration_tool_specs() -> list[ToolSpec]:
     return [
         ToolSpec(LIST_SKILLS_TOOL_NAME, Realm.HOST_ORCHESTRATION, "read", False, False, required_context=("user_id",)),
+        ToolSpec(
+            REQUEST_SKILL_SELECTION_TOOL_NAME,
+            Realm.HOST_ORCHESTRATION,
+            "read",
+            False,
+            False,
+            required_context=("user_id",),
+            budget_class_override=BudgetClass.DISCOVERY,
+        ),
         ToolSpec(RUN_SKILL_TOOL_NAME, Realm.HOST_ORCHESTRATION, "write", True, False, required_context=("user_id",)),
     ]
 
@@ -234,42 +379,114 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     skill_id = str(row.get("skill_id") or "").strip()
                     if not skill_id or skill_id == DEFAULT_AGENT_SKILL_ID:
                         continue
-                    display = row.get("display") if isinstance(row.get("display"), dict) else {}
-                    availability = row.get("availability") if isinstance(row.get("availability"), dict) else {}
-                    item = {
-                        "skill_id": skill_id,
-                        "skill_name": display.get("name") or "",
-                        "description": str(display.get("description") or "")[:240],
-                        "category": display.get("category") or "",
-                        "tags": list(display.get("tags") or []),
-                        "can_launch": bool(availability.get("can_launch")),
-                        # Backward-compatible until the PR2 prompt consumes
-                        # the canonical can_launch field directly.
-                        "runnable": bool(availability.get("can_launch")),
-                        "can_auto_select": bool(availability.get("can_auto_select")),
-                        "availability_reason": availability.get("reason"),
-                        "auto_select_reason": availability.get("auto_select_reason"),
-                        "resolved_version_id": row.get("resolved_version_id"),
-                        "execution_route": row.get("execution_route") or "child_run",
-                        "preferred_entry_shell": row.get("preferred_entry_shell"),
-                        "launch_contract": row.get("launch_contract") or {},
-                        "output_object_types": row.get("output_object_types") or [],
-                    }
-                    skills.append(item)
+                    skills.append(_candidate_from_projection(row))
                 total = int(projection.get("total") or 0)
-                return ToolDispatchResult(
-                    {
+                truncated = total > len(projection.get("items") or [])
+                payload = {
                         "ok": True,
                         "skills": skills,
                         "total": total,
-                        "truncated": total > len(skills),
+                        "truncated": truncated,
                         "budget": dispatch_ctx.orchestration_state.snapshot(),
                         "display_title": "已列出可用技能",
                         "display_summary": f"{len(skills)}/{total} 个可见技能",
-                    }
-                )
+                }
+                if dispatch_ctx.capability_decision_state.enabled:
+                    if truncated:
+                        dispatch_ctx.capability_decision_state.record_discovery_failure()
+                        payload.update({
+                            "ok": False,
+                            "code": "capability_discovery_truncated",
+                            "error": "Discovery is incomplete. Retry list_skills once with a narrower keyword.",
+                            "display_summary": f"结果不完整（{len(skills)}/{total}），请缩小关键词",
+                        })
+                    else:
+                        dispatch_ctx.capability_decision_state.record_pending(skills)
+                return ToolDispatchResult(payload)
             except Exception as exc:  # noqa: BLE001
+                if dispatch_ctx.capability_decision_state.enabled:
+                    dispatch_ctx.capability_decision_state.record_discovery_failure()
                 return ToolDispatchResult(_error_payload(f"查询技能失败: {type(exc).__name__}"))
+
+        return execute
+
+    def request_skill_selection_executor(run_ctx: Any, dispatch_ctx: Any):
+        def execute(args: dict[str, Any]) -> ToolDispatchResult:
+            if dispatch_ctx.capability_decision_state.requested_target() is not None:
+                return _terminal_result(
+                    dispatch_ctx,
+                    _error_payload(
+                        "本轮已由用户明确选择能力，不能改为候选选择",
+                        code="requested_skill_target_mismatch",
+                    ),
+                    reason="requested_skill_target_mismatch",
+                )
+            raw_ids = args.get("skill_ids")
+            skill_ids = [str(value or "").strip() for value in raw_ids] if isinstance(raw_ids, list) else []
+            reason = str(args.get("reason") or "").strip()
+            if (
+                reason not in {"ambiguous", "confirmation_required"}
+                or not 1 <= len(skill_ids) <= 5
+                or any(not value for value in skill_ids)
+                or len(set(skill_ids)) != len(skill_ids)
+            ):
+                return _terminal_result(
+                    dispatch_ctx,
+                    _error_payload("能力选择请求格式无效", code="skill_selection_invalid"),
+                    reason="skill_selection_invalid",
+                )
+            delivered = dispatch_ctx.capability_decision_state.delivered_candidates
+            if dispatch_ctx.capability_decision_state.phase != "delivered" or any(
+                skill_id not in delivered for skill_id in skill_ids
+            ):
+                return _terminal_result(
+                    dispatch_ctx,
+                    _error_payload("只能请求选择上一轮已交付的能力候选", code="skill_selection_not_delivered"),
+                    reason="skill_selection_not_delivered",
+                )
+            current = _project_capabilities(run_ctx, dispatch_ctx)
+            selected = [current.get(skill_id) for skill_id in skill_ids]
+            if any(
+                not isinstance(row, dict)
+                or not bool((row.get("availability") or {}).get("can_launch"))
+                or str(row.get("resolved_version_id") or "")
+                != str(delivered[skill_ids[index]].get("resolved_version_id") or "")
+                for index, row in enumerate(selected)
+            ):
+                return _terminal_result(
+                    dispatch_ctx,
+                    _error_payload("候选能力已变化，请重新发起请求", code="skill_selection_stale"),
+                    reason="skill_selection_stale",
+                )
+            if reason == "ambiguous" and len(selected) < 2:
+                return _terminal_result(
+                    dispatch_ctx,
+                    _error_payload("歧义选择至少需要两个候选", code="skill_selection_invalid"),
+                    reason="skill_selection_invalid",
+                )
+            if reason == "confirmation_required" and any(
+                bool((row.get("availability") or {}).get("can_auto_select")) for row in selected
+            ):
+                return _terminal_result(
+                    dispatch_ctx,
+                    _error_payload("自动选择已启用的能力不应进入确认分支", code="skill_selection_invalid"),
+                    reason="skill_selection_invalid",
+                )
+            selection = {
+                "reason": reason,
+                "candidates": [_selection_candidate(row) for row in selected if isinstance(row, dict)],
+            }
+            return _terminal_result(
+                dispatch_ctx,
+                {
+                    "ok": True,
+                    "code": "skill_selection_required",
+                    "selection": selection,
+                    "display_title": "请选择能力",
+                    "display_summary": f"提供 {len(selection['candidates'])} 个候选",
+                },
+                reason="selection_required",
+            )
 
         return execute
 
@@ -289,6 +506,81 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
             child_skill_id = ""
             child_skill_name = ""
             try:
+                decision = dispatch_ctx.capability_decision_state
+                target = decision.frozen_target or _structured_target_from_audit_context(run_ctx)
+                if (
+                    decision.enabled
+                    and isinstance(target, dict)
+                    and target.get("source") == "requested"
+                    and target.get("skill_id") != skill_id
+                ):
+                    return _terminal_result(
+                        dispatch_ctx,
+                        _error_payload(
+                            "本轮只能执行用户明确选择的能力",
+                            code="requested_skill_target_mismatch",
+                        ),
+                        reason="requested_skill_target_mismatch",
+                    )
+                explicit_target = bool(target and target.get("skill_id") == skill_id)
+                delivered_candidate = decision.delivered_candidate(skill_id)
+                if decision.enabled:
+                    if not explicit_target:
+                        blocked = decision.discovery_guard_payload()
+                        if blocked is not None:
+                            return ToolDispatchResult(blocked)
+                        if not delivered_candidate or not bool(delivered_candidate.get("can_auto_select")):
+                            return _terminal_result(
+                                dispatch_ctx,
+                                _error_payload(
+                                    "该能力不允许隐式自动选择，请请求用户确认",
+                                    code="skill_auto_select_not_allowed",
+                                ),
+                                reason="skill_auto_select_not_allowed",
+                            )
+
+                    current_map = _project_capabilities(run_ctx, dispatch_ctx)
+                    current_projection = current_map.get(skill_id)
+                    current_candidate = (
+                        _candidate_from_projection(current_projection)
+                        if isinstance(current_projection, dict)
+                        else None
+                    )
+                    if not current_candidate or not current_candidate.get("can_launch"):
+                        return _terminal_result(
+                            dispatch_ctx,
+                            _error_payload("能力已不可用，请重新发起请求", code="skill_candidate_stale"),
+                            reason="skill_candidate_stale",
+                        )
+                    if explicit_target:
+                        if current_candidate.get("resolved_version_id") != target.get("skill_version_id"):
+                            return _terminal_result(
+                                dispatch_ctx,
+                                _error_payload("已指定能力版本发生变化，请重新选择", code="skill_candidate_stale"),
+                                reason="skill_candidate_stale",
+                            )
+                    elif (
+                        current_candidate.get("resolved_version_id") != delivered_candidate.get("resolved_version_id")
+                        or not current_candidate.get("can_auto_select")
+                    ):
+                        return _terminal_result(
+                            dispatch_ctx,
+                            _error_payload("能力候选或授权状态已变化，请重新发起请求", code="skill_candidate_stale"),
+                            reason="skill_candidate_stale",
+                        )
+                    if current_candidate.get("execution_route") == "entry_shell":
+                        return _terminal_result(
+                            dispatch_ctx,
+                            {
+                                "ok": True,
+                                "code": "entry_shell_required",
+                                "entry_shell": _selection_candidate(current_projection),
+                                "display_title": "请在能力入口继续",
+                                "display_summary": current_candidate.get("skill_name") or skill_id,
+                            },
+                            reason="entry_shell_required",
+                        )
+
                 resolution = _resolve_skill_by_id_result(
                     dispatch_ctx.host_conn,
                     skill_id=skill_id,
@@ -302,7 +594,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     if resolution.candidates:
                         payload["candidates"] = resolution.candidates
                     payload["target"] = target
-                    return ToolDispatchResult(payload)
+                    return _terminal_result(dispatch_ctx, payload, reason="skill_candidate_stale")
                 if str(row.get("skill_id") or "") == DEFAULT_AGENT_SKILL_ID:
                     return ToolDispatchResult(_error_payload("不能调用 Default Agent 自身", code="default_agent_self_call_forbidden"))
                 child_skill_id = str(row.get("skill_id") or "")
@@ -310,19 +602,55 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
 
                 version = row.get("version") if isinstance(row.get("version"), dict) else None
                 if not version:
-                    return ToolDispatchResult(_error_payload(f"技能 {row['skill_name']} 没有可运行的已发布版本", code="skill_version_not_found"))
+                    return _terminal_result(
+                        dispatch_ctx,
+                        _error_payload(f"技能 {row['skill_name']} 没有可运行的已发布版本", code="skill_version_not_found"),
+                        reason="skill_candidate_stale",
+                    )
                 if not _version_is_runnable(version):
-                    return ToolDispatchResult(
+                    return _terminal_result(
+                        dispatch_ctx,
                         _error_payload(
                             f"技能 {row['skill_name']} 运行时未就绪（runtime_status={version.get('runtime_status')})",
                             code="runtime_not_ready",
-                        )
+                        ),
+                        reason="skill_candidate_stale",
                     )
+
+                include_current_files = bool(args.get("include_current_files", True))
+                runtime_file_ids = _runtime_file_ids_from_audit_context(run_ctx) if include_current_files else []
+                raw_contract_value = version.get("launch_contract_json")
+                raw_contract = (
+                    dict(raw_contract_value)
+                    if isinstance(raw_contract_value, dict)
+                    else loads_json(raw_contract_value, {})
+                )
+                if decision.enabled:
+                    try:
+                        validate_launch_input_files(
+                            dispatch_ctx.host_conn,
+                            file_ids=runtime_file_ids,
+                            launch_contract_snapshot=raw_contract if isinstance(raw_contract, dict) else None,
+                            require_explicit_contract_when_files=not explicit_target,
+                            enabled=True,
+                        )
+                    except LaunchInputValidationError as exc:
+                        payload = _error_payload(str(exc), code="skill_input_contract_mismatch")
+                        payload["validation"] = exc.detail
+                        return _terminal_result(
+                            dispatch_ctx,
+                            payload,
+                            reason="skill_input_contract_mismatch",
+                        )
 
                 try:
                     ordinal = dispatch_ctx.orchestration_state.reserve_child_run()
                 except ValueError as exc:
-                    return ToolDispatchResult(_error_payload(str(exc), code="child_run_budget_exceeded"))
+                    return _terminal_result(
+                        dispatch_ctx,
+                        _error_payload(str(exc), code="child_run_budget_exceeded"),
+                        reason="child_run_budget_exceeded",
+                    )
 
                 child_run_id = str(uuid.uuid4())
                 dispatch_ctx.emit(
@@ -338,8 +666,6 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         "budget": dispatch_ctx.orchestration_state.snapshot(),
                     },
                 )
-                include_current_files = bool(args.get("include_current_files", True))
-                runtime_file_ids = _runtime_file_ids_from_audit_context(run_ctx) if include_current_files else []
                 chat_session_id = _chat_session_id_from_audit_context(run_ctx)
                 options_override: dict[str, Any] = {
                     "_source": "default_agent_child_skill",
@@ -429,7 +755,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         "budget": dispatch_ctx.orchestration_state.snapshot(),
                     },
                 )
-                return ToolDispatchResult(response)
+                return _terminal_result(
+                    dispatch_ctx,
+                    response,
+                    reason="child_skill_success" if response.get("ok") else "child_skill_failed",
+                )
             except ValueError as exc:
                 if child_run_id:
                     dispatch_ctx.emit(
@@ -447,7 +777,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             "budget": dispatch_ctx.orchestration_state.snapshot(),
                         },
                     )
-                return ToolDispatchResult(_error_payload(f"技能执行失败: {str(exc)}", code="child_run_failed"))
+                return _terminal_result(
+                    dispatch_ctx,
+                    _error_payload(f"技能执行失败: {str(exc)}", code="child_run_failed"),
+                    reason="child_skill_failed",
+                )
             except Exception as exc:  # noqa: BLE001
                 if child_run_id:
                     dispatch_ctx.emit(
@@ -465,7 +799,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             "budget": dispatch_ctx.orchestration_state.snapshot(),
                         },
                     )
-                return ToolDispatchResult(_error_payload(f"技能执行失败: {str(exc)[:200]}", code="child_run_failed"))
+                return _terminal_result(
+                    dispatch_ctx,
+                    _error_payload(f"技能执行失败: {str(exc)[:200]}", code="child_run_failed"),
+                    reason="child_skill_failed",
+                )
 
         return execute
 
@@ -474,6 +812,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
             schema=_list_skills_schema(),
             build_executor=list_skills_executor,
             display_projection=display_list_skills,
+        ),
+        REQUEST_SKILL_SELECTION_TOOL_NAME: ToolBuilder(
+            schema=_request_skill_selection_schema(),
+            build_executor=request_skill_selection_executor,
+            display_projection=display_request_skill_selection,
         ),
         RUN_SKILL_TOOL_NAME: ToolBuilder(
             schema=_run_skill_schema(),

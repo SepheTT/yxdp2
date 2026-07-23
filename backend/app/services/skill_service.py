@@ -880,7 +880,10 @@ def _hydrate_version(row: dict) -> dict:
         item,
         launch_contract=item["launch_contract"],
     )
-    from app.services.default_agent_capability_service import evaluate_default_agent_auto_select
+    from app.services.default_agent_capability_service import (
+        evaluate_default_agent_auto_select,
+        resolve_default_agent_execution_route,
+    )
 
     auto_select = evaluate_default_agent_auto_select(
         skill=item,
@@ -895,7 +898,7 @@ def _hydrate_version(row: dict) -> dict:
         ),
         display_name=str(item.get("skill_name") or ""),
         display_description=str(item.get("public_listing_description") or item.get("clinical_intent") or ""),
-        execution_route="entry_shell" if item.get("preferred_entry_shell") else "child_run",
+        execution_route=resolve_default_agent_execution_route(item.get("preferred_entry_shell")),
         require_opt_in=False,
     )
     item["default_agent_auto_select_eligible"] = bool(auto_select["eligible"])
@@ -1324,7 +1327,10 @@ def set_default_agent_auto_select(
         raise ValueError("version not found")
 
     if enabled:
-        from app.services.default_agent_capability_service import evaluate_default_agent_auto_select
+        from app.services.default_agent_capability_service import (
+            evaluate_default_agent_auto_select,
+            resolve_default_agent_execution_route,
+        )
         from app.services.launch_contract_service import infer_launch_contract
         from app.services.skill_runtime_policy import resolve_runtime_policy
 
@@ -1361,7 +1367,7 @@ def set_default_agent_auto_select(
             can_run=bool(decision.get("can_run")) and str(decision.get("version_id") or "") == version_id,
             display_name=str(skill.get("skill_name") or ""),
             display_description=str(listing.get("display_description") or target.get("clinical_intent") or ""),
-            execution_route="entry_shell" if preferred_entry_shell else "child_run",
+            execution_route=resolve_default_agent_execution_route(preferred_entry_shell),
             require_opt_in=False,
         )
         if not verdict["eligible"]:
