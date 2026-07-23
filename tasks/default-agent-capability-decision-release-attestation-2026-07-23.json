@@ -149,8 +149,8 @@
   ],
   "evidence_pull_request": {
     "branch": "codex/reproducible-capability-evidence",
-    "number": null,
-    "url": null,
+    "number": 432,
+    "url": "https://github.com/SepheTT/yxdp2/pull/432",
     "merge_commit": null
   },
   "tests": {
