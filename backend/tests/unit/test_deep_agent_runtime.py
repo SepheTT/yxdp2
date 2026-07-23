@@ -2036,7 +2036,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.capability_library_service.list_capability_library")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_default_agent_retries_plain_text_after_delivered_discovery_until_structured_selection(
+    def test_default_agent_rejects_plain_text_after_one_structured_decision_nudge(
         self,
         mock_settings,
         mock_call_llm,
@@ -2108,18 +2108,19 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 host_conn=_NoCancelHostConn(),
             )
 
-        self.assertEqual(result["output"], "请选择一个能力。")
-        self.assertNotIn("capability_decision_retry", result["warnings"])
+        self.assertEqual(result["output"], "未能完成结构化能力决策，请重试。")
+        self.assertIn("capability_decision_retry", result["warnings"])
+        self.assertIn("capability_decision_not_declared", result["warnings"])
+        self.assertTrue(any(
+            message.get("role") == "system"
+            and "Declare the decision now with exactly one available tool call" in str(message.get("content"))
+            for message in messages_by_round[2]
+        ))
         normalized_steps = [
             step for step in result["trace"]["steps"]
             if step.get("tool") == "request_skill_selection"
         ]
-        self.assertEqual(len(normalized_steps), 1)
-        self.assertEqual(
-            normalized_steps[0]["synthetic_decision_source"],
-            "plain_text_candidate_names",
-        )
-        self.assertIn("skill_selection_required", normalized_steps[0]["result_preview"])
+        self.assertEqual(normalized_steps, [])
         mock_create_session.assert_not_called()
 
     def _run_tool_runtime_network_policy(self, agent_policy: dict) -> bool:

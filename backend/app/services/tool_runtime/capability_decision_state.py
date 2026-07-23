@@ -142,31 +142,6 @@ class CapabilityDecisionState:
         if self.enabled and self.phase == "delivered":
             self.decision_path_committed = True
 
-    def plain_text_selection(self, content: str) -> tuple[list[str], str] | None:
-        """Normalize an explicit public-name candidate list into a safe CTA action.
-
-        This never executes a capability. It only recognizes exact public names
-        from the delivered snapshot and is therefore bounded by the same
-        delivered-candidate contract as ``request_skill_selection``.
-        """
-        if not self.enabled or self.phase != "delivered":
-            return None
-        haystack = str(content or "").casefold()
-        if not haystack:
-            return None
-        matched: list[str] = []
-        for skill_id, candidate in self.delivered_candidates.items():
-            name = str(candidate.get("skill_name") or "").strip()
-            if len(name) >= 3 and name.casefold() in haystack:
-                matched.append(skill_id)
-        if len(matched) >= 2:
-            return matched[:5], "ambiguous"
-        if len(matched) == 1:
-            candidate = self.delivered_candidates[matched[0]]
-            if not bool(candidate.get("can_auto_select")):
-                return matched, "confirmation_required"
-        return None
-
     def terminalize(self, reason: str) -> None:
         if not self.enabled:
             return
