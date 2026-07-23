@@ -120,3 +120,9 @@ class PublishSkillRequest(BaseModel):
 class RollbackSkillRequest(BaseModel):
     target_version: str
     rollback_reason: Optional[str] = None
+
+
+class UpdateDefaultAgentAutoSelectRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    enabled: bool

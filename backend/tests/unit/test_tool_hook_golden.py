@@ -327,7 +327,7 @@ DISPLAY_STARTED_CASES = [
     ("query_sqlite_readonly", QUERY_SQLITE_READONLY_TOOL_NAME, {"path": "/input/case.sqlite"}, None, {"display_title": "查询 SQLite", "display_summary": "case.sqlite"}),
     ("validate_json_schema", VALIDATE_JSON_SCHEMA_TOOL_NAME, {"data_path": "/output/result.json"}, None, {"display_title": "校验 JSON", "display_summary": "result.json"}),
     ("list_skills", "list_skills", {"keyword": "PPI"}, None, {"display_title": "查找合适的能力", "display_summary": "查找可用能力 · PPI"}),
-    ("run_skill", "run_skill", {"skill_name": "BMI"}, None, {"display_title": "调用子技能", "display_summary": "BMI"}),
+    ("run_skill", "run_skill", {"skill_id": "BMI"}, None, {"display_title": "调用子技能", "display_summary": "BMI"}),
     ("fallback", "unknown_tool", {}, None, {"display_title": "调用工具：unknown_tool"}),
 ]
 

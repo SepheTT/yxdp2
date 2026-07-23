@@ -1696,7 +1696,7 @@ def api_delete_session(session_id: str, user_id: str = Depends(get_user_id)):
 @router.post("/pinned-sessions/resolve", response_model=ChatSessionResponse)
 def api_resolve_pinned_session(
     req: ResolvePinnedSessionRequest,
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     """Find or create the active pinned session for a skill.
 
@@ -1707,9 +1707,15 @@ def api_resolve_pinned_session(
     from app.services.chat_service import resolve_pinned_session, archive_session
     from app.services.skill_run_service import resolve_public_run_target
 
+    user_id = current_user.user_id
     with get_conn() as conn:
         # Validate skill is accessible (uses same gate as run page)
-        target = resolve_public_run_target(conn, req.skill_id, user_id=user_id, is_admin=True)
+        target = resolve_public_run_target(
+            conn,
+            req.skill_id,
+            user_id=user_id,
+            is_admin=current_user.role == "admin",
+        )
         if target["skill"] is None:
             raise HTTPException(status_code=404, detail="skill not found")
 
@@ -1796,6 +1802,7 @@ async def _handle_pinned_skill_turn(
     pinned_inputs: dict[str, str] | None,
     user_id: str,
     is_admin: bool,
+    user_role: str | None = None,
     runtime_file_ids: list[str] | None = None,
 ) -> AsyncGenerator[str, None]:
     """Dedicated executor for pinned_skill sessions.
@@ -1803,6 +1810,7 @@ async def _handle_pinned_skill_turn(
     Bypasses LLM tool selection — directly executes the pinned skill.
     Writes synthetic tool_call + tool_result + assistant text messages.
     """
+    user_role = str(user_role or ("admin" if is_admin else "member")).strip().lower()
     import time as _time
     from app.services.skill_run_service import (
         resolve_public_run_target,
@@ -1952,6 +1960,7 @@ async def _handle_pinned_skill_turn(
                         "_source": "pinned_skill_chat",
                         "chat_session_id": session_id,
                         "pinned_skill_id": skill_id,
+                        "_caller_role": user_role,
                     }
                     if _prev_artifact_dir:
                         _opts["_prev_artifact_dir"] = _prev_artifact_dir
@@ -2804,6 +2813,39 @@ def project_file_backed_default_agent_answer(
     }
 
 
+def _freeze_default_agent_target(
+    conn: Any,
+    *,
+    skill_id: str,
+    user_id: str,
+    user_role: str,
+    source: str,
+) -> dict[str, Any]:
+    """Freeze an exact structured target before the Default Agent's first LLM call."""
+
+    if user_role == "viewer":
+        raise ValueError("structured_skill_target_not_runnable")
+    from app.services.skill_runtime_policy import resolve_runtime_policy
+
+    decision = resolve_runtime_policy(
+        conn,
+        skill_id,
+        user_id=user_id,
+        is_admin=user_role == "admin",
+        purpose="default_agent_structured_target",
+        require_general=False,
+        fetch_one_fn=fetch_one,
+        fetch_all_fn=fetch_all,
+    )
+    if not decision.get("can_run") or not decision.get("version_id"):
+        raise ValueError(str(decision.get("reason") or "structured_skill_target_not_runnable"))
+    return {
+        "source": source,
+        "skill_id": skill_id,
+        "skill_version_id": str(decision.get("version_id") or ""),
+    }
+
+
 async def _handle_default_agent_turn(
     *,
     session_id: str,
@@ -2812,10 +2854,13 @@ async def _handle_default_agent_turn(
     user_id: str,
     is_admin: bool,
     request: Request,
+    user_role: str | None = None,
+    requested_skill_id: str | None = None,
     runtime_file_ids: list[str] | None = None,
     kb_scope_doc_ids: list[str] | None = None,
 ) -> AsyncGenerator[str, None]:
     """Execute an ordinary Chat turn through the hidden Default Agent substrate."""
+    user_role = str(user_role or ("admin" if is_admin else "member")).strip().lower()
 
     import concurrent.futures
     import time as _time
@@ -2845,6 +2890,25 @@ async def _handle_default_agent_turn(
             target = ensure_default_agent_chat_skill(conn)
             from app.services.system_settings_service import get_effective_llm_model
             effective_model = session.get("model_name") or get_effective_llm_model(conn)
+            structured_target = None
+            requested_target_id = str(requested_skill_id or "").strip()
+            default_target_id = str(session.get("default_skill_id") or "").strip()
+            if requested_target_id:
+                structured_target = _freeze_default_agent_target(
+                    conn,
+                    skill_id=requested_target_id,
+                    user_id=user_id,
+                    user_role=user_role,
+                    source="requested",
+                )
+            elif default_target_id:
+                structured_target = _freeze_default_agent_target(
+                    conn,
+                    skill_id=default_target_id,
+                    user_id=user_id,
+                    user_role=user_role,
+                    source="default",
+                )
 
         skill = {
             "skill_id": target["skill_id"],
@@ -2977,6 +3041,7 @@ async def _handle_default_agent_turn(
                         runtime_file_ids=runtime_file_ids or None,
                         options_override={
                             "_source": "default_agent_chat",
+                            "_caller_role": user_role,
                             "chat_session_id": session_id,
                             "chat_tool_call_id": tool_call_id,
                             "current_user_message": user_message,
@@ -2989,6 +3054,7 @@ async def _handle_default_agent_turn(
                                 if kb_scope_doc_ids
                                 else {}
                             ),
+                            **({"structured_skill_target": structured_target} if structured_target else {}),
                         },
                         run_id_override=run_id_override,
                         lifecycle_enforcement="active_published",
@@ -3834,6 +3900,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                 pinned_inputs=req.pinned_inputs,
                 user_id=user_id,
                 is_admin=(_user_role == "admin"),
+                user_role=_user_role,
                 runtime_file_ids=pinned_runtime_file_ids,
             ),
             headers=data_stream_headers(),
@@ -3870,7 +3937,9 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                     user_message=req.content,
                     user_id=user_id,
                     is_admin=(_user_role == "admin"),
+                    user_role=_user_role,
                     request=request,
+                    requested_skill_id=req.requested_skill_id,
                     runtime_file_ids=default_agent_runtime_file_ids,
                     # Only current-turn explicitly-referenced searchable KB docs
                     # narrow the scope. referenced_doc_ids is empty on inherited

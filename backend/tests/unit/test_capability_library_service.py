@@ -158,6 +158,37 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         batch.assert_called_once()
         self.assertEqual(fetch.call_count, 1)
 
+    def test_auto_select_fact_is_stable_across_query_filters(self):
+        row = skill("artifact-1", scope="system")
+        resolved = runtime("artifact-1", relationship="system_distribution")
+        resolved["version"].update({
+            "validation_result": "pass",
+            "bundle_status": "ready",
+            "default_agent_auto_select_enabled": True,
+            "entry_shell_policy": None,
+            "launch_contract_json": (
+                '{"mode":"workspace","result_surface":"workspace_editor",'
+                '"runner_scope":"general"}'
+            ),
+        })
+
+        all_result, _, _ = self.call(
+            candidates=[row],
+            runtimes={"artifact-1": resolved},
+        )
+        filtered_result, _, _ = self.call(
+            candidates=[row],
+            runtimes={"artifact-1": resolved},
+            query="已发布用途",
+        )
+
+        self.assertEqual(all_result["total"], 1)
+        self.assertEqual(filtered_result["total"], 1)
+        self.assertTrue(all_result["items"][0]["availability"]["can_auto_select"])
+        self.assertTrue(filtered_result["items"][0]["availability"]["can_auto_select"])
+        self.assertEqual(all_result["items"][0]["resolved_version_id"], "version-artifact-1")
+        self.assertEqual(all_result["items"][0]["execution_route"], "child_run")
+
     def test_unknown_enum_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "capability_presentation_invalid"):
             list_capability_library(object(), subject={"user_id": "member", "role": "member"}, presentation="department")

@@ -31,6 +31,19 @@ class TestRunToolContext(unittest.TestCase):
         self.assertEqual(ctx.user_id, "system")
         self.assertTrue(ctx.is_admin)
 
+    def test_typed_role_is_authoritative_and_invalid_roles_fail_to_member(self):
+        viewer = RunToolContext.from_run(
+            run_id="r1",
+            user_id="viewer-1",
+            is_admin=True,
+            role="viewer",
+        )
+        invalid = RunToolContext.from_run(run_id="r2", user_id="user-1", role="superuser")
+
+        self.assertEqual(viewer.effective_role, "viewer")
+        self.assertFalse(viewer.is_admin)
+        self.assertEqual(invalid.effective_role, "member")
+
     def test_model_override_is_supported_when_present(self):
         ctx = RunToolContext.from_run(run_id="r1", user_id="u1", model_override="qwen3.6-27b")
 

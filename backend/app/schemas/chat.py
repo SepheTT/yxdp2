@@ -37,6 +37,7 @@ class UpdateSessionRequest(BaseModel):
 class SendMessageRequest(BaseModel):
     content: str
     client_message_id: Optional[str] = None
+    requested_skill_id: Optional[str] = None
     file_ids: Optional[List[str]] = None
     referenced_file_ids: Optional[List[str]] = None
     pinned_inputs: Optional[Dict[str, str]] = None

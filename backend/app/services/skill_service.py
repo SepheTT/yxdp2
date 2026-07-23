@@ -866,6 +866,7 @@ def _hydrate_version(row: dict) -> dict:
     item = _apply_skill_canonical_fields(item, version=item)
     item = _apply_skill_package_summary(item, version=item)
     item["is_published"] = bool(item.get("is_published"))
+    item["default_agent_auto_select_enabled"] = bool(item.get("default_agent_auto_select_enabled"))
     item["has_bundle"] = bool(item.get("bundle_root_path"))
     from app.services.launch_contract_service import infer_launch_contract
 
@@ -879,6 +880,26 @@ def _hydrate_version(row: dict) -> dict:
         item,
         launch_contract=item["launch_contract"],
     )
+    from app.services.default_agent_capability_service import evaluate_default_agent_auto_select
+
+    auto_select = evaluate_default_agent_auto_select(
+        skill=item,
+        version=item,
+        published_version_count=int(item.get("published_version_count") or 0),
+        role="admin",
+        can_run=(
+            str(item.get("skill_status") or "") == "published"
+            and str(item.get("execution_profile") or "") == "general_flexible"
+            and not item.get("archived_at")
+            and not item.get("replaced_by_skill_id")
+        ),
+        display_name=str(item.get("skill_name") or ""),
+        display_description=str(item.get("public_listing_description") or item.get("clinical_intent") or ""),
+        execution_route="entry_shell" if item.get("preferred_entry_shell") else "child_run",
+        require_opt_in=False,
+    )
+    item["default_agent_auto_select_eligible"] = bool(auto_select["eligible"])
+    item["default_agent_auto_select_reason"] = auto_select["reason"]
     catalog_id = str(item.get("catalog_id") or "").strip()
     if catalog_id and not catalog_id.startswith("__"):
         try:
@@ -1225,9 +1246,16 @@ def list_skill_versions(
     rows = fetch_all(
         conn,
         """
-        SELECT sv.*, s.skill_scope, s.capability_type, s.execution_profile,
+        SELECT sv.*, s.skill_name, s.status AS skill_status, s.archived_at, s.replaced_by_skill_id,
+               s.skill_scope, s.capability_type, s.execution_profile,
                s.skill_kind, s.domain_engine, s.capability_family,
                s.domain_profile_json, s.default_launch_contract_json,
+               (SELECT COUNT(*) FROM skill_versions sv_count
+                 WHERE sv_count.skill_id = s.skill_id AND sv_count.is_published = 1) AS published_version_count,
+               (SELECT l.display_description FROM skill_market_listings l
+                 WHERE l.skill_id = s.skill_id
+                 ORDER BY (l.status = 'published') DESC, l.updated_at DESC NULLS LAST
+                 LIMIT 1) AS public_listing_description,
                p.source_type AS package_source_type,
                p.source_ref AS package_source_ref,
                p.source_repo AS package_source_repo,
@@ -1261,6 +1289,96 @@ def list_skill_versions(
         for item in items
         if bool(item.get("is_published")) or str(item.get("authoring_source") or "manual") == "manual"
     ]
+
+
+def set_default_agent_auto_select(
+    conn: Any,
+    *,
+    skill_id: str,
+    version_id: str,
+    enabled: bool,
+    actor_user_id: str,
+) -> dict[str, Any]:
+    """Set the exact Version opt-in after a Skill -> Version locked eligibility check."""
+
+    skill = fetch_one(
+        conn,
+        "SELECT * FROM skills WHERE skill_id = %s FOR UPDATE",
+        (skill_id,),
+    )
+    if not skill:
+        raise ValueError("skill not found")
+    versions = list(fetch_all(
+        conn,
+        """SELECT * FROM skill_versions
+             WHERE skill_id = %s
+             ORDER BY created_at DESC, skill_version_id DESC
+             FOR UPDATE""",
+        (skill_id,),
+    ) or [])
+    target = next(
+        (dict(row) for row in versions if str(row.get("skill_version_id") or "") == version_id),
+        None,
+    )
+    if target is None:
+        raise ValueError("version not found")
+
+    if enabled:
+        from app.services.default_agent_capability_service import evaluate_default_agent_auto_select
+        from app.services.launch_contract_service import infer_launch_contract
+        from app.services.skill_runtime_policy import resolve_runtime_policy
+
+        decision = resolve_runtime_policy(
+            conn,
+            skill_id,
+            user_id=actor_user_id,
+            is_admin=True,
+            purpose="default_agent_auto_select_toggle",
+            require_general=True,
+            explicit_version_id=version_id,
+            prefetched_skill=dict(skill),
+        )
+        listing = fetch_one(
+            conn,
+            """SELECT display_description
+                 FROM skill_market_listings
+                WHERE skill_id = %s
+                ORDER BY (status = 'published') DESC, updated_at DESC NULLS LAST
+                LIMIT 1""",
+            (skill_id,),
+        ) or {}
+        launch_contract = infer_launch_contract(skill=dict(skill), version=target)
+        preferred_entry_shell = resolve_preferred_entry_shell(
+            dict(skill),
+            target,
+            launch_contract=launch_contract,
+        )
+        verdict = evaluate_default_agent_auto_select(
+            skill=dict(skill),
+            version=target,
+            published_version_count=sum(bool(row.get("is_published")) for row in versions),
+            role="admin",
+            can_run=bool(decision.get("can_run")) and str(decision.get("version_id") or "") == version_id,
+            display_name=str(skill.get("skill_name") or ""),
+            display_description=str(listing.get("display_description") or target.get("clinical_intent") or ""),
+            execution_route="entry_shell" if preferred_entry_shell else "child_run",
+            require_opt_in=False,
+        )
+        if not verdict["eligible"]:
+            raise ValueError(f"default_agent_auto_select_ineligible:{verdict['reason']}")
+
+    execute(
+        conn,
+        """UPDATE skill_versions
+              SET default_agent_auto_select_enabled = %s
+            WHERE skill_id = %s AND skill_version_id = %s""",
+        (bool(enabled), skill_id, version_id),
+    )
+    return {
+        "skill_id": skill_id,
+        "skill_version_id": version_id,
+        "default_agent_auto_select_enabled": bool(enabled),
+    }
 
 
 def create_skill(conn, payload: dict) -> str:
@@ -2554,6 +2672,21 @@ def publish_version(
     actor_user_id = user_id or "system"
     actor_is_admin = bool(is_admin or internal_actor)
 
+    # All publish-state mutations use one lock order. This lock must precede
+    # workflow normalization/freeze because those paths write the Version row.
+    skill_row = fetch_one(
+        conn,
+        """
+        SELECT skill_id, skill_code, skill_name, status, archived_at, execution_profile, visibility_scope,
+               owner_user_id, updated_by, publish_restricted, applicable_review_type, capability_type
+          FROM skills
+         WHERE skill_id = %s
+         FOR UPDATE
+        """,
+        (skill_id,),
+    )
+    _assert_can_transition_to_published(skill_row)
+
     version = fetch_one(
         conn,
         """
@@ -2584,18 +2717,7 @@ def publish_version(
     if validation_result == "error":
         raise ValueError("cannot publish: validation_result is error")
 
-    # General flexible skills skip sandbox requirement
-    skill_row = fetch_one(
-        conn,
-        """
-        SELECT skill_id, skill_code, status, archived_at, execution_profile, visibility_scope,
-               owner_user_id, updated_by, publish_restricted, applicable_review_type, capability_type
-          FROM skills
-         WHERE skill_id = %s
-        """,
-        (skill_id,),
-    )
-    _assert_can_transition_to_published(skill_row)
+    # General flexible skills skip sandbox requirement.
     is_general = (skill_row or {}).get("execution_profile") == "general_flexible"
     _validate_referenced_skill_scripts(conn, version)
 
@@ -2709,7 +2831,6 @@ def publish_version(
     ):
         raise ValueError("publish_restricted_requires_approval_token")
 
-    conn.execute("SELECT skill_id FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,)).fetchone()
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     refreshed_launch_contract = infer_launch_contract(skill=skill_row or {}, version=version)
     execute(
@@ -2820,13 +2941,15 @@ def rollback_skill(conn, skill_id: str, target_version: str) -> None:
 
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, status, archived_at, applicable_review_type, capability_type FROM skills WHERE skill_id = %s",
+        """SELECT skill_id, status, archived_at, applicable_review_type, capability_type
+             FROM skills WHERE skill_id = %s FOR UPDATE""",
         (skill_id,),
     )
     _assert_can_transition_to_published(skill_row)
     row = fetch_one(
         conn,
-        "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND version_label = %s",
+        """SELECT skill_version_id FROM skill_versions
+             WHERE skill_id = %s AND version_label = %s FOR UPDATE""",
         (skill_id, target_version),
     )
     if not row:
@@ -2990,15 +3113,23 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
     if not version_id:
         raise ValueError("no version specified and no latest_imported_version_id on listing")
 
+    skill_id = str(listing["skill_id"])
+    skill_row = fetch_one(
+        conn,
+        """SELECT skill_id, status, archived_at, applicable_review_type, capability_type
+             FROM skills WHERE skill_id = %s FOR UPDATE""",
+        (skill_id,),
+    )
+    _assert_can_transition_to_published(skill_row)
+
     version = fetch_one(
         conn,
-        "SELECT * FROM skill_versions WHERE skill_version_id = %s",
+        "SELECT * FROM skill_versions WHERE skill_version_id = %s FOR UPDATE",
         (version_id,),
     )
     if not version:
         raise ValueError(f"version not found: {version_id}")
 
-    skill_id = listing["skill_id"]
     if version["skill_id"] != skill_id:
         raise ValueError("version does not belong to this listing's skill")
 
@@ -3027,12 +3158,6 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
                 f"got '{version.get('bundle_status')}'"
             )
 
-    skill_row = fetch_one(
-        conn,
-        "SELECT skill_id, status, archived_at, applicable_review_type, capability_type FROM skills WHERE skill_id = %s",
-        (skill_id,),
-    )
-    _assert_can_transition_to_published(skill_row)
     if (
         str((skill_row or {}).get("applicable_review_type") or "").strip() == "chart_qc_case_review"
         or str((skill_row or {}).get("capability_type") or "").strip() == "chart_qc"

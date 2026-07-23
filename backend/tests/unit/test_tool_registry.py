@@ -209,6 +209,31 @@ class TestToolRegistry(unittest.TestCase):
                 dispatch_ctx=_dispatch_ctx(),
             )
 
+    def test_viewer_catalog_excludes_side_effect_tools_before_context_checks(self):
+        specs = [
+            ToolSpec("read_file", Realm.SANDBOX, "read", False, False),
+            ToolSpec(
+                "write_file",
+                Realm.SANDBOX,
+                "write",
+                True,
+                False,
+                required_context=("case_id",),
+                required_role="member",
+            ),
+        ]
+        viewer = RunToolContext.from_run(run_id="r1", user_id="viewer-1", role="viewer")
+
+        tool_set = build_runtime_tool_set(
+            specs,
+            {spec.name: _builder(spec.name) for spec in specs},
+            run_ctx=viewer,
+            dispatch_ctx=_dispatch_ctx(),
+        )
+
+        self.assertEqual([schema["function"]["name"] for schema in tool_set.schemas], ["read_file"])
+        self.assertNotIn("write_file", tool_set.executors)
+
     def test_unknown_tool_returns_safe_payload_not_keyerror(self):
         spec = ToolSpec(
             name="read_file",

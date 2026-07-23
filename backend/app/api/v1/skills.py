@@ -26,6 +26,7 @@ from app.schemas.skills import (
     CreateSkillVersionRequest,
     PublishSkillRequest,
     RollbackSkillRequest,
+    UpdateDefaultAgentAutoSelectRequest,
     ValidateSkillRequest,
 )
 from app.services.agent_product_profile_service import (
@@ -52,6 +53,7 @@ from app.services.skill_service import (
     publish_version,
     revalidate_version,
     rollback_skill,
+    set_default_agent_auto_select,
     validate_version,
 )
 from app.services.skill_package_service import (
@@ -3356,6 +3358,27 @@ def revalidate_skill_version(
     _require_skill_authoring_access(conn, skill_id, current_user)
     try:
         result = revalidate_version(conn, skill_id, version_id)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.patch("/{skill_id}/versions/{version_id}/default-agent-auto-select")
+def update_default_agent_auto_select(
+    skill_id: str,
+    version_id: str,
+    payload: UpdateDefaultAgentAutoSelectRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        result = set_default_agent_auto_select(
+            conn,
+            skill_id=skill_id,
+            version_id=version_id,
+            enabled=payload.enabled,
+            actor_user_id=current_user.user_id,
+        )
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(result)

@@ -4126,6 +4126,7 @@ def _execute_deep_agent(
             run_id=run_id,
             user_id=run_user_id,
             is_admin=run_is_admin,
+            role=str((runtime_options or {}).get("_caller_role") or ("admin" if run_is_admin else "member")),
             department_id=run_department_id,
             model_override=llm_config.get("model") or None,
             kb_scope=_extract_explicit_kb_scope(runtime_options),

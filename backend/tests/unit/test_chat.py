@@ -1291,6 +1291,7 @@ class TestPinnedSessionResolve(unittest.TestCase):
         from fastapi import HTTPException
 
         from app.api.v1.chat import api_resolve_pinned_session
+        from app.schemas.auth import CurrentUser
         from app.schemas.chat import ResolvePinnedSessionRequest
 
         req = ResolvePinnedSessionRequest(skill_id="sk-blocked")
@@ -1311,7 +1312,15 @@ class TestPinnedSessionResolve(unittest.TestCase):
                 patch("app.api.v1.chat.get_conn", return_value=nullcontext(MagicMock())), \
                 patch("app.services.skill_run_service.resolve_public_run_target", return_value=target):
                 with self.assertRaises(HTTPException) as ctx:
-                    api_resolve_pinned_session(req, user_id="member-1")
+                    api_resolve_pinned_session(
+                        req,
+                        current_user=CurrentUser(
+                            user_id="member-1",
+                            role="member",
+                            display_name="Member",
+                            auth_method="test",
+                        ),
+                    )
 
             self.assertEqual(ctx.exception.status_code, expected_status)
             self.assertEqual(ctx.exception.detail, expected_detail)
