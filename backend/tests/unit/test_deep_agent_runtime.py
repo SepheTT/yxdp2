@@ -2033,6 +2033,288 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_child_failure_skips_terminal_summary_llm_round(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        child_conn = MagicMock(name="child_conn")
+        failure_conn = MagicMock(name="failure_conn")
+        child_cm = MagicMock()
+        child_cm.__enter__.return_value = child_conn
+        child_cm.__exit__.return_value = False
+        failure_cm = MagicMock()
+        failure_cm.__enter__.return_value = failure_conn
+        failure_cm.__exit__.return_value = False
+        child_row = {
+            "skill_id": "ppt-skill",
+            "skill_name": "PPT Skill",
+            "version": {
+                "skill_id": "ppt-skill",
+                "skill_version_id": "ppt-version",
+                "runtime_mode": "deep_agent",
+                "runtime_status": "ready",
+            },
+        }
+        requested_target = {
+            "source": "requested",
+            "skill_id": "ppt-skill",
+            "skill_version_id": "ppt-version",
+            "skill_name": "PPT Skill",
+        }
+        events: list[dict] = []
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_call_llm.side_effect = AssertionError("terminal child failure must not call the LLM")
+            mock_create_session.side_effect = AssertionError("parent sandbox must not start after child failure")
+            with patch(
+                "app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result",
+                return_value=SimpleNamespace(row=child_row),
+            ), patch(
+                "app.services.tool_runtime.orchestration_tools._project_capabilities",
+                return_value={
+                    "ppt-skill": {
+                        "skill_id": "ppt-skill",
+                        "display": {"name": "PPT Skill", "description": "Create PPT"},
+                        "availability": {
+                            "can_launch": True,
+                            "can_auto_select": True,
+                            "reason": None,
+                            "auto_select_reason": None,
+                        },
+                        "resolved_version_id": "ppt-version",
+                        "execution_route": "child_run",
+                        "launch_contract": {},
+                        "output_object_types": ["file"],
+                    }
+                },
+            ), patch(
+                "app.services.general_task_service.run_skill_sync",
+                side_effect=RuntimeError("LLM returned empty response"),
+            ), patch(
+                "app.services.tool_runtime.orchestration_tools.get_conn",
+                side_effect=[child_cm, failure_cm],
+            ), patch(
+                "app.services.tool_runtime.orchestration_tools.fetch_one",
+                return_value={
+                    "status": "failed",
+                    "error_text": "LLM returned empty response",
+                    "output_artifacts_json": "[]",
+                },
+            ):
+                result = run_tool_runtime_agent(
+                    run_id="run-default-agent-child-failure",
+                    system_prompt="system",
+                    user_input="create a presentation",
+                    bound_files=[],
+                    agent_policy={"max_steps": 6, "orchestration_tools_enabled": True},
+                    version_meta={
+                        "skill_id": DEFAULT_AGENT_SKILL_ID,
+                        "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                        "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                        "bundle_root_path": "/bundle",
+                    },
+                    run_tool_context=RunToolContext.from_run(
+                        run_id="run-default-agent-child-failure",
+                        user_id="member-1",
+                        role="member",
+                        audit_source_context={"structured_skill_target": requested_target},
+                    ),
+                    host_conn=_NoCancelHostConn(),
+                    progress_callback=events.append,
+                )
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error"], "LLM returned empty response")
+        self.assertIn("PPT Skill", result["output"])
+        self.assertIn("状态：failed", result["output"])
+        self.assertNotIn("Python", result["output"])
+        self.assertEqual(result["trace"]["terminal_result"]["status"], "failed")
+        self.assertNotIn("completed", [event["event_type"] for event in events])
+        mock_call_llm.assert_not_called()
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_child_success_skips_terminal_summary_llm_round(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        child_conn = MagicMock(name="child_conn")
+        bridge_conn = MagicMock(name="bridge_conn")
+        child_cm = MagicMock()
+        child_cm.__enter__.return_value = child_conn
+        child_cm.__exit__.return_value = False
+        bridge_cm = MagicMock()
+        bridge_cm.__enter__.return_value = bridge_conn
+        bridge_cm.__exit__.return_value = False
+        child_row = {
+            "skill_id": "ppt-skill",
+            "skill_name": "PPT Skill",
+            "version": {
+                "skill_id": "ppt-skill",
+                "skill_version_id": "ppt-version",
+                "runtime_mode": "deep_agent",
+                "runtime_status": "ready",
+            },
+        }
+        requested_target = {
+            "source": "requested",
+            "skill_id": "ppt-skill",
+            "skill_version_id": "ppt-version",
+            "skill_name": "PPT Skill",
+        }
+        events: list[dict] = []
+
+        def run_child(*_args, **kwargs):
+            return {
+                "status": "success",
+                "output": "PPT 已生成完毕。",
+                "runtime_mode": "deep_agent",
+                "execution_protocol": "code_block_v1",
+                "artifacts": [
+                    {
+                        "name": "summer-intro.pptx",
+                        "path": "summer-intro.pptx",
+                        "size_bytes": 40263,
+                    }
+                ],
+                "warnings": [],
+                "run_id": kwargs["run_id_override"],
+            }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_call_llm.side_effect = AssertionError("terminal child success must not call the LLM")
+            mock_create_session.side_effect = AssertionError("parent sandbox must not start after child success")
+            with patch(
+                "app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result",
+                return_value=SimpleNamespace(row=child_row),
+            ), patch(
+                "app.services.tool_runtime.orchestration_tools._project_capabilities",
+                return_value={
+                    "ppt-skill": {
+                        "skill_id": "ppt-skill",
+                        "display": {"name": "PPT Skill", "description": "Create PPT"},
+                        "availability": {
+                            "can_launch": True,
+                            "can_auto_select": True,
+                            "reason": None,
+                            "auto_select_reason": None,
+                        },
+                        "resolved_version_id": "ppt-version",
+                        "execution_route": "child_run",
+                        "launch_contract": {},
+                        "output_object_types": ["file"],
+                    }
+                },
+            ), patch(
+                "app.services.general_task_service.run_skill_sync",
+                side_effect=run_child,
+            ), patch(
+                "app.services.tool_runtime.orchestration_tools.get_conn",
+                side_effect=[child_cm, bridge_cm],
+            ), patch(
+                "app.services.tool_runtime.orchestration_tools.fetch_one",
+                return_value={
+                    "status": "success",
+                    "error_text": None,
+                    "output_artifacts_json": "[]",
+                },
+            ), patch(
+                "app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session",
+                return_value=[{"artifact_id": "art-1", "title": "summer-intro.pptx"}],
+            ) as bridge_artifacts:
+                result = run_tool_runtime_agent(
+                    run_id="run-default-agent-child-success",
+                    system_prompt="system",
+                    user_input="create a presentation",
+                    bound_files=[],
+                    agent_policy={"max_steps": 6, "orchestration_tools_enabled": True},
+                    version_meta={
+                        "skill_id": DEFAULT_AGENT_SKILL_ID,
+                        "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                        "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                        "bundle_root_path": "/bundle",
+                    },
+                    run_tool_context=RunToolContext.from_run(
+                        run_id="run-default-agent-child-success",
+                        user_id="member-1",
+                        role="member",
+                        audit_source_context={
+                            "structured_skill_target": requested_target,
+                            "chat_session_id": "session-success",
+                        },
+                    ),
+                    host_conn=_NoCancelHostConn(),
+                    progress_callback=events.append,
+                )
+
+        self.assertEqual(result["status"], "success")
+        self.assertIn("PPT Skill", result["output"])
+        self.assertIn("summer-intro.pptx", result["output"])
+        self.assertIn("已生成并登记", result["output"])
+        self.assertNotIn("create_rich_artifact", result["output"])
+        self.assertEqual(result["trace"]["terminal_result"]["status"], "success")
+        self.assertEqual(
+            result["trace"]["steps"][-1]["tool"],
+            "terminal_child_result_projection",
+        )
+        bridge_artifacts.assert_called_once()
+        completed_events = [
+            event for event in events if event["event_type"] == "completed"
+        ]
+        self.assertEqual(len(completed_events), 1)
+        self.assertEqual(completed_events[0]["status"], "done")
+        mock_call_llm.assert_not_called()
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
     @patch("app.services.capability_library_service.list_capability_library")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
@@ -8103,6 +8385,167 @@ class TestReActLoop(unittest.TestCase):
         self.assertEqual(mock_session.execute_command.call_count, 1)
         self.assertEqual(result["output"], "完成")
         self.assertIn("代码块输出被截断", captured[1][-1]["content"])
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_failed_command_trace_keeps_bounded_stderr_tail(self, mock_settings_fn, mock_stage, mock_cleanup):
+        from app.services.general_agent_runtime_service import DeepAgentError, run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=True)
+        mock_settings_fn.return_value = mock_settings_obj
+        stderr = "SECRET_HEAD\n" + ("x" * 2600) + "\nTRACEBACK_TAIL"
+        mock_session.execute_command.return_value = (7, "", stderr)
+
+        responses = iter([
+            '```python\nraise RuntimeError("boom")\n```',
+            "无法继续执行。",
+        ])
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=lambda *_a, **_k: next(responses)):
+            with self.assertRaises(DeepAgentError) as ctx:
+                run_deep_agent(
+                    run_id="r-stderr-tail", system_prompt="test", user_input="do it",
+                    bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+                )
+
+        failed_step = next(
+            step for step in ctx.exception.partial_trace["steps"]
+            if step.get("tool") == "execute" and step.get("exit_code") == 7
+        )
+        self.assertEqual(str(ctx.exception), "execution_failed_without_successful_recovery")
+        self.assertLessEqual(len(failed_step["stderr_excerpt"]), 2000)
+        self.assertTrue(failed_step["stderr_truncated"])
+        self.assertTrue(failed_step["stderr_excerpt"].endswith("TRACEBACK_TAIL"))
+        self.assertNotIn("SECRET_HEAD", failed_step["stderr_excerpt"])
+        self.assertEqual(failed_step["recovery_attempt"], 0)
+        terminal_step = ctx.exception.partial_trace["steps"][-1]
+        self.assertEqual(terminal_step["tool"], "execution_error_terminal")
+        self.assertEqual(terminal_step["trigger"], "plain_text_after_execution_error")
+        self.assertEqual(terminal_step["model_output_excerpt"], "无法继续执行。")
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_failed_command_cannot_fall_back_to_prior_success_at_max_steps(
+        self,
+        mock_settings_fn,
+        mock_stage,
+        mock_cleanup,
+    ):
+        from app.services.general_agent_runtime_service import DeepAgentError, run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=True)
+        mock_settings_fn.return_value = mock_settings_obj
+        mock_session.execute_command.side_effect = [
+            (0, "first step succeeded", ""),
+            (3, "", "RuntimeError: second step failed"),
+        ]
+        responses = iter([
+            '```python\nprint("first")\n```',
+            '```python\nraise RuntimeError("second")\n```',
+            '```python\nprint("would exceed max steps")\n```',
+        ])
+
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=lambda *_a, **_k: next(responses)):
+            with self.assertRaises(DeepAgentError) as ctx:
+                run_deep_agent(
+                    run_id="r-max-steps-after-error", system_prompt="test", user_input="do it",
+                    bound_files=[], agent_policy={"max_steps": 2}, version_meta={},
+                )
+
+        self.assertEqual(str(ctx.exception), "execution_failed_without_successful_recovery")
+        self.assertEqual(mock_session.execute_command.call_count, 2)
+        terminal_step = ctx.exception.partial_trace["steps"][-1]
+        self.assertEqual(terminal_step["tool"], "execution_error_terminal")
+        self.assertEqual(terminal_step["trigger"], "loop_ended_with_execution_error")
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_execution_error_unclosed_code_recovery_is_bounded_once(
+        self,
+        mock_settings_fn,
+        mock_stage,
+        mock_cleanup,
+    ):
+        from app.services.general_agent_runtime_service import DeepAgentError, run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=True)
+        mock_settings_fn.return_value = mock_settings_obj
+        mock_session.execute_command.return_value = (1, "", "Traceback\nRuntimeError: boom")
+        captured_kwargs: list[dict] = []
+        responses = iter([
+            '```python\nraise RuntimeError("boom")\n```',
+            '```python\nprint("truncated")',
+            '```python\nprint("still truncated")',
+        ])
+
+        def mock_llm(_messages, **kwargs):
+            captured_kwargs.append(dict(kwargs))
+            return next(responses)
+
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+            with self.assertRaises(DeepAgentError) as ctx:
+                run_deep_agent(
+                    run_id="r-unclosed-recovery", system_prompt="test", user_input="do it",
+                    bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+                )
+
+        self.assertEqual(str(ctx.exception), "model_output_unusable_after_execution_error")
+        self.assertEqual(len(captured_kwargs), 3)
+        self.assertEqual(captured_kwargs[2]["max_tokens"], 4096)
+        failed_step = next(
+            step for step in ctx.exception.partial_trace["steps"]
+            if step.get("tool") == "execute" and step.get("exit_code") == 1
+        )
+        self.assertEqual(failed_step["recovery_attempt"], 1)
+        recovery_steps = [
+            step for step in ctx.exception.partial_trace["steps"]
+            if step.get("tool") == "execution_error_recovery"
+        ]
+        self.assertEqual(len(recovery_steps), 1)
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_execution_error_empty_response_recovery_is_bounded_once(
+        self,
+        mock_settings_fn,
+        mock_stage,
+        mock_cleanup,
+    ):
+        from app.services.general_agent_runtime_service import DeepAgentError, run_deep_agent
+
+        mock_settings_obj, mock_session = self._make_mocks(planning=True)
+        mock_settings_fn.return_value = mock_settings_obj
+        mock_session.execute_command.return_value = (2, "", "ValueError: bad input")
+        responses = iter([
+            '```python\nraise ValueError("bad input")\n```',
+            "",
+            "  ",
+        ])
+        with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+             patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=mock_session), \
+             patch("app.services.general_task_service.call_llm_raw_messages", side_effect=lambda *_a, **_k: next(responses)):
+            with self.assertRaises(DeepAgentError) as ctx:
+                run_deep_agent(
+                    run_id="r-empty-recovery", system_prompt="test", user_input="do it",
+                    bound_files=[], agent_policy={"max_steps": 5}, version_meta={},
+                )
+
+        self.assertEqual(str(ctx.exception), "model_output_unusable_after_execution_error")
+        recovery_steps = [
+            step for step in ctx.exception.partial_trace["steps"]
+            if step.get("tool") == "execution_error_recovery"
+        ]
+        self.assertEqual(len(recovery_steps), 1)
+        self.assertEqual(recovery_steps[0]["trigger"], "empty_response")
 
     @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
     @patch(f"{_AGENT_SVC}.stage_input_files", return_value=Path("/tmp/staged/r/input"))

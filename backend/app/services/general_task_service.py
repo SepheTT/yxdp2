@@ -175,6 +175,22 @@ def _normalize_execution_protocol(raw: Any) -> str:
     return value
 
 
+def _runtime_result_terminal_status(
+    result: dict[str, Any] | None,
+    *,
+    cancel_requested: bool = False,
+) -> str:
+    """Map every runtime result onto the persisted success/failed/cancelled contract."""
+    payload = result if isinstance(result, dict) else {}
+    trace = payload.get("trace") if isinstance(payload.get("trace"), dict) else {}
+    raw_status = str(payload.get("status") or "").strip().lower()
+    if cancel_requested or raw_status == "cancelled" or bool(trace.get("cancelled")):
+        return "cancelled"
+    if raw_status and raw_status != "success":
+        return "failed"
+    return "success"
+
+
 def _tool_runtime_allowed_for_version(version: dict) -> bool:
     settings = get_settings()
     if not settings.deep_agent_tool_runtime_enabled:
@@ -1654,16 +1670,6 @@ def run_skill_sync(
         # A4b: ECL write-back is gated on the runtime's explicit active flag (not
         # the shape of the result) so a non-ECL run can never pick up the branch.
         ecl_active = result.get("evidence_convergence_active") is True
-        unified_trace = build_general_run_trace_payload(
-            runtime_mode=runtime_mode,
-            agent_trace=result.get("trace"),
-            workflow_trace=result.get("workflow_trace"),
-            warnings=warnings if warnings else None,
-            error_stage="execution" if runtime_mode == "workflow" and result.get("status") != "success" else None,
-            convergence_trace=result.get("convergence_trace") if ecl_active else None,
-        )
-
-        trace_payload = result.get("trace") if isinstance(result.get("trace"), dict) else {}
         run_cancel_row = fetch_one(
             conn,
             "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
@@ -1673,10 +1679,23 @@ def run_skill_sync(
         if run_cancel_row:
             db_status = str(run_cancel_row.get("status") or "").strip()
             db_cancel_requested = db_status == "cancelled" or bool(run_cancel_row.get("cancel_requested_at"))
-        result_cancelled = bool(trace_payload.get("cancelled")) or db_cancel_requested
+        terminal_status = _runtime_result_terminal_status(
+            result,
+            cancel_requested=db_cancel_requested,
+        )
+        unified_trace = build_general_run_trace_payload(
+            runtime_mode=runtime_mode,
+            agent_trace=result.get("trace"),
+            workflow_trace=result.get("workflow_trace"),
+            warnings=warnings if warnings else None,
+            error_stage="execution" if terminal_status == "failed" else None,
+            convergence_trace=result.get("convergence_trace") if ecl_active else None,
+        )
 
-        if not result_cancelled and runtime_mode == "workflow" and result.get("status") != "success":
-            error_text = str(result.get("error") or "workflow execution failed")[:500]
+        result_cancelled = terminal_status == "cancelled"
+
+        if terminal_status == "failed":
+            error_text = str(result.get("error") or f"{runtime_mode} execution failed")[:500]
             # AND status = 'running' guard + RETURNING: only the winning UPDATE
             # appends the terminal event. If chat.py already wrote cancelled or
             # failed, our UPDATE matches 0 rows and we skip the event so the
@@ -1724,6 +1743,7 @@ def run_skill_sync(
             raise _RecordedRunError(
                 error_text,
                 run_id=run_id,
+                partial_trace=result.get("trace"),
                 workflow_trace=result.get("workflow_trace"),
             )
 
@@ -1781,6 +1801,7 @@ def run_skill_sync(
                 )
 
             return {
+                "status": "cancelled",
                 "output": result.get("output", ""),
                 "runtime_mode": runtime_mode,
                 "execution_protocol": execution_protocol,
@@ -1847,6 +1868,7 @@ def run_skill_sync(
             )
 
         return {
+            "status": "success",
             "output": result.get("output", ""),
             "runtime_mode": runtime_mode,
             "execution_protocol": execution_protocol,
@@ -4398,7 +4420,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             warnings = list(result.get("warnings", []) or [])
             warnings.extend(runtime_file_warnings)
             workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
-            final_status = "success" if result.get("status") != "failed" else "failed"
+            final_status = _runtime_result_terminal_status(result)
             # A4b: ECL write-back gated on the runtime's explicit active flag.
             ecl_active = result.get("evidence_convergence_active") is True
             unified_trace = build_general_run_trace_payload(
@@ -4420,7 +4442,11 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 result.get("output", "")[:32000],
                 ended_at,
                 duration_ms,
-                str(result.get("error") or "")[:500] or None,
+                (
+                    str(result.get("error") or "")[:500] or None
+                    if final_status != "cancelled"
+                    else str(result.get("error") or "user_stop")[:500]
+                ),
                 "execution" if final_status == "failed" else None,
                 dumps_json(result.get("trace")),
                 dumps_json(result.get("artifacts")),
@@ -4455,6 +4481,20 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         status="done",
                         label="执行完成",
                         payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
+                    )
+                elif final_status == "cancelled":
+                    append_general_run_event(
+                        conn,
+                        run_id,
+                        event_type="run_progress",
+                        status="cancelled",
+                        label="已取消",
+                        detail=str(result.get("error") or "user_stop")[:500],
+                        payload={
+                            "source": "worker_cancel_observed",
+                            "display_title": "已取消",
+                            "display_summary": "收到取消请求，执行已停止",
+                        },
                     )
                 else:
                     append_general_run_event(

@@ -105,6 +105,132 @@ class CapabilityDecisionStateTests(unittest.TestCase):
         self.assertTrue(state.deliver_pending_for_round(2))
         self.assertEqual(set(state.delivered_candidates), {"skill-1", "skill-2"})
 
+    def test_child_terminal_failure_projection_is_deterministic(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _project_terminal_child_result
+
+        projected = _project_terminal_child_result(
+            {
+                "ok": False,
+                "terminal": True,
+                "terminal_reason": "child_skill_failed",
+                "child_run_id": "child-1",
+                "skill_name": "PPT Skill",
+                "status": "failed",
+                "error_summary": "LLM returned empty response",
+            }
+        )
+
+        self.assertEqual(projected["status"], "failed")
+        self.assertIn("PPT Skill", projected["output"])
+        self.assertIn("child-1", projected["output"])
+        self.assertIn("LLM returned empty response", projected["output"])
+        self.assertNotIn("Python", projected["output"])
+        self.assertNotIn("sandbox", projected["output"].lower())
+
+    def test_child_terminal_success_projection_uses_registered_artifact_facts(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _project_terminal_child_result
+
+        projected = _project_terminal_child_result(
+            {
+                "ok": True,
+                "terminal": True,
+                "terminal_reason": "child_skill_success",
+                "child_run_id": "child-success",
+                "skill_name": "PPT Skill",
+                "status": "success",
+                "output": "现在我将通过 create_rich_artifact 发布。",
+                "artifacts": [
+                    {
+                        "name": "summer-intro.pptx",
+                        "path": "summer-intro.pptx",
+                        "size_bytes": 40263,
+                    }
+                ],
+                "artifact_metas": [
+                    {
+                        "artifact_id": "artifact-1",
+                        "title": "summer-intro.pptx",
+                    }
+                ],
+            }
+        )
+
+        self.assertEqual(projected["status"], "success")
+        self.assertEqual(projected["error"], "")
+        self.assertIn("PPT Skill", projected["output"])
+        self.assertIn("summer-intro.pptx", projected["output"])
+        self.assertIn("已生成并登记", projected["output"])
+        self.assertNotIn("create_rich_artifact", projected["output"])
+
+    def test_child_terminal_success_projection_does_not_claim_registration_from_raw_artifact(
+        self,
+    ) -> None:
+        from app.services.deep_agent_tool_runtime_service import _project_terminal_child_result
+
+        projected = _project_terminal_child_result(
+            {
+                "ok": True,
+                "terminal": True,
+                "terminal_reason": "child_skill_success",
+                "child_run_id": "child-unregistered",
+                "skill_name": "PPT Skill",
+                "status": "success",
+                "output": "现在我将通过 create_rich_artifact 发布。",
+                "artifacts": [
+                    {
+                        "name": "summer-unregistered.pptx",
+                        "path": "summer-unregistered.pptx",
+                        "size_bytes": 1024,
+                    }
+                ],
+                "artifact_metas": [],
+            }
+        )
+
+        self.assertEqual(projected["status"], "success")
+        self.assertIn("summer-unregistered.pptx", projected["output"])
+        self.assertIn("已生成", projected["output"])
+        self.assertNotIn("已生成并登记", projected["output"])
+        self.assertNotIn("create_rich_artifact", projected["output"])
+
+    def test_child_terminal_success_projection_keeps_text_only_result(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _project_terminal_child_result
+
+        projected = _project_terminal_child_result(
+            {
+                "ok": True,
+                "terminal": True,
+                "terminal_reason": "child_skill_success",
+                "child_run_id": "child-text",
+                "skill_name": "Text Skill",
+                "status": "success",
+                "output": "这是子技能的真实文本结果。",
+            }
+        )
+
+        self.assertEqual(projected["status"], "success")
+        self.assertEqual(projected["output"], "这是子技能的真实文本结果。")
+
+    def test_child_terminal_failure_trace_omits_partial_artifacts(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _terminal_trace_snapshot
+
+        snapshot = _terminal_trace_snapshot(
+            {
+                "ok": False,
+                "terminal": True,
+                "terminal_reason": "child_skill_failed",
+                "child_run_id": "child-failed",
+                "skill_name": "PPT Skill",
+                "status": "failed",
+                "error_summary": "execution failed",
+                "artifacts": [{"name": "partial.pptx"}],
+                "artifact_metas": [{"artifact_id": "partial-artifact"}],
+            }
+        )
+
+        self.assertNotIn("artifacts", snapshot)
+        self.assertNotIn("artifact_metas", snapshot)
+
 class CapabilityDecisionRegistryTests(unittest.TestCase):
     def test_protected_side_effect_is_guarded_but_run_state_is_exempt(self) -> None:
         called: list[str] = []
