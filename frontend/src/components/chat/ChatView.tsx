@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useRef, useCallback, useMemo, useImperativeHandle, forwardRef } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useChat, type Message } from "@ai-sdk/react";
 import {
   Bot,
@@ -22,7 +22,14 @@ import { AgentActivityCard } from "@/components/chat/AgentActivityCard";
 import {
   buildAgentActivityView,
   type AgentActivitySelection,
+  type AgentActivitySelectionCandidate,
 } from "@/components/chat/agentActivity";
+import {
+  capabilitySelectionCandidateForOrdinal,
+  capabilitySelectionCandidateLabel,
+  currentCapabilitySelection,
+  dispatchCapabilitySelection,
+} from "@/components/chat/capabilitySelection";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
 import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
@@ -66,7 +73,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
-import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import {
   buildDefaultAgentRichPanelData,
   buildRunSkillPanelData,
@@ -237,6 +243,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   initialDraft,
   documentFeedbackHrefBase,
 }, ref) {
+  const router = useRouter();
   const documentMode = documentInteractionMode !== "none";
   const scrollRef = useRef<HTMLDivElement>(null);
   const shouldFollowScrollRef = useRef(true);
@@ -447,18 +454,22 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const capabilitySelectionSubmittingRef = useRef(false);
   const [capabilitySelectionSubmitting, setCapabilitySelectionSubmitting] = useState(false);
 
-  const selectCapability = useCallback((skillId: string, skillName: string) => {
-    if (statusRef.current !== "ready" || capabilitySelectionSubmittingRef.current) return;
-    capabilitySelectionSubmittingRef.current = true;
-    setCapabilitySelectionSubmitting(true);
-    void append(
-      { role: "user", content: `使用能力：${skillName}` },
-      { body: { requested_skill_id: skillId } },
-    ).finally(() => {
-      capabilitySelectionSubmittingRef.current = false;
-      setCapabilitySelectionSubmitting(false);
+  const selectCapability = useCallback((
+    candidate: AgentActivitySelectionCandidate,
+    visibleUserMessage: string,
+  ) => {
+    return dispatchCapabilitySelection(candidate, visibleUserMessage, {
+      status: statusRef.current,
+      lock: capabilitySelectionSubmittingRef,
+      setSubmitting: setCapabilitySelectionSubmitting,
+      clearInput: () => setInput(""),
+      append: (message, options) => append(message, options),
+      navigate: (href) => router.push(href),
+      onError: () => {
+        setStreamError("无法继续所选能力，请重试");
+      },
     });
-  }, [append]);
+  }, [append, router, setInput]);
 
   useEffect(() => {
     liveArtifactPreviewsRef.current = liveArtifactPreviews;
@@ -626,6 +637,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     () => messages.reduce((acc, message, index) => (message.role === "assistant" ? index : acc), -1),
     [messages],
   );
+  const currentSelection = useMemo(
+    () => currentCapabilitySelection(messages, runProgressByToolCall),
+    [messages, runProgressByToolCall],
+  );
 
   // Coarse boolean: should we poll? Avoids effect re-running on every
   // progress object change. pendingCancelKind keeps polling alive when a
@@ -775,13 +790,29 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       // Drop any leftover Stop intent — a new submit should NEVER inherit
       // a pending cancel from a prior run that we couldn't reach in time.
       updatePendingCancel({ kind: "none" });
+      const ordinalCandidate = capabilitySelectionCandidateForOrdinal(input, currentSelection);
+      if (ordinalCandidate) {
+        e.preventDefault();
+        selectCapability(ordinalCandidate, input);
+        return;
+      }
       // allowEmptySubmit: when user attaches files or references but types no text,
       // useChat would silently skip without this option.
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
       const hasReferences = referencedFiles.length > 0;
       handleSubmit(e, { allowEmptySubmit: hasAttachments || hasReferences });
     },
-    [attachedFiles, handleSubmit, hasParsingFiles, hasUploadingFiles, referencedFiles, submitBlockedReason]
+    [
+      attachedFiles,
+      currentSelection,
+      handleSubmit,
+      hasParsingFiles,
+      hasUploadingFiles,
+      input,
+      referencedFiles,
+      selectCapability,
+      submitBlockedReason,
+    ]
   );
 
   const handleKeyDown = useCallback(
@@ -1369,6 +1400,11 @@ export function shouldShowMessageCopyButton(params: {
   return !params.isUser && Boolean(params.content) && !params.hasAssistantTurnCard;
 }
 
+type CapabilitySelectionHandler = (
+  candidate: AgentActivitySelectionCandidate,
+  visibleUserMessage: string,
+) => void;
+
 function CapabilitySelectionActions({
   selection,
   chatStatus,
@@ -1378,21 +1414,16 @@ function CapabilitySelectionActions({
   selection: AgentActivitySelection;
   chatStatus: string;
   submitting: boolean;
-  onSelectCapability?: (skillId: string, skillName: string) => void;
+  onSelectCapability?: CapabilitySelectionHandler;
 }) {
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-foreground">
         {selection.reason === "ambiguous" ? "请选择最合适的能力" : "请确认是否使用此能力"}
       </div>
+      <div className="text-xs text-muted-foreground">点击候选，或回复编号</div>
       <div className="flex flex-wrap gap-2">
-        {selection.candidates.map((candidate) => candidate.executionRoute === "entry_shell" ? (
-          <Button key={candidate.skillId} asChild variant="secondary" size="sm" className="rounded-full text-xs">
-            <Link href={getSkillPrimaryRunHref(candidate.skillId, candidate.preferredEntryShell)}>
-              {candidate.name}
-            </Link>
-          </Button>
-        ) : (
+        {selection.candidates.map((candidate, index) => (
           <Button
             key={candidate.skillId}
             variant="secondary"
@@ -1400,9 +1431,9 @@ function CapabilitySelectionActions({
             className="rounded-full text-xs"
             disabled={chatStatus !== "ready" || submitting || !onSelectCapability}
             title={candidate.description}
-            onClick={() => onSelectCapability?.(candidate.skillId, candidate.name)}
+            onClick={() => onSelectCapability?.(candidate, `使用能力：${candidate.name}`)}
           >
-            {candidate.name}
+            {capabilitySelectionCandidateLabel(candidate, index)}
           </Button>
         ))}
       </div>
@@ -1456,7 +1487,7 @@ const MessageBubble = React.memo(function MessageBubble({
   documentAnswerEnvelope?: DocumentAnswerEnvelope | null;
   documentFeedbackHrefBase?: string;
   sessionId: string;
-  onSelectCapability?: (skillId: string, skillName: string) => void;
+  onSelectCapability?: CapabilitySelectionHandler;
   capabilitySelectionSubmitting?: boolean;
 }) {
   const isUser = message.role === "user";
@@ -1854,7 +1885,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   runProgress?: RunProgressState;
   defaultAgentResultPromoted?: boolean;
   defaultAgentActivityCompact?: boolean;
-  onSelectCapability?: (skillId: string, skillName: string) => void;
+  onSelectCapability?: CapabilitySelectionHandler;
   chatStatus?: string;
   capabilitySelectionSubmitting?: boolean;
 }) {
