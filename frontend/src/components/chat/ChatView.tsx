@@ -29,6 +29,7 @@ import {
   capabilitySelectionCandidateLabel,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
+  guardCapabilitySelectionSubmit,
   shouldIgnoreCapabilitySelectionStop,
 } from "@/components/chat/capabilitySelection";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
@@ -771,6 +772,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent) => {
+      if (guardCapabilitySelectionSubmit(
+        capabilitySelectionSubmittingRef.current,
+        () => e.preventDefault(),
+      )) {
+        return;
+      }
       if (submitBlockedReason) {
         e.preventDefault();
         toast.error(submitBlockedReason);
