@@ -159,7 +159,7 @@
     "branch": "codex/reproducible-capability-evidence",
     "number": 432,
     "url": "https://github.com/SepheTT/yxdp2/pull/432",
-    "merge_commit": null
+    "merge_commit": "19cbb8aee45351a852d4be1662de2b4825345e10"
   },
   "tests": {
     "runtime_protocol_repair": {
