@@ -2064,9 +2064,14 @@ class TestToolRuntimeRunner(unittest.TestCase):
 
         mock_library.return_value = {"items": [candidate("skill-1"), candidate("skill-2")], "total": 2, "page": 1, "page_size": 20}
         messages_by_round: list[list[dict]] = []
+        tool_names_by_round: list[list[str]] = []
 
-        def llm_side_effect(messages, _tools, **_kwargs):
+        def llm_side_effect(messages, tools, **_kwargs):
             messages_by_round.append(deepcopy(messages))
+            tool_names_by_round.append([
+                str((schema.get("function") or {}).get("name") or "")
+                for schema in tools
+            ])
             round_number = len(messages_by_round)
             if round_number == 1:
                 return {"content": "", "tool_calls": [_tool_call("list_skills", {"keyword": "candidate"}, call_id="call-list")]}
@@ -2113,7 +2118,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("capability_decision_not_declared", result["warnings"])
         self.assertTrue(any(
             message.get("role") == "system"
-            and "Declare the decision now with exactly one available tool call" in str(message.get("content"))
+            and "本轮必须用工具提交能力决策" in str(message.get("content"))
             for message in messages_by_round[2]
         ))
         normalized_steps = [
@@ -2121,6 +2126,12 @@ class TestToolRuntimeRunner(unittest.TestCase):
             if step.get("tool") == "request_skill_selection"
         ]
         self.assertEqual(normalized_steps, [])
+        self.assertIn("list_skills", tool_names_by_round[0])
+        self.assertIn("list_skills", tool_names_by_round[1])
+        self.assertNotIn("list_skills", tool_names_by_round[2])
+        self.assertNotIn("task_create", tool_names_by_round[2])
+        self.assertIn("request_skill_selection", tool_names_by_round[2])
+        self.assertIn("run_skill", tool_names_by_round[2])
         mock_create_session.assert_not_called()
 
     def _run_tool_runtime_network_policy(self, agent_policy: dict) -> bool:
