@@ -32,6 +32,8 @@ class CapabilityAvailability(BaseModel):
     can_browse: bool
     can_launch: bool
     reason: str | None = None
+    can_auto_select: bool = False
+    auto_select_reason: str | None = None
 
 
 class CapabilityLifecycle(BaseModel):
@@ -52,6 +54,8 @@ class CapabilityLibraryItem(BaseModel):
     availability: CapabilityAvailability
     lifecycle: CapabilityLifecycle
     launch_contract: dict[str, Any]
+    resolved_version_id: str | None = None
+    execution_route: Literal["child_run", "entry_shell"]
     entry_shell_policy: str | None = None
     preferred_entry_shell: str | None = None
     output_object_types: list[str] = Field(default_factory=list)

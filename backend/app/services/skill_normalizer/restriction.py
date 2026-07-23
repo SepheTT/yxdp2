@@ -282,6 +282,37 @@ def resolve_alert(
     resolved_by: str,
     notifier: AlertNotifier = notify_via_chat,
 ) -> dict:
+    alert_probe = fetch_one(
+        conn,
+        """
+        SELECT
+          a.alert_id,
+          a.skill_version_id,
+          a.metric_name,
+          a.created_at,
+          a.resolved_at,
+          sv.skill_id,
+          sv.version_label
+        FROM nl_authoring_alerts a
+        JOIN skill_versions sv ON sv.skill_version_id = a.skill_version_id
+        WHERE a.alert_id = %s
+        """,
+        (alert_id,),
+    )
+    if not alert_probe:
+        raise ValueError("alert_not_found")
+
+    # Align every publish-state mutation on Skill -> Version. Re-read and lock
+    # the alert/version after the Skill lock so concurrent resolution remains
+    # fail-closed without creating a toggle deadlock.
+    skill_id = str(alert_probe["skill_id"])
+    locked_skill = fetch_one(
+        conn,
+        "SELECT skill_id FROM skills WHERE skill_id = %s FOR UPDATE",
+        (skill_id,),
+    )
+    if not locked_skill:
+        raise ValueError("skill_not_found")
     alert = fetch_one(
         conn,
         """
@@ -296,12 +327,12 @@ def resolve_alert(
         FROM nl_authoring_alerts a
         JOIN skill_versions sv ON sv.skill_version_id = a.skill_version_id
         WHERE a.alert_id = %s
-        FOR UPDATE
+        FOR UPDATE OF a, sv
         """,
         (alert_id,),
     )
-    if not alert:
-        raise ValueError("alert_not_found")
+    if not alert or str(alert.get("skill_id") or "") != skill_id:
+        raise ValueError("alert_target_changed")
     if alert.get("resolved_at"):
         raise ValueError("alert_already_resolved")
 
@@ -312,7 +343,6 @@ def resolve_alert(
     if action == "accept_no_action" and not note:
         raise ValueError("accept_no_action_note_required")
 
-    skill_id = str(alert["skill_id"])
     current_version_id = str(alert["skill_version_id"])
     switched_to_version_id: Optional[str] = None
     next_status: Optional[str] = None

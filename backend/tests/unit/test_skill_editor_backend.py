@@ -355,6 +355,9 @@ class TestPublishVersionGeneralFlexible(unittest.TestCase):
 
         publish_version(mock_conn, "skill-1", "v-1", "release note", user_id="author-1")
 
+        self.assertIn("from skills", mock_fetch_one.call_args_list[0].args[1].lower())
+        self.assertIn("for update", mock_fetch_one.call_args_list[0].args[1].lower())
+        self.assertIn("from skill_versions", mock_fetch_one.call_args_list[1].args[1].lower())
         kwargs = mock_validate_publish.call_args.kwargs
         prefetched_version = kwargs["prefetched_version"]
         prefetched_skill = kwargs["prefetched_skill"]
@@ -466,22 +469,23 @@ class TestPublishVersionGeneralFlexible(unittest.TestCase):
         """general_flexible skill should publish without sandbox run."""
         from app.services.skill_service import publish_version
 
-        call_count = [0]
-
         def side_effect(conn, sql, params=()):
-            call_count[0] += 1
             sql_lower = sql.strip().lower()
-            # First call: version lookup
-            if "from skill_versions" in sql_lower and call_count[0] == 1:
+            if "from skills" in sql_lower:
                 return {
+                    "skill_id": "skill-1",
+                    "status": "draft",
+                    "archived_at": None,
+                    "execution_profile": "general_flexible",
+                }
+            if "from skill_versions" in sql_lower:
+                return {
+                    "skill_version_id": "v-1",
                     "validation_result": "ok",
                     "clinical_intent": "test",
                     "rule_templates_json": "[]",
                     "input_schema_json": "{}",
                 }
-            # Second call: execution_profile lookup
-            if "execution_profile" in sql_lower:
-                return {"execution_profile": "general_flexible"}
             # KB binding count
             if "skill_kb_bindings" in sql_lower:
                 return {"cnt": 0}
@@ -507,20 +511,23 @@ class TestPublishVersionGeneralFlexible(unittest.TestCase):
         """Non-general skill without sandbox should raise."""
         from app.services.skill_service import publish_version
 
-        call_count = [0]
-
         def side_effect(conn, sql, params=()):
-            call_count[0] += 1
             sql_lower = sql.strip().lower()
-            if "from skill_versions" in sql_lower and call_count[0] == 1:
+            if "from skills" in sql_lower:
                 return {
+                    "skill_id": "skill-1",
+                    "status": "draft",
+                    "archived_at": None,
+                    "execution_profile": "medical_review",
+                }
+            if "from skill_versions" in sql_lower:
+                return {
+                    "skill_version_id": "v-1",
                     "validation_result": "ok",
                     "clinical_intent": "test",
                     "rule_templates_json": "[]",
                     "input_schema_json": "{}",
                 }
-            if "execution_profile" in sql_lower:
-                return {"execution_profile": "medical_review"}
             if "sandbox_runs" in sql_lower:
                 return None  # No sandbox run
             return None

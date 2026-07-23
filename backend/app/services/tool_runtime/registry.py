@@ -71,6 +71,8 @@ _HOST_NETWORK_TOOL_RULES = {
     "web_search": ("read", False, False),
 }
 
+_ROLE_RANK = {"viewer": 0, "member": 1, "admin": 2}
+
 
 def _run_state_tool_allowed(spec: ToolSpec) -> bool:
     rule = _RUN_STATE_TOOL_RULES.get(spec.name)
@@ -205,14 +207,17 @@ def build_runtime_tool_set(
     display_table: dict[str, DisplayProjection] = {}
     budget_class_table: dict[str, BudgetClass] = {}
     for spec in specs:
+        # Viewers may inspect read-only capability facts, but mutating tools are
+        # absent from the advertised schema and remain unavailable to dispatch.
+        # This check intentionally precedes per-tool context/role validation so
+        # an excluded mutation cannot make a viewer's read-only catalog fail.
+        if run_ctx.effective_role == "viewer" and spec.side_effect:
+            continue
         for field in spec.required_context:
             if not run_ctx.supports_field(field) or not run_ctx.has_context_value(field):
                 raise ValueError(f"missing required context for {spec.name}: {field}")
         if spec.required_role is not None:
-            if spec.required_role == "admin":
-                role_ok = run_ctx.is_admin
-            else:
-                role_ok = False
+            role_ok = _ROLE_RANK.get(run_ctx.effective_role, -1) >= _ROLE_RANK.get(spec.required_role, 99)
             if not role_ok:
                 raise ValueError(f"required role for {spec.name} not satisfied: {spec.required_role}")
         if spec.realm is Realm.SANDBOX:

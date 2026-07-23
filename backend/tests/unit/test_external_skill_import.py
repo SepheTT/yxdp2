@@ -940,12 +940,20 @@ class TestPublishListing(unittest.TestCase):
 
         skill = {"skill_id": "s1", "status": "draft", "archived_at": None}
 
-        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version, skill])):
+        with patch(
+            "app.services.skill_service.fetch_one",
+            side_effect=self._mock_fetch_one([listing, skill, version]),
+        ) as mock_fetch:
             result = publish_listing(MagicMock(), "l1")
 
         self.assertEqual(result["listing_id"], "l1")
         self.assertEqual(result["version_id"], "v1")
         self.assertEqual(result["status"], "published")
+        self.assertIn("skill_market_listings", mock_fetch.call_args_list[0].args[1])
+        self.assertIn("FROM skills", mock_fetch.call_args_list[1].args[1])
+        self.assertIn("FOR UPDATE", mock_fetch.call_args_list[1].args[1])
+        self.assertIn("FROM skill_versions", mock_fetch.call_args_list[2].args[1])
+        self.assertIn("FOR UPDATE", mock_fetch.call_args_list[2].args[1])
         self.assertEqual(mock_exec.call_count, 4)
         self.assertFalse(
             any("INSERT INTO skill_installs" in str(call.args[1]) for call in mock_exec.call_args_list),
@@ -975,7 +983,7 @@ class TestPublishListing(unittest.TestCase):
         }
         skill = {"skill_id": "s1", "status": "draft", "archived_at": None}
 
-        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version, skill])):
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, skill, version])):
             result = publish_listing(MagicMock(), "l-local")
 
         self.assertEqual(result["status"], "published")
@@ -1007,7 +1015,7 @@ class TestPublishListing(unittest.TestCase):
             "capability_type": "chart_qc",
         }
 
-        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version, skill])):
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, skill, version])):
             with self.assertRaises(ValueError) as ctx:
                 publish_listing(MagicMock(), "l1")
 
@@ -1025,7 +1033,8 @@ class TestPublishListing(unittest.TestCase):
             "compatibility_status": "incompatible",
         }
 
-        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version])):
+        skill = {"skill_id": "s1", "status": "draft", "archived_at": None}
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, skill, version])):
             with self.assertRaises(ValueError) as ctx:
                 publish_listing(MagicMock(), "l1")
             self.assertIn("incompatible", str(ctx.exception))
@@ -1041,7 +1050,8 @@ class TestPublishListing(unittest.TestCase):
             "compatibility_status": "compatible",
         }
 
-        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version])):
+        skill = {"skill_id": "s1", "status": "draft", "archived_at": None}
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, skill, version])):
             with self.assertRaises(ValueError) as ctx:
                 publish_listing(MagicMock(), "l1")
             self.assertIn("origin_listing_id", str(ctx.exception))
@@ -1060,7 +1070,8 @@ class TestPublishListing(unittest.TestCase):
             "bundle_status": None,
         }
 
-        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version])):
+        skill = {"skill_id": "s1", "status": "draft", "archived_at": None}
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, skill, version])):
             with self.assertRaises(ValueError) as ctx:
                 publish_listing(MagicMock(), "l1")
             self.assertIn("runtime_status", str(ctx.exception))
@@ -1078,7 +1089,8 @@ class TestPublishListing(unittest.TestCase):
             "bundle_status": "staging",
         }
 
-        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version])):
+        skill = {"skill_id": "s1", "status": "draft", "archived_at": None}
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, skill, version])):
             with self.assertRaises(ValueError) as ctx:
                 publish_listing(MagicMock(), "l1")
             self.assertIn("bundle_status", str(ctx.exception))

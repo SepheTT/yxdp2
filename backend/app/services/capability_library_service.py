@@ -12,6 +12,7 @@ from app.core.config import get_settings
 from app.core.database import fetch_all, loads_json
 from app.services.agent_product_profile_service import validate_agent_product_profile
 from app.services.default_agent_chat_service import default_agent_substrate_exclusion_sql
+from app.services.default_agent_capability_service import evaluate_default_agent_auto_select
 from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_runtime_policy import batch_resolve_runtime_policies
 from app.services.skill_service import _normalize_output_object_types, resolve_preferred_entry_shell
@@ -223,6 +224,7 @@ def list_capability_library(
             version or None,
             launch_contract=inferred_contract,
         )
+        execution_route = "entry_shell" if preferred_entry_shell else "child_run"
         listing_tags = _safe_tags(listing.get("tags"))
         display = {
             "name": str(profile.get("display_name") if is_agent else skill.get("skill_name") or "未命名能力"),
@@ -252,6 +254,17 @@ def list_capability_library(
         )
         can_manage = role != "viewer" and (role == "admin" or relations["created_by_me"])
         published_version_count = int(skill.get("published_version_count") or 0)
+        auto_select = evaluate_default_agent_auto_select(
+            skill=skill,
+            version=version or None,
+            published_version_count=published_version_count,
+            role=role,
+            can_run=can_launch,
+            display_name=str(display.get("name") or ""),
+            display_description=str(display.get("description") or ""),
+            execution_route=execution_route,
+            require_opt_in=True,
+        )
         agent_detail_available = bool(
             is_agent
             and agent_detail_flag
@@ -273,6 +286,8 @@ def list_capability_library(
                 "can_browse": True,
                 "can_launch": can_launch,
                 "reason": reason,
+                "can_auto_select": bool(auto_select["eligible"]),
+                "auto_select_reason": auto_select["reason"],
             },
             "lifecycle": {
                 "status": "published",
@@ -283,6 +298,8 @@ def list_capability_library(
                 "can_uninstall": role in {"member", "admin"} and relations["installed"],
             },
             "launch_contract": launch_contract,
+            "resolved_version_id": version.get("skill_version_id") or None,
+            "execution_route": execution_route,
             "entry_shell_policy": entry_shell_policy,
             "preferred_entry_shell": preferred_entry_shell,
             "output_object_types": output_types,

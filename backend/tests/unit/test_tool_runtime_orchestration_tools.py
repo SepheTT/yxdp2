@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -59,6 +59,44 @@ def _run_ctx(**overrides) -> RunToolContext:
     }
     payload.update(overrides)
     return RunToolContext.from_run(**payload)
+
+
+def _capability_projection(*items: dict) -> dict:
+    return {
+        "items": list(items),
+        "total": len(items),
+        "page": 1,
+        "page_size": 20,
+    }
+
+
+def _capability_item(
+    skill_id: str,
+    *,
+    can_launch: bool = True,
+    can_auto_select: bool = False,
+    execution_route: str = "child_run",
+) -> dict:
+    return {
+        "skill_id": skill_id,
+        "display": {
+            "name": f"Capability {skill_id}",
+            "description": f"Description for {skill_id}",
+            "category": "general",
+            "tags": [],
+        },
+        "availability": {
+            "can_launch": can_launch,
+            "can_auto_select": can_auto_select,
+            "reason": None if can_launch else "launch_unavailable",
+            "auto_select_reason": None if can_auto_select else "not_enabled",
+        },
+        "resolved_version_id": f"version-{skill_id}",
+        "execution_route": execution_route,
+        "preferred_entry_shell": "chat" if execution_route == "entry_shell" else None,
+        "launch_contract": {},
+        "output_object_types": ["text"],
+    }
 
 
 def _dummy_catalog() -> dict[str, ToolBuilder]:
@@ -230,6 +268,7 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         )
 
         self.assertTrue(result.payload["ok"])
+        self.mock_runtime_policy.assert_called_once()
         call_kwargs = mock_run_skill_sync.call_args.kwargs
         self.assertIs(mock_run_skill_sync.call_args.args[0], child_conn)
         self.assertEqual(call_kwargs["parent_run_id"], "parent-run")
@@ -314,21 +353,12 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertFalse(result.payload["ok"])
         self.assertEqual(result.payload["code"], "child_run_budget_exceeded")
 
-    @patch("app.services.skill_service.list_skills")
-    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
-    def test_list_skills_excludes_default_agent_substrate(self, mock_fetch_all, mock_list_skills) -> None:
-        mock_list_skills.return_value = [
-            {"skill_id": DEFAULT_AGENT_SKILL_ID, "skill_name": "Default Agent Chat"},
-            {"skill_id": "sk-child", "skill_name": "Child Skill", "skill_code": "child"},
-        ]
-        mock_fetch_all.return_value = [
-            {
-                "skill_id": "sk-child",
-                "runtime_mode": "default",
-                "runtime_status": None,
-                "clinical_intent": "Useful child skill",
-            }
-        ]
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_list_skills_excludes_default_agent_substrate(self, mock_library) -> None:
+        mock_library.return_value = _capability_projection(
+            _capability_item(DEFAULT_AGENT_SKILL_ID),
+            _capability_item("sk-child"),
+        )
         catalog = build_orchestration_tool_catalog()
         executor = catalog["list_skills"].build_executor(_run_ctx(), _dispatch_ctx(host_conn=object()))
 
@@ -337,35 +367,15 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual([item["skill_id"] for item in result["skills"]], ["sk-child"])
 
-    @patch("app.services.skill_service.list_skills")
-    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
+    @patch("app.services.capability_library_service.list_capability_library")
     def test_list_skills_marks_only_resolvable_default_agent_targets_runnable(
         self,
-        mock_fetch_all,
-        mock_list_skills,
+        mock_library,
     ) -> None:
-        mock_list_skills.return_value = [
-            {
-                "skill_id": "sk-general",
-                "skill_name": "General helper",
-                "skill_code": "general",
-                "execution_profile": "general_flexible",
-            },
-            {
-                "skill_id": "sk-ppi-table",
-                "skill_name": "PPI 表格批量点评",
-                "skill_code": "ppi-table",
-                "execution_profile": "medical_strict",
-            },
-        ]
-        mock_fetch_all.return_value = [
-            {
-                "skill_id": "sk-general",
-                "runtime_mode": "default",
-                "runtime_status": None,
-                "clinical_intent": "General child skill",
-            }
-        ]
+        mock_library.return_value = _capability_projection(
+            _capability_item("sk-general"),
+            _capability_item("sk-ppi-table", can_launch=False),
+        )
         catalog = build_orchestration_tool_catalog()
         executor = catalog["list_skills"].build_executor(
             _run_ctx(user_id="default", is_admin=False),
@@ -378,52 +388,24 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         by_id = {item["skill_id"]: item for item in result["skills"]}
         self.assertTrue(by_id["sk-general"]["runnable"])
         self.assertFalse(by_id["sk-ppi-table"]["runnable"])
+        self.assertTrue(by_id["sk-general"]["can_launch"])
+        mock_library.assert_called_once_with(
+            ANY,
+            subject={"user_id": "default", "role": "member"},
+            query=None,
+            page=1,
+            page_size=20,
+        )
 
-    @patch("app.services.skill_service.list_skills")
-    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
+    @patch("app.services.capability_library_service.list_capability_library")
     def test_list_skills_uses_pinned_effective_version_for_runnable(
         self,
-        mock_fetch_all,
-        mock_list_skills,
+        mock_library,
     ) -> None:
-        mock_list_skills.return_value = [
-            {
-                "skill_id": "sk-pinned-failed",
-                "skill_name": "Pinned failed",
-                "skill_code": "pin-failed",
-            },
-            {
-                "skill_id": "sk-pinned-ready",
-                "skill_name": "Pinned ready",
-                "skill_code": "pin-ready",
-            },
-        ]
-
-        def fake_fetch_all(_conn, query, _params=None):
-            if "JOIN skill_versions sv" in query:
-                self.assertIn("WHEN si.pin_version", query)
-                self.assertIn("THEN si.installed_version_id", query)
-                self.assertIn("NOT EXISTS", query)
-                self.assertIn("sv_pin.is_published = 1", query)
-                self.assertIn("sv_pin.runtime_status = 'ready'", query)
-                self.assertIn("AND sv.is_published = 1", query)
-                return [
-                    {
-                        "skill_id": "sk-pinned-failed",
-                        "skill_version_id": "sv-failed",
-                        "runtime_mode": "deep_agent",
-                        "runtime_status": "failed",
-                    },
-                    {
-                        "skill_id": "sk-pinned-ready",
-                        "skill_version_id": "sv-ready",
-                        "runtime_mode": "deep_agent",
-                        "runtime_status": "ready",
-                    },
-                ]
-            return []
-
-        mock_fetch_all.side_effect = fake_fetch_all
+        mock_library.return_value = _capability_projection(
+            _capability_item("sk-pinned-failed", can_launch=False),
+            _capability_item("sk-pinned-ready"),
+        )
         catalog = build_orchestration_tool_catalog()
         executor = catalog["list_skills"].build_executor(
             _run_ctx(user_id="default", is_admin=False),
@@ -437,132 +419,67 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertFalse(by_id["sk-pinned-failed"]["runnable"])
         self.assertTrue(by_id["sk-pinned-ready"]["runnable"])
 
-    @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
-    def test_run_skill_reports_not_callable_for_visible_medical_strict_skill(self, mock_fetch_one) -> None:
-        def fake_fetch_one(_conn, query, params=None):
-            if "FROM skills s" in query and "s.skill_id = %s" in query and "execution_profile = 'general_flexible'" in query:
-                return None
-            if "SELECT s.skill_id, s.skill_name, s.status, s.archived_at, s.execution_profile" in query:
-                return {
-                    "skill_id": "sk-ppi-table",
-                    "skill_name": "PPI 表格批量点评",
-                    "status": "published",
-                    "archived_at": None,
-                    "execution_profile": "medical_strict",
-                }
-            if "SELECT 1 FROM skills s" in query:
-                return {"visible": 1}
-            if "FROM skill_installs" in query:
-                return None
-            if "FROM skill_versions" in query:
-                return {
-                    "skill_id": "sk-ppi-table",
-                    "skill_version_id": "sv-ppi-table",
-                    "runtime_mode": "default",
-                    "runtime_adapter": "clinical_table_batch",
-                    "runtime_status": "ready",
-                }
-            return None
-
-        mock_fetch_one.side_effect = fake_fetch_one
+    def test_run_skill_reports_not_callable_for_visible_medical_strict_skill(self) -> None:
+        self.mock_runtime_policy.return_value = {
+            "can_run": False,
+            "reason": "not_general_flexible",
+            "skill": {"skill_id": "sk-ppi-table", "skill_name": "PPI 表格批量点评"},
+            "version": {},
+        }
 
         result = self._executor(run_ctx=_run_ctx(user_id="default", is_admin=False))(
             {"skill_id": "sk-ppi-table", "input_text": "run table review"}
         )
 
         self.assertFalse(result.payload["ok"])
-        self.assertEqual(result.payload["code"], "skill_not_callable")
+        self.assertEqual(result.payload["code"], "not_general_flexible")
         self.assertEqual(result.payload["target"], "sk-ppi-table")
 
-    @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
-    def test_run_skill_not_visible_does_not_leak_hidden_skill_name(self, mock_fetch_one) -> None:
-        def fake_fetch_one(_conn, query, _params=None):
-            if "FROM skills s" in query and "s.skill_id = %s" in query and "execution_profile = 'general_flexible'" in query:
-                return None
-            if "SELECT s.skill_id, s.skill_name, s.status, s.archived_at, s.execution_profile" in query:
-                return {
-                    "skill_id": "sk-hidden",
-                    "skill_name": "Hidden Oncology Skill",
-                    "status": "draft",
-                    "archived_at": None,
-                    "execution_profile": "general_flexible",
-                }
-            if "SELECT 1 FROM skills s" in query:
-                return None
-            return None
-
-        mock_fetch_one.side_effect = fake_fetch_one
+    def test_run_skill_not_visible_does_not_leak_hidden_skill_name(self) -> None:
+        self.mock_runtime_policy.return_value = {
+            "can_run": False,
+            "reason": "install_required",
+            "skill": {"skill_id": "sk-hidden", "skill_name": "Hidden Oncology Skill"},
+            "version": {},
+        }
 
         result = self._executor(run_ctx=_run_ctx(user_id="default", is_admin=False))(
             {"skill_id": "sk-hidden", "input_text": "run hidden"}
         )
 
         self.assertFalse(result.payload["ok"])
-        self.assertEqual(result.payload["code"], "skill_not_visible")
+        self.assertEqual(result.payload["code"], "install_required")
         self.assertNotIn("Hidden Oncology Skill", result.payload["error"])
         self.assertNotIn("draft", result.payload["error"])
 
-    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
-    def test_run_skill_requires_skill_id_for_duplicate_exact_names(self, mock_fetch_all) -> None:
-        mock_fetch_all.return_value = [
-            {"skill_id": "sk-a", "skill_name": "Duplicate Skill"},
-            {"skill_id": "sk-b", "skill_name": "Duplicate Skill"},
-        ]
-
+    def test_run_skill_rejects_names_instead_of_resolving_duplicates_or_substrings(self) -> None:
         result = self._executor()(
             {"skill_name": "Duplicate Skill", "input_text": "run duplicate"}
         )
 
         self.assertFalse(result.payload["ok"])
-        self.assertEqual(result.payload["code"], "skill_name_ambiguous")
-        self.assertEqual(
-            [candidate["skill_id"] for candidate in result.payload["candidates"]],
-            ["sk-a", "sk-b"],
-        )
+        self.assertEqual(result.payload["code"], "skill_target_required")
+        self.mock_runtime_policy.assert_not_called()
 
-    @patch("app.services.skill_service.list_skills")
-    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
-    def test_list_skills_repeat_guard_short_circuits_before_db_query(self, mock_fetch_all, mock_list_skills) -> None:
-        mock_list_skills.return_value = [
-            {"skill_id": "sk-child", "skill_name": "Child Skill", "skill_code": "child"},
-        ]
-        mock_fetch_all.return_value = [
-            {
-                "skill_id": "sk-child",
-                "runtime_mode": "default",
-                "runtime_status": None,
-                "clinical_intent": "Useful child skill",
-            }
-        ]
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_list_skills_repeat_guard_short_circuits_before_db_query(self, mock_library) -> None:
+        mock_library.return_value = _capability_projection(_capability_item("sk-child"))
         catalog = build_orchestration_tool_catalog()
         dispatch_ctx = _dispatch_ctx(host_conn=object())
         executor = catalog["list_skills"].build_executor(_run_ctx(), dispatch_ctx)
 
         first = executor({"limit": 20}).payload
-        fetch_all_calls_after_first = mock_fetch_all.call_count
         second = executor({"limit": 20}).payload
 
         self.assertTrue(first["ok"])
         self.assertFalse(second["ok"])
         self.assertEqual(second["code"], "list_skills_repeat_limit")
-        self.assertEqual(mock_list_skills.call_count, 1)
-        self.assertEqual(mock_fetch_all.call_count, fetch_all_calls_after_first)
+        self.assertEqual(mock_library.call_count, 1)
         self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 0)
 
-    @patch("app.services.skill_service.list_skills")
-    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
-    def test_list_skills_repeat_guard_allows_one_narrowed_keyword_retry(self, mock_fetch_all, mock_list_skills) -> None:
-        mock_list_skills.return_value = [
-            {"skill_id": "sk-child", "skill_name": "Child Skill", "skill_code": "child"},
-        ]
-        mock_fetch_all.return_value = [
-            {
-                "skill_id": "sk-child",
-                "runtime_mode": "default",
-                "runtime_status": None,
-                "clinical_intent": "Useful child skill",
-            }
-        ]
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_list_skills_repeat_guard_allows_one_narrowed_keyword_retry(self, mock_library) -> None:
+        mock_library.return_value = _capability_projection(_capability_item("sk-child"))
         catalog = build_orchestration_tool_catalog()
         dispatch_ctx = _dispatch_ctx(host_conn=object())
         executor = catalog["list_skills"].build_executor(_run_ctx(), dispatch_ctx)
@@ -575,23 +492,12 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertTrue(second["ok"])
         self.assertFalse(third["ok"])
         self.assertEqual(third["code"], "list_skills_repeat_limit")
-        self.assertEqual(mock_list_skills.call_count, 2)
+        self.assertEqual(mock_library.call_count, 2)
         self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 0)
 
-    @patch("app.services.skill_service.list_skills")
-    @patch("app.services.tool_runtime.orchestration_tools.fetch_all")
-    def test_list_skills_repeat_guard_is_per_parent_run(self, mock_fetch_all, mock_list_skills) -> None:
-        mock_list_skills.return_value = [
-            {"skill_id": "sk-child", "skill_name": "Child Skill", "skill_code": "child"},
-        ]
-        mock_fetch_all.return_value = [
-            {
-                "skill_id": "sk-child",
-                "runtime_mode": "default",
-                "runtime_status": None,
-                "clinical_intent": "Useful child skill",
-            }
-        ]
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_list_skills_repeat_guard_is_per_parent_run(self, mock_library) -> None:
+        mock_library.return_value = _capability_projection(_capability_item("sk-child"))
         catalog = build_orchestration_tool_catalog()
         first_ctx = _dispatch_ctx(host_conn=object())
         second_ctx = _dispatch_ctx(host_conn=object())
@@ -602,7 +508,7 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertFalse(first_executor({"limit": 20}).payload["ok"])
         self.assertTrue(second_executor({"limit": 20}).payload["ok"])
 
-        self.assertEqual(mock_list_skills.call_count, 2)
+        self.assertEqual(mock_library.call_count, 2)
         self.assertEqual(first_ctx.orchestration_state.list_skills_calls, 1)
         self.assertEqual(second_ctx.orchestration_state.list_skills_calls, 1)
 

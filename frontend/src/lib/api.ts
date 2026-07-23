@@ -1045,6 +1045,8 @@ export type CapabilityLibraryItem = {
     can_browse: boolean;
     can_launch: boolean;
     reason?: string | null;
+    can_auto_select: boolean;
+    auto_select_reason?: string | null;
   };
   lifecycle: {
     status: string;
@@ -1055,6 +1057,8 @@ export type CapabilityLibraryItem = {
     can_uninstall: boolean;
   };
   launch_contract: LaunchContract | Record<string, unknown>;
+  resolved_version_id?: string | null;
+  execution_route: "child_run" | "entry_shell";
   entry_shell_policy?: EntryShellPolicy | string | null;
   preferred_entry_shell?: PreferredEntryShell | string | null;
   output_object_types: string[];
@@ -1428,6 +1432,9 @@ export type SkillVersion = {
   validation_result?: string | null;
   validation_messages: string[];
   is_published: boolean;
+  default_agent_auto_select_enabled?: boolean;
+  default_agent_auto_select_eligible?: boolean;
+  default_agent_auto_select_reason?: string | null;
   release_note?: string | null;
   created_at: string;
   runtime_mode?: string | null;
@@ -4617,6 +4624,21 @@ export async function publishSkillVersion(
   });
 }
 
+export async function updateDefaultAgentAutoSelect(
+  skillId: string,
+  versionId: string,
+  enabled: boolean,
+): Promise<{
+  skill_id: string;
+  skill_version_id: string;
+  default_agent_auto_select_enabled: boolean;
+}> {
+  return requestJson(
+    `/skills/${skillId}/versions/${versionId}/default-agent-auto-select`,
+    { method: "PATCH", body: JSON.stringify({ enabled }) },
+  );
+}
+
 export async function updateSkillMeta(
   skillId: string,
   payload: {
@@ -6303,6 +6325,7 @@ export type ChatSessionDetail = ChatSession & {
 /** Body for POST /chat/sessions/:id/messages */
 export type SendChatMessageBody = {
   content: string;
+  requested_skill_id?: string;
   file_ids?: string[];
   referenced_file_ids?: string[];
   pinned_inputs?: Record<string, string>;

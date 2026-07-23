@@ -18,7 +18,13 @@ const item: CapabilityLibraryItem = {
   display: { name: "处方点评", description: null, category: "medication_review", tags: [] },
   relations: { created_by_me: true, installed: true, system: false, shared: true },
   install: { install_id: "install-1", installed_at: "2026-07-20" },
-  availability: { can_browse: true, can_launch: true, reason: null },
+  availability: {
+    can_browse: true,
+    can_launch: true,
+    reason: null,
+    can_auto_select: false,
+    auto_select_reason: "not_enabled",
+  },
   lifecycle: { status: "published", can_edit: true, can_share: true, can_archive: true, can_delete: true, can_uninstall: true },
   launch_contract: {
     mode: "job",
@@ -30,6 +36,7 @@ const item: CapabilityLibraryItem = {
     requires_upload: true,
     accepts_file_types: ["xlsx"],
   },
+  execution_route: "child_run",
   output_object_types: ["table_batch_report"],
   agent_detail_available: true,
 };

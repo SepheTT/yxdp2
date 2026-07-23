@@ -16,6 +16,7 @@ class RunToolContext:
     run_id: str
     user_id: str
     is_admin: bool
+    role: str = "member"
     department_id: str | None = None
     case_id: str | None = None
     review_run_id: str | None = None
@@ -32,6 +33,7 @@ class RunToolContext:
             "run_id",
             "user_id",
             "is_admin",
+            "role",
             "department_id",
             "case_id",
             "review_run_id",
@@ -52,17 +54,29 @@ class RunToolContext:
         run_id: str,
         user_id: str | None,
         is_admin: bool = False,
+        role: str | None = None,
         department_id: str | None = None,
         **kwargs: Any,
     ) -> "RunToolContext":
         normalized_user = str(user_id or "").strip() or "system"
+        normalized_role = str(role or ("admin" if is_admin else "member")).strip().lower()
+        if normalized_role not in {"viewer", "member", "admin"}:
+            normalized_role = "member"
         return cls(
             run_id=run_id,
             user_id=normalized_user,
-            is_admin=bool(is_admin),
+            is_admin=normalized_role == "admin",
+            role=normalized_role,
             department_id=department_id,
             **kwargs,
         )
+
+    @property
+    def effective_role(self) -> str:
+        if self.is_admin:
+            return "admin"
+        normalized = str(self.role or "member").strip().lower()
+        return normalized if normalized in {"viewer", "member"} else "member"
 
     def supports_field(self, name: str) -> bool:
         return name in self._SUPPORTED_FIELDS

@@ -17,6 +17,7 @@ import {
   listSkills,
   publishSkillVersion,
   rollbackSkillVersion,
+  updateDefaultAgentAutoSelect,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -26,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -94,6 +96,7 @@ export default function ReleasesPage(): JSX.Element {
   const [rbTargetVersion, setRbTargetVersion] = useState<string>("");
   const [rbReason, setRbReason] = useState<string>("");
   const [rollingBack, setRollingBack] = useState(false);
+  const [updatingAutoSelectVersionId, setUpdatingAutoSelectVersionId] = useState<string | null>(null);
 
   useEffect(() => {
     void loadSkills();
@@ -168,6 +171,19 @@ export default function ReleasesPage(): JSX.Element {
     }
   }
 
+  async function onAutoSelectChange(row: SkillVersion, enabled: boolean): Promise<void> {
+    setUpdatingAutoSelectVersionId(row.skill_version_id);
+    try {
+      await updateDefaultAgentAutoSelect(row.skill_id, row.skill_version_id, enabled);
+      toast.success(enabled ? "已允许 Default Agent 自动选择" : "已关闭 Default Agent 自动选择");
+      await loadVersions(row.skill_id);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "更新自动选择授权失败");
+    } finally {
+      setUpdatingAutoSelectVersionId(null);
+    }
+  }
+
   const publishedVersionCount = versions.filter((item) => item.is_published).length;
 
   return (
@@ -233,13 +249,14 @@ export default function ReleasesPage(): JSX.Element {
 
             {versions.length ? (
               <div className="overflow-x-auto">
-                <Table className="min-w-[1400px]">
+                <Table className="min-w-[1600px]">
                   <TableHeader>
                     <TableRow>
                       <TableHead className="w-[300px]">Version ID</TableHead>
                       <TableHead className="w-[120px]">版本</TableHead>
                       <TableHead className="w-[140px]">校验结果</TableHead>
                       <TableHead className="w-[120px]">发布状态</TableHead>
+                      <TableHead className="w-[260px]">Default Agent 自动选择</TableHead>
                       <TableHead>发布说明</TableHead>
                       <TableHead className="w-[220px]">创建时间</TableHead>
                       <TableHead className="w-[140px]">操作</TableHead>
@@ -255,6 +272,24 @@ export default function ReleasesPage(): JSX.Element {
                         </TableCell>
                         <TableCell>
                           {row.is_published ? <Badge variant="success">published</Badge> : <Badge variant="secondary">draft</Badge>}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-3">
+                            <Switch
+                              checked={Boolean(row.default_agent_auto_select_enabled)}
+                              disabled={
+                                updatingAutoSelectVersionId === row.skill_version_id
+                                || (!row.default_agent_auto_select_enabled && !row.default_agent_auto_select_eligible)
+                              }
+                              onCheckedChange={(checked) => void onAutoSelectChange(row, checked)}
+                              aria-label={`Default Agent 自动选择 ${row.version_label}`}
+                            />
+                            <span className="text-xs text-muted-foreground">
+                              {row.default_agent_auto_select_eligible
+                                ? "当前版本符合开启条件"
+                                : row.default_agent_auto_select_reason || "当前版本不可开启"}
+                            </span>
+                          </div>
                         </TableCell>
                         <TableCell>{row.release_note}</TableCell>
                         <TableCell>{row.created_at}</TableCell>
