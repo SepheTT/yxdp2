@@ -78,6 +78,15 @@ export function shouldIgnoreCapabilitySelectionStop(
   return selectionSubmitting && clickDetail > 1;
 }
 
+export function guardCapabilitySelectionSubmit(
+  selectionSubmitting: boolean,
+  preventDefault: () => void,
+): boolean {
+  if (!selectionSubmitting) return false;
+  preventDefault();
+  return true;
+}
+
 type CapabilitySelectionSubmissionLock = {
   current: boolean;
 };

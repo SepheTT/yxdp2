@@ -9,6 +9,7 @@ import {
   capabilitySelectionCandidateLabel,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
+  guardCapabilitySelectionSubmit,
   parseCapabilitySelectionOrdinal,
   shouldIgnoreCapabilitySelectionStop,
 } from "./capabilitySelection";
@@ -211,12 +212,14 @@ async function main() {
   const childSubmitting: boolean[] = [];
   const childAppends: Array<{ message: unknown; options: unknown }> = [];
   let childInputClears = 0;
+  let simulatedInput = "第 1 个";
   const childOptions = {
     status: "ready",
     lock: childLock,
     setSubmitting: (value: boolean) => childSubmitting.push(value),
     clearInput: () => {
       childInputClears += 1;
+      simulatedInput = "";
     },
     append: (message: { role: "user"; content: string }, options: { body: { requested_skill_id: string } }) => {
       childAppends.push({ message, options });
@@ -245,11 +248,55 @@ async function main() {
   assert.equal(childInputClears, 1, "the ordinal input should be cleared once");
   assert.equal(childLock.current, true, "the lock must stay held while append is pending");
 
+  let repeatedNormalRequests = 0;
+  const repeatedShiftEnterContexts = [
+    { label: "attached file", hasAttachments: true, hasReferences: false },
+    { label: "referenced file", hasAttachments: false, hasReferences: true },
+  ];
+  for (const context of repeatedShiftEnterContexts) {
+    let prevented = 0;
+    const blocked = guardCapabilitySelectionSubmit(
+      childLock.current,
+      () => {
+        prevented += 1;
+      },
+    );
+    if (
+      !blocked
+      && !simulatedInput.trim()
+      && (context.hasAttachments || context.hasReferences)
+    ) {
+      repeatedNormalRequests += 1;
+    }
+    assert.equal(blocked, true, `${context.label} repeat must be blocked while selection submits`);
+    assert.equal(prevented, 1, `${context.label} repeat must prevent the form submit`);
+  }
+  assert.equal(
+    repeatedNormalRequests,
+    0,
+    "attachment/reference fallback must not create a second empty Chat request",
+  );
+  assert.equal(
+    childAppends.length,
+    1,
+    "repeated Shift+Enter must leave exactly one selection append/request",
+  );
+
   resolveChild();
   await childRequest;
   await flushPromises();
   assert.equal(childLock.current, false, "the lock must release when append settles");
   assert.deepEqual(childSubmitting, [true, false], "submitting UI must follow the lock lifecycle");
+
+  let unlockedPrevented = 0;
+  assert.equal(
+    guardCapabilitySelectionSubmit(childLock.current, () => {
+      unlockedPrevented += 1;
+    }),
+    false,
+    "ordinary submits must remain available after the selection request settles",
+  );
+  assert.equal(unlockedPrevented, 0);
 
   const rejectedLock = { current: false };
   let rejectedErrors = 0;
