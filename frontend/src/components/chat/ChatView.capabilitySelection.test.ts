@@ -1,21 +1,335 @@
 import { strict as assert } from "node:assert";
 
+import type {
+  AgentActivitySelection,
+  AgentActivitySelectionCandidate,
+} from "./agentActivity";
+import {
+  capabilitySelectionCandidateForOrdinal,
+  capabilitySelectionCandidateLabel,
+  currentCapabilitySelection,
+  dispatchCapabilitySelection,
+  parseCapabilitySelectionOrdinal,
+  shouldIgnoreCapabilitySelectionStop,
+} from "./capabilitySelection";
 import { requestedSkillIdForCurrentRequest } from "./ChatView";
+import type { RunProgressState } from "@/lib/run-progress";
 
-assert.equal(
-  requestedSkillIdForCurrentRequest({ requested_skill_id: " skill-exact " }),
-  "skill-exact",
-  "the clicked CTA should bind only its current request",
-);
-assert.equal(
-  requestedSkillIdForCurrentRequest(undefined),
-  null,
-  "a later ordinary submit must not inherit the prior target",
-);
-assert.equal(
-  requestedSkillIdForCurrentRequest({ requested_skill_id: 42, unrelated: "value" }),
-  null,
-  "only a current string target is allowlisted",
-);
+const childCandidate: AgentActivitySelectionCandidate = {
+  skillId: "skill-child",
+  name: "能力一",
+  description: "生成可下载结果",
+  executionRoute: "child_run",
+};
+const secondCandidate: AgentActivitySelectionCandidate = {
+  skillId: "skill-second",
+  name: "能力二",
+  executionRoute: "child_run",
+};
+const entryShellCandidate: AgentActivitySelectionCandidate = {
+  skillId: "skill-shell",
+  name: "正式工作台",
+  executionRoute: "entry_shell",
+  preferredEntryShell: "case_workspace",
+};
+const selection: AgentActivitySelection = {
+  reason: "ambiguous",
+  candidates: [childCandidate, secondCandidate],
+  seq: 10,
+};
 
-console.log("ChatView capability selection request tests passed");
+function selectionProgress(
+  candidate: AgentActivitySelectionCandidate,
+  seq = 1,
+): RunProgressState {
+  return {
+    runId: `run-${candidate.skillId}`,
+    status: "success",
+    events: [{
+      seq,
+      event_type: "tool_call_finished",
+      status: "done",
+      label: "请选择能力",
+      payload: {
+        tool: "request_skill_selection",
+        selection: {
+          reason: "confirmation_required",
+          candidates: [{
+            skill_id: candidate.skillId,
+            skill_name: candidate.name,
+            description: candidate.description,
+            execution_route: candidate.executionRoute,
+            preferred_entry_shell: candidate.preferredEntryShell,
+          }],
+        },
+      },
+    }],
+  };
+}
+
+function assistantMessage(...toolCallIds: string[]) {
+  return {
+    role: "assistant",
+    parts: toolCallIds.map((toolCallId) => ({
+      type: "tool-invocation",
+      toolInvocation: { toolCallId },
+    })),
+  };
+}
+
+async function flushPromises() {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
+async function main() {
+  assert.equal(
+    requestedSkillIdForCurrentRequest({ requested_skill_id: " skill-exact " }),
+    "skill-exact",
+    "the clicked CTA should bind only its current request",
+  );
+  assert.equal(
+    requestedSkillIdForCurrentRequest(undefined),
+    null,
+    "a later ordinary submit must not inherit the prior target",
+  );
+  assert.equal(
+    requestedSkillIdForCurrentRequest({ requested_skill_id: 42, unrelated: "value" }),
+    null,
+    "only a current string target is allowlisted",
+  );
+
+  const positiveOrdinals = [
+    "2",
+    "第2个",
+    "第 2 个",
+    "选2",
+    "选第2个",
+    "选择第 2 个",
+  ];
+  for (const input of positiveOrdinals) {
+    assert.equal(parseCapabilitySelectionOrdinal(input), 2, `expected ordinal for ${input}`);
+    assert.equal(
+      capabilitySelectionCandidateForOrdinal(input, selection)?.skillId,
+      "skill-second",
+      `expected second candidate for ${input}`,
+    );
+  }
+
+  const negativeOrdinals = [
+    "0",
+    "6",
+    "3",
+    "第二个",
+    "最后一个",
+    "能力二",
+    "第2个做成10页",
+    "我觉得第2个可能更好",
+    "2个",
+  ];
+  for (const input of negativeOrdinals) {
+    assert.equal(
+      capabilitySelectionCandidateForOrdinal(input, selection),
+      null,
+      `must not infer a candidate for ${input}`,
+    );
+  }
+  assert.equal(
+    capabilitySelectionCandidateLabel(secondCandidate, 1),
+    "2. 能力二",
+    "candidate labels must preserve payload order",
+  );
+  assert.equal(
+    shouldIgnoreCapabilitySelectionStop(2, true),
+    true,
+    "the residual second click must not turn a selection double-click into cancel",
+  );
+  assert.equal(
+    shouldIgnoreCapabilitySelectionStop(1, true),
+    false,
+    "a later deliberate stop click must remain available",
+  );
+  assert.equal(
+    shouldIgnoreCapabilitySelectionStop(2, false),
+    false,
+    "ordinary chat stop behavior must remain unchanged",
+  );
+
+  const progressOne = selectionProgress(childCandidate);
+  const progressTwo = selectionProgress(secondCandidate, 2);
+  const progressMap = {
+    "tool-one": progressOne,
+    "tool-two": progressTwo,
+    "unrelated-old-tool": selectionProgress(entryShellCandidate, 99),
+  };
+
+  assert.equal(
+    currentCapabilitySelection(
+      [assistantMessage("tool-one"), { role: "user", parts: [] }],
+      progressMap,
+    ),
+    null,
+    "a trailing user turn must invalidate the previous selection",
+  );
+  assert.equal(
+    currentCapabilitySelection(
+      [assistantMessage("tool-one"), { role: "assistant", parts: [] }],
+      progressMap,
+    ),
+    null,
+    "a later assistant without selection must invalidate the previous selection",
+  );
+  assert.equal(
+    currentCapabilitySelection(
+      [{ role: "assistant", parts: [] }],
+      progressMap,
+    ),
+    null,
+    "unrelated progress entries must never be scanned",
+  );
+  assert.equal(
+    currentCapabilitySelection(
+      [assistantMessage("tool-one", "tool-two")],
+      progressMap,
+    )?.candidates[0]?.skillId,
+    "skill-second",
+    "the last structured selection in the final assistant part order must win",
+  );
+  assert.equal(
+    currentCapabilitySelection(
+      [assistantMessage("tool-one")],
+      progressMap,
+    )?.candidates[0]?.skillId,
+    "skill-child",
+    "hydrated final assistant messages must recover their exact linked selection",
+  );
+
+  let resolveChild!: () => void;
+  const childRequest = new Promise<void>((resolve) => {
+    resolveChild = resolve;
+  });
+  const childLock = { current: false };
+  const childSubmitting: boolean[] = [];
+  const childAppends: Array<{ message: unknown; options: unknown }> = [];
+  let childInputClears = 0;
+  const childOptions = {
+    status: "ready",
+    lock: childLock,
+    setSubmitting: (value: boolean) => childSubmitting.push(value),
+    clearInput: () => {
+      childInputClears += 1;
+    },
+    append: (message: { role: "user"; content: string }, options: { body: { requested_skill_id: string } }) => {
+      childAppends.push({ message, options });
+      return childRequest;
+    },
+    navigate: (_href: string) => {
+      throw new Error("child selection must not navigate");
+    },
+  };
+
+  assert.equal(
+    dispatchCapabilitySelection(childCandidate, "第 1 个", childOptions),
+    true,
+    "the first child selection should acquire the lock",
+  );
+  assert.equal(
+    dispatchCapabilitySelection(childCandidate, "第 1 个", childOptions),
+    false,
+    "a synchronous duplicate must be rejected",
+  );
+  assert.equal(childAppends.length, 1, "a duplicate selection must produce exactly one append");
+  assert.deepEqual(childAppends[0], {
+    message: { role: "user", content: "第 1 个" },
+    options: { body: { requested_skill_id: "skill-child" } },
+  });
+  assert.equal(childInputClears, 1, "the ordinal input should be cleared once");
+  assert.equal(childLock.current, true, "the lock must stay held while append is pending");
+
+  resolveChild();
+  await childRequest;
+  await flushPromises();
+  assert.equal(childLock.current, false, "the lock must release when append settles");
+  assert.deepEqual(childSubmitting, [true, false], "submitting UI must follow the lock lifecycle");
+
+  const rejectedLock = { current: false };
+  let rejectedErrors = 0;
+  assert.equal(
+    dispatchCapabilitySelection(childCandidate, "1", {
+      ...childOptions,
+      lock: rejectedLock,
+      setSubmitting: () => undefined,
+      clearInput: () => undefined,
+      append: () => Promise.reject(Object.assign(new Error("cancelled"), { name: "AbortError" })),
+      onError: () => {
+        rejectedErrors += 1;
+      },
+    }),
+    true,
+  );
+  await flushPromises();
+  assert.equal(rejectedLock.current, false, "error or abort must release the child lock");
+  assert.equal(rejectedErrors, 1, "a rejected append should be surfaced once");
+
+  let blockedAppendCount = 0;
+  assert.equal(
+    dispatchCapabilitySelection(childCandidate, "1", {
+      ...childOptions,
+      status: "streaming",
+      lock: { current: false },
+      append: () => {
+        blockedAppendCount += 1;
+        return Promise.resolve();
+      },
+    }),
+    false,
+    "non-ready chat status must reject selection",
+  );
+  assert.equal(blockedAppendCount, 0);
+
+  const shellLock = { current: false };
+  const shellNavigations: string[] = [];
+  let shellAppendCount = 0;
+  const shellOptions = {
+    status: "ready",
+    lock: shellLock,
+    setSubmitting: (_value: boolean) => undefined,
+    clearInput: () => undefined,
+    append: () => {
+      shellAppendCount += 1;
+      return Promise.resolve();
+    },
+    navigate: (href: string) => {
+      shellNavigations.push(href);
+    },
+  };
+  assert.equal(dispatchCapabilitySelection(entryShellCandidate, "1", shellOptions), true);
+  assert.equal(dispatchCapabilitySelection(entryShellCandidate, "1", shellOptions), false);
+  assert.equal(shellAppendCount, 0, "entry shell selection must create zero chat requests");
+  assert.deepEqual(shellNavigations, ["/skills/skill-shell/case"]);
+  assert.equal(shellLock.current, true, "navigation keeps the lock until component unmount");
+
+  const throwingShellLock = { current: false };
+  let navigationErrors = 0;
+  assert.equal(
+    dispatchCapabilitySelection(entryShellCandidate, "1", {
+      ...shellOptions,
+      lock: throwingShellLock,
+      navigate: () => {
+        throw new Error("navigation failed");
+      },
+      onError: () => {
+        navigationErrors += 1;
+      },
+    }),
+    false,
+  );
+  assert.equal(throwingShellLock.current, false, "synchronous navigation failure must release the lock");
+  assert.equal(navigationErrors, 1);
+
+  console.log("ChatView capability selection request tests passed");
+}
+
+void main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

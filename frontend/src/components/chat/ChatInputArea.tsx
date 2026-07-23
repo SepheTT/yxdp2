@@ -87,7 +87,7 @@ type ChatInputAreaProps = {
   onInputChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
   onSubmit: (e: React.FormEvent) => void;
   onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
-  onStop: () => void;
+  onStop: (event: React.MouseEvent<HTMLButtonElement>) => void;
   status: string;
   models: ChatModel[];
   currentModel: string;
