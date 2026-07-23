@@ -6,6 +6,7 @@ constant number of database reads and returns only ordinary product fields.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.core.config import get_settings
@@ -127,8 +128,11 @@ def _public_launch_contract(value: Any) -> dict[str, Any]:
 
 
 def _matches_query(item: dict[str, Any], query: str) -> bool:
-    needle = query.strip().lower()
-    if not needle:
+    needles = [
+        token for token in re.split(r"[\s,，;；|/]+", query.strip().lower())
+        if token
+    ]
+    if not needles:
         return True
     display = item["display"]
     haystack = [
@@ -138,7 +142,8 @@ def _matches_query(item: dict[str, Any], query: str) -> bool:
         *display.get("tags", []),
         *item.get("_search_terms", []),
     ]
-    return any(needle in str(value or "").lower() for value in haystack)
+    searchable = "\n".join(str(value or "").lower() for value in haystack)
+    return all(needle in searchable for needle in needles)
 
 
 def _matches_relation(item: dict[str, Any], relation: str) -> bool:

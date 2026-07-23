@@ -207,6 +207,20 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertEqual(item["execution_route"], "child_run")
         self.assertTrue(item["availability"]["can_auto_select"])
 
+    def test_multiword_query_matches_tokens_across_public_search_text(self):
+        row = skill("pptx-artifact", scope="system")
+        resolved = runtime("pptx-artifact", relationship="system_distribution")
+        resolved["version"]["clinical_intent"] = "Generate PPTX decks and polished presentation files."
+
+        result, _, _ = self.call(
+            candidates=[row],
+            runtimes={"pptx-artifact": resolved},
+            query="PPTX presentation",
+        )
+
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["items"][0]["skill_id"], "pptx-artifact")
+
     def test_unknown_enum_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "capability_presentation_invalid"):
             list_capability_library(object(), subject={"user_id": "member", "role": "member"}, presentation="department")
