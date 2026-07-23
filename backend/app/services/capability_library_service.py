@@ -143,7 +143,7 @@ def _matches_query(item: dict[str, Any], query: str) -> bool:
         *item.get("_search_terms", []),
     ]
     searchable = "\n".join(str(value or "").lower() for value in haystack)
-    return all(needle in searchable for needle in needles)
+    return any(needle in searchable for needle in needles)
 
 
 def _matches_relation(item: dict[str, Any], relation: str) -> bool:

@@ -207,10 +207,10 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertEqual(item["execution_route"], "child_run")
         self.assertTrue(item["availability"]["can_auto_select"])
 
-    def test_multiword_query_matches_tokens_across_public_search_text(self):
+    def test_multiword_query_matches_any_relevant_public_search_token(self):
         row = skill("pptx-artifact", scope="system")
         resolved = runtime("pptx-artifact", relationship="system_distribution")
-        resolved["version"]["clinical_intent"] = "Generate PPTX decks and polished presentation files."
+        resolved["version"]["clinical_intent"] = "Generate polished PPTX decks."
 
         result, _, _ = self.call(
             candidates=[row],
