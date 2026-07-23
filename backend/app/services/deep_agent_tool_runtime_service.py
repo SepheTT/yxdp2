@@ -114,6 +114,8 @@ from app.services.tool_runtime.task_tools import (
 )
 from app.services.tool_runtime.orchestration_tools import (
     ORCHESTRATION_TOOL_NAMES,
+    REQUEST_SKILL_SELECTION_TOOL_NAME,
+    RUN_SKILL_TOOL_NAME,
     build_orchestration_tool_catalog,
     build_orchestration_tool_specs,
 )
@@ -1266,6 +1268,43 @@ def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
         "- 子 Skill 会作为独立 general_run 执行，并保留自己的权限、证据门禁、launch contract 和产物规则；"
         "不要把子 Skill 的结果伪装成你自己直接验证过的事实。\n"
         "- run_skill 有很小的次数预算；相同 Skill 的重复调用也会消耗预算。\n"
+    )
+
+
+def _capability_decision_retry_tool_schemas(runtime_tool_set: RuntimeToolSet) -> list[dict[str, Any]]:
+    """Expose only tools that can commit the delivered capability decision."""
+    allowed_names = {REQUEST_SKILL_SELECTION_TOOL_NAME, RUN_SKILL_TOOL_NAME}
+    for name, spec in runtime_tool_set.spec_table.items():
+        if spec.side_effect and spec.realm is not Realm.RUN_STATE:
+            allowed_names.add(name)
+    return [
+        schema
+        for schema in runtime_tool_set.schemas
+        if str((schema.get("function") or {}).get("name") or "") in allowed_names
+    ]
+
+
+def _capability_decision_retry_prompt(decision_state: Any) -> str:
+    candidates = []
+    for skill_id, candidate in decision_state.delivered_candidates.items():
+        candidates.append(
+            {
+                "skill_id": skill_id,
+                "skill_name": str(candidate.get("skill_name") or "")[:200],
+                "can_auto_select": bool(candidate.get("can_auto_select")),
+                "execution_route": str(candidate.get("execution_route") or ""),
+            }
+        )
+    encoded = json.dumps(candidates[:20], ensure_ascii=False, sort_keys=True)
+    return (
+        "[系统] 你刚才返回了自由文本，但本轮必须用工具提交能力决策。"
+        "下面只是已交付候选的精简副本，不代表宿主替你选择：\n"
+        f"{encoded}\n"
+        "现在只调用一个可用工具，不要输出候选说明："
+        "唯一适配且 can_auto_select=true 时调用 run_skill；"
+        "多个适配候选时调用 request_skill_selection(reason=\"ambiguous\")；"
+        "需要用户确认时调用 request_skill_selection(reason=\"confirmation_required\")；"
+        "没有适配候选时调用合适的原生执行工具。"
     )
 
 
@@ -3297,6 +3336,13 @@ def run_tool_runtime_agent(
                             "child Skill failed, state that failure honestly and suggest retrying later."
                         ),
                     })
+                elif (
+                    capability_decision_retries > 0
+                    and decision_state.enabled
+                    and decision_state.phase == "delivered"
+                    and not decision_state.decision_path_committed
+                ):
+                    round_tool_schemas = _capability_decision_retry_tool_schemas(runtime_tool_set)
                 emit(
                     "llm_round_started",
                     "running",
@@ -3430,13 +3476,7 @@ def run_tool_runtime_agent(
                         messages.append(
                             {
                                 "role": "system",
-                                "content": (
-                                    "A delivered capability discovery cannot end with a plain-text candidate list. "
-                                    "Declare the decision now with exactly one available tool call: run_skill for "
-                                    "one suitable auto-enabled candidate, request_skill_selection for ambiguity or "
-                                    "confirmation, or the appropriate native execution tool when no candidate fits. "
-                                    "Do not repeat or summarize the candidate list in prose."
-                                ),
+                                "content": _capability_decision_retry_prompt(decision_state),
                             }
                         )
                         continue
