@@ -12,7 +12,10 @@ from app.core.config import get_settings
 from app.core.database import fetch_all, loads_json
 from app.services.agent_product_profile_service import validate_agent_product_profile
 from app.services.default_agent_chat_service import default_agent_substrate_exclusion_sql
-from app.services.default_agent_capability_service import evaluate_default_agent_auto_select
+from app.services.default_agent_capability_service import (
+    evaluate_default_agent_auto_select,
+    resolve_default_agent_execution_route,
+)
 from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_runtime_policy import batch_resolve_runtime_policies
 from app.services.skill_service import _normalize_output_object_types, resolve_preferred_entry_shell
@@ -224,7 +227,7 @@ def list_capability_library(
             version or None,
             launch_contract=inferred_contract,
         )
-        execution_route = "entry_shell" if preferred_entry_shell else "child_run"
+        execution_route = resolve_default_agent_execution_route(preferred_entry_shell)
         listing_tags = _safe_tags(listing.get("tags"))
         display = {
             "name": str(profile.get("display_name") if is_agent else skill.get("skill_name") or "未命名能力"),

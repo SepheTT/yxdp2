@@ -11,7 +11,10 @@ from app.api.v1 import skills as skills_api
 from app.core.database_pg import skill_versions
 from app.schemas.auth import CurrentUser
 from app.schemas.chat import SendMessageRequest
-from app.services.default_agent_capability_service import evaluate_default_agent_auto_select
+from app.services.default_agent_capability_service import (
+    evaluate_default_agent_auto_select,
+    resolve_default_agent_execution_route,
+)
 from app.services.skill_service import set_default_agent_auto_select
 
 
@@ -57,6 +60,11 @@ def _verdict(*, version=None, published_version_count=1, role="member", can_run=
 
 
 class DefaultAgentCapabilityEligibilityTests(unittest.TestCase):
+    def test_only_case_workspace_is_a_redirect_only_entry_shell(self) -> None:
+        self.assertEqual(resolve_default_agent_execution_route("chat"), "child_run")
+        self.assertEqual(resolve_default_agent_execution_route(None), "child_run")
+        self.assertEqual(resolve_default_agent_execution_route("case_workspace"), "entry_shell")
+
     def test_version_column_is_additive_default_false(self) -> None:
         column = skill_versions.c.default_agent_auto_select_enabled
 
@@ -85,7 +93,7 @@ class DefaultAgentCapabilityEligibilityTests(unittest.TestCase):
 
 class DefaultAgentCapabilityToggleTests(unittest.TestCase):
     @patch("app.services.skill_service.execute")
-    @patch("app.services.skill_service.resolve_preferred_entry_shell", return_value=None)
+    @patch("app.services.skill_service.resolve_preferred_entry_shell", return_value="chat")
     @patch("app.services.skill_runtime_policy.resolve_runtime_policy")
     @patch("app.services.skill_service.fetch_all")
     @patch("app.services.skill_service.fetch_one")

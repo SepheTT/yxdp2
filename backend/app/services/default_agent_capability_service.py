@@ -11,6 +11,19 @@ from typing import Any
 from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID
 
 
+def resolve_default_agent_execution_route(preferred_entry_shell: str | None) -> str:
+    """Map product launch UX to the route the Default Agent may execute.
+
+    A normal Chat shell is also the host surface for child runs, so it must not
+    be treated as a redirect-only Entry Shell. Case workspaces remain explicit
+    terminal hand-offs because the Default Agent cannot execute that workflow
+    inline.
+    """
+
+    shell = str(preferred_entry_shell or "").strip().lower()
+    return "entry_shell" if shell == "case_workspace" else "child_run"
+
+
 def evaluate_default_agent_auto_select(
     *,
     skill: dict[str, Any] | None,

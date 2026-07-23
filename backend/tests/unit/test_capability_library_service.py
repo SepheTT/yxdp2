@@ -189,6 +189,24 @@ class CapabilityLibraryServiceTests(unittest.TestCase):
         self.assertEqual(all_result["items"][0]["resolved_version_id"], "version-artifact-1")
         self.assertEqual(all_result["items"][0]["execution_route"], "child_run")
 
+    def test_chat_launch_surface_remains_an_inline_child_run_candidate(self):
+        row = skill("chat-artifact", scope="system")
+        resolved = runtime("chat-artifact", relationship="system_distribution")
+        resolved["version"].update({
+            "validation_result": "pass",
+            "default_agent_auto_select_enabled": True,
+        })
+
+        result, _, _ = self.call(
+            candidates=[row],
+            runtimes={"chat-artifact": resolved},
+        )
+
+        item = result["items"][0]
+        self.assertEqual(item["preferred_entry_shell"], "chat")
+        self.assertEqual(item["execution_route"], "child_run")
+        self.assertTrue(item["availability"]["can_auto_select"])
+
     def test_unknown_enum_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "capability_presentation_invalid"):
             list_capability_library(object(), subject={"user_id": "member", "role": "member"}, presentation="department")
