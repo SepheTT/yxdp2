@@ -29,6 +29,7 @@ import {
   capabilitySelectionCandidateLabel,
   currentCapabilitySelection,
   dispatchCapabilitySelection,
+  shouldIgnoreCapabilitySelectionStop,
 } from "@/components/chat/capabilitySelection";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
 import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
@@ -1156,7 +1157,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               onInputChange={handleInputChange}
               onSubmit={wrappedHandleSubmit}
               onKeyDown={handleKeyDown}
-              onStop={async () => {
+              onStop={async (event) => {
+                if (shouldIgnoreCapabilitySelectionStop(
+                  event.detail,
+                  capabilitySelectionSubmittingRef.current,
+                )) {
+                  return;
+                }
                 userStoppedRef.current = true;
                 if (currentRunId) {
                   // Optimistic: claim this specific run as the cancel target

@@ -10,6 +10,7 @@ import {
   currentCapabilitySelection,
   dispatchCapabilitySelection,
   parseCapabilitySelectionOrdinal,
+  shouldIgnoreCapabilitySelectionStop,
 } from "./capabilitySelection";
 import { requestedSkillIdForCurrentRequest } from "./ChatView";
 import type { RunProgressState } from "@/lib/run-progress";
@@ -136,6 +137,21 @@ async function main() {
     capabilitySelectionCandidateLabel(secondCandidate, 1),
     "2. 能力二",
     "candidate labels must preserve payload order",
+  );
+  assert.equal(
+    shouldIgnoreCapabilitySelectionStop(2, true),
+    true,
+    "the residual second click must not turn a selection double-click into cancel",
+  );
+  assert.equal(
+    shouldIgnoreCapabilitySelectionStop(1, true),
+    false,
+    "a later deliberate stop click must remain available",
+  );
+  assert.equal(
+    shouldIgnoreCapabilitySelectionStop(2, false),
+    false,
+    "ordinary chat stop behavior must remain unchanged",
   );
 
   const progressOne = selectionProgress(childCandidate);

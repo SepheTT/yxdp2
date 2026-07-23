@@ -71,6 +71,13 @@ export function capabilitySelectionCandidateLabel(
   return `${index + 1}. ${candidate.name}`;
 }
 
+export function shouldIgnoreCapabilitySelectionStop(
+  clickDetail: number,
+  selectionSubmitting: boolean,
+): boolean {
+  return selectionSubmitting && clickDetail > 1;
+}
+
 type CapabilitySelectionSubmissionLock = {
   current: boolean;
 };
