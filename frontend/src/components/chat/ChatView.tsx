@@ -19,7 +19,10 @@ import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { AgentActivityCard } from "@/components/chat/AgentActivityCard";
-import { buildAgentActivityView } from "@/components/chat/agentActivity";
+import {
+  buildAgentActivityView,
+  type AgentActivitySelection,
+} from "@/components/chat/agentActivity";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
 import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
@@ -1366,6 +1369,47 @@ export function shouldShowMessageCopyButton(params: {
   return !params.isUser && Boolean(params.content) && !params.hasAssistantTurnCard;
 }
 
+function CapabilitySelectionActions({
+  selection,
+  chatStatus,
+  submitting,
+  onSelectCapability,
+}: {
+  selection: AgentActivitySelection;
+  chatStatus: string;
+  submitting: boolean;
+  onSelectCapability?: (skillId: string, skillName: string) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="text-xs font-medium text-foreground">
+        {selection.reason === "ambiguous" ? "请选择最合适的能力" : "请确认是否使用此能力"}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {selection.candidates.map((candidate) => candidate.executionRoute === "entry_shell" ? (
+          <Button key={candidate.skillId} asChild variant="secondary" size="sm" className="rounded-full text-xs">
+            <Link href={getSkillPrimaryRunHref(candidate.skillId, candidate.preferredEntryShell)}>
+              {candidate.name}
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            key={candidate.skillId}
+            variant="secondary"
+            size="sm"
+            className="rounded-full text-xs"
+            disabled={chatStatus !== "ready" || submitting || !onSelectCapability}
+            title={candidate.description}
+            onClick={() => onSelectCapability?.(candidate.skillId, candidate.name)}
+          >
+            {candidate.name}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const MessageBubble = React.memo(function MessageBubble({
   message,
   chatStatus = "ready",
@@ -1527,14 +1571,42 @@ const MessageBubble = React.memo(function MessageBubble({
     />
   );
 
+  const promotedCapabilitySelection = (() => {
+    for (const block of messageBlocks) {
+      if (
+        block.type !== "tool"
+        || !consumedBlockIds.has(block.id)
+        || block.invocation.toolName !== "default_agent"
+      ) {
+        continue;
+      }
+      const selection = buildAgentActivityView(block.runProgress, {
+        isComplete: isCompleteToolBlock(block),
+      }).selection;
+      if (selection) return selection;
+    }
+    return undefined;
+  })();
+
   const turnCardNode = !isUser && turnView.kind !== "plain" ? (
-    <AssistantTurnCard
-      key={`${message.id}:assistant-turn`}
-      view={turnView}
-      artifactPanelState={artifactPanelState}
-      onOpenArtifact={onOpenArtifact}
-      timestamp={messageTimeLabel}
-    />
+    <div key={`${message.id}:assistant-turn`} className="space-y-3">
+      <AssistantTurnCard
+        view={turnView}
+        artifactPanelState={artifactPanelState}
+        onOpenArtifact={onOpenArtifact}
+        timestamp={messageTimeLabel}
+      />
+      {promotedCapabilitySelection ? (
+        <div className="rounded-[14px] bg-surface-subtle/60 px-3 py-3">
+          <CapabilitySelectionActions
+            selection={promotedCapabilitySelection}
+            chatStatus={chatStatus}
+            submitting={capabilitySelectionSubmitting}
+            onSelectCapability={onSelectCapability}
+          />
+        </div>
+      ) : null}
+    </div>
   ) : null;
 
   const renderedMessageBlocks = (() => {
@@ -1946,32 +2018,12 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
       </div>
     ) : null;
   const capabilitySelectionActionSlot = inv.toolName === "default_agent" && capabilitySelection ? (
-    <div className="space-y-2">
-      <div className="text-xs font-medium text-foreground">
-        {capabilitySelection.reason === "ambiguous" ? "请选择最合适的能力" : "请确认是否使用此能力"}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {capabilitySelection.candidates.map((candidate) => candidate.executionRoute === "entry_shell" ? (
-          <Button key={candidate.skillId} asChild variant="secondary" size="sm" className="rounded-full text-xs">
-            <Link href={getSkillPrimaryRunHref(candidate.skillId, candidate.preferredEntryShell)}>
-              {candidate.name}
-            </Link>
-          </Button>
-        ) : (
-          <Button
-            key={candidate.skillId}
-            variant="secondary"
-            size="sm"
-            className="rounded-full text-xs"
-            disabled={chatStatus !== "ready" || capabilitySelectionSubmitting || !onSelectCapability}
-            title={candidate.description}
-            onClick={() => onSelectCapability?.(candidate.skillId, candidate.name)}
-          >
-            {candidate.name}
-          </Button>
-        ))}
-      </div>
-    </div>
+    <CapabilitySelectionActions
+      selection={capabilitySelection}
+      chatStatus={chatStatus}
+      submitting={capabilitySelectionSubmitting}
+      onSelectCapability={onSelectCapability}
+    />
   ) : null;
 
   // Auto-open artifact panel for run_skill result
