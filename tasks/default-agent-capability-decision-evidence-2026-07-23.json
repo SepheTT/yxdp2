@@ -334,7 +334,7 @@
     }
   },
   "release_verification": {
-    "code_under_test_sha": "aa608599a811ce23334a09b385d2c65333ee71b7",
+    "production_runtime_sha": "aa608599a811ce23334a09b385d2c65333ee71b7",
     "merged_prs": [
       {
         "number": 426,
@@ -347,6 +347,11 @@
         "merge_commit": "aa608599a811ce23334a09b385d2c65333ee71b7"
       }
     ],
+    "evidence_pr": {
+      "number": 428,
+      "url": "https://github.com/SepheTT/yxdp2/pull/428",
+      "branch": "codex/skill-first-runtime-evidence"
+    },
     "tests": {
       "general_engine_and_tool_protocol": "51 passed",
       "focused_backend": "288 passed",

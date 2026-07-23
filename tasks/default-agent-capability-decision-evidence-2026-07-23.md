@@ -21,6 +21,7 @@ The JSON sibling contains exact tool order, model audit, Artifact validation, SH
 
 - PR1: [#426](https://github.com/SepheTT/yxdp2/pull/426), merge `8fd1c92487692862502cdb06e683e4b2e67ddc11`.
 - PR2: [#427](https://github.com/SepheTT/yxdp2/pull/427), merge `aa608599a811ce23334a09b385d2c65333ee71b7`.
+- PR3 evidence: [#428](https://github.com/SepheTT/yxdp2/pull/428), branch `codex/skill-first-runtime-evidence`.
 - Backend focused: 288 passed; frozen General Engine + Tool Protocol: 51 passed.
 - Frontend: TypeScript, artifact/chat tests, and production build passed.
 - Full backend suite: 6311 run; 78 failures, 190 errors, 45 skipped. The repository-wide baseline is not green; this result is recorded rather than misreported as a pass.
