@@ -3988,7 +3988,11 @@ def run_tool_runtime_agent(
                     next_step=counters.tool_calls_executed + 1,
                 )
 
-            if dispatch_ctx.evidence_ledger is not None:
+            # Evidence-token rewriting applies only to sandbox-produced
+            # /output/result.json. Host-only KB/read/direct-answer runs cannot
+            # have such a file, so finalization must not create a sandbox just
+            # to discover that the file is absent.
+            if dispatch_ctx.evidence_ledger is not None and sandbox_manager.started:
                 session = dispatch_ctx.require_session("evidence_token_finalize")
                 try:
                     evidence_token_summary = finalize_result_json_evidence_contract(

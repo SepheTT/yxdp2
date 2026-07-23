@@ -2713,7 +2713,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 sandbox_timeout_seconds=120,
                 storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
-                tool_runtime_evidence_tokens_enabled=False,
+                tool_runtime_evidence_tokens_enabled=True,
             )
             mock_stage_input.return_value = input_dir
             mock_create_session.side_effect = AssertionError("sandbox should not start for search_skill_kb")
