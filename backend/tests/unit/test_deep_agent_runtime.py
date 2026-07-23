@@ -2126,6 +2126,9 @@ class TestToolRuntimeRunner(unittest.TestCase):
             message.get("role") == "system" and "cannot end with a plain-text candidate list" in str(message.get("content"))
             for message in messages_by_round[2]
         ))
+        self.assertFalse(mock_call_llm.call_args_list[0].kwargs["force_tool"])
+        self.assertTrue(mock_call_llm.call_args_list[1].kwargs["force_tool"])
+        self.assertTrue(mock_call_llm.call_args_list[2].kwargs["force_tool"])
         mock_create_session.assert_not_called()
 
     def _run_tool_runtime_network_policy(self, agent_policy: dict) -> bool:

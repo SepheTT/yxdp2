@@ -3206,6 +3206,11 @@ def run_tool_runtime_agent(
                     response = _call_llm_with_tools(
                         messages,
                         round_tool_schemas,
+                        force_tool=bool(
+                            decision_state.enabled
+                            and decision_state.phase == "delivered"
+                            and not decision_state.decision_path_committed
+                        ),
                         source_context=llm_source_context,
                         **llm_kwargs,
                     )
