@@ -21,6 +21,8 @@ from app.services.artifact_file_validation import filter_valid_output_artifacts,
 logger = logging.getLogger(__name__)
 _LEGACY_ASSEMBLE_REPORT_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?assemble_report\.py(?:\s|$)")
 _LEGACY_SCAN_STRUCTURE_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?scan_structure\.py(?:\s|$)")
+_EXECUTION_STDERR_EXCERPT_CHARS = 2000
+_EXECUTION_RECOVERY_MAX_TOKENS = 4096
 
 
 class DeepAgentError(RuntimeError):
@@ -990,6 +992,9 @@ def run_deep_agent(
             exec_count = 0
             SAFETY_CAP = max_steps * 2 + 10
             iteration = 0
+            execution_error_context: dict[str, Any] | None = None
+            execution_recovery_attempts = 0
+            execution_recovery_budget_pending = False
 
             # Offload reference tracking (two-phase detection)
             prev_offload_trace_idx: Optional[int] = None
@@ -1003,6 +1008,83 @@ def run_deep_agent(
                         trace_steps[prev_offload_trace_idx].setdefault("offload_ref_and_exec_ok", False)
                     prev_offload_path = ""
                     prev_offload_trace_idx = None
+
+            def _schedule_execution_error_recovery(trigger: str) -> None:
+                nonlocal execution_recovery_attempts, execution_recovery_budget_pending
+                if execution_error_context is None or execution_recovery_attempts >= 1:
+                    raise DeepAgentError(
+                        "model_output_unusable_after_execution_error",
+                        partial_trace=_build_partial_trace(),
+                    )
+                execution_recovery_attempts += 1
+                execution_recovery_budget_pending = True
+                trace_index = int(execution_error_context["trace_index"])
+                if 0 <= trace_index < len(trace_steps):
+                    trace_steps[trace_index]["recovery_attempt"] = execution_recovery_attempts
+                trace_steps.append(
+                    {
+                        "step": iteration,
+                        "tool": "execution_error_recovery",
+                        "trigger": trigger,
+                        "recovery_attempt": execution_recovery_attempts,
+                        "exit_code": execution_error_context["exit_code"],
+                        "timestamp": utc_now_iso(),
+                    }
+                )
+                if "execution_error_recovery" not in warnings:
+                    warnings.append("execution_error_recovery")
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            "[系统] 上一步代码执行失败，且你刚才的响应为空或代码块不完整。"
+                            "这是唯一一次专用恢复机会。请基于下面的有界错误摘要重新输出一个完整、"
+                            "可执行的代码块，必须同时包含开始和结束的 ``` 标记；"
+                            "如果无法继续，请明确说明失败，不要声称已经生成结果。\n"
+                            f"exit_code={execution_error_context['exit_code']}\n"
+                            f"stderr_tail:\n{execution_error_context['stderr_excerpt']}"
+                        ),
+                    }
+                )
+
+            def _raise_unresolved_execution_error(
+                trigger: str,
+                *,
+                model_output: str = "",
+            ) -> None:
+                if execution_error_context is None:
+                    return
+                _flush_pending_offload()
+                terminal_step = {
+                    "step": iteration,
+                    "tool": "execution_error_terminal",
+                    "status": "failed",
+                    "trigger": trigger,
+                    "exit_code": execution_error_context["exit_code"],
+                    "recovery_attempt": execution_recovery_attempts,
+                    "timestamp": utc_now_iso(),
+                }
+                model_output_excerpt = str(model_output or "").strip()[:500]
+                if model_output_excerpt:
+                    terminal_step["model_output_excerpt"] = model_output_excerpt
+                trace_steps.append(terminal_step)
+                if "execution_failed_without_successful_recovery" not in warnings:
+                    warnings.append("execution_failed_without_successful_recovery")
+                _emit_progress(
+                    event_type="execution_error_terminal",
+                    status="error",
+                    label="代码执行失败且未恢复",
+                    detail=model_output_excerpt or "执行循环结束前没有后续成功步骤",
+                    payload={
+                        "iteration": iteration,
+                        "exit_code": execution_error_context["exit_code"],
+                        "trigger": trigger,
+                    },
+                )
+                raise DeepAgentError(
+                    "execution_failed_without_successful_recovery",
+                    partial_trace=_build_partial_trace(),
+                )
 
             while iteration < SAFETY_CAP:
                 iteration += 1
@@ -1019,6 +1101,13 @@ def run_deep_agent(
                         effective_llm_kwargs["max_tokens"] = 1024
                     else:
                         effective_llm_kwargs["max_tokens"] = default_llm_max_tokens
+                if execution_recovery_budget_pending:
+                    if configured_max_tokens is None:
+                        effective_llm_kwargs["max_tokens"] = max(
+                            int(effective_llm_kwargs.get("max_tokens") or 0),
+                            _EXECUTION_RECOVERY_MAX_TOKENS,
+                        )
+                    execution_recovery_budget_pending = False
 
                 _emit_progress(
                     event_type="llm_wait",
@@ -1035,6 +1124,9 @@ def run_deep_agent(
 
                 # Empty response = failure
                 if not llm_response.strip():
+                    if execution_error_context is not None:
+                        _schedule_execution_error_recovery("empty_response")
+                        continue
                     raise DeepAgentError(
                         "LLM returned empty response",
                         partial_trace=_build_partial_trace(),
@@ -1178,6 +1270,7 @@ def run_deep_agent(
                     exit_code, stdout, stderr = session.execute_command(cmd, timeout=30)
                     last_stderr = stderr
                     duration_ms = int((time.monotonic() - step_start) * 1000)
+                    stderr_excerpt, stderr_truncated = _bounded_stderr_excerpt(stderr)
 
                     trace_steps.append({
                         "step": iteration,
@@ -1187,6 +1280,7 @@ def run_deep_agent(
                         "duration_ms": duration_ms,
                         "timestamp": utc_now_iso(),
                     })
+                    execute_trace_index = len(trace_steps) - 1
 
                     # ── Offload phase 2: backfill exec_ok (after execute) ──
                     if prev_offload_path and prev_offload_trace_idx is not None:
@@ -1198,15 +1292,27 @@ def run_deep_agent(
                         prev_offload_trace_idx = None
 
                     if exit_code != 0:
+                        trace_steps[execute_trace_index].update(
+                            {
+                                "stderr_excerpt": stderr_excerpt,
+                                "stderr_truncated": stderr_truncated,
+                                "recovery_attempt": execution_recovery_attempts,
+                            }
+                        )
+                        execution_error_context = {
+                            "trace_index": execute_trace_index,
+                            "exit_code": exit_code,
+                            "stderr_excerpt": stderr_excerpt,
+                        }
                         warnings.append(f"Step {exec_count}: command failed (exit={exit_code})")
                         _emit_progress(
                             event_type="execute_failed",
                             status="error",
                             label=f"第 {exec_count} 步执行失败",
-                            detail=stderr[:200],
+                            detail=stderr_excerpt[-200:],
                             payload={"iteration": iteration, "exec_count": exec_count, "exit_code": exit_code},
                         )
-                        observation = f"执行失败 (exit={exit_code}):\n{stderr[:2000]}"
+                        observation = f"执行失败 (exit={exit_code})，以下为 stderr 尾部摘要:\n{stderr_excerpt}"
                         if "is not running" in stderr:
                             warnings.append("Sandbox container stopped, aborting remaining steps")
                             _flush_pending_offload()
@@ -1215,6 +1321,7 @@ def run_deep_agent(
                                 partial_trace=_build_partial_trace(),
                             )
                     else:
+                        execution_error_context = None
                         last_success_output = stdout[:32000] if stdout else ""
                         output_text = last_success_output
                         _emit_progress(
@@ -1270,6 +1377,9 @@ def run_deep_agent(
                 else:
                     # ── 3. No code block → final answer ──
                     if _has_unclosed_explicit_code_block(llm_response):
+                        if execution_error_context is not None:
+                            _schedule_execution_error_recovery("unclosed_code_block")
+                            continue
                         warnings.append("incomplete_code_block_retry")
                         messages.append({
                             "role": "user",
@@ -1279,6 +1389,11 @@ def run_deep_agent(
                             ),
                         })
                         continue
+                    if execution_error_context is not None:
+                        _raise_unresolved_execution_error(
+                            "plain_text_after_execution_error",
+                            model_output=llm_response,
+                        )
                     output_text = llm_response
                     _emit_progress(
                         event_type="final_answer",
@@ -1290,6 +1405,8 @@ def run_deep_agent(
                     break
 
             # While normal exit (SAFETY_CAP) → fallback or fail
+            if execution_error_context is not None:
+                _raise_unresolved_execution_error("loop_ended_with_execution_error")
             _flush_pending_offload()
             if not output_text and last_success_output:
                 output_text = last_success_output
@@ -1523,6 +1640,19 @@ def _has_unclosed_explicit_code_block(text: str) -> bool:
     if not match:
         return False
     return "```" not in text[match.end():]
+
+
+def _bounded_stderr_excerpt(
+    stderr: str,
+    *,
+    max_chars: int = _EXECUTION_STDERR_EXCERPT_CHARS,
+) -> tuple[str, bool]:
+    """Return a bounded stderr tail so the exception location remains visible."""
+    text = str(stderr or "")
+    limit = max(1, int(max_chars))
+    if len(text) <= limit:
+        return text, False
+    return text[-limit:], True
 
 
 def _shell_quote(s: str) -> str:

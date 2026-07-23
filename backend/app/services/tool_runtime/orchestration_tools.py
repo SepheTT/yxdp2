@@ -21,6 +21,7 @@ ORCHESTRATION_TOOL_NAMES = (
 _DEFAULT_LIST_LIMIT = 20
 _MAX_LIST_LIMIT = 50
 _MAX_INPUT_CHARS = 24_000
+_MAX_CHILD_ERROR_CHARS = 500
 
 
 @dataclass(frozen=True)
@@ -84,10 +85,51 @@ def _error_payload(message: str, *, code: str = "orchestration_tool_error") -> d
 def _terminal_result(dispatch_ctx: Any, payload: dict[str, Any], *, reason: str) -> ToolDispatchResult:
     state = dispatch_ctx.capability_decision_state
     state.terminalize(reason)
-    if state.enabled:
-        payload["terminal"] = True
-        payload["terminal_reason"] = reason
+    payload["terminal"] = True
+    payload["terminal_reason"] = reason
     return ToolDispatchResult(payload)
+
+
+def _load_child_terminal_snapshot(conn: Any, child_run_id: str) -> dict[str, Any]:
+    if not child_run_id:
+        return {}
+    row = fetch_one(
+        conn,
+        """SELECT status, error_text
+           FROM general_runs
+           WHERE run_id = %s""",
+        (child_run_id,),
+    )
+    return dict(row) if isinstance(row, dict) else {}
+
+
+def _child_failure_payload(
+    *,
+    child_run_id: str,
+    skill_id: str,
+    skill_name: str,
+    error: Any,
+    snapshot: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    persisted = snapshot if isinstance(snapshot, dict) else {}
+    child_status = str(persisted.get("status") or "failed").strip() or "failed"
+    error_summary = str(persisted.get("error_text") or error or "子技能执行失败").strip()
+    error_summary = error_summary[-_MAX_CHILD_ERROR_CHARS:]
+    payload = _error_payload(
+        f"技能执行失败: {error_summary}",
+        code="child_run_failed",
+    )
+    payload.update(
+        {
+            "child_run_id": child_run_id,
+            "skill_id": skill_id,
+            "skill_name": skill_name,
+            "status": child_status,
+            "error_summary": error_summary,
+            "display_summary": f"{skill_name or skill_id or '子技能'} · {child_status}",
+        }
+    )
+    return payload
 
 
 def _structured_target_from_audit_context(run_ctx: Any) -> dict[str, str] | None:
@@ -680,6 +722,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 from app.services.general_task_service import run_skill_sync
 
                 child_status = "success"
+                status_row: dict[str, Any] = {}
                 with get_conn() as child_conn:
                     result = run_skill_sync(
                         child_conn,
@@ -699,9 +742,10 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     )
                     status_row = fetch_one(
                         child_conn,
-                        "SELECT status FROM general_runs WHERE run_id = %s",
+                        """SELECT status, error_text
+                           FROM general_runs WHERE run_id = %s""",
                         (child_run_id,),
-                    )
+                    ) or {}
                     if status_row and status_row.get("status"):
                         child_status = str(status_row.get("status") or "").strip() or child_status
 
@@ -710,8 +754,26 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     build_skill_tool_result,
                 )
 
-                response = build_skill_tool_result(row["skill_name"], result)
                 child_ok = child_status == "success"
+                if child_ok:
+                    response = build_skill_tool_result(row["skill_name"], result)
+                else:
+                    error_summary = str(
+                        status_row.get("error_text")
+                        or result.get("error")
+                        or "子技能未成功完成"
+                    ).strip()[-_MAX_CHILD_ERROR_CHARS:]
+                    response = {
+                        "skill_name": row["skill_name"],
+                        "output": "",
+                        "output_format": "text",
+                        "runtime_mode": result.get("runtime_mode", "default"),
+                        "run_id": result.get("run_id") or child_run_id,
+                        "error": error_summary,
+                        "error_summary": error_summary,
+                    }
+                    if result.get("warnings"):
+                        response["warnings"] = list(result.get("warnings") or [])
                 child_title = "子技能调用完成" if child_ok else "子技能调用未完成"
                 response.update(
                     {
@@ -724,7 +786,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         "display_summary": f"{row.get('skill_name')} · {child_status}",
                     }
                 )
-                if chat_session_id:
+                if chat_session_id and child_ok:
                     try:
                         with get_conn() as bridge_conn:
                             metas = bridge_run_artifacts_to_session(
@@ -777,6 +839,25 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             "budget": dispatch_ctx.orchestration_state.snapshot(),
                         },
                     )
+                    try:
+                        with get_conn() as failure_conn:
+                            child_snapshot = _load_child_terminal_snapshot(
+                                failure_conn,
+                                child_run_id,
+                            )
+                    except Exception:
+                        child_snapshot = {}
+                    return _terminal_result(
+                        dispatch_ctx,
+                        _child_failure_payload(
+                            child_run_id=child_run_id,
+                            skill_id=child_skill_id,
+                            skill_name=child_skill_name,
+                            error=exc,
+                            snapshot=child_snapshot,
+                        ),
+                        reason="child_skill_failed",
+                    )
                 return _terminal_result(
                     dispatch_ctx,
                     _error_payload(f"技能执行失败: {str(exc)}", code="child_run_failed"),
@@ -798,6 +879,25 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             "status": "error",
                             "budget": dispatch_ctx.orchestration_state.snapshot(),
                         },
+                    )
+                    try:
+                        with get_conn() as failure_conn:
+                            child_snapshot = _load_child_terminal_snapshot(
+                                failure_conn,
+                                child_run_id,
+                            )
+                    except Exception:
+                        child_snapshot = {}
+                    return _terminal_result(
+                        dispatch_ctx,
+                        _child_failure_payload(
+                            child_run_id=child_run_id,
+                            skill_id=child_skill_id,
+                            skill_name=child_skill_name,
+                            error=exc,
+                            snapshot=child_snapshot,
+                        ),
+                        reason="child_skill_failed",
                     )
                 return _terminal_result(
                     dispatch_ctx,

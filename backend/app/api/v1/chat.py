@@ -4767,16 +4767,16 @@ def api_get_session_runs(
     scope: str = Query(default="session"),
     limit: int = Query(default=50, ge=1, le=200),
     conn=Depends(get_db),
-    user_id: str = Depends(get_user_id),
+    current_user: CurrentUser = Depends(get_current_user),
 ):
     """List skill execution runs for a session, with best-effort tool_call_id mapping."""
-    # Verify session ownership
-    session = fetch_one(conn, "SELECT * FROM chat_sessions WHERE session_id = %s", (session_id,))
-    if not session:
-        raise HTTPException(status_code=404, detail="session not found")
-    session_user = session.get("user_id") or ""
-    if session_user != user_id and session_user != "default":
-        raise HTTPException(status_code=403, detail="无权访问该会话")
+    session = _require_session_access(
+        conn,
+        session_id,
+        user_id=current_user.user_id,
+        is_admin=current_user.is_admin,
+    )
+    session_owner_id = str(session.get("user_id") or current_user.user_id)
 
     # Determine scope
     effective_scope = "session"
@@ -4794,7 +4794,7 @@ def api_get_session_runs(
                    WHERE pinned_skill_id = %s AND user_id = %s
                      AND session_type = 'pinned_skill'
                    ORDER BY updated_at DESC LIMIT %s""",
-                (skill_id, user_id, 21),
+                (skill_id, session_owner_id, 21),
             )
         ]
         sessions_truncated = len(all_sids) > 20

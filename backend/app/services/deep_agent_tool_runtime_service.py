@@ -160,6 +160,109 @@ class ToolRuntimeProtocolExhaustedError(DeepAgentError):
     error_stage = "execution"
 
 
+def _project_terminal_child_result(payload: dict[str, Any] | None) -> dict[str, str]:
+    """Project terminal child facts without another model round."""
+    terminal = payload if isinstance(payload, dict) else {}
+    terminal_reason = str(terminal.get("terminal_reason") or "")
+    if terminal_reason not in {"child_skill_success", "child_skill_failed"}:
+        return {}
+    skill_name = str(
+        terminal.get("skill_name")
+        or terminal.get("skill_id")
+        or "子技能"
+    ).strip()
+    child_run_id = str(terminal.get("child_run_id") or "unknown").strip()
+    if terminal_reason == "child_skill_success":
+        child_status = str(terminal.get("status") or "success").strip() or "success"
+        if child_status != "success":
+            return {}
+        def _artifact_names(key: str) -> list[str]:
+            names: list[str] = []
+            values = terminal.get(key)
+            if not isinstance(values, list):
+                return names
+            for artifact in values:
+                if not isinstance(artifact, dict):
+                    continue
+                raw_name = (
+                    artifact.get("filename")
+                    or artifact.get("name")
+                    or artifact.get("title")
+                    or artifact.get("path")
+                )
+                display_name = runtime_filename_only(raw_name)
+                if display_name and display_name not in names:
+                    names.append(display_name)
+            return names
+
+        registered_names = _artifact_names("artifact_metas")
+        generated_names = _artifact_names("artifacts")
+        if registered_names:
+            shown_names = "、".join(registered_names[:5])
+            if len(registered_names) > 5:
+                shown_names += f" 等 {len(registered_names)} 个文件"
+            output = f"子技能「{skill_name}」已执行成功，文件已生成并登记：{shown_names}。"
+        elif generated_names:
+            shown_names = "、".join(generated_names[:5])
+            if len(generated_names) > 5:
+                shown_names += f" 等 {len(generated_names)} 个文件"
+            output = f"子技能「{skill_name}」已执行成功，文件已生成：{shown_names}。"
+        else:
+            output = str(terminal.get("output") or "").strip()
+            if not output:
+                output = f"子技能「{skill_name}」已执行成功。子运行：{child_run_id}。"
+        return {
+            "status": "success",
+            "error": "",
+            "output": output,
+        }
+
+    child_status = str(terminal.get("status") or "failed").strip() or "failed"
+    parent_status = "cancelled" if child_status == "cancelled" else "failed"
+    error_summary = str(
+        terminal.get("error_summary")
+        or terminal.get("error")
+        or "子技能未成功完成"
+    ).strip()[-500:]
+    return {
+        "status": parent_status,
+        "error": error_summary,
+        "output": (
+            f"子技能「{skill_name}」执行{('已取消' if parent_status == 'cancelled' else '失败')}。"
+            f"子运行：{child_run_id}；状态：{child_status}。"
+            f"错误摘要：{error_summary}"
+        ),
+    }
+
+
+def _terminal_trace_snapshot(payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    terminal = payload if isinstance(payload, dict) else {}
+    if not terminal:
+        return None
+    allowed = {
+        "ok",
+        "code",
+        "child_run_id",
+        "skill_id",
+        "skill_name",
+        "status",
+        "terminal",
+        "terminal_reason",
+        "error_summary",
+        "display_title",
+        "display_summary",
+    }
+    if (
+        str(terminal.get("terminal_reason") or "") == "child_skill_success"
+        and str(terminal.get("status") or "") == "success"
+    ):
+        allowed.update({"artifacts", "artifact_metas"})
+    snapshot = {key: terminal.get(key) for key in allowed if key in terminal}
+    if "error_summary" not in snapshot and terminal.get("error"):
+        snapshot["error_summary"] = str(terminal.get("error") or "")[-500:]
+    return snapshot
+
+
 def _shell_quote(value: str) -> str:
     return shlex.quote(value)
 
@@ -3147,6 +3250,9 @@ def run_tool_runtime_agent(
                 {"role": "user", "content": user_input},
             ]
             output_text = ""
+            terminal_status = "success"
+            terminal_error = ""
+            terminal_result_payload: dict[str, Any] | None = None
             protocol_recovered_once = False
             recovery_continuation_retries = 0
             terminal_finalization_started = False
@@ -3180,6 +3286,8 @@ def run_tool_runtime_agent(
                 )
                 total_duration_ms = int((time.monotonic() - total_start) * 1000)
                 result: dict[str, Any] = {
+                    "status": "cancelled",
+                    "error": "user_stop",
                     "output": output_text,
                     "artifacts": artifacts,
                     "warnings": warnings,
@@ -3214,6 +3322,7 @@ def run_tool_runtime_agent(
                 *,
                 source: str,
             ) -> dict[str, Any]:
+                nonlocal terminal_result_payload
                 tool_call_id = f"host-decision-{uuid.uuid4()}"
                 counters.tool_calls_executed += 1
                 observed_tool_args = _tool_args_for_observability(
@@ -3299,6 +3408,8 @@ def run_tool_runtime_agent(
                         ),
                     },
                 )
+                if tool_payload.get("terminal") and terminal_result_payload is None:
+                    terminal_result_payload = dict(tool_payload)
                 return tool_payload
 
             requested_target = dispatch_ctx.capability_decision_state.requested_target()
@@ -3323,6 +3434,27 @@ def run_tool_runtime_agent(
                 decision_state.deliver_pending_for_round(round_idx + 1)
                 round_tool_schemas = tool_schemas
                 if decision_state.enabled and decision_state.terminal:
+                    terminal_projection = _project_terminal_child_result(terminal_result_payload)
+                    if terminal_projection:
+                        terminal_status = terminal_projection["status"]
+                        terminal_error = terminal_projection["error"]
+                        output_text = terminal_projection["output"]
+                        warning = (
+                            "terminal_child_success_projected"
+                            if terminal_status == "success"
+                            else "terminal_child_failure_projected"
+                        )
+                        warnings.append(warning)
+                        trace_steps.append(
+                            {
+                                "step": round_idx + 1,
+                                "tool": "terminal_child_result_projection",
+                                "status": terminal_status,
+                                "terminal_reason": decision_state.terminal_reason,
+                                "timestamp": utc_now_iso(),
+                            }
+                        )
+                        break
                     if terminal_finalization_started:
                         break
                     terminal_finalization_started = True
@@ -3832,6 +3964,8 @@ def run_tool_runtime_agent(
                     try:
                         dispatch_result = runtime_tool_set.dispatch(tool_name, tool_args)
                         tool_payload = dispatch_result.payload
+                        if tool_payload.get("terminal") and terminal_result_payload is None:
+                            terminal_result_payload = dict(tool_payload)
                         blocked_after_bootstrap = (
                             blocked_after_bootstrap or dispatch_result.blocked_after_bootstrap
                         )
@@ -4355,18 +4489,20 @@ def run_tool_runtime_agent(
     finally:
         cleanup_staged_dir(run_id)
 
-    emit(
-        "completed",
-        "done",
-        "completed",
-        payload={
-            "artifacts": len(artifacts),
-            "display_title": "运行完成",
-            "display_summary": f"生成 {len(artifacts)} 个结果文件" if artifacts else "未生成结果文件",
-        },
-    )
+    if terminal_status == "success":
+        emit(
+            "completed",
+            "done",
+            "completed",
+            payload={
+                "artifacts": len(artifacts),
+                "display_title": "运行完成",
+                "display_summary": f"生成 {len(artifacts)} 个结果文件" if artifacts else "未生成结果文件",
+            },
+        )
     total_duration_ms = int((time.monotonic() - total_start) * 1000)
     result: dict[str, Any] = {
+        "status": terminal_status,
         "output": output_text,
         "artifacts": artifacts,
         "warnings": warnings,
@@ -4379,6 +4515,8 @@ def run_tool_runtime_agent(
         },
         "sandbox_session_id": sandbox_manager.session_id,
     }
+    if terminal_error:
+        result["error"] = terminal_error
     if sandbox_manager.started:
         result["trace"]["sandbox_start_reason"] = sandbox_manager.first_reason
         result["trace"]["sandbox_start_ms"] = sandbox_manager.start_ms
@@ -4396,6 +4534,9 @@ def run_tool_runtime_agent(
     budget_shadow = _budget_shadow_snapshot(trace_steps, dispatch_ctx)
     if budget_shadow is not None:
         result["trace"]["execution_budget_shadow"] = budget_shadow
+    terminal_snapshot = _terminal_trace_snapshot(terminal_result_payload)
+    if terminal_snapshot is not None:
+        result["trace"]["terminal_result"] = terminal_snapshot
     # A4a: surface ECL outputs only when the gate ran. Non-ECL runs return the dict
     # unchanged → outer write-back checks `evidence_convergence_active is True` (A4b).
     if ecl_active:

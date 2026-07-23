@@ -128,6 +128,100 @@ class TestDataStreamFormat(unittest.TestCase):
         self.assertIn("text/plain", headers["Content-Type"])
 
 
+class TestSessionRunsAccess(unittest.TestCase):
+    @staticmethod
+    def _user(user_id: str, role: str):
+        from app.schemas.auth import CurrentUser
+
+        return CurrentUser(
+            user_id=user_id,
+            role=role,
+            display_name=user_id,
+            auth_method="test",
+        )
+
+    def _call(self, *, session: dict, current_user):
+        from app.api.v1 import chat as chat_api
+
+        conn = MagicMock()
+        with patch.object(chat_api, "_require_session_access", return_value=session) as require_access, \
+             patch.object(chat_api, "_fetch_runs_for_session", return_value=[]), \
+             patch.object(chat_api, "_list_session_run_skill_tool_calls", return_value=[]), \
+             patch.object(chat_api, "fetch_all", return_value=[]):
+            result = chat_api.api_get_session_runs(
+                session["session_id"],
+                scope="session",
+                limit=50,
+                current_user=current_user,
+                conn=conn,
+            )
+        return result, require_access, conn
+
+    def test_session_runs_owner_access_uses_shared_guard(self):
+        user = self._user("owner", "member")
+        result, require_access, conn = self._call(
+            session={"session_id": "s1", "user_id": "owner", "session_type": "default"},
+            current_user=user,
+        )
+
+        self.assertEqual(result, {"runs": [], "truncated": False})
+        require_access.assert_called_once_with(conn, "s1", user_id="owner", is_admin=False)
+
+    def test_session_runs_admin_cross_user_access_uses_shared_guard(self):
+        admin = self._user("admin-1", "admin")
+        result, require_access, conn = self._call(
+            session={"session_id": "s1", "user_id": "owner", "session_type": "default"},
+            current_user=admin,
+        )
+
+        self.assertEqual(result["runs"], [])
+        require_access.assert_called_once_with(conn, "s1", user_id="admin-1", is_admin=True)
+
+    def test_session_runs_member_cross_user_access_is_rejected(self):
+        from app.api.v1 import chat as chat_api
+        from fastapi import HTTPException
+
+        conn = MagicMock()
+        member = self._user("member-2", "member")
+        with patch.object(
+            chat_api,
+            "_require_session_access",
+            side_effect=HTTPException(status_code=403, detail="无权访问此会话"),
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                chat_api.api_get_session_runs("s1", current_user=member, conn=conn)
+        self.assertEqual(ctx.exception.status_code, 403)
+
+    def test_session_runs_skill_scope_uses_session_owner_for_admin(self):
+        from app.api.v1 import chat as chat_api
+
+        conn = MagicMock()
+        admin = self._user("admin-1", "admin")
+        session = {
+            "session_id": "s1",
+            "user_id": "owner",
+            "session_type": "pinned_skill",
+            "pinned_skill_id": "skill-1",
+        }
+        with patch.object(chat_api, "_require_session_access", return_value=session), \
+             patch.object(chat_api, "_fetch_runs_for_session", return_value=[]), \
+             patch.object(chat_api, "_list_session_run_skill_tool_calls", return_value=[]), \
+             patch.object(chat_api, "fetch_all", return_value=[]) as fetch_all:
+            chat_api.api_get_session_runs(
+                "s1",
+                scope="skill",
+                limit=50,
+                current_user=admin,
+                conn=conn,
+            )
+
+        session_query = next(
+            call for call in fetch_all.call_args_list
+            if "FROM chat_sessions" in call.args[1]
+        )
+        self.assertEqual(session_query.args[2][1], "owner")
+
+
 class TestDefaultAgentAnswerProjection(unittest.TestCase):
     _DEFAULT_ARTIFACT_ROW = object()
 

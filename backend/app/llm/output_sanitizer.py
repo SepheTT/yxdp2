@@ -18,11 +18,28 @@ _INTERNAL_TOOL_TAG_RE = re.compile(
     r"<\|(?:tool_call_begin|tool_call_end|tool_call_argument_begin|tool_call_argument_end"
     r"|tool_calls_section_begin|tool_calls_section_end|tool_sep)[^>]*\|>"
 )
+_FULLWIDTH_DSML_TOOL_CALLS_RE = re.compile(
+    r"<\s*｜｜\s*DSML\s*｜｜\s*tool_calls\s*>[\s\S]*?"
+    r"(?:</\s*｜｜\s*DSML\s*｜｜\s*tool_calls\s*>|$)",
+    re.IGNORECASE,
+)
+_FULLWIDTH_DSML_INVOKE_RE = re.compile(
+    r"<\s*｜｜\s*DSML\s*｜｜\s*invoke\b[^>]*>[\s\S]*?"
+    r"(?:</\s*｜｜\s*DSML\s*｜｜\s*invoke\s*>|$)",
+    re.IGNORECASE,
+)
+_FULLWIDTH_DSML_TAG_RE = re.compile(
+    r"</?\s*｜｜\s*DSML\s*｜｜\s*(?:tool_calls|invoke|parameter)\b[^>]*>",
+    re.IGNORECASE,
+)
 
 
 def strip_internal_tool_markup(text: str) -> str:
     """Remove tool-call control markup accidentally emitted in model content."""
     cleaned = text or ""
+    cleaned = _FULLWIDTH_DSML_TOOL_CALLS_RE.sub("", cleaned)
+    cleaned = _FULLWIDTH_DSML_INVOKE_RE.sub("", cleaned)
+    cleaned = _FULLWIDTH_DSML_TAG_RE.sub("", cleaned)
     cleaned = _INTERNAL_TOOL_SECTION_RE.sub("", cleaned)
     cleaned = _INTERNAL_TOOL_CALL_RE.sub("", cleaned)
     cleaned = _INTERNAL_TOOL_ARGUMENT_RE.sub("", cleaned)

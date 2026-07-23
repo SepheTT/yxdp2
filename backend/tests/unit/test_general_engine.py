@@ -248,6 +248,182 @@ class TestCallLlmRaw(unittest.TestCase):
         self.assertIn("[mock]", result)
         self.assertIn("user question", result)
 
+    def test_strip_internal_tool_markup_removes_fullwidth_dsml_blocks(self):
+        from app.llm.output_sanitizer import strip_internal_tool_markup
+
+        complete = (
+            "真实前文\n"
+            '<｜｜DSML｜｜tool_calls>\n'
+            '<｜｜DSML｜｜invoke name="execute_command">\n'
+            '<｜｜DSML｜｜parameter name="command" string="true">python3 -c "print(1)"</｜｜DSML｜｜parameter>\n'
+            '</｜｜DSML｜｜invoke>\n'
+            '</｜｜DSML｜｜tool_calls>\n'
+            "真实后文"
+        )
+        incomplete = (
+            "保留这段\n"
+            '<｜｜DSML｜｜tool_calls>\n'
+            '<｜｜DSML｜｜invoke name="execute_command">\n'
+            '<｜｜DSML｜｜parameter name="command">rm -rf /never-run'
+        )
+
+        self.assertEqual(strip_internal_tool_markup(complete), "真实前文\n\n真实后文")
+        self.assertEqual(strip_internal_tool_markup(incomplete), "保留这段\n")
+
+    def test_strip_internal_tool_markup_preserves_ordinary_chinese_and_code(self):
+        from app.llm.output_sanitizer import strip_internal_tool_markup
+
+        text = '普通中文｜分隔符\n```python\nprint("合法代码")\n```\nDSML 是一个普通缩写。'
+        self.assertEqual(strip_internal_tool_markup(text), text)
+
+
+class TestRuntimeResultStatusConvergence(unittest.TestCase):
+    def test_deep_agent_failed_result_is_not_mapped_to_success(self):
+        from app.services.general_task_service import _runtime_result_terminal_status
+
+        self.assertEqual(
+            _runtime_result_terminal_status({"status": "failed", "error": "child failed"}),
+            "failed",
+        )
+        self.assertEqual(
+            _runtime_result_terminal_status({"status": "cancelled"}),
+            "cancelled",
+        )
+        self.assertEqual(
+            _runtime_result_terminal_status({"output": "ok"}),
+            "success",
+        )
+
+    def test_sync_deep_agent_failed_result_persists_failed_not_success(self):
+        from app.services import general_task_service as gts
+
+        conn = MagicMock()
+        version = {
+            "skill_id": "skill-1",
+            "skill_version_id": "version-1",
+            "runtime_mode": "deep_agent",
+            "runtime_status": "ready",
+            "bundle_root_path": "/bundle",
+        }
+
+        def fake_fetch_one(_conn, query, _params=None):
+            if "SELECT 1 FROM skill_data_tables" in query:
+                return None
+            if "SELECT run_id FROM general_runs" in query:
+                return None
+            if "SELECT status, cancel_requested_at" in query:
+                return {"status": "running", "cancel_requested_at": None}
+            if "SET status = 'failed'" in query:
+                return {"run_id": "run-failed"}
+            return None
+
+        with patch.object(gts, "_ensure_skill_runs_create_accept"), \
+             patch.object(gts, "_enrich_version_with_skill_metadata", return_value=version), \
+             patch.object(gts, "_validate_launch_contract_runtime_files"), \
+             patch("app.services.general_agent_runtime_service.resolve_bound_files", return_value=[]), \
+             patch.object(gts, "_build_file_role_context", return_value={"system": "", "data": ""}), \
+             patch.object(gts, "_execute_deep_agent", return_value={
+                 "status": "failed",
+                 "error": "child_skill_failed",
+                 "output": "deterministic failure",
+                 "artifacts": [],
+                 "warnings": [],
+                 "trace": {"terminal_result": {"status": "failed"}},
+             }), \
+             patch.object(gts, "fetch_one", side_effect=fake_fetch_one) as fetch_one, \
+             patch.object(gts, "execute"), \
+             patch.object(gts, "append_general_run_event"):
+            with self.assertRaises(gts._RecordedRunError):
+                gts.run_skill_sync(
+                    conn,
+                    skill_id="skill-1",
+                    version=version,
+                    input_text="run",
+                    lifecycle_enforcement="allow_non_active",
+                    run_purpose="eval",
+                    run_id_override="run-failed",
+                )
+
+        update_queries = [
+            call.args[1]
+            for call in fetch_one.call_args_list
+            if "UPDATE general_runs" in call.args[1]
+        ]
+        self.assertTrue(any("SET status = 'failed'" in query for query in update_queries))
+        self.assertFalse(any("SET status = 'success'" in query for query in update_queries))
+
+    def test_sync_unresolved_execution_error_exception_persists_failed(self):
+        from app.services import general_task_service as gts
+        from app.services.general_agent_runtime_service import DeepAgentError
+
+        conn = MagicMock()
+        version = {
+            "skill_id": "skill-1",
+            "skill_version_id": "version-1",
+            "runtime_mode": "deep_agent",
+            "runtime_status": "ready",
+            "bundle_root_path": "/bundle",
+        }
+        runtime_error = DeepAgentError(
+            "execution_failed_without_successful_recovery",
+            partial_trace={
+                "steps": [
+                    {
+                        "tool": "execute",
+                        "exit_code": 7,
+                        "stderr_excerpt": "RuntimeError: boom",
+                    },
+                    {
+                        "tool": "execution_error_terminal",
+                        "trigger": "plain_text_after_execution_error",
+                    },
+                ]
+            },
+        )
+
+        def fake_fetch_one(_conn, query, _params=None):
+            if "SELECT 1 FROM skill_data_tables" in query:
+                return None
+            if "SELECT run_id FROM general_runs" in query:
+                return None
+            if "SET status = 'failed'" in query:
+                return {"run_id": "run-unresolved-error"}
+            return None
+
+        with patch.object(gts, "_ensure_skill_runs_create_accept"), \
+             patch.object(gts, "_enrich_version_with_skill_metadata", return_value=version), \
+             patch.object(gts, "_validate_launch_contract_runtime_files"), \
+             patch("app.services.general_agent_runtime_service.resolve_bound_files", return_value=[]), \
+             patch.object(gts, "_build_file_role_context", return_value={"system": "", "data": ""}), \
+             patch.object(gts, "_execute_deep_agent", side_effect=runtime_error), \
+             patch.object(gts, "fetch_one", side_effect=fake_fetch_one) as fetch_one, \
+             patch.object(gts, "execute"), \
+             patch.object(gts, "append_general_run_event") as append_event:
+            with self.assertRaises(DeepAgentError) as ctx:
+                gts.run_skill_sync(
+                    conn,
+                    skill_id="skill-1",
+                    version=version,
+                    input_text="run",
+                    lifecycle_enforcement="allow_non_active",
+                    run_purpose="eval",
+                    run_id_override="run-unresolved-error",
+                )
+
+        self.assertEqual(str(ctx.exception), "execution_failed_without_successful_recovery")
+        self.assertEqual(ctx.exception.run_id, "run-unresolved-error")
+        update_queries = [
+            call.args[1]
+            for call in fetch_one.call_args_list
+            if "UPDATE general_runs" in call.args[1]
+        ]
+        self.assertTrue(any("SET status = 'failed'" in query for query in update_queries))
+        self.assertFalse(any("SET status = 'success'" in query for query in update_queries))
+        self.assertTrue(any(
+            call.kwargs.get("event_type") == "failed"
+            for call in append_event.call_args_list
+        ))
+
 
 class TestMaintenanceGate(unittest.TestCase):
 
@@ -772,6 +948,67 @@ class TestToolCallProtocolFailurePropagation(unittest.TestCase):
             if call.kwargs.get("event_type") == "failed"
         ]
         self.assertEqual(len(failed_events), 1)
+
+    def test_async_runtime_failed_result_persists_failed_not_success(self):
+        from app.services.general_task_service import _run_task
+
+        conn = MagicMock()
+        conn_context = MagicMock()
+        conn_context.__enter__.return_value = conn
+        conn_context.__exit__.return_value = False
+        run_row = {
+            "bound_files_snapshot_json": None,
+            "input_files_json": None,
+            "user_id": "user-1",
+            "caller_is_admin": 0,
+            "department_id": None,
+            "file_role_context_snapshot": json.dumps({"system": "", "data": ""}),
+            "run_purpose": "eval",
+            "external_run_id": None,
+            "runtime_origin": "internal",
+            "skill_status": "draft",
+            "skill_archived_at": None,
+        }
+        version = {
+            "skill_id": "skill-1",
+            "skill_version_id": "version-1",
+            "runtime_mode": "default",
+        }
+        result = {
+            "status": "failed",
+            "error": "runtime failed",
+            "output": "deterministic failure",
+            "artifacts": [],
+            "warnings": [],
+            "trace": {"terminal_result": {"status": "failed"}},
+        }
+
+        with patch("app.services.general_task_service.get_conn", return_value=conn_context), \
+             patch("app.services.general_task_service._enrich_version_with_skill_metadata", return_value=version), \
+             patch("app.services.general_task_service._build_skill_runtime_tools", return_value=([], {}, [])), \
+             patch("app.services.general_task_service._execute_default", return_value=result), \
+             patch(
+                 "app.services.general_task_service.fetch_one",
+                 side_effect=[{"run_id": "run-failed"}, run_row, {"run_id": "run-failed"}],
+             ) as fetch_one, \
+             patch("app.services.general_task_service.append_general_run_event") as append_event:
+            _run_task("run-failed", {"input_text": "test", "options": {}}, version)
+
+        terminal_update = next(
+            call for call in fetch_one.call_args_list
+            if "SET status = %s" in call.args[1]
+        )
+        self.assertEqual(terminal_update.args[2][0], "failed")
+        failed_events = [
+            call for call in append_event.call_args_list
+            if call.kwargs.get("event_type") == "failed"
+        ]
+        completed_events = [
+            call for call in append_event.call_args_list
+            if call.kwargs.get("event_type") == "completed"
+        ]
+        self.assertEqual(len(failed_events), 1)
+        self.assertEqual(completed_events, [])
 
 
 # ─── Regression Tests ────────────────────────────────────────────────
