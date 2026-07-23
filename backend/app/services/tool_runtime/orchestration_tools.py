@@ -311,7 +311,7 @@ def _request_skill_selection_schema() -> dict[str, Any]:
         "type": "function",
         "function": {
             "name": REQUEST_SKILL_SELECTION_TOOL_NAME,
-            "description": "Ask the user to choose only from candidates returned by the delivered list_skills result.",
+            "description": "Required structured action when delivered discovery leaves multiple suitable candidates or a non-auto candidate needs confirmation. Never replace this call with a plain-text candidate list. Candidate ids must come from the delivered list_skills result.",
             "parameters": {
                 "type": "object",
                 "properties": {

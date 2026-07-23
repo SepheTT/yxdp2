@@ -187,6 +187,7 @@ class RuntimeToolSet:
             blocked = decision.discovery_guard_payload()
             if blocked is not None:
                 return ToolDispatchResult(blocked)
+            decision.commit_native_path()
         return executor(args)
 
     def observability_args(self, name: str, args: dict) -> dict:

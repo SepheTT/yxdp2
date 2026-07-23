@@ -24,6 +24,7 @@ class CapabilityDecisionState:
     frozen_target: dict[str, str] | None = None
     terminal: bool = False
     terminal_reason: str | None = None
+    decision_path_committed: bool = False
 
     def set_current_round(self, round_number: int) -> None:
         self.current_round = max(0, int(round_number or 0))
@@ -133,6 +134,11 @@ class CapabilityDecisionState:
                 else "请先调用 list_skills，并在下一轮选择能力或执行原生工具"
             ),
         }
+
+    def commit_native_path(self) -> None:
+        """Record that delivered discovery was resolved through native execution."""
+        if self.enabled and self.phase == "delivered":
+            self.decision_path_committed = True
 
     def terminalize(self, reason: str) -> None:
         if not self.enabled:

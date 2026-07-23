@@ -3111,6 +3111,7 @@ def run_tool_runtime_agent(
             protocol_recovered_once = False
             recovery_continuation_retries = 0
             terminal_finalization_started = False
+            capability_decision_retries = 0
             llm_source_context = {
                 "source_kind": "general_run",
                 "source_id": run_id,
@@ -3293,6 +3294,47 @@ def run_tool_runtime_agent(
                         warnings.append("requested_skill_target_not_executed")
                         output_text = "未能执行你本轮明确选择的能力，请重试。"
                         break
+                    if (
+                        decision_state.enabled
+                        and decision_state.phase == "delivered"
+                        and not decision_state.decision_path_committed
+                    ):
+                        capability_decision_retries += 1
+                        if capability_decision_retries > 1:
+                            warnings.append("capability_decision_not_declared")
+                            output_text = "未能完成结构化能力决策，请重试。"
+                            break
+                        warnings.append("capability_decision_retry")
+                        trace_steps.append(
+                            {
+                                "step": round_idx + 1,
+                                "tool": "capability_decision_retry",
+                                "error": "plain_text_after_delivered_discovery",
+                                "timestamp": utc_now_iso(),
+                            }
+                        )
+                        emit(
+                            "capability_decision_retry",
+                            "running",
+                            "正在确认能力选择",
+                            detail="能力发现后需要通过结构化工具声明执行路径",
+                            payload={"retry": capability_decision_retries},
+                        )
+                        if content:
+                            messages.append({"role": "assistant", "content": content})
+                        messages.append(
+                            {
+                                "role": "system",
+                                "content": (
+                                    "A delivered capability discovery cannot end with a plain-text candidate list. "
+                                    "Declare the decision now with exactly one available tool call: run_skill for "
+                                    "one suitable auto-enabled candidate, request_skill_selection for ambiguity or "
+                                    "confirmation, or the appropriate native execution tool when no candidate fits. "
+                                    "Do not repeat or summarize the candidate list in prose."
+                                ),
+                            }
+                        )
+                        continue
                     if _contains_code_block(content):
                         counters.protocol_errors += 1
                         warnings.append("tool_runtime_protocol_error: code_block_detected")

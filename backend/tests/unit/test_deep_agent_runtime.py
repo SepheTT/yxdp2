@@ -2029,6 +2029,105 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertTrue(any("capability_terminal_locked" in preview for preview in previews))
         mock_create_session.assert_not_called()
 
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.capability_library_service.list_capability_library")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_retries_plain_text_after_delivered_discovery_until_structured_selection(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_library,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        def candidate(skill_id: str) -> dict:
+            return {
+                "skill_id": skill_id,
+                "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
+                "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None},
+                "resolved_version_id": f"version-{skill_id}",
+                "execution_route": "child_run",
+                "preferred_entry_shell": None,
+                "launch_contract": {},
+                "output_object_types": ["file"],
+            }
+
+        mock_library.return_value = {"items": [candidate("skill-1"), candidate("skill-2")], "total": 2, "page": 1, "page_size": 20}
+        messages_by_round: list[list[dict]] = []
+
+        def llm_side_effect(messages, _tools, **_kwargs):
+            messages_by_round.append(deepcopy(messages))
+            round_number = len(messages_by_round)
+            if round_number == 1:
+                return {"content": "", "tool_calls": [_tool_call("list_skills", {"keyword": "candidate"}, call_id="call-list")]}
+            if round_number == 2:
+                return {"content": "请选择 A 或 B。", "tool_calls": []}
+            if round_number == 3:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call(
+                            "request_skill_selection",
+                            {"skill_ids": ["skill-1", "skill-2"], "reason": "ambiguous"},
+                            call_id="call-select",
+                        )
+                    ],
+                }
+            return {"content": "请选择一个能力。", "tool_calls": []}
+
+        mock_call_llm.side_effect = llm_side_effect
+        mock_create_session.side_effect = AssertionError("selection retry must not start sandbox")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-selection-retry",
+                system_prompt="system",
+                user_input="choose a capability",
+                bound_files=[],
+                agent_policy={"max_steps": 6, "orchestration_tools_enabled": True},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                run_tool_context=RunToolContext.from_run(
+                    run_id="run-default-agent-selection-retry",
+                    user_id="member-1",
+                    role="member",
+                ),
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "请选择一个能力。")
+        self.assertIn("capability_decision_retry", result["warnings"])
+        self.assertTrue(any(step.get("tool") == "capability_decision_retry" for step in result["trace"]["steps"]))
+        self.assertTrue(any(
+            message.get("role") == "system" and "cannot end with a plain-text candidate list" in str(message.get("content"))
+            for message in messages_by_round[2]
+        ))
+        mock_create_session.assert_not_called()
+
     def _run_tool_runtime_network_policy(self, agent_policy: dict) -> bool:
         from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
 
