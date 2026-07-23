@@ -1617,6 +1617,33 @@ def _synthetic_case_context_snapshot() -> dict:
 
 
 class TestToolRuntimeRunner(unittest.TestCase):
+    def test_structured_capability_target_prompt_distinguishes_requested_and_default(self):
+        from app.services.deep_agent_tool_runtime_service import _append_capability_target_prompt
+
+        requested = _append_capability_target_prompt(
+            "base",
+            {
+                "source": "requested",
+                "skill_id": "skill-exact",
+                "skill_name": "Exact Capability",
+                "description": "Create the selected artifact.",
+            },
+        )
+        preferred = _append_capability_target_prompt(
+            "base",
+            {
+                "source": "default",
+                "skill_id": "skill-preferred",
+                "skill_name": "Preferred Capability",
+                "description": "Use only when semantically relevant.",
+            },
+        )
+
+        self.assertIn('"skill_id": "skill-exact"', requested)
+        self.assertIn("一次性硬绑定", requested)
+        self.assertIn('"skill_id": "skill-preferred"', preferred)
+        self.assertIn("不是强制路由", preferred)
+
 
     def test_tool_runtime_prompt_lists_bundle_root_files(self):
         from app.services.deep_agent_tool_runtime_service import (
@@ -1801,6 +1828,200 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 "run_id": "run-tool-runtime-attribution",
             },
         )
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.capability_library_service.list_capability_library")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_discovery_is_delivered_next_round_and_blocks_same_batch_write(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_library,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import (
+            DEFAULT_AGENT_RUNTIME_ADAPTER,
+            DEFAULT_AGENT_SKILL_ID,
+            DEFAULT_AGENT_VERSION_ID,
+        )
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        candidate = {
+            "skill_id": "skill-1",
+            "display": {"name": "Capability One", "description": "Create an artifact"},
+            "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None},
+            "resolved_version_id": "version-1",
+            "execution_route": "child_run",
+            "preferred_entry_shell": None,
+            "launch_contract": {},
+            "output_object_types": ["file"],
+        }
+        mock_library.return_value = {"items": [candidate], "total": 1, "page": 1, "page_size": 20}
+        observed_messages: list[list[dict]] = []
+
+        def llm_side_effect(messages, _tools, **_kwargs):
+            observed_messages.append(deepcopy(messages))
+            if len(observed_messages) == 1:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("list_skills", {"keyword": "artifact"}, call_id="call-list"),
+                        _tool_call("write_file", {"path": "/output/result.txt", "content": "unsafe"}, call_id="call-same-write"),
+                    ],
+                }
+            if len(observed_messages) == 2:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("write_file", {"path": "/output/result.txt", "content": "safe"}, call_id="call-next-write"),
+                    ],
+                }
+            return {"content": "done", "tool_calls": []}
+
+        mock_call_llm.side_effect = llm_side_effect
+        session = _FakeToolRuntimeSession()
+        mock_create_session.return_value = session
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-delivery",
+                system_prompt="system",
+                user_input="create an artifact",
+                bound_files=[],
+                agent_policy={"max_steps": 6, "orchestration_tools_enabled": True},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                run_tool_context=RunToolContext.from_run(
+                    run_id="run-default-agent-delivery",
+                    user_id="member-1",
+                    role="member",
+                ),
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "done")
+        previews = [step["result_preview"] for step in result["trace"]["steps"]]
+        self.assertTrue(any("capability_discovery_required" in preview for preview in previews))
+        self.assertEqual(session.write_calls, [("/output/result.txt", "safe", False)])
+        second_round_history = observed_messages[1]
+        self.assertTrue(any(message.get("role") == "tool" and "capability_discovery_required" in str(message.get("content")) for message in second_round_history))
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.capability_library_service.list_capability_library")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_selection_terminal_locks_same_batch_and_allows_one_toolless_finalization(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_library,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        def candidate(skill_id: str) -> dict:
+            return {
+                "skill_id": skill_id,
+                "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
+                "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None},
+                "resolved_version_id": f"version-{skill_id}",
+                "execution_route": "child_run",
+                "preferred_entry_shell": None,
+                "launch_contract": {},
+                "output_object_types": ["file"],
+            }
+
+        mock_library.return_value = {"items": [candidate("skill-1"), candidate("skill-2")], "total": 2, "page": 1, "page_size": 20}
+        tools_by_round: list[list[dict]] = []
+
+        def llm_side_effect(_messages, tools, **_kwargs):
+            tools_by_round.append(list(tools))
+            if len(tools_by_round) == 1:
+                return {"content": "", "tool_calls": [_tool_call("list_skills", {"keyword": "candidate"}, call_id="call-list")]}
+            if len(tools_by_round) == 2:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("request_skill_selection", {"skill_ids": ["skill-1", "skill-2"], "reason": "ambiguous"}, call_id="call-select"),
+                        _tool_call("write_file", {"path": "/output/unsafe.txt", "content": "unsafe"}, call_id="call-after-terminal"),
+                    ],
+                }
+            return {
+                "content": "请从候选能力中选择。",
+                "tool_calls": [_tool_call("write_file", {"path": "/output/ignored.txt", "content": "ignored"})],
+            }
+
+        mock_call_llm.side_effect = llm_side_effect
+        mock_create_session.side_effect = AssertionError("terminal selection must not start sandbox")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-selection",
+                system_prompt="system",
+                user_input="choose a capability",
+                bound_files=[],
+                agent_policy={"max_steps": 6, "orchestration_tools_enabled": True},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                run_tool_context=RunToolContext.from_run(
+                    run_id="run-default-agent-selection",
+                    user_id="member-1",
+                    role="member",
+                ),
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "请从候选能力中选择。")
+        self.assertEqual(len(tools_by_round), 3)
+        self.assertEqual(tools_by_round[2], [])
+        previews = [step["result_preview"] for step in result["trace"]["steps"]]
+        self.assertTrue(any("selection_required" in preview for preview in previews))
+        self.assertTrue(any("capability_terminal_locked" in preview for preview in previews))
+        mock_create_session.assert_not_called()
 
     def _run_tool_runtime_network_policy(self, agent_policy: dict) -> bool:
         from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent

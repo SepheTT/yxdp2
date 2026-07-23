@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -258,9 +260,16 @@ Work from the user's request, create a concise run-local task plan when the requ
 Operating policy:
 
 - For simple factual questions or short explanations, answer directly. Do not create tasks, list Skills, call Skills, or write files unless the user asks for work that needs those tools.
-- For multi-step requests, create a small run-local task plan first with task_create, then update task status as you make progress. Requests that ask to plan, decompose steps, research, audit, compare options, execute a workflow, or "拆成几个步骤" must use task_create before the final answer. For planning-only requests, create 3 to 5 high-level tasks at most; do not create one task for every bullet or substep. Keep the task list concise and useful; do not create task noise for one-step answers.
-- Use list_skills at most once per user turn. If the first list is empty and a narrower keyword is genuinely needed, one focused retry is acceptable. After candidates are listed, choose from those candidates instead of listing again.
-- Use run_skill only with an explicit skill_id or exact skill_name from list_skills or from the user's request. Do not guess, auto-match, or call random Skills.
+- Read-only research, KB/Web lookup, file inspection, comparison, audit, and planning may use their read tools directly. Run-local task_create/task_update records are allowed for multi-step work and do not count as capability execution.
+- A structured requested capability target supplied by the host is a one-turn hard binding. Call run_skill with that exact skill_id; the host will re-check its frozen Version, input contract, and execution route.
+- A structured default capability target is only a preference. Use its exact skill_id when its name/description semantically fit the current request; otherwise ignore it and continue with discovery.
+- Before any other side-effecting execution for a non-trivial work request, call list_skills. Its result is not usable in the same assistant response: wait until the following LLM round, when the matching tool result is present in history.
+- After a delivered list_skills result, use run_skill only when exactly one semantically suitable child-run candidate has can_auto_select=true. Use its exact skill_id.
+- If multiple candidates fit, call request_skill_selection with only the relevant delivered candidate ids and reason "ambiguous". If the suitable candidate requires confirmation, call request_skill_selection with reason "confirmation_required". Do not invent ids or expose candidates outside the delivered result.
+- If no listed capability fits, use the appropriate native tools. Native side effects become available only after the discovery result is delivered.
+- Natural-language names in user text are not structured capability provenance. Never bypass discovery or guess an id from a name.
+- A selection request, Entry Shell handoff, child success, or child failure ends tool execution for this parent turn. Give one concise final answer after the terminal result; do not try another Skill or fall back to native execution.
+- Use list_skills at most once per user turn. If the first result is genuinely too broad, one focused retry is acceptable. After candidates are delivered, choose from them instead of listing again.
 - If a child Skill fails because of its own permission, launch contract, evidence gate, input requirement, or runtime boundary, report that failure honestly. Do not hide it or retry unrelated Skills.
 
 Output surface policy:
@@ -412,19 +421,31 @@ def ensure_default_agent_chat_skill(conn: Any) -> dict[str, Any]:
         ),
     )
 
+    compile_source = json.dumps(
+        {
+            "prompt": _DEFAULT_AGENT_SKILL_MD,
+            "policy": DEFAULT_AGENT_POLICY,
+            "tools": json.loads(_DEFAULT_AGENT_TOOL_RUNTIME_TOOLS_JSON),
+            "decision_protocol": "capability_decision_v2",
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    method_compile_hash = hashlib.sha256(compile_source.encode("utf-8")).hexdigest()
     version_payload = {
         "skill_version_id": DEFAULT_AGENT_VERSION_ID,
         "skill_id": DEFAULT_AGENT_SKILL_ID,
         "package_id": None,
-        "version_label": "default-agent-chat-v1",
-        "clinical_intent": "Default Chat agent substrate with run-local task tools and Skill orchestration.",
+        "version_label": "default-agent-chat-v2",
+        "clinical_intent": "Default Chat agent substrate with delivered discovery, guarded execution, and Skill orchestration.",
         "logic_notes": _DEFAULT_AGENT_SKILL_MD,
         "input_schema_json": dumps_json({"source": "default_agent_chat"}),
         "output_schema_json": dumps_json({"result_surface": "chat_session"}),
         "skill_config_json": dumps_json({}),
         "rule_templates_json": dumps_json([]),
         "risk_mapping_rules_json": dumps_json([]),
-        "compiled_dsl_json": dumps_json({"rules": [], "compile_meta": {"default_agent_chat": True}}),
+        "compiled_dsl_json": dumps_json({"rules": [], "compile_meta": {"default_agent_chat": True, "decision_protocol": "capability_decision_v2"}}),
         "validation_result": "pass",
         "validation_messages_json": dumps_json([]),
         "is_published": 1,
@@ -458,8 +479,8 @@ def ensure_default_agent_chat_skill(conn: Any) -> dict[str, Any]:
         ),
         "entry_shell_policy": "chat",
         "output_object_types_json": dumps_json(["text", "markdown", "file"]),
-        "method_version": "default_agent_chat.v1",
-        "method_compile_hash": "default-agent-chat-v1",
+        "method_version": "default_agent_chat.v2",
+        "method_compile_hash": method_compile_hash,
         "evidence_convergence_json": None,
         "tool_runtime_tools_json": _DEFAULT_AGENT_TOOL_RUNTIME_TOOLS_JSON,
         "created_at": now,

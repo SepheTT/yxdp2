@@ -20,6 +20,20 @@ export type AgentActivityDiscovery = {
   seq: number;
 };
 
+export type AgentActivitySelectionCandidate = {
+  skillId: string;
+  name: string;
+  description?: string;
+  executionRoute: "child_run" | "entry_shell";
+  preferredEntryShell?: "chat" | "case_workspace";
+};
+
+export type AgentActivitySelection = {
+  reason: "ambiguous" | "confirmation_required";
+  candidates: AgentActivitySelectionCandidate[];
+  seq: number;
+};
+
 export type AgentActivitySkillCall = {
   key: string;
   name: string;
@@ -51,6 +65,7 @@ export type AgentActivityView = {
   tasks: AgentActivityTask[];
   taskCounts?: Record<string, number>;
   discovery?: AgentActivityDiscovery;
+  selection?: AgentActivitySelection;
   skillCalls: AgentActivitySkillCall[];
   notices: AgentActivityNotice[];
   steps: AgentActivityStep[];
@@ -229,6 +244,38 @@ function buildDiscovery(events: RunProgressEvent[]): AgentActivityDiscovery | un
   return discovery;
 }
 
+function buildSelection(events: RunProgressEvent[]): AgentActivitySelection | undefined {
+  let latest: AgentActivitySelection | undefined;
+  for (const event of events) {
+    const payload = payloadOf(event);
+    const entryShell = asRecord(payload.entry_shell);
+    const selection = Object.keys(entryShell).length > 0
+      ? { reason: "confirmation_required", candidates: [entryShell] }
+      : asRecord(payload.selection);
+    const rawReason = cleanString(selection.reason);
+    if (rawReason !== "ambiguous" && rawReason !== "confirmation_required") continue;
+    const rawCandidates = Array.isArray(selection.candidates) ? selection.candidates : [];
+    const candidates = rawCandidates.slice(0, 5).flatMap((value) => {
+      const candidate = asRecord(value);
+      const skillId = cleanString(candidate.skill_id);
+      const name = userCopy(candidate.skill_name);
+      const route = cleanString(candidate.execution_route);
+      const shell = cleanString(candidate.preferred_entry_shell);
+      if (!skillId || !name || (route !== "child_run" && route !== "entry_shell")) return [];
+      return [{
+        skillId,
+        name,
+        description: userCopy(candidate.description) || undefined,
+        executionRoute: route,
+        preferredEntryShell: shell === "chat" || shell === "case_workspace" ? shell : undefined,
+      } satisfies AgentActivitySelectionCandidate];
+    });
+    if (candidates.length === 0) continue;
+    latest = { reason: rawReason, candidates, seq: event.seq };
+  }
+  return latest;
+}
+
 function skillNameFromPayload(payload: Record<string, unknown>, fallback = "现有能力"): string {
   const args = asRecord(payload.args);
   return userCopy(payload.skill_name)
@@ -314,6 +361,7 @@ function chooseSubtitle(params: {
   tasks: AgentActivityTask[];
   counts?: Record<string, number>;
   discovery?: AgentActivityDiscovery;
+  selection?: AgentActivitySelection;
   skillCalls: AgentActivitySkillCall[];
   notices: AgentActivityNotice[];
   latestStep?: AgentActivityStep;
@@ -325,6 +373,7 @@ function chooseSubtitle(params: {
   if (params.discovery?.state === "running") return params.discovery.title;
   if (params.discovery?.state === "limited") return params.discovery.summary || "正在从已有候选中选择";
   if (params.discovery?.state === "success" && params.discovery.summary) return params.discovery.summary;
+  if (params.selection) return "等待你选择能力";
   if (params.notices.length > 0 && params.status !== "success") return params.notices[params.notices.length - 1].text;
 
   const total = numberValue(params.counts?.total) ?? params.tasks.length;
@@ -345,6 +394,7 @@ export function buildAgentActivityView(
   const events = runProgress?.events ?? [];
   const { tasks, counts } = buildTasks(events);
   const discovery = buildDiscovery(events);
+  const selection = buildSelection(events);
   const skillCalls = buildSkillCalls(events);
   const steps = buildSteps(events);
   const latestStep = steps[steps.length - 1];
@@ -355,7 +405,7 @@ export function buildAgentActivityView(
       || events[events.length - 1]?.status,
   );
   const notices = status === "success" ? [] : buildNotices(events, discovery);
-  const compact = status === "success" && tasks.length === 0 && !discovery && skillCalls.length === 0 && notices.length === 0;
+  const compact = status === "success" && tasks.length === 0 && !discovery && !selection && skillCalls.length === 0 && notices.length === 0;
   const title = status === "running"
     ? "正在处理你的请求"
     : status === "success"
@@ -368,6 +418,7 @@ export function buildAgentActivityView(
     tasks,
     counts,
     discovery,
+    selection,
     skillCalls,
     notices,
     latestStep,
@@ -382,6 +433,7 @@ export function buildAgentActivityView(
     tasks,
     taskCounts: counts,
     discovery,
+    selection,
     skillCalls,
     notices,
     steps,

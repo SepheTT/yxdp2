@@ -225,6 +225,8 @@ class DefaultAgentStructuredTargetTests(unittest.TestCase):
         mock_resolve.return_value = {
             "can_run": True,
             "version_id": "version-exact",
+            "skill": {"skill_name": "Exact Capability"},
+            "version": {"clinical_intent": "Create the selected artifact."},
         }
 
         target = _freeze_default_agent_target(
@@ -239,6 +241,8 @@ class DefaultAgentStructuredTargetTests(unittest.TestCase):
             "source": "requested",
             "skill_id": "skill-exact",
             "skill_version_id": "version-exact",
+            "skill_name": "Exact Capability",
+            "description": "Create the selected artifact.",
         })
         self.assertFalse(mock_resolve.call_args.kwargs["is_admin"])
         self.assertEqual(mock_resolve.call_args.kwargs["require_general"], False)

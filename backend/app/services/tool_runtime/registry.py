@@ -63,6 +63,7 @@ _RUN_STATE_TOOL_RULES = {
 
 _HOST_ORCHESTRATION_TOOL_RULES = {
     "list_skills": ("read", False, False),
+    "request_skill_selection": ("read", False, False),
     "run_skill": ("write", True, False),
 }
 
@@ -157,11 +158,35 @@ class RuntimeToolSet:
     redact_result_table: dict[str, RedactResult] = field(default_factory=dict)
     display_table: dict[str, DisplayProjection] = field(default_factory=dict)
     budget_class_table: dict[str, BudgetClass] = field(default_factory=dict)
+    spec_table: dict[str, ToolSpec] = field(default_factory=dict)
+    dispatch_context: SandboxDispatchContext | None = None
 
     def dispatch(self, name: str, args: dict) -> ToolDispatchResult:
+        decision = (
+            self.dispatch_context.capability_decision_state
+            if self.dispatch_context is not None
+            else None
+        )
+        if decision is not None and decision.enabled and decision.terminal:
+            return ToolDispatchResult(decision.terminal_payload())
         executor = self.executors.get(name)
         if executor is None:
             return ToolDispatchResult({"ok": False, "error": f"未知工具: {name}"})
+        spec = self.spec_table.get(name)
+        if (
+            decision is not None
+            and decision.enabled
+            and spec is not None
+            and spec.side_effect
+            and spec.realm is not Realm.RUN_STATE
+            and spec.name != "run_skill"
+        ):
+            target_blocked = decision.requested_target_guard_payload()
+            if target_blocked is not None:
+                return ToolDispatchResult(target_blocked)
+            blocked = decision.discovery_guard_payload()
+            if blocked is not None:
+                return ToolDispatchResult(blocked)
         return executor(args)
 
     def observability_args(self, name: str, args: dict) -> dict:
@@ -186,7 +211,7 @@ def derive_budget_class(spec: ToolSpec) -> BudgetClass:
     if spec.realm is Realm.RUN_STATE:
         return BudgetClass.TASK
     if spec.realm is Realm.HOST_ORCHESTRATION:
-        if spec.name == "list_skills":
+        if spec.name in {"list_skills", "request_skill_selection"}:
             return BudgetClass.DISCOVERY
         if spec.name == "run_skill":
             return BudgetClass.CHILD_SKILL
@@ -206,6 +231,7 @@ def build_runtime_tool_set(
     redact_result_table: dict[str, RedactResult] = {}
     display_table: dict[str, DisplayProjection] = {}
     budget_class_table: dict[str, BudgetClass] = {}
+    spec_table: dict[str, ToolSpec] = {}
     for spec in specs:
         # Viewers may inspect read-only capability facts, but mutating tools are
         # absent from the advertised schema and remain unavailable to dispatch.
@@ -246,6 +272,7 @@ def build_runtime_tool_set(
             raise ValueError(f"missing tool builder for {spec.name}")
         schemas.append(builder.schema)
         executors[spec.name] = builder.build_executor(run_ctx, dispatch_ctx)
+        spec_table[spec.name] = spec
         budget_class_table[spec.name] = derive_budget_class(spec)
         if builder.redact_args is not None:
             redact_args_table[spec.name] = builder.redact_args
@@ -260,4 +287,6 @@ def build_runtime_tool_set(
         redact_result_table=redact_result_table,
         display_table=display_table,
         budget_class_table=budget_class_table,
+        spec_table=spec_table,
+        dispatch_context=dispatch_ctx,
     )

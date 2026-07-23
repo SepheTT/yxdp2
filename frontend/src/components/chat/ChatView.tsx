@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useRef, useCallback, useMemo, useImperativeHandle, forwardRef } from "react";
+import Link from "next/link";
 import { useChat, type Message } from "@ai-sdk/react";
 import {
   Bot,
@@ -18,6 +19,7 @@ import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { AgentActivityCard } from "@/components/chat/AgentActivityCard";
+import { buildAgentActivityView } from "@/components/chat/agentActivity";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
 import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
@@ -61,6 +63,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import {
   buildDefaultAgentRichPanelData,
   buildRunSkillPanelData,
@@ -171,6 +174,13 @@ function isNearScrollBottom(el: HTMLDivElement, slack = CHAT_AUTO_SCROLL_BOTTOM_
 }
 
 // ─── ChatView ───────────────────────────────────────────────────────
+
+export function requestedSkillIdForCurrentRequest(requestBody: unknown): string | null {
+  if (!requestBody || typeof requestBody !== "object") return null;
+  const value = (requestBody as Record<string, unknown>).requested_skill_id;
+  if (typeof value !== "string") return null;
+  return value.trim() || null;
+}
 
 export interface ChatViewHandle {
   openArtifact: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
@@ -371,13 +381,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     handleSubmit,
     status,
     reload,
+    append,
     stop,
     error,
   } = useChat({
     api: `${CHAT_API_BASE}/chat/sessions/${sessionId}/messages`,
     headers: userHeaders(),
     initialMessages: initialMessages as unknown as Message[],
-    experimental_prepareRequestBody: ({ messages: msgs }) => {
+    experimental_prepareRequestBody: ({ messages: msgs, requestBody }) => {
       const lastMsg = msgs[msgs.length - 1];
       const body: Record<string, unknown> = {
         content: lastMsg?.content ?? "",
@@ -400,6 +411,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       // Attach pinned inputs for skill workbench
       if (pinnedInputs && Object.keys(pinnedInputs).length > 0) {
         body.pinned_inputs = pinnedInputs;
+      }
+      const requestedSkillId = requestedSkillIdForCurrentRequest(requestBody);
+      if (requestedSkillId) {
+        body.requested_skill_id = requestedSkillId;
       }
       return body;
     },
@@ -426,6 +441,21 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // Track chat status via ref to avoid stale closure in polling
   const statusRef = useRef(status);
   statusRef.current = status;
+  const capabilitySelectionSubmittingRef = useRef(false);
+  const [capabilitySelectionSubmitting, setCapabilitySelectionSubmitting] = useState(false);
+
+  const selectCapability = useCallback((skillId: string, skillName: string) => {
+    if (statusRef.current !== "ready" || capabilitySelectionSubmittingRef.current) return;
+    capabilitySelectionSubmittingRef.current = true;
+    setCapabilitySelectionSubmitting(true);
+    void append(
+      { role: "user", content: `使用能力：${skillName}` },
+      { body: { requested_skill_id: skillId } },
+    ).finally(() => {
+      capabilitySelectionSubmittingRef.current = false;
+      setCapabilitySelectionSubmitting(false);
+    });
+  }, [append]);
 
   useEffect(() => {
     liveArtifactPreviewsRef.current = liveArtifactPreviews;
@@ -1036,6 +1066,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         documentAnswerEnvelope={documentAnswerEnvelope}
                         documentFeedbackHrefBase={documentFeedbackHrefBase}
                         sessionId={sessionId}
+                        onSelectCapability={selectCapability}
+                        capabilitySelectionSubmitting={capabilitySelectionSubmitting}
                       />
                     );
                   })}
@@ -1314,6 +1346,8 @@ function runProgressRenderSignature(progress?: RunProgressState): string {
       event.detail,
       typeof payload.display_title === "string" ? payload.display_title : "",
       typeof payload.display_summary === "string" ? payload.display_summary : "",
+      payload.selection ? JSON.stringify(payload.selection) : "",
+      payload.entry_shell ? JSON.stringify(payload.entry_shell) : "",
     ].join("\u0001");
   });
   return [
@@ -1354,6 +1388,8 @@ const MessageBubble = React.memo(function MessageBubble({
   documentAnswerEnvelope = null,
   documentFeedbackHrefBase,
   sessionId,
+  onSelectCapability,
+  capabilitySelectionSubmitting = false,
 }: {
   message: Message;
   chatStatus?: string;
@@ -1376,6 +1412,8 @@ const MessageBubble = React.memo(function MessageBubble({
   documentAnswerEnvelope?: DocumentAnswerEnvelope | null;
   documentFeedbackHrefBase?: string;
   sessionId: string;
+  onSelectCapability?: (skillId: string, skillName: string) => void;
+  capabilitySelectionSubmitting?: boolean;
 }) {
   const isUser = message.role === "user";
   const localCreatedAtRef = useRef<Date>(new Date());
@@ -1468,9 +1506,12 @@ const MessageBubble = React.memo(function MessageBubble({
         runProgress={block.runProgress}
         defaultAgentResultPromoted={false}
         defaultAgentActivityCompact={false}
+        onSelectCapability={onSelectCapability}
+        chatStatus={chatStatus}
+        capabilitySelectionSubmitting={capabilitySelectionSubmitting}
       />
     );
-  }, [autoOpenedRef, chatStatus, hydratedRef, onOpenArtifact]);
+  }, [autoOpenedRef, capabilitySelectionSubmitting, chatStatus, hydratedRef, onOpenArtifact, onSelectCapability]);
   const renderBlockNode = (block: (typeof messageBlocks)[number]) => (
     <MessageBlockRenderer
       key={block.id}
@@ -1624,6 +1665,8 @@ const MessageBubble = React.memo(function MessageBubble({
   if (prev.documentMode !== next.documentMode) return false;
   if (prev.documentFeedbackEnabled !== next.documentFeedbackEnabled) return false;
   if (prev.sessionId !== next.sessionId) return false;
+  if (prev.onSelectCapability !== next.onSelectCapability) return false;
+  if (prev.capabilitySelectionSubmitting !== next.capabilitySelectionSubmitting) return false;
   if (prev.documentAnswerEnvelope !== next.documentAnswerEnvelope) return false;
   if (prev.artifactPanelOpen !== next.artifactPanelOpen) return false;
   if (prev.artifactPanelState.isOpen !== next.artifactPanelState.isOpen) return false;
@@ -1721,6 +1764,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   runProgress,
   defaultAgentResultPromoted = false,
   defaultAgentActivityCompact = false,
+  onSelectCapability,
+  chatStatus = "ready",
+  capabilitySelectionSubmitting = false,
 }: {
   inv: {
     toolCallId: string;
@@ -1736,6 +1782,9 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   runProgress?: RunProgressState;
   defaultAgentResultPromoted?: boolean;
   defaultAgentActivityCompact?: boolean;
+  onSelectCapability?: (skillId: string, skillName: string) => void;
+  chatStatus?: string;
+  capabilitySelectionSubmitting?: boolean;
 }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -1790,6 +1839,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   const actionRunId = resultRunId || panelData?.storedArtifact?.runId || null;
   const { isSaved, isSaving, saveArtifact } = useSavedArtifacts(canSaveArtifacts ? actionRunId : null);
   const progressEvents = runProgress?.events ?? [];
+  const capabilitySelection = useMemo(
+    () => buildAgentActivityView(runProgress, { isComplete }).selection,
+    [isComplete, runProgress],
+  );
   const lastProgress = progressEvents.length > 0 ? progressEvents[progressEvents.length - 1] : null;
   const defaultAgentArtifacts = useMemo(() => {
     if (resultArtifacts.length > 0) return resultArtifacts;
@@ -1892,6 +1945,34 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
         ) : null}
       </div>
     ) : null;
+  const capabilitySelectionActionSlot = inv.toolName === "default_agent" && capabilitySelection ? (
+    <div className="space-y-2">
+      <div className="text-xs font-medium text-foreground">
+        {capabilitySelection.reason === "ambiguous" ? "请选择最合适的能力" : "请确认是否使用此能力"}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {capabilitySelection.candidates.map((candidate) => candidate.executionRoute === "entry_shell" ? (
+          <Button key={candidate.skillId} asChild variant="secondary" size="sm" className="rounded-full text-xs">
+            <Link href={getSkillPrimaryRunHref(candidate.skillId, candidate.preferredEntryShell)}>
+              {candidate.name}
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            key={candidate.skillId}
+            variant="secondary"
+            size="sm"
+            className="rounded-full text-xs"
+            disabled={chatStatus !== "ready" || capabilitySelectionSubmitting || !onSelectCapability}
+            title={candidate.description}
+            onClick={() => onSelectCapability?.(candidate.skillId, candidate.name)}
+          >
+            {candidate.name}
+          </Button>
+        ))}
+      </div>
+    </div>
+  ) : null;
 
   // Auto-open artifact panel for run_skill result
   // Skip during initial hydration (history replay) to avoid panel hijacking
@@ -1910,8 +1991,8 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
         runProgress={runProgress}
         isComplete={isComplete}
         toolCallId={inv.toolCallId}
-        actionSlot={defaultAgentResultPromoted ? null : defaultAgentActionSlot}
-        compactCompleted={shouldCompactDefaultAgentActivity}
+        actionSlot={defaultAgentResultPromoted ? null : capabilitySelectionActionSlot || defaultAgentActionSlot}
+        compactCompleted={shouldCompactDefaultAgentActivity && !capabilitySelection}
       />
     );
   }

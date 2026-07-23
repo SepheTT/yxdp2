@@ -11,6 +11,20 @@ from app.services.launch_input_validator import (
 
 
 class LaunchInputValidatorTests(unittest.TestCase):
+    @patch("app.services.launch_input_validator.get_settings")
+    def test_strict_implicit_file_contract_fails_even_when_legacy_flag_is_disabled(self, mock_settings) -> None:
+        mock_settings.return_value.feature_launch_input_validator = False
+
+        with self.assertRaises(LaunchInputValidationError) as raised:
+            validate_launch_input_files(
+                object(),
+                file_ids=["file-1"],
+                launch_contract_snapshot={},
+                require_explicit_contract_when_files=True,
+            )
+
+        self.assertEqual(raised.exception.detail["error"], "explicit_file_contract_required")
+
     def test_feature_disabled_is_noop(self) -> None:
         with patch("app.services.launch_input_validator.fetch_all") as fetch_all:
             result = validate_launch_input_files(

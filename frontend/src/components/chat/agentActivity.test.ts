@@ -244,5 +244,75 @@ test("successful runs hide transient internal tool notices", () => {
   assert(!view.subtitle.includes("/output/"), `unexpected subtitle: ${view.subtitle}`);
 });
 
+test("structured skill selection exposes only sanitized CTA candidates", () => {
+  const view = buildAgentActivityView({
+    runId: "run-selection",
+    status: "success",
+    events: [event({ seq: 1, event_type: "tool_call_finished", status: "done", payload: {
+      tool: "request_skill_selection",
+      selection: {
+        reason: "ambiguous",
+        candidates: [
+          {
+            skill_id: "skill-1",
+            skill_name: "能力一",
+            description: "公开说明",
+            execution_route: "child_run",
+            secret: "must-not-project",
+          },
+          {
+            skill_id: "skill-2",
+            skill_name: "能力二",
+            execution_route: "entry_shell",
+            preferred_entry_shell: "chat",
+          },
+        ],
+      },
+    } })],
+  }, { isComplete: true });
+
+  assert(view.selection?.reason === "ambiguous", `unexpected reason: ${view.selection?.reason}`);
+  const expected = [
+    {
+      skillId: "skill-1",
+      name: "能力一",
+      description: "公开说明",
+      executionRoute: "child_run",
+      preferredEntryShell: undefined,
+    },
+    {
+      skillId: "skill-2",
+      name: "能力二",
+      description: undefined,
+      executionRoute: "entry_shell",
+      preferredEntryShell: "chat",
+    },
+  ];
+  assert(JSON.stringify(view.selection?.candidates) === JSON.stringify(expected), "unexpected candidate projection");
+});
+
+test("entry shell terminal projects a direct navigation CTA", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "tool_call_finished",
+      status: "done",
+      payload: {
+        tool: "run_skill",
+        entry_shell: {
+          skill_id: "skill-shell",
+          skill_name: "正式工作台",
+          description: "在正式入口继续",
+          execution_route: "entry_shell",
+          preferred_entry_shell: "case_workspace",
+        },
+      },
+    }),
+  ], "success"), { isComplete: true });
+
+  assert(view.selection?.candidates[0]?.executionRoute === "entry_shell", "expected entry shell CTA");
+  assert(view.selection?.candidates[0]?.preferredEntryShell === "case_workspace", "unexpected entry shell route");
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

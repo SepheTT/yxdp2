@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from app.services.tool_runtime.task_tools import RuntimeTaskState
+from app.services.tool_runtime.capability_decision_state import CapabilityDecisionState
 
 
 @dataclass
@@ -150,6 +151,7 @@ class SandboxDispatchContext:
     counters: ToolRuntimeCounters = field(default_factory=ToolRuntimeCounters)
     task_state: RuntimeTaskState = field(default_factory=RuntimeTaskState)
     orchestration_state: OrchestrationState = field(default_factory=OrchestrationState)
+    capability_decision_state: CapabilityDecisionState = field(default_factory=CapabilityDecisionState)
     sandbox_manager: Any | None = None
     transient_event_callback: Callable[[dict[str, Any]], Any] | None = None
     rich_document_drafts: dict[str, Any] = field(default_factory=dict)

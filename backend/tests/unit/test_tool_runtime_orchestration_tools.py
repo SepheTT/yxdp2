@@ -523,6 +523,14 @@ class TestToolRuntimeOrchestrationContext(unittest.TestCase):
                 "chat_session_id": "sess-safe",
                 "current_user_message": "当前问题",
                 "runtime_file_ids": ["evil-file"],
+                "structured_skill_target": {
+                    "source": "requested",
+                    "skill_id": "skill-exact",
+                    "skill_version_id": "version-exact",
+                    "skill_name": "Exact Capability",
+                    "description": "Public capability description",
+                    "ignored": "not-allowlisted",
+                },
             },
             [{"file_id": "file-safe"}, {"file_id": "file-safe"}],
         )
@@ -533,6 +541,13 @@ class TestToolRuntimeOrchestrationContext(unittest.TestCase):
                 "_source": "default_agent_chat",
                 "chat_session_id": "sess-safe",
                 "current_user_message": "当前问题",
+                "structured_skill_target": {
+                    "source": "requested",
+                    "skill_id": "skill-exact",
+                    "skill_version_id": "version-exact",
+                    "skill_name": "Exact Capability",
+                    "description": "Public capability description",
+                },
                 "runtime_file_ids": ["file-safe"],
             },
         )

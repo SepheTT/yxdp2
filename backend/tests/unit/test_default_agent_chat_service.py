@@ -95,10 +95,11 @@ class TestDefaultAgentChatService(unittest.TestCase):
     def test_bootstrap_refreshes_logic_notes_and_skill_md_with_artifact_rules(self) -> None:
         from app.services import default_agent_chat_service as service
 
-        captured: dict[str, list] = {"queries": [], "version_payloads": [], "version_queries": []}
+        captured: dict[str, list] = {"queries": [], "params": [], "version_payloads": [], "version_queries": []}
 
         def fake_execute(_conn, _query, params=()):
             captured["queries"].append(_query)
+            captured["params"].append(params)
             if isinstance(params, dict) and params.get("skill_version_id"):
                 captured["version_payloads"].append(params)
                 captured["version_queries"].append(_query)
@@ -129,6 +130,16 @@ class TestDefaultAgentChatService(unittest.TestCase):
         self._assert_kb_grounding_rules(logic_notes)
         self._assert_kb_grounding_rules(skill_md)
         self.assertEqual(len(captured["version_payloads"]), 2)
+        self.assertEqual(
+            {payload["skill_version_id"] for payload in captured["version_payloads"]},
+            {service.DEFAULT_AGENT_VERSION_ID},
+        )
+        self.assertTrue(service.DEFAULT_AGENT_VERSION_ID.endswith("-v2"))
+        self.assertEqual(
+            captured["version_payloads"][0]["method_compile_hash"],
+            captured["version_payloads"][1]["method_compile_hash"],
+        )
+        self.assertEqual(len(captured["version_payloads"][0]["method_compile_hash"]), 64)
         for payload in captured["version_payloads"]:
             agent_policy = json.loads(payload["agent_policy_json"])
             self.assertEqual(agent_policy["max_steps"], 300)

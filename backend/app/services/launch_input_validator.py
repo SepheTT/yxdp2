@@ -36,6 +36,7 @@ def validate_launch_input_files(
     file_ids: Optional[list[str]] = None,
     case_id: Optional[str] = None,
     launch_contract_snapshot: Optional[dict[str, Any]] = None,
+    require_explicit_contract_when_files: bool = False,
     enabled: Optional[bool] = None,
 ) -> LaunchInputValidationResult:
     """Validate launch files for runtimes with structured file requirements.
@@ -44,13 +45,24 @@ def validate_launch_input_files(
     file skills are gated only when an explicit launch_contract declares file
     requirements.
     """
+    explicit_file_ids = _dedupe_strings(file_ids or [])
+    contract = _extract_launch_contract(launch_contract_snapshot)
+    if require_explicit_contract_when_files and explicit_file_ids:
+        if not _launch_contract_has_file_requirements(contract):
+            raise LaunchInputValidationError(
+                400,
+                {
+                    "error": "explicit_file_contract_required",
+                    "message": "An implicit child Skill may inherit files only when its published Version declares an explicit file launch contract.",
+                },
+            )
+
     if enabled is None:
         enabled = bool(get_settings().feature_launch_input_validator)
     if not enabled:
         return LaunchInputValidationResult(checked=False)
 
     metas = skill_metas if skill_metas is not None else _load_skill_metas(conn, skill_ids or [])
-    contract = _extract_launch_contract(launch_contract_snapshot)
 
     if _has_table_batch_runtime(metas) or _launch_contract_requires_table_batch(launch_contract_snapshot):
         files = _load_effective_files(conn, file_ids=file_ids or [], case_id=case_id)

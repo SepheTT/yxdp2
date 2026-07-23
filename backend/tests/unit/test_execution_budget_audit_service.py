@@ -6,6 +6,7 @@ from app.services.default_agent_constants import (
     DEFAULT_AGENT_RUNTIME_ADAPTER,
     DEFAULT_AGENT_SKILL_ID,
     DEFAULT_AGENT_VERSION_ID,
+    DEFAULT_AGENT_VERSION_V1_ID,
 )
 from app.services.execution_budget_audit_service import (
     MANAGED_BOOTSTRAP_WRITE_PATHS,
@@ -79,6 +80,16 @@ class TestExecutionBudgetAuditService(unittest.TestCase):
         unknown = classify_version_source({"owner_user_id": "system"})
 
         self.assertEqual(default_agent["source_class"], "platform_default_agent")
+        self.assertEqual(default_agent["lifecycle"], "current")
+        historical_default_agent = classify_version_source(
+            {
+                "skill_id": DEFAULT_AGENT_SKILL_ID,
+                "skill_version_id": DEFAULT_AGENT_VERSION_V1_ID,
+                "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+            }
+        )
+        self.assertEqual(historical_default_agent["source_class"], "platform_default_agent")
+        self.assertEqual(historical_default_agent["lifecycle"], "history")
         self.assertEqual(seed["source_class"], "repo_managed_seed")
         self.assertEqual(imported["source_class"], "external_import")
         self.assertEqual(user["source_class"], "user_owned")

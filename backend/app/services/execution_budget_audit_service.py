@@ -12,6 +12,7 @@ from app.services.default_agent_constants import (
     DEFAULT_AGENT_RUNTIME_ADAPTER,
     DEFAULT_AGENT_SKILL_ID,
     DEFAULT_AGENT_VERSION_ID,
+    DEFAULT_AGENT_VERSION_V1_ID,
 )
 
 
@@ -31,7 +32,7 @@ REQUIRED_SHADOW_FAMILY_MIN_WORK_SAMPLES = {
 MANAGED_BOOTSTRAP_WRITE_PATHS = (
     {
         "symbol": "default_agent_chat_service.ensure_default_agent_chat_skill",
-        "selector": "fixed DEFAULT_AGENT_SKILL_ID + DEFAULT_AGENT_VERSION_ID",
+        "selector": "fixed DEFAULT_AGENT_SKILL_ID + current DEFAULT_AGENT_VERSION_ID; v1 retained as history",
         "write_semantics": "INSERT ON CONFLICT(skill_version_id) DO UPDATE",
         "policy_semantics": "agent_policy_json overwritten from DEFAULT_AGENT_POLICY on every ensure",
         "source_markers": "source_ref=platform_default_agent_chat + fixed runtime_adapter",
@@ -196,13 +197,18 @@ def classify_version_source(row: dict[str, Any]) -> dict[str, str]:
 
     if (
         skill_id == DEFAULT_AGENT_SKILL_ID
-        and version_id == DEFAULT_AGENT_VERSION_ID
+        and version_id in {DEFAULT_AGENT_VERSION_ID, DEFAULT_AGENT_VERSION_V1_ID}
         and runtime_adapter == DEFAULT_AGENT_RUNTIME_ADAPTER
     ):
         return {
             "source_class": "platform_default_agent",
             "confidence": "high",
-            "reason": "fixed default-agent skill/version/runtime-adapter ids",
+            "reason": (
+                "fixed current default-agent skill/version/runtime-adapter ids"
+                if version_id == DEFAULT_AGENT_VERSION_ID
+                else "fixed historical default-agent v1 skill/version/runtime-adapter ids"
+            ),
+            "lifecycle": "current" if version_id == DEFAULT_AGENT_VERSION_ID else "history",
         }
 
     external_markers = " ".join((source_type, authoring_source, source_ref)).lower()
