@@ -191,9 +191,12 @@ def _latest_event_run(
         events = _events(conn, str(row["run_id"]))
         tools = _tool_events(events)
         if matches(tools):
+            models = _audit_models(conn, str(row["run_id"]))
+            if "qwen3.6-27b" not in models:
+                continue
             return {
                 **row,
-                "models": _audit_models(conn, str(row["run_id"])),
+                "models": models,
                 "tool_events": tools,
             }
     raise AssertionError(f"missing structurally valid event evidence for marker {marker}")
@@ -244,6 +247,28 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
                 raise AssertionError("canary Skill/Version identity mismatch")
             if not version["is_published"] or not version["default_agent_auto_select_enabled"]:
                 raise AssertionError("canary Version is not published and auto-select enabled")
+            if str(version.get("validation_result") or "").lower() not in {"pass", "ok"}:
+                raise AssertionError("canary Version validation is not pass/ok")
+            if str(version.get("runtime_status") or "").lower() != "ready":
+                raise AssertionError("canary Version runtime is not ready")
+
+        published = _all(
+            conn,
+            """
+            SELECT skill_id, skill_version_id
+            FROM skill_versions
+            WHERE skill_id = ANY(%s) AND is_published = 1
+            ORDER BY skill_id, skill_version_id
+            """,
+            (list(expected_versions.values()),),
+        )
+        published_pairs = {(row["skill_id"], row["skill_version_id"]) for row in published}
+        expected_pairs = {
+            (args.ppt_skill_id, args.ppt_version_id),
+            (args.architecture_skill_id, args.architecture_version_id),
+        }
+        if published_pairs != expected_pairs:
+            raise AssertionError(f"unexpected published canary Versions: {sorted(published_pairs)}")
 
         enabled = _all(
             conn,
@@ -255,10 +280,6 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
             """,
         )
         enabled_pairs = {(row["skill_id"], row["skill_version_id"]) for row in enabled}
-        expected_pairs = {
-            (args.ppt_skill_id, args.ppt_version_id),
-            (args.architecture_skill_id, args.architecture_version_id),
-        }
         if enabled_pairs != expected_pairs:
             raise AssertionError(f"unexpected enabled Versions: {sorted(enabled_pairs)}")
 
@@ -280,6 +301,7 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
             "user_id": args.user_id,
             "default_agent_version_id": DEFAULT_AGENT_VERSION_ID,
             "enabled_versions": enabled,
+            "published_versions": published,
             "version_facts": versions,
             "entry_shell": {
                 "skill_id": entry.get("skill_id"),
