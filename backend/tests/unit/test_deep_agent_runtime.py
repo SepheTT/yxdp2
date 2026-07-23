@@ -2115,7 +2115,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
             if step.get("tool") == "request_skill_selection"
         ]
         self.assertEqual(len(normalized_steps), 1)
-        self.assertTrue(normalized_steps[0]["normalized_from_plain_text"])
+        self.assertEqual(
+            normalized_steps[0]["synthetic_decision_source"],
+            "plain_text_candidate_names",
+        )
         self.assertIn("skill_selection_required", normalized_steps[0]["result_preview"])
         mock_create_session.assert_not_called()
 

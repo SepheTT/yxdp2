@@ -3169,6 +3169,111 @@ def run_tool_runtime_agent(
                     result["trace"]["execution_budget_shadow"] = budget_shadow
                 return result
 
+            def _dispatch_synthetic_decision_tool(
+                tool_name: str,
+                tool_args: dict[str, Any],
+                *,
+                source: str,
+            ) -> dict[str, Any]:
+                tool_call_id = f"host-decision-{uuid.uuid4()}"
+                counters.tool_calls_executed += 1
+                observed_tool_args = _tool_args_for_observability(
+                    runtime_tool_set,
+                    tool_name,
+                    tool_args,
+                )
+                event_meta = {"synthetic_decision_source": source}
+                emit(
+                    "tool_call_started",
+                    "running",
+                    tool_name,
+                    payload={
+                        "tool": tool_name,
+                        "args": observed_tool_args,
+                        **event_meta,
+                        **_tool_runtime_event_display_payload(
+                            runtime_tool_set,
+                            tool_name,
+                            observed_tool_args,
+                        ),
+                    },
+                )
+                step_start = time.monotonic()
+                dispatch_result = runtime_tool_set.dispatch(tool_name, tool_args)
+                tool_payload = dispatch_result.payload
+                duration_ms = int((time.monotonic() - step_start) * 1000)
+                result_preview = _tool_result_preview_json(
+                    runtime_tool_set,
+                    tool_name,
+                    tool_payload,
+                )
+                trace_steps.append(
+                    {
+                        "step": counters.tool_calls_executed,
+                        "tool": tool_name,
+                        "args": {k: str(v)[:200] for k, v in observed_tool_args.items()},
+                        "result_preview": result_preview,
+                        "duration_ms": duration_ms,
+                        **event_meta,
+                        "timestamp": utc_now_iso(),
+                    }
+                )
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": tool_call_id,
+                                "type": "function",
+                                "function": {
+                                    "name": tool_name,
+                                    "arguments": json.dumps(tool_args, ensure_ascii=False),
+                                },
+                            }
+                        ],
+                    }
+                )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tool_call_id,
+                        "content": json.dumps(tool_payload, ensure_ascii=False),
+                    }
+                )
+                emit(
+                    "tool_call_finished" if tool_payload.get("ok") else "tool_call_failed",
+                    "done" if tool_payload.get("ok") else "error",
+                    tool_name,
+                    detail=(tool_payload.get("error") or "")[:200],
+                    payload={
+                        "tool": tool_name,
+                        "duration_ms": duration_ms,
+                        "ok": bool(tool_payload.get("ok")),
+                        **event_meta,
+                        **_tool_runtime_event_display_payload(
+                            runtime_tool_set,
+                            tool_name,
+                            observed_tool_args,
+                            tool_payload,
+                            suffix="完成" if tool_payload.get("ok") else "失败",
+                        ),
+                    },
+                )
+                return tool_payload
+
+            requested_target = dispatch_ctx.capability_decision_state.requested_target()
+            if requested_target is not None:
+                _dispatch_synthetic_decision_tool(
+                    "run_skill",
+                    {
+                        "skill_id": requested_target["skill_id"],
+                        "input_text": user_input,
+                        "include_current_files": True,
+                    },
+                    source="requested_target",
+                )
+
             for round_idx in range(max_steps + 6):
                 if _general_run_cancel_requested(host_conn, run_id):
                     return _cancelled_result()
@@ -3302,94 +3407,13 @@ def run_tool_runtime_agent(
                         normalized_selection = decision_state.plain_text_selection(content)
                         if normalized_selection is not None:
                             selection_ids, selection_reason = normalized_selection
-                            tool_name = "request_skill_selection"
-                            tool_args = {
-                                "skill_ids": selection_ids,
-                                "reason": selection_reason,
-                            }
-                            tool_call_id = f"host-selection-{uuid.uuid4()}"
-                            counters.tool_calls_executed += 1
-                            observed_tool_args = _tool_args_for_observability(
-                                runtime_tool_set,
-                                tool_name,
-                                tool_args,
-                            )
-                            emit(
-                                "tool_call_started",
-                                "running",
-                                tool_name,
-                                payload={
-                                    "tool": tool_name,
-                                    "args": observed_tool_args,
-                                    "normalized_from_plain_text": True,
-                                    **_tool_runtime_event_display_payload(
-                                        runtime_tool_set,
-                                        tool_name,
-                                        observed_tool_args,
-                                    ),
+                            _dispatch_synthetic_decision_tool(
+                                "request_skill_selection",
+                                {
+                                    "skill_ids": selection_ids,
+                                    "reason": selection_reason,
                                 },
-                            )
-                            step_start = time.monotonic()
-                            dispatch_result = runtime_tool_set.dispatch(tool_name, tool_args)
-                            tool_payload = dispatch_result.payload
-                            duration_ms = int((time.monotonic() - step_start) * 1000)
-                            result_preview = _tool_result_preview_json(
-                                runtime_tool_set,
-                                tool_name,
-                                tool_payload,
-                            )
-                            trace_steps.append(
-                                {
-                                    "step": counters.tool_calls_executed,
-                                    "tool": tool_name,
-                                    "args": {k: str(v)[:200] for k, v in observed_tool_args.items()},
-                                    "result_preview": result_preview,
-                                    "duration_ms": duration_ms,
-                                    "normalized_from_plain_text": True,
-                                    "timestamp": utc_now_iso(),
-                                }
-                            )
-                            messages.append(
-                                {
-                                    "role": "assistant",
-                                    "content": None,
-                                    "tool_calls": [
-                                        {
-                                            "id": tool_call_id,
-                                            "type": "function",
-                                            "function": {
-                                                "name": tool_name,
-                                                "arguments": json.dumps(tool_args, ensure_ascii=False),
-                                            },
-                                        }
-                                    ],
-                                }
-                            )
-                            messages.append(
-                                {
-                                    "role": "tool",
-                                    "tool_call_id": tool_call_id,
-                                    "content": json.dumps(tool_payload, ensure_ascii=False),
-                                }
-                            )
-                            emit(
-                                "tool_call_finished" if tool_payload.get("ok") else "tool_call_failed",
-                                "done" if tool_payload.get("ok") else "error",
-                                tool_name,
-                                detail=(tool_payload.get("error") or "")[:200],
-                                payload={
-                                    "tool": tool_name,
-                                    "duration_ms": duration_ms,
-                                    "ok": bool(tool_payload.get("ok")),
-                                    "normalized_from_plain_text": True,
-                                    **_tool_runtime_event_display_payload(
-                                        runtime_tool_set,
-                                        tool_name,
-                                        observed_tool_args,
-                                        tool_payload,
-                                        suffix="完成" if tool_payload.get("ok") else "失败",
-                                    ),
-                                },
+                                source="plain_text_candidate_names",
                             )
                             continue
                         capability_decision_retries += 1
