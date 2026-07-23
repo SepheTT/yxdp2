@@ -3433,7 +3433,7 @@ def _call_llm_with_tools(
     }
     if tools:
         payload["tools"] = tools
-        payload["tool_choice"] = "required" if force_tool else "auto"
+        payload["tool_choice"] = "auto"
         payload["stream"] = True  # some models (kimi) only return tool arguments in streaming mode
     apply_llm_request_options(
         payload,

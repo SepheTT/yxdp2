@@ -2071,18 +2071,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             if round_number == 1:
                 return {"content": "", "tool_calls": [_tool_call("list_skills", {"keyword": "candidate"}, call_id="call-list")]}
             if round_number == 2:
-                return {"content": "请选择 A 或 B。", "tool_calls": []}
-            if round_number == 3:
-                return {
-                    "content": "",
-                    "tool_calls": [
-                        _tool_call(
-                            "request_skill_selection",
-                            {"skill_ids": ["skill-1", "skill-2"], "reason": "ambiguous"},
-                            call_id="call-select",
-                        )
-                    ],
-                }
+                return {"content": "请选择 Capability skill-1 或 Capability skill-2。", "tool_calls": []}
             return {"content": "请选择一个能力。", "tool_calls": []}
 
         mock_call_llm.side_effect = llm_side_effect
@@ -2120,15 +2109,14 @@ class TestToolRuntimeRunner(unittest.TestCase):
             )
 
         self.assertEqual(result["output"], "请选择一个能力。")
-        self.assertIn("capability_decision_retry", result["warnings"])
-        self.assertTrue(any(step.get("tool") == "capability_decision_retry" for step in result["trace"]["steps"]))
-        self.assertTrue(any(
-            message.get("role") == "system" and "cannot end with a plain-text candidate list" in str(message.get("content"))
-            for message in messages_by_round[2]
-        ))
-        self.assertFalse(mock_call_llm.call_args_list[0].kwargs["force_tool"])
-        self.assertTrue(mock_call_llm.call_args_list[1].kwargs["force_tool"])
-        self.assertTrue(mock_call_llm.call_args_list[2].kwargs["force_tool"])
+        self.assertNotIn("capability_decision_retry", result["warnings"])
+        normalized_steps = [
+            step for step in result["trace"]["steps"]
+            if step.get("tool") == "request_skill_selection"
+        ]
+        self.assertEqual(len(normalized_steps), 1)
+        self.assertTrue(normalized_steps[0]["normalized_from_plain_text"])
+        self.assertIn("skill_selection_required", normalized_steps[0]["result_preview"])
         mock_create_session.assert_not_called()
 
     def _run_tool_runtime_network_policy(self, agent_policy: dict) -> bool:
