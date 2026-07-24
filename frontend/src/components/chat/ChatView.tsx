@@ -12,6 +12,7 @@ import {
   FolderPlus,
   Loader2,
   MessageSquare,
+  MoreHorizontal,
   PanelRightOpen,
   UserRound,
 } from "lucide-react";
@@ -68,6 +69,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Collapsible,
@@ -131,23 +138,6 @@ import {
   type DocumentAnswerEnvelope,
   type DocumentInteractionMode,
 } from "@/lib/document-grounded-chat";
-
-function formatSessionMetaTime(value?: string | null): string {
-  if (!value) {
-    return "刚刚更新";
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return date.toLocaleString("zh-CN", {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
 
 function normalizeMessageCreatedAt(value: unknown): Date | null {
   if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
@@ -989,20 +979,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             artifactOpen && isLargeScreen ? "w-[46%]" : "w-full"
           }`}
         >
-          <div className="border-b border-border-faint bg-surface px-4 py-3 shadow-sm md:px-6">
-            <div className="mx-auto flex max-w-3xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="truncate text-sm font-semibold text-foreground md:text-base">
-                    {session.title || "新对话"}
-                  </h1>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  最近更新 {formatSessionMetaTime(session.last_message_at || session.updated_at)}
-                </p>
-              </div>
+          <div className="border-b border-border-faint bg-surface px-4 py-2.5 md:px-6">
+            <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
+              <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground md:text-base">
+                {session.title || "新对话"}
+              </h1>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 {canManageDefaultSkill && !documentMode ? (
                   <SkillContextBadge
                     sessionId={sessionId}
@@ -1011,31 +994,40 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     onSessionUpdate={onSessionUpdate}
                   />
                 ) : null}
-                {chatArtifactsEnabled && !documentMode && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-xs text-muted-foreground"
-                    onClick={() => {
-                      if (!filesPanelOpen) closeArtifactFromUser();
-                      setFilesPanelOpen((o) => !o);
-                    }}
-                  >
-                    <FolderOpen className="mr-1 h-3.5 w-3.5" />
-                    会话文件
-                  </Button>
-                )}
-                {onRunHistoryOpen && !documentMode && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-xs text-muted-foreground"
-                    onClick={onRunHistoryOpen}
-                  >
-                    <FileText className="mr-1 h-3.5 w-3.5" />
-                    执行记录
-                  </Button>
-                )}
+                {!documentMode && (chatArtifactsEnabled || onRunHistoryOpen) ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 rounded-full text-muted-foreground"
+                        aria-label="更多会话选项"
+                      >
+                        <MoreHorizontal className="size-4" aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {chatArtifactsEnabled ? (
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            if (!filesPanelOpen) closeArtifactFromUser();
+                            setFilesPanelOpen((open) => !open);
+                          }}
+                        >
+                          <FolderOpen className="mr-2 size-4" aria-hidden="true" />
+                          会话文件
+                        </DropdownMenuItem>
+                      ) : null}
+                      {onRunHistoryOpen ? (
+                        <DropdownMenuItem onSelect={onRunHistoryOpen}>
+                          <FileText className="mr-2 size-4" aria-hidden="true" />
+                          执行记录
+                        </DropdownMenuItem>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
               </div>
             </div>
           </div>
