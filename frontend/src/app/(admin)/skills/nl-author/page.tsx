@@ -10,6 +10,7 @@ import {
   type KbDocument,
   type RunStatus,
 } from "@/lib/api";
+import { scrollPageTo } from "@/lib/page-scroll";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
@@ -758,7 +759,7 @@ export default function NLAuthoringPage() {
                     approving={approveLoading}
                     onApprove={() => void handleApproveDryrun()}
                     onReject={() => {
-                      window.scrollTo({ top: 0, behavior: "smooth" });
+                      scrollPageTo({ top: 0, behavior: "smooth" });
                       setPublishOutcome(null);
                     }}
                     methodVersion={methodVersion}
