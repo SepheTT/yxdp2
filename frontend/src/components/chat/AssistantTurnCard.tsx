@@ -4,7 +4,6 @@ import { useState } from "react";
 import {
   AlertTriangle,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -16,7 +15,6 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -38,12 +36,26 @@ import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { useSavedArtifacts } from "./useSavedArtifacts";
 import type { ArtifactPanelData } from "./ArtifactPanel";
+import ArtifactCard from "./ArtifactCard";
+import type {
+  AgentActivitySelection,
+  AgentActivitySelectionCandidate,
+} from "./agentActivity";
+import { capabilitySelectionCandidateLabel } from "./capabilitySelection";
 
 type AssistantTurnCardProps = {
   view: AssistantTurnView;
   artifactPanelState: ArtifactPanelState;
   onOpenArtifact?: (data: ArtifactPanelData) => void;
   timestamp?: string;
+  selection?: AgentActivitySelection;
+  chatStatus?: string;
+  selectionSubmitting?: boolean;
+  onSelectCapability?: (
+    candidate: AgentActivitySelectionCandidate,
+    visibleUserMessage: string,
+  ) => void;
+  chatArtifactsEnabled?: boolean;
 };
 
 function statusLabel(status: AssistantTurnView["status"], view: AssistantTurnView): string {
@@ -55,20 +67,6 @@ function statusLabel(status: AssistantTurnView["status"], view: AssistantTurnVie
   if (status === "blocked") return "需要处理";
   if (status === "cancelled") return "已停止";
   return "完成";
-}
-
-function statusIcon(status: AssistantTurnView["status"]) {
-  if (status === "running") return <Loader2 className="size-4 animate-spin text-primary" />;
-  if (status === "success") return <CheckCircle2 className="size-4 text-success-fg" />;
-  if (status === "failed" || status === "blocked") return <XCircle className="size-4 text-warning-fg" />;
-  return <AlertTriangle className="size-4 text-warning-fg" />;
-}
-
-function statusClass(status: AssistantTurnView["status"]): string {
-  if (status === "running") return "border-info-border bg-info-bg text-info-fg";
-  if (status === "success") return "border-success-border bg-success-bg text-success-fg";
-  if (status === "failed" || status === "blocked") return "border-warning-border bg-warning-bg text-warning-fg";
-  return "border-warning-border bg-warning-bg text-warning-fg";
 }
 
 function OpenPanelAction({
@@ -95,12 +93,19 @@ function OpenPanelAction({
   );
 }
 
-function DownloadAction({ action }: { action: Extract<TurnAction, { kind: "download" }> }) {
+function DownloadAction({
+  action,
+  compactLabel = false,
+}: {
+  action: Extract<TurnAction, { kind: "download" }>;
+  compactLabel?: boolean;
+}) {
   return (
     <Button
       size="sm"
       variant="ghost"
       className="h-7 min-w-0 max-w-full rounded-md px-2 text-xs text-muted-foreground hover:bg-background/70 hover:text-foreground"
+      aria-label={compactLabel ? `下载 ${action.filename}` : undefined}
       onClick={() => {
         downloadChatArtifact(action.runId, action.path, action.filename).catch(
           (err: unknown) => toast.error(err instanceof Error ? err.message : "下载失败，您可能没有权限访问此文件"),
@@ -108,7 +113,7 @@ function DownloadAction({ action }: { action: Extract<TurnAction, { kind: "downl
       }}
     >
       <Download className="size-3.5 shrink-0" />
-      <span className="min-w-0 truncate">{action.label}</span>
+      <span className="min-w-0 truncate">{compactLabel ? "下载" : action.label}</span>
       {action.sizeBytes ? (
         <span className="shrink-0 text-muted-foreground">({formatArtifactSize(action.sizeBytes)})</span>
       ) : null}
@@ -174,22 +179,26 @@ function TurnActionButton({
   action,
   artifactPanelState,
   onOpenArtifact,
+  compactFileAction = false,
 }: {
   action: TurnAction;
   artifactPanelState: ArtifactPanelState;
   onOpenArtifact?: (data: ArtifactPanelData) => void;
+  compactFileAction?: boolean;
 }) {
   if (action.kind === "open_panel") {
     return <OpenPanelAction action={action} artifactPanelState={artifactPanelState} onOpenArtifact={onOpenArtifact} />;
   }
-  if (action.kind === "download") return <DownloadAction action={action} />;
+  if (action.kind === "download") {
+    return <DownloadAction action={action} compactLabel={compactFileAction} />;
+  }
   if (action.kind === "save") return <SaveAction action={action} />;
   return <CopyAction action={action} />;
 }
 
 function TurnBodyBlock({ body, showTitle }: { body: TurnBody; showTitle: boolean }) {
   return (
-    <div className="rounded-[14px] bg-background/55 px-3 py-3">
+    <div className={cn(showTitle && "rounded-xl border border-border-faint bg-background/55 px-3 py-3")}>
       {showTitle ? (
         <div className="mb-2 flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
           <FileText className="size-3.5 shrink-0" />
@@ -254,10 +263,12 @@ function ResultList({
   view,
   artifactPanelState,
   onOpenArtifact,
+  chatArtifactsEnabled,
 }: {
   view: AssistantTurnView;
   artifactPanelState: ArtifactPanelState;
   onOpenArtifact?: (data: ArtifactPanelData) => void;
+  chatArtifactsEnabled: boolean;
 }) {
   const units = view.resultUnits;
   if (units.length === 0) {
@@ -278,15 +289,28 @@ function ResultList({
   return (
     <div className="space-y-1.5" data-testid="assistant-turn-result-list">
       {units.map((unit) => {
+        if (unit.inlineArtifact) {
+          return (
+            <ArtifactCard
+              key={unit.key}
+              segment={unit.inlineArtifact.segment}
+              artifactId={unit.inlineArtifact.artifactId}
+              isLatestAssistantMessage={unit.inlineArtifact.isLatestAssistantMessage}
+              onOpenPanel={onOpenArtifact}
+              interactiveEnabled={chatArtifactsEnabled}
+              meta={unit.inlineArtifact.meta}
+            />
+          );
+        }
         const actions = view.actions.filter((action) => unitActionMatches(unit, action));
         const isOpen = Boolean(unit.panelKey && artifactPanelState.panelKey === unit.panelKey);
         return (
           <div
             key={unit.key}
-            className="flex min-w-0 items-center gap-2 rounded-md border border-border-faint bg-background/45 px-2 py-1.5"
+            className="flex min-w-0 items-center gap-3 rounded-xl border border-border bg-background px-3 py-2.5 shadow-sm"
           >
-            <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+            <FileText className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
               {resultUnitTitle(unit, view.actions)}
             </span>
             {isOpen ? (
@@ -299,6 +323,7 @@ function ResultList({
                   action={action}
                   artifactPanelState={artifactPanelState}
                   onOpenArtifact={onOpenArtifact}
+                  compactFileAction
                 />
               ))}
             </div>
@@ -309,65 +334,130 @@ function ResultList({
   );
 }
 
+function CapabilitySelectionContent({
+  selection,
+  chatStatus,
+  submitting,
+  onSelectCapability,
+}: {
+  selection: AgentActivitySelection;
+  chatStatus: string;
+  submitting: boolean;
+  onSelectCapability?: (
+    candidate: AgentActivitySelectionCandidate,
+    visibleUserMessage: string,
+  ) => void;
+}) {
+  const question = selection.reason === "ambiguous"
+    ? "请选择一个能力继续"
+    : "确认使用此能力继续";
+  return (
+    <div className="space-y-3" data-testid="assistant-turn-capability-selection">
+      <p className="text-sm font-medium leading-6 text-foreground">{question}</p>
+      <div className="flex flex-wrap gap-2">
+        {selection.candidates.map((candidate, index) => (
+          <Button
+            key={candidate.skillId}
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="rounded-full px-3 text-xs"
+            disabled={chatStatus !== "ready" || submitting || !onSelectCapability}
+            title={candidate.description}
+            aria-label={`选择能力 ${index + 1}：${candidate.name}`}
+            onClick={() => onSelectCapability?.(candidate, `使用能力：${candidate.name}`)}
+          >
+            {capabilitySelectionCandidateLabel(candidate, index)}
+          </Button>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">点击候选，或回复编号。</p>
+    </div>
+  );
+}
+
 export function AssistantTurnCard({
   view,
   artifactPanelState,
   onOpenArtifact,
   timestamp,
+  selection,
+  chatStatus = "ready",
+  selectionSubmitting = false,
+  onSelectCapability,
+  chatArtifactsEnabled = false,
 }: AssistantTurnCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const hasDetails = view.activityDetails.length > 0 || view.warningDetails.length > 0;
-  const showStatusBadge = (view.status !== "success" && view.status !== "running") || Boolean(view.flags?.cancelledWithResult);
-  const showHeader = Boolean(view.displayTitle || showStatusBadge);
-  const footerStatus = showStatusBadge ? statusLabel(view.status, view) : "";
+  const primaryContentKind = selection ? "selection_prompt" : view.primaryContent.kind;
+  const isFailure = primaryContentKind === "failure";
+  const isResultGroup = primaryContentKind === "result_group";
   const activitySummary = visibleActivitySummary(view.activitySummary);
-  const showFooter = Boolean(footerStatus || activitySummary || view.warningSummary || hasDetails || timestamp);
+  const genericSummaries = new Set([
+    "已生成结果，可在右侧查看。",
+    "已生成结果",
+    "处理完成",
+    "执行完成",
+  ]);
+  const normalizedSummary = view.summary?.trim();
+  const visibleSummary = normalizedSummary
+    && !genericSummaries.has(normalizedSummary)
+    && !/^已生成 \d+ 个结果，可在右侧查看。?$/.test(normalizedSummary)
+    ? normalizedSummary
+    : undefined;
+  const onlyResultTitle = view.resultUnits.length === 1
+    ? resultUnitTitle(view.resultUnits[0], view.actions)
+    : "";
+  const visibleTitle = isResultGroup && onlyResultTitle === view.displayTitle
+    ? undefined
+    : view.displayTitle;
+  const decisionNotice = view.status === "partial_success" || view.flags?.cancelledWithResult
+    ? view.warningSummary?.text || statusLabel(view.status, view)
+    : undefined;
 
   return (
     <section
-      className="mt-3 overflow-hidden rounded-[18px] bg-surface-subtle/75 text-left shadow-[0_1px_0_rgba(255,255,255,0.68)_inset]"
+      className={cn(
+        "mt-2 min-w-0 text-left",
+        isFailure && "rounded-2xl border border-danger-border bg-danger-bg/55 px-4 py-3",
+      )}
       data-assistant-turn-card="true"
+      data-assistant-primary-surface="true"
+      data-assistant-primary-kind={primaryContentKind}
       data-assistant-turn-kind={view.kind}
       data-assistant-turn-status={view.status}
     >
-      <div className="grid gap-3 p-3" data-testid="assistant-turn-chrome">
-        {showHeader ? (
+      <div className="grid gap-3" data-testid="assistant-turn-chrome">
+        {selection ? (
+          <CapabilitySelectionContent
+            selection={selection}
+            chatStatus={chatStatus}
+            submitting={selectionSubmitting}
+            onSelectCapability={onSelectCapability}
+          />
+        ) : isFailure ? (
           <div className="flex min-w-0 items-start gap-3">
-            <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-background/85">
-              {statusIcon(view.status)}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                {view.displayTitle ? (
-                  <h3 className="min-w-0 truncate text-sm font-semibold leading-5 text-foreground">
-                    {view.displayTitle}
-                  </h3>
-                ) : null}
-                {showStatusBadge ? (
-                  <Badge variant="outline" className={cn("h-5 px-1.5 text-[10px]", statusClass(view.status))}>
-                    {statusLabel(view.status, view)}
-                  </Badge>
-                ) : null}
-              </div>
-              {view.summary ? (
-                <p className="mt-1 text-sm leading-6 text-muted-foreground">{view.summary}</p>
-              ) : null}
-            </div>
-          </div>
-        ) : view.summary ? (
-          <p className="text-sm leading-6 text-muted-foreground">{view.summary}</p>
-        ) : null}
-
-        {view.warningSummary ? (
-          <div className="rounded-[12px] bg-warning-bg/70 px-3 py-2">
-            <div className="flex min-w-0 items-start gap-2 text-xs leading-5 text-warning-fg">
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
-              <span className="min-w-0 break-words">{view.warningSummary.text}</span>
+            <XCircle className="mt-0.5 size-5 shrink-0 text-danger-fg" />
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold text-danger-fg">
+                {visibleTitle || "暂时无法完成"}
+              </h3>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                {visibleSummary || "请稍后重试，或调整请求后重新发送。"}
+              </p>
             </div>
           </div>
         ) : null}
 
-        {view.bodies.length > 0 ? (
+        {!selection && !isFailure && visibleTitle ? (
+          <h3 className="text-sm font-semibold leading-6 text-foreground">{visibleTitle}</h3>
+        ) : null}
+
+        {!selection && !isFailure && visibleSummary ? (
+          <p className="text-sm leading-6 text-muted-foreground">{visibleSummary}</p>
+        ) : null}
+
+        {!selection && !isFailure && view.bodies.length > 0 ? (
           <div className="space-y-2">
             {view.bodies.map((body) => (
               <TurnBodyBlock key={body.key} body={body} showTitle={view.bodies.length > 1} />
@@ -375,53 +465,47 @@ export function AssistantTurnCard({
           </div>
         ) : null}
 
-        {view.actions.length > 0 || view.resultUnits.length > 0 ? (
-          <ResultList view={view} artifactPanelState={artifactPanelState} onOpenArtifact={onOpenArtifact} />
+        {!selection && !isFailure && (view.actions.length > 0 || view.resultUnits.length > 0) ? (
+          <ResultList
+            view={view}
+            artifactPanelState={artifactPanelState}
+            onOpenArtifact={onOpenArtifact}
+            chatArtifactsEnabled={chatArtifactsEnabled}
+          />
         ) : null}
 
-        {showFooter ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 border-t border-border-faint pt-2 text-xs text-muted-foreground">
-            {footerStatus ? <span>{footerStatus}</span> : null}
-            {activitySummary ? (
-              <>
-                {footerStatus ? <span className="text-muted-foreground/50">·</span> : null}
-                <span className="min-w-0 truncate">{activitySummary}</span>
-              </>
-            ) : null}
-            {view.warningSummary ? (
-              <>
-                {(footerStatus || activitySummary) ? <span className="text-muted-foreground/50">·</span> : null}
-                <span>{view.warningSummary.count} 条提示</span>
-              </>
-            ) : null}
-            {hasDetails ? (
-              <>
-                {(footerStatus || activitySummary || view.warningSummary) ? <span className="text-muted-foreground/50">·</span> : null}
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-expanded={detailsOpen}
-                  onClick={() => setDetailsOpen((open) => !open)}
-                >
-                  <span>执行过程</span>
-                  {detailsOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-                </button>
-              </>
-            ) : null}
-            {timestamp ? (
-              <>
-                {(footerStatus || activitySummary || view.warningSummary || hasDetails) ? <span className="text-muted-foreground/50">·</span> : null}
-                <span>{timestamp}</span>
-              </>
-            ) : null}
+        {!selection && view.status === "running" ? (
+          <div className="flex items-center gap-2 text-xs leading-5 text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin text-primary" />
+            <span>{view.flags?.runningWithResult ? "仍在继续处理" : activitySummary || "正在处理你的请求"}</span>
           </div>
+        ) : null}
+
+        {!selection && decisionNotice ? (
+          <div className="flex min-w-0 items-start gap-2 text-xs leading-5 text-warning-fg">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+            <span className="min-w-0 break-words">{decisionNotice}</span>
+          </div>
+        ) : null}
+
+        {hasDetails ? (
+          <button
+            type="button"
+            className="inline-flex w-fit items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-expanded={detailsOpen}
+            data-assistant-diagnostics-trigger="true"
+            onClick={() => setDetailsOpen((open) => !open)}
+          >
+            <span>查看执行详情</span>
+            {detailsOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          </button>
         ) : null}
       </div>
 
       {hasDetails ? (
         <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
           <CollapsibleContent>
-            <div className="mx-3 mb-3 space-y-1.5 rounded-[14px] bg-background/55 px-3 py-2">
+            <div className="mt-2 space-y-1.5 rounded-xl bg-surface-subtle/70 px-3 py-2">
               {view.warningDetails.map((item, index) => (
                 <div key={item.key} className="flex min-w-0 gap-2 text-[11px] leading-5 text-warning-fg">
                   <span className="shrink-0 text-warning-fg/70">{index + 1}.</span>
@@ -444,6 +528,9 @@ export function AssistantTurnCard({
                   </span>
                 </div>
               ))}
+              {timestamp ? (
+                <div className="pt-1 text-[11px] text-muted-foreground/70">{timestamp}</div>
+              ) : null}
             </div>
           </CollapsibleContent>
         </Collapsible>

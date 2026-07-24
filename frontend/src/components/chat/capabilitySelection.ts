@@ -41,12 +41,13 @@ export function currentCapabilitySelection(
 
 export function parseCapabilitySelectionOrdinal(input: string): number | null {
   const value = String(input || "").trim();
+  const ordinal = "(20|1[0-9]|[1-9])";
   const patterns = [
-    /^([1-5])$/,
-    /^第\s*([1-5])\s*个$/,
-    /^选\s*([1-5])$/,
-    /^选\s*第\s*([1-5])\s*个$/,
-    /^选择\s*第\s*([1-5])\s*个$/,
+    new RegExp(`^${ordinal}$`),
+    new RegExp(`^第\\s*${ordinal}\\s*个$`),
+    new RegExp(`^选\\s*${ordinal}$`),
+    new RegExp(`^选\\s*第\\s*${ordinal}\\s*个$`),
+    new RegExp(`^选择\\s*第\\s*${ordinal}\\s*个$`),
   ];
   for (const pattern of patterns) {
     const match = pattern.exec(value);

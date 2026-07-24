@@ -99,14 +99,6 @@ export type PrimaryArtifactEntry = {
   panelData: RunSkillPanelData;
 };
 
-export type PrimaryArtifactAutoOpenOptions = {
-  isInitialHistoryMessage: boolean;
-  hydrated: boolean;
-  artifactPanelOpen: boolean;
-  autoOpenBlocked: boolean;
-  alreadyAutoOpened: boolean;
-};
-
 export type DeriveMessageBlocksInput = {
   message: MessageLike;
   isStreaming: boolean;
@@ -334,19 +326,6 @@ export function shouldSuppressDuplicateTextBlock(
   const duplicate = block.duplicateOfToolOutput;
   if (!duplicate) return false;
   return visibleArtifactEntryIds.has(duplicate.artifactId);
-}
-
-export function shouldAutoOpenPrimaryArtifactEntry(
-  entry: PrimaryArtifactEntry | null | undefined,
-  options: PrimaryArtifactAutoOpenOptions,
-): entry is PrimaryArtifactEntry {
-  if (!entry) return false;
-  if (options.isInitialHistoryMessage) return false;
-  if (!options.hydrated) return false;
-  if (options.artifactPanelOpen) return false;
-  if (options.autoOpenBlocked) return false;
-  if (options.alreadyAutoOpened) return false;
-  return true;
 }
 
 function shouldParseArtifactSegments(params: {

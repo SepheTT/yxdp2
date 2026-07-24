@@ -20,6 +20,7 @@ import {
   type LiveArtifactPreview,
 } from "./liveArtifactPreview";
 import type {
+  ChatArtifactBlock,
   ChatMessageBlock,
   ChatTextBlock,
   ChatToolBlock,
@@ -42,6 +43,14 @@ export type TurnStatus =
   | "failed"
   | "blocked"
   | "cancelled";
+
+export type PrimaryContentKind =
+  | "text"
+  | "grounded_answer"
+  | "result_group"
+  | "selection_prompt"
+  | "progress"
+  | "failure";
 
 export const SUMMARY_MAX_CHARS = 220;
 
@@ -148,7 +157,7 @@ export type TurnBody = {
 
 export type ResultUnit = {
   key: string;
-  kind: "panel" | "artifact" | "run_file" | "hidden_download";
+  kind: "panel" | "artifact" | "run_file" | "hidden_download" | "inline_artifact";
   label?: string;
   panelKey?: string;
   artifactId?: string;
@@ -156,6 +165,8 @@ export type ResultUnit = {
   path?: string;
   hiddenDownloadKey?: string;
   primary?: boolean;
+  sourceBlockIds: string[];
+  inlineArtifact?: ChatArtifactBlock;
 };
 
 export type AutoOpenCandidate =
@@ -178,6 +189,10 @@ export type AutoOpenCandidate =
 export type AssistantTurnView = {
   kind: TurnKind;
   status: TurnStatus;
+  primaryContent: {
+    kind: PrimaryContentKind;
+    sourceBlockIds: string[];
+  };
   displayTitle?: string;
   summary?: string;
   bodies: TurnBody[];
@@ -188,6 +203,10 @@ export type AssistantTurnView = {
   warnings: TurnWarning[];
   warningSummary?: TurnWarningSummary;
   warningDetails: TurnWarning[];
+  diagnostics: {
+    warnings: TurnWarning[];
+    activity: ActivityDetail[];
+  };
   resultUnits: ResultUnit[];
   flags?: {
     cancelledWithResult?: boolean;
@@ -288,6 +307,10 @@ function textBlocks(blocks: ChatMessageBlock[]): ChatTextBlock[] {
 
 function toolBlocks(blocks: ChatMessageBlock[]): ChatToolBlock[] {
   return blocks.filter((block): block is ChatToolBlock => block.type === "tool");
+}
+
+function artifactBlocks(blocks: ChatMessageBlock[]): ChatArtifactBlock[] {
+  return blocks.filter((block): block is ChatArtifactBlock => block.type === "artifact");
 }
 
 function toolCallIdOf(block: ChatToolBlock): string {
@@ -468,8 +491,8 @@ function summarizeWarnings(warnings: TurnWarning[]): TurnWarningSummary | undefi
     severityRank(item.severity) > severityRank(current) ? item.severity : current
   ), "notice");
   const text = count > 1
-    ? `${primary.title}，共 ${count} 条提示，详情见执行过程。`
-    : `${primary.title}，详情见执行过程。`;
+    ? `${primary.title}，另有 ${count - 1} 项限制`
+    : primary.title;
   return {
     text,
     count,
@@ -496,6 +519,8 @@ function mergeResultUnit(existing: ResultUnit, unit: Omit<ResultUnit, "key">): R
     path: existing.path || unit.path,
     hiddenDownloadKey: existing.hiddenDownloadKey || unit.hiddenDownloadKey,
     primary: existing.primary || unit.primary,
+    sourceBlockIds: Array.from(new Set([...existing.sourceBlockIds, ...unit.sourceBlockIds])),
+    inlineArtifact: existing.inlineArtifact || unit.inlineArtifact,
   };
 }
 
@@ -566,6 +591,18 @@ function isGenericPanelTitle(value: string | undefined): boolean {
     || title === "已生成结果"
     || title === "技能输出"
     || normalized === "artifact";
+}
+
+function isLegacyDefaultAgentChatInline(
+  parsed: RunSkillResultPayload | null,
+  toolCallId: string,
+): boolean {
+  if (!parsed || cleanString(parsed.answer_surface) || parsed.answer_projection) return false;
+  if (!cleanString(parsed.output) || parsed.inline_artifact) return false;
+  if (Array.isArray(parsed.artifacts) && parsed.artifacts.length > 0) return false;
+  const metas = Array.isArray(parsed.artifact_metas) ? parsed.artifact_metas : [];
+  if (metas.length !== 1 || !isGenericPanelTitle(metas[0]?.title)) return false;
+  return buildRunSkillPanelData(parsed, toolCallId) === null;
 }
 
 function panelFromMeta(meta: ArtifactMeta, toolCallId: string): ArtifactPanelData | null {
@@ -735,7 +772,10 @@ function analyzeTool(
   const toolName = cleanString(block.invocation.toolName);
   const parsed = parseRunSkillResult(block.invocation.result);
   const isDefaultAgentChatInline = toolName === "default_agent"
-    && cleanString(parsed?.answer_surface).toLowerCase() === "chat_inline";
+    && (
+      cleanString(parsed?.answer_surface).toLowerCase() === "chat_inline"
+      || isLegacyDefaultAgentChatInline(parsed, toolCallId)
+    );
   const panels: ArtifactPanelData[] = [];
 
   addPanelUnique(panels, !isDefaultAgentChatInline && preview ? panelForPreview(preview) : null);
@@ -758,10 +798,12 @@ function analyzeTool(
     ...traceWarnings(parsed, toolCallId),
     ...progressWarnings(block, toolCallId),
   ]);
-  const details = uniqueByKey([
-    ...traceDetails(parsed, toolCallId),
-    ...progressDetails(block, toolCallId),
-  ]);
+  const details = isDefaultAgentChatInline
+    ? []
+    : uniqueByKey([
+        ...traceDetails(parsed, toolCallId),
+        ...progressDetails(block, toolCallId),
+      ]);
   const statusHints = runStatusHints(block, parsed);
   const hasUsableResult = Boolean(
     panels.length > 0
@@ -875,16 +917,14 @@ function panelSummary(panel: ArtifactPanelData | null | undefined): string {
 }
 
 function bodyFromTool(tool: ToolAnalysis): TurnBody | null {
-  const isDefaultAgentChatInline = tool.toolName === "default_agent"
-    && cleanString(tool.parsed?.answer_surface).toLowerCase() === "chat_inline";
-  if (tool.toolName !== "run_skill" && !isDefaultAgentChatInline) return null;
+  if (tool.toolName !== "run_skill" && !tool.isDefaultAgentChatInline) return null;
   if (!tool.formattedOutput || !tool.formattedOutputType) return null;
   if (tool.panels.length > 0) return null;
   return {
     key: `${tool.toolCallId}:formatted-output`,
     type: tool.formattedOutputType,
     content: tool.formattedOutput,
-    title: isDefaultAgentChatInline ? undefined : cleanString(tool.parsed?.skill_name) || "技能输出",
+    title: tool.isDefaultAgentChatInline ? undefined : cleanString(tool.parsed?.skill_name) || "技能输出",
     charCount: tool.formattedOutput.length,
   };
 }
@@ -957,12 +997,25 @@ function deriveStatus(params: {
   warnings: TurnWarning[];
   tools: ToolAnalysis[];
   isActiveTurn: boolean;
+  diagnosticTools?: ChatToolBlock[];
 }): { status: TurnStatus; flags: AssistantTurnView["flags"] } {
-  const { hasUsableResult, warnings, tools, isActiveTurn } = params;
-  const running = isActiveTurn && tools.some((tool) => tool.statusHints.running);
+  const { hasUsableResult, warnings, tools, isActiveTurn, diagnosticTools = [] } = params;
+  const diagnosticStatuses = diagnosticTools.map((block) => ({
+    invocation: cleanString(block.invocation.state).toLowerCase(),
+    progress: cleanString(block.runProgress?.status).toLowerCase(),
+  }));
+  const diagnosticRunning = diagnosticStatuses.some(({ invocation, progress }) => (
+    (invocation && invocation !== "result")
+    || (progress && !TERMINAL_STATUSES.has(progress))
+  ));
+  const diagnosticFailed = diagnosticStatuses.some(({ invocation, progress }) => (
+    ["failed", "error", "blocked"].includes(invocation)
+    || ["failed", "error", "blocked"].includes(progress)
+  ));
+  const running = isActiveTurn && (tools.some((tool) => tool.statusHints.running) || diagnosticRunning);
   const cancelled = tools.some((tool) => tool.statusHints.cancelled);
   const blocked = tools.some((tool) => tool.statusHints.blocked);
-  const failed = tools.some((tool) => tool.statusHints.failed);
+  const failed = tools.some((tool) => tool.statusHints.failed) || diagnosticFailed;
   const postCancelRemnant = tools.some((tool) => tool.statusHints.postCancelRemnant);
   const flags: AssistantTurnView["flags"] = {};
 
@@ -1012,12 +1065,17 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
       : true
   );
   const assistantText = textBlocks(input.blocks).filter((block) => cleanString(block.text));
+  const assistantArtifacts = artifactBlocks(input.blocks);
   const allToolBlocks = toolBlocks(input.blocks);
   const previews = input.artifactPreviewByToolCallId ?? {};
   const analyses = allToolBlocks
     .filter((block) => isRecognizedTurnTool(block))
     .map((block) => analyzeTool(block, previews[toolCallIdOf(block)]));
   const consumedTools = analyses.filter((tool) => tool.shouldConsume);
+  const diagnosticToolBlocks = allToolBlocks.filter((block) => (
+    !block.hiddenPinnedRun
+    && !isRecognizedTurnTool(block)
+  ));
   const hasConsumedTool = consumedTools.length > 0;
 
   const actions: TurnAction[] = [];
@@ -1037,6 +1095,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
         runId: panel.storedArtifact?.runId,
         path: panel.storedArtifact?.filename,
         primary: resultUnitMap.size === 0,
+        sourceBlockIds: [tool.block.id],
       });
     }
     for (const artifact of tool.artifacts) {
@@ -1048,6 +1107,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
         path: artifact.path || artifact.name,
         hiddenDownloadKey: key,
         primary: resultUnitMap.size === 0,
+        sourceBlockIds: [tool.block.id],
       });
     }
     if (tool.panelData?.storedArtifact) {
@@ -1062,8 +1122,20 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
         path: tool.panelData.storedArtifact.filename,
         hiddenDownloadKey: hiddenDownloadKey(tool.panelData.storedArtifact.runId, tool.panelData.storedArtifact.filename),
         primary: resultUnitMap.size === 0,
+        sourceBlockIds: [tool.block.id],
       });
     }
+  }
+
+  for (const block of assistantArtifacts) {
+    addResultUnit(resultUnitMap, {
+      kind: "inline_artifact",
+      label: block.segment.title || block.meta?.title || "Artifact",
+      artifactId: block.meta?.artifact_id || block.artifactId,
+      primary: resultUnitMap.size === 0,
+      sourceBlockIds: [block.id],
+      inlineArtifact: block,
+    });
   }
 
   for (const entry of hiddenDownloads) {
@@ -1077,6 +1149,9 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
         path: artifact.path || artifact.name,
         hiddenDownloadKey: key,
         primary: resultUnitMap.size === 0,
+        sourceBlockIds: allToolBlocks
+          .filter((block) => toolCallIdOf(block) === entry.toolCallId)
+          .map((block) => block.id),
       });
     }
   }
@@ -1091,7 +1166,23 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
 
   const warnings = uniqueByKey(consumedTools.flatMap((tool) => tool.warnings));
   const warningSummary = summarizeWarnings(warnings);
-  const activityDetails = uniqueByKey(consumedTools.flatMap((tool) => tool.details));
+  const diagnosticToolDetails = diagnosticToolBlocks.flatMap((block) => {
+    const toolCallId = toolCallIdOf(block);
+    const toolName = cleanString(block.invocation.toolName) || "unknown";
+    const state = cleanString(block.runProgress?.status) || cleanString(block.invocation.state);
+    const item = detail(
+      `${toolCallId}:diagnostic`,
+      `工具：${toolName}`,
+      state ? `状态：${state}` : undefined,
+      state,
+      statusTone(state.toLowerCase()),
+    );
+    return item ? [item] : [];
+  });
+  const activityDetails = uniqueByKey([
+    ...consumedTools.flatMap((tool) => tool.details),
+    ...diagnosticToolDetails,
+  ]);
   const bodies = consumedTools.map(bodyFromTool).filter((body): body is TurnBody => Boolean(body));
   const hasDefaultAgentChatInlineBody = consumedTools.some((tool) => (
     tool.isDefaultAgentChatInline
@@ -1119,7 +1210,13 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     || bodies.length > 0
     || consumedTools.some((tool) => tool.hasUsableResult)
   );
-  const { status, flags } = deriveStatus({ hasUsableResult, warnings, tools: consumedTools, isActiveTurn });
+  const { status, flags } = deriveStatus({
+    hasUsableResult,
+    warnings,
+    tools: consumedTools,
+    isActiveTurn,
+    diagnosticTools: diagnosticToolBlocks,
+  });
 
   const plainEligible = input.message.role === "assistant"
     && !hasConsumedTool
@@ -1127,7 +1224,8 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     && panels.length === 0
     && actions.length === 0
     && activityDetails.length === 0
-    && hiddenDownloads.length === 0;
+    && hiddenDownloads.length === 0
+    && assistantArtifacts.length === 0;
 
   const consumedBlockIds = new Set<string>();
   const consumedToolCallIds = new Set<string>();
@@ -1135,6 +1233,15 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     for (const tool of consumedTools) {
       consumedBlockIds.add(tool.block.id);
       consumedToolCallIds.add(tool.toolCallId);
+    }
+    for (const block of diagnosticToolBlocks) {
+      consumedBlockIds.add(block.id);
+      consumedToolCallIds.add(toolCallIdOf(block));
+    }
+    for (const unit of resultUnits) {
+      for (const sourceBlockId of unit.sourceBlockIds) {
+        consumedBlockIds.add(sourceBlockId);
+      }
     }
     if (hasConsumedTool || hasUsableResult || warnings.length > 0 || hiddenDownloads.length > 0) {
       for (const block of assistantText) {
@@ -1182,10 +1289,22 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     : kind === "activity" || kind === "error"
       ? statusTitle(status)
       : undefined;
+  const primaryContentKind: PrimaryContentKind = kind === "error"
+    ? "failure"
+    : kind === "artifact_result" || kind === "artifact_group"
+      ? "result_group"
+      : kind === "activity"
+        ? "progress"
+        : "text";
+  const primarySourceBlockIds = Array.from(consumedBlockIds);
 
   return {
     kind,
     status,
+    primaryContent: {
+      kind: primaryContentKind,
+      sourceBlockIds: primarySourceBlockIds,
+    },
     displayTitle,
     summary,
     bodies,
@@ -1196,6 +1315,10 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     warnings,
     warningSummary,
     warningDetails: warnings,
+    diagnostics: {
+      warnings,
+      activity: activityDetails,
+    },
     resultUnits: resultUnits.map((unit) => ({
       ...unit,
       primary: unit.primary || Boolean(primaryPanel && unit.panelKey && unit.panelKey === panelKeyForPanelData(primaryPanel)),
