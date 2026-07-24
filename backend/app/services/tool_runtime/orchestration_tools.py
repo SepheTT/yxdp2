@@ -250,6 +250,59 @@ def display_request_skill_selection(args: dict[str, Any], payload: dict[str, Any
     return result
 
 
+def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, Any] | None:
+    """Build an explicit host-owned CTA after the model declines to decide.
+
+    This does not infer semantic fit, parse model prose, or dispatch a Skill.
+    It only revalidates the exact delivered snapshot and asks the user to choose.
+    """
+
+    state = dispatch_ctx.capability_decision_state
+    if (
+        not state.enabled
+        or state.phase != "delivered"
+        or state.decision_path_committed
+        or state.terminal
+    ):
+        return None
+
+    current = _project_capabilities(run_ctx, dispatch_ctx)
+    candidates: list[dict[str, Any]] = []
+    for skill_id, delivered in state.delivered_candidates.items():
+        row = current.get(skill_id)
+        availability = row.get("availability") if isinstance(row, dict) else {}
+        if (
+            not isinstance(row, dict)
+            or not isinstance(availability, dict)
+            or not bool(availability.get("can_launch"))
+            or str(row.get("resolved_version_id") or "")
+            != str(delivered.get("resolved_version_id") or "")
+        ):
+            continue
+        candidates.append(_selection_candidate(row))
+
+    if not candidates:
+        return None
+
+    candidates = candidates[:20]
+    reason = "ambiguous" if len(candidates) > 1 else "confirmation_required"
+    state.terminalize("host_recovery_selection_required")
+    return {
+        "ok": True,
+        "code": "host_capability_selection_required",
+        "terminal": True,
+        "terminal_reason": "host_recovery_selection_required",
+        "decision_source": "host_recovery_after_capability_non_decision",
+        "model_action": False,
+        "selection": {
+            "reason": reason,
+            "candidates": candidates,
+        },
+        "display_title": "请选择能力",
+        "display_summary": f"提供 {len(candidates)} 个已重新校验的候选",
+    }
+
+
 def _version_is_runnable(version: dict[str, Any] | None) -> bool:
     if not version:
         return False

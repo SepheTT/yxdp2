@@ -255,7 +255,7 @@ function buildSelection(events: RunProgressEvent[]): AgentActivitySelection | un
     const rawReason = cleanString(selection.reason);
     if (rawReason !== "ambiguous" && rawReason !== "confirmation_required") continue;
     const rawCandidates = Array.isArray(selection.candidates) ? selection.candidates : [];
-    const candidates = rawCandidates.slice(0, 5).flatMap((value) => {
+    const candidates = rawCandidates.slice(0, 20).flatMap((value) => {
       const candidate = asRecord(value);
       const skillId = cleanString(candidate.skill_id);
       const name = userCopy(candidate.skill_name);

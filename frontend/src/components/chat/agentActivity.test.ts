@@ -291,6 +291,39 @@ test("structured skill selection exposes only sanitized CTA candidates", () => {
   assert(JSON.stringify(view.selection?.candidates) === JSON.stringify(expected), "unexpected candidate projection");
 });
 
+test("host recovery selection keeps all delivered CTA candidates without projecting provenance fields", () => {
+  const candidates = Array.from({ length: 6 }, (_, index) => ({
+    skill_id: `skill-${index + 1}`,
+    skill_name: `能力${index + 1}`,
+    execution_route: "child_run",
+  }));
+  const view = buildAgentActivityView({
+    runId: "run-host-recovery",
+    status: "success",
+    events: [event({
+      seq: 1,
+      event_type: "capability_selection_required",
+      status: "done",
+      payload: {
+        decision_source: "host_recovery_after_capability_non_decision",
+        model_action: false,
+        selection: {
+          reason: "ambiguous",
+          candidates,
+        },
+      },
+    })],
+  }, { isComplete: true });
+
+  assert(view.selection?.candidates.length === 6, "host recovery must not hide the sixth candidate");
+  assert(
+    view.selection?.candidates.every((candidate) => Object.keys(candidate).every(
+      (key) => ["skillId", "name", "description", "executionRoute", "preferredEntryShell"].includes(key),
+    )) ?? false,
+    "host provenance must stay outside the public candidate projection",
+  );
+});
+
 test("entry shell terminal projects a direct navigation CTA", () => {
   const view = buildAgentActivityView(progress([
     event({
