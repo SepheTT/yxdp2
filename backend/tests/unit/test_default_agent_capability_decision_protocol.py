@@ -214,6 +214,67 @@ class CapabilityDecisionStateTests(unittest.TestCase):
         self.assertEqual(projected["status"], "success")
         self.assertEqual(projected["output"], "这是子技能的真实文本结果。")
 
+    def test_child_terminal_success_projection_does_not_treat_text_artifact_as_file(
+        self,
+    ) -> None:
+        from app.services.deep_agent_tool_runtime_service import _project_terminal_child_result
+
+        output = "请补充 PPT 的主题、受众、页数和风格。"
+        projected = _project_terminal_child_result(
+            {
+                "ok": True,
+                "terminal": True,
+                "terminal_reason": "child_skill_success",
+                "child_run_id": "child-clarification",
+                "skill_name": "PPT Skill",
+                "status": "success",
+                "output": output,
+                "artifacts": [],
+                "artifact_metas": [
+                    {
+                        "artifact_id": "artifact-output",
+                        "title": "PPT Skill 输出",
+                        "content_type": "markdown",
+                    }
+                ],
+            }
+        )
+
+        self.assertEqual(projected["status"], "success")
+        self.assertEqual(projected["output"], output)
+        self.assertNotIn("文件已生成", projected["output"])
+
+    def test_child_terminal_success_projection_keeps_inline_file_evidence(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _project_terminal_child_result
+
+        projected = _project_terminal_child_result(
+            {
+                "ok": True,
+                "terminal": True,
+                "terminal_reason": "child_skill_success",
+                "child_run_id": "child-inline",
+                "skill_name": "HTML Skill",
+                "status": "success",
+                "output": "HTML 已展示。",
+                "inline_artifact": {
+                    "kind": "stored_html",
+                    "source": "stdout_html",
+                    "filename": "_chat_output.html",
+                },
+                "artifact_metas": [
+                    {
+                        "artifact_id": "artifact-html",
+                        "title": "HTML Skill 输出",
+                        "content_type": "html",
+                    }
+                ],
+            }
+        )
+
+        self.assertEqual(projected["status"], "success")
+        self.assertIn("_chat_output.html", projected["output"])
+        self.assertIn("已生成并登记", projected["output"])
+
     def test_child_terminal_failure_trace_omits_partial_artifacts(self) -> None:
         from app.services.deep_agent_tool_runtime_service import _terminal_trace_snapshot
 

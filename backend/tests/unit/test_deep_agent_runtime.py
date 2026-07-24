@@ -2297,6 +2297,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("summer-intro.pptx", result["output"])
         self.assertIn("已生成并登记", result["output"])
         self.assertNotIn("create_rich_artifact", result["output"])
+        self.assertNotIn("terminal_child_success_projected", result["warnings"])
         self.assertEqual(result["trace"]["terminal_result"]["status"], "success")
         self.assertEqual(
             result["trace"]["steps"][-1]["tool"],

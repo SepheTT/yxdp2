@@ -196,17 +196,38 @@ def _project_terminal_child_result(payload: dict[str, Any] | None) -> dict[str, 
                     names.append(display_name)
             return names
 
-        registered_names = _artifact_names("artifact_metas")
         generated_names = _artifact_names("artifacts")
-        if registered_names:
-            shown_names = "、".join(registered_names[:5])
-            if len(registered_names) > 5:
-                shown_names += f" 等 {len(registered_names)} 个文件"
+        inline_file_names: list[str] = []
+        inline_artifact = terminal.get("inline_artifact")
+        if isinstance(inline_artifact, dict) and (
+            str(inline_artifact.get("source") or "") in {"artifact_file", "stdout_html"}
+            or str(inline_artifact.get("kind") or "") in {"stored_html", "stored_svg"}
+        ):
+            inline_name = runtime_filename_only(
+                inline_artifact.get("filename")
+                or inline_artifact.get("name")
+                or inline_artifact.get("path")
+                or inline_artifact.get("title")
+            )
+            if inline_name:
+                inline_file_names.append(inline_name)
+        file_names = generated_names + [
+            name for name in inline_file_names if name not in generated_names
+        ]
+        registered_names = _artifact_names("artifact_metas")
+        registration_proven = bool(
+            set(file_names).intersection(registered_names)
+            or (inline_file_names and registered_names)
+        )
+        if file_names and registration_proven:
+            shown_names = "、".join(file_names[:5])
+            if len(file_names) > 5:
+                shown_names += f" 等 {len(file_names)} 个文件"
             output = f"子技能「{skill_name}」已执行成功，文件已生成并登记：{shown_names}。"
-        elif generated_names:
-            shown_names = "、".join(generated_names[:5])
-            if len(generated_names) > 5:
-                shown_names += f" 等 {len(generated_names)} 个文件"
+        elif file_names:
+            shown_names = "、".join(file_names[:5])
+            if len(file_names) > 5:
+                shown_names += f" 等 {len(file_names)} 个文件"
             output = f"子技能「{skill_name}」已执行成功，文件已生成：{shown_names}。"
         else:
             output = str(terminal.get("output") or "").strip()
@@ -3440,12 +3461,8 @@ def run_tool_runtime_agent(
                         terminal_status = terminal_projection["status"]
                         terminal_error = terminal_projection["error"]
                         output_text = terminal_projection["output"]
-                        warning = (
-                            "terminal_child_success_projected"
-                            if terminal_status == "success"
-                            else "terminal_child_failure_projected"
-                        )
-                        warnings.append(warning)
+                        if terminal_status != "success":
+                            warnings.append("terminal_child_failure_projected")
                         trace_steps.append(
                             {
                                 "step": round_idx + 1,
