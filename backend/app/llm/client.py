@@ -14,7 +14,11 @@ from pydantic import BaseModel, ValidationError
 from app.core.config import get_settings
 from app.core.database import get_conn
 from app.llm.prompt_loader import load_prompt
-from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
+from app.llm.request_options import (
+    apply_llm_request_options,
+    is_qwen36_model,
+    qwen36_thinking_metadata,
+)
 from app.services.llm_registry_service import (
     AuditWriteFailed,
     ProviderNotConfigured,
@@ -100,6 +104,7 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "chart_qc_0603_map_builder": 4000,
         "chart_qc_0603_fact_extractor": 3000,
         "chart_qc_0603_review": 5000,
+        "document_rag_answerability_v2": 2400,
     }
     if task_name in explicit_budgets:
         return max(200, explicit_budgets[task_name])
@@ -162,9 +167,17 @@ class LLMClient:
         seed: int | None = None,
         top_p: float | None = None,
         deterministic: bool = False,
+        response_json_schema: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         allowed_tools = allowed_tools or []
-        system_prompt = load_prompt("system", "base")
+        system_prompt = load_prompt(
+            "system",
+            (
+                "document_rag_answerability_v2"
+                if task_name == "document_rag_answerability_v2"
+                else "base"
+            ),
+        )
         task_prompt = load_prompt("tasks", task_name)
         template_prompt = load_prompt("templates", "json_output")
 
@@ -174,6 +187,7 @@ class LLMClient:
             "template": template_prompt,
             "context": context,
             "allowed_tools": allowed_tools,
+            "response_json_schema": response_json_schema,
         }
         prompt_hash = hashlib.sha256(json.dumps(prompt_bundle, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
         effective_model_name = model_override or self.settings.llm_model_name
@@ -261,6 +275,8 @@ class LLMClient:
                 raw, tool_calls, reasoning_details = self._remote_response(
                     task_name=task_name,
                     context=context,
+                    output_model=output_model,
+                    response_json_schema=response_json_schema,
                     system_prompt=system_prompt,
                     task_prompt=task_prompt,
                     template_prompt=template_prompt,
@@ -334,6 +350,8 @@ class LLMClient:
         *,
         task_name: str,
         context: Dict[str, Any],
+        output_model: Type[BaseModel] | None = None,
+        response_json_schema: dict[str, Any] | None = None,
         system_prompt: str,
         task_prompt: str,
         template_prompt: str,
@@ -354,6 +372,7 @@ class LLMClient:
             }
             for tool in allowed_tools
         ]
+        structured_output_tool_name: str | None = None
 
         controls = generation_controls or _generation_controls(self.settings)
         max_tokens = _task_max_tokens(task_name, self.settings.llm_max_tokens)
@@ -371,12 +390,47 @@ class LLMClient:
             "max_tokens": max_tokens,
             "response_format": {"type": "json_object"},
         }
+        effective_response_schema = response_json_schema
+        if (
+            effective_response_schema is None
+            and task_name == "document_rag_answerability_v2"
+            and output_model is not None
+        ):
+            effective_response_schema = output_model.model_json_schema()
+        if effective_response_schema is not None:
+            structured_output_tool_name = "submit_default_agent_kb_decision_v2"
+            tools.append({
+                "type": "function",
+                "function": {
+                    "name": structured_output_tool_name,
+                    "description": (
+                        "必须调用此函数提交 Default Agent KB v2 的唯一结构化证据判定；"
+                        "不要在普通 content 中回答，参数必须严格满足给定 schema。"
+                    ),
+                    "parameters": effective_response_schema,
+                },
+            })
+            payload["messages"][0]["content"] += (
+                "\n\n你必须调用 submit_default_agent_kb_decision_v2 函数提交结果；"
+                "不要在普通消息 content 中输出答案。"
+            )
+            payload.pop("response_format", None)
         if controls.get("seed") is not None:
             payload["seed"] = controls["seed"]
         if tools:
             payload["tools"] = tools
-            payload["tool_choice"] = "auto"
+            payload["tool_choice"] = (
+                {
+                    "type": "function",
+                    "function": {"name": structured_output_tool_name},
+                }
+                if structured_output_tool_name
+                else "auto"
+            )
         qwen36_mode, qwen36_source = get_effective_qwen36_thinking_mode(settings=self.settings)
+        if structured_output_tool_name and is_qwen36_model(str(payload["model"])):
+            qwen36_mode = "disabled"
+            qwen36_source = "structured_output_required"
         apply_llm_request_options(
             payload,
             model_name=str(payload["model"]),
@@ -384,6 +438,10 @@ class LLMClient:
             reasoning_split=self.settings.llm_reasoning_split,
             legacy_enable_thinking=getattr(self.settings, "llm_enable_thinking", False),
         )
+        if structured_output_tool_name and is_qwen36_model(str(payload["model"])):
+            # The Chocwell gateway requires both transports to exit thinking mode
+            # before it accepts a directed function tool_choice.
+            payload["enable_thinking"] = False
         qwen36_meta = qwen36_thinking_metadata(
             model_name=str(payload["model"]),
             qwen36_thinking_mode=qwen36_mode,
@@ -493,14 +551,35 @@ class LLMClient:
         message = body.get("choices", [{}])[0].get("message", {})
         content = message.get("content")
         parsed: Dict[str, Any] = {}
+        raw_tool_calls = message.get("tool_calls", []) or []
+        if structured_output_tool_name:
+            structured_call = next(
+                (
+                    call
+                    for call in raw_tool_calls
+                    if call.get("function", {}).get("name")
+                    == structured_output_tool_name
+                ),
+                None,
+            )
+            arguments = (
+                structured_call.get("function", {}).get("arguments")
+                if isinstance(structured_call, dict)
+                else None
+            )
+            if isinstance(arguments, str):
+                parsed = _loads_jsonish_object(arguments)
+            elif isinstance(arguments, dict):
+                parsed = arguments
         if isinstance(content, str):
-            try:
-                parsed = _loads_jsonish_object(content)
-            except json.JSONDecodeError:
-                parsed = {"overall_summary": content, "overall_risk_level": "medium"}
+            if not parsed:
+                try:
+                    parsed = _loads_jsonish_object(content)
+                except json.JSONDecodeError:
+                    parsed = {"overall_summary": content, "overall_risk_level": "medium"}
 
         tool_calls: List[dict[str, Any]] = []
-        for call in message.get("tool_calls", []) or []:
+        for call in raw_tool_calls:
             tool_calls.append(
                 {
                     "name": call.get("function", {}).get("name", "unknown"),
@@ -581,6 +660,40 @@ class LLMClient:
                 raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
 
     def _mock_response(self, task_name: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        if task_name == "document_rag_answerability_v2":
+            question_units = [
+                {
+                    "question_unit_id": str(
+                        (item or {}).get("question_unit_id") or ""
+                    ).strip(),
+                    "text": str((item or {}).get("text") or "").strip(),
+                }
+                for item in (context.get("question_units") or [])
+                if isinstance(item, dict)
+                and str((item or {}).get("question_unit_id") or "").strip()
+                and str((item or {}).get("text") or "").strip()
+            ]
+            if not question_units:
+                question_units = [{
+                    "question_unit_id": "q1",
+                    "text": str(context.get("question") or "当前问题"),
+                }]
+            return {
+                "contract_version": "default_agent_kb_decision_v2",
+                "decision_status": "ok",
+                "answerability": "none",
+                "resolved_claims": [],
+                "unresolved_claims": [
+                    {
+                        "question_unit_id": item["question_unit_id"],
+                        "text": item["text"],
+                        "reason": "not_found",
+                    }
+                    for item in question_units
+                ],
+                "clarifying_question": "",
+            }
+
         if task_name == "skill_platform_product_intent_resolution":
             return {
                 "product_id": None,

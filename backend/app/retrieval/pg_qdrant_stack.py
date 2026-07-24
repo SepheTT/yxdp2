@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Optional
+import time
+from typing import Any, Callable, Optional
 
 from app.core.config import get_settings
 from app.retrieval.pg_fts import ensure_pg_schema, pg_available, search_retrieval_chunks_fts, upsert_retrieval_chunks
@@ -192,6 +193,11 @@ def search_document_source_hybrid(
     query: str,
     top_k: int = 40,
     conn: Any | None = None,
+    query_vector: list[float] | None = None,
+    query_vector_is_authoritative: bool = False,
+    query_embedding_status: str | None = None,
+    deadline_monotonic: float | None = None,
+    semantic_enabled: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Hybrid search over only the explicitly eligible source parse runs."""
     exact_run_ids = list(
@@ -210,12 +216,35 @@ def search_document_source_hybrid(
         run_ids=exact_run_ids,
         limit=candidate_limit,
         conn=conn,
+        deadline_monotonic=deadline_monotonic,
     )
+    if not semantic_enabled:
+        return lexical[:top_k], {
+            "retrieval_mode": "lexical_only",
+            "semantic_ready": False,
+            "embedding_status": "skipped_supplemental_lexical",
+        }
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        return lexical, {
+            "retrieval_mode": "lexical_only",
+            "semantic_ready": False,
+            "embedding_status": "retrieval_deadline_exceeded",
+        }
+    source_semantic_kwargs: dict[str, Any] = {
+        "query": query,
+        "run_ids": exact_run_ids,
+        "limit": candidate_limit,
+        "conn": conn,
+        "deadline_monotonic": deadline_monotonic,
+    }
+    if query_vector_is_authoritative:
+        source_semantic_kwargs.update({
+            "query_vector": query_vector,
+            "query_vector_is_authoritative": True,
+            "query_embedding_status": query_embedding_status,
+        })
     semantic, semantic_meta = search_document_source_semantic_remote(
-        query=query,
-        run_ids=exact_run_ids,
-        limit=candidate_limit,
-        conn=conn,
+        **source_semantic_kwargs
     )
     return _merge_hybrid_hits(lexical, semantic, top_k=top_k), semantic_meta
 
@@ -227,16 +256,34 @@ def search_kb_hybrid(
     top_k: int = 40,
     require_searchable: bool = True,
     conn: Any | None = None,
+    candidate_postprocessor: (
+        Callable[[str, list[dict[str, Any]], int], list[dict[str, Any]]] | None
+    ) = None,
+    candidate_pool_multiplier: int = 5,
+    query_vector: list[float] | None = None,
+    query_vector_is_authoritative: bool = False,
+    query_embedding_status: str | None = None,
+    deadline_monotonic: float | None = None,
+    semantic_enabled: bool = True,
 ) -> list[dict[str, Any]]:
     clean_doc_ids = [str(item).strip() for item in doc_ids if str(item).strip()]
     if not clean_doc_ids:
         return []
-    candidate_limit = min(max(top_k * 5, 40), 360)
+    candidate_limit = min(
+        max(top_k * max(1, int(candidate_pool_multiplier)), 40),
+        360,
+    )
     distilled_doc_ids: list[str] = []
     ordinary_doc_ids = clean_doc_ids
     version_by_doc: dict[str, dict[str, Any]] = {}
     strict_meta: dict[str, Any] | None = None
-    if conn is not None:
+    if (
+        conn is not None
+        and (
+            deadline_monotonic is None
+            or time.monotonic() < deadline_monotonic
+        )
+    ):
         from app.core.database import fetch_all
         from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
 
@@ -281,32 +328,73 @@ def search_kb_hybrid(
         limit=candidate_limit,
         require_searchable=require_searchable,
         conn=conn,
+        deadline_monotonic=deadline_monotonic,
     ) if lexical_doc_ids else []
 
     semantic: list[dict[str, Any]] = []
-    if ordinary_doc_ids:
-        semantic.extend(
-            search_semantic_remote(
-                query=query,
-                source_scope="kb",
-                doc_ids=ordinary_doc_ids,
-                limit=candidate_limit,
-                require_searchable=require_searchable,
-            )
+    if (
+        semantic_enabled
+        and
+        ordinary_doc_ids
+        and (
+            deadline_monotonic is None
+            or time.monotonic() < deadline_monotonic
         )
-    if distilled_doc_ids and conn is not None:
+    ):
+        ordinary_semantic_kwargs: dict[str, Any] = {
+            "query": query,
+            "source_scope": "kb",
+            "doc_ids": ordinary_doc_ids,
+            "limit": candidate_limit,
+            "require_searchable": require_searchable,
+            "deadline_monotonic": deadline_monotonic,
+        }
+        if query_vector_is_authoritative:
+            ordinary_semantic_kwargs.update({
+                "query_vector": query_vector,
+                "query_vector_is_authoritative": True,
+            })
+        semantic.extend(
+            search_semantic_remote(**ordinary_semantic_kwargs)
+        )
+    if (
+        semantic_enabled
+        and
+        distilled_doc_ids
+        and conn is not None
+        and (
+            deadline_monotonic is None
+            or time.monotonic() < deadline_monotonic
+        )
+    ):
+        distilled_semantic_kwargs: dict[str, Any] = {
+            "query": query,
+            "doc_ids": distilled_doc_ids,
+            "limit": candidate_limit,
+            "deadline_monotonic": deadline_monotonic,
+        }
+        if query_vector_is_authoritative:
+            distilled_semantic_kwargs.update({
+                "query_vector": query_vector,
+                "query_vector_is_authoritative": True,
+                "query_embedding_status": query_embedding_status,
+            })
         strict_hits, strict_meta = search_distilled_semantic_remote(
             conn,
-            query=query,
-            doc_ids=distilled_doc_ids,
-            limit=candidate_limit,
+            **distilled_semantic_kwargs,
         )
         for hit in strict_hits:
             allowed, _ = hard_context_allows(query, str(hit.get("text") or ""))
             if allowed:
                 semantic.append(hit)
 
-    ranked = _merge_hybrid_hits(lexical, semantic, top_k=top_k)
+    ranked = _merge_hybrid_hits(
+        lexical,
+        semantic,
+        top_k=candidate_limit if candidate_postprocessor is not None else top_k,
+    )
+    if candidate_postprocessor is not None:
+        ranked = candidate_postprocessor(query, ranked, top_k)
     if distilled_doc_ids:
         distilled_set = set(distilled_doc_ids)
         distilled_mode = str((strict_meta or {}).get("retrieval_mode") or "lexical_only")
@@ -315,11 +403,22 @@ def search_kb_hybrid(
             if str(hit.get("doc_id") or "") in distilled_set:
                 hit["_retrieval_mode"] = distilled_mode
                 hit["_embedding_status"] = embedding_status
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        # Distilled lexical rows require lifecycle/provenance hydration. If
+        # there is no budget left, fail those rows closed and retain only
+        # ordinary KB rows already bounded by the exact readable doc scope.
+        distilled_set = set(distilled_doc_ids)
+        return [
+            hit
+            for hit in ranked
+            if str(hit.get("doc_id") or "") not in distilled_set
+        ]
     return enrich_kb_search_hits(
         conn,
         ranked,
         version_by_doc=version_by_doc,
         distilled_doc_ids=set(distilled_doc_ids),
+        deadline_monotonic=deadline_monotonic,
     ) if conn is not None else ranked
 
 
@@ -329,9 +428,12 @@ def enrich_kb_search_hits(
     *,
     version_by_doc: dict[str, dict[str, Any]] | None = None,
     distilled_doc_ids: set[str] | None = None,
+    deadline_monotonic: float | None = None,
 ) -> list[dict[str, Any]]:
     """Attach exact projection evidence identities and fail V2 assets closed."""
     if not hits:
+        return []
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
         return []
     from app.core.database import fetch_all
     from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
@@ -355,6 +457,12 @@ def enrich_kb_search_hits(
     else:
         distilled_set = set(distilled_doc_ids)
         eligible_distilled_set = set(distilled_doc_ids)
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        return [
+            hit
+            for hit in hits
+            if str(hit.get("doc_id") or "") not in distilled_set
+        ]
     versions = dict(version_by_doc or {})
     unresolved = eligible_distilled_set - set(versions)
     if unresolved:
@@ -365,6 +473,12 @@ def enrich_kb_search_hits(
             doc_id = projected_kb_doc_id(str(version.get("version_id") or ""))
             if doc_id in unresolved:
                 versions[doc_id] = version
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        return [
+            hit
+            for hit in hits
+            if str(hit.get("doc_id") or "") not in distilled_set
+        ]
     wanted_assets = {
         projection_asset_id(str(hit.get("chunk_id") or ""))
         for hit in hits

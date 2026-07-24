@@ -39,6 +39,31 @@ class _FakeHttp:
         return _FakeResponse()
 
 
+class _StructuredFakeResponse(_FakeResponse):
+    def json(self) -> dict:
+        return {
+            "choices": [{
+                "message": {
+                    "content": None,
+                    "tool_calls": [{
+                        "type": "function",
+                        "function": {
+                            "name": "submit_default_agent_kb_decision_v2",
+                            "arguments": '{"ok": true}',
+                        },
+                    }],
+                },
+            }],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        }
+
+
+class _StructuredFakeHttp(_FakeHttp):
+    def post(self, *args, **kwargs):
+        self.payload = kwargs.get("json")
+        return _StructuredFakeResponse()
+
+
 def _settings() -> SimpleNamespace:
     return SimpleNamespace(
         llm_temperature=0.7,
@@ -56,6 +81,38 @@ def _settings() -> SimpleNamespace:
 
 
 class TestLLMClientDeterminism(unittest.TestCase):
+    def test_v2_mock_response_covers_each_question_unit(self) -> None:
+        from app.llm.client import LLMClient
+
+        client = LLMClient.__new__(LLMClient)
+        response = client._mock_response(
+            "document_rag_answerability_v2",
+            {
+                "question": "问题一？问题二？",
+                "question_units": [
+                    {"question_unit_id": "q1", "text": "问题一"},
+                    {"question_unit_id": "q2", "text": "问题二"},
+                ],
+            },
+        )
+
+        self.assertEqual(response["answerability"], "none")
+        self.assertEqual(
+            response["unresolved_claims"],
+            [
+                {
+                    "question_unit_id": "q1",
+                    "text": "问题一",
+                    "reason": "not_found",
+                },
+                {
+                    "question_unit_id": "q2",
+                    "text": "问题二",
+                    "reason": "not_found",
+                },
+            ],
+        )
+
     def test_remote_payload_uses_deterministic_controls(self) -> None:
         from app.llm.client import LLMClient, _generation_controls
 
@@ -127,6 +184,60 @@ class TestLLMClientDeterminism(unittest.TestCase):
         self.assertIsNotNone(fake_http.payload)
         assert fake_http.payload is not None
         self.assertEqual(fake_http.payload["max_tokens"], 3000)
+
+    def test_v2_structured_output_uses_directed_function_and_its_budget(self) -> None:
+        from app.llm.client import LLMClient, _generation_controls
+
+        fake_http = _StructuredFakeHttp()
+        client = LLMClient.__new__(LLMClient)
+        client.settings = _settings()
+        client._http = fake_http
+        response_schema = {
+            "type": "object",
+            "required": ["ok"],
+            "properties": {"ok": {"type": "boolean"}},
+        }
+
+        with patch(
+            "app.llm.client.get_effective_qwen36_thinking_mode",
+            return_value=("enabled", "system_settings"),
+        ):
+            parsed, tool_calls, _ = client._remote_response(
+                task_name="document_rag_answerability_v2",
+                context={},
+                output_model=_SentinelModel,
+                response_json_schema=response_schema,
+                system_prompt="system",
+                task_prompt="task",
+                template_prompt="template",
+                allowed_tools=[],
+                model_override="qwen3.6-27b",
+                generation_controls=_generation_controls(
+                    client.settings,
+                    deterministic=True,
+                ),
+            )
+
+        self.assertEqual(parsed, {"ok": True})
+        self.assertEqual(
+            tool_calls,
+            [{"name": "submit_default_agent_kb_decision_v2", "source": "remote"}],
+        )
+        assert fake_http.payload is not None
+        self.assertEqual(fake_http.payload["max_tokens"], 2400)
+        self.assertNotIn("response_format", fake_http.payload)
+        self.assertEqual(
+            fake_http.payload["tool_choice"]["function"]["name"],
+            "submit_default_agent_kb_decision_v2",
+        )
+        self.assertEqual(
+            fake_http.payload["tools"][0]["function"]["parameters"],
+            response_schema,
+        )
+        self.assertFalse(fake_http.payload["enable_thinking"])
+        self.assertFalse(
+            fake_http.payload["chat_template_kwargs"]["enable_thinking"]
+        )
 
     def test_remote_payload_can_use_per_call_overrides_without_deterministic_mode(self) -> None:
         from app.llm.client import LLMClient, _generation_controls

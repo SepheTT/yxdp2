@@ -1,0 +1,2944 @@
+{
+  "schema_version": "yxdp2.default_agent_kb_grounding_smoke.v2",
+  "created_at": "2026-07-24T17:12:11.625744+00:00",
+  "scenario": {
+    "scenario_id": "kb_partial_ppi_compatibility_v2",
+    "prompt": "配伍禁忌是什么意思？奥美拉唑和5%浓度的葡萄糖可以吗？并说明pH 3.2-5.5的依据。请只依据当前可读正式知识库或文献原文回答。",
+    "expected_source_state": "partial",
+    "require_search": true,
+    "require_citations_subset": false,
+    "expected_answerability": "partial",
+    "contract_version": "v2"
+  },
+  "execution_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+  "repeat": 10,
+  "performance_gate": {
+    "enforced": false,
+    "sample_count_required": 0,
+    "sample_count_actual": 10,
+    "sample_count_met": true,
+    "thresholds_ms": {
+      "hybrid_retrieval_total": 3000,
+      "fast_answerability": 15000,
+      "rerank": 0,
+      "host_validation_and_render": 100,
+      "tool_total": 20000,
+      "general_run": 30000
+    }
+  },
+  "passed": true,
+  "receipts": [
+    {
+      "case_id": "kb_partial_ppi_compatibility_v2",
+      "session_id": "90a76ea6-8767-497f-8746-ef36b56c6a15",
+      "run_id": "c49436ed-c817-4539-a117-a989a632236f",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [
+        {
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e"
+        }
+      ],
+      "answer_citations": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+          "evidence_token_id": "evtk_73cf6380ad48eae98202",
+          "quote_hash": "8d3e2c5c5938fdbf",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+        }
+      ],
+      "citations_subset_ok": true,
+      "source_state": "partial",
+      "answerability": "partial",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "partial",
+        "retrieval_path": "fast",
+        "resolved_claims": [
+          {
+            "question_unit_id": "q2",
+            "text": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "citations": [
+              {
+                "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+                "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+                "evidence_token_id": "evtk_73cf6380ad48eae98202",
+                "quote_hash": "8d3e2c5c5938fdbf",
+                "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "page_no": 4,
+                "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+              }
+            ]
+          }
+        ],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "配伍禁忌是什么意思",
+            "reason": "not_found"
+          },
+          {
+            "question_unit_id": "q3",
+            "text": "pH 3.2-5.5的依据",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 24,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 362,
+            "approved_knowledge": 216,
+            "ordinary_kb": 303,
+            "document_source": 49
+          },
+          "candidate_counts": {
+            "approved": 12,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+            "rag_source_e655849307370570d8de9f186ed2358e",
+            "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+            "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+            "rag_source_e01319d1674001d5a0179880582f04bd",
+            "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+            "rag_approved_cf0acf82794fe60b993579efe4108e66",
+            "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+            "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+            "rag_approved_da67c64a70fc846af175b93000dbed60",
+            "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+            "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+          ],
+          "raw_candidate_count": 36,
+          "omitted_candidate_count": 24,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": null,
+          "supplemental_query_embedding_status": null,
+          "supplemental_adapter_timings_ms": {},
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1018,
+          "fast_answerability": 3662,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 4809
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "f60dce1b332d83c50220ac0d42521834d5ec8b56b9af4bb48bffac7cf1956850",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 3662
+        },
+        "timestamp": "2026-07-24T17:10:52.705107+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "partial"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "evidence_token_id": "evtk_73cf6380ad48eae98202",
+          "quote_hash_matches": true,
+          "has_exact_quote": true,
+          "ledger_token_found": true,
+          "ledger_source_matches": true
+        }
+      ],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 1,
+        "tokens": [
+          {
+            "evidence_token_id": "evtk_73cf6380ad48eae98202",
+            "tool_name": "search_skill_kb",
+            "result_index": 0,
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          }
+        ]
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2426,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:10:47.888250+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 3659,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:10:52.655004+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 7262,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": [
+        {
+          "case_id": "kb_partial_ppi_compatibility_v2",
+          "citation": {
+            "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+            "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "evidence_token_id": "evtk_73cf6380ad48eae98202",
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          },
+          "relevance": "",
+          "notes": "",
+          "reviewer": ""
+        }
+      ]
+    },
+    {
+      "case_id": "kb_partial_ppi_compatibility_v2",
+      "session_id": "eb09eb0a-7517-4bb4-b966-2cbe348f4c78",
+      "run_id": "f1e26659-b3a6-4731-b76e-1265889f2f14",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [
+        {
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e"
+        }
+      ],
+      "answer_citations": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+          "evidence_token_id": "evtk_5220a3fada1711355fb2",
+          "quote_hash": "8d3e2c5c5938fdbf",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+        }
+      ],
+      "citations_subset_ok": true,
+      "source_state": "partial",
+      "answerability": "partial",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "partial",
+        "retrieval_path": "fast",
+        "resolved_claims": [
+          {
+            "question_unit_id": "q2",
+            "text": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "citations": [
+              {
+                "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+                "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+                "evidence_token_id": "evtk_5220a3fada1711355fb2",
+                "quote_hash": "8d3e2c5c5938fdbf",
+                "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "page_no": 4,
+                "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+              }
+            ]
+          }
+        ],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "配伍禁忌是什么意思",
+            "reason": "not_found"
+          },
+          {
+            "question_unit_id": "q3",
+            "text": "pH 3.2-5.5的依据",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 24,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 366,
+            "approved_knowledge": 205,
+            "ordinary_kb": 277,
+            "document_source": 47
+          },
+          "candidate_counts": {
+            "approved": 12,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+            "rag_source_e655849307370570d8de9f186ed2358e",
+            "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+            "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+            "rag_source_e01319d1674001d5a0179880582f04bd",
+            "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+            "rag_approved_cf0acf82794fe60b993579efe4108e66",
+            "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+            "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+            "rag_approved_da67c64a70fc846af175b93000dbed60",
+            "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+            "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+          ],
+          "raw_candidate_count": 36,
+          "omitted_candidate_count": 24,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": null,
+          "supplemental_query_embedding_status": null,
+          "supplemental_adapter_timings_ms": {},
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 984,
+          "fast_answerability": 3592,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 4706
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "3d6f68866211b62041e6d1ced1fcd1f3afa3c8b5285c725067e9c43c2d816758",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 3592
+        },
+        "timestamp": "2026-07-24T17:11:01.413176+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "partial"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "evidence_token_id": "evtk_5220a3fada1711355fb2",
+          "quote_hash_matches": true,
+          "has_exact_quote": true,
+          "ledger_token_found": true,
+          "ledger_source_matches": true
+        }
+      ],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 1,
+        "tokens": [
+          {
+            "evidence_token_id": "evtk_5220a3fada1711355fb2",
+            "tool_name": "search_skill_kb",
+            "result_index": 0,
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          }
+        ]
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2544,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:10:56.699553+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 3588,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:01.361228+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 7288,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": [
+        {
+          "case_id": "kb_partial_ppi_compatibility_v2",
+          "citation": {
+            "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+            "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "evidence_token_id": "evtk_5220a3fada1711355fb2",
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          },
+          "relevance": "",
+          "notes": "",
+          "reviewer": ""
+        }
+      ]
+    },
+    {
+      "case_id": "kb_partial_ppi_compatibility_v2",
+      "session_id": "c7bc0d89-1efc-4076-a5c0-3c1e0e689a97",
+      "run_id": "5fff0dc4-1520-4953-a698-45a650bc9b4d",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [
+        {
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e"
+        }
+      ],
+      "answer_citations": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+          "evidence_token_id": "evtk_8a9a403340c9edeec815",
+          "quote_hash": "8d3e2c5c5938fdbf",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+        }
+      ],
+      "citations_subset_ok": true,
+      "source_state": "partial",
+      "answerability": "partial",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "partial",
+        "retrieval_path": "fast",
+        "resolved_claims": [
+          {
+            "question_unit_id": "q2",
+            "text": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "citations": [
+              {
+                "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+                "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+                "evidence_token_id": "evtk_8a9a403340c9edeec815",
+                "quote_hash": "8d3e2c5c5938fdbf",
+                "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "page_no": 4,
+                "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+              }
+            ]
+          }
+        ],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "配伍禁忌是什么意思",
+            "reason": "not_found"
+          },
+          {
+            "question_unit_id": "q3",
+            "text": "pH 3.2-5.5的依据",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 24,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 367,
+            "approved_knowledge": 211,
+            "ordinary_kb": 321,
+            "document_source": 55
+          },
+          "candidate_counts": {
+            "approved": 12,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+            "rag_source_e655849307370570d8de9f186ed2358e",
+            "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+            "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+            "rag_source_e01319d1674001d5a0179880582f04bd",
+            "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+            "rag_approved_cf0acf82794fe60b993579efe4108e66",
+            "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+            "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+            "rag_approved_da67c64a70fc846af175b93000dbed60",
+            "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+            "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+          ],
+          "raw_candidate_count": 36,
+          "omitted_candidate_count": 24,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": null,
+          "supplemental_query_embedding_status": null,
+          "supplemental_adapter_timings_ms": {},
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1043,
+          "fast_answerability": 3642,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 4815
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "8c3e65fd7e769c4dbfd086d58c53d2716d322990c7d033421ed449bfe0ff1f34",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 3642
+        },
+        "timestamp": "2026-07-24T17:11:09.662178+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "partial"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "evidence_token_id": "evtk_8a9a403340c9edeec815",
+          "quote_hash_matches": true,
+          "has_exact_quote": true,
+          "ledger_token_found": true,
+          "ledger_source_matches": true
+        }
+      ],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 1,
+        "tokens": [
+          {
+            "evidence_token_id": "evtk_8a9a403340c9edeec815",
+            "tool_name": "search_skill_kb",
+            "result_index": 0,
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          }
+        ]
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2025,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:04.837837+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 3638,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:09.610728+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 6879,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": [
+        {
+          "case_id": "kb_partial_ppi_compatibility_v2",
+          "citation": {
+            "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+            "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "evidence_token_id": "evtk_8a9a403340c9edeec815",
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          },
+          "relevance": "",
+          "notes": "",
+          "reviewer": ""
+        }
+      ]
+    },
+    {
+      "case_id": "kb_partial_ppi_compatibility_v2",
+      "session_id": "dc63b823-4353-4eb9-bbc6-082ed0ec7bed",
+      "run_id": "2c74e822-cd5b-434a-9f8e-24ef4fc652d2",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [
+        {
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e"
+        }
+      ],
+      "answer_citations": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+          "evidence_token_id": "evtk_c7b242179feecdc8dbf4",
+          "quote_hash": "8d3e2c5c5938fdbf",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+        }
+      ],
+      "citations_subset_ok": true,
+      "source_state": "partial",
+      "answerability": "partial",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "partial",
+        "retrieval_path": "fast",
+        "resolved_claims": [
+          {
+            "question_unit_id": "q2",
+            "text": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "citations": [
+              {
+                "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+                "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+                "evidence_token_id": "evtk_c7b242179feecdc8dbf4",
+                "quote_hash": "8d3e2c5c5938fdbf",
+                "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "page_no": 4,
+                "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+              }
+            ]
+          }
+        ],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "配伍禁忌是什么意思",
+            "reason": "not_found"
+          },
+          {
+            "question_unit_id": "q3",
+            "text": "pH 3.2-5.5的依据",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 24,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 381,
+            "approved_knowledge": 187,
+            "ordinary_kb": 324,
+            "document_source": 54
+          },
+          "candidate_counts": {
+            "approved": 12,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+            "rag_source_e655849307370570d8de9f186ed2358e",
+            "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+            "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+            "rag_source_e01319d1674001d5a0179880582f04bd",
+            "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+            "rag_approved_cf0acf82794fe60b993579efe4108e66",
+            "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+            "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+            "rag_approved_da67c64a70fc846af175b93000dbed60",
+            "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+            "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+          ],
+          "raw_candidate_count": 36,
+          "omitted_candidate_count": 24,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": null,
+          "supplemental_query_embedding_status": null,
+          "supplemental_adapter_timings_ms": {},
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1033,
+          "fast_answerability": 4873,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 6034
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "8ef587f1ae4a64c2f16851a064202b456902d1e308a8e90de4aa2d8cf8bc017c",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 4873
+        },
+        "timestamp": "2026-07-24T17:11:18.779722+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "partial"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "evidence_token_id": "evtk_c7b242179feecdc8dbf4",
+          "quote_hash_matches": true,
+          "has_exact_quote": true,
+          "ledger_token_found": true,
+          "ledger_source_matches": true
+        }
+      ],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 1,
+        "tokens": [
+          {
+            "evidence_token_id": "evtk_c7b242179feecdc8dbf4",
+            "tool_name": "search_skill_kb",
+            "result_index": 0,
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          }
+        ]
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2334,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:12.738780+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 4869,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:18.730373+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 8404,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": [
+        {
+          "case_id": "kb_partial_ppi_compatibility_v2",
+          "citation": {
+            "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+            "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "evidence_token_id": "evtk_c7b242179feecdc8dbf4",
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          },
+          "relevance": "",
+          "notes": "",
+          "reviewer": ""
+        }
+      ]
+    },
+    {
+      "case_id": "kb_partial_ppi_compatibility_v2",
+      "session_id": "a67d7120-ef87-4c5b-9da4-24aa001302d2",
+      "run_id": "1c3e7533-a322-4d36-9e60-62c708211fee",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [
+        {
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e"
+        }
+      ],
+      "answer_citations": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+          "evidence_token_id": "evtk_2b0d76d7e4b248984513",
+          "quote_hash": "8d3e2c5c5938fdbf",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+        }
+      ],
+      "citations_subset_ok": true,
+      "source_state": "partial",
+      "answerability": "partial",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "partial",
+        "retrieval_path": "fast",
+        "resolved_claims": [
+          {
+            "question_unit_id": "q2",
+            "text": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "citations": [
+              {
+                "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+                "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+                "evidence_token_id": "evtk_2b0d76d7e4b248984513",
+                "quote_hash": "8d3e2c5c5938fdbf",
+                "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "page_no": 4,
+                "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+              }
+            ]
+          }
+        ],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "配伍禁忌是什么意思",
+            "reason": "not_found"
+          },
+          {
+            "question_unit_id": "q3",
+            "text": "pH 3.2-5.5的依据",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 24,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 367,
+            "approved_knowledge": 169,
+            "ordinary_kb": 315,
+            "document_source": 46
+          },
+          "candidate_counts": {
+            "approved": 12,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+            "rag_source_e655849307370570d8de9f186ed2358e",
+            "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+            "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+            "rag_source_e01319d1674001d5a0179880582f04bd",
+            "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+            "rag_approved_cf0acf82794fe60b993579efe4108e66",
+            "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+            "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+            "rag_approved_da67c64a70fc846af175b93000dbed60",
+            "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+            "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+          ],
+          "raw_candidate_count": 36,
+          "omitted_candidate_count": 24,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": null,
+          "supplemental_query_embedding_status": null,
+          "supplemental_adapter_timings_ms": {},
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 981,
+          "fast_answerability": 4355,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 5466
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "8a88e8627db9601545d2040e142c5f7108b02ed1ae23486823ef9237a169ffee",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 4355
+        },
+        "timestamp": "2026-07-24T17:11:28.021372+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "partial"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "evidence_token_id": "evtk_2b0d76d7e4b248984513",
+          "quote_hash_matches": true,
+          "has_exact_quote": true,
+          "ledger_token_found": true,
+          "ledger_source_matches": true
+        }
+      ],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 1,
+        "tokens": [
+          {
+            "evidence_token_id": "evtk_2b0d76d7e4b248984513",
+            "tool_name": "search_skill_kb",
+            "result_index": 0,
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          }
+        ]
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2471,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:22.547721+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 4352,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:27.971507+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 7977,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": [
+        {
+          "case_id": "kb_partial_ppi_compatibility_v2",
+          "citation": {
+            "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+            "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "evidence_token_id": "evtk_2b0d76d7e4b248984513",
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          },
+          "relevance": "",
+          "notes": "",
+          "reviewer": ""
+        }
+      ]
+    },
+    {
+      "case_id": "kb_partial_ppi_compatibility_v2",
+      "session_id": "65bd9cca-5a6f-40b9-9ad6-b1d82a499ba3",
+      "run_id": "bb26b8a5-5b3d-42a8-9b2c-76d676e79aa0",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [
+        {
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e"
+        }
+      ],
+      "answer_citations": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+          "evidence_token_id": "evtk_c4e0fb5559d2d8fd1ae4",
+          "quote_hash": "8d3e2c5c5938fdbf",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+        }
+      ],
+      "citations_subset_ok": true,
+      "source_state": "partial",
+      "answerability": "partial",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "partial",
+        "retrieval_path": "fast",
+        "resolved_claims": [
+          {
+            "question_unit_id": "q2",
+            "text": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "citations": [
+              {
+                "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+                "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+                "evidence_token_id": "evtk_c4e0fb5559d2d8fd1ae4",
+                "quote_hash": "8d3e2c5c5938fdbf",
+                "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "page_no": 4,
+                "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+              }
+            ]
+          }
+        ],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "配伍禁忌是什么意思",
+            "reason": "not_found"
+          },
+          {
+            "question_unit_id": "q3",
+            "text": "pH 3.2-5.5的依据",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 24,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 401,
+            "approved_knowledge": 210,
+            "ordinary_kb": 323,
+            "document_source": 48
+          },
+          "candidate_counts": {
+            "approved": 12,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+            "rag_source_e655849307370570d8de9f186ed2358e",
+            "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+            "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+            "rag_source_e01319d1674001d5a0179880582f04bd",
+            "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+            "rag_approved_cf0acf82794fe60b993579efe4108e66",
+            "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+            "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+            "rag_approved_da67c64a70fc846af175b93000dbed60",
+            "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+            "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+          ],
+          "raw_candidate_count": 36,
+          "omitted_candidate_count": 24,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": null,
+          "supplemental_query_embedding_status": null,
+          "supplemental_adapter_timings_ms": {},
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1071,
+          "fast_answerability": 4651,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 5851
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "2533c048ed36b2731c77ed7e2bb7eb8e36055a415d6c93744e5b3a3c94880344",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 4651
+        },
+        "timestamp": "2026-07-24T17:11:37.161737+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "partial"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "evidence_token_id": "evtk_c4e0fb5559d2d8fd1ae4",
+          "quote_hash_matches": true,
+          "has_exact_quote": true,
+          "ledger_token_found": true,
+          "ledger_source_matches": true
+        }
+      ],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 1,
+        "tokens": [
+          {
+            "evidence_token_id": "evtk_c4e0fb5559d2d8fd1ae4",
+            "tool_name": "search_skill_kb",
+            "result_index": 0,
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          }
+        ]
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2587,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:31.304358+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 4648,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:37.110493+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 8521,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": [
+        {
+          "case_id": "kb_partial_ppi_compatibility_v2",
+          "citation": {
+            "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+            "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "evidence_token_id": "evtk_c4e0fb5559d2d8fd1ae4",
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          },
+          "relevance": "",
+          "notes": "",
+          "reviewer": ""
+        }
+      ]
+    },
+    {
+      "case_id": "kb_partial_ppi_compatibility_v2",
+      "session_id": "a2ff9662-4067-490c-b1c0-d153101d2fc2",
+      "run_id": "d87076ff-59a8-4e75-93e8-8dde32cdb4c9",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [
+        {
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e"
+        }
+      ],
+      "answer_citations": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+          "evidence_token_id": "evtk_d644bf2792b7f3a20a3f",
+          "quote_hash": "8d3e2c5c5938fdbf",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+        }
+      ],
+      "citations_subset_ok": true,
+      "source_state": "partial",
+      "answerability": "partial",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "partial",
+        "retrieval_path": "fast",
+        "resolved_claims": [
+          {
+            "question_unit_id": "q2",
+            "text": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "citations": [
+              {
+                "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+                "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+                "evidence_token_id": "evtk_d644bf2792b7f3a20a3f",
+                "quote_hash": "8d3e2c5c5938fdbf",
+                "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "page_no": 4,
+                "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+              }
+            ]
+          }
+        ],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "配伍禁忌是什么意思",
+            "reason": "not_found"
+          },
+          {
+            "question_unit_id": "q3",
+            "text": "pH 3.2-5.5的依据",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 24,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 355,
+            "approved_knowledge": 209,
+            "ordinary_kb": 335,
+            "document_source": 54
+          },
+          "candidate_counts": {
+            "approved": 12,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+            "rag_source_e655849307370570d8de9f186ed2358e",
+            "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+            "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+            "rag_source_e01319d1674001d5a0179880582f04bd",
+            "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+            "rag_approved_cf0acf82794fe60b993579efe4108e66",
+            "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+            "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+            "rag_approved_da67c64a70fc846af175b93000dbed60",
+            "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+            "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+          ],
+          "raw_candidate_count": 36,
+          "omitted_candidate_count": 24,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": null,
+          "supplemental_query_embedding_status": null,
+          "supplemental_adapter_timings_ms": {},
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1041,
+          "fast_answerability": 3678,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 4850
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "15ddee1607f028ac769312dbc9a845f9f62aba3669b15f9d854f6a4bd019899e",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 3678
+        },
+        "timestamp": "2026-07-24T17:11:45.252546+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "partial"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "evidence_token_id": "evtk_d644bf2792b7f3a20a3f",
+          "quote_hash_matches": true,
+          "has_exact_quote": true,
+          "ledger_token_found": true,
+          "ledger_source_matches": true
+        }
+      ],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 1,
+        "tokens": [
+          {
+            "evidence_token_id": "evtk_d644bf2792b7f3a20a3f",
+            "tool_name": "search_skill_kb",
+            "result_index": 0,
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          }
+        ]
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2131,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:40.395109+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 3676,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:45.202218+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 7016,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": [
+        {
+          "case_id": "kb_partial_ppi_compatibility_v2",
+          "citation": {
+            "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+            "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "evidence_token_id": "evtk_d644bf2792b7f3a20a3f",
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          },
+          "relevance": "",
+          "notes": "",
+          "reviewer": ""
+        }
+      ]
+    },
+    {
+      "case_id": "kb_partial_ppi_compatibility_v2",
+      "session_id": "1fd59277-6c24-44c6-ba62-2832bdc4df96",
+      "run_id": "72dce449-4aa5-404d-9960-b285e6a2a5e0",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [
+        {
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e"
+        }
+      ],
+      "answer_citations": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+          "evidence_token_id": "evtk_92da1e53d8c61d248513",
+          "quote_hash": "8d3e2c5c5938fdbf",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+        }
+      ],
+      "citations_subset_ok": true,
+      "source_state": "partial",
+      "answerability": "partial",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "partial",
+        "retrieval_path": "fast",
+        "resolved_claims": [
+          {
+            "question_unit_id": "q2",
+            "text": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "citations": [
+              {
+                "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+                "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+                "evidence_token_id": "evtk_92da1e53d8c61d248513",
+                "quote_hash": "8d3e2c5c5938fdbf",
+                "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "page_no": 4,
+                "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+              }
+            ]
+          }
+        ],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "配伍禁忌是什么意思",
+            "reason": "not_found"
+          },
+          {
+            "question_unit_id": "q3",
+            "text": "pH 3.2-5.5的依据",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 24,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 341,
+            "approved_knowledge": 206,
+            "ordinary_kb": 325,
+            "document_source": 53
+          },
+          "candidate_counts": {
+            "approved": 12,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+            "rag_source_e655849307370570d8de9f186ed2358e",
+            "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+            "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+            "rag_source_e01319d1674001d5a0179880582f04bd",
+            "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+            "rag_approved_cf0acf82794fe60b993579efe4108e66",
+            "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+            "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+            "rag_approved_da67c64a70fc846af175b93000dbed60",
+            "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+            "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+          ],
+          "raw_candidate_count": 36,
+          "omitted_candidate_count": 24,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": null,
+          "supplemental_query_embedding_status": null,
+          "supplemental_adapter_timings_ms": {},
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1014,
+          "fast_answerability": 3659,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 4803
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "4969bbbb00ea70867af2a31c1590a5f8587c3e6c80de66f9309c0efd82c090a9",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 3659
+        },
+        "timestamp": "2026-07-24T17:11:54.190734+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "partial"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "evidence_token_id": "evtk_92da1e53d8c61d248513",
+          "quote_hash_matches": true,
+          "has_exact_quote": true,
+          "ledger_token_found": true,
+          "ledger_source_matches": true
+        }
+      ],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 1,
+        "tokens": [
+          {
+            "evidence_token_id": "evtk_92da1e53d8c61d248513",
+            "tool_name": "search_skill_kb",
+            "result_index": 0,
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          }
+        ]
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2516,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:49.379996+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 3656,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:54.139544+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 7356,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": [
+        {
+          "case_id": "kb_partial_ppi_compatibility_v2",
+          "citation": {
+            "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+            "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "evidence_token_id": "evtk_92da1e53d8c61d248513",
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          },
+          "relevance": "",
+          "notes": "",
+          "reviewer": ""
+        }
+      ]
+    },
+    {
+      "case_id": "kb_partial_ppi_compatibility_v2",
+      "session_id": "877ab326-d7fc-4a8c-a8fe-2f7a508e004a",
+      "run_id": "e4494be5-4e58-44c8-a6c2-7a932307a073",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [
+        {
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e"
+        }
+      ],
+      "answer_citations": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+          "evidence_token_id": "evtk_c376c0e366595317a87e",
+          "quote_hash": "8d3e2c5c5938fdbf",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+        }
+      ],
+      "citations_subset_ok": true,
+      "source_state": "partial",
+      "answerability": "partial",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "partial",
+        "retrieval_path": "fast",
+        "resolved_claims": [
+          {
+            "question_unit_id": "q2",
+            "text": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "citations": [
+              {
+                "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+                "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+                "evidence_token_id": "evtk_c376c0e366595317a87e",
+                "quote_hash": "8d3e2c5c5938fdbf",
+                "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "page_no": 4,
+                "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+              }
+            ]
+          }
+        ],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "配伍禁忌是什么意思",
+            "reason": "not_found"
+          },
+          {
+            "question_unit_id": "q3",
+            "text": "pH 3.2-5.5的依据",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 24,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 330,
+            "approved_knowledge": 207,
+            "ordinary_kb": 328,
+            "document_source": 52
+          },
+          "candidate_counts": {
+            "approved": 12,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+            "rag_source_e655849307370570d8de9f186ed2358e",
+            "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+            "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+            "rag_source_e01319d1674001d5a0179880582f04bd",
+            "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+            "rag_approved_cf0acf82794fe60b993579efe4108e66",
+            "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+            "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+            "rag_approved_da67c64a70fc846af175b93000dbed60",
+            "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+            "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+          ],
+          "raw_candidate_count": 36,
+          "omitted_candidate_count": 24,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": null,
+          "supplemental_query_embedding_status": null,
+          "supplemental_adapter_timings_ms": {},
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1004,
+          "fast_answerability": 3490,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 4624
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "952962de9fc95d554dca8a2617178d298fe37a489dc8f88b26eec602acde78f7",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 3490
+        },
+        "timestamp": "2026-07-24T17:12:02.228433+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "partial"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "evidence_token_id": "evtk_c376c0e366595317a87e",
+          "quote_hash_matches": true,
+          "has_exact_quote": true,
+          "ledger_token_found": true,
+          "ledger_source_matches": true
+        }
+      ],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 1,
+        "tokens": [
+          {
+            "evidence_token_id": "evtk_c376c0e366595317a87e",
+            "tool_name": "search_skill_kb",
+            "result_index": 0,
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          }
+        ]
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2135,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:11:57.596517+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 3486,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:02.176973+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 6797,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": [
+        {
+          "case_id": "kb_partial_ppi_compatibility_v2",
+          "citation": {
+            "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+            "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "evidence_token_id": "evtk_c376c0e366595317a87e",
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          },
+          "relevance": "",
+          "notes": "",
+          "reviewer": ""
+        }
+      ]
+    },
+    {
+      "case_id": "kb_partial_ppi_compatibility_v2",
+      "session_id": "23feaeab-72db-41b3-84b8-c81373292d2e",
+      "run_id": "38fada80-8150-4e69-b46e-e23ad2da95dd",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [
+        {
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e"
+        }
+      ],
+      "answer_citations": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+          "evidence_token_id": "evtk_29cce7a7b37388967079",
+          "quote_hash": "8d3e2c5c5938fdbf",
+          "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+          "page_no": 4,
+          "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+        }
+      ],
+      "citations_subset_ok": true,
+      "source_state": "partial",
+      "answerability": "partial",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "partial",
+        "retrieval_path": "fast",
+        "resolved_claims": [
+          {
+            "question_unit_id": "q2",
+            "text": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "citations": [
+              {
+                "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+                "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+                "evidence_token_id": "evtk_29cce7a7b37388967079",
+                "quote_hash": "8d3e2c5c5938fdbf",
+                "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+                "page_no": 4,
+                "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+              }
+            ]
+          }
+        ],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "配伍禁忌是什么意思",
+            "reason": "not_found"
+          },
+          {
+            "question_unit_id": "q3",
+            "text": "pH 3.2-5.5的依据",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+          "rag_source_e655849307370570d8de9f186ed2358e",
+          "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+          "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+          "rag_source_e01319d1674001d5a0179880582f04bd",
+          "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+          "rag_approved_cf0acf82794fe60b993579efe4108e66",
+          "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+          "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+          "rag_approved_da67c64a70fc846af175b93000dbed60",
+          "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+          "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 24,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 351,
+            "approved_knowledge": 222,
+            "ordinary_kb": 330,
+            "document_source": 48
+          },
+          "candidate_counts": {
+            "approved": 12,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_f4a40571f8e011a5e1ff16ef7445cb67",
+            "rag_source_e655849307370570d8de9f186ed2358e",
+            "rag_source_9d07793b72dba53ddd5d1ed70aa28338",
+            "rag_approved_6c1ad3f36d31470b5b89f403aa378f84",
+            "rag_source_e01319d1674001d5a0179880582f04bd",
+            "rag_source_2aeaae5d264d8ad0fca42ab27890964e",
+            "rag_approved_cf0acf82794fe60b993579efe4108e66",
+            "rag_source_aa05983f7d6b5c0bbbc884ef05695769",
+            "rag_source_e1c79bdc67a0646bb9e4992072e733c2",
+            "rag_approved_da67c64a70fc846af175b93000dbed60",
+            "rag_source_03f314ab1a9ed00e030fda407b9909d2",
+            "rag_source_7d515198a5928c22e73e2724b65fbb2b"
+          ],
+          "raw_candidate_count": 36,
+          "omitted_candidate_count": 24,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": null,
+          "supplemental_query_embedding_status": null,
+          "supplemental_adapter_timings_ms": {},
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1037,
+          "fast_answerability": 3218,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 4387
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "5cfe749368e287698294834e23d66fc9f18f94206eb53855e71a6763af52da25",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 3218
+        },
+        "timestamp": "2026-07-24T17:12:10.195540+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "partial"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [
+        {
+          "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+          "evidence_token_id": "evtk_29cce7a7b37388967079",
+          "quote_hash_matches": true,
+          "has_exact_quote": true,
+          "ledger_token_found": true,
+          "ledger_source_matches": true
+        }
+      ],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 1,
+        "tokens": [
+          {
+            "evidence_token_id": "evtk_29cce7a7b37388967079",
+            "tool_name": "search_skill_kb",
+            "result_index": 0,
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          }
+        ]
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2699,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:05.801760+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 3189,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:10.119160+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 7121,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": [
+        {
+          "case_id": "kb_partial_ppi_compatibility_v2",
+          "citation": {
+            "candidate_id": "rag_source_e655849307370570d8de9f186ed2358e",
+            "exact_quote": "注射用奥美拉唑钠（仅供静脉滴注）溶于5%葡萄糖注射液后应在6 h内使用",
+            "evidence_token_id": "evtk_29cce7a7b37388967079",
+            "quote_hash": "8d3e2c5c5938fdbf",
+            "doc_title": "PPI相关指南-知识库上传/质子泵抑制剂临床应用指导原则(2020年版).pdf",
+            "page_no": 4,
+            "source_chunk_id": "0c2dcfaf-9aa3-4ae3-b41e-6496aa33a599::kb::4"
+          },
+          "relevance": "",
+          "notes": "",
+          "reviewer": ""
+        }
+      ]
+    }
+  ],
+  "streams": [
+    {
+      "duration_ms": 8133,
+      "text_chars": 157,
+      "tool_result_count": 1,
+      "data_part_count": 11,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 8062,
+      "text_chars": 157,
+      "tool_result_count": 1,
+      "data_part_count": 11,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 7073,
+      "text_chars": 157,
+      "tool_result_count": 1,
+      "data_part_count": 10,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 9140,
+      "text_chars": 157,
+      "tool_result_count": 1,
+      "data_part_count": 12,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 8060,
+      "text_chars": 157,
+      "tool_result_count": 1,
+      "data_part_count": 11,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 9061,
+      "text_chars": 157,
+      "tool_result_count": 1,
+      "data_part_count": 12,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 8073,
+      "text_chars": 157,
+      "tool_result_count": 1,
+      "data_part_count": 11,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 8069,
+      "text_chars": 157,
+      "tool_result_count": 1,
+      "data_part_count": 11,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 7110,
+      "text_chars": 157,
+      "tool_result_count": 1,
+      "data_part_count": 10,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 8070,
+      "text_chars": 157,
+      "tool_result_count": 1,
+      "data_part_count": 11,
+      "finish_reason": "stop"
+    }
+  ]
+}

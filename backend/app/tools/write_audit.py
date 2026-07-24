@@ -21,7 +21,11 @@ def build_audit_payload(
     aggregate_prompt_hash = hashlib.sha256(",".join(sorted(set(prompt_hash_source))).encode("utf-8")).hexdigest()
 
     latest_event = llm_events[-1] if llm_events else {}
-    model_name = latest_event.get("model_name") or latest_event.get("model") or "Qwen3 32B"
+    model_name = (
+        latest_event.get("model_name")
+        or latest_event.get("model")
+        or "deepseek-v4-flash"
+    )
     if latest_event and not latest_event.get("model_version"):
         logger.warning("audit payload fallback: llm event missing model_version for run_id=%s", run_id)
     model_version = latest_event.get("model_version") or latest_event.get("model_id") or "phase1-mvp"

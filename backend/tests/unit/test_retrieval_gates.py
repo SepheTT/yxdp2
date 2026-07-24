@@ -308,6 +308,42 @@ class TestQdrantDocIdQueryFilter(unittest.TestCase):
         self.assertEqual(payload["limit"], 120)
 
 
+class TestQdrantRetrievalDeadline(unittest.TestCase):
+    @patch("app.retrieval.vector_qdrant.time.sleep")
+    @patch("app.retrieval.vector_qdrant.time.monotonic")
+    @patch("app.retrieval.vector_qdrant.urllib.request.urlopen")
+    @patch("app.retrieval.vector_qdrant.get_settings")
+    def test_deadline_bounds_request_timeout_and_stops_retries(
+        self,
+        mock_settings,
+        mock_urlopen,
+        mock_monotonic,
+        mock_sleep,
+    ):
+        from app.retrieval.vector_qdrant import _qdrant_request
+
+        mock_settings.return_value = MagicMock(
+            qdrant_api_key="",
+            qdrant_timeout_seconds=10,
+        )
+        mock_monotonic.side_effect = [100.0, 100.2, 101.0]
+        mock_urlopen.side_effect = TimeoutError("slow qdrant")
+
+        code, payload = _qdrant_request(
+            "POST",
+            "http://localhost:6333/collections/test/points/query",
+            {"query": [0.1]},
+            deadline_monotonic=101.0,
+        )
+
+        self.assertEqual(code, 598)
+        self.assertEqual(payload["error"], "retrieval_deadline_exceeded")
+        mock_urlopen.assert_called_once()
+        self.assertEqual(mock_urlopen.call_args.kwargs["timeout"], 1.0)
+        mock_sleep.assert_called_once()
+        self.assertAlmostEqual(mock_sleep.call_args.args[0], 0.8)
+
+
 # ─── 5. Skill retrieval (pre_retrieve_kb) gates via resolver ────────
 
 
@@ -508,6 +544,56 @@ class TestPgQdrantStackPassthrough(unittest.TestCase):
 
         self.assertFalse(mock_fts.call_args.kwargs.get("require_searchable", True))
         self.assertFalse(mock_semantic.call_args.kwargs.get("require_searchable", True))
+
+    @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote")
+    @patch(
+        "app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts",
+        return_value=[],
+    )
+    def test_explicit_lexical_only_kb_search_never_calls_qdrant(
+        self,
+        _mock_fts,
+        mock_semantic,
+    ):
+        from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+
+        search_kb_hybrid(
+            query="test",
+            doc_ids=["doc-1"],
+            semantic_enabled=False,
+        )
+
+        mock_semantic.assert_not_called()
+
+    @patch(
+        "app.retrieval.pg_qdrant_stack.search_document_source_semantic_remote"
+    )
+    @patch(
+        "app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts",
+        return_value=[{"chunk_id": "source-1", "text": "evidence"}],
+    )
+    def test_explicit_lexical_only_source_search_never_calls_qdrant(
+        self,
+        _mock_fts,
+        mock_semantic,
+    ):
+        from app.retrieval.pg_qdrant_stack import (
+            search_document_source_hybrid,
+        )
+
+        hits, meta = search_document_source_hybrid(
+            run_ids=["run-1"],
+            query="test",
+            semantic_enabled=False,
+        )
+
+        mock_semantic.assert_not_called()
+        self.assertEqual([hit["chunk_id"] for hit in hits], ["source-1"])
+        self.assertEqual(meta["retrieval_mode"], "lexical_only")
+        self.assertEqual(
+            meta["embedding_status"],
+            "skipped_supplemental_lexical",
+        )
 
 
 # ─── 9. _get_readable_kb_doc_ids integration ───────────────────────

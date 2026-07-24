@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -66,7 +67,14 @@ def _local_search(chunks: list[dict], query: str, limit: int) -> list[dict]:
     return scored[:limit]
 
 
-def _qdrant_request(method: str, url: str, payload: dict[str, Any] | None, *, max_retries: int = 3) -> tuple[int, dict[str, Any]]:
+def _qdrant_request(
+    method: str,
+    url: str,
+    payload: dict[str, Any] | None,
+    *,
+    max_retries: int = 3,
+    deadline_monotonic: float | None = None,
+) -> tuple[int, dict[str, Any]]:
     settings = get_settings()
     headers = {"Content-Type": "application/json"}
     if settings.qdrant_api_key:
@@ -78,9 +86,19 @@ def _qdrant_request(method: str, url: str, payload: dict[str, Any] | None, *, ma
     last_data: dict[str, Any] = {}
 
     for attempt in range(max_retries):
+        remaining_seconds = (
+            float(deadline_monotonic) - time.monotonic()
+            if deadline_monotonic is not None
+            else None
+        )
+        if remaining_seconds is not None and remaining_seconds <= 0:
+            return 598, {"error": "retrieval_deadline_exceeded"}
+        request_timeout = float(settings.qdrant_timeout_seconds)
+        if remaining_seconds is not None:
+            request_timeout = min(request_timeout, max(0.001, remaining_seconds))
         req = urllib.request.Request(url=url, data=body, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=settings.qdrant_timeout_seconds) as resp:
+            with urllib.request.urlopen(req, timeout=request_timeout) as resp:
                 data = resp.read().decode("utf-8")
                 return int(resp.status), json.loads(data) if data else {}
         except urllib.error.HTTPError as exc:
@@ -99,8 +117,14 @@ def _qdrant_request(method: str, url: str, payload: dict[str, Any] | None, *, ma
             last_data = {}
 
         if attempt < max_retries - 1:
-            import time
-            time.sleep(min(2 ** attempt, 8))
+            backoff_seconds = float(min(2 ** attempt, 8))
+            if deadline_monotonic is not None:
+                remaining_seconds = float(deadline_monotonic) - time.monotonic()
+                if remaining_seconds <= 0:
+                    return 598, {"error": "retrieval_deadline_exceeded"}
+                backoff_seconds = min(backoff_seconds, remaining_seconds)
+            if backoff_seconds > 0:
+                time.sleep(backoff_seconds)
 
     return last_code, last_data
 
@@ -497,6 +521,7 @@ def count_distilled_qdrant_points(
     doc_id: str,
     *,
     embedding_identity: str | None = None,
+    deadline_monotonic: float | None = None,
 ) -> int | None:
     doc_key = str(doc_id or "").strip()
     if not doc_key:
@@ -523,6 +548,7 @@ def count_distilled_qdrant_points(
         f"{settings.qdrant_url.rstrip('/')}/collections/{settings.qdrant_collection}/points/count",
         payload,
         max_retries=1,
+        deadline_monotonic=deadline_monotonic,
     )
     if code >= 300:
         raise RuntimeError(f"Qdrant distilled count failed: status={code}")
@@ -594,6 +620,9 @@ def search_semantic_remote(
     doc_ids: list[str] | None = None,
     limit: int = 40,
     require_searchable: bool = False,
+    query_vector: list[float] | None = None,
+    query_vector_is_authoritative: bool = False,
+    deadline_monotonic: float | None = None,
 ) -> list[dict]:
     settings = get_settings()
     if settings.vector_backend != "qdrant" or not settings.qdrant_url:
@@ -603,7 +632,11 @@ def search_semantic_remote(
 
     base = settings.qdrant_url.rstrip("/")
     collection = settings.qdrant_collection
-    if not _ensure_qdrant_collection(base, collection):
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        return []
+    # A latency-bounded user query is read-only. Collection creation/repair is
+    # owned by startup and explicit repair workflows, never by this path.
+    if deadline_monotonic is None and not _ensure_qdrant_collection(base, collection):
         return []
 
     must_filters: list[dict[str, Any]] = [{"key": "source_scope", "match": {"value": source_scope}}]
@@ -630,8 +663,19 @@ def search_semantic_remote(
     # filters exclude points with missing fields. KB eligibility is enforced by
     # the upstream active/readable doc_id resolver and the PG FTS branch.
 
+    if query_vector_is_authoritative:
+        if not _vectors_are_valid(
+            [query_vector] if query_vector is not None else [],
+            expected=1,
+            dimension=int(settings.embedding_dim),
+        ):
+            return []
+        effective_query_vector = query_vector
+    else:
+        effective_query_vector = _embed(query)
+
     payload: dict[str, Any] = {
-        "vector": _embed(query),
+        "vector": effective_query_vector,
         "limit": int(max(1, min(limit * 3, 300))),
         "with_payload": True,
     }
@@ -650,7 +694,12 @@ def search_semantic_remote(
                 }
             ]
 
-    code, data = _qdrant_request("POST", f"{base}/collections/{collection}/points/search", payload)
+    code, data = _qdrant_request(
+        "POST",
+        f"{base}/collections/{collection}/points/search",
+        payload,
+        deadline_monotonic=deadline_monotonic,
+    )
     if code >= 300:
         return []
     rows = data.get("result")
@@ -694,6 +743,10 @@ def search_document_source_semantic_remote(
     run_ids: list[str],
     limit: int = 40,
     conn: Any | None = None,
+    query_vector: list[float] | None = None,
+    query_vector_is_authoritative: bool = False,
+    query_embedding_status: str | None = None,
+    deadline_monotonic: float | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Search source projections by an exact caller-authorized run set."""
     exact_run_ids = list(
@@ -713,7 +766,14 @@ def search_document_source_semantic_remote(
         return [], {**meta, "embedding_status": "identity_missing"}
     if settings.vector_backend != "qdrant" or not settings.qdrant_url:
         return [], {**meta, "embedding_status": "qdrant_unavailable"}
-    vectors, status = embed_texts_with_status([str(query).strip()], model=settings.embedding_model_name)
+    if query_vector_is_authoritative:
+        vectors = [query_vector] if query_vector is not None else []
+        status = str(query_embedding_status or "invalid_vectors")
+    else:
+        vectors, status = embed_texts_with_status(
+            [str(query).strip()],
+            model=settings.embedding_model_name,
+        )
     if status != "remote_ok" or not _vectors_are_valid(
         vectors,
         expected=1,
@@ -722,7 +782,9 @@ def search_document_source_semantic_remote(
         return [], {**meta, "embedding_status": status if status != "remote_ok" else "invalid_vectors"}
     base = settings.qdrant_url.rstrip("/")
     collection = settings.qdrant_collection
-    if not _ensure_qdrant_collection(base, collection):
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        return [], {**meta, "embedding_status": "retrieval_deadline_exceeded"}
+    if deadline_monotonic is None and not _ensure_qdrant_collection(base, collection):
         return [], {**meta, "embedding_status": "qdrant_unavailable"}
     code, data = _qdrant_request(
         "POST",
@@ -740,6 +802,7 @@ def search_document_source_semantic_remote(
                 ]
             },
         },
+        deadline_monotonic=deadline_monotonic,
     )
     if code >= 300:
         return [], {**meta, "embedding_status": "qdrant_error"}
@@ -769,7 +832,14 @@ def search_document_source_semantic_remote(
         )
         if len(hits) >= int(limit):
             break
-    if conn is not None and hits:
+    if (
+        conn is not None
+        and hits
+        and (
+            deadline_monotonic is None
+            or time.monotonic() < deadline_monotonic
+        )
+    ):
         from app.core.database import fetch_all
         from app.retrieval.pg_fts import get_retrieval_chunks_table
 
@@ -814,6 +884,10 @@ def search_distilled_semantic_remote(
     query: str,
     doc_ids: list[str],
     limit: int = 40,
+    query_vector: list[float] | None = None,
+    query_vector_is_authoritative: bool = False,
+    query_embedding_status: str | None = None,
+    deadline_monotonic: float | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Search only live distilled projections with real, identity-bound vectors.
 
@@ -832,6 +906,8 @@ def search_distilled_semantic_remote(
     }
     if not requested or not str(query or "").strip():
         return [], base_meta
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        return [], {**base_meta, "embedding_status": "retrieval_deadline_exceeded"}
 
     from app.core.database import fetch_all
     from app.retrieval.pg_fts import get_retrieval_chunks_table
@@ -886,7 +962,21 @@ def search_distilled_semantic_remote(
     actual_by_doc: dict[str, int | None] = {}
     try:
         for doc_id in allowed:
-            actual = count_distilled_qdrant_points(doc_id, embedding_identity=identity)
+            if (
+                deadline_monotonic is not None
+                and time.monotonic() >= deadline_monotonic
+            ):
+                return [], {
+                    **base_meta,
+                    "embedding_status": "retrieval_deadline_exceeded",
+                    "expected_vector_count": sum(expected_by_doc.values()),
+                    "actual_vector_count": None,
+                }
+            actual = count_distilled_qdrant_points(
+                doc_id,
+                embedding_identity=identity,
+                deadline_monotonic=deadline_monotonic,
+            )
             actual_by_doc[doc_id] = actual
             if actual is not None and expected_by_doc.get(doc_id, 0) > 0 and actual == expected_by_doc[doc_id]:
                 healthy.append(doc_id)
@@ -907,10 +997,14 @@ def search_distilled_semantic_remote(
         return [], {**meta, "embedding_status": "vectors_unavailable"}
 
     settings = get_settings()
-    vectors, status = embed_texts_with_status(
-        [str(query).strip()],
-        model=settings.embedding_model_name,
-    )
+    if query_vector_is_authoritative:
+        vectors = [query_vector] if query_vector is not None else []
+        status = str(query_embedding_status or "invalid_vectors")
+    else:
+        vectors, status = embed_texts_with_status(
+            [str(query).strip()],
+            model=settings.embedding_model_name,
+        )
     if status != "remote_ok" or not _vectors_are_valid(vectors, expected=1, dimension=int(settings.embedding_dim)):
         return [], {**meta, "embedding_status": status if status != "remote_ok" else "invalid_vectors"}
     if settings.vector_backend != "qdrant" or not settings.qdrant_url:
@@ -922,6 +1016,8 @@ def search_distilled_semantic_remote(
         {"key": "projection_kind", "match": {"value": DISTILLED_PROJECTION_KIND}},
         {"key": "embedding_identity", "match": {"value": identity}},
     ]
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        return [], {**meta, "embedding_status": "retrieval_deadline_exceeded"}
     code, data = _qdrant_request(
         "POST",
         f"{settings.qdrant_url.rstrip('/')}/collections/{settings.qdrant_collection}/points/search",
@@ -931,6 +1027,7 @@ def search_distilled_semantic_remote(
             "with_payload": True,
             "filter": {"must": must_filters},
         },
+        deadline_monotonic=deadline_monotonic,
     )
     if code >= 300:
         return [], {**meta, "embedding_status": "qdrant_error"}
@@ -956,6 +1053,8 @@ def search_distilled_semantic_remote(
             "embedding_status": "remote_ok",
         }
 
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        return [], {**meta, "embedding_status": "retrieval_deadline_exceeded"}
     pg_rows = fetch_all(
         conn,
         f"""

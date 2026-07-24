@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import Any, Optional
 
 try:
@@ -264,10 +265,13 @@ def search_retrieval_chunks_fts(
     limit: int = 40,
     require_searchable: bool = False,
     conn: Any | None = None,
+    deadline_monotonic: float | None = None,
 ) -> list[dict[str, Any]]:
     if limit <= 0 or not pg_available():
         return []
     if source_scope not in {"case", "kb", "document_source"}:
+        return []
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
         return []
     # App startup/indexing owns schema creation. A read using a caller transaction
     # must not run ALTER TABLE and wait on locks held by that same request.
@@ -388,7 +392,9 @@ def search_retrieval_chunks_fts(
                 with owned_conn.cursor() as cur:
                     cur.execute(sql, tuple(params_with_query))
                     rows = cur.fetchall() or []
-    except Exception:
+    except Exception as exc:
+        if psycopg is not None and isinstance(exc, psycopg.errors.QueryCanceled):
+            raise
         return []
 
     output: list[dict[str, Any]] = []
