@@ -3,22 +3,36 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
+import time
+import unicodedata
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.config import get_settings
 from app.core.database import fetch_all
+from app.llm.embedding import embed_texts_with_status
 from app.llm.client import get_llm_client
 from app.llm.model_router import resolve_task_model
 from app.retrieval.pg_qdrant_stack import search_document_source_hybrid, search_kb_hybrid
 from app.retrieval.reranker import rerank
 from app.services.document_distillation_skill_projection_service import projection_asset_id
-from app.services.knowledge_item_service import build_approved_source_grounding_candidates
+from app.services.knowledge_item_service import (
+    analyze_source_grounding_text,
+    build_approved_source_grounding_candidates,
+    score_source_grounding_text,
+)
 
 
 ANSWERABILITY_TASK = "document_rag_answerability"
+ANSWERABILITY_V2_TASK = "document_rag_answerability_v2"
+ANSWERABILITY_V2_MODEL = "qwen3.6-27b"
+ANSWERABILITY_V2_QUERY_EMBEDDING_TIMEOUT_SECONDS = 2.5
+ANSWERABILITY_V2_RETRIEVAL_DEADLINE_SECONDS = 3.5
 EvidenceTier = Literal["approved_knowledge", "source_document"]
 Answerability = Literal["direct", "partial", "none", "needs_clarification", "conflict"]
+DecisionStatus = Literal["ok", "schema_invalid", "model_error", "contract_invalid"]
 _AGE_RANGE_QUERY_RE = re.compile(r"(?:适用|使用)?年龄(?:范围|范畴|限制)|多大年龄|几岁(?:以上|以下)?")
 
 
@@ -30,6 +44,466 @@ class DocumentRagAnswerabilityResult(BaseModel):
     selected_candidate_ids: list[str] = Field(default_factory=list)
     missing_information: str = ""
     clarifying_question: str = ""
+
+
+class DefaultAgentKbSupportV2(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_id: str
+    exact_quote: str
+
+
+class DefaultAgentKbResolvedClaimV2(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question_unit_id: str
+    text: str
+    supports: list[DefaultAgentKbSupportV2] = Field(min_length=1)
+
+
+class DefaultAgentKbResolvedClaimWireV2(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question_unit_id: str
+    # Accepted only for compatibility with injected unit-test call functions.
+    # The production function schema intentionally omits this duplicate field;
+    # the host derives final claim.text from the validated exact_quote.
+    text: str = ""
+    supports: list[DefaultAgentKbSupportV2] = Field(min_length=1)
+
+
+class DefaultAgentKbUnresolvedClaimV2(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    question_unit_id: str
+    text: str
+    reason: Literal["not_found", "needs_clarification", "conflict"]
+
+
+class DefaultAgentKbDecisionAuditV2(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task: str = ANSWERABILITY_V2_TASK
+    model_name: str = ""
+    model_id: str | None = None
+    prompt_hash: str = ""
+    llm_mode: Literal["remote", "mock", "remote_fallback", "error"] = "error"
+    validation_status: Literal["valid", "schema_invalid", "model_error", "contract_invalid"] = "valid"
+    validation_error_kind: str = ""
+    candidate_ids_valid: bool = False
+    extractive_claims_valid: bool = False
+    fallback_used: bool = False
+    duration_ms: int = 0
+
+
+class _DefaultAgentKbDecisionStateV2(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    contract_version: Literal["default_agent_kb_decision_v2"]
+    decision_status: DecisionStatus
+    answerability: Answerability | None
+    unresolved_claims: list[DefaultAgentKbUnresolvedClaimV2] = Field(default_factory=list)
+    clarifying_question: str = ""
+
+    @model_validator(mode="after")
+    def _validate_state(self) -> "_DefaultAgentKbDecisionStateV2":
+        if self.decision_status != "ok":
+            if self.answerability is not None or self.resolved_claims or self.unresolved_claims:
+                raise ValueError("error_decision_must_not_contain_answer")
+            return self
+        if self.answerability is None:
+            raise ValueError("ok_decision_requires_answerability")
+        if self.answerability == "direct":
+            if not self.resolved_claims or self.unresolved_claims:
+                raise ValueError("direct_state_invalid")
+        elif self.answerability == "partial":
+            if not self.resolved_claims or not self.unresolved_claims:
+                raise ValueError("partial_state_invalid")
+        elif self.answerability in {"none", "needs_clarification", "conflict"}:
+            if self.resolved_claims:
+                raise ValueError("non_conclusive_state_has_resolved_claims")
+        if self.answerability == "needs_clarification" and not self.clarifying_question.strip():
+            raise ValueError("clarification_question_required")
+        return self
+
+
+class DefaultAgentKbDecisionWireV2(_DefaultAgentKbDecisionStateV2):
+    resolved_claims: list[DefaultAgentKbResolvedClaimWireV2] = Field(
+        default_factory=list
+    )
+
+
+class DefaultAgentKbDecisionV2(_DefaultAgentKbDecisionStateV2):
+    resolved_claims: list[DefaultAgentKbResolvedClaimV2] = Field(default_factory=list)
+    audit: DefaultAgentKbDecisionAuditV2 = Field(default_factory=DefaultAgentKbDecisionAuditV2)
+
+
+def canonicalize_extractive_text(value: Any) -> str:
+    normalized = unicodedata.normalize("NFC", str(value or ""))
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _v2_grounding_query(question: str) -> str:
+    normalized = canonicalize_extractive_text(question)
+    focused = re.sub(
+        r"请只依据当前可读正式知识库或文献原文回答[。.]?$",
+        "",
+        normalized,
+    ).strip()
+    return focused or normalized
+
+
+def _v2_question_units(question: str) -> list[str]:
+    normalized = _v2_grounding_query(question)
+    units: list[str] = []
+    for segment in re.split(r"[？?；;。]+", normalized):
+        for item in re.split(r"(?:并|同时|另外)(?:请)?说明", segment):
+            unit = item.strip(" ，,")
+            if unit and unit not in units:
+                units.append(unit)
+    return units or ([normalized] if normalized else [])
+
+
+def _v2_question_unit_records(question: str) -> list[dict[str, str]]:
+    return [
+        {"question_unit_id": f"q{index}", "text": text}
+        for index, text in enumerate(_v2_question_units(question), start=1)
+    ]
+
+
+def _v2_effective_question_unit_records(
+    question: str,
+    question_units: list[dict[str, Any]] | None = None,
+) -> list[dict[str, str]]:
+    if question_units is None:
+        return _v2_question_unit_records(question)
+    normalized: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in question_units:
+        unit_id = str((item or {}).get("question_unit_id") or "").strip()
+        text = canonicalize_extractive_text((item or {}).get("text"))
+        if not unit_id or not text or unit_id in seen:
+            raise ValueError("invalid_question_units")
+        seen.add(unit_id)
+        normalized.append({"question_unit_id": unit_id, "text": text})
+    if not normalized:
+        raise ValueError("invalid_question_units")
+    return normalized
+
+
+def _extractive_quote_spans(
+    question: str,
+    candidate: dict[str, Any],
+    *,
+    limit: int = 3,
+) -> list[str]:
+    raw_text = unicodedata.normalize(
+        "NFC",
+        str(candidate.get("text") or "")[:1600],
+    )
+    text = canonicalize_extractive_text(raw_text)
+    if not text:
+        return []
+    pieces = [
+        canonicalize_extractive_text(piece)
+        for piece in re.split(r"(?<=[。！？；])|\n+", raw_text)
+        if canonicalize_extractive_text(piece)
+    ]
+    # Table chunks often contain one long HTML row with no sentence
+    # punctuation. Individual plain-text cells remain exact substrings of the
+    # candidate and are safe claim/evidence-token sources.
+    table_cell_context: dict[str, str] = {}
+    for row_match in re.finditer(
+        r"<tr\b[^>]*>(.*?)</tr>",
+        raw_text,
+        flags=re.IGNORECASE | re.DOTALL,
+    ):
+        row_html = row_match.group(1)
+        row_context = canonicalize_extractive_text(
+            re.sub(r"<[^>]+>", " ", row_html)
+        )
+        for cell_match in re.finditer(
+            r"<t[dh]\b[^>]*>(.*?)</t[dh]>",
+            row_html,
+            flags=re.IGNORECASE | re.DOTALL,
+        ):
+            if "<" in cell_match.group(1):
+                continue
+            cell = canonicalize_extractive_text(cell_match.group(1))
+            if not cell:
+                continue
+            pieces.append(cell)
+            table_cell_context[cell] = row_context or cell
+    if len(text) <= 800:
+        pieces.append(text)
+
+    variants: list[str] = []
+    seen: set[str] = set()
+    variant_score_context: dict[str, str] = {}
+    for piece in pieces:
+        if not (8 <= len(piece) <= 800):
+            continue
+        if "<" in piece or ">" in piece:
+            continue
+        trimmed = re.sub(
+            r"^(?:(?:#+\s*)|(?:\$\s*\\textcircled\{\d+\}\s*\$\s*)|"
+            r"(?:[①-⑳]\s*)|(?:\d+(?:\.\d+){1,}\s*)|(?:[|│]\s*))+",
+            "",
+            piece,
+        ).strip()
+        for value in (piece, trimmed):
+            if not value:
+                continue
+            for variant in (
+                value,
+                value[:-1].rstrip() if value[-1:] in "。！？；" else "",
+            ):
+                if (
+                    variant
+                    and variant not in seen
+                    and variant in text
+                    and 8 <= len(variant) <= 800
+                ):
+                    seen.add(variant)
+                    variants.append(variant)
+                    variant_score_context[variant] = table_cell_context.get(
+                        piece,
+                        piece,
+                    )
+    if not variants:
+        return []
+
+    analyses = [
+        analyze_source_grounding_text(unit)
+        for unit in _v2_question_units(question)
+    ]
+    ranked: list[tuple[float, int, bool, int, int, str]] = []
+    title = str(candidate.get("doc_title") or "")
+    for index, span in enumerate(variants):
+        admitted_details = []
+        for analysis in analyses:
+            details = score_source_grounding_text(
+                analysis,
+                f"{title}\n{variant_score_context.get(span, span)}",
+                coverage_floor=0.50,
+            )
+            if bool(details.get("admitted")):
+                admitted_details.append(details)
+        if not admitted_details:
+            continue
+        details = max(
+            admitted_details,
+            key=lambda item: (
+                float(item.get("coverage") or 0.0),
+                len(item.get("matched_anchors") or []),
+                bool(item.get("exact_phrase")),
+            ),
+        )
+        ranked.append(
+            (
+                float(details.get("coverage") or 0.0),
+                len(details.get("matched_anchors") or []),
+                bool(details.get("exact_phrase")),
+                -len(span),
+                -index,
+                span,
+            )
+        )
+    ranked.sort(reverse=True)
+    return [row[-1] for row in ranked[:limit]]
+
+
+def _v2_fallback_used(meta: dict[str, Any]) -> bool:
+    if meta.get("validation_error"):
+        return True
+    return any(
+        str(item.get("name") or "") in {"schema_fallback", "remote_call_fallback"}
+        for item in (meta.get("tool_calls") or [])
+        if isinstance(item, dict)
+    )
+
+
+def _v2_question_unit_limit(question: str) -> int:
+    """Bound output claims by user question units, not by candidate count."""
+
+    return max(1, min(len(_v2_question_units(question)), 6))
+
+
+def _v2_quote_supports_question_unit(unit_text: str, exact_quote: str) -> bool:
+    analysis = analyze_source_grounding_text(unit_text)
+    details = score_source_grounding_text(
+        analysis,
+        exact_quote,
+        coverage_floor=0.50,
+    )
+    if not bool(details.get("admitted")):
+        return False
+    query_anchors = {
+        term.primary for term in analysis.terms if term.clinical_anchor
+    }
+    matched_anchors = {
+        term.primary for term in details.get("matched_anchors") or []
+    }
+    distinctive_anchors = {
+        term.primary
+        for term in analysis.terms
+        if term.clinical_anchor
+        and float(term.weight) >= 3.0
+        and not str(term.primary).isdigit()
+    }
+    return (
+        len(matched_anchors) >= min(2, max(1, len(query_anchors)))
+        and len(matched_anchors & distinctive_anchors)
+        >= min(2, len(distinctive_anchors))
+    )
+
+
+def _v2_constrained_response_schema(
+    candidates: list[dict[str, Any]],
+    *,
+    question: str,
+    question_units: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    unit_records = _v2_effective_question_unit_records(
+        question,
+        question_units,
+    )
+    unit_ids = [item["question_unit_id"] for item in unit_records]
+    unit_texts = [item["text"] for item in unit_records]
+    candidate_ids: list[str] = []
+    exact_spans: list[str] = []
+    for candidate in candidates:
+        candidate_id = str(candidate.get("candidate_id") or "").strip()
+        if not candidate_id:
+            continue
+        candidate_ids.append(candidate_id)
+        for span in candidate.get("extractive_spans") or []:
+            exact_span = str(span or "").strip()
+            if exact_span and exact_span not in exact_spans:
+                exact_spans.append(exact_span)
+
+    candidate_id_schema = (
+        {"type": "string", "enum": candidate_ids}
+        if candidate_ids
+        else {"type": "string"}
+    )
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": [
+            "contract_version",
+            "decision_status",
+            "answerability",
+            "resolved_claims",
+            "unresolved_claims",
+            "clarifying_question",
+        ],
+        "properties": {
+            "contract_version": {
+                "type": "string",
+                "enum": ["default_agent_kb_decision_v2"],
+            },
+            "decision_status": {"type": "string", "enum": ["ok"]},
+            "answerability": {
+                "type": "string",
+                "enum": [
+                    "direct",
+                    "partial",
+                    "none",
+                    "needs_clarification",
+                    "conflict",
+                ],
+            },
+            "resolved_claims": {
+                "type": "array",
+                "maxItems": len(unit_records),
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["question_unit_id", "supports"],
+                    "properties": {
+                        "question_unit_id": {
+                            "type": "string",
+                            "enum": unit_ids,
+                        },
+                        "supports": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": 1,
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "required": ["candidate_id", "exact_quote"],
+                                "properties": {
+                                    "candidate_id": candidate_id_schema,
+                                    "exact_quote": (
+                                        {"type": "string", "enum": exact_spans}
+                                        if exact_spans
+                                        else {"type": "string"}
+                                    ),
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+            "unresolved_claims": {
+                "type": "array",
+                "maxItems": len(unit_records),
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["question_unit_id", "text", "reason"],
+                    "properties": {
+                        "question_unit_id": {
+                            "type": "string",
+                            "enum": unit_ids,
+                        },
+                        "text": {
+                            "type": "string",
+                            "enum": unit_texts,
+                        },
+                        "reason": {
+                            "type": "string",
+                            "enum": [
+                                "not_found",
+                                "needs_clarification",
+                                "conflict",
+                            ],
+                        },
+                    },
+                },
+            },
+            "clarifying_question": {"type": "string"},
+        },
+    }
+
+
+def _v2_decision_error(
+    status: Literal["schema_invalid", "model_error", "contract_invalid"],
+    *,
+    meta: dict[str, Any],
+    duration_ms: int,
+    error_kind: str,
+) -> dict[str, Any]:
+    llm_mode = str(meta.get("llm_mode") or "error")
+    if llm_mode not in {"remote", "mock", "remote_fallback", "error"}:
+        llm_mode = "error"
+    return DefaultAgentKbDecisionV2(
+        contract_version="default_agent_kb_decision_v2",
+        decision_status=status,
+        answerability=None,
+        audit=DefaultAgentKbDecisionAuditV2(
+            model_name=str(meta.get("model_name") or ""),
+            model_id=str(meta.get("model_id") or "").strip() or None,
+            prompt_hash=str(meta.get("prompt_hash") or ""),
+            llm_mode=llm_mode,
+            validation_status=status,
+            validation_error_kind=error_kind,
+            fallback_used=_v2_fallback_used(meta),
+            duration_ms=duration_ms,
+        ),
+    ).model_dump()
 
 
 def _loads(value: Any, fallback: Any) -> Any:
@@ -245,6 +719,467 @@ def retrieve_dual_layer_candidates(
     }
 
 
+def _v2_candidate_dedupe_key(candidate: dict[str, Any]) -> tuple[str, str]:
+    source_key = str(
+        candidate.get("source_chunk_id")
+        or candidate.get("chunk_id")
+        or candidate.get("candidate_id")
+        or ""
+    )
+    document_key = str(
+        candidate.get("doc_id")
+        or candidate.get("run_id")
+        or candidate.get("file_id")
+        or ""
+    )
+    return source_key, document_key
+
+
+def _grounding_aware_hybrid_order(
+    query: str,
+    candidates: list[dict[str, Any]],
+    top_k: int,
+) -> list[dict[str, Any]]:
+    """Reorder one hybrid result set without issuing another retrieval."""
+
+    analysis = analyze_source_grounding_text(query)
+    if len([term for term in analysis.terms if term.clinical_anchor]) < 2:
+        return candidates[:top_k]
+
+    ranked: list[tuple[bool, float, int, bool, float, str, dict[str, Any]]] = []
+    for candidate in candidates:
+        details = score_source_grounding_text(
+            analysis,
+            f"{candidate.get('doc_title') or ''}\n{candidate.get('text') or ''}",
+            coverage_floor=0.50,
+        )
+        ranked.append(
+            (
+                bool(details.get("admitted")),
+                float(details.get("coverage") or 0.0),
+                len(details.get("matched_anchors") or []),
+                bool(details.get("exact_phrase")),
+                float(candidate.get("retrieval_score") or 0.0),
+                str(candidate.get("chunk_id") or ""),
+                candidate,
+            )
+        )
+    if not any(row[0] for row in ranked):
+        return candidates[:top_k]
+    ranked.sort(
+        key=lambda row: (
+            not row[0],
+            -row[1],
+            -row[2],
+            not row[3],
+            -row[4],
+            row[5],
+        )
+    )
+    output: list[dict[str, Any]] = []
+    for admitted, coverage, anchor_count, exact_phrase, hybrid_score, _chunk_id, candidate in ranked[:top_k]:
+        item = dict(candidate)
+        item["_hybrid_score_before_grounding"] = hybrid_score
+        if admitted:
+            item["_grounding_score"] = min(
+                1.0,
+                coverage
+                + min(anchor_count, 4) * 0.03
+                + (0.03 if exact_phrase else 0.0),
+            )
+            item["retrieval_score"] = item["_grounding_score"]
+        output.append(item)
+    return output
+
+
+def assemble_fast_candidate_pool(
+    buckets: dict[str, list[dict[str, Any]]],
+    *,
+    limit: int = 12,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+    """Round-robin source buckets without comparing cross-source raw scores."""
+
+    ordered_bucket_names = ("approved_knowledge", "ordinary_kb", "document_source")
+    bounded_buckets = {
+        name: list(buckets.get(name) or [])[:12]
+        for name in ordered_bucket_names
+    }
+    full_pool: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    rank = 0
+    while any(rank < len(bounded_buckets[name]) for name in ordered_bucket_names):
+        for name in ordered_bucket_names:
+            items = bounded_buckets[name]
+            if rank >= len(items):
+                continue
+            candidate = items[rank]
+            dedupe_key = _v2_candidate_dedupe_key(candidate)
+            if dedupe_key in seen:
+                continue
+            seen.add(dedupe_key)
+            full_pool.append(candidate)
+        rank += 1
+    fast_pool = full_pool[:max(1, min(int(limit), 12))]
+    return fast_pool, full_pool, max(0, len(full_pool) - len(fast_pool))
+
+
+def _run_retrieval_adapter_with_deadline(
+    conn: Any,
+    *,
+    deadline_monotonic: float,
+    call: Callable[[], Any],
+    fallback: Any,
+) -> tuple[Any, bool]:
+    """Run one synchronous adapter with bounded Qdrant and cancellable PG I/O."""
+
+    remaining_seconds = float(deadline_monotonic) - time.monotonic()
+    if remaining_seconds <= 0:
+        return fallback, True
+
+    cancel_safe = getattr(conn, "cancel_safe", None)
+    cancel = getattr(conn, "cancel", None)
+    timer: threading.Timer | None = None
+    if callable(cancel_safe) or callable(cancel):
+        def _cancel_pg() -> None:
+            try:
+                if callable(cancel_safe):
+                    try:
+                        cancel_safe(timeout=0.5)
+                    except TypeError:
+                        cancel_safe()
+                elif callable(cancel):
+                    cancel()
+            except Exception:
+                pass
+
+        timer = threading.Timer(remaining_seconds, _cancel_pg)
+        timer.daemon = True
+        timer.start()
+    try:
+        transaction = getattr(conn, "transaction", None)
+        if callable(transaction):
+            with transaction():
+                execute = getattr(conn, "execute", None)
+                previous_statement_timeout = ""
+                if callable(execute):
+                    previous_row = execute("SHOW statement_timeout").fetchone()
+                    if isinstance(previous_row, dict):
+                        previous_statement_timeout = str(
+                            next(iter(previous_row.values()), "")
+                        )
+                    elif isinstance(previous_row, (list, tuple)) and previous_row:
+                        previous_statement_timeout = str(previous_row[0])
+                    execute(
+                        "SELECT set_config('statement_timeout', %s, true)",
+                        (f"{max(1, int(remaining_seconds * 1000))}ms",),
+                    )
+                result = call()
+                if callable(execute) and previous_statement_timeout:
+                    execute(
+                        "SELECT set_config('statement_timeout', %s, true)",
+                        (previous_statement_timeout,),
+                    )
+        else:
+            result = call()
+    except Exception as exc:
+        timed_out = (
+            time.monotonic() >= deadline_monotonic
+            or type(exc).__name__ in {"QueryCanceled", "OperationalError"}
+        )
+        if timed_out:
+            return fallback, True
+        raise
+    finally:
+        if timer is not None:
+            timer.cancel()
+    return result, time.monotonic() >= deadline_monotonic
+
+
+def retrieve_dual_layer_candidates_v2(
+    conn: Any,
+    *,
+    query: str,
+    scope: dict[str, list[str]],
+    collection_id: str = "",
+    top_k: int = 12,
+    embedding_timeout_budget_seconds: float | None = None,
+    retrieval_deadline_budget_seconds: float | None = None,
+    semantic_enabled: bool = True,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    retrieval_started = time.monotonic()
+    ordinary_ids = list(scope.get("ordinary_kb_doc_ids") or [])
+    distilled_ids = list(scope.get("distilled_kb_doc_ids") or [])
+    source_run_ids = list(scope.get("document_source_run_ids") or [])
+    legacy_collection_ids = list(scope.get("legacy_collection_ids") or [])
+    candidate_limit = 12
+    settings = get_settings()
+    configured_retrieval_deadline_seconds = float(
+        getattr(
+            settings,
+            "default_agent_kb_retrieval_deadline_seconds",
+            ANSWERABILITY_V2_RETRIEVAL_DEADLINE_SECONDS,
+        )
+    )
+    retrieval_deadline_seconds = min(
+        configured_retrieval_deadline_seconds,
+        float(retrieval_deadline_budget_seconds),
+    ) if retrieval_deadline_budget_seconds is not None else (
+        configured_retrieval_deadline_seconds
+    )
+    configured_query_embedding_timeout_seconds = float(
+        getattr(
+            settings,
+            "default_agent_kb_query_embedding_timeout_seconds",
+            ANSWERABILITY_V2_QUERY_EMBEDDING_TIMEOUT_SECONDS,
+        )
+    )
+    query_embedding_timeout_seconds = min(
+        float(settings.embedding_timeout_seconds),
+        configured_query_embedding_timeout_seconds,
+        retrieval_deadline_seconds,
+        *(
+            [float(embedding_timeout_budget_seconds)]
+            if embedding_timeout_budget_seconds is not None
+            else []
+        ),
+    )
+
+    def _deadline_exceeded() -> bool:
+        return (
+            time.monotonic() - retrieval_started
+        ) >= retrieval_deadline_seconds
+    retrieval_deadline_monotonic = retrieval_started + retrieval_deadline_seconds
+
+    if semantic_enabled:
+        embedding_started = time.monotonic()
+        shared_vectors, shared_embedding_status = embed_texts_with_status(
+            [str(query).strip()],
+            model=settings.embedding_model_name,
+            timeout=query_embedding_timeout_seconds,
+        )
+        shared_query_vector = (
+            shared_vectors[0]
+            if shared_embedding_status == "remote_ok"
+            and len(shared_vectors) == 1
+            and len(shared_vectors[0]) == int(settings.embedding_dim)
+            else None
+        )
+        query_embedding_ms = int((time.monotonic() - embedding_started) * 1000)
+        semantic_degraded = shared_query_vector is None
+        if shared_embedding_status != "remote_ok":
+            semantic_degradation_reason = (
+                f"query_embedding_{shared_embedding_status}"
+            )
+        elif shared_query_vector is None:
+            semantic_degradation_reason = "query_embedding_dimension_mismatch"
+        else:
+            semantic_degradation_reason = ""
+    else:
+        shared_query_vector = None
+        shared_embedding_status = "skipped_supplemental_lexical"
+        query_embedding_ms = 0
+        semantic_degraded = False
+        semantic_degradation_reason = ""
+
+    ordinary_started = time.monotonic()
+    ordinary_timed_out = False
+    if ordinary_ids and not _deadline_exceeded():
+        ordinary_hits, ordinary_timed_out = _run_retrieval_adapter_with_deadline(
+            conn,
+            deadline_monotonic=retrieval_deadline_monotonic,
+            call=lambda: search_kb_hybrid(
+                query=query,
+                doc_ids=ordinary_ids,
+                top_k=candidate_limit,
+                conn=conn,
+                candidate_postprocessor=_grounding_aware_hybrid_order,
+                candidate_pool_multiplier=10,
+                query_vector=shared_query_vector,
+                query_vector_is_authoritative=semantic_enabled,
+                query_embedding_status=shared_embedding_status,
+                deadline_monotonic=retrieval_deadline_monotonic,
+                semantic_enabled=semantic_enabled,
+            ),
+            fallback=[],
+        )
+    else:
+        ordinary_hits = []
+    ordinary_ms = int((time.monotonic() - ordinary_started) * 1000)
+    approved_started = time.monotonic()
+    approved_timed_out = False
+    if distilled_ids and not _deadline_exceeded():
+        approved_hits, approved_timed_out = _run_retrieval_adapter_with_deadline(
+            conn,
+            deadline_monotonic=retrieval_deadline_monotonic,
+            call=lambda: search_kb_hybrid(
+                query=query,
+                doc_ids=distilled_ids,
+                top_k=candidate_limit,
+                conn=conn,
+                candidate_postprocessor=_grounding_aware_hybrid_order,
+                candidate_pool_multiplier=10,
+                query_vector=shared_query_vector,
+                query_vector_is_authoritative=semantic_enabled,
+                query_embedding_status=shared_embedding_status,
+                deadline_monotonic=retrieval_deadline_monotonic,
+                semantic_enabled=semantic_enabled,
+            ),
+            fallback=[],
+        )
+    else:
+        approved_hits = []
+    if not approved_hits and collection_id and not _deadline_exceeded():
+        legacy_collection_ids.insert(0, collection_id)
+    for legacy_collection_id in dict.fromkeys(legacy_collection_ids):
+        if _deadline_exceeded():
+            break
+        legacy_hits, legacy_timed_out = _run_retrieval_adapter_with_deadline(
+            conn,
+            deadline_monotonic=retrieval_deadline_monotonic,
+            call=lambda legacy_collection_id=legacy_collection_id: (
+                _legacy_approved_candidates(
+                    conn,
+                    legacy_collection_id,
+                    query,
+                    candidate_limit,
+                )
+            ),
+            fallback=[],
+        )
+        approved_hits.extend(legacy_hits)
+        approved_timed_out = approved_timed_out or legacy_timed_out
+    approved_hits = approved_hits[:candidate_limit]
+    approved_ms = int((time.monotonic() - approved_started) * 1000)
+    source_started = time.monotonic()
+    source_timed_out = False
+    if source_run_ids and not _deadline_exceeded():
+        (
+            source_result,
+            source_timed_out,
+        ) = _run_retrieval_adapter_with_deadline(
+            conn,
+            deadline_monotonic=retrieval_deadline_monotonic,
+            call=lambda: search_document_source_hybrid(
+                run_ids=source_run_ids,
+                query=query,
+                top_k=candidate_limit,
+                conn=conn,
+                query_vector=shared_query_vector,
+                query_vector_is_authoritative=semantic_enabled,
+                query_embedding_status=shared_embedding_status,
+                deadline_monotonic=retrieval_deadline_monotonic,
+                semantic_enabled=semantic_enabled,
+            ),
+            fallback=(
+                [],
+                {
+                    "retrieval_mode": "lexical_only",
+                    "semantic_ready": False,
+                    "embedding_status": "retrieval_deadline_exceeded",
+                },
+            ),
+        )
+        source_hits, source_meta = source_result
+    else:
+        source_hits, source_meta = (
+            [],
+            {"retrieval_mode": "lexical_only", "semantic_ready": False},
+        )
+    source_ms = int((time.monotonic() - source_started) * 1000)
+    retrieval_deadline_exceeded = bool(
+        _deadline_exceeded()
+        or ordinary_timed_out
+        or approved_timed_out
+        or source_timed_out
+    )
+
+    buckets = {
+        "approved_knowledge": [
+            {
+                **_normalize_hit(hit, tier="approved_knowledge"),
+                "source_bucket": "approved_knowledge",
+            }
+            for hit in approved_hits[:candidate_limit]
+        ],
+        "ordinary_kb": [
+            {
+                **_normalize_hit(hit, tier="source_document"),
+                "source_bucket": "ordinary_kb",
+            }
+            for hit in ordinary_hits[:candidate_limit]
+        ],
+        "document_source": [
+            {
+                **_normalize_hit(hit, tier="source_document"),
+                "source_bucket": "document_source",
+            }
+            for hit in source_hits[:candidate_limit]
+        ],
+    }
+    if buckets["approved_knowledge"] and not _deadline_exceeded():
+        _, hydration_timed_out = _run_retrieval_adapter_with_deadline(
+            conn,
+            deadline_monotonic=retrieval_deadline_monotonic,
+            call=lambda: _hydrate_approved_source_refs(
+                conn,
+                buckets["approved_knowledge"],
+            ),
+            fallback=None,
+        )
+        retrieval_deadline_exceeded = bool(
+            retrieval_deadline_exceeded or hydration_timed_out
+        )
+    fast_pool, full_pool, omitted_count = assemble_fast_candidate_pool(
+        buckets,
+        limit=top_k,
+    )
+    kb_modes = {
+        str(candidate.get("retrieval_mode") or "")
+        for candidate in full_pool
+        if candidate.get("retrieval_mode")
+    }
+    has_semantic_hit = any(
+        float((candidate.get("retrieval_scores") or {}).get("semantic") or 0.0) != 0.0
+        for candidate in full_pool
+    )
+    retrieval_mode = (
+        "hybrid"
+        if source_meta.get("retrieval_mode") == "hybrid"
+        or "hybrid" in kb_modes
+        or has_semantic_hit
+        else "lexical_only"
+    )
+    return fast_pool, full_pool, {
+        "retrieval_mode": retrieval_mode,
+        "reranker_applied": False,
+        "source_embedding_status": source_meta.get("embedding_status"),
+        "query_embedding_status": shared_embedding_status,
+        "query_embedding_reused": semantic_enabled,
+        "query_embedding_timeout_ms": int(query_embedding_timeout_seconds * 1000),
+        "retrieval_deadline_ms": int(retrieval_deadline_seconds * 1000),
+        "retrieval_deadline_exceeded": retrieval_deadline_exceeded,
+        "semantic_degraded": semantic_degraded,
+        "semantic_degradation_reason": semantic_degradation_reason,
+        "adapter_timings_ms": {
+            "query_embedding": query_embedding_ms,
+            "approved_knowledge": approved_ms,
+            "ordinary_kb": ordinary_ms,
+            "document_source": source_ms,
+        },
+        "candidate_counts": {
+            "approved": len(buckets["approved_knowledge"]),
+            "ordinary_source": len(buckets["ordinary_kb"]),
+            "document_source": len(buckets["document_source"]),
+        },
+        "fast_candidate_ids": [
+            str(candidate.get("candidate_id") or "")
+            for candidate in fast_pool
+        ],
+        "raw_candidate_count": len(full_pool),
+        "omitted_candidate_count": omitted_count,
+    }
+
+
 def _default_answerability_call(context: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     return get_llm_client().call_structured(
         task_name=ANSWERABILITY_TASK,
@@ -253,6 +1188,277 @@ def _default_answerability_call(context: dict[str, Any]) -> tuple[dict[str, Any]
         model_override=resolve_task_model(ANSWERABILITY_TASK),
         deterministic=True,
     )
+
+
+def _default_answerability_v2_call(context: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    return get_llm_client().call_structured(
+        task_name=ANSWERABILITY_V2_TASK,
+        context=context,
+        output_model=DefaultAgentKbDecisionWireV2,
+        model_override=resolve_task_model(ANSWERABILITY_V2_TASK),
+        deterministic=True,
+        response_json_schema=_v2_constrained_response_schema(
+            list(context.get("candidates") or []),
+            question=str(context.get("question") or ""),
+            question_units=(
+                list(context.get("question_units") or [])
+                or None
+            ),
+        ),
+    )
+
+
+def assess_answerability_v2(
+    *,
+    question: str,
+    candidates: list[dict[str, Any]],
+    call_fn: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_v2_call,
+    require_model_name: str | None = None,
+    context_extra: dict[str, Any] | None = None,
+    span_query: str | None = None,
+    question_units: list[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    try:
+        unit_records = _v2_effective_question_unit_records(
+            question,
+            question_units,
+        )
+    except ValueError as exc:
+        return (
+            _v2_decision_error(
+                "contract_invalid",
+                meta={"llm_mode": "error"},
+                duration_ms=0,
+                error_kind=str(exc),
+            ),
+            {"llm_mode": "error"},
+        )
+    bounded: list[dict[str, Any]] = []
+    for candidate in candidates[:12]:
+        candidate_id = str(candidate.get("candidate_id") or "")
+        question_unit_spans = []
+        spans: list[str] = []
+        for unit in unit_records:
+            unit_spans = _extractive_quote_spans(
+                unit["text"],
+                candidate,
+                limit=1,
+            )
+            question_unit_spans.append({
+                "question_unit_id": unit["question_unit_id"],
+                "extractive_spans": unit_spans,
+            })
+            for span in unit_spans:
+                if span not in spans:
+                    spans.append(span)
+        bounded.append({
+            "candidate_id": candidate_id,
+            "extractive_spans": spans,
+            "question_unit_spans": question_unit_spans,
+        })
+    started = time.monotonic()
+    meta: dict[str, Any] = {}
+    try:
+        call_context = {
+            "source_kind": "document_rag",
+            "source_id": "document-rag-answerability-v2",
+            "question": str(question or "").strip(),
+            "question_units": unit_records,
+            "candidates": bounded,
+        }
+        if context_extra:
+            call_context.update(context_extra)
+        raw, meta = call_fn(call_context)
+    except Exception as exc:  # noqa: BLE001 - v2 classifies model failure explicitly
+        duration_ms = int((time.monotonic() - started) * 1000)
+        meta = {"llm_mode": "error", "error_kind": type(exc).__name__}
+        return (
+            _v2_decision_error(
+                "model_error",
+                meta=meta,
+                duration_ms=duration_ms,
+                error_kind=type(exc).__name__,
+            ),
+            meta,
+        )
+    duration_ms = int((time.monotonic() - started) * 1000)
+
+    if meta.get("validation_error") or any(
+        str(item.get("name") or "") == "schema_fallback"
+        for item in (meta.get("tool_calls") or [])
+        if isinstance(item, dict)
+    ):
+        return (
+            _v2_decision_error(
+                "schema_invalid",
+                meta=meta,
+                duration_ms=duration_ms,
+                error_kind="schema_validation_fallback",
+            ),
+            meta,
+        )
+    if str(meta.get("llm_mode") or "") not in {"remote", "mock"}:
+        return (
+            _v2_decision_error(
+                "model_error",
+                meta=meta,
+                duration_ms=duration_ms,
+                error_kind=str(meta.get("error_kind") or meta.get("llm_mode") or "model_error"),
+            ),
+            meta,
+        )
+    if require_model_name is not None and (
+        str(meta.get("model_name") or "") != require_model_name
+        or not str(meta.get("model_id") or "").strip()
+    ):
+        return (
+            _v2_decision_error(
+                "model_error",
+                meta=meta,
+                duration_ms=duration_ms,
+                error_kind="registry_model_route_mismatch",
+            ),
+            meta,
+        )
+
+    try:
+        parsed = DefaultAgentKbDecisionWireV2.model_validate(raw)
+    except Exception as exc:  # noqa: BLE001 - schema errors must remain distinguishable from none
+        return (
+            _v2_decision_error(
+                "schema_invalid",
+                meta=meta,
+                duration_ms=duration_ms,
+                error_kind=type(exc).__name__,
+            ),
+            meta,
+        )
+    if parsed.decision_status != "ok":
+        return (
+            _v2_decision_error(
+                "contract_invalid",
+                meta=meta,
+                duration_ms=duration_ms,
+                error_kind="model_returned_non_ok_status",
+            ),
+            meta,
+        )
+
+    candidate_by_id = {
+        str(candidate.get("candidate_id") or ""): candidate
+        for candidate in candidates[:12]
+        if str(candidate.get("candidate_id") or "")
+    }
+    unit_by_id = {
+        item["question_unit_id"]: item["text"]
+        for item in unit_records
+    }
+    disposition_unit_ids: set[str] = set()
+    finalized_resolved_claims: list[dict[str, Any]] = []
+    try:
+        for claim in parsed.resolved_claims:
+            unit_id = str(claim.question_unit_id or "").strip()
+            unit_text = unit_by_id.get(unit_id)
+            if unit_text is None:
+                raise ValueError("unknown_question_unit_id")
+            if unit_id in disposition_unit_ids:
+                raise ValueError("duplicate_question_unit_disposition")
+            disposition_unit_ids.add(unit_id)
+            if len(claim.supports) != 1:
+                raise ValueError("claim_requires_one_support")
+            claim_groups: dict[str, dict[str, Any]] = {}
+            for support in claim.supports:
+                candidate = candidate_by_id.get(support.candidate_id)
+                if candidate is None:
+                    raise ValueError("unknown_candidate_id")
+                normalized_quote = canonicalize_extractive_text(support.exact_quote)
+                normalized_candidate = canonicalize_extractive_text(
+                    str(candidate.get("text") or "")[:1600]
+                )
+                if not normalized_quote or normalized_quote not in normalized_candidate:
+                    raise ValueError("exact_quote_not_in_candidate")
+                unit_spans = {
+                    canonicalize_extractive_text(span)
+                    for span in _extractive_quote_spans(
+                        unit_text,
+                        candidate,
+                        limit=3,
+                    )
+                }
+                if normalized_quote not in unit_spans:
+                    raise ValueError("quote_not_extractive_for_question_unit")
+                if not _v2_quote_supports_question_unit(
+                    unit_text,
+                    support.exact_quote,
+                ):
+                    raise ValueError("quote_not_relevant_to_question_unit")
+                group = claim_groups.setdefault(
+                    normalized_quote,
+                    {
+                        "question_unit_id": unit_id,
+                        "text": support.exact_quote,
+                        "supports": [],
+                    },
+                )
+                group["supports"].append(support.model_dump())
+            if not claim_groups:
+                raise ValueError("empty_claim")
+            # A model may group differently worded sources into one wire claim.
+            # Split them deterministically so every final claim remains exactly
+            # equal to every support quote, as required by the v2 contract.
+            finalized_resolved_claims.extend(claim_groups.values())
+        finalized_unresolved_claims: list[dict[str, Any]] = []
+        for unresolved in parsed.unresolved_claims:
+            unit_id = str(unresolved.question_unit_id or "").strip()
+            unit_text = unit_by_id.get(unit_id)
+            if unit_text is None:
+                raise ValueError("unknown_question_unit_id")
+            if unit_id in disposition_unit_ids:
+                raise ValueError("duplicate_question_unit_disposition")
+            if (
+                canonicalize_extractive_text(unresolved.text)
+                != canonicalize_extractive_text(unit_text)
+            ):
+                raise ValueError("question_unit_text_mismatch")
+            disposition_unit_ids.add(unit_id)
+            finalized_unresolved_claims.append({
+                "question_unit_id": unit_id,
+                "text": unit_text,
+                "reason": unresolved.reason,
+            })
+        if disposition_unit_ids != set(unit_by_id):
+            raise ValueError("question_unit_coverage_incomplete")
+    except ValueError as exc:
+        return (
+            _v2_decision_error(
+                "contract_invalid",
+                meta=meta,
+                duration_ms=duration_ms,
+                error_kind=str(exc),
+            ),
+            meta,
+        )
+
+    result = DefaultAgentKbDecisionV2(
+        contract_version=parsed.contract_version,
+        decision_status=parsed.decision_status,
+        answerability=parsed.answerability,
+        resolved_claims=finalized_resolved_claims,
+        unresolved_claims=finalized_unresolved_claims,
+        clarifying_question=parsed.clarifying_question,
+        audit=DefaultAgentKbDecisionAuditV2(
+            model_name=str(meta.get("model_name") or ""),
+            model_id=str(meta.get("model_id") or "").strip() or None,
+            prompt_hash=str(meta.get("prompt_hash") or ""),
+            llm_mode=str(meta.get("llm_mode") or "error"),
+            validation_status="valid",
+            candidate_ids_valid=True,
+            extractive_claims_valid=True,
+            fallback_used=False,
+            duration_ms=duration_ms,
+        ),
+    ).model_dump()
+    return result, meta
 
 
 def assess_answerability(
@@ -310,6 +1516,462 @@ def assess_answerability(
     return result, meta
 
 
+def _v2_registry_model_requirement() -> str | None:
+    settings = get_settings()
+    return (
+        ANSWERABILITY_V2_MODEL
+        if getattr(settings, "model_registry_enabled", "false") == "true"
+        else None
+    )
+
+
+def _merge_v2_partial_decisions(
+    fast_decision: dict[str, Any],
+    deep_decision: dict[str, Any],
+) -> dict[str, Any]:
+    if deep_decision.get("decision_status") != "ok":
+        return deep_decision
+    merged = dict(deep_decision)
+    frozen_resolved = list(fast_decision.get("resolved_claims") or [])
+    deep_resolved = list(deep_decision.get("resolved_claims") or [])
+    seen_unit_ids = {
+        str(claim.get("question_unit_id") or "")
+        for claim in frozen_resolved
+        if isinstance(claim, dict)
+    }
+    deep_resolved = [
+        claim
+        for claim in deep_resolved
+        if str((claim or {}).get("question_unit_id") or "") not in seen_unit_ids
+    ]
+    deep_answerability = deep_decision.get("answerability")
+    if deep_answerability == "direct":
+        merged["answerability"] = "direct"
+        merged["resolved_claims"] = [
+            *frozen_resolved,
+            *deep_resolved,
+        ]
+        merged["unresolved_claims"] = []
+    elif deep_answerability == "partial":
+        merged["answerability"] = "partial"
+        merged["resolved_claims"] = [
+            *frozen_resolved,
+            *deep_resolved,
+        ]
+    else:
+        merged["answerability"] = "partial"
+        merged["resolved_claims"] = frozen_resolved
+        merged["unresolved_claims"] = (
+            list(deep_decision.get("unresolved_claims") or [])
+            or list(fast_decision.get("unresolved_claims") or [])
+        )
+        merged["clarifying_question"] = str(
+            deep_decision.get("clarifying_question")
+            or fast_decision.get("clarifying_question")
+            or ""
+        )
+    return DefaultAgentKbDecisionV2.model_validate(merged).model_dump()
+
+
+def _select_v2_deep_candidates(
+    question: str,
+    candidates: list[dict[str, Any]],
+    *,
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    """Select only omitted candidates with a claimable extractive span.
+
+    The former BGE reranker scored every omitted candidate synchronously. For
+    the Default Agent evidence contract that work is unnecessary: a candidate
+    without an extractive span can never support a final claim.
+    """
+
+    selected: list[dict[str, Any]] = []
+    for candidate in candidates:
+        spans = _extractive_quote_spans(question, candidate, limit=1)
+        if not spans:
+            continue
+        selected.append({
+            **candidate,
+            "extractive_spans": spans,
+        })
+        if len(selected) >= max(1, int(limit)):
+            break
+    return selected
+
+
+def _v2_strong_extractive_candidates(
+    question: str,
+    candidates: list[dict[str, Any]],
+    *,
+    limit: int = 12,
+) -> list[dict[str, Any]]:
+    analysis_requirements = []
+    for unit in _v2_question_units(question):
+        analysis = analyze_source_grounding_text(unit)
+        query_anchors = {
+            term.primary for term in analysis.terms if term.clinical_anchor
+        }
+        # Standalone numbers and generic modifiers can match for the wrong
+        # reason: e.g. "5%浓度" matched "(5)" and "血药浓度".
+        distinctive_query_anchors = {
+            term.primary
+            for term in analysis.terms
+            if term.clinical_anchor
+            and float(term.weight) >= 3.0
+            and not str(term.primary).isdigit()
+        }
+        analysis_requirements.append((
+            analysis,
+            min(3, max(2, len(query_anchors))),
+            distinctive_query_anchors,
+            min(2, len(distinctive_query_anchors)),
+        ))
+    selected: list[dict[str, Any]] = []
+    for candidate in candidates:
+        spans = _extractive_quote_spans(question, candidate, limit=3)
+        strong_spans: list[str] = []
+        for span in spans:
+            is_strong = False
+            for (
+                analysis,
+                required_anchor_count,
+                distinctive_query_anchors,
+                required_distinctive_count,
+            ) in analysis_requirements:
+                details = score_source_grounding_text(
+                    analysis,
+                    span,
+                    coverage_floor=0.50,
+                )
+                matched_anchor_names = {
+                    term.primary
+                    for term in details.get("matched_anchors") or []
+                }
+                if (
+                    bool(details.get("admitted"))
+                    and len(matched_anchor_names) >= required_anchor_count
+                    and len(matched_anchor_names & distinctive_query_anchors)
+                    >= required_distinctive_count
+                ):
+                    is_strong = True
+                    break
+            if is_strong:
+                strong_spans.append(span)
+        if not strong_spans:
+            continue
+        selected.append({
+            **candidate,
+            "extractive_spans": strong_spans,
+        })
+        if len(selected) >= max(1, int(limit)):
+            break
+    return selected
+
+
+def _merge_v2_candidate_lists(
+    *candidate_lists: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for candidates in candidate_lists:
+        for candidate in candidates:
+            key = _v2_candidate_dedupe_key(candidate)
+            if key in seen:
+                continue
+            seen.add(key)
+            merged.append(candidate)
+    return merged
+
+
+def run_dual_layer_rag_v2(
+    conn: Any,
+    *,
+    question: str,
+    retrieval_query: str | None,
+    scope: dict[str, list[str]],
+    collection_id: str = "",
+    top_k: int = 12,
+    rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
+    answerability_call: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_v2_call,
+    general_run_id: str | None = None,
+) -> dict[str, Any]:
+    primary_query = str(question or "").strip() or str(retrieval_query or "").strip()
+    supplemental_query = str(retrieval_query or "").strip()
+    question_unit_records = _v2_question_unit_records(question)
+    retrieval_started = time.monotonic()
+    fast_candidates, all_candidates, retrieval_meta = retrieve_dual_layer_candidates_v2(
+        conn,
+        query=primary_query,
+        scope=scope,
+        collection_id=collection_id,
+        top_k=max(12, int(top_k)),
+    )
+    primary_strong_candidates = _v2_strong_extractive_candidates(
+        primary_query,
+        fast_candidates,
+        limit=12,
+    )
+    supplemental_meta: dict[str, Any] = {}
+    supplemental_used = False
+    total_retrieval_budget_seconds = float(
+        getattr(
+            get_settings(),
+            "default_agent_kb_retrieval_deadline_seconds",
+            ANSWERABILITY_V2_RETRIEVAL_DEADLINE_SECONDS,
+        )
+    )
+    remaining_retrieval_budget_seconds = max(
+        0.0,
+        total_retrieval_budget_seconds
+        - (time.monotonic() - retrieval_started),
+    )
+    if (
+        supplemental_query
+        and canonicalize_extractive_text(supplemental_query)
+        != canonicalize_extractive_text(primary_query)
+        and not primary_strong_candidates
+        and not bool(retrieval_meta.get("semantic_degraded"))
+        and not bool(retrieval_meta.get("retrieval_deadline_exceeded"))
+        and remaining_retrieval_budget_seconds >= 0.1
+    ):
+        supplemental_fast, supplemental_all, supplemental_meta = (
+            retrieve_dual_layer_candidates_v2(
+                conn,
+                query=supplemental_query,
+                scope=scope,
+                collection_id=collection_id,
+                top_k=max(12, int(top_k)),
+                embedding_timeout_budget_seconds=remaining_retrieval_budget_seconds,
+                retrieval_deadline_budget_seconds=remaining_retrieval_budget_seconds,
+                semantic_enabled=False,
+            )
+        )
+        supplemental_strong_candidates = _v2_strong_extractive_candidates(
+            primary_query,
+            supplemental_fast,
+            limit=12,
+        )
+        if supplemental_strong_candidates:
+            fast_candidates = _merge_v2_candidate_lists(
+                supplemental_strong_candidates,
+                fast_candidates,
+            )[:12]
+            all_candidates = _merge_v2_candidate_lists(
+                supplemental_strong_candidates,
+                all_candidates,
+                supplemental_all,
+            )
+            supplemental_used = True
+    supplemental_semantic_degraded = bool(
+        supplemental_meta.get("semantic_degraded")
+    )
+    supplemental_degradation_reason = str(
+        supplemental_meta.get("semantic_degradation_reason") or ""
+    )
+    combined_degradation_reason = str(
+        retrieval_meta.get("semantic_degradation_reason") or ""
+    )
+    if supplemental_degradation_reason:
+        combined_degradation_reason = (
+            f"{combined_degradation_reason};{supplemental_degradation_reason}"
+            if combined_degradation_reason
+            and supplemental_degradation_reason not in combined_degradation_reason
+            else supplemental_degradation_reason
+        )
+    retrieval_meta = {
+        **retrieval_meta,
+        "semantic_degraded": bool(
+            retrieval_meta.get("semantic_degraded")
+            or supplemental_semantic_degraded
+        ),
+        "semantic_degradation_reason": combined_degradation_reason,
+        "query_source": "user_question_primary",
+        "agent_retrieval_query_present": bool(supplemental_query),
+        "agent_retrieval_query_used": supplemental_used,
+        "agent_retrieval_query_usage": (
+            "supplemental_lexical_only" if supplemental_used else "not_used"
+        ),
+        "supplemental_retrieval_mode": supplemental_meta.get("retrieval_mode"),
+        "supplemental_query_embedding_status": supplemental_meta.get(
+            "query_embedding_status"
+        ),
+        "supplemental_adapter_timings_ms": supplemental_meta.get(
+            "adapter_timings_ms"
+        ) or {},
+        "supplemental_retrieval_deadline_exceeded": bool(
+            supplemental_meta.get("retrieval_deadline_exceeded")
+        ),
+        "fast_candidate_ids": [
+            str(candidate.get("candidate_id") or "")
+            for candidate in fast_candidates
+        ],
+    }
+    hybrid_retrieval_ms = int((time.monotonic() - retrieval_started) * 1000)
+    retrieval_meta["retrieval_deadline_exceeded"] = bool(
+        retrieval_meta.get("retrieval_deadline_exceeded")
+        or retrieval_meta.get("supplemental_retrieval_deadline_exceeded")
+        or hybrid_retrieval_ms >= int(total_retrieval_budget_seconds * 1000)
+    )
+    required_model = _v2_registry_model_requirement()
+
+    fast_decision, _fast_meta = assess_answerability_v2(
+        question=question,
+        candidates=fast_candidates,
+        call_fn=answerability_call,
+        require_model_name=required_model,
+        span_query=primary_query,
+        question_units=question_unit_records,
+        context_extra={
+            "retrieval_path": "fast",
+            **({"general_run_id": general_run_id} if general_run_id else {}),
+        },
+    )
+    final_decision = fast_decision
+    retrieval_path = "fast"
+    checked_candidates = fast_candidates
+    rerank_ms = 0
+    deep_answerability_ms = 0
+    reranker_applied = False
+    omitted_count = max(0, len(all_candidates) - len(fast_candidates))
+
+    fast_status = str(fast_decision.get("decision_status") or "")
+    fast_answerability = fast_decision.get("answerability")
+    deep_question = question
+    deep_question_units = question_unit_records
+    deep_context_extra: dict[str, Any] = {
+        "retrieval_path": "deep",
+        **({"general_run_id": general_run_id} if general_run_id else {}),
+    }
+    if fast_answerability == "partial":
+        unresolved = list(fast_decision.get("unresolved_claims") or [])
+        deep_question_units = [
+            {
+                "question_unit_id": str(item.get("question_unit_id") or ""),
+                "text": str(item.get("text") or "").strip(),
+            }
+            for item in unresolved
+            if str(item.get("question_unit_id") or "").strip()
+            and str(item.get("text") or "").strip()
+        ]
+        deep_question = "\n".join(
+            str(item.get("text") or "").strip()
+            for item in unresolved
+            if str(item.get("text") or "").strip()
+        ) or question
+        deep_context_extra.update({
+            "deep_scope": "unresolved_claims_only",
+            "frozen_resolved_claims": list(fast_decision.get("resolved_claims") or []),
+        })
+    fast_candidate_keys = {
+        _v2_candidate_dedupe_key(candidate)
+        for candidate in fast_candidates
+    }
+    omitted_candidates = [
+        candidate
+        for candidate in all_candidates
+        if _v2_candidate_dedupe_key(candidate) not in fast_candidate_keys
+    ]
+    deep_candidates = _select_v2_deep_candidates(
+        deep_question,
+        omitted_candidates,
+        limit=12,
+    )
+    retrieval_meta = {
+        **retrieval_meta,
+        "deep_selector": "extractive_spans",
+        "deep_candidate_count": len(deep_candidates),
+        "bge_reranker_skipped": True,
+    }
+    should_deep = (
+        fast_status == "ok"
+        and not bool(retrieval_meta.get("semantic_degraded"))
+        and not bool(retrieval_meta.get("retrieval_deadline_exceeded"))
+        and fast_answerability in {"partial", "none"}
+        and bool(deep_candidates)
+    )
+    if should_deep:
+        checked_candidates = deep_candidates
+        retrieval_path = "deep"
+        deep_decision, _deep_meta = assess_answerability_v2(
+            question=deep_question,
+            candidates=checked_candidates,
+            call_fn=answerability_call,
+            require_model_name=required_model,
+            span_query=deep_question,
+            question_units=deep_question_units,
+            context_extra=deep_context_extra,
+        )
+        deep_answerability_ms = int(
+            (deep_decision.get("audit") or {}).get("duration_ms") or 0
+        )
+        final_decision = (
+            _merge_v2_partial_decisions(fast_decision, deep_decision)
+            if fast_answerability == "partial"
+            else deep_decision
+        )
+
+    checked_candidate_ids = [
+        str(candidate.get("candidate_id") or "")
+        for candidate in checked_candidates
+        if str(candidate.get("candidate_id") or "")
+    ]
+    fast_candidate_ids = [
+        str(candidate.get("candidate_id") or "")
+        for candidate in fast_candidates
+        if str(candidate.get("candidate_id") or "")
+    ]
+    candidate_by_id = {
+        str(candidate.get("candidate_id") or ""): candidate
+        for candidate in all_candidates
+        if str(candidate.get("candidate_id") or "")
+    }
+    timings_ms = {
+        "hybrid_retrieval_total": hybrid_retrieval_ms,
+        "fast_answerability": int(
+            (fast_decision.get("audit") or {}).get("duration_ms") or 0
+        ),
+        "rerank": rerank_ms,
+        "deep_answerability": deep_answerability_ms,
+        "host_validation_and_render": 0,
+        "tool_total": 0,
+    }
+    return {
+        **final_decision,
+        "evidence_query": primary_query,
+        "retrieval_path": retrieval_path,
+        "retrieval_mode": retrieval_meta.get("retrieval_mode"),
+        "reranker_applied": reranker_applied,
+        "retrieval_meta": {
+            **retrieval_meta,
+            "reranker_applied": reranker_applied,
+        },
+        "candidate_records": list(candidate_by_id.values()),
+        "conflict_candidates": (
+            checked_candidates
+            if final_decision.get("answerability") == "conflict"
+            else []
+        ),
+        "conflict_scope": (
+            "deep_checked_candidates"
+            if retrieval_path == "deep"
+            else "fast_checked_candidates"
+        ),
+        "checked_candidate_ids": checked_candidate_ids,
+        "fast_checked_candidate_ids": fast_candidate_ids,
+        "deep_checked_candidate_ids": (
+            checked_candidate_ids if retrieval_path == "deep" else []
+        ),
+        "checked_candidate_count": len(checked_candidate_ids),
+        "omitted_candidate_count": max(
+            0,
+            len(all_candidates) - len(checked_candidates),
+        ),
+        "corpus_conflict_exhaustive": False,
+        "timings_ms": timings_ms,
+    }
+
+
 def run_dual_layer_rag(
     conn: Any,
     *,
@@ -320,7 +1982,26 @@ def run_dual_layer_rag(
     top_k: int = 12,
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
     answerability_call: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_call,
+    v2_answerability_call: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_v2_call,
+    use_v2: bool | None = None,
+    general_run_id: str | None = None,
 ) -> dict[str, Any]:
+    if use_v2 is None:
+        use_v2 = bool(
+            getattr(get_settings(), "feature_default_agent_kb_grounding_v2", False)
+        )
+    if use_v2:
+        return run_dual_layer_rag_v2(
+            conn,
+            question=question,
+            retrieval_query=retrieval_query,
+            scope=scope,
+            collection_id=collection_id,
+            top_k=top_k,
+            rerank_fn=rerank_fn,
+            answerability_call=v2_answerability_call,
+            general_run_id=general_run_id,
+        )
     candidates, retrieval_meta = retrieve_dual_layer_candidates(
         conn,
         query=str(retrieval_query or question),

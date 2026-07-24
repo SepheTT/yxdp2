@@ -257,6 +257,70 @@ def _project_terminal_child_result(payload: dict[str, Any] | None) -> dict[str, 
     }
 
 
+def _project_default_agent_kb_v2_terminal(
+    payload: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(payload, dict):
+        return None
+    if str(payload.get("terminal_reason") or "") != "default_agent_kb_v2":
+        return None
+    status = str(payload.get("status") or "")
+    decision_status = str(payload.get("decision_status") or "")
+    answerability = payload.get("answerability")
+    output = str(payload.get("output") or "").strip()
+    error = str(payload.get("error") or "").strip()
+    trace_step = payload.get("trace_step")
+    valid_answerabilities = {
+        "direct",
+        "partial",
+        "none",
+        "needs_clarification",
+        "conflict",
+    }
+    valid = (
+        bool(payload.get("terminal"))
+        and isinstance(trace_step, dict)
+        and trace_step.get("step") == "default_agent_kb_grounding_v2_finalize"
+        and bool(output)
+        and (
+            (
+                status == "success"
+                and decision_status == "ok"
+                and answerability in valid_answerabilities
+                and not error
+            )
+            or (
+                status == "failed"
+                and decision_status in {
+                    "schema_invalid",
+                    "model_error",
+                    "contract_invalid",
+                }
+                and error == f"default_agent_kb_v2_{decision_status}"
+            )
+        )
+    )
+    if not valid:
+        return {
+            "status": "failed",
+            "error": "default_agent_kb_v2_contract_invalid",
+            "output": "本轮证据判定失败。",
+            "trace_step": {
+                "step": "default_agent_kb_grounding_v2_finalize",
+                "contract_version": "default_agent_kb_decision_v2",
+                "decision_status": "contract_invalid",
+                "answerability": None,
+                "validation_error_kind": "terminal_envelope_invalid",
+            },
+        }
+    return {
+        "status": status,
+        "error": error,
+        "output": output,
+        "trace_step": dict(trace_step),
+    }
+
+
 def _terminal_trace_snapshot(payload: dict[str, Any] | None) -> dict[str, Any] | None:
     terminal = payload if isinstance(payload, dict) else {}
     if not terminal:
@@ -273,6 +337,9 @@ def _terminal_trace_snapshot(payload: dict[str, Any] | None) -> dict[str, Any] |
         "error_summary",
         "display_title",
         "display_summary",
+        "contract_version",
+        "decision_status",
+        "answerability",
     }
     if (
         str(terminal.get("terminal_reason") or "") == "child_skill_success"
@@ -1932,7 +1999,18 @@ def _build_tool_runtime_tool_set(
             evidence_tokens_enabled = bool(
                 getattr(get_settings(), "tool_runtime_evidence_tokens_enabled", False)
             )
-            if evidence_tokens_enabled and dispatch_ctx.evidence_ledger is None:
+            default_agent_kb_v2_enabled = bool(
+                _is_default_agent_chat_substrate(dispatch_ctx.version_meta)
+                and getattr(
+                    get_settings(),
+                    "feature_default_agent_kb_grounding_v2",
+                    False,
+                )
+            )
+            if (
+                (evidence_tokens_enabled or default_agent_kb_v2_enabled)
+                and dispatch_ctx.evidence_ledger is None
+            ):
                 dispatch_ctx.evidence_ledger = EvidenceTokenLedger(run_id=run_ctx.run_id)
             specs.append(
                 ToolSpec(
@@ -3275,6 +3353,8 @@ def run_tool_runtime_agent(
             terminal_status = "success"
             terminal_error = ""
             terminal_result_payload: dict[str, Any] | None = None
+            default_agent_kb_v2_terminal_projection: dict[str, Any] | None = None
+            default_agent_kb_v2_terminal_handled = False
             protocol_recovered_once = False
             recovery_continuation_retries = 0
             terminal_finalization_started = False
@@ -4112,7 +4192,45 @@ def run_tool_runtime_agent(
                             ),
                         },
                     )
+                    if (
+                        str(tool_payload.get("terminal_reason") or "")
+                        == "default_agent_kb_v2"
+                    ):
+                        default_agent_kb_v2_terminal_projection = (
+                            _project_default_agent_kb_v2_terminal(tool_payload)
+                        )
+                        if default_agent_kb_v2_terminal_projection is None:
+                            default_agent_kb_v2_terminal_projection = {
+                                "status": "failed",
+                                "error": "default_agent_kb_v2_contract_invalid",
+                                "output": "本轮证据判定失败。",
+                                "trace_step": {
+                                    "step": "default_agent_kb_grounding_v2_finalize",
+                                    "contract_version": "default_agent_kb_decision_v2",
+                                    "decision_status": "contract_invalid",
+                                    "answerability": None,
+                                    "validation_error_kind": "terminal_projection_missing",
+                                },
+                            }
+                        terminal_status = str(
+                            default_agent_kb_v2_terminal_projection["status"]
+                        )
+                        terminal_error = str(
+                            default_agent_kb_v2_terminal_projection["error"]
+                        )
+                        output_text = str(
+                            default_agent_kb_v2_terminal_projection["output"]
+                        )
+                        finalize_step = dict(
+                            default_agent_kb_v2_terminal_projection["trace_step"]
+                        )
+                        finalize_step.setdefault("timestamp", utc_now_iso())
+                        trace_steps.append(finalize_step)
+                        default_agent_kb_v2_terminal_handled = True
+                        break
 
+                if default_agent_kb_v2_terminal_handled:
+                    break
                 if blocked_after_bootstrap:
                     expected_output = str(strategy.get("expected_output_path") or "/output/result.html")
                     messages.append(
@@ -4209,7 +4327,10 @@ def run_tool_runtime_agent(
                     partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                 )
 
-            if _is_default_agent_chat_substrate(version_meta):
+            if (
+                _is_default_agent_chat_substrate(version_meta)
+                and not default_agent_kb_v2_terminal_handled
+            ):
                 normalized_rag_output = _default_agent_direct_rag_output(dispatch_ctx)
                 if normalized_rag_output:
                     output_text = normalized_rag_output
@@ -4579,6 +4700,15 @@ def run_tool_runtime_agent(
         result["trace"]["linearrag_general"] = dispatch_ctx.linearrag_trace
     if dispatch_ctx.default_agent_kb_scope is not None:
         result["trace"]["default_agent_kb_scope"] = dispatch_ctx.default_agent_kb_scope
+    if (
+        evidence_token_summary is None
+        and default_agent_kb_v2_terminal_handled
+        and isinstance(dispatch_ctx.evidence_ledger, EvidenceTokenLedger)
+    ):
+        evidence_token_summary = {
+            "status": "host_validated",
+            **dispatch_ctx.evidence_ledger.public_trace_summary(),
+        }
     if evidence_token_summary is not None:
         result["trace"]["evidence_tokens"] = evidence_token_summary
     if required_coverage_summary is not None:

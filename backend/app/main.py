@@ -139,6 +139,8 @@ async def startup() -> None:
             ensure_seed_data(conn, ensure_retrieval_schema=False)
             from app.services.llm_registry_service import (
                 bootstrap_llm_registry,
+                effective_model_registry_mode,
+                ensure_default_agent_kb_v2_task_route,
                 ensure_exactly_one_active_default,
                 phase0_status,
                 sync_registry_models_from_settings,
@@ -161,6 +163,12 @@ async def startup() -> None:
                 registry_count = (registry_row or {}).get("c")
                 if int(registry_count or 0) > 0:
                     ensure_exactly_one_active_default(conn)
+                if (
+                    settings.feature_default_agent_kb_grounding_v2
+                    and effective_model_registry_mode(conn, settings) == "true"
+                ):
+                    with conn.transaction():
+                        ensure_default_agent_kb_v2_task_route(conn)
             except RuntimeError as exc:
                 if settings.model_registry_enabled in {"shadow", "true"}:
                     logger.error(

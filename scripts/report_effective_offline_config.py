@@ -114,7 +114,7 @@ def build_llm_section(warnings: list[str]) -> dict:
     default_model_source = "env:LLM_MODEL_NAME"
     if not default_model:
         # Code default in backend/app/core/config.py (get_settings).
-        default_model = "qwen3.5-27b"
+        default_model = "deepseek-v4-flash"
         default_model_source = "code_default (backend/app/core/config.py)"
 
     task_defaults = _task_default_models()

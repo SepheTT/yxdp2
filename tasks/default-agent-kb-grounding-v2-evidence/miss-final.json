@@ -1,0 +1,2274 @@
+{
+  "schema_version": "yxdp2.default_agent_kb_grounding_smoke.v2",
+  "created_at": "2026-07-24T17:13:29.896864+00:00",
+  "scenario": {
+    "scenario_id": "kb_miss_marker_v2",
+    "prompt": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义。",
+    "expected_source_state": "miss",
+    "require_search": true,
+    "require_citations_subset": false,
+    "expected_answerability": "none",
+    "contract_version": "v2"
+  },
+  "execution_user_id": "0e4039da-86f6-4705-8017-c33d7a84a8d7",
+  "repeat": 10,
+  "performance_gate": {
+    "enforced": false,
+    "sample_count_required": 0,
+    "sample_count_actual": 10,
+    "sample_count_met": true,
+    "thresholds_ms": {
+      "hybrid_retrieval_total": 3000,
+      "fast_answerability": 15000,
+      "rerank": 0,
+      "host_validation_and_render": 100,
+      "tool_total": 20000,
+      "general_run": 30000
+    }
+  },
+  "passed": true,
+  "receipts": [
+    {
+      "case_id": "kb_miss_marker_v2",
+      "session_id": "70c618e2-ff81-4e71-a041-4aa5be8196be",
+      "run_id": "4671c3c9-8c80-463f-b4ca-46c4f646c43c",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [],
+      "answer_citations": [],
+      "citations_subset_ok": true,
+      "source_state": "miss",
+      "answerability": "none",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "none",
+        "retrieval_path": "fast",
+        "resolved_claims": [],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 16,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 351,
+            "approved_knowledge": 153,
+            "ordinary_kb": 239,
+            "document_source": 41
+          },
+          "candidate_counts": {
+            "approved": 4,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+            "rag_source_381f589467c511f3024d00d4840427d9",
+            "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+            "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+            "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+            "rag_source_3fb70c995e81950d1f9ec6a283928580",
+            "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+            "rag_source_58973712093b911f90a655213ce0245e",
+            "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+            "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+            "rag_source_413a5b634014c598ce7b58e9c8200009",
+            "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+          ],
+          "raw_candidate_count": 28,
+          "omitted_candidate_count": 16,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": "lexical_only",
+          "supplemental_query_embedding_status": "skipped_supplemental_lexical",
+          "supplemental_adapter_timings_ms": {
+            "query_embedding": 0,
+            "approved_knowledge": 1,
+            "ordinary_kb": 147,
+            "document_source": 5
+          },
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1043,
+          "fast_answerability": 2442,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 3541
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "6ca071c78401ac0bfea42f9524f19a8318d465c65b743e0ad30222da419196a7",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 2442
+        },
+        "timestamp": "2026-07-24T17:12:36.148394+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "none"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 0,
+        "tokens": []
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 1632,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:32.600027+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2398,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:36.066396+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 5198,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": []
+    },
+    {
+      "case_id": "kb_miss_marker_v2",
+      "session_id": "56d725e8-120a-45a8-91ab-7b439bab68cb",
+      "run_id": "f23a6e57-92b6-4312-b226-10529cb7dc17",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [],
+      "answer_citations": [],
+      "citations_subset_ok": true,
+      "source_state": "miss",
+      "answerability": "none",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "none",
+        "retrieval_path": "fast",
+        "resolved_claims": [],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 16,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 403,
+            "approved_knowledge": 146,
+            "ordinary_kb": 216,
+            "document_source": 44
+          },
+          "candidate_counts": {
+            "approved": 4,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+            "rag_source_381f589467c511f3024d00d4840427d9",
+            "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+            "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+            "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+            "rag_source_3fb70c995e81950d1f9ec6a283928580",
+            "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+            "rag_source_58973712093b911f90a655213ce0245e",
+            "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+            "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+            "rag_source_413a5b634014c598ce7b58e9c8200009",
+            "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+          ],
+          "raw_candidate_count": 28,
+          "omitted_candidate_count": 16,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": "lexical_only",
+          "supplemental_query_embedding_status": "skipped_supplemental_lexical",
+          "supplemental_adapter_timings_ms": {
+            "query_embedding": 0,
+            "approved_knowledge": 1,
+            "ordinary_kb": 149,
+            "document_source": 6
+          },
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1073,
+          "fast_answerability": 2080,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 3208
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "5a5f0b920d22410da12e189a036e831c96c20e4d400dba3b0989853503fc1502",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 2080
+        },
+        "timestamp": "2026-07-24T17:12:42.611305+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "none"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 0,
+        "tokens": []
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 1804,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:39.396583+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2078,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:42.570424+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 5049,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": []
+    },
+    {
+      "case_id": "kb_miss_marker_v2",
+      "session_id": "69f7e4bd-caf2-4a40-82ef-ab83b32c4ef0",
+      "run_id": "51c98c0a-9c3c-4f19-ac45-7bc8375ff492",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [],
+      "answer_citations": [],
+      "citations_subset_ok": true,
+      "source_state": "miss",
+      "answerability": "none",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "none",
+        "retrieval_path": "fast",
+        "resolved_claims": [],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 16,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 371,
+            "approved_knowledge": 139,
+            "ordinary_kb": 180,
+            "document_source": 49
+          },
+          "candidate_counts": {
+            "approved": 4,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+            "rag_source_381f589467c511f3024d00d4840427d9",
+            "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+            "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+            "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+            "rag_source_3fb70c995e81950d1f9ec6a283928580",
+            "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+            "rag_source_58973712093b911f90a655213ce0245e",
+            "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+            "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+            "rag_source_413a5b634014c598ce7b58e9c8200009",
+            "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+          ],
+          "raw_candidate_count": 28,
+          "omitted_candidate_count": 16,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": "lexical_only",
+          "supplemental_query_embedding_status": "skipped_supplemental_lexical",
+          "supplemental_adapter_timings_ms": {
+            "query_embedding": 0,
+            "approved_knowledge": 0,
+            "ordinary_kb": 5,
+            "document_source": 2
+          },
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 785,
+          "fast_answerability": 2051,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 2894
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "b65403f2d90d93dd9aad3bce0defb06213cd2137944d544d47b7ad162fe98a19",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 2051
+        },
+        "timestamp": "2026-07-24T17:12:48.902042+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "none"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 0,
+        "tokens": []
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 1806,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:45.999667+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2047,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:48.860325+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 4737,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": []
+    },
+    {
+      "case_id": "kb_miss_marker_v2",
+      "session_id": "436d5356-d51b-4c26-a530-8732fb885441",
+      "run_id": "85b80bd2-6b5a-4c1a-b9cf-132955f2857f",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [],
+      "answer_citations": [],
+      "citations_subset_ok": true,
+      "source_state": "miss",
+      "answerability": "none",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "none",
+        "retrieval_path": "fast",
+        "resolved_claims": [],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 16,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 341,
+            "approved_knowledge": 162,
+            "ordinary_kb": 222,
+            "document_source": 46
+          },
+          "candidate_counts": {
+            "approved": 4,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+            "rag_source_381f589467c511f3024d00d4840427d9",
+            "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+            "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+            "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+            "rag_source_3fb70c995e81950d1f9ec6a283928580",
+            "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+            "rag_source_58973712093b911f90a655213ce0245e",
+            "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+            "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+            "rag_source_413a5b634014c598ce7b58e9c8200009",
+            "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+          ],
+          "raw_candidate_count": 28,
+          "omitted_candidate_count": 16,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": "lexical_only",
+          "supplemental_query_embedding_status": "skipped_supplemental_lexical",
+          "supplemental_adapter_timings_ms": {
+            "query_embedding": 0,
+            "approved_knowledge": 1,
+            "ordinary_kb": 151,
+            "document_source": 6
+          },
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1037,
+          "fast_answerability": 1984,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 3074
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "f00b860559896c1f41f6e407ace7988369d84bc55ae20bf4da96bd7a37d8f2ec",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 1984
+        },
+        "timestamp": "2026-07-24T17:12:54.651461+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "none"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 0,
+        "tokens": []
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 1792,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:51.571084+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 1981,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:54.611622+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 4902,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": []
+    },
+    {
+      "case_id": "kb_miss_marker_v2",
+      "session_id": "88216e54-e40f-42ac-939b-eae02208e891",
+      "run_id": "69ff0e9e-c639-44c9-bfe3-b209632d6560",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [],
+      "answer_citations": [],
+      "citations_subset_ok": true,
+      "source_state": "miss",
+      "answerability": "none",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "none",
+        "retrieval_path": "fast",
+        "resolved_claims": [],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 16,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 343,
+            "approved_knowledge": 152,
+            "ordinary_kb": 214,
+            "document_source": 49
+          },
+          "candidate_counts": {
+            "approved": 4,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+            "rag_source_381f589467c511f3024d00d4840427d9",
+            "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+            "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+            "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+            "rag_source_3fb70c995e81950d1f9ec6a283928580",
+            "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+            "rag_source_58973712093b911f90a655213ce0245e",
+            "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+            "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+            "rag_source_413a5b634014c598ce7b58e9c8200009",
+            "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+          ],
+          "raw_candidate_count": 28,
+          "omitted_candidate_count": 16,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": "lexical_only",
+          "supplemental_query_embedding_status": "skipped_supplemental_lexical",
+          "supplemental_adapter_timings_ms": {
+            "query_embedding": 0,
+            "approved_knowledge": 0,
+            "ordinary_kb": 5,
+            "document_source": 2
+          },
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 806,
+          "fast_answerability": 2009,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 2871
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "69643952d3ddc85b7cae99b286349efa0c88dc332f53ac01a50621d0c8e3c83a",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 2009
+        },
+        "timestamp": "2026-07-24T17:13:00.015615+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "none"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 0,
+        "tokens": []
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 1722,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:57.134955+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2007,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:12:59.977356+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 4632,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": []
+    },
+    {
+      "case_id": "kb_miss_marker_v2",
+      "session_id": "551b29c6-5f82-4ce2-89ce-cf9bb8caac48",
+      "run_id": "12a9f30b-db8c-47c1-a1f1-d30265d985a1",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [],
+      "answer_citations": [],
+      "citations_subset_ok": true,
+      "source_state": "miss",
+      "answerability": "none",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "none",
+        "retrieval_path": "fast",
+        "resolved_claims": [],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 16,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 355,
+            "approved_knowledge": 159,
+            "ordinary_kb": 218,
+            "document_source": 40
+          },
+          "candidate_counts": {
+            "approved": 4,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+            "rag_source_381f589467c511f3024d00d4840427d9",
+            "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+            "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+            "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+            "rag_source_3fb70c995e81950d1f9ec6a283928580",
+            "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+            "rag_source_58973712093b911f90a655213ce0245e",
+            "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+            "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+            "rag_source_413a5b634014c598ce7b58e9c8200009",
+            "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+          ],
+          "raw_candidate_count": 28,
+          "omitted_candidate_count": 16,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": "lexical_only",
+          "supplemental_query_embedding_status": "skipped_supplemental_lexical",
+          "supplemental_adapter_timings_ms": {
+            "query_embedding": 0,
+            "approved_knowledge": 1,
+            "ordinary_kb": 148,
+            "document_source": 6
+          },
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1030,
+          "fast_answerability": 2058,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 3142
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "9b5b19cc2fe8ce5a01690e2ca47c04459033bcb9032a9184992ef7842a1b704c",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 2058
+        },
+        "timestamp": "2026-07-24T17:13:05.956342+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "none"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 0,
+        "tokens": []
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 1791,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:13:02.765229+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2054,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:13:05.915399+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 5000,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": []
+    },
+    {
+      "case_id": "kb_miss_marker_v2",
+      "session_id": "d62811ec-50e9-46e3-99ce-0e8cd653faf3",
+      "run_id": "f8300013-82f7-4c99-940d-080e2810ccec",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [],
+      "answer_citations": [],
+      "citations_subset_ok": true,
+      "source_state": "miss",
+      "answerability": "none",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "none",
+        "retrieval_path": "fast",
+        "resolved_claims": [],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 16,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 388,
+            "approved_knowledge": 154,
+            "ordinary_kb": 223,
+            "document_source": 46
+          },
+          "candidate_counts": {
+            "approved": 4,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+            "rag_source_381f589467c511f3024d00d4840427d9",
+            "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+            "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+            "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+            "rag_source_3fb70c995e81950d1f9ec6a283928580",
+            "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+            "rag_source_58973712093b911f90a655213ce0245e",
+            "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+            "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+            "rag_source_413a5b634014c598ce7b58e9c8200009",
+            "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+          ],
+          "raw_candidate_count": 28,
+          "omitted_candidate_count": 16,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": "lexical_only",
+          "supplemental_query_embedding_status": "skipped_supplemental_lexical",
+          "supplemental_adapter_timings_ms": {
+            "query_embedding": 0,
+            "approved_knowledge": 1,
+            "ordinary_kb": 150,
+            "document_source": 5
+          },
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1073,
+          "fast_answerability": 2098,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 3226
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "f7c71f059371f2f40096034733d2bad6943e115a3f341809181ca5b2845ac2dd",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 2098
+        },
+        "timestamp": "2026-07-24T17:13:11.433323+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "none"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 0,
+        "tokens": []
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 1621,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:13:08.197714+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2046,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:13:11.341478+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 4886,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": []
+    },
+    {
+      "case_id": "kb_miss_marker_v2",
+      "session_id": "8f5b7f15-74db-4631-bbeb-151bc79a0752",
+      "run_id": "e52183fa-d6cd-4d67-aee0-8fb2ff2ebb0b",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [],
+      "answer_citations": [],
+      "citations_subset_ok": true,
+      "source_state": "miss",
+      "answerability": "none",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "none",
+        "retrieval_path": "fast",
+        "resolved_claims": [],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 16,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 307,
+            "approved_knowledge": 166,
+            "ordinary_kb": 223,
+            "document_source": 39
+          },
+          "candidate_counts": {
+            "approved": 4,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+            "rag_source_381f589467c511f3024d00d4840427d9",
+            "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+            "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+            "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+            "rag_source_3fb70c995e81950d1f9ec6a283928580",
+            "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+            "rag_source_58973712093b911f90a655213ce0245e",
+            "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+            "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+            "rag_source_413a5b634014c598ce7b58e9c8200009",
+            "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+          ],
+          "raw_candidate_count": 28,
+          "omitted_candidate_count": 16,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": "lexical_only",
+          "supplemental_query_embedding_status": "skipped_supplemental_lexical",
+          "supplemental_adapter_timings_ms": {
+            "query_embedding": 0,
+            "approved_knowledge": 1,
+            "ordinary_kb": 150,
+            "document_source": 6
+          },
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 999,
+          "fast_answerability": 2008,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 3058
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "1bb288cf8dc19a6da2251c7482239da3a28043cd80405cb49e4adbbdff3478ca",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 2008
+        },
+        "timestamp": "2026-07-24T17:13:16.968395+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "none"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 0,
+        "tokens": []
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 1738,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:13:13.902191+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2005,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:13:16.930659+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 4834,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": []
+    },
+    {
+      "case_id": "kb_miss_marker_v2",
+      "session_id": "fce1972c-90bf-43d0-abb1-0b6ee46c7fdf",
+      "run_id": "bba340c5-e6cd-4d49-912e-caed6efd1d3e",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [],
+      "answer_citations": [],
+      "citations_subset_ok": true,
+      "source_state": "miss",
+      "answerability": "none",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "none",
+        "retrieval_path": "fast",
+        "resolved_claims": [],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 16,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 361,
+            "approved_knowledge": 172,
+            "ordinary_kb": 215,
+            "document_source": 75
+          },
+          "candidate_counts": {
+            "approved": 4,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+            "rag_source_381f589467c511f3024d00d4840427d9",
+            "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+            "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+            "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+            "rag_source_3fb70c995e81950d1f9ec6a283928580",
+            "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+            "rag_source_58973712093b911f90a655213ce0245e",
+            "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+            "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+            "rag_source_413a5b634014c598ce7b58e9c8200009",
+            "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+          ],
+          "raw_candidate_count": 28,
+          "omitted_candidate_count": 16,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": "lexical_only",
+          "supplemental_query_embedding_status": "skipped_supplemental_lexical",
+          "supplemental_adapter_timings_ms": {
+            "query_embedding": 0,
+            "approved_knowledge": 1,
+            "ordinary_kb": 151,
+            "document_source": 5
+          },
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 1092,
+          "fast_answerability": 2140,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 3286
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "bf29d4b643fecbc7e5f1cd6ef45164df55a9197834acfc910a9385d9acaa9413",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 2140
+        },
+        "timestamp": "2026-07-24T17:13:23.275381+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "none"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 0,
+        "tokens": []
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2236,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:13:19.982651+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2138,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:13:23.235805+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 5557,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": []
+    },
+    {
+      "case_id": "kb_miss_marker_v2",
+      "session_id": "8139f5a8-54c8-428b-8347-540b11f6f4f0",
+      "run_id": "4d78d3fb-d562-4cbc-b083-57e9a8b11f63",
+      "tool_calls": [
+        {
+          "tool": "search_skill_kb",
+          "ok": true
+        }
+      ],
+      "kb_returned": [],
+      "answer_citations": [],
+      "citations_subset_ok": true,
+      "source_state": "miss",
+      "answerability": "none",
+      "decision_status": "ok",
+      "v2_finalize": {
+        "step": "default_agent_kb_grounding_v2_finalize",
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": "ok",
+        "answerability": "none",
+        "retrieval_path": "fast",
+        "resolved_claims": [],
+        "unresolved_claims": [
+          {
+            "question_unit_id": "q1",
+            "text": "请只依据当前可读正式知识库或文献原文回答 yxdp2-kb-grounding-missing-marker 的定义",
+            "reason": "not_found"
+          }
+        ],
+        "conflict_evidence": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "fast_checked_candidate_ids": [
+          "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+          "rag_source_381f589467c511f3024d00d4840427d9",
+          "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+          "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+          "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+          "rag_source_3fb70c995e81950d1f9ec6a283928580",
+          "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+          "rag_source_58973712093b911f90a655213ce0245e",
+          "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+          "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+          "rag_source_413a5b634014c598ce7b58e9c8200009",
+          "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+        ],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 12,
+        "omitted_candidate_count": 16,
+        "corpus_conflict_exhaustive": false,
+        "retrieval_meta": {
+          "retrieval_mode": "hybrid",
+          "reranker_applied": false,
+          "source_embedding_status": "remote_ok",
+          "query_embedding_status": "remote_ok",
+          "query_embedding_reused": true,
+          "query_embedding_timeout_ms": 2500,
+          "retrieval_deadline_ms": 3500,
+          "retrieval_deadline_exceeded": false,
+          "semantic_degraded": false,
+          "semantic_degradation_reason": "",
+          "adapter_timings_ms": {
+            "query_embedding": 335,
+            "approved_knowledge": 151,
+            "ordinary_kb": 226,
+            "document_source": 50
+          },
+          "candidate_counts": {
+            "approved": 4,
+            "ordinary_source": 12,
+            "document_source": 12
+          },
+          "fast_candidate_ids": [
+            "rag_approved_13d14cc96ecf9788f554ad8a1a9b2a61",
+            "rag_source_381f589467c511f3024d00d4840427d9",
+            "rag_source_b5854404d707fa7ae8cfe16d41b02cf9",
+            "rag_approved_d55b9d8325c7c7bc9797e2277df22a7e",
+            "rag_source_893e1049e9d39c4e1d4d644a76c1bef2",
+            "rag_source_3fb70c995e81950d1f9ec6a283928580",
+            "rag_approved_bdbf7a7d37103f19fb09ce0d233ab2d7",
+            "rag_source_58973712093b911f90a655213ce0245e",
+            "rag_source_75ad8133c89e33c147f86c72b0c9e680",
+            "rag_approved_bbf1b16e4a236954fff476861fb7780c",
+            "rag_source_413a5b634014c598ce7b58e9c8200009",
+            "rag_source_8ca98dfbc04a267f813bc2af69f9b379"
+          ],
+          "raw_candidate_count": 28,
+          "omitted_candidate_count": 16,
+          "query_source": "user_question_primary",
+          "agent_retrieval_query_present": true,
+          "agent_retrieval_query_used": false,
+          "agent_retrieval_query_usage": "not_used",
+          "supplemental_retrieval_mode": "lexical_only",
+          "supplemental_query_embedding_status": "skipped_supplemental_lexical",
+          "supplemental_adapter_timings_ms": {
+            "query_embedding": 0,
+            "approved_knowledge": 0,
+            "ordinary_kb": 5,
+            "document_source": 2
+          },
+          "supplemental_retrieval_deadline_exceeded": false,
+          "deep_selector": "extractive_spans",
+          "deep_candidate_count": 0,
+          "bge_reranker_skipped": true
+        },
+        "timings_ms": {
+          "hybrid_retrieval_total": 808,
+          "fast_answerability": 2163,
+          "rerank": 0,
+          "deep_answerability": 0,
+          "host_validation_and_render": 0,
+          "tool_total": 3027
+        },
+        "audit": {
+          "task": "document_rag_answerability_v2",
+          "model_name": "qwen3.6-27b",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "prompt_hash": "2e2b1bfb100e5dd786bfbd6093981e713771317b05b65aef378127844dcaa92b",
+          "llm_mode": "remote",
+          "validation_status": "valid",
+          "validation_error_kind": "",
+          "candidate_ids_valid": true,
+          "extractive_claims_valid": true,
+          "fallback_used": false,
+          "duration_ms": 2163
+        },
+        "timestamp": "2026-07-24T17:13:29.234958+00:00"
+      },
+      "terminal_result": {
+        "decision_status": "ok",
+        "terminal": true,
+        "status": "success",
+        "ok": true,
+        "terminal_reason": "default_agent_kb_v2",
+        "contract_version": "default_agent_kb_decision_v2",
+        "answerability": "none"
+      },
+      "legacy_postprocessing_bypassed": true,
+      "exact_token_checks": [],
+      "evidence_token_summary": {
+        "status": "host_validated",
+        "minted_token_count": 0,
+        "tokens": []
+      },
+      "llm_calls": [
+        {
+          "task_name": "general_task",
+          "model_id": "llmm_fd28938daa834fe4953913234105722e",
+          "model_name": "deepseek-v4-flash",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 1860,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:13:26.199890+08:00"
+        },
+        {
+          "task_name": "document_rag_answerability_v2",
+          "model_id": "llmm_50f0f6860d0547d08b39fb91f74a435b",
+          "model_name": "qwen3.6-27b",
+          "config_version": 18,
+          "status_code": 200,
+          "elapsed_ms": 2160,
+          "error_kind": null,
+          "created_at": "2026-07-25T01:13:29.195977+08:00"
+        }
+      ],
+      "llm_call_count": 2,
+      "run_duration_ms": 4924,
+      "default_agent_kb_scope": {
+        "mode": "all_readable_formal_kb",
+        "doc_count": 49,
+        "sample_doc_titles": [
+          "小灵通数据/办事流程表.csv",
+          "小灵通数据/处室联系人.csv",
+          "小灵通数据/处室表.csv",
+          "小灵通数据/处室地址表.csv",
+          "FindingSpec_RuleNormalization_通用方案.md"
+        ],
+        "excluded_reason_counts": {
+          "chat_upload": 23,
+          "harness_stage1_demo": 1,
+          "not_indexed": 1,
+          "user_uploaded_flowchart": 1
+        },
+        "ordinary_doc_count": 47,
+        "distilled_doc_count": 2,
+        "source_run_count": 2
+      },
+      "banner_checks": {
+        "miss": false,
+        "error": false,
+        "absent": false,
+        "fake_notice": false
+      },
+      "effective_doc_ids": [
+        "kb-ppi-prescription-review-v0-20260508",
+        "seed-ppi-prescription-review-reference-kb"
+      ],
+      "warnings": [],
+      "passed": true,
+      "failures": [],
+      "manual_relevance_review": []
+    }
+  ],
+  "streams": [
+    {
+      "duration_ms": 6053,
+      "text_chars": 23,
+      "tool_result_count": 1,
+      "data_part_count": 9,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 6066,
+      "text_chars": 23,
+      "tool_result_count": 1,
+      "data_part_count": 9,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 5064,
+      "text_chars": 23,
+      "tool_result_count": 1,
+      "data_part_count": 8,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 5107,
+      "text_chars": 23,
+      "tool_result_count": 1,
+      "data_part_count": 8,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 5059,
+      "text_chars": 23,
+      "tool_result_count": 1,
+      "data_part_count": 8,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 5046,
+      "text_chars": 23,
+      "tool_result_count": 1,
+      "data_part_count": 9,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 5060,
+      "text_chars": 23,
+      "tool_result_count": 1,
+      "data_part_count": 8,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 5063,
+      "text_chars": 23,
+      "tool_result_count": 1,
+      "data_part_count": 8,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 6061,
+      "text_chars": 23,
+      "tool_result_count": 1,
+      "data_part_count": 9,
+      "finish_reason": "stop"
+    },
+    {
+      "duration_ms": 5053,
+      "text_chars": 23,
+      "tool_result_count": 1,
+      "data_part_count": 8,
+      "finish_reason": "stop"
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -12,6 +14,52 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestLlmModelSwitchSettings(unittest.TestCase):
+    def test_default_agent_kb_v2_flag_defaults_off(self):
+        from app.core import config as config_mod
+
+        previous = os.environ.pop("FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2", None)
+        try:
+            with patch.object(config_mod, "_load_env_file"):
+                config_mod.reset_runtime_caches()
+                self.assertFalse(
+                    config_mod.get_settings().feature_default_agent_kb_grounding_v2
+                )
+        finally:
+            if previous is not None:
+                os.environ["FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2"] = previous
+            config_mod.reset_runtime_caches()
+
+    def test_v2_task_has_independent_model_and_token_budget(self):
+        from app.llm.client import _task_max_tokens
+        from app.llm.model_router import default_task_model_map
+
+        self.assertEqual(
+            default_task_model_map()["document_rag_answerability_v2"],
+            "qwen3.6-27b",
+        )
+        self.assertEqual(_task_max_tokens("document_rag_answerability_v2", 2000), 2400)
+
+    def test_legacy_prompt_fixture_is_unchanged_and_v2_is_separate(self):
+        prompt_dir = _BACKEND_DIR / "app" / "llm" / "prompts" / "tasks"
+        legacy = (prompt_dir / "document_rag_answerability.md").read_bytes()
+        v2 = (prompt_dir / "document_rag_answerability_v2.md").read_bytes()
+        v2_system = (
+            _BACKEND_DIR
+            / "app"
+            / "llm"
+            / "prompts"
+            / "system"
+            / "document_rag_answerability_v2.md"
+        ).read_bytes()
+
+        self.assertEqual(
+            hashlib.sha256(legacy).hexdigest(),
+            "c119372ac0184678a86d7c0b7f229142b52d071fc899dd0dd810581a42b2fa37",
+        )
+        self.assertNotEqual(hashlib.sha256(legacy).digest(), hashlib.sha256(v2).digest())
+        self.assertIn(b"default_agent_kb_decision_v2", v2)
+        self.assertIn("证据状态与原文摘录选择器".encode(), v2_system)
+
     def test_force_default_model_for_tasks_overrides_legacy_hardcoded_task_default(self):
         from app.llm.model_router import resolve_task_model
 
@@ -43,7 +91,7 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
 
         self.assertEqual(
             resolve_task_model("extract_patient_facts", settings=settings),
-            "MiniMax-M2.7",
+            "deepseek-v4-flash",
         )
 
     def test_llm_registry_tls_allows_debug_loopback_http(self):

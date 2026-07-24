@@ -99,6 +99,8 @@ class Settings:
     embedding_api_key: str
     embedding_dim: int
     embedding_timeout_seconds: int
+    default_agent_kb_query_embedding_timeout_seconds: float
+    default_agent_kb_retrieval_deadline_seconds: float
     reranker_enabled: bool
     reranker_model_name: str
     reranker_use_fp16: bool
@@ -182,6 +184,7 @@ class Settings:
     feature_chat_artifacts: bool  # interactive artifact rendering in chat
     feature_default_agent_chat: bool  # route ordinary Chat turns through hidden Default Agent
     feature_default_agent_preflight: bool  # bypass hidden Default Agent for high-confidence simple Chat turns
+    feature_default_agent_kb_grounding_v2: bool  # evidence-extractive, terminal Default Agent KB answers
     chat_orchestration_v2: bool  # multi-skill orchestration enhancements
     chat_max_history_messages: int
     chat_max_tool_rounds: int
@@ -500,13 +503,13 @@ def _get_settings_cached() -> Settings:
         uploads_dir=uploads_dir,
         parsed_dir=parsed_dir,
         reports_dir=reports_dir,
-        default_model_name="Qwen3 32B",
+        default_model_name="deepseek-v4-flash",
         default_model_version="phase1-mvp",
         llm_enabled=llm_enabled,
         llm_mock_mode=llm_mock_mode,
         llm_api_base=llm_api_base,
         llm_api_key=llm_api_key,
-        llm_model_name=os.getenv("LLM_MODEL_NAME", "qwen3.5-27b"),
+        llm_model_name=os.getenv("LLM_MODEL_NAME", "deepseek-v4-flash"),
         llm_force_default_model_for_tasks=_parse_bool_env("LLM_FORCE_DEFAULT_MODEL_FOR_TASKS", False),
         llm_task_model_overrides=_parse_json_mapping_env(
             os.getenv("LLM_TASK_MODEL_OVERRIDES_JSON"),
@@ -542,6 +545,24 @@ def _get_settings_cached() -> Settings:
         embedding_api_key=os.getenv("EMBEDDING_API_KEY", "").strip(),
         embedding_dim=int(os.getenv("EMBEDDING_DIM", "1024")),
         embedding_timeout_seconds=int(os.getenv("EMBEDDING_TIMEOUT_SECONDS", "30")),
+        default_agent_kb_query_embedding_timeout_seconds=max(
+            0.1,
+            float(
+                os.getenv(
+                    "DEFAULT_AGENT_KB_QUERY_EMBEDDING_TIMEOUT_SECONDS",
+                    "2.5",
+                )
+            ),
+        ),
+        default_agent_kb_retrieval_deadline_seconds=max(
+            0.1,
+            float(
+                os.getenv(
+                    "DEFAULT_AGENT_KB_RETRIEVAL_DEADLINE_SECONDS",
+                    "3.5",
+                )
+            ),
+        ),
         reranker_enabled=os.getenv("RERANKER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),
         reranker_use_fp16=os.getenv("RERANKER_USE_FP16", "false").lower() in {"1", "true", "yes", "on"},
@@ -635,11 +656,21 @@ def _get_settings_cached() -> Settings:
         feature_chat_artifacts=os.getenv("FEATURE_CHAT_ARTIFACTS", "true").lower() in {"1", "true", "yes", "on"},
         feature_default_agent_chat=os.getenv("FEATURE_DEFAULT_AGENT_CHAT", "false").lower() in {"1", "true", "yes", "on"},
         feature_default_agent_preflight=os.getenv("FEATURE_DEFAULT_AGENT_PREFLIGHT", "false").lower() in {"1", "true", "yes", "on"},
+        feature_default_agent_kb_grounding_v2=_parse_bool_env(
+            "FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2",
+            False,
+        ),
         chat_orchestration_v2=os.getenv("CHAT_ORCHESTRATION_V2", "true").lower() in {"1", "true", "yes", "on"},
         chat_max_history_messages=int(os.getenv("CHAT_MAX_HISTORY_MESSAGES", "20")),
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
         chat_stream_timeout_seconds=int(os.getenv("CHAT_STREAM_TIMEOUT_SECONDS", "120")),
-        chat_available_models=os.getenv("CHAT_AVAILABLE_MODELS", os.getenv("LLM_MODEL_NAME", "qwen3.5-27b")),
+        chat_available_models=os.getenv(
+            "CHAT_AVAILABLE_MODELS",
+            os.getenv(
+                "LLM_MODEL_NAME",
+                "deepseek-v4-flash,qwen3.6-27b",
+            ),
+        ),
         deep_agent_planning=os.getenv("DEEP_AGENT_PLANNING", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_context_compression=os.getenv("DEEP_AGENT_CONTEXT_COMPRESSION", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_tool_runtime_enabled=os.getenv("DEEP_AGENT_TOOL_RUNTIME_ENABLED", "true").lower() in {"1", "true", "yes", "on"},

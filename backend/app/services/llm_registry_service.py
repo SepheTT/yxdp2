@@ -58,6 +58,13 @@ REGISTRY_FAIL_CLOSED_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document
 AUDIT_FATAL_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_distillation"})
 RUN_CONTEXT_PINNED_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_distillation"})
 REGISTRY_AUDIT_REQUIRED_SOURCE_KINDS = frozenset({"document_distillation"})
+DEFAULT_AGENT_KB_V2_TASK = "document_rag_answerability_v2"
+DEFAULT_AGENT_KB_V2_MODEL = "qwen3.6-27b"
+DEFAULT_AGENT_KB_V2_LEGACY_MODELS = frozenset({
+    "MiniMax-M2.7",
+    "deepseek-v4-flash",
+})
+DEFAULT_AGENT_KB_V2_ROUTE_DESCRIPTION = "Default Agent KB answerability v2"
 
 
 @dataclass(frozen=True)
@@ -430,6 +437,75 @@ def sync_registry_models_from_settings(conn) -> dict[str, Any]:
     version = _bump_config_version(conn)
     _after_config_write(conn, version)
     return {"created_models": created, "global_config_version": version}
+
+
+def ensure_default_agent_kb_v2_task_route(conn) -> dict[str, Any]:
+    """Provision or narrowly migrate the v2-only route without touching other routes."""
+
+    existing = fetch_one(
+        conn,
+        """
+        SELECT r.task_name, r.capability, r.model_id, r.description, r.is_bootstrap,
+               m.model_name
+        FROM llm_task_routing r
+        JOIN llm_model_registry m ON m.model_id = r.model_id
+        WHERE r.task_name = %s
+        """,
+        (DEFAULT_AGENT_KB_V2_TASK,),
+    )
+    targets = fetch_all(
+        conn,
+        """
+        SELECT m.model_id, m.model_name, m.capabilities
+        FROM llm_model_registry m
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE m.model_name = %s
+          AND m.status = 'enabled'
+          AND p.status = 'enabled'
+        ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
+        """,
+        (DEFAULT_AGENT_KB_V2_MODEL,),
+    )
+    chat_targets = [
+        row
+        for row in targets
+        if "chat" in _capability_json(row.get("capabilities"))
+    ]
+    if not chat_targets:
+        raise RuntimeError("default_agent_kb_v2_model_unavailable")
+    if len(chat_targets) != 1:
+        raise RuntimeError("default_agent_kb_v2_model_ambiguous")
+    target_model_id = str(chat_targets[0].get("model_id") or "").strip()
+    if not target_model_id:
+        raise RuntimeError("default_agent_kb_v2_model_unavailable")
+
+    if existing:
+        if str(existing.get("capability") or "") != "chat":
+            raise RuntimeError("default_agent_kb_v2_route_conflict")
+        existing_model_id = str(existing.get("model_id") or "")
+        existing_model_name = str(existing.get("model_name") or "")
+        if existing_model_id == target_model_id:
+            return {
+                "task_name": DEFAULT_AGENT_KB_V2_TASK,
+                "model_id": target_model_id,
+                "model_name": DEFAULT_AGENT_KB_V2_MODEL,
+                "changed": False,
+                "global_config_version": get_config_version(conn),
+            }
+        if existing_model_name not in DEFAULT_AGENT_KB_V2_LEGACY_MODELS:
+            raise RuntimeError("default_agent_kb_v2_route_conflict")
+
+    route_result = upsert_task_route(
+        conn,
+        task_name=DEFAULT_AGENT_KB_V2_TASK,
+        model_id=target_model_id,
+        capability="chat",
+        description=DEFAULT_AGENT_KB_V2_ROUTE_DESCRIPTION,
+    )
+    route_result["model_id"] = target_model_id
+    route_result["model_name"] = DEFAULT_AGENT_KB_V2_MODEL
+    route_result["changed"] = True
+    return route_result
 
 
 def seed_task_routing_from_code(conn, *, allow_single_bootstrap_fallback: bool = False) -> None:

@@ -3,18 +3,19 @@ from __future__ import annotations
 from app.core.config import Settings, get_settings
 
 _DEFAULT_TASK_MODELS: dict[str, str] = {
-    "extract_patient_facts": "MiniMax-M2.7",
-    "extract_segment_facts": "MiniMax-M2.7",
-    "rerank_evidence": "MiniMax-M2.7",
-    "generate_report": "MiniMax-M2.7",
-    "assess_medication_finding": "MiniMax-M2.7",
-    "skill_reasoning": "MiniMax-M2.7",
-    "compile_skill": "MiniMax-M2.7",
-    "generate_chart_skill_draft": "MiniMax-M2.7",
-    "run_reasoning_units": "MiniMax-M2.7",
-    "strategy_review": "MiniMax-M2.7",
-    "evidence_verifier": "MiniMax-M2.7",
-    "document_rag_answerability": "MiniMax-M2.7",
+    "extract_patient_facts": "deepseek-v4-flash",
+    "extract_segment_facts": "deepseek-v4-flash",
+    "rerank_evidence": "deepseek-v4-flash",
+    "generate_report": "deepseek-v4-flash",
+    "assess_medication_finding": "deepseek-v4-flash",
+    "skill_reasoning": "deepseek-v4-flash",
+    "compile_skill": "deepseek-v4-flash",
+    "generate_chart_skill_draft": "deepseek-v4-flash",
+    "run_reasoning_units": "deepseek-v4-flash",
+    "strategy_review": "deepseek-v4-flash",
+    "evidence_verifier": "deepseek-v4-flash",
+    "document_rag_answerability": "deepseek-v4-flash",
+    "document_rag_answerability_v2": "qwen3.6-27b",
 }
 
 
