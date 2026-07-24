@@ -5,7 +5,10 @@ from unittest.mock import MagicMock, patch
 
 from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
 from app.services.tool_runtime.capability_decision_state import CapabilityDecisionState
-from app.services.tool_runtime.orchestration_tools import build_orchestration_tool_catalog
+from app.services.tool_runtime.orchestration_tools import (
+    build_host_recovery_selection,
+    build_orchestration_tool_catalog,
+)
 from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec, build_runtime_tool_set
 from app.services.tool_runtime.run_tool_context import RunToolContext
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
@@ -344,6 +347,61 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
             ["skill-1", "skill-2"],
         )
         self.assertTrue(ctx.capability_decision_state.terminal)
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_host_recovery_revalidates_delivered_candidates_without_selecting_one(
+        self,
+        mock_project,
+    ) -> None:
+        mock_project.return_value = {
+            f"skill-{index}": _projection(f"skill-{index}")
+            for index in range(1, 7)
+        }
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        ctx.capability_decision_state.record_pending(
+            [_snapshot(f"skill-{index}") for index in range(1, 7)]
+        )
+        ctx.capability_decision_state.deliver_pending_for_round(2)
+
+        result = build_host_recovery_selection(_run_ctx(), ctx)
+
+        self.assertIsNotNone(result)
+        self.assertEqual(result["code"], "host_capability_selection_required")
+        self.assertEqual(
+            result["decision_source"],
+            "host_recovery_after_capability_non_decision",
+        )
+        self.assertFalse(result["model_action"])
+        self.assertEqual(result["selection"]["reason"], "ambiguous")
+        self.assertEqual(
+            [item["skill_id"] for item in result["selection"]["candidates"]],
+            [f"skill-{index}" for index in range(1, 7)],
+        )
+        self.assertTrue(ctx.capability_decision_state.terminal)
+        self.assertFalse(ctx.capability_decision_state.decision_path_committed)
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_host_recovery_refuses_stale_or_unavailable_snapshot(self, mock_project) -> None:
+        stale = _projection("skill-1")
+        stale["resolved_version_id"] = "version-new"
+        unavailable = _projection("skill-2")
+        unavailable["availability"]["can_launch"] = False
+        mock_project.return_value = {
+            "skill-1": stale,
+            "skill-2": unavailable,
+        }
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        ctx.capability_decision_state.record_pending(
+            [_snapshot("skill-1"), _snapshot("skill-2")]
+        )
+        ctx.capability_decision_state.deliver_pending_for_round(2)
+
+        result = build_host_recovery_selection(_run_ctx(), ctx)
+
+        self.assertIsNone(result)
+        self.assertFalse(ctx.capability_decision_state.terminal)
 
     def test_requested_target_rejects_selection_and_different_skill(self) -> None:
         target = {

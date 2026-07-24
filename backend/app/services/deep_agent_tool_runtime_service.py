@@ -116,6 +116,7 @@ from app.services.tool_runtime.orchestration_tools import (
     ORCHESTRATION_TOOL_NAMES,
     REQUEST_SKILL_SELECTION_TOOL_NAME,
     RUN_SKILL_TOOL_NAME,
+    build_host_recovery_selection,
     build_orchestration_tool_catalog,
     build_orchestration_tool_specs,
 )
@@ -3584,8 +3585,45 @@ def run_tool_runtime_agent(
                     ):
                         capability_decision_retries += 1
                         if capability_decision_retries > 1:
-                            warnings.append("capability_decision_not_declared")
-                            output_text = "未能完成结构化能力决策，请重试。"
+                            recovery = build_host_recovery_selection(
+                                run_tool_context,
+                                dispatch_ctx,
+                            )
+                            if recovery is None:
+                                warnings.append("capability_decision_recovery_unavailable")
+                                output_text = "能力候选已发生变化，请重试。"
+                                break
+                            warnings.append("capability_decision_host_recovery")
+                            terminal_result_payload = dict(recovery)
+                            selection = recovery["selection"]
+                            trace_steps.append(
+                                {
+                                    "step": round_idx + 1,
+                                    "tool": "capability_selection_required",
+                                    "status": "awaiting_user_selection",
+                                    "decision_source": recovery["decision_source"],
+                                    "model_action": False,
+                                    "candidate_ids": [
+                                        candidate["skill_id"]
+                                        for candidate in selection["candidates"]
+                                    ],
+                                    "timestamp": utc_now_iso(),
+                                }
+                            )
+                            emit(
+                                "capability_selection_required",
+                                "done",
+                                "请选择能力",
+                                detail="模型未提交结构化能力决策，请由你确认",
+                                payload={
+                                    "selection": selection,
+                                    "decision_source": recovery["decision_source"],
+                                    "model_action": False,
+                                    "display_title": recovery["display_title"],
+                                    "display_summary": recovery["display_summary"],
+                                },
+                            )
+                            output_text = "请选择一个能力继续。"
                             break
                         warnings.append("capability_decision_retry")
                         trace_steps.append(

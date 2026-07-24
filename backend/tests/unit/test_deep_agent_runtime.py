@@ -2318,7 +2318,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.capability_library_service.list_capability_library")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_default_agent_rejects_plain_text_after_one_structured_decision_nudge(
+    def test_default_agent_falls_back_to_host_selection_after_one_decision_nudge(
         self,
         mock_settings,
         mock_call_llm,
@@ -2363,6 +2363,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
 
         mock_call_llm.side_effect = llm_side_effect
         mock_create_session.side_effect = AssertionError("selection retry must not start sandbox")
+        events: list[dict] = []
 
         with tempfile.TemporaryDirectory() as tmpdir:
             staged_root = Path(tmpdir)
@@ -2393,21 +2394,50 @@ class TestToolRuntimeRunner(unittest.TestCase):
                     role="member",
                 ),
                 host_conn=_NoCancelHostConn(),
+                progress_callback=events.append,
             )
 
-        self.assertEqual(result["output"], "未能完成结构化能力决策，请重试。")
+        self.assertEqual(result["output"], "请选择一个能力继续。")
         self.assertIn("capability_decision_retry", result["warnings"])
-        self.assertIn("capability_decision_not_declared", result["warnings"])
+        self.assertIn("capability_decision_host_recovery", result["warnings"])
+        self.assertNotIn("capability_decision_not_declared", result["warnings"])
         self.assertTrue(any(
             message.get("role") == "system"
             and "本轮必须用工具提交能力决策" in str(message.get("content"))
             for message in messages_by_round[2]
         ))
-        normalized_steps = [
+        model_selection_steps = [
             step for step in result["trace"]["steps"]
             if step.get("tool") == "request_skill_selection"
         ]
-        self.assertEqual(normalized_steps, [])
+        self.assertEqual(model_selection_steps, [])
+        recovery_step = next(
+            step for step in result["trace"]["steps"]
+            if step.get("tool") == "capability_selection_required"
+        )
+        self.assertEqual(
+            recovery_step["decision_source"],
+            "host_recovery_after_capability_non_decision",
+        )
+        self.assertFalse(recovery_step["model_action"])
+        self.assertEqual(recovery_step["candidate_ids"], ["skill-1", "skill-2"])
+        selection_event = next(
+            event for event in events
+            if event["event_type"] == "capability_selection_required"
+        )
+        self.assertEqual(
+            [
+                candidate["skill_id"]
+                for candidate in selection_event["payload"]["selection"]["candidates"]
+            ],
+            ["skill-1", "skill-2"],
+        )
+        self.assertEqual(
+            selection_event["payload"]["decision_source"],
+            "host_recovery_after_capability_non_decision",
+        )
+        self.assertFalse(selection_event["payload"]["model_action"])
+        self.assertNotIn("synthetic_decision_source", selection_event["payload"])
         self.assertIn("list_skills", tool_names_by_round[0])
         self.assertIn("list_skills", tool_names_by_round[1])
         self.assertNotIn("list_skills", tool_names_by_round[2])
