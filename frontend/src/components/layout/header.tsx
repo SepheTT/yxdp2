@@ -20,7 +20,7 @@ type HeaderProps = React.HTMLAttributes<HTMLElement> & {
   breadcrumbs?: BreadcrumbItem[]
 }
 
-export function Header({ className, fixed, breadcrumbs, children, ...props }: HeaderProps) {
+export function Header({ className, fixed = true, breadcrumbs, children, ...props }: HeaderProps) {
   const router = useRouter()
   const [shortcutLabel, setShortcutLabel] = useState('Ctrl K')
   const [chatEnabled, setChatEnabled] = useState(false)

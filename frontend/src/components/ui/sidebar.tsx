@@ -320,8 +320,9 @@ function SidebarInset({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot='sidebar-inset'
+      data-page-scroll-container=''
       className={cn(
-        'relative flex w-full flex-1 flex-col overflow-hidden bg-background',
+        'relative flex min-h-0 w-full flex-1 flex-col overflow-x-hidden overflow-y-auto bg-background',
         'md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ms-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ms-2',
         className
       )}

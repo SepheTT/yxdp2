@@ -57,6 +57,7 @@ import {
   parseCapabilityRelation,
 } from "@/lib/capability-library-presenter";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
+import { getPageScrollTop, scrollPageTo } from "@/lib/page-scroll";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -336,11 +337,11 @@ export function CapabilityLibraryPage() {
     if (!stored) return;
     sessionStorage.removeItem(`capability-library-scroll:${returnTo}`);
     const top = Number.parseInt(stored, 10);
-    if (Number.isFinite(top)) requestAnimationFrame(() => window.scrollTo({ top }));
+    if (Number.isFinite(top)) requestAnimationFrame(() => scrollPageTo({ top }));
   }, [loading, returnTo]);
 
   function storeScroll() {
-    sessionStorage.setItem(`capability-library-scroll:${returnTo}`, String(window.scrollY));
+    sessionStorage.setItem(`capability-library-scroll:${returnTo}`, String(getPageScrollTop()));
   }
 
   function updateQuery(updates: Record<string, string | number | null | undefined>, replace = false) {
