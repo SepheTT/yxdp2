@@ -61,3 +61,32 @@
 - Closure verification: 15 backend unit tests passed; all three focused frontend test files passed; `tsc --noEmit`, `npm run build`, and `git diff --check` passed.
 
 final result: passed
+
+---
+
+# Chat conversation-first design QA
+
+## Compared surfaces
+
+- Reference: `/Users/ryan/.codex/generated_images/019f8fd7-0a30-7e30-b20c-e2c6d70cb72f/exec-f28204b9-a3ee-42ae-8059-c6afd9415ba7.png`
+- Real implementation: `tasks/chat-ui-conversation-first-evidence/real-plain-standard-admin-1440x900.png`
+- Same-input comparison: `tasks/chat-ui-conversation-first-evidence/reference-vs-implementation.png`
+- Viewport: `1440x900`
+- State: standard shell, expanded saved global navigation, historical plain-answer session
+
+## Visual review
+
+- P0: none.
+- P1: none.
+- P2: none.
+- The answer is the dominant surface; legacy “结果 / 查看结果 / 查看执行详情” wrapping is absent.
+- Header, session navigation, message column, and bottom composer preserve the reference hierarchy without replacing the existing product shell.
+- The real expanded global navigation and full historical session list are intentionally retained because the approved scope preserves the user's saved navigation state and existing data.
+- No horizontal overflow, clipped primary action, duplicate assistant body, or duplicate file name was observed.
+
+## Interaction review
+
+- Composer add/tool menus, input focus, capability selection, file download, evidence display, mobile session Sheet, and saved expanded/collapsed navigation states passed browser automation.
+- Real plain, file-result, grounded-answer, and partial/selection sessions loaded with zero browser console warnings or errors during the final manual smoke.
+
+final result: passed

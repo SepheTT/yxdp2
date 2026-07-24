@@ -38,6 +38,15 @@ const selection: AgentActivitySelection = {
   candidates: [childCandidate, secondCandidate],
   seq: 10,
 };
+const twentyCandidateSelection: AgentActivitySelection = {
+  reason: "ambiguous",
+  candidates: Array.from({ length: 20 }, (_, index) => ({
+    skillId: `skill-${index + 1}`,
+    name: `能力${index + 1}`,
+    executionRoute: "child_run" as const,
+  })),
+  seq: 11,
+};
 
 function selectionProgress(
   candidate: AgentActivitySelectionCandidate,
@@ -115,11 +124,20 @@ async function main() {
       `expected second candidate for ${input}`,
     );
   }
+  for (const ordinal of [1, 6, 10, 20]) {
+    assert.equal(parseCapabilitySelectionOrdinal(String(ordinal)), ordinal);
+    assert.equal(
+      capabilitySelectionCandidateForOrdinal(String(ordinal), twentyCandidateSelection)?.skillId,
+      `skill-${ordinal}`,
+      `expected candidate ${ordinal}`,
+    );
+  }
 
   const negativeOrdinals = [
     "0",
-    "6",
+    "21",
     "3",
+    "2.5",
     "第二个",
     "最后一个",
     "能力二",
@@ -134,6 +152,11 @@ async function main() {
       `must not infer a candidate for ${input}`,
     );
   }
+  assert.equal(
+    capabilitySelectionCandidateForOrdinal("3", selection),
+    null,
+    "ordinals beyond the current visible candidate list must be rejected",
+  );
   assert.equal(
     capabilitySelectionCandidateLabel(secondCandidate, 1),
     "2. 能力二",

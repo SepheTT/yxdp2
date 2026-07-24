@@ -27,3 +27,10 @@ export function filterRecentChatSessionTitles(
     .slice(0, CHAT_SESSION_PAGE_SIZE)
     .filter((session) => session.title.toLowerCase().includes(normalized));
 }
+
+export function isChatSessionSearchLimited(
+  query: string,
+  totalSessions: number,
+): boolean {
+  return query.trim().length > 0 && totalSessions > CHAT_SESSION_PAGE_SIZE;
+}

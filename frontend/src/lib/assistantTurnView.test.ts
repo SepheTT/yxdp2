@@ -124,6 +124,7 @@ test("plain is only pure text without tools, warnings, artifacts, or activity", 
   };
   const view = derive(message);
   assert(view.kind === "plain");
+  assert(view.primaryContent.kind === "text");
   assert(view.consumedBlockIds.length === 0);
   assert(view.consumedToolCallIds.length === 0);
 });
@@ -160,6 +161,7 @@ test("default agent chat_inline keeps full body and does not promote artifact pa
   });
 
   assert(view.kind === "text_result");
+  assert(view.primaryContent.kind === "text");
   assert(view.resultUnits.length === 0);
   assert(view.actions.length === 0);
   assert(view.bodies.length === 1);
@@ -253,6 +255,63 @@ test("short structured chat_inline markdown does not add a stripped list summary
   assert(!view.summary);
 });
 
+test("legacy default agent short reply stays inline without result or diagnostics chrome", () => {
+  const output = [
+    "以下是几种更正式的润色方案，您可以根据具体场景选择：",
+    "",
+    "1. **常规正式**：请于明日上午10:00准时参加会议，请各位务必出席。",
+    "2. **通知口吻**：兹定于明日上午10:00召开会议，请全体相关人员准时参加。",
+    "3. **简洁正式**：明日上午10:00将召开会议，请各位准时出席。",
+  ].join("\n");
+  const message: MessageLike = {
+    id: "m-legacy-inline",
+    role: "assistant",
+    content: output,
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "tool-legacy-inline",
+          toolName: "default_agent",
+          state: "result",
+          result: toolResult({
+            output,
+            output_format: "markdown",
+            answer_surface: undefined,
+            surface_reason: undefined,
+            answer_projection: undefined,
+            artifacts: undefined,
+            artifact_metas: [meta({
+              artifact_id: "art-legacy-inline",
+              title: "Default Agent 输出",
+              content_type: "markdown",
+            })],
+            trace: {
+              steps: [{
+                tool: "evidence_token_contract_finalize",
+                status: "not_found",
+                display_summary: "未生成证据令牌",
+              }],
+            },
+          }),
+        },
+      },
+      { type: "text", text: output },
+    ],
+  };
+
+  const view = derive(message);
+
+  assert(view.kind === "text_result");
+  assert(view.primaryContent.kind === "text");
+  assert(view.bodies.length === 1);
+  assert(view.bodies[0].content === output);
+  assert(view.resultUnits.length === 0);
+  assert(view.actions.length === 0);
+  assert(view.activityDetails.length === 0);
+  assert(!view.summary);
+});
+
 test("default agent artifact with trace warning becomes partial success and consumes text/tool", () => {
   const message: MessageLike = {
     id: "m-weather",
@@ -284,6 +343,7 @@ test("default agent artifact with trace warning becomes partial success and cons
   };
   const view = derive(message);
   assert(view.kind === "artifact_result");
+  assert(view.primaryContent.kind === "result_group");
   assert(view.status === "partial_success");
   assert(view.warnings.some((item) => item.text.includes("DNS")));
   assert(view.warningSummary?.category === "network_restricted");
@@ -741,7 +801,7 @@ test("cancelled with a usable result is partial_success with cancelled flag", ()
   assert(view.flags?.cancelledWithResult === true);
 });
 
-test("unknown tools remain fallback and are not consumed", () => {
+test("unknown tools are consumed into the single diagnostics projection", () => {
   const message: MessageLike = {
     id: "m-debug",
     role: "assistant",
@@ -756,9 +816,94 @@ test("unknown tools remain fallback and are not consumed", () => {
     }],
   };
   const view = derive(message);
-  assert(view.kind === "plain");
-  assert(view.consumedToolCallIds.length === 0);
-  assert(view.consumedBlockIds.length === 0);
+  assert(view.kind === "activity");
+  assert(view.primaryContent.kind === "progress");
+  assert(view.consumedToolCallIds.includes("debug-1"));
+  assert(view.consumedBlockIds.some((id) => id.includes(":tool:")));
+  assert(view.diagnostics.activity.some((item) => item.title.includes("debug_json")));
+});
+
+test("inline artifact is consumed as the only result-group primary content", () => {
+  const message: MessageLike = {
+    id: "m-inline-artifact",
+    role: "assistant",
+    content: "说明\n<artifact type=\"markdown\" title=\"notes.md\"># Notes</artifact>",
+    hasArtifact: true,
+    parts: [{
+      type: "text",
+      text: "说明\n<artifact type=\"markdown\" title=\"notes.md\"># Notes</artifact>",
+    }],
+  };
+  const view = derive(message);
+  assert(view.kind === "artifact_result");
+  assert(view.primaryContent.kind === "result_group");
+  assert(view.resultUnits.length === 1);
+  assert(view.resultUnits[0].kind === "inline_artifact");
+  assert(Boolean(view.resultUnits[0].inlineArtifact));
+  assert(view.resultUnits[0].sourceBlockIds.every((id) => view.consumedBlockIds.includes(id)));
+});
+
+test("distinct files remain visible while matching panel and fallback identities merge", () => {
+  const message: MessageLike = {
+    id: "m-multi-file",
+    role: "assistant",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "tool-multi",
+        toolName: "run_skill",
+        state: "result",
+        result: JSON.stringify({
+          skill_name: "演示文稿",
+          output: "已生成演示文稿和说明。",
+          output_format: "markdown",
+          run_id: "run-multi",
+          artifacts: [
+            { name: "slides.pptx", path: "slides.pptx" },
+            { name: "notes.md", path: "notes.md" },
+          ],
+        }),
+      },
+    }],
+  };
+  const view = derive(message);
+  assert(view.kind === "artifact_group");
+  assert(view.resultUnits.length === 2);
+  assert(view.resultUnits.some((unit) => unit.path === "slides.pptx"));
+  assert(view.resultUnits.some((unit) => unit.path === "notes.md"));
+});
+
+test("failed without usable content becomes the failure primary content", () => {
+  const message: MessageLike = {
+    id: "m-failed-empty",
+    role: "assistant",
+    parts: [{
+      type: "tool-invocation",
+      toolInvocation: {
+        toolCallId: "tool-failed-empty",
+        toolName: "run_skill",
+        state: "result",
+        result: JSON.stringify({ run_id: "run-failed-empty" }),
+      },
+    }],
+  };
+  const view = derive(message, {
+    progress: {
+      "tool-failed-empty": {
+        runId: "run-failed-empty",
+        status: "failed",
+        events: [{
+          seq: 1,
+          event_type: "failed",
+          status: "failed",
+          label: "生成失败",
+          detail: "服务暂时不可用",
+        }],
+      },
+    },
+  });
+  assert(view.kind === "error");
+  assert(view.primaryContent.kind === "failure");
 });
 
 if (failed > 0) {

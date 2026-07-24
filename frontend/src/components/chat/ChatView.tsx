@@ -12,6 +12,7 @@ import {
   FolderPlus,
   Loader2,
   MessageSquare,
+  MoreHorizontal,
   PanelRightOpen,
   UserRound,
 } from "lucide-react";
@@ -68,6 +69,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   Collapsible,
@@ -113,6 +120,7 @@ import {
   panelKeyForPanelData,
   type ArtifactPanelState,
 } from "@/lib/assistantTurnView";
+import { decideAssistantTurnArtifactAutoOpen } from "@/lib/assistantTurnArtifactAutoOpen";
 import {
   isToolInvocationComplete,
   mergeRunProgressByToolCall,
@@ -130,23 +138,6 @@ import {
   type DocumentAnswerEnvelope,
   type DocumentInteractionMode,
 } from "@/lib/document-grounded-chat";
-
-function formatSessionMetaTime(value?: string | null): string {
-  if (!value) {
-    return "刚刚更新";
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return date.toLocaleString("zh-CN", {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
 
 function normalizeMessageCreatedAt(value: unknown): Date | null {
   if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
@@ -988,20 +979,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             artifactOpen && isLargeScreen ? "w-[46%]" : "w-full"
           }`}
         >
-          <div className="border-b border-border-faint bg-surface px-4 py-3 shadow-sm md:px-6">
-            <div className="mx-auto flex max-w-3xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="truncate text-sm font-semibold text-foreground md:text-base">
-                    {session.title || "新对话"}
-                  </h1>
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  最近更新 {formatSessionMetaTime(session.last_message_at || session.updated_at)}
-                </p>
-              </div>
+          <div className="border-b border-border-faint bg-surface px-4 py-2.5 md:px-6">
+            <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
+              <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground md:text-base">
+                {session.title || "新对话"}
+              </h1>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1.5">
                 {canManageDefaultSkill && !documentMode ? (
                   <SkillContextBadge
                     sessionId={sessionId}
@@ -1010,31 +994,40 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     onSessionUpdate={onSessionUpdate}
                   />
                 ) : null}
-                {chatArtifactsEnabled && !documentMode && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-xs text-muted-foreground"
-                    onClick={() => {
-                      if (!filesPanelOpen) closeArtifactFromUser();
-                      setFilesPanelOpen((o) => !o);
-                    }}
-                  >
-                    <FolderOpen className="mr-1 h-3.5 w-3.5" />
-                    会话文件
-                  </Button>
-                )}
-                {onRunHistoryOpen && !documentMode && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 text-xs text-muted-foreground"
-                    onClick={onRunHistoryOpen}
-                  >
-                    <FileText className="mr-1 h-3.5 w-3.5" />
-                    执行记录
-                  </Button>
-                )}
+                {!documentMode && (chatArtifactsEnabled || onRunHistoryOpen) ? (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 rounded-full text-muted-foreground"
+                        aria-label="更多会话选项"
+                      >
+                        <MoreHorizontal className="size-4" aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {chatArtifactsEnabled ? (
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            if (!filesPanelOpen) closeArtifactFromUser();
+                            setFilesPanelOpen((open) => !open);
+                          }}
+                        >
+                          <FolderOpen className="mr-2 size-4" aria-hidden="true" />
+                          会话文件
+                        </DropdownMenuItem>
+                      ) : null}
+                      {onRunHistoryOpen ? (
+                        <DropdownMenuItem onSelect={onRunHistoryOpen}>
+                          <FileText className="mr-2 size-4" aria-hidden="true" />
+                          执行记录
+                        </DropdownMenuItem>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                ) : null}
               </div>
             </div>
           </div>
@@ -1455,7 +1448,7 @@ function CapabilitySelectionActions({
   );
 }
 
-const MessageBubble = React.memo(function MessageBubble({
+export const MessageBubble = React.memo(function MessageBubble({
   message,
   chatStatus = "ready",
   onOpenArtifact,
@@ -1535,7 +1528,7 @@ const MessageBubble = React.memo(function MessageBubble({
   const turnView = useMemo(() => deriveAssistantTurnView({
     message: message as unknown as MessageLike,
     blocks: messageBlocks,
-    hiddenPinnedRunDownloads,
+    hiddenPinnedRunDownloads: documentAnswerEnvelope ? [] : hiddenPinnedRunDownloads,
     artifactPreviewByToolCallId,
     artifactPanelState,
     runtimeContext: {
@@ -1547,6 +1540,7 @@ const MessageBubble = React.memo(function MessageBubble({
   }), [
     message,
     messageBlocks,
+    documentAnswerEnvelope,
     hiddenPinnedRunDownloads,
     artifactPreviewByToolCallId,
     artifactPanelState,
@@ -1634,24 +1628,18 @@ const MessageBubble = React.memo(function MessageBubble({
   })();
 
   const turnCardNode = !isUser && turnView.kind !== "plain" ? (
-    <div key={`${message.id}:assistant-turn`} className="space-y-3">
-      <AssistantTurnCard
-        view={turnView}
-        artifactPanelState={artifactPanelState}
-        onOpenArtifact={onOpenArtifact}
-        timestamp={messageTimeLabel}
-      />
-      {promotedCapabilitySelection ? (
-        <div className="rounded-[14px] bg-surface-subtle/60 px-3 py-3">
-          <CapabilitySelectionActions
-            selection={promotedCapabilitySelection}
-            chatStatus={chatStatus}
-            submitting={capabilitySelectionSubmitting}
-            onSelectCapability={onSelectCapability}
-          />
-        </div>
-      ) : null}
-    </div>
+    <AssistantTurnCard
+      key={`${message.id}:assistant-turn`}
+      view={turnView}
+      artifactPanelState={artifactPanelState}
+      onOpenArtifact={onOpenArtifact}
+      timestamp={messageTimeLabel}
+      selection={promotedCapabilitySelection}
+      chatStatus={chatStatus}
+      selectionSubmitting={capabilitySelectionSubmitting}
+      onSelectCapability={onSelectCapability}
+      chatArtifactsEnabled={chatArtifactsEnabled}
+    />
   ) : null;
 
   const renderedMessageBlocks = (() => {
@@ -1676,31 +1664,25 @@ const MessageBubble = React.memo(function MessageBubble({
 
   useEffect(() => {
     if (!onOpenArtifact) return;
-    const candidate = turnView.autoOpenCandidate;
-    if (!candidate) return;
-    if (isInitialHistoryMessage) return;
-    if (!hydratedRef?.current) return;
-    if (primaryArtifactAutoOpenBlockedRef?.current) return;
-
-    const replacingOpenPanel = candidate.kind === "persisted_artifact"
-      && candidate.replacePanelKey
-      && artifactPanelState.panelKey === candidate.replacePanelKey;
-    if (candidate.kind === "persisted_artifact" && candidate.replacePanelKey && !replacingOpenPanel) return;
-    if (!replacingOpenPanel && artifactPanelState.isOpen) return;
-
-    if (candidate.kind === "live_preview") {
-      if (chatStatus !== "streaming" && chatStatus !== "submitted") return;
-      if (blockedLivePreviewIdsRef?.current?.has(candidate.livePreviewId)) return;
-      if (autoOpenedLivePreviewIdsRef?.current?.has(candidate.livePreviewId)) return;
-      autoOpenedLivePreviewIdsRef?.current?.add(candidate.livePreviewId);
-      onOpenArtifact(candidate.panelData);
-      return;
+    const decision = decideAssistantTurnArtifactAutoOpen({
+      candidate: turnView.autoOpenCandidate,
+      isInitialHistoryMessage,
+      hydrated: hydratedRef?.current === true,
+      autoOpenBlocked: primaryArtifactAutoOpenBlockedRef?.current === true,
+      artifactPanelState,
+      chatStatus,
+      blockedLivePreviewIds: blockedLivePreviewIdsRef?.current || new Set<string>(),
+      autoOpenedLivePreviewIds: autoOpenedLivePreviewIdsRef?.current || new Set<string>(),
+      autoOpenedKeys: autoOpenedRef?.current || new Set<string>(),
+    });
+    if (!decision) return;
+    if (decision.markLivePreviewId) {
+      autoOpenedLivePreviewIdsRef?.current?.add(decision.markLivePreviewId);
     }
-
-    if (autoOpenedRef?.current?.has(candidate.panelKey) || autoOpenedRef?.current?.has(candidate.toolCallId)) return;
-    autoOpenedRef?.current?.add(candidate.panelKey);
-    autoOpenedRef?.current?.add(candidate.toolCallId);
-    onOpenArtifact(candidate.panelData);
+    for (const key of decision.markAutoOpenedKeys) {
+      autoOpenedRef?.current?.add(key);
+    }
+    onOpenArtifact(decision.candidate.panelData);
   }, [
     artifactPanelState.isOpen,
     artifactPanelState.panelKey,
@@ -1716,7 +1698,11 @@ const MessageBubble = React.memo(function MessageBubble({
   ]);
 
   return (
-    <div className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}>
+    <div
+      className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}
+      data-assistant-turn-root={isUser ? undefined : "true"}
+      data-assistant-message-id={isUser ? undefined : message.id}
+    >
       <div className={cn("flex max-w-[min(100%,48rem)] gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
         <Avatar className={cn("mt-1 size-8 shadow-sm", isUser ? "bg-surface-subtle" : "bg-transparent")}>
           <AvatarFallback className={cn(isUser ? "bg-surface-subtle text-primary" : "bg-transparent text-muted-foreground")}>
@@ -1740,15 +1726,23 @@ const MessageBubble = React.memo(function MessageBubble({
             )}
       >
         {!isUser && documentMode && documentAnswerEnvelope ? (
-          <DocumentGroundedAnswerCard
-            sessionId={sessionId}
-            envelope={documentAnswerEnvelope}
-            feedbackEnabled={documentFeedbackEnabled}
-            allowFullSource={documentFeedbackEnabled}
-            feedbackCaseHrefBase={documentFeedbackHrefBase}
-          />
+          <div
+            data-assistant-primary-surface="true"
+            data-assistant-primary-kind="grounded_answer"
+          >
+            <DocumentGroundedAnswerCard
+              sessionId={sessionId}
+              envelope={documentAnswerEnvelope}
+              feedbackEnabled={documentFeedbackEnabled}
+              allowFullSource={documentFeedbackEnabled}
+              feedbackCaseHrefBase={documentFeedbackHrefBase}
+            />
+            {fallbackHiddenPinnedRunDownloads.length > 0 ? (
+              <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
+            ) : null}
+          </div>
         ) : renderedMessageBlocks}
-        {!isUser && fallbackHiddenPinnedRunDownloads.length > 0 ? (
+        {!isUser && !documentAnswerEnvelope && fallbackHiddenPinnedRunDownloads.length > 0 ? (
           <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
         ) : null}
       </div>

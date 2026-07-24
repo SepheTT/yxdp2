@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import { useRouter, usePathname } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Check,
   Clock3,
@@ -16,14 +16,21 @@ import {
   X,
 } from "lucide-react";
 import {
-  getFeatureFlagsResult,
-  peekFeatureFlagsResult,
-  listChatSessions,
   createChatSession,
   deleteChatSession,
+  getFeatureFlagsResult,
+  listChatSessions,
+  peekFeatureFlagsResult,
   updateChatSession,
   type ChatSession,
 } from "@/lib/api";
+import { dispatchChatSessionUpdated } from "@/components/chat/chat-session-events";
+import {
+  CHAT_SESSION_PAGE_SIZE,
+  filterRecentChatSessionTitles,
+  isChatSessionSearchLimited,
+  mergeChatSessionPages,
+} from "@/components/chat/chat-session-list";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -37,21 +44,11 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { dispatchChatSessionUpdated } from "@/components/chat/chat-session-events";
-import {
-  CHAT_SESSION_PAGE_SIZE,
-  filterRecentChatSessionTitles,
-  mergeChatSessionPages,
-} from "@/components/chat/chat-session-list";
 
 function formatSessionTime(value?: string | null): string {
-  if (!value) {
-    return "刚刚创建";
-  }
+  if (!value) return "刚刚";
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
+  if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString("zh-CN", {
     month: "numeric",
     day: "numeric",
@@ -63,6 +60,293 @@ function formatSessionTime(value?: string | null): string {
 
 function getChatSessionHref(session: ChatSession): string {
   return `/chat/${session.session_id}`;
+}
+
+type ChatSessionListContentProps = {
+  sessions: ChatSession[];
+  filteredSessions: ChatSession[];
+  totalSessions: number;
+  activeSessionId: string | null;
+  pathname: string;
+  loading: boolean;
+  loadingMore: boolean;
+  searchQuery: string;
+  editingSessionId: string | null;
+  editingTitle: string;
+  savingRenameId: string | null;
+  onNew: () => void;
+  onSearchChange: (value: string) => void;
+  onLoadMore: () => void;
+  onNavigate: (event: React.MouseEvent<HTMLAnchorElement>) => void;
+  onStartRename: (event: React.MouseEvent, session: ChatSession) => void;
+  onEditingTitleChange: (value: string) => void;
+  onCancelRename: (event?: React.MouseEvent | React.KeyboardEvent) => void;
+  onRename: (sessionId: string) => void;
+  onDelete: (event: React.MouseEvent, sessionId: string) => void;
+};
+
+export function ChatSessionListContent({
+  sessions,
+  filteredSessions,
+  totalSessions,
+  activeSessionId,
+  pathname,
+  loading,
+  loadingMore,
+  searchQuery,
+  editingSessionId,
+  editingTitle,
+  savingRenameId,
+  onNew,
+  onSearchChange,
+  onLoadMore,
+  onNavigate,
+  onStartRename,
+  onEditingTitleChange,
+  onCancelRename,
+  onRename,
+  onDelete,
+}: ChatSessionListContentProps) {
+  const searchLimited = isChatSessionSearchLimited(searchQuery, totalSessions);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="space-y-2.5 px-3 pb-2 pt-3">
+        <Button
+          variant="default"
+          className="h-9 w-full justify-start rounded-xl px-3 shadow-sm"
+          onClick={onNew}
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          新建对话
+        </Button>
+
+        <div>
+          <div className="relative">
+            <Search
+              className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <Input
+              type="search"
+              aria-label="搜索会话"
+              placeholder="搜索会话"
+              value={searchQuery}
+              onChange={(event) => onSearchChange(event.target.value)}
+              className="h-9 rounded-xl border-transparent bg-background pl-9 text-[13px] shadow-sm focus-visible:ring-1"
+            />
+          </div>
+          {searchLimited ? (
+            <p className="px-2 pt-1.5 text-[11px] leading-4 text-muted-foreground" role="status">
+              当前搜索范围为最近 {CHAT_SESSION_PAGE_SIZE} 条会话。
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex items-center px-4 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        最近
+      </div>
+
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="space-y-0.5 px-2 py-1.5">
+          {loading && sessions.length === 0 ? (
+            <div className="space-y-1">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div
+                  key={index}
+                  className="h-[52px] animate-pulse rounded-xl bg-surface-subtle/70"
+                />
+              ))}
+            </div>
+          ) : null}
+
+          {!loading && sessions.length === 0 ? (
+            <EmptyState
+              icon={<MessageSquare className="size-8" />}
+              title="还没有会话"
+              description="新建一个对话开始。"
+              className="px-3 py-10"
+            />
+          ) : null}
+
+          {filteredSessions.length === 0 && sessions.length > 0 && searchQuery.trim() ? (
+            <EmptyState
+              icon={<Search className="size-8" />}
+              title="没有匹配的会话"
+              description="换个关键词，或清除搜索。"
+              action={
+                <Button variant="outline" size="sm" onClick={() => onSearchChange("")}>
+                  清除搜索
+                </Button>
+              }
+              className="px-3 py-10"
+            />
+          ) : null}
+
+          {filteredSessions.map((session) => {
+            const isActive =
+              session.session_id === activeSessionId ||
+              pathname.includes(session.session_id);
+            const isEditing = editingSessionId === session.session_id;
+            const isSaving = savingRenameId === session.session_id;
+            const rowClassName = cn(
+              "group relative block rounded-xl px-3 py-2 no-underline transition-colors hover:bg-surface-subtle",
+              isActive
+                ? "bg-surface-subtle before:absolute before:inset-y-2 before:left-1 before:w-0.5 before:rounded-full before:bg-primary"
+                : "bg-transparent",
+            );
+
+            const rowContent = (
+              <div className="flex min-w-0 items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  {isEditing ? (
+                    <div className="space-y-1" onClick={(event) => event.stopPropagation()}>
+                      <Input
+                        value={editingTitle}
+                        onChange={(event) => onEditingTitleChange(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            onRename(session.session_id);
+                          } else if (event.key === "Escape") {
+                            onCancelRename(event);
+                          }
+                        }}
+                        aria-label={`重命名 ${session.title}`}
+                        className="h-8 rounded-lg border-border bg-background text-sm shadow-sm focus-visible:ring-1"
+                        autoFocus
+                        maxLength={80}
+                        disabled={isSaving}
+                      />
+                      <div className="text-[10px] text-muted-foreground">Enter 保存，Esc 取消</div>
+                    </div>
+                  ) : (
+                    <div
+                      className="line-clamp-1 text-[13px] font-medium leading-5 text-foreground"
+                      onDoubleClick={(event) => onStartRename(event, session)}
+                    >
+                      {session.title}
+                    </div>
+                  )}
+                  {!isEditing ? (
+                    <div className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                      <Clock3 className="size-3" aria-hidden="true" />
+                      {formatSessionTime(session.last_message_at || session.updated_at)}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div
+                  className={cn(
+                    "flex shrink-0 items-center gap-0.5 transition-opacity",
+                    isEditing
+                      ? "opacity-100"
+                      : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+                  )}
+                >
+                  {isEditing ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 rounded-full text-muted-foreground"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          onRename(session.session_id);
+                        }}
+                        aria-label={`保存 ${session.title}`}
+                        disabled={isSaving}
+                      >
+                        {isSaving ? (
+                          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Check className="size-3.5" aria-hidden="true" />
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 rounded-full text-muted-foreground"
+                        onClick={onCancelRename}
+                        aria-label={`取消重命名 ${session.title}`}
+                        disabled={isSaving}
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 rounded-full text-muted-foreground"
+                        onClick={(event) => onStartRename(event, session)}
+                        aria-label={`重命名 ${session.title}`}
+                      >
+                        <Pencil className="size-3.5" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 rounded-full text-muted-foreground"
+                        onClick={(event) => onDelete(event, session.session_id)}
+                        aria-label={`删除 ${session.title}`}
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+
+            if (isEditing) {
+              return (
+                <div key={session.session_id} className={rowClassName}>
+                  {rowContent}
+                </div>
+              );
+            }
+
+            return (
+              <Link
+                key={session.session_id}
+                href={getChatSessionHref(session)}
+                onClick={onNavigate}
+                className={rowClassName}
+              >
+                {rowContent}
+              </Link>
+            );
+          })}
+
+          {sessions.length < totalSessions ? (
+            <div className="px-1 py-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="w-full rounded-lg text-xs text-muted-foreground"
+                onClick={onLoadMore}
+                disabled={loadingMore}
+              >
+                {loadingMore ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : null}
+                加载更多
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </ScrollArea>
+    </div>
+  );
 }
 
 type Props = {
@@ -79,9 +363,7 @@ export function ChatSessionSidebarNav({
   const router = useRouter();
   const pathname = usePathname();
   const [enabled, setEnabled] = useState<boolean | null>(() => {
-    if (typeof featureEnabled === "boolean") {
-      return featureEnabled;
-    }
+    if (typeof featureEnabled === "boolean") return featureEnabled;
     return peekFeatureFlagsResult()?.flags.chat ?? null;
   });
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -95,9 +377,10 @@ export function ChatSessionSidebarNav({
   const [editingTitle, setEditingTitle] = useState("");
   const [savingRenameId, setSavingRenameId] = useState<string | null>(null);
 
-  const filteredSessions = useMemo(() => {
-    return filterRecentChatSessionTitles(sessions, searchQuery);
-  }, [sessions, searchQuery]);
+  const filteredSessions = useMemo(
+    () => filterRecentChatSessionTitles(sessions, searchQuery),
+    [sessions, searchQuery],
+  );
 
   const loadSessions = useCallback(async () => {
     try {
@@ -117,9 +400,6 @@ export function ChatSessionSidebarNav({
     if (loadingMore || sessions.length >= totalSessions) return;
     try {
       setLoadingMore(true);
-      // Offset pagination can shift when sessions are reordered mid-request.
-      // The next navigation/refresh re-fetches the whole loaded depth from zero;
-      // a strict snapshot guarantee requires a future backend cursor contract.
       const result = await listChatSessions(CHAT_SESSION_PAGE_SIZE, sessions.length);
       setSessions((current) => {
         const merged = mergeChatSessionPages(current, result.items);
@@ -141,11 +421,9 @@ export function ChatSessionSidebarNav({
     }
 
     let cancelled = false;
-    getFeatureFlagsResult().then((result) => {
-      if (cancelled) return;
-      setEnabled(result.flags.chat);
+    void getFeatureFlagsResult().then((result) => {
+      if (!cancelled) setEnabled(result.flags.chat);
     });
-
     return () => {
       cancelled = true;
     };
@@ -153,8 +431,8 @@ export function ChatSessionSidebarNav({
 
   useEffect(() => {
     if (enabled !== true) return;
-    loadSessions();
-    const timer = setTimeout(() => loadSessions(), 3000);
+    void loadSessions();
+    const timer = setTimeout(() => void loadSessions(), 3000);
     return () => clearTimeout(timer);
   }, [pathname, enabled, loadSessions]);
 
@@ -165,343 +443,145 @@ export function ChatSessionSidebarNav({
   }, [pathname]);
 
   const handleNew = useCallback(async () => {
-    const session = await createChatSession();
-    await loadSessions();
-    setMobileOpen(false);
-    router.push(`/chat/${session.session_id}`);
+    try {
+      const session = await createChatSession();
+      await loadSessions();
+      setMobileOpen(false);
+      router.push(`/chat/${session.session_id}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "新建会话失败");
+    }
   }, [loadSessions, router]);
 
   const handleDelete = useCallback(
-    async (e: React.MouseEvent, sessionId: string) => {
-      e.preventDefault();
-      e.stopPropagation();
+    async (event: React.MouseEvent, sessionId: string) => {
+      event.preventDefault();
+      event.stopPropagation();
       if (!window.confirm("确定要删除这个会话吗？")) return;
-      await deleteChatSession(sessionId);
-      await loadSessions();
-      if (activeSessionId === sessionId || pathname.includes(sessionId)) {
-        router.push(activeSessionFallbackHref);
+      try {
+        await deleteChatSession(sessionId);
+        await loadSessions();
+        if (activeSessionId === sessionId || pathname.includes(sessionId)) {
+          router.push(activeSessionFallbackHref);
+        }
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "删除会话失败");
       }
     },
-    [activeSessionFallbackHref, activeSessionId, loadSessions, pathname, router]
+    [activeSessionFallbackHref, activeSessionId, loadSessions, pathname, router],
   );
 
-  const handleStartRename = useCallback((e: React.MouseEvent, session: ChatSession) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const handleStartRename = useCallback((event: React.MouseEvent, session: ChatSession) => {
+    event.preventDefault();
+    event.stopPropagation();
     setEditingSessionId(session.session_id);
     setEditingTitle(session.title || "");
   }, []);
 
-  const handleCancelRename = useCallback((e?: React.MouseEvent | React.KeyboardEvent) => {
-    e?.preventDefault();
-    e?.stopPropagation();
-    if (savingRenameId) {
-      return;
-    }
-    setEditingSessionId(null);
-    setEditingTitle("");
-  }, [savingRenameId]);
-
-  const handleRename = useCallback(async (sessionId: string) => {
-    const nextTitle = editingTitle.trim();
-    const currentSession = sessions.find((session) => session.session_id === sessionId);
-
-    if (!nextTitle) {
-      toast.error("会话标题不能为空");
-      return;
-    }
-
-    if (currentSession && nextTitle === currentSession.title.trim()) {
+  const handleCancelRename = useCallback(
+    (event?: React.MouseEvent | React.KeyboardEvent) => {
+      event?.preventDefault();
+      event?.stopPropagation();
+      if (savingRenameId) return;
       setEditingSessionId(null);
       setEditingTitle("");
-      return;
-    }
-
-    try {
-      setSavingRenameId(sessionId);
-      const updated = await updateChatSession(sessionId, { title: nextTitle });
-      setSessions((prev) => {
-        const merged = prev.map((session) => (
-          session.session_id === sessionId ? { ...session, ...updated } : session
-        ));
-        return merged.sort((a, b) => {
-          const aTime = new Date(a.updated_at).getTime();
-          const bTime = new Date(b.updated_at).getTime();
-          return bTime - aTime;
-        });
-      });
-      dispatchChatSessionUpdated(updated);
-      setEditingSessionId(null);
-      setEditingTitle("");
-      toast.success("会话已重命名");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "重命名失败");
-    } finally {
-      setSavingRenameId(null);
-    }
-  }, [editingTitle, sessions]);
-
-  if (enabled === null) {
-    return null;
-  }
-
-  if (!enabled) {
-    return null;
-  }
-
-  const sessionListContent = (
-    <>
-      <div className="bg-surface-raised px-4 py-4">
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <div className="space-y-1">
-              <div className="text-base font-semibold text-foreground">会话列表</div>
-              <p className="text-xs leading-5 text-muted-foreground">
-                快速回到最近会话，继续检索、引用资料库内容，或让 AI 助手调用合适的能力。
-              </p>
-            </div>
-          </div>
-
-          <Button variant="default" className="w-full rounded-xl shadow-sm" onClick={handleNew}>
-            <Plus className="size-4" />
-            新建对话
-          </Button>
-
-          {sessions.length > 3 && (
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="搜索最近 50 条会话标题..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-9 rounded-xl border-transparent bg-background pl-9 text-[13px] shadow-sm focus-visible:ring-1"
-              />
-            </div>
-          )}
-
-        </div>
-      </div>
-
-      <ScrollArea className="flex-1 min-h-0">
-        <div className="space-y-1.5 px-2.5 py-3">
-          {loading && sessions.length === 0 && (
-            <div className="space-y-1.5">
-              {Array.from({ length: 6 }).map((_, index) => (
-                <div
-                  key={index}
-                  className="h-[58px] animate-pulse rounded-2xl bg-surface-subtle/70"
-                />
-              ))}
-            </div>
-          )}
-
-          {!loading && sessions.length === 0 && (
-            <EmptyState
-              icon={<MessageSquare className="size-10" />}
-              title="还没有会话"
-              description="创建首个对话后，这里会展示最近的会话标题、更新时间和消息数。"
-              action={
-                <Button size="sm" onClick={handleNew}>
-                  <Plus className="size-4" />
-                  新建对话
-                </Button>
-              }
-              className="px-4 py-10"
-            />
-          )}
-
-          {filteredSessions.length === 0 && sessions.length > 0 && searchQuery.trim() && (
-            <EmptyState
-              icon={<Search className="size-10" />}
-              title="没有匹配的会话"
-              description="当前只搜索最近 50 条会话标题；更早会话仍可通过“加载更多”浏览。"
-              action={
-                <Button variant="outline" size="sm" onClick={() => setSearchQuery("")}>
-                  清除搜索
-                </Button>
-              }
-              className="px-4 py-10"
-            />
-          )}
-
-          {filteredSessions.map((s) => {
-            const isActive = s.session_id === activeSessionId || pathname.includes(s.session_id);
-            const isEditing = editingSessionId === s.session_id;
-            const isSaving = savingRenameId === s.session_id;
-            const cardClassName = cn(
-              "group relative block rounded-2xl px-3 py-2.5 no-underline transition-colors hover:bg-surface-subtle/80",
-              isActive
-                ? "bg-surface-subtle before:absolute before:inset-y-2 before:left-1 before:w-[3px] before:rounded-full before:bg-primary"
-                : "bg-transparent",
-            );
-            const cardContent = (
-              <div className="flex items-start gap-2.5">
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      {isEditing ? (
-                        <div className="space-y-1.5" onClick={(e) => e.stopPropagation()}>
-                          <Input
-                            value={editingTitle}
-                            onChange={(e) => setEditingTitle(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                void handleRename(s.session_id);
-                              } else if (e.key === "Escape") {
-                                handleCancelRename(e);
-                              }
-                            }}
-                            className="h-9 rounded-xl border-transparent bg-background text-sm shadow-sm focus-visible:ring-1"
-                            placeholder="输入会话标题"
-                            autoFocus
-                            maxLength={80}
-                            disabled={isSaving}
-                          />
-                          <div className="text-[11px] text-muted-foreground">
-                            Enter 保存，Esc 取消
-                          </div>
-                        </div>
-                      ) : (
-                        <div
-                          className="line-clamp-1 text-sm font-medium leading-5 text-foreground"
-                          onDoubleClick={(e) => handleStartRename(e, s)}
-                        >
-                          {s.title}
-                        </div>
-                      )}
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock3 className="size-3" />
-                          {formatSessionTime(s.last_message_at || s.updated_at)}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div
-                      className={cn(
-                        "flex shrink-0 items-center gap-1 transition-opacity",
-                        isEditing ? "opacity-100" : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
-                      )}
-                    >
-                      {isEditing ? (
-                        <>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-7 rounded-full text-muted-foreground"
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              void handleRename(s.session_id);
-                            }}
-                            title="保存"
-                            disabled={isSaving}
-                          >
-                            {isSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-7 rounded-full text-muted-foreground"
-                            onClick={handleCancelRename}
-                            title="取消"
-                            disabled={isSaving}
-                          >
-                            <X className="size-3.5" />
-                          </Button>
-                        </>
-                      ) : (
-                        <>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-7 rounded-full text-muted-foreground"
-                            onClick={(e) => handleStartRename(e, s)}
-                            title="重命名"
-                          >
-                            <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-7 shrink-0 rounded-full text-muted-foreground"
-                            onClick={(e) => handleDelete(e, s.session_id)}
-                            title="删除"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-
-            if (isEditing) {
-              return (
-                <div key={s.session_id} className={cardClassName}>
-                  {cardContent}
-                </div>
-              );
-            }
-
-            return (
-              <Link
-                key={s.session_id}
-                href={getChatSessionHref(s)}
-                onClick={() => setMobileOpen(false)}
-                className={cardClassName}
-              >
-                {cardContent}
-              </Link>
-            );
-          })}
-
-          {sessions.length < totalSessions ? (
-            <div className="px-1 py-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full rounded-xl"
-                onClick={() => void handleLoadMore()}
-                disabled={loadingMore}
-              >
-                {loadingMore ? <Loader2 className="size-3.5 animate-spin" /> : null}
-                加载更多（已加载 {sessions.length} / {totalSessions}）
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      </ScrollArea>
-
-      <div className="bg-surface-raised px-4 py-3 text-xs leading-5 text-muted-foreground">
-        共 {totalSessions} 条会话；标题搜索仅覆盖最近 50 条。会话会保留附件、资料引用、模型和能力调用记录。
-      </div>
-    </>
+    },
+    [savingRenameId],
   );
+
+  const handleRename = useCallback(
+    async (sessionId: string) => {
+      const nextTitle = editingTitle.trim();
+      const currentSession = sessions.find((session) => session.session_id === sessionId);
+      if (!nextTitle) {
+        toast.error("会话标题不能为空");
+        return;
+      }
+      if (currentSession && nextTitle === currentSession.title.trim()) {
+        setEditingSessionId(null);
+        setEditingTitle("");
+        return;
+      }
+
+      try {
+        setSavingRenameId(sessionId);
+        const updated = await updateChatSession(sessionId, { title: nextTitle });
+        setSessions((current) =>
+          mergeChatSessionPages(
+            current.filter((session) => session.session_id !== sessionId),
+            [{ ...currentSession, ...updated } as ChatSession],
+          ),
+        );
+        dispatchChatSessionUpdated(updated);
+        setEditingSessionId(null);
+        setEditingTitle("");
+        toast.success("会话已重命名");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "重命名失败");
+      } finally {
+        setSavingRenameId(null);
+      }
+    },
+    [editingTitle, sessions],
+  );
+
+  if (enabled !== true) return null;
+
+  const contentProps: ChatSessionListContentProps = {
+    sessions,
+    filteredSessions,
+    totalSessions,
+    activeSessionId,
+    pathname,
+    loading,
+    loadingMore,
+    searchQuery,
+    editingSessionId,
+    editingTitle,
+    savingRenameId,
+    onNew: () => void handleNew(),
+    onSearchChange: setSearchQuery,
+    onLoadMore: () => void handleLoadMore(),
+    onNavigate: () => setMobileOpen(false),
+    onStartRename: handleStartRename,
+    onEditingTitleChange: setEditingTitle,
+    onCancelRename: handleCancelRename,
+    onRename: (sessionId) => void handleRename(sessionId),
+    onDelete: (event, sessionId) => void handleDelete(event, sessionId),
+  };
 
   return (
     <>
-      <div className="hidden w-[256px] min-w-[256px] flex-col border-r border-border-faint bg-surface-subtle md:flex">
-        {sessionListContent}
-      </div>
+      <aside
+        aria-label="会话导航"
+        className="hidden w-[236px] min-w-[236px] flex-col border-r border-border-faint bg-surface-subtle md:flex"
+      >
+        <ChatSessionListContent {...contentProps} />
+      </aside>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <div className="absolute left-3 top-3 z-20 md:hidden">
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-sm bg-surface shadow-sm">
-              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Menu className="h-5 w-5" />}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8 rounded-full bg-surface shadow-sm"
+              aria-label="打开会话列表"
+            >
+              {loading ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Menu className="size-5" aria-hidden="true" />
+              )}
             </Button>
           </SheetTrigger>
         </div>
-        <SheetContent side="left" className="w-[256px] p-0 flex flex-col">
+        <SheetContent side="left" className="flex w-[280px] max-w-[86vw] flex-col p-0">
           <SheetHeader className="sr-only">
             <SheetTitle>会话列表</SheetTitle>
           </SheetHeader>
-          {sessionListContent}
+          <ChatSessionListContent {...contentProps} />
         </SheetContent>
       </Sheet>
     </>

@@ -49,6 +49,10 @@ async function run() {
     return {
       kind: "artifact_result",
       status: "success",
+      primaryContent: {
+        kind: "result_group",
+        sourceBlockIds: ["m-1:tool:0"],
+      },
       displayTitle: "济南天气预报",
       summary: "已生成结果，可在右侧查看。",
       bodies: [],
@@ -80,6 +84,10 @@ async function run() {
       activityDetails: [],
       warnings: [],
       warningDetails: [],
+      diagnostics: {
+        warnings: [],
+        activity: [],
+      },
       resultUnits: [{
         key: "artifact:art-1",
         kind: "panel",
@@ -87,6 +95,7 @@ async function run() {
         artifactId: "art-1",
         label: "济南天气预报",
         primary: true,
+        sourceBlockIds: ["m-1:tool:0"],
       }],
       hiddenDownloads: [],
       consumedBlockIds: [],
@@ -146,6 +155,7 @@ async function run() {
             artifactId: "art-generic",
             label: "Default Agent 输出",
             primary: true,
+            sourceBlockIds: ["m-1:tool:0"],
           }],
           activitySummary: "执行完成",
           activityDetails: [{ key: "a-1", title: "执行完成", status: "success", tone: "info" }],
@@ -159,8 +169,10 @@ async function run() {
     assert.equal(chromeText.includes("Default Agent 输出"), false);
     assert.equal(chromeText.includes("执行完成"), false);
     assert.ok(chromeText.includes("结果"));
-    assert.ok(chromeText.includes("7/4 18:14"));
-    assert.ok(view.getByRole("button", { name: /执行过程/ }));
+    assert.equal(chromeText.includes("7/4 18:14"), false);
+    const detailsButton = view.getByRole("button", { name: /查看执行详情/ });
+    fireEvent.click(detailsButton);
+    assert.ok(view.container.textContent?.includes("7/4 18:14"));
   });
 
   await test("warning summary stays compact while details remain behind process entry", () => {
@@ -169,7 +181,7 @@ async function run() {
         view={baseView({
           status: "partial_success",
           warningSummary: {
-            text: "网页详情受限，共 2 条提示，详情见执行过程。",
+            text: "网页详情受限，另有 1 项限制",
             count: 2,
             severity: "warning",
             affectsResult: true,
@@ -209,10 +221,115 @@ async function run() {
     assert.ok(text.includes("网页详情受限"));
     assert.equal(text.includes("weather.com.cn/weather15d"), false);
 
-    const processButton = view.getByRole("button", { name: /执行过程/ });
+    const processButton = view.getByRole("button", { name: /查看执行详情/ });
     assert.equal(processButton.className.includes("w-full"), false);
     fireEvent.click(processButton);
     assert.ok(view.container.textContent?.includes("weather.com.cn/weather15d"));
+  });
+
+  await test("capability selection is the single primary surface and asks once", () => {
+    const view = render(
+      <AssistantTurnCard
+        view={baseView({
+          kind: "activity",
+          status: "partial_success",
+          primaryContent: { kind: "progress", sourceBlockIds: ["m-1:tool:0"] },
+          displayTitle: "需要处理",
+          summary: "请选择一个能力继续。",
+          primaryPanel: undefined,
+          actions: [],
+          resultUnits: [],
+        })}
+        artifactPanelState={{ isOpen: false }}
+        selection={{
+          reason: "ambiguous",
+          seq: 1,
+          candidates: [
+            { skillId: "skill-1", name: "能力一", executionRoute: "child_run" },
+            { skillId: "skill-2", name: "能力二", executionRoute: "child_run" },
+          ],
+        }}
+        onSelectCapability={() => {}}
+      />,
+    );
+    assert.equal(view.container.querySelectorAll("[data-assistant-primary-surface]").length, 1);
+    const text = view.container.textContent || "";
+    assert.equal((text.match(/请选择一个能力继续/g) || []).length, 1);
+    assert.equal(text.includes("请选择最合适的能力"), false);
+    assert.equal(text.includes("部分完成"), false);
+    assert.equal(view.getAllByRole("button", { name: /选择能力/ }).length, 2);
+  });
+
+  await test("one result surface keeps multiple distinct files", () => {
+    const view = render(
+      <AssistantTurnCard
+        view={baseView({
+          kind: "artifact_group",
+          primaryContent: { kind: "result_group", sourceBlockIds: ["m-1:tool:0"] },
+          displayTitle: "已生成 2 个结果",
+          summary: undefined,
+          actions: [],
+          resultUnits: [
+            {
+              key: "run:run-1:slides.pptx",
+              kind: "run_file",
+              runId: "run-1",
+              path: "slides.pptx",
+              label: "slides.pptx",
+              primary: true,
+              sourceBlockIds: ["m-1:tool:0"],
+            },
+            {
+              key: "run:run-1:notes.md",
+              kind: "run_file",
+              runId: "run-1",
+              path: "notes.md",
+              label: "notes.md",
+              sourceBlockIds: ["m-1:tool:0"],
+            },
+          ],
+        })}
+        artifactPanelState={{ isOpen: false }}
+      />,
+    );
+    assert.equal(view.container.querySelectorAll("[data-assistant-primary-surface]").length, 1);
+    assert.ok(view.container.textContent?.includes("slides.pptx"));
+    assert.ok(view.container.textContent?.includes("notes.md"));
+  });
+
+  await test("file rows show each filename once while keeping an accessible download action", () => {
+    const view = render(
+      <AssistantTurnCard
+        view={baseView({
+          kind: "artifact_group",
+          primaryContent: { kind: "result_group", sourceBlockIds: ["m-1:tool:0"] },
+          displayTitle: "已生成 2 个结果",
+          summary: "已生成 2 个结果，可在右侧查看。",
+          actions: [{
+            kind: "download",
+            key: "download:run-1:slides.pptx",
+            label: "slides.pptx",
+            runId: "run-1",
+            path: "slides.pptx",
+            filename: "slides.pptx",
+            sizeBytes: 2048,
+          }],
+          resultUnits: [{
+            key: "run:run-1:slides.pptx",
+            kind: "run_file",
+            runId: "run-1",
+            path: "slides.pptx",
+            label: "slides.pptx",
+            primary: true,
+            sourceBlockIds: ["m-1:tool:0"],
+          }],
+        })}
+        artifactPanelState={{ isOpen: false }}
+      />,
+    );
+    assert.equal((view.container.textContent?.match(/slides\.pptx/g) || []).length, 1);
+    assert.equal(view.container.textContent?.includes("可在右侧查看"), false);
+    assert.ok(view.getByRole("button", { name: "下载 slides.pptx" }));
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);

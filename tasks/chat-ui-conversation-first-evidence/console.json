@@ -1,0 +1,93 @@
+[
+  {
+    "test": "plain",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "selection",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "running-result",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "multi-artifact",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "grounded",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "partial",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "failure",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "role-admin",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "role-member",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "role-viewer",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "sidebar-true",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "sidebar-false",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  },
+  {
+    "test": "chat-first-mobile",
+    "consoleErrors": [],
+    "pageErrors": [],
+    "failedRequests": [],
+    "unexpectedApiRequests": []
+  }
+]

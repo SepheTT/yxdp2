@@ -5,6 +5,7 @@ import type { ChatSession } from "@/lib/api";
 import {
   CHAT_SESSION_PAGE_SIZE,
   filterRecentChatSessionTitles,
+  isChatSessionSearchLimited,
   mergeChatSessionPages,
 } from "./chat-session-list";
 
@@ -31,6 +32,9 @@ const many = Array.from({ length: CHAT_SESSION_PAGE_SIZE + 10 }, (_, index) => s
 many[CHAT_SESSION_PAGE_SIZE + 1] = session(1, "只能浏览不能搜索的旧会话");
 assert.equal(filterRecentChatSessionTitles(many, "旧会话").length, 0);
 assert.equal(filterRecentChatSessionTitles(many, "").length, many.length);
+assert.equal(isChatSessionSearchLimited("", 80), false);
+assert.equal(isChatSessionSearchLimited("病例", CHAT_SESSION_PAGE_SIZE), false);
+assert.equal(isChatSessionSearchLimited("病例", CHAT_SESSION_PAGE_SIZE + 1), true);
 
 const sidebarSource = readFileSync(new URL("./ChatSessionSidebarNav.tsx", import.meta.url), "utf8");
 assert.match(sidebarSource, /loadedLimitRef\.current/);
