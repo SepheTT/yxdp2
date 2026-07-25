@@ -16,7 +16,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  createChatSession,
   deleteChatSession,
   getFeatureFlagsResult,
   listChatSessions,
@@ -24,12 +23,16 @@ import {
   updateChatSession,
   type ChatSession,
 } from "@/lib/api";
-import { dispatchChatSessionUpdated } from "@/components/chat/chat-session-events";
+import {
+  CHAT_SESSION_LIST_INVALIDATED_EVENT,
+  dispatchChatSessionUpdated,
+} from "@/components/chat/chat-session-events";
 import {
   CHAT_SESSION_PAGE_SIZE,
   filterRecentChatSessionTitles,
   isChatSessionSearchLimited,
   mergeChatSessionPages,
+  visibleTaskSessions,
 } from "@/components/chat/chat-session-list";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -65,7 +68,8 @@ function getChatSessionHref(session: ChatSession): string {
 type ChatSessionListContentProps = {
   sessions: ChatSession[];
   filteredSessions: ChatSession[];
-  totalSessions: number;
+  loadedSessionCount: number;
+  rawTotal: number;
   activeSessionId: string | null;
   pathname: string;
   loading: boolean;
@@ -74,6 +78,7 @@ type ChatSessionListContentProps = {
   editingSessionId: string | null;
   editingTitle: string;
   savingRenameId: string | null;
+  embedded?: boolean;
   onNew: () => void;
   onSearchChange: (value: string) => void;
   onLoadMore: () => void;
@@ -88,7 +93,8 @@ type ChatSessionListContentProps = {
 export function ChatSessionListContent({
   sessions,
   filteredSessions,
-  totalSessions,
+  loadedSessionCount,
+  rawTotal,
   activeSessionId,
   pathname,
   loading,
@@ -97,6 +103,7 @@ export function ChatSessionListContent({
   editingSessionId,
   editingTitle,
   savingRenameId,
+  embedded = false,
   onNew,
   onSearchChange,
   onLoadMore,
@@ -107,19 +114,24 @@ export function ChatSessionListContent({
   onRename,
   onDelete,
 }: ChatSessionListContentProps) {
-  const searchLimited = isChatSessionSearchLimited(searchQuery, totalSessions);
+  const searchLimited = isChatSessionSearchLimited(searchQuery, rawTotal);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={cn(
+      "flex h-full min-h-0 flex-col",
+      embedded && "text-sidebar-foreground [&_.border-border]:border-sidebar-border [&_.border-border-faint]:border-sidebar-border [&_.bg-background]:bg-sidebar-accent [&_.bg-surface-raised]:bg-sidebar-accent [&_.bg-surface-subtle]:bg-sidebar-accent [&_.text-foreground]:text-sidebar-accent-foreground [&_.text-muted-foreground]:text-sidebar-foreground/70",
+    )}>
       <div className="space-y-2.5 px-3 pb-2 pt-3">
-        <Button
-          variant="default"
-          className="h-9 w-full justify-start rounded-xl px-3 shadow-sm"
-          onClick={onNew}
-        >
-          <Plus className="size-4" aria-hidden="true" />
-          新建对话
-        </Button>
+        {!embedded ? (
+          <Button
+            variant="default"
+            className="h-9 w-full justify-start rounded-xl px-3 shadow-sm"
+            onClick={onNew}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            新建任务
+          </Button>
+        ) : null}
 
         <div>
           <div className="relative">
@@ -129,8 +141,8 @@ export function ChatSessionListContent({
             />
             <Input
               type="search"
-              aria-label="搜索会话"
-              placeholder="搜索会话"
+              aria-label="搜索任务"
+              placeholder="搜索任务"
               value={searchQuery}
               onChange={(event) => onSearchChange(event.target.value)}
               className="h-9 rounded-xl border-transparent bg-background pl-9 text-[13px] shadow-sm focus-visible:ring-1"
@@ -138,14 +150,14 @@ export function ChatSessionListContent({
           </div>
           {searchLimited ? (
             <p className="px-2 pt-1.5 text-[11px] leading-4 text-muted-foreground" role="status">
-              当前搜索范围为最近 {CHAT_SESSION_PAGE_SIZE} 条会话。
+              当前搜索范围为最近 {CHAT_SESSION_PAGE_SIZE} 个任务。
             </p>
           ) : null}
         </div>
       </div>
 
       <div className="flex items-center px-4 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        最近
+        最近任务
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
@@ -164,8 +176,8 @@ export function ChatSessionListContent({
           {!loading && sessions.length === 0 ? (
             <EmptyState
               icon={<MessageSquare className="size-8" />}
-              title="还没有会话"
-              description="新建一个对话开始。"
+              title="还没有任务"
+              description="发送第一条消息后，任务会出现在这里。"
               className="px-3 py-10"
             />
           ) : null}
@@ -173,7 +185,7 @@ export function ChatSessionListContent({
           {filteredSessions.length === 0 && sessions.length > 0 && searchQuery.trim() ? (
             <EmptyState
               icon={<Search className="size-8" />}
-              title="没有匹配的会话"
+              title="没有匹配的任务"
               description="换个关键词，或清除搜索。"
               action={
                 <Button variant="outline" size="sm" onClick={() => onSearchChange("")}>
@@ -326,7 +338,7 @@ export function ChatSessionListContent({
             );
           })}
 
-          {sessions.length < totalSessions ? (
+          {loadedSessionCount < rawTotal ? (
             <div className="px-1 py-3">
               <Button
                 type="button"
@@ -353,12 +365,16 @@ type Props = {
   activeSessionId?: string | null;
   activeSessionFallbackHref?: string;
   featureEnabled?: boolean;
+  embedded?: boolean;
+  showOnlyPersistedTasks?: boolean;
 };
 
 export function ChatSessionSidebarNav({
   activeSessionId = null,
   activeSessionFallbackHref = "/chat",
   featureEnabled,
+  embedded = false,
+  showOnlyPersistedTasks = false,
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
@@ -366,8 +382,8 @@ export function ChatSessionSidebarNav({
     if (typeof featureEnabled === "boolean") return featureEnabled;
     return peekFeatureFlagsResult()?.flags.chat ?? null;
   });
-  const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [totalSessions, setTotalSessions] = useState(0);
+  const [loadedSessions, setLoadedSessions] = useState<ChatSession[]>([]);
+  const [rawTotal, setRawTotal] = useState(0);
   const loadedLimitRef = useRef(CHAT_SESSION_PAGE_SIZE);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -377,17 +393,21 @@ export function ChatSessionSidebarNav({
   const [editingTitle, setEditingTitle] = useState("");
   const [savingRenameId, setSavingRenameId] = useState<string | null>(null);
 
+  const taskSessions = useMemo(
+    () => visibleTaskSessions(loadedSessions, showOnlyPersistedTasks),
+    [loadedSessions, showOnlyPersistedTasks],
+  );
   const filteredSessions = useMemo(
-    () => filterRecentChatSessionTitles(sessions, searchQuery),
-    [sessions, searchQuery],
+    () => filterRecentChatSessionTitles(taskSessions, searchQuery),
+    [taskSessions, searchQuery],
   );
 
   const loadSessions = useCallback(async () => {
     try {
       setLoading(true);
       const result = await listChatSessions(loadedLimitRef.current, 0);
-      setSessions(result.items);
-      setTotalSessions(result.total);
+      setLoadedSessions(result.items);
+      setRawTotal(result.total);
       loadedLimitRef.current = Math.max(CHAT_SESSION_PAGE_SIZE, result.items.length);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载会话列表失败");
@@ -397,22 +417,22 @@ export function ChatSessionSidebarNav({
   }, []);
 
   const handleLoadMore = useCallback(async () => {
-    if (loadingMore || sessions.length >= totalSessions) return;
+    if (loadingMore || loadedSessions.length >= rawTotal) return;
     try {
       setLoadingMore(true);
-      const result = await listChatSessions(CHAT_SESSION_PAGE_SIZE, sessions.length);
-      setSessions((current) => {
+      const result = await listChatSessions(CHAT_SESSION_PAGE_SIZE, loadedSessions.length);
+      setLoadedSessions((current) => {
         const merged = mergeChatSessionPages(current, result.items);
         loadedLimitRef.current = Math.max(CHAT_SESSION_PAGE_SIZE, merged.length);
         return merged;
       });
-      setTotalSessions(result.total);
+      setRawTotal(result.total);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载更多会话失败");
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, sessions.length, totalSessions]);
+  }, [loadedSessions.length, loadingMore, rawTotal]);
 
   useEffect(() => {
     if (typeof featureEnabled === "boolean") {
@@ -437,21 +457,26 @@ export function ChatSessionSidebarNav({
   }, [pathname, enabled, loadSessions]);
 
   useEffect(() => {
+    if (enabled !== true) return;
+    const handleInvalidated = () => {
+      void loadSessions();
+    };
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, handleInvalidated);
+    return () => {
+      window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, handleInvalidated);
+    };
+  }, [enabled, loadSessions]);
+
+  useEffect(() => {
     setEditingSessionId(null);
     setEditingTitle("");
     setSavingRenameId(null);
   }, [pathname]);
 
-  const handleNew = useCallback(async () => {
-    try {
-      const session = await createChatSession();
-      await loadSessions();
-      setMobileOpen(false);
-      router.push(`/chat/${session.session_id}`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "新建会话失败");
-    }
-  }, [loadSessions, router]);
+  const handleNew = useCallback(() => {
+    setMobileOpen(false);
+    router.push("/chat");
+  }, [router]);
 
   const handleDelete = useCallback(
     async (event: React.MouseEvent, sessionId: string) => {
@@ -492,9 +517,9 @@ export function ChatSessionSidebarNav({
   const handleRename = useCallback(
     async (sessionId: string) => {
       const nextTitle = editingTitle.trim();
-      const currentSession = sessions.find((session) => session.session_id === sessionId);
+      const currentSession = loadedSessions.find((session) => session.session_id === sessionId);
       if (!nextTitle) {
-        toast.error("会话标题不能为空");
+        toast.error("任务标题不能为空");
         return;
       }
       if (currentSession && nextTitle === currentSession.title.trim()) {
@@ -506,7 +531,7 @@ export function ChatSessionSidebarNav({
       try {
         setSavingRenameId(sessionId);
         const updated = await updateChatSession(sessionId, { title: nextTitle });
-        setSessions((current) =>
+        setLoadedSessions((current) =>
           mergeChatSessionPages(
             current.filter((session) => session.session_id !== sessionId),
             [{ ...currentSession, ...updated } as ChatSession],
@@ -515,22 +540,23 @@ export function ChatSessionSidebarNav({
         dispatchChatSessionUpdated(updated);
         setEditingSessionId(null);
         setEditingTitle("");
-        toast.success("会话已重命名");
+        toast.success("任务已重命名");
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "重命名失败");
+        toast.error(error instanceof Error ? error.message : "任务重命名失败");
       } finally {
         setSavingRenameId(null);
       }
     },
-    [editingTitle, sessions],
+    [editingTitle, loadedSessions],
   );
 
   if (enabled !== true) return null;
 
   const contentProps: ChatSessionListContentProps = {
-    sessions,
+    sessions: taskSessions,
     filteredSessions,
-    totalSessions,
+    loadedSessionCount: loadedSessions.length,
+    rawTotal,
     activeSessionId,
     pathname,
     loading,
@@ -539,7 +565,8 @@ export function ChatSessionSidebarNav({
     editingSessionId,
     editingTitle,
     savingRenameId,
-    onNew: () => void handleNew(),
+    embedded,
+    onNew: handleNew,
     onSearchChange: setSearchQuery,
     onLoadMore: () => void handleLoadMore(),
     onNavigate: () => setMobileOpen(false),
@@ -550,10 +577,14 @@ export function ChatSessionSidebarNav({
     onDelete: (event, sessionId) => void handleDelete(event, sessionId),
   };
 
+  if (embedded) {
+    return <ChatSessionListContent {...contentProps} />;
+  }
+
   return (
     <>
       <aside
-        aria-label="会话导航"
+        aria-label="任务导航"
         className="hidden w-[236px] min-w-[236px] flex-col border-r border-border-faint bg-surface-subtle md:flex"
       >
         <ChatSessionListContent {...contentProps} />
@@ -567,7 +598,7 @@ export function ChatSessionSidebarNav({
               variant="ghost"
               size="icon"
               className="size-8 rounded-full bg-surface shadow-sm"
-              aria-label="打开会话列表"
+              aria-label="打开任务列表"
             >
               {loading ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
@@ -579,7 +610,7 @@ export function ChatSessionSidebarNav({
         </div>
         <SheetContent side="left" className="flex w-[280px] max-w-[86vw] flex-col p-0">
           <SheetHeader className="sr-only">
-            <SheetTitle>会话列表</SheetTitle>
+            <SheetTitle>任务列表</SheetTitle>
           </SheetHeader>
           <ChatSessionListContent {...contentProps} />
         </SheetContent>

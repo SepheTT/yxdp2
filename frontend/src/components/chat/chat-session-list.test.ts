@@ -5,8 +5,10 @@ import type { ChatSession } from "@/lib/api";
 import {
   CHAT_SESSION_PAGE_SIZE,
   filterRecentChatSessionTitles,
+  isVisibleTaskSession,
   isChatSessionSearchLimited,
   mergeChatSessionPages,
+  visibleTaskSessions,
 } from "./chat-session-list";
 
 function session(index: number, title = `会话 ${index}`): ChatSession {
@@ -35,9 +37,21 @@ assert.equal(filterRecentChatSessionTitles(many, "").length, many.length);
 assert.equal(isChatSessionSearchLimited("", 80), false);
 assert.equal(isChatSessionSearchLimited("病例", CHAT_SESSION_PAGE_SIZE), false);
 assert.equal(isChatSessionSearchLimited("病例", CHAT_SESSION_PAGE_SIZE + 1), true);
+assert.equal(isVisibleTaskSession(session(1)), false);
+assert.equal(isVisibleTaskSession({ ...session(1), message_count: 1 }), true);
+assert.deepEqual(
+  visibleTaskSessions(
+    [session(1), { ...session(2), message_count: 2 }],
+    true,
+  ).map((item) => item.session_id),
+  ["session-2"],
+);
+assert.equal(visibleTaskSessions([session(1)], false).length, 1);
 
 const sidebarSource = readFileSync(new URL("./ChatSessionSidebarNav.tsx", import.meta.url), "utf8");
 assert.match(sidebarSource, /loadedLimitRef\.current/);
 assert.match(sidebarSource, /listChatSessions\(loadedLimitRef\.current, 0\)/);
+assert.match(sidebarSource, /listChatSessions\(CHAT_SESSION_PAGE_SIZE, loadedSessions\.length\)/);
+assert.match(sidebarSource, /CHAT_SESSION_LIST_INVALIDATED_EVENT/);
 
 console.log("chat session pagination helpers passed");

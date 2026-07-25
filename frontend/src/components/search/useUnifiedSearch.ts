@@ -19,6 +19,7 @@ import {
   type ProductCapabilityEntry,
   type ProductRole,
 } from "@/lib/product-capabilities";
+import { isVisibleTaskSession } from "@/components/chat/chat-session-list";
 
 export type SearchBucket<T> = {
   items: T[];
@@ -167,6 +168,7 @@ export function useUnifiedSearch(
           return;
         }
         const items = result.items
+          .filter(isVisibleTaskSession)
           .filter((session) => normalizeQuery(session.title).includes(normalized))
           .slice(0, perGroupLimit);
         setChatBucket({ items, loading: false, error: null });
@@ -178,7 +180,7 @@ export function useUnifiedSearch(
         setChatBucket({
           items: [],
           loading: false,
-          error: error instanceof Error ? error.message : "加载对话结果失败",
+          error: error instanceof Error ? error.message : "加载任务结果失败",
         });
       });
 

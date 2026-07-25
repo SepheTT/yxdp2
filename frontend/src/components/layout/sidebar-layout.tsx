@@ -15,12 +15,14 @@ import { cn } from '@/lib/utils'
 export function SidebarLayout({ children }: { children: React.ReactNode }) {
   const { user } = useAuth()
   const [productShellEnabled, setProductShellEnabled] = useState(false)
+  const [chatEnabled, setChatEnabled] = useState(false)
 
   useEffect(() => {
     let active = true
     void getFeatureFlagsResult().then((result) => {
       if (active) {
         setProductShellEnabled(result.flags.product_shell_v1)
+        setChatEnabled(result.flags.chat)
       }
     })
     return () => { active = false }
@@ -37,7 +39,7 @@ export function SidebarLayout({ children }: { children: React.ReactNode }) {
       <SidebarInset className={cn(mobileNavEnabled && 'pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0')}>
         {children}
       </SidebarInset>
-      <MobilePrimaryNav enabled={mobileNavEnabled} />
+      <MobilePrimaryNav enabled={mobileNavEnabled} chatEnabled={chatEnabled} />
     </SidebarProvider>
   )
 }

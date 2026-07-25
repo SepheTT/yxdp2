@@ -1,8 +1,9 @@
 "use client"
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
-import { LogOut, PanelLeftClose, PanelLeftOpen, Settings, User, Wrench } from 'lucide-react'
+import { LogOut, PanelLeftClose, PanelLeftOpen, Plus, Settings, User, Wrench } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
@@ -25,6 +26,7 @@ import { useAuth } from '@/lib/auth-context'
 import { useBranding } from '@/lib/branding-context'
 import type { SidebarData } from './types'
 import { Button } from '@/components/ui/button'
+import { ChatSessionSidebarNav } from '@/components/chat/ChatSessionSidebarNav'
 
 const ROLE_LABELS: Record<string, string> = {
   admin: '管理员',
@@ -32,28 +34,40 @@ const ROLE_LABELS: Record<string, string> = {
   viewer: '只读用户',
 }
 
+export function isSchedulerNavigationEnabled(result: {
+  statusUnknown: boolean
+  flags: { scheduler: boolean }
+}): boolean {
+  return !result.statusUnknown && result.flags.scheduler
+}
+
 export function AppSidebar() {
   const { user, logout } = useAuth()
   const { branding } = useBranding()
   const { isMobile, setOpen, setOpenMobile, state } = useSidebar()
+  const pathname = usePathname()
   const role = user?.role || 'member'
 
   const [data, setData] = useState<SidebarData>(() =>
     buildSidebarData({ chatEnabled: false, studioEnabled: false, role })
   )
   const [featureStatusUnknown, setFeatureStatusUnknown] = useState(false)
+  const [productShellEnabled, setProductShellEnabled] = useState(false)
+  const [chatEnabled, setChatEnabled] = useState(false)
 
   useEffect(() => {
     getFeatureFlagsResult()
       .then((result) => {
         const flags = result.flags
         setFeatureStatusUnknown(result.statusUnknown)
+        setProductShellEnabled(flags.product_shell_v1)
+        setChatEnabled(flags.chat)
         setData(
           buildSidebarData({
             chatEnabled: flags.chat,
             studioEnabled: flags.skill_studio,
             marketEnabled: flags.skill_market,
-            schedulerEnabled: flags.scheduler,
+            schedulerEnabled: isSchedulerNavigationEnabled(result),
             productRegistryEnabled: flags.product_registry_v1,
             productShellEnabled: flags.product_shell_v1,
             agentCatalogEnabled: flags.agent_catalog_v1,
@@ -64,6 +78,8 @@ export function AppSidebar() {
       })
       .catch(() => {
         setFeatureStatusUnknown(true)
+        setProductShellEnabled(false)
+        setChatEnabled(false)
         setData(buildSidebarData({ chatEnabled: false, studioEnabled: false, role }))
       })
   }, [role, user?.access_profile])
@@ -76,11 +92,18 @@ export function AppSidebar() {
     setOpen(state !== 'expanded')
   }
 
+  const taskRouteActive = pathname === '/chat' || pathname.startsWith('/chat/')
+  const showEmbeddedTasks = productShellEnabled
+    && chatEnabled
+    && taskRouteActive
+    && (isMobile || state === 'expanded')
+  const brandHref = productShellEnabled && chatEnabled ? '/chat' : '/'
+
   return (
     <Sidebar collapsible='icon'>
       <SidebarHeader>
         <div className='flex items-center gap-2 px-2 py-1.5'>
-          <Link href="/" className="flex min-w-0 items-center gap-2">
+          <Link href={brandHref} className="flex min-w-0 items-center gap-2" onClick={() => setOpenMobile(false)}>
             <div className='flex size-7 items-center justify-center rounded-sm border border-[rgba(224,169,72,0.34)] bg-[rgba(224,169,72,0.14)] text-[11px] font-semibold text-[#E9B667] shadow-sm'>
               M
             </div>
@@ -113,6 +136,17 @@ export function AppSidebar() {
             <PanelLeftOpen className='size-4' />
           </Button>
         </div>
+        {productShellEnabled && chatEnabled ? (
+          <Button
+            asChild
+            className='h-9 w-full justify-start rounded-md px-2.5 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0'
+          >
+            <Link href='/chat' onClick={() => setOpenMobile(false)} title='新建任务'>
+              <Plus className='size-4 shrink-0' />
+              <span className='group-data-[collapsible=icon]:hidden'>新建任务</span>
+            </Link>
+          </Button>
+        ) : null}
       </SidebarHeader>
       <SidebarContent>
         {featureStatusUnknown ? (
@@ -123,6 +157,15 @@ export function AppSidebar() {
         {data.navGroups.map((props) => (
           <NavGroup key={props.title} {...props} />
         ))}
+        {showEmbeddedTasks ? (
+          <div className='min-h-[220px] flex-1 border-t border-sidebar-border'>
+            <ChatSessionSidebarNav
+              embedded
+              featureEnabled
+              showOnlyPersistedTasks
+            />
+          </div>
+        ) : null}
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border p-2">
         <DropdownMenu>

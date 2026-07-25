@@ -2,13 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Loader2, MessageSquarePlus, Search } from 'lucide-react'
-import { toast } from 'sonner'
+import { MessageSquarePlus, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SidebarTrigger } from '@/components/ui/sidebar'
 import { Button } from '@/components/ui/button'
 import { dispatchOpenGlobalSearch } from '@/components/search/global-search-events'
-import { createChatSession, getFeatureFlagsResult } from '@/lib/api'
+import { getFeatureFlagsResult } from '@/lib/api'
 
 type BreadcrumbItem = {
   label: string
@@ -24,7 +23,6 @@ export function Header({ className, fixed = true, breadcrumbs, children, ...prop
   const router = useRouter()
   const [shortcutLabel, setShortcutLabel] = useState('Ctrl K')
   const [chatEnabled, setChatEnabled] = useState(false)
-  const [creatingChat, setCreatingChat] = useState(false)
 
   useEffect(() => {
     if (typeof navigator === 'undefined') {
@@ -49,17 +47,6 @@ export function Header({ className, fixed = true, breadcrumbs, children, ...prop
       cancelled = true
     }
   }, [])
-
-  async function handleCreateChat() {
-    setCreatingChat(true)
-    try {
-      const session = await createChatSession()
-      router.push(`/chat/${session.session_id}`)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : '新建对话失败')
-      setCreatingChat(false)
-    }
-  }
 
   return (
     <header
@@ -94,13 +81,12 @@ export function Header({ className, fixed = true, breadcrumbs, children, ...prop
               type='button'
               size='sm'
               className='h-8 rounded-sm px-2.5'
-              disabled={creatingChat}
-              onClick={() => void handleCreateChat()}
-              aria-label='新建对话'
+              onClick={() => router.push('/chat')}
+              aria-label='新建任务'
             >
-              {creatingChat ? <Loader2 className='size-4 animate-spin' /> : <MessageSquarePlus className='size-4' />}
-              <span className='sm:hidden'>对话</span>
-              <span className='hidden sm:inline'>新建对话</span>
+              <MessageSquarePlus className='size-4' />
+              <span className='sm:hidden'>任务</span>
+              <span className='hidden sm:inline'>新建任务</span>
             </Button>
           ) : null}
           <Button

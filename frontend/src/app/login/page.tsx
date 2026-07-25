@@ -78,13 +78,12 @@ function LoginPageInner() {
       }
       const accessProfile = normalizeAccessProfile(data.access_profile);
       let defaultRoute = "/";
-      if (accessProfile === "chat_first") {
-        const result = await getFeatureFlagsResult();
-        if (result.flags.chat) {
-          defaultRoute = "/chat";
-        } else {
-          toast.error(getChatFeatureUnavailableMessage(result, "login"));
-        }
+      const result = await getFeatureFlagsResult();
+      if (accessProfile === "chat_first" || result.flags.chat) {
+        defaultRoute = "/chat";
+      }
+      if (!result.flags.chat) {
+        toast.error(getChatFeatureUnavailableMessage(result, "login"));
       }
       router.replace(defaultRoute);
     } catch {

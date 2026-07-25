@@ -23,7 +23,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 const ACCESS_PROFILE_LABELS: Record<string, string> = {
   standard: "标准工作台",
-  chat_first: "聊天优先",
+  chat_first: "任务优先",
 };
 
 export function ChatShellHeader() {

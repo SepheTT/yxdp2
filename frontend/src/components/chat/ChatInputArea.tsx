@@ -72,7 +72,7 @@ type ChatInputAreaProps = {
   currentModel: string;
   onModelChange: (modelId: string) => Promise<void>;
   skills: SkillItem[];
-  onSkillSelect: (prompt: string) => void;
+  onSkillSelect: (prompt: string, skillId: string) => void;
   attachedFiles: AttachedFile[];
   onFileSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onRemoveFile: (index: number) => void;
@@ -89,6 +89,7 @@ type ChatInputAreaProps = {
   documentInputPlaceholder?: string;
   allowDocumentPicker?: boolean;
   onOpenDocumentPicker?: () => void;
+  inputPlaceholder?: string;
 };
 
 const ChatInputArea = React.memo(function ChatInputArea({
@@ -119,6 +120,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
   documentInputPlaceholder = "询问这份文档中的内容...",
   allowDocumentPicker = false,
   onOpenDocumentPicker,
+  inputPlaceholder = "输入消息",
 }: ChatInputAreaProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -157,7 +159,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
     (skill: SkillItem) => {
       setToolsOpen(false);
       setSkillSearch("");
-      onSkillSelect(`使用【${skill.skill_name}】能力，请输入指令：`);
+      onSkillSelect(`使用【${skill.skill_name}】能力，请输入指令：`, skill.skill_id);
     },
     [onSkillSelect]
   );
@@ -269,7 +271,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
             value={input}
             onChange={onInputChange}
             onKeyDown={onKeyDown}
-            placeholder={documentMode ? documentInputPlaceholder : "输入消息"}
+            placeholder={documentMode ? documentInputPlaceholder : inputPlaceholder}
             rows={1}
             aria-label="消息"
             className="min-h-12 max-h-40 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-sm leading-6 shadow-none focus-visible:ring-0"

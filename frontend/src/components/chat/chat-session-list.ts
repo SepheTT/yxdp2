@@ -2,6 +2,19 @@ import type { ChatSession } from "@/lib/api";
 
 export const CHAT_SESSION_PAGE_SIZE = 50;
 
+export function isVisibleTaskSession(session: ChatSession): boolean {
+  return session.message_count > 0;
+}
+
+export function visibleTaskSessions(
+  sessions: ChatSession[],
+  showOnlyPersistedTasks: boolean,
+): ChatSession[] {
+  return showOnlyPersistedTasks
+    ? sessions.filter(isVisibleTaskSession)
+    : sessions;
+}
+
 function sessionTime(session: ChatSession): number {
   return new Date(session.last_message_at || session.updated_at).getTime() || 0;
 }

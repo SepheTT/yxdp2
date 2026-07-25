@@ -1,35 +1,44 @@
 "use client"
 
+import React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Briefcase, FileText, FolderOpen, Home } from "lucide-react"
+import { Briefcase, FileText, FolderOpen, ListChecks } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const BASE_ITEMS = [
-  { label: "首页", href: "/", icon: Home },
-  { label: "任务", href: "/skill-runs", icon: FileText },
+  { label: "任务", href: "/chat", icon: ListChecks },
+  { label: "能力", href: "/my-skills", icon: Briefcase },
   { label: "知识", href: "/library", icon: FolderOpen },
+  { label: "运行记录", href: "/skill-runs", icon: FileText },
 ]
 
-export function MobilePrimaryNav({ enabled }: { enabled: boolean }) {
-  const pathname = usePathname()
+export function getMobilePrimaryNavItems(chatEnabled: boolean) {
+  return chatEnabled ? BASE_ITEMS : BASE_ITEMS.filter((item) => item.href !== "/chat")
+}
+
+export function MobilePrimaryNavView({
+  enabled,
+  chatEnabled,
+  pathname,
+}: {
+  enabled: boolean
+  chatEnabled: boolean
+  pathname: string
+}) {
   if (!enabled) return null
-  const items = [
-    BASE_ITEMS[0],
-    { label: "能力", href: "/my-skills", icon: Briefcase },
-    ...BASE_ITEMS.slice(1),
-  ]
+  const items = getMobilePrimaryNavItems(chatEnabled)
 
   return (
     <nav
       aria-label="主要导航"
       className={cn(
         "fixed inset-x-0 bottom-0 z-40 grid h-[calc(64px+env(safe-area-inset-bottom))] border-t border-border-faint bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden",
-        "grid-cols-4",
+        chatEnabled ? "grid-cols-4" : "grid-cols-3",
       )}
     >
       {items.map((item) => {
-        const active = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(`${item.href}/`)
+        const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
         const Icon = item.icon
         return (
           <Link
@@ -47,5 +56,21 @@ export function MobilePrimaryNav({ enabled }: { enabled: boolean }) {
         )
       })}
     </nav>
+  )
+}
+
+export function MobilePrimaryNav({
+  enabled,
+  chatEnabled,
+}: {
+  enabled: boolean
+  chatEnabled: boolean
+}) {
+  return (
+    <MobilePrimaryNavView
+      enabled={enabled}
+      chatEnabled={chatEnabled}
+      pathname={usePathname()}
+    />
   )
 }

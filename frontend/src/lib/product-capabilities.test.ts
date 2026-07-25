@@ -43,8 +43,12 @@ for (const route of [
 assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-platform/capabilities"), false);
 assert.deepEqual(
   PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route).sort(),
-  ["/", "/my-skills", "/chat", "/skill-runs", "/library"].sort(),
+  ["/chat", "/my-skills", "/library", "/scheduled-tasks", "/skill-runs", "/platform-config"].sort(),
 );
+assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "home.dashboard")?.showInGlobalSearch, false);
+assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "agents.chat")?.label, "任务");
+assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.scheduled")?.label, "定时执行");
+assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.runs")?.label, "运行记录");
 assert.deepEqual(
   [...new Set(getManagementCapabilities(admin).map((entry) => entry.managementGroup))].sort(),
   ["agent_admin", "knowledge_admin", "operations", "people", "platform"],

@@ -114,14 +114,14 @@ export function GlobalSearchCommand() {
       open={open}
       onOpenChange={setOpen}
       title="全局搜索"
-      description="搜索页面入口、对话、文件和能力"
+      description="搜索页面入口、任务、文件和能力"
       className="max-h-[calc(100vh-2rem)] sm:max-w-2xl"
       showCloseButton={false}
     >
       <CommandInput
         value={query}
         onValueChange={setQuery}
-        placeholder="搜索页面入口、对话标题、文件名或能力"
+        placeholder="搜索页面入口、任务标题、文件名或能力"
       />
       <CommandList className="max-h-[min(420px,calc(100vh-8rem))] py-2">
         {!hasTypedQuery ? (
@@ -134,7 +134,7 @@ export function GlobalSearchCommand() {
               </CommandItem>
               <CommandItem value="go-chat" onSelect={() => navigateTo("/chat")}>
                 <MessageSquare className="size-4" />
-                打开 AI 对话
+                开始新任务
               </CommandItem>
               <CommandItem value="go-library" onSelect={() => navigateTo("/library")}>
                 <FolderOpen className="size-4" />
@@ -162,7 +162,7 @@ export function GlobalSearchCommand() {
               <CommandGroup heading="搜索中">
                 <CommandItem disabled value="search-loading">
                   <Search className="size-4" />
-                  正在搜索对话、文件和能力...
+                  正在搜索任务、文件和能力...
                 </CommandItem>
               </CommandGroup>
             ) : null}
@@ -186,7 +186,7 @@ export function GlobalSearchCommand() {
             ) : null}
 
             {chatBucket.items.length > 0 ? (
-              <CommandGroup heading="对话">
+              <CommandGroup heading="任务">
                 {chatBucket.items.map((session) => (
                   <CommandItem
                     key={session.session_id}
