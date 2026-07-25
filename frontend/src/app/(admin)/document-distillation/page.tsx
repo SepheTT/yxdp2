@@ -11,6 +11,10 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { DocumentDistillationIntakeDialog } from "@/components/document-distillation/DocumentDistillationIntakeDialog";
+import { buildDocumentWorkbenchDocumentUrl } from "@/lib/document-distillation-workbench";
+
+/** Everything reached from this list returns to this list. */
+const WORKSPACE_SOURCE = { entry: "workspace" as const, libraryFileId: null };
 import { DocumentDistillationWorkspaceList } from "@/components/document-distillation/DocumentDistillationWorkspaceList";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -64,7 +68,7 @@ export default function DocumentDistillationPage() {
     <Main className="gap-0 px-0 py-0">
       <section className="flex flex-wrap items-center gap-3 border-b px-5 py-4">
         <div className="mr-auto"><h2 className="text-lg font-semibold">文档知识</h2><p className="mt-1 text-sm text-muted-foreground">上传后即可检索和问答；需要时再按目标整理信息。</p></div>
-        <DocumentDistillationIntakeDialog documents={documents} onCreated={(result) => router.push(`/document-distillation/documents/${result.document_id}`)} />
+        <DocumentDistillationIntakeDialog documents={documents} onCreated={(result) => router.push(buildDocumentWorkbenchDocumentUrl(result.document_id, WORKSPACE_SOURCE))} />
       </section>
       <div className="flex flex-wrap gap-1 border-b px-5 py-2" role="tablist" aria-label="待办筛选">
         {([

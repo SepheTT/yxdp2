@@ -1,4 +1,7 @@
-import type { DocumentDistillationStatus } from "@/lib/api";
+import type {
+  DocumentDistillationStatus,
+  DocumentKnowledgeRelationshipStatus,
+} from "@/lib/api";
 
 export const DOCUMENT_DISTILLATION_PARSE_STRATEGY_LABELS: Record<string, string> = {
   mineru_table_first: "完整识别（推荐）",
@@ -261,4 +264,166 @@ export function hasForbiddenDocumentDistillationContent(value: unknown): boolean
 
 export function formatDocumentDistillationActionLabel(action: DocumentDistillationPrimaryAction): string {
   return action.label;
+}
+
+/**
+ * Where the user opened a single-document page from.
+ *
+ * Deliberately a closed enum plus an opaque file id rather than a return URL:
+ * an arbitrary `returnUrl` would be an open redirect, and it would also invite
+ * serialising page state into links that outlive the state they describe.
+ * Scope: the document workbench pages only — not a general navigation layer.
+ */
+export type DocumentWorkbenchEntry = {
+  entry: "library" | "workspace";
+  libraryFileId: string | null;
+};
+
+const WORKSPACE_ENTRY: DocumentWorkbenchEntry = { entry: "workspace", libraryFileId: null };
+
+type ReadableParams = { get(key: string): string | null };
+
+export function parseDocumentWorkbenchEntry(params: ReadableParams): DocumentWorkbenchEntry {
+  if (params.get("entry") !== "library") return WORKSPACE_ENTRY;
+  const libraryFileId = (params.get("library_file_id") || "").trim();
+  // Without a file id there is no library target to return to, so claiming the
+  // library as the source would strand the user on a dead back button.
+  if (!libraryFileId) return WORKSPACE_ENTRY;
+  return { entry: "library", libraryFileId };
+}
+
+export function buildDocumentWorkbenchBackTarget(source: DocumentWorkbenchEntry): string {
+  if (source.entry === "library" && source.libraryFileId) {
+    const query = new URLSearchParams({
+      category: "my_files",
+      file_id: source.libraryFileId,
+    });
+    return `/library?${query.toString()}`;
+  }
+  return "/document-distillation";
+}
+
+/**
+ * The 文档知识 area of a 资料库 file detail: one resolver state, one action.
+ *
+ * `create` is reserved for files with no document at all. Every state that
+ * already has a document resolves to open/recover/inspect, because offering
+ * "建立文档知识" there is what produces a second document for one file.
+ */
+export type DocumentKnowledgeFileAction = {
+  label: string;
+  kind: "create" | "open" | "recover" | "inspect";
+  disabled: boolean;
+  hint?: string;
+  href?: string;
+};
+
+export function getDocumentKnowledgeFileAction(input: {
+  status: DocumentKnowledgeRelationshipStatus;
+  runState?: string | null;
+  sourceFileAvailable?: boolean;
+}): DocumentKnowledgeFileAction {
+  const { status, runState = null, sourceFileAvailable = true } = input;
+
+  switch (status) {
+    case "ready":
+      return { label: "打开文档知识", kind: "open", disabled: false };
+    case "active_run":
+      return { label: "查看文档知识处理进度", kind: "open", disabled: false };
+    case "recoverable_run":
+      if (runState === "terminal_not_recoverable") {
+        return {
+          label: "查看文档知识失败原因",
+          kind: "open",
+          disabled: false,
+          hint: "上一次处理已失败且不能直接重试，请在文档详情中查看原因。",
+        };
+      }
+      return {
+        label: "恢复文档知识处理",
+        kind: "recover",
+        disabled: false,
+        hint: "上一次处理没有完成，将继续使用同一份文档知识，不会新建。",
+      };
+    case "identity_only_orphan":
+      return {
+        label: "恢复文档知识",
+        kind: "recover",
+        disabled: false,
+        hint: "已存在同一份文档知识但缺少处理记录，将在原文档上重新解析。",
+      };
+    case "identity_unproven":
+      return {
+        label: "需要核对关联",
+        kind: "inspect",
+        disabled: false,
+        href: "/document-distillation",
+        hint: "已有内容相同的文档知识，但无法确认它来自这份文件，请先前往列表核对。",
+      };
+    case "ambiguous":
+      return {
+        label: "关联异常",
+        kind: "inspect",
+        disabled: false,
+        href: "/document-distillation",
+        hint: "这份文件关联到多份文档知识或身份不一致，请前往列表处理。",
+      };
+    case "unlinked":
+    default:
+      return {
+        label: "建立文档知识",
+        kind: "create",
+        disabled: !sourceFileAvailable,
+        hint: sourceFileAvailable
+          ? undefined
+          : "原始文件当前不可读取，无法解析，请先处理存储问题。",
+      };
+  }
+}
+
+/**
+ * What clicking the 文档知识 action must actually do.
+ *
+ * Kept separate from the label mapping so the two cannot drift: a button
+ * reading "恢复文档知识处理" has to reach the intake endpoint and re-enqueue.
+ * Routing recovery straight to the document page would leave the run stalled
+ * while telling the user it was being recovered.
+ */
+export type DocumentKnowledgeNavigation =
+  | { kind: "open"; documentId: string }
+  | { kind: "intake" }
+  | { kind: "inspect"; href: string };
+
+export function resolveDocumentKnowledgeNavigation(
+  action: DocumentKnowledgeFileAction,
+  documentId: string | null,
+): DocumentKnowledgeNavigation {
+  if (action.kind === "inspect") {
+    return { kind: "inspect", href: action.href || "/document-distillation" };
+  }
+  // `open` covers both a ready document and a terminally failed one — the latter
+  // is opened precisely so the user can read the failure, never retried.
+  if (action.kind === "open" && documentId) {
+    return { kind: "open", documentId };
+  }
+  // create, recover, orphan recovery, and any open with nothing to open:
+  // all of these go through intake, which owns document/run creation and the
+  // idempotent re-enqueue.
+  return { kind: "intake" };
+}
+
+export function buildDocumentWorkbenchDocumentUrl(
+  documentId: string,
+  source: DocumentWorkbenchEntry,
+  extra?: Record<string, string | undefined>,
+): string {
+  const query = new URLSearchParams();
+  query.set("entry", source.entry);
+  if (source.entry === "library" && source.libraryFileId) {
+    query.set("library_file_id", source.libraryFileId);
+  }
+  for (const [key, value] of Object.entries(extra || {})) {
+    if (value !== undefined && value !== "") query.set(key, value);
+  }
+  return `/document-distillation/documents/${encodeURIComponent(documentId)}?${query.toString()}`;
 }

@@ -769,9 +769,41 @@ class TestListLibraryFiles(unittest.TestCase):
         list_library_files(conn, user_id="u1", category="my_files")
         sql = mock_one.call_args[0][1]
         params = mock_one.call_args[0][2]
-        self.assertIn("f.source_channel IN ('library_upload', 'kb_submission')", sql)
+        for channel in ("'library_upload'", "'kb_submission'"):
+            self.assertIn(channel, sql)
         self.assertIn("f.source_channel = 'legacy'", sql)
         self.assertIn("u1", params)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_category_my_files_includes_document_distillation(self, mock_one, mock_all):
+        """Document-knowledge intake writes into the shared files table; the owner
+        must see that original file in 库/我的文件 instead of believing the system
+        keeps two separate file stores."""
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", category="my_files")
+        sql = mock_one.call_args[0][1]
+        params = mock_one.call_args[0][2]
+        self.assertIn("document_distillation", sql)
+        # Owner scoping is what keeps another user's intake files out.
+        self.assertIn("f.owner_user_id = %s", sql)
+        self.assertIn("u1", params)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_document_distillation_stays_out_of_other_categories(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        for category in ("chat_attachments", "ai_generated", "system_knowledge_base"):
+            with self.subTest(category=category):
+                list_library_files(conn, user_id="u1", category=category)
+                sql = mock_one.call_args[0][1]
+                self.assertNotIn("document_distillation", sql)
 
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")
@@ -1309,16 +1341,120 @@ class TestGetFileReferences(unittest.TestCase):
             {"cnt": 2},
         ]
         conn = _mock_conn()
-        result = get_file_references(conn, file_id="f1", user_id="u1")
+        # Pin the 文档知识 resolver: otherwise this test would scan the real
+        # workbench directory and change behaviour depending on the checkout.
+        with patch(
+            "app.services.document_distillation_workspace_service"
+            ".resolve_document_knowledge_for_file",
+            return_value={
+                "relationship_status": "unlinked",
+                "document_id": None,
+                "run_id": None,
+                "run_state": None,
+                "exact_document_count": 0,
+                "hash_candidate_count": 0,
+            },
+        ):
+            result = get_file_references(conn, file_id="f1", user_id="u1")
         self.assertEqual(result["skill_count"], 3)
         self.assertEqual(result["chat_count"], 1)
         self.assertEqual(result["review_count"], 2)
+        self.assertEqual(result["document_knowledge_count"], 0)
+
+    def _references_with_resolver(self, resolved):
+        mock_one_values = [
+            {"file_id": "f1", "lifecycle_status": "active", "owner_user_id": "u1"},
+            {"cnt": 0},
+            {"cnt": 0},
+            {"cnt": 0},
+        ]
+        with patch(f"{_FILE_SVC}.fetch_one", side_effect=mock_one_values), patch(
+            "app.services.document_distillation_workspace_service"
+            ".resolve_document_knowledge_for_file",
+            return_value=resolved,
+        ):
+            return get_file_references(_mock_conn(), file_id="f1", user_id="u1")
+
+    def test_exact_binding_is_counted_as_a_document_knowledge_reference(self):
+        result = self._references_with_resolver(
+            {
+                "relationship_status": "ready",
+                "document_id": "doc-1",
+                "run_id": None,
+                "run_state": None,
+                "exact_document_count": 1,
+                "hash_candidate_count": 1,
+            }
+        )
+        self.assertEqual(1, result["document_knowledge_count"])
+        self.assertEqual("doc-1", result["document_knowledge_document_id"])
+        self.assertEqual("ready", result["document_knowledge_relationship_status"])
+
+    def test_run_state_is_exposed_so_the_ui_can_tell_retryable_from_terminal(self):
+        """`recoverable_run` covers both "retry this" and "this failed for good".
+        Without run_state the panel would offer a recovery button that is
+        guaranteed to 409."""
+        result = self._references_with_resolver(
+            {
+                "relationship_status": "recoverable_run",
+                "document_id": "doc-1",
+                "run_id": "run-1",
+                "run_state": "terminal_not_recoverable",
+                "exact_document_count": 1,
+                "hash_candidate_count": 1,
+            }
+        )
+        self.assertEqual("run-1", result["document_knowledge_run_id"])
+        self.assertEqual(
+            "terminal_not_recoverable", result["document_knowledge_run_state"]
+        )
+
+    def test_hash_candidate_is_not_passed_off_as_a_real_reference(self):
+        """A matching hash must not inflate the delete-confirmation count, and it
+        must not hand the UI a document_id to open."""
+        result = self._references_with_resolver(
+            {
+                "relationship_status": "identity_unproven",
+                "document_id": None,
+                "run_id": None,
+                "run_state": None,
+                "exact_document_count": 0,
+                "hash_candidate_count": 2,
+            }
+        )
+        self.assertEqual(0, result["document_knowledge_count"])
+        self.assertIsNone(result["document_knowledge_document_id"])
+        self.assertEqual(
+            "identity_unproven", result["document_knowledge_relationship_status"]
+        )
 
 
 # ─── Reprocess ───────────────────────────────────────────────────────
 
 
 class TestReprocessFile(unittest.TestCase):
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_document_knowledge_source_file_cannot_run_generic_kb_reprocess(self, mock_one):
+        """`reprocess_file` means "rebuild the 资料库 index" — it creates a
+        kb_documents row and enqueues index_kb_document. For a file whose source
+        of truth is 文档知识 (document_parse_runs + document_source) that is the
+        wrong responsibility domain entirely, and it would silently manufacture a
+        second, unrelated index for the same bytes."""
+        mock_one.side_effect = [
+            {
+                "file_id": "f1",
+                "stored_path": "/path/to/file.pdf",
+                "lifecycle_status": "active",
+                "original_name": "guideline.pdf",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "source_channel": "document_distillation",
+            },
+        ]
+        with self.assertRaises(ValueError) as caught:
+            reprocess_file(_mock_conn(), file_id="f1", user_id="u1")
+        self.assertIn("DOCUMENT_KNOWLEDGE", str(caught.exception))
+
     @patch("app.services.kb_service._sync_enqueue")
     @patch("app.services.kb_service._generate_job_id", return_value="job-reprocess-1")
     @patch("app.services.kb_service._check_doc_ingest_lock", return_value=False)

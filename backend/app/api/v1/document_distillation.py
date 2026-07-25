@@ -67,10 +67,16 @@ from app.services.document_distillation_lifecycle_service import (
     get_current_derived_document, get_document, list_documents, list_events, list_versions, mark_in_review,
     register_version, resolve_chat_context, resolve_current_source_run, resolve_document_set_chat_context,
 )
+from app.core.storage import StorageKeyError, require_local_path
+from app.services.document_parse_orchestrator_service import (
+    DocumentParseOrchestratorError,
+    build_parse_plan,
+)
 from app.services.document_distillation_workspace_service import (
     get_document_workspace,
     list_document_remediation_cases,
     list_workspace_documents,
+    resolve_document_knowledge_for_file,
 )
 from app.services.document_distillation_publish_service import publish_reviewed_distillation_version
 from app.services.document_distillation_followup_service import (
@@ -930,6 +936,7 @@ async def api_document_distillation_intake(
         raise _api_error(403, "phi_input_forbidden")
     run_id = _new_run_id()
     run_dir = _resolve_run_dir(run_id)
+    document_committed = False
     try:
         with get_conn() as conn:
             result = save_uploaded_files(
@@ -987,6 +994,7 @@ async def api_document_distillation_intake(
                 parent_version_id=parent_version_id,
             )
             conn.commit()
+            document_committed = True
         enqueue_result = await enqueue_document_distillation(run_id)
         return _ok(
             {
@@ -999,9 +1007,217 @@ async def api_document_distillation_intake(
             }
         )
     except Exception as exc:  # noqa: BLE001
-        if run_dir.exists():
+        # Once the document row is committed the run directory is the only thing
+        # that can prove what that document's source was meant to be. Deleting it
+        # after a failed enqueue produces a document with no source and no way to
+        # recover; keeping it lets the next request retry the same run.
+        if not document_committed and run_dir.exists():
             shutil.rmtree(run_dir, ignore_errors=True)
         raise _map_exception(exc) from exc
+
+
+class LibraryFileIntakeRequest(BaseModel):
+    """Library entry deliberately accepts *fewer* fields than multipart intake.
+
+    No ``document_id`` (new versions stay in the document workbench), and no
+    model authorisation or targeted scope — establishing 文档知识 only ever means
+    "parse the source and make it answerable".
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_title: str = Field(min_length=1)
+    source_doc_type: str = "other"
+    source_authority: str = "unknown"
+    source_clearance: str = "local_only"
+    parse_strategy: str = "fast"
+    ocr_transmission_authorized: bool = False
+
+
+_LIBRARY_INTAKE_SUFFIXES = {".pdf", ".docx", ".md", ".txt"}
+
+
+@router.post("/library-files/{file_id}/intake")
+async def api_document_distillation_library_file_intake(
+    file_id: str,
+    payload: LibraryFileIntakeRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    if payload.source_clearance == "blocked":
+        raise _api_error(403, "source_clearance_blocked")
+
+    source_authority = payload.source_authority.strip() or "unknown"
+    pending_enqueue: tuple[str, bool] | None = None
+    response: dict[str, Any] = {}
+    run_dir: Path | None = None
+    try:
+        with get_conn() as conn:
+            # The exact file row is the linearization boundary: two concurrent
+            # requests for this file cannot both decide it is unlinked.
+            row = fetch_one(
+                conn, "SELECT * FROM files WHERE file_id=%s FOR UPDATE", (file_id,)
+            )
+            if not row:
+                raise _api_error(404, "source_file_not_found")
+            if str(row.get("owner_user_id") or "") != current_user.user_id or str(
+                row.get("visibility_scope") or ""
+            ) != "user":
+                raise _api_error(403, "source_file_forbidden")
+            if str(row.get("lifecycle_status") or "") != "active":
+                raise _api_error(409, "source_file_inactive")
+            if (
+                Path(str(row.get("original_name") or "")).suffix.lower()
+                not in _LIBRARY_INTAKE_SUFFIXES
+            ):
+                raise _api_error(400, "source_type_unsupported")
+
+            knowledge = resolve_document_knowledge_for_file(
+                conn,
+                WORKBENCH_ROOT,
+                file_id=file_id,
+                owner_user_id=current_user.user_id,
+                source_authority=source_authority,
+            )
+            status = str(knowledge.get("relationship_status") or "")
+
+            if status == "ready":
+                response = {
+                    "document_id": knowledge.get("document_id"),
+                    "run_id": knowledge.get("run_id"),
+                    "stage": "source_ready",
+                    "next_action": "open_document",
+                    "reused_existing_document": True,
+                    "recovery_action": "none",
+                }
+            elif status == "recoverable_run" and knowledge.get("run_id"):
+                if str(knowledge.get("run_state") or "") == "terminal_not_recoverable":
+                    # Blocked / non-retryable: re-enqueuing would bump the attempt
+                    # and rewrite the terminal stage back to queued, destroying the
+                    # error that explains what went wrong.
+                    raise _api_error(409, "document_knowledge_run_not_recoverable")
+                # The run artifacts survive: retry that exact run, never a new one.
+                pending_enqueue = (str(knowledge["run_id"]), True)
+                response = {
+                    "document_id": knowledge.get("document_id"),
+                    "run_id": knowledge.get("run_id"),
+                    "stage": "queued",
+                    "next_action": "open_document",
+                    "reused_existing_document": True,
+                    "recovery_action": "retried_existing_run",
+                }
+            elif status in {"unlinked", "identity_only_orphan", "recoverable_run"}:
+                # `recoverable_run` reaches here only with no run_id at all, i.e.
+                # the run artifacts are gone. Recovery then means a fresh
+                # source-ingest on the document that already exists.
+                orphan_recovery = status != "unlinked"
+                # Everything below commits a document and a run, so the source has
+                # to be provably parseable *first*. storage_status is a cached
+                # projection; only resolving the path proves the bytes exist, and
+                # only the parse plan proves this strategy is authorised. Both are
+                # the same checks the worker performs — just moved ahead of the
+                # point of no return.
+                try:
+                    source_path = require_local_path(row)
+                    # `require_local_path` resolves a path, it does not prove the
+                    # bytes are there: strict mode returns the storage path
+                    # unconditionally, and legacy mode falls back to it when
+                    # neither candidate exists. `is_file()` rather than `exists()`
+                    # — a directory exists but has nothing to parse.
+                    if not source_path.is_file():
+                        raise _api_error(409, "source_file_unavailable")
+                    build_parse_plan(
+                        source_path=source_path,
+                        requested_strategy=payload.parse_strategy,
+                        ocr_transmission_authorized=payload.ocr_transmission_authorized,
+                    )
+                except StorageKeyError as exc:
+                    raise _api_error(409, "source_file_unavailable") from exc
+                except OSError as exc:
+                    raise _api_error(409, "source_file_unavailable") from exc
+
+                run_id = _new_run_id()
+                run_dir = _resolve_run_dir(run_id)
+                if orphan_recovery:
+                    document = get_document(
+                        conn, str(knowledge["document_id"]), lock=True
+                    )
+                else:
+                    document = create_document(
+                        conn,
+                        title=payload.source_title.strip()
+                        or str(row.get("original_name") or "未命名文档"),
+                        owner_user_id=current_user.user_id,
+                        source_authority=source_authority,
+                        logical_source_key=(
+                            f"source-file:{row.get('file_sha256') or file_id}"
+                        ),
+                    )
+                create_run_manifest(
+                    run_dir,
+                    file_row=row,
+                    source_title=payload.source_title,
+                    source_doc_type=payload.source_doc_type,
+                    source_authority=source_authority,
+                    source_clearance=payload.source_clearance,
+                    phi_attestation=False,
+                    parse_strategy=payload.parse_strategy,
+                    ocr_transmission_authorized=payload.ocr_transmission_authorized,
+                    model_transmission_authorized=False,
+                    model_id="",
+                    reviewer_model_id="",
+                    review_mode="human_only",
+                    created_by=current_user.user_id,
+                    run_kind="source_ingest",
+                )
+                bind_document_governance(
+                    run_dir,
+                    document_id=str(document["document_id"]),
+                    logical_source_key=str(document["logical_source_key"]),
+                    parent_version_id=None,
+                )
+                conn.commit()
+                pending_enqueue = (run_id, False)
+                response = {
+                    "document_id": document["document_id"],
+                    "run_id": run_id,
+                    "stage": "queued",
+                    "next_action": "open_document",
+                    "reused_existing_document": orphan_recovery,
+                    "recovery_action": (
+                        "created_orphan_recovery_run" if orphan_recovery else "none"
+                    ),
+                }
+            elif status == "identity_unproven":
+                raise _api_error(409, "document_knowledge_file_identity_unproven")
+            elif str(knowledge.get("run_state") or "") == "binding_drift":
+                # The manifest and the document row disagree about this source —
+                # a different failure from "several documents match", and one the
+                # user resolves by re-checking the binding, not by picking one.
+                raise _api_error(409, "document_knowledge_binding_drift")
+            else:
+                raise _api_error(409, "document_knowledge_file_ambiguous")
+    except Exception as exc:  # noqa: BLE001
+        # A run directory that is already bound to a committed document must
+        # survive: deleting it is what turns a failed enqueue into an
+        # undiagnosable orphan with no way back.
+        if run_dir is not None and pending_enqueue is None and run_dir.exists():
+            shutil.rmtree(run_dir, ignore_errors=True)
+        raise _map_exception(exc) from exc
+
+    if pending_enqueue is not None:
+        run_id, retry = pending_enqueue
+        try:
+            if retry:
+                await enqueue_document_distillation(run_id, retry=True)
+            else:
+                await enqueue_document_distillation(run_id)
+        except Exception as exc:  # noqa: BLE001
+            # The document row is committed and the run artifacts are preserved,
+            # so this is a retryable infrastructure failure — the next request can
+            # recover the same run. Surfacing it as an opaque 500 would hide that.
+            logger.exception("document knowledge enqueue failed for run %s", run_id)
+            raise _api_error(503, "document_knowledge_run_status_unavailable") from exc
+    return _ok(response)
 
 
 @router.post("/runs/{run_id}/register-document")

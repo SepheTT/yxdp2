@@ -6765,11 +6765,35 @@ export type LibraryFolder = {
   file_count: number;
 };
 
+/**
+ * `document_knowledge_*` describes 文档知识 built on this exact file.
+ *
+ * The count only ever includes an exact file→document binding. A document that
+ * merely shares this file's content hash reports
+ * `document_knowledge_relationship_status = "identity_unproven"` with a count of
+ * 0, so it can never inflate the archive/delete confirmation or hand the UI a
+ * document to open.
+ */
+export type DocumentKnowledgeRelationshipStatus =
+  | "unlinked"
+  | "ready"
+  | "active_run"
+  | "recoverable_run"
+  | "identity_only_orphan"
+  | "identity_unproven"
+  | "ambiguous";
+
 export type FileReferences = {
   file_id: string;
   skill_count: number;
   chat_count: number;
   review_count: number;
+  document_knowledge_count: number;
+  document_knowledge_document_id: string | null;
+  document_knowledge_relationship_status: DocumentKnowledgeRelationshipStatus | null;
+  document_knowledge_run_id: string | null;
+  /** Distinguishes a retryable run from a terminally failed one. */
+  document_knowledge_run_state: string | null;
 };
 
 export type LibraryFileTextPreview = {
@@ -9264,6 +9288,38 @@ export async function createDocumentDistillationIntake(payload: {
   form.append("parse_strategy", payload.parse_strategy);
   form.append("ocr_transmission_authorized", String(payload.ocr_transmission_authorized));
   return requestFormData("/document-distillation/intakes", form);
+}
+
+/**
+ * Establish 文档知识 on a file that already lives in 资料库.
+ *
+ * Reuses the existing file_id — no re-upload, no second files row. There is
+ * deliberately no `document_id`: adding a new version of an existing document
+ * stays in the document workbench, so the library entry cannot re-point a
+ * document at a different file.
+ */
+export async function createDocumentKnowledgeFromLibraryFile(
+  fileId: string,
+  payload: {
+    source_title: string;
+    source_doc_type: string;
+    source_authority: string;
+    source_clearance: "cleared" | "local_only";
+    parse_strategy: "fast" | "vlm_ocr" | "force_vlm_ocr" | "mineru_table_first";
+    ocr_transmission_authorized: boolean;
+  },
+): Promise<{
+  document_id: string;
+  run_id: string | null;
+  stage: string;
+  next_action: string;
+  reused_existing_document: boolean;
+  recovery_action?: string;
+}> {
+  return requestJson(
+    `/document-distillation/library-files/${encodeURIComponent(fileId)}/intake`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
 }
 
 export async function registerDocumentDistillationRun(runId: string, documentId?: string): Promise<{ document: DistilledDocument }> {
