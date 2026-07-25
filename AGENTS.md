@@ -12,6 +12,18 @@ Pharmacy Review MVP (药学点评系统) — an evidence-constrained medication 
 1. `00_READ_FIRST_FOR_CODER_CLAUDE.md` — highest priority developer guide
 2. `METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md` — canonical architecture spec (Method Distillation + Evidence-constrained Runtime)
 
+## Decision and Execution Standard (Required)
+
+All AI agents and developers working in this repository must follow these rules:
+
+1. **Necessity first.** Freeze one concrete goal, its measurable completion condition, and the observed causal chain before designing or changing code.
+2. **Do not overengineer.** Choose the smallest solution that closes the current verified problem. Future possibilities, genericity, architectural elegance, or technical novelty do not justify expanding scope.
+3. **Separate problem layers.** Performance, correctness, evidence safety, model policy, infrastructure, and UI/product concerns are separate work unless evidence proves they must change together.
+4. **Evidence before expansion.** Every added action must identify the observed failure it prevents, why it is required now, which acceptance metric it changes, and what happens if it is deferred. If these cannot be answered, do not do it.
+5. **Require approval for material scope growth.** Before adding infrastructure/services, changing global model or deployment policy, generalizing one case into a platform protocol, crossing into another runtime/UI/Artifact/governance area, or starting large benchmarks/evaluation cycles, explain necessity and cost and obtain explicit user approval.
+6. **Use `Now / Later / Not needed`.** Optional hardening and generalization stay out of the current implementation by default. Reviews validate the agreed scope; they do not authorize new scope.
+7. **Stop when done.** Verify with the original reproduction and proportionate tests, report what remains optional, and stop once the completion condition is met. If three consecutive actions do not improve the target metric, stop and re-check the root cause.
+
 ### Skill Authoring
 
 当任务涉及创建、改造、迁移、评估或接线 skill 时,在修改生产文件前必须先读
