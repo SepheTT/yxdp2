@@ -6,6 +6,7 @@ import { ChevronDown, Loader2, Upload } from "lucide-react";
 
 import {
   createDocumentDistillationIntake,
+  createDocumentKnowledgeFromLibraryFile,
   type DocumentWorkspaceSummary,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -30,9 +31,13 @@ export function DocumentDistillationIntakeDialog({
   defaultParseStrategy = "fast",
   defaultSourceAuthority = "",
   defaultSourceDocType = "guideline",
-  triggerLabel = "上传文档",
+  triggerLabel = "上传并建立文档知识",
   triggerVariant = "default",
   triggerTestId = "primary-action",
+  mode = "upload",
+  existingFile,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   documents: DocumentWorkspaceSummary[];
   onCreated: (result: { document_id: string; run_id: string }) => void;
@@ -43,8 +48,23 @@ export function DocumentDistillationIntakeDialog({
   triggerLabel?: string;
   triggerVariant?: "default" | "outline";
   triggerTestId?: string;
+  /**
+   * `existing_file` reuses a file already in 资料库: same file_id, no re-upload,
+   * and no "new version of an existing document" choice — version intake stays
+   * in the document workbench so the library entry cannot re-point a document.
+   */
+  mode?: "upload" | "existing_file";
+  existingFile?: { file_id: string; original_name: string };
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const isExistingFileMode = mode === "existing_file";
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
   const [advanced, setAdvanced] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
@@ -76,7 +96,10 @@ export function DocumentDistillationIntakeDialog({
   useEffect(() => {
     if (!open) return;
     setDocumentId(defaultDocument?.document_id || "new");
-    setTitle(defaultDocument?.title || "");
+    setTitle(
+      defaultDocument?.title
+        || (existingFile ? existingFile.original_name.replace(/\.[^.]+$/, "") : ""),
+    );
     setAuthority(defaultSourceAuthority);
     setDocType(defaultSourceDocType);
     setParseStrategy(defaultParseStrategy);
@@ -90,19 +113,34 @@ export function DocumentDistillationIntakeDialog({
     defaultParseStrategy,
     defaultSourceAuthority,
     defaultSourceDocType,
+    existingFile,
     open,
   ]);
 
   async function submit() {
-    if (!file || !title.trim() || !authority.trim() || (parseStrategy !== "fast" && !ocrAuthorized)) {
+    const missingSource = isExistingFileMode ? !existingFile : !file;
+    if (missingSource || !title.trim() || !authority.trim() || (parseStrategy !== "fast" && !ocrAuthorized)) {
       setError("请补齐文件、标题、来源机构及本次解析所需的授权");
       return;
     }
     setBusy(true);
     setError("");
     try {
+      if (isExistingFileMode && existingFile) {
+        const reused = await createDocumentKnowledgeFromLibraryFile(existingFile.file_id, {
+          source_title: title.trim(),
+          source_doc_type: docType,
+          source_authority: authority.trim(),
+          source_clearance: clearance,
+          parse_strategy: parseStrategy,
+          ocr_transmission_authorized: ocrAuthorized,
+        });
+        setOpen(false);
+        onCreated({ document_id: reused.document_id, run_id: reused.run_id || "" });
+        return;
+      }
       const result = await createDocumentDistillationIntake({
-        file,
+        file: file as File,
         source_title: title.trim(),
         source_doc_type: docType,
         source_authority: authority.trim(),
@@ -122,12 +160,26 @@ export function DocumentDistillationIntakeDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant={triggerVariant} data-testid={triggerTestId}><Upload className="size-4" />{triggerLabel}</Button>
-      </DialogTrigger>
+      {controlledOpen === undefined ? (
+        <DialogTrigger asChild>
+          <Button variant={triggerVariant} data-testid={triggerTestId}><Upload className="size-4" />{triggerLabel}</Button>
+        </DialogTrigger>
+      ) : null}
       <DialogContent aria-describedby={undefined} className="max-h-[88vh] max-w-2xl overflow-y-auto">
-        <DialogHeader><DialogTitle>上传文档</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>{isExistingFileMode ? "建立文档知识" : "上传并建立文档知识"}</DialogTitle>
+        </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
+          {isExistingFileMode ? (
+            <Field label="文件">
+              <div
+                className="rounded-md border px-3 py-2 text-sm text-muted-foreground"
+                data-testid="existing-file-name"
+              >
+                {existingFile?.original_name}
+              </div>
+            </Field>
+          ) : (
           <Field label="文件"><Input type="file" accept=".pdf,.docx,.md,.txt" onChange={(event) => {
             const next = event.target.files?.[0] || null;
             setFile(next);
@@ -135,12 +187,15 @@ export function DocumentDistillationIntakeDialog({
             setOcrAuthorized(false);
             if (next && !title) setTitle(next.name.replace(/\.[^.]+$/, ""));
           }} /></Field>
+          )}
+          {isExistingFileMode ? null : (
           <Field label="作为已有文档的新版本">
             <Select value={documentId} onValueChange={setDocumentId}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>
               <SelectItem value="new">新建文档</SelectItem>
               {documentOptions.map((item) => <SelectItem key={item.document_id} value={item.document_id}>{item.title}</SelectItem>)}
             </SelectContent></Select>
           </Field>
+          )}
           <Field label="标题"><Input value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
           <Field label="来源机构"><Input value={authority} onChange={(event) => setAuthority(event.target.value)} /></Field>
           <Field label="文档类型"><Select value={docType} onValueChange={setDocType}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>
@@ -159,7 +214,7 @@ export function DocumentDistillationIntakeDialog({
           <Field label="解析方式"><Select value={parseStrategy} onValueChange={(value) => { setParseStrategy(value as ParseStrategy); setOcrAuthorized(false); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{(["mineru_table_first", "fast", "vlm_ocr", "force_vlm_ocr"] as ParseStrategy[]).map((value) => <SelectItem key={value} value={value}>{documentDistillationParseStrategyLabel(value)}</SelectItem>)}</SelectContent></Select></Field>
         </div> : null}
         {error ? <p className="text-sm text-danger-fg">{error}</p> : null}
-        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setOpen(false)}>取消</Button><Button onClick={() => void submit()} disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}上传并解析</Button></div>
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setOpen(false)}>取消</Button><Button onClick={() => void submit()} disabled={busy} data-testid="intake-submit">{busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}{isExistingFileMode ? "建立文档知识" : "上传并解析"}</Button></div>
       </DialogContent>
     </Dialog>
   );

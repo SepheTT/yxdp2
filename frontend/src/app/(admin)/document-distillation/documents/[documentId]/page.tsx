@@ -22,6 +22,11 @@ import { DocumentContentReview } from "@/components/document-distillation/Docume
 import { CurrentDerivedDocumentView } from "@/components/document-distillation/CurrentDerivedDocumentView";
 import { DocumentCoverageReview } from "@/components/document-distillation/DocumentCoverageReview";
 import { DocumentDistillationIntakeDialog } from "@/components/document-distillation/DocumentDistillationIntakeDialog";
+import {
+  buildDocumentWorkbenchBackTarget,
+  buildDocumentWorkbenchDocumentUrl,
+  parseDocumentWorkbenchEntry,
+} from "@/lib/document-distillation-workbench";
 import { DocumentDistillationOverview } from "@/components/document-distillation/DocumentDistillationOverview";
 import { DocumentFeedbackWorkspace } from "@/components/document-distillation/DocumentFeedbackWorkspace";
 import { DocumentVersionPanel } from "@/components/document-distillation/DocumentVersionPanel";
@@ -51,6 +56,10 @@ export default function DocumentDistillationDocumentPage() {
   const router = useRouter();
   const { user } = useAuth();
   const documentId = String(params.documentId || "");
+  // Where the user came from. Every internal navigation below must carry this
+  // through, or the back button silently changes meaning mid-session.
+  const entrySource = parseDocumentWorkbenchEntry(searchParams);
+  const backTarget = buildDocumentWorkbenchBackTarget(entrySource);
   const requestedTab = String(searchParams.get("tab") || "overview");
   const tab: Tab = TABS.some(([value]) => value === requestedTab) ? requestedTab as Tab : "overview";
   const requestedRunId = searchParams.get("run") || "";
@@ -107,18 +116,19 @@ export default function DocumentDistillationDocumentPage() {
   }, [detail, requestedRunId]);
 
   function openTab(next: Tab, additions?: Record<string, string | undefined>) {
-    const query = new URLSearchParams();
-    query.set("tab", next);
-    if (activeRun?.run_id) query.set("run", activeRun.run_id);
-    for (const [key, value] of Object.entries(additions || {})) if (value) query.set(key, value);
-    router.replace(`/document-distillation/documents/${encodeURIComponent(documentId)}?${query.toString()}`);
+    router.replace(
+      buildDocumentWorkbenchDocumentUrl(documentId, entrySource, {
+        tab: next,
+        run: activeRun?.run_id || undefined,
+        ...(additions || {}),
+      }),
+    );
   }
 
   function selectRun(runId: string) {
-    const query = new URLSearchParams();
-    query.set("tab", tab);
-    query.set("run", runId);
-    router.replace(`/document-distillation/documents/${encodeURIComponent(documentId)}?${query.toString()}`);
+    router.replace(
+      buildDocumentWorkbenchDocumentUrl(documentId, entrySource, { tab, run: runId }),
+    );
   }
 
   async function openPdf(page: number) {
@@ -203,7 +213,7 @@ export default function DocumentDistillationDocumentPage() {
   return <>
     <Header fixed>
       <div className="flex min-w-0 items-center gap-2">
-        <Button asChild variant="ghost" size="icon" title="返回文档列表"><Link href="/document-distillation"><ArrowLeft className="size-4" /></Link></Button>
+        <Button asChild variant="ghost" size="icon" title={entrySource.entry === "library" ? "返回资料库" : "返回文档知识"}><Link href={backTarget} data-testid="document-back-link"><ArrowLeft className="size-4" /></Link></Button>
         <FileSearch className="size-5 text-muted-foreground" />
         <h1 className="truncate text-base font-semibold">{detail?.document.title || "文档工作台"}</h1>
       </div>
@@ -226,7 +236,7 @@ export default function DocumentDistillationDocumentPage() {
             disabled={detail.chat_status !== "ready" || detail.source_status === "processing"}
             onStarted={async (runId) => {
               await refresh();
-              router.replace(`/document-distillation/documents/${encodeURIComponent(documentId)}?tab=review&run=${encodeURIComponent(runId)}`);
+              router.replace(buildDocumentWorkbenchDocumentUrl(documentId, entrySource, { tab: "review", run: runId }));
             }}
           /> : null}
           <DocumentDistillationIntakeDialog
@@ -239,7 +249,7 @@ export default function DocumentDistillationDocumentPage() {
             triggerTestId="document-redistill-action"
             onCreated={(result) => {
               void refresh();
-              router.replace(`/document-distillation/documents/${encodeURIComponent(documentId)}?tab=overview&run=${encodeURIComponent(result.run_id)}`);
+              router.replace(buildDocumentWorkbenchDocumentUrl(documentId, entrySource, { tab: "overview", run: result.run_id }));
             }}
           />
           <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-right text-xs text-muted-foreground"><span>待审核</span><strong className="text-foreground">{Math.max(0, (draftRun?.candidate_count || 0) - (draftRun?.decided_count || 0))}</strong><span>未处理反馈</span><strong className="text-foreground">{openFeedbackCount}</strong></div>

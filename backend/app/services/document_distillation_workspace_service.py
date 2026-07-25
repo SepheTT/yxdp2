@@ -10,6 +10,7 @@ from app.services.document_distillation_lifecycle_service import (
     resolve_current_source_run,
 )
 from app.services.document_distillation_pipeline import (
+    ACTIVE_STAGES,
     DocumentDistillationError,
     human_decision_progress,
     load_manifest,
@@ -430,4 +431,200 @@ def get_document_workspace(conn: Any, document_id: str, workbench_root: Path) ->
         ),
         "remediation_cases": cases,
         "current_task": _task_label(active_run or {}, len([row for row in cases if row.get("status") not in {"resolved", "dismissed"}])),
+    }
+
+
+# ─── 资料库文件 → 文档知识 relationship ──────────────────────────────
+#
+# Exact bindings and content-identity candidates are deliberately kept apart.
+# Only an exact binding proves that *this* file_id belongs to a document; a
+# matching content hash merely proves some document was registered under the
+# same owner/authority/logical key.
+
+
+def _exact_document_bindings(
+    conn: Any, workbench_root: Path, file_id: str
+) -> dict[str, dict[str, Any]]:
+    """Document ids that this exact ``file_id`` is bound to, with their evidence.
+
+    Two sources count, and both are needed: a parse row only appears once the
+    document has actually been parsed, so the run manifest is the *only*
+    evidence during the initial-intake and queued-new-version window.
+
+    ``targeted_derivation`` runs are excluded because they are derivation work
+    over an already-established source, not a source binding. Manifests written
+    before ``run_kind`` existed carry no key at all and are read back as
+    ``legacy_full``; those are real source bindings and must be honoured.
+    """
+    bindings: dict[str, dict[str, Any]] = {}
+    for row in fetch_all(
+        conn,
+        "SELECT DISTINCT document_id FROM document_parse_runs WHERE source_file_id=%s",
+        (file_id,),
+    ):
+        document_id = str(row.get("document_id") or "")
+        if document_id:
+            bindings.setdefault(document_id, {"document_id": document_id, "run": None})
+
+    for run in _scan_runs(workbench_root):
+        if str(run.get("source_file_id") or "") != str(file_id):
+            continue
+        if run.get("run_kind") == "targeted_derivation":
+            continue
+        document_id = str(run.get("document_id") or "")
+        if not document_id:
+            continue
+        bindings.setdefault(document_id, {"document_id": document_id, "run": None})
+        bindings[document_id]["run"] = run
+    return bindings
+
+
+def _identity_candidates(
+    conn: Any, file_id: str, owner_user_id: str
+) -> list[dict[str, Any]]:
+    """Documents sharing this file's content identity, across every authority.
+
+    Authority is deliberately *not* filtered in SQL: the caller needs to see a
+    rival authority holding the same content in order to refuse recovery.
+    """
+    file_row = fetch_one(
+        conn, "SELECT file_sha256 FROM files WHERE file_id=%s", (file_id,)
+    )
+    logical_source_key = f"source-file:{(file_row or {}).get('file_sha256') or file_id}"
+    return list(
+        fetch_all(
+            conn,
+            """SELECT * FROM distilled_documents
+               WHERE owner_user_id=%s AND logical_source_key=%s AND status='active'""",
+            (owner_user_id, logical_source_key),
+        )
+    )
+
+
+def _document_has_exact_binding(
+    conn: Any, workbench_root: Path, document_id: str
+) -> bool:
+    """Whether any file is already exactly bound to this document."""
+    if fetch_all(
+        conn,
+        "SELECT parse_run_id FROM document_parse_runs WHERE document_id=%s LIMIT 1",
+        (document_id,),
+    ):
+        return True
+    return any(
+        str(run.get("document_id") or "") == str(document_id)
+        and run.get("run_kind") != "targeted_derivation"
+        and str(run.get("source_file_id") or "")
+        for run in _scan_runs(workbench_root)
+    )
+
+
+def resolve_document_knowledge_for_file(
+    conn: Any,
+    workbench_root: Path,
+    *,
+    file_id: str,
+    owner_user_id: str,
+    source_authority: str | None = None,
+) -> dict[str, Any]:
+    exact = _exact_document_bindings(conn, workbench_root, file_id)
+    candidates = _identity_candidates(conn, file_id, owner_user_id)
+    result = {
+        "relationship_status": "unlinked",
+        "document_id": None,
+        "run_id": None,
+        "run_state": None,
+        "exact_document_count": len(exact),
+        "hash_candidate_count": len(candidates),
+    }
+    if not exact:
+        if not candidates:
+            return result
+        # Only a content-hash lead from here on. Anything that cannot be proven
+        # to be *this* file's document fails closed rather than guessing.
+        if not source_authority:
+            return {**result, "relationship_status": "identity_unproven"}
+        matching = [
+            row
+            for row in candidates
+            if str(row.get("source_authority") or "") == str(source_authority)
+        ]
+        if len(matching) != 1 or len(candidates) != 1:
+            return {**result, "relationship_status": "identity_unproven"}
+        candidate_id = str(matching[0]["document_id"])
+        if _document_has_exact_binding(conn, workbench_root, candidate_id):
+            return {**result, "relationship_status": "identity_unproven"}
+        return {
+            **result,
+            "relationship_status": "identity_only_orphan",
+            "document_id": candidate_id,
+        }
+
+    owned: list[dict[str, Any]] = []
+    for document_id, binding in exact.items():
+        document = fetch_one(
+            conn,
+            "SELECT * FROM distilled_documents WHERE document_id=%s",
+            (document_id,),
+        )
+        if (
+            not document
+            or document.get("status") != "active"
+            or str(document.get("owner_user_id") or "") != str(owner_user_id)
+        ):
+            # Binding drift or a cross-owner document: never pick one of them.
+            return {**result, "relationship_status": "ambiguous"}
+        owned.append(binding)
+    if len(owned) > 1:
+        return {**result, "relationship_status": "ambiguous"}
+
+    document_id = str(owned[0]["document_id"])
+    try:
+        source = resolve_current_source_run(conn, document_id)
+    except ValueError:
+        source = None
+    if source and int(source.get("source_chunk_count") or 0) > 0:
+        return {**result, "relationship_status": "ready", "document_id": document_id}
+
+    run = owned[0].get("run") or {}
+    run_id = str(run.get("run_id") or "")
+    if not run_id:
+        # Bound by a parse row alone, and that parse is not usable. The document
+        # exists and belongs to this file; recovery must rebuild its source
+        # rather than send the user back to "建立文档知识".
+        return {
+            **result,
+            "relationship_status": "recoverable_run",
+            "document_id": document_id,
+            "run_id": None,
+            "run_state": "no_run_artifact",
+        }
+    try:
+        state = redacted_status(workbench_root / run_id)
+    except (DocumentDistillationError, OSError, ValueError, json.JSONDecodeError):
+        state = {}
+    stage = str(state.get("stage") or run.get("stage") or "")
+    job_id = str(state.get("job_id") or "")
+    if stage in ACTIVE_STAGES:
+        # A persisted queued/running stage records intent, not liveness. Only
+        # ARQ can prove the job exists, and this read-only path deliberately
+        # does not touch Redis, so recovery must stay on the table.
+        run_state = "needs_verification"
+    elif stage == "prepared":
+        run_state = "prepared_no_job" if not job_id else "needs_verification"
+    elif stage == "orphaned_job":
+        run_state = "orphaned_job"
+    elif stage == "failed" and state.get("retryable"):
+        run_state = "retryable_failed"
+    else:
+        # Blocked or non-retryable: still an established document owned by this
+        # file. The user must be sent to the document to read why it failed —
+        # never back to "建立文档知识", which would re-create it.
+        run_state = "terminal_not_recoverable"
+    return {
+        **result,
+        "relationship_status": "recoverable_run",
+        "document_id": document_id,
+        "run_id": run_id,
+        "run_state": run_state,
     }

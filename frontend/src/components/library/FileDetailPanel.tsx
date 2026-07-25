@@ -29,6 +29,10 @@ import { useAuth } from "@/lib/auth-context";
 import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { getStorageBackendLabel, getStorageStatusMeta } from "@/components/library/storage-status";
+import {
+  getDocumentKnowledgeFileAction,
+  type DocumentKnowledgeFileAction,
+} from "@/lib/document-distillation-workbench";
 import type {
   FileReferences,
   LibraryFile,
@@ -47,9 +51,19 @@ import {
 
 type FileDetailPanelProps = {
   file: LibraryFile;
+  /** Which 资料库 category the file was opened from; 文档知识 is only offered from 我的文件. */
+  category?: string;
   onClose: () => void;
   onFileChanged: () => void;
+  /** Owner of the 文档知识 flow: create dialog, open, recover, or inspect. */
+  onOpenDocumentKnowledge?: (
+    action: DocumentKnowledgeFileAction,
+    refs: FileReferences | null,
+  ) => void;
 };
+
+/** Source formats the document pipeline can parse. */
+const SOURCE_EXTENSIONS = [".pdf", ".docx", ".md", ".txt"];
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -70,8 +84,10 @@ function getLibraryFileUnavailableMessage(error: unknown, fallback: string): str
 
 export default function FileDetailPanel({
   file,
+  category,
   onClose,
   onFileChanged,
+  onOpenDocumentKnowledge,
 }: FileDetailPanelProps) {
   const { user } = useAuth();
   const [refs, setRefs] = useState<FileReferences | null>(null);
@@ -223,11 +239,40 @@ export default function FileDetailPanel({
     : canManage && file.owner_user_id === getUserId();
   const isSystemKbFile = file.source_channel === "system_kb_upload";
   const supportsArchive = !isSystemKbFile && file.source_channel !== "chat_upload" && file.source_channel !== "chat_artifact";
-  const supportsReprocess = file.source_channel !== "chat_artifact";
+  const isDocumentKnowledgeSourceFile = file.source_channel === "document_distillation";
+  // Rebuilding the 资料库 index is meaningless for a file whose index of record
+  // is 文档知识; re-parsing there belongs to the document workbench.
+  const supportsReprocess =
+    file.source_channel !== "chat_artifact" && !isDocumentKnowledgeSourceFile;
   const sourceFileKnownUnavailable = file.stored_file_exists === false || !!file.stored_file_error;
   const sourceFileAvailable = !sourceFileKnownUnavailable;
   const chunkPreviewAvailable = !!file.doc_id;
+  const hasLibraryIndex = !!file.doc_id;
   const storageMeta = getStorageStatusMeta(file);
+
+  // 文档知识 is admin-only and only meaningful for one's own active source files.
+  const documentKnowledgeSupported = SOURCE_EXTENSIONS.some((ext) =>
+    file.original_name.toLowerCase().endsWith(ext),
+  );
+  const showDocumentKnowledge =
+    user?.role === "admin"
+    && category === "my_files"
+    && file.visibility_scope === "user"
+    && file.owner_user_id === getUserId()
+    && file.lifecycle_status === "active"
+    && documentKnowledgeSupported;
+  const knowledgeStatus = refs?.document_knowledge_relationship_status ?? null;
+  const knowledgeAction = knowledgeStatus
+    ? getDocumentKnowledgeFileAction({
+        status: knowledgeStatus,
+        runState: refs?.document_knowledge_run_state ?? null,
+        sourceFileAvailable,
+      })
+    : null;
+  const hasDocumentKnowledge = (refs?.document_knowledge_count ?? 0) > 0;
+  const nonCascadeNotice = hasDocumentKnowledge
+    ? "这里只影响资料库中的文件记录，不会删除或停用已经建立的文档知识、原文问答和历史问答。"
+    : "";
 
   return (
     <div className="file-detail-panel">
@@ -275,18 +320,26 @@ export default function FileDetailPanel({
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-badge">解析状态</dt>
+        <dt className="text-muted-foreground text-badge">资料库解析状态</dt>
         <dd>
-          <Badge variant={statusBadgeVariant(file.parse_status)} className="text-badge px-1.5 py-0 h-5">
-            {file.parse_status || "-"}
-          </Badge>
+          {hasLibraryIndex ? (
+            <Badge variant={statusBadgeVariant(file.parse_status)} className="text-badge px-1.5 py-0 h-5">
+              {file.parse_status || "-"}
+            </Badge>
+          ) : (
+            <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
+          )}
         </dd>
 
-        <dt className="text-muted-foreground text-badge">索引状态</dt>
+        <dt className="text-muted-foreground text-badge">资料库索引状态</dt>
         <dd>
-          <Badge variant={statusBadgeVariant(file.index_status)} className="text-badge px-1.5 py-0 h-5">
-            {file.index_status || "-"}
-          </Badge>
+          {hasLibraryIndex ? (
+            <Badge variant={statusBadgeVariant(file.index_status)} className="text-badge px-1.5 py-0 h-5">
+              {file.index_status || "-"}
+            </Badge>
+          ) : (
+            <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
+          )}
         </dd>
 
         <dt className="text-muted-foreground text-badge">存储后端</dt>
@@ -306,9 +359,14 @@ export default function FileDetailPanel({
           </div>
         </dd>
 
-        <dt className="text-muted-foreground text-badge">可检索</dt>
+        <dt className="text-muted-foreground text-badge">资料库可检索</dt>
         <dd>
-          {file.is_searchable ? (
+          {!hasLibraryIndex ? (
+            // No kb_documents row at all. Saying "否" here reads as "this file
+            // cannot be searched", which is wrong for a file whose 文档知识 is
+            // already answerable.
+            <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
+          ) : file.is_searchable ? (
             <Badge variant="success" className="text-badge px-1.5 py-0 h-5">是</Badge>
           ) : (
             <Badge variant="secondary" className="text-badge px-1.5 py-0 h-5">否</Badge>
@@ -348,6 +406,34 @@ export default function FileDetailPanel({
         )}
       </div>
 
+      {showDocumentKnowledge ? (
+        <div className="file-detail-section" data-testid="document-knowledge-section">
+          <div className="file-detail-section-title">文档知识</div>
+          {loadingRefs || !knowledgeAction ? (
+            <span className="text-muted-foreground text-caption-light">正在确认关联…</span>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <Button
+                variant={knowledgeAction.kind === "create" ? "default" : "outline"}
+                size="sm"
+                className="w-full"
+                disabled={knowledgeAction.disabled}
+                data-testid="document-knowledge-action"
+                data-action-kind={knowledgeAction.kind}
+                onClick={() => onOpenDocumentKnowledge?.(knowledgeAction, refs)}
+              >
+                {knowledgeAction.label}
+              </Button>
+              {knowledgeAction.hint ? (
+                <div className="text-xs leading-5 text-muted-foreground">
+                  {knowledgeAction.hint}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+      ) : null}
+
       <div className="file-detail-section">
         <div className="file-detail-section-title">查看</div>
         <div className="flex flex-col gap-2">
@@ -365,16 +451,6 @@ export default function FileDetailPanel({
             variant="outline"
             size="sm"
             className="w-full"
-            disabled={!chunkPreviewAvailable}
-            onClick={() => setChunkPreviewOpen(true)}
-          >
-            <Eye className="mr-2 h-4 w-4" />
-            预览切片内容
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full"
             disabled={!sourceFileAvailable || actionLoading === "download"}
             onClick={() => void handleDownload()}
           >
@@ -385,6 +461,19 @@ export default function FileDetailPanel({
             )}
             下载原文件
           </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full justify-start text-muted-foreground"
+            disabled={!chunkPreviewAvailable}
+            onClick={() => setChunkPreviewOpen(true)}
+          >
+            <Eye className="mr-2 h-4 w-4" />
+            查看资料库索引切片
+          </Button>
+          <div className="text-xs leading-5 text-muted-foreground">
+            这里展示资料库通用索引切片；文档问答和按目标整理使用文档知识的原文处理结果。
+          </div>
           {sourceFileKnownUnavailable ? (
             <div className="text-xs leading-5 text-muted-foreground">
               {file.stored_file_error === "FILE_PROBE_FAILED"
@@ -396,7 +485,7 @@ export default function FileDetailPanel({
           ) : null}
           {!chunkPreviewAvailable ? (
             <div className="text-xs leading-5 text-muted-foreground">
-              该文件还没有可用的切片结果，暂时不能预览切片内容。
+              该文件还没有建立资料库索引，暂时不能查看资料库索引切片。
             </div>
           ) : null}
         </div>
@@ -500,7 +589,9 @@ export default function FileDetailPanel({
                 <AlertDialogContent>
                   <AlertDialogHeader>
                     <AlertDialogTitle>确定归档此文件？</AlertDialogTitle>
-                    <AlertDialogDescription>归档后文件将不会出现在默认列表中</AlertDialogDescription>
+                    <AlertDialogDescription>
+                      归档后文件将不会出现在默认列表中。{nonCascadeNotice}
+                    </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>取消</AlertDialogCancel>
@@ -533,13 +624,15 @@ export default function FileDetailPanel({
                     disabled={actionLoading === "reprocess"}
                   >
                     {actionLoading === "reprocess" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
-                    重新处理
+                    重建资料库索引
                   </Button>
                 </AlertDialogTrigger>
                 <AlertDialogContent>
                   <AlertDialogHeader>
-                    <AlertDialogTitle>确定重新处理此文件？</AlertDialogTitle>
-                    <AlertDialogDescription>将重新触发解析和索引</AlertDialogDescription>
+                    <AlertDialogTitle>确定重建资料库索引？</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      将重新解析并重建这份文件的资料库通用索引，不影响文档知识的原文处理结果。
+                    </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>取消</AlertDialogCancel>
@@ -567,7 +660,7 @@ export default function FileDetailPanel({
                   <AlertDialogHeader>
                     <AlertDialogTitle>确定删除此文件？</AlertDialogTitle>
 	                <AlertDialogDescription>
-	                  删除后文件将被标记为已删除。当前引用：技能 {refs?.skill_count ?? 0}、对话 {refs?.chat_count ?? 0}、分析 {refs?.review_count ?? 0}。
+	                  删除后文件将被标记为已删除。当前引用：技能 {refs?.skill_count ?? 0}、对话 {refs?.chat_count ?? 0}、分析 {refs?.review_count ?? 0}、文档知识 {refs?.document_knowledge_count ?? 0}。{nonCascadeNotice}
 	                </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>

@@ -1,0 +1,251 @@
+/**
+ * 资料库文件详情：文档知识区与资料库通用索引的责任边界.
+ * Run with: npx tsx src/components/library/FileDetailPanel.documentKnowledge.dom.test.tsx
+ *
+ * The defect this pins down: a file whose 文档知识 is already answerable has no
+ * kb_documents row, so the panel used to render "解析状态 -", "索引状态 -" and
+ * "可检索 否" — telling the user the document was unusable while it was in fact
+ * fully queryable. Generic 资料库 index state and 文档知识 readiness are two
+ * different facts and must never be shown as one.
+ */
+import assert from "node:assert/strict";
+import React from "react";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
+for (const [key, value] of Object.entries({
+  window: dom.window,
+  document: dom.window.document,
+  navigator: dom.window.navigator,
+  HTMLElement: dom.window.HTMLElement,
+  HTMLInputElement: dom.window.HTMLInputElement,
+  Element: dom.window.Element,
+  Node: dom.window.Node,
+  NodeFilter: dom.window.NodeFilter,
+  DocumentFragment: dom.window.DocumentFragment,
+  MutationObserver: dom.window.MutationObserver,
+  Event: dom.window.Event,
+  CustomEvent: dom.window.CustomEvent,
+  FocusEvent: dom.window.FocusEvent,
+  PointerEvent: dom.window.MouseEvent,
+  getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+})) {
+  Object.defineProperty(globalThis, key, { value, configurable: true });
+}
+Object.defineProperty(globalThis, "localStorage", {
+  value: { getItem: () => "owner-1", setItem() {}, removeItem() {}, clear() {} },
+  configurable: true,
+});
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+Object.defineProperty(globalThis, "React", { value: React, configurable: true });
+for (const name of ["scrollIntoView", "hasPointerCapture", "setPointerCapture", "releasePointerCapture"]) {
+  Object.defineProperty(dom.window.HTMLElement.prototype, name, {
+    value() { return false; },
+    configurable: true,
+  });
+}
+Object.defineProperty(dom.window, "matchMedia", {
+  value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }),
+  configurable: true,
+});
+Object.defineProperty(globalThis, "ResizeObserver", {
+  value: class { observe() {} disconnect() {} unobserve() {} },
+  configurable: true,
+});
+
+type Refs = {
+  document_knowledge_count: number;
+  document_knowledge_document_id: string | null;
+  document_knowledge_relationship_status: string | null;
+  document_knowledge_run_id: string | null;
+  document_knowledge_run_state: string | null;
+};
+
+let currentRefs: Refs;
+
+Object.defineProperty(globalThis, "fetch", {
+  value: async (input: unknown) => {
+    const url = String(input);
+    const body = url.includes("/references")
+      ? { file_id: "file-1", skill_count: 0, chat_count: 0, review_count: 0, ...currentRefs }
+      : url.includes("/folders")
+        ? { folders: [] }
+        : {};
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: body, error: null }),
+    };
+  },
+  configurable: true,
+});
+
+// Replace the auth module before anything imports it: FileDetailPanel only needs
+// the role, and the real AuthProvider would drag in next/navigation.
+const authPath = require.resolve("../../lib/auth-context");
+let currentRole = "admin";
+require.cache[authPath] = {
+  id: authPath,
+  filename: authPath,
+  loaded: true,
+  exports: { useAuth: () => ({ user: { role: currentRole, user_id: "owner-1" } }) },
+} as never;
+
+function makeFile(overrides: Record<string, unknown> = {}) {
+  return {
+    file_id: "file-1",
+    original_name: "guideline.pdf",
+    file_size_bytes: 100,
+    visibility_scope: "user" as const,
+    owner_user_id: "owner-1",
+    folder_id: null,
+    source_channel: "document_distillation",
+    lifecycle_status: "active" as const,
+    created_at: "2026-07-25T00:00:00Z",
+    doc_id: null,
+    doc_type: null,
+    parse_status: null,
+    index_status: null,
+    is_searchable: false,
+    graph_status: null,
+    stored_file_exists: true,
+    ...overrides,
+  };
+}
+
+const NO_KNOWLEDGE: Refs = {
+  document_knowledge_count: 0,
+  document_knowledge_document_id: null,
+  document_knowledge_relationship_status: "unlinked",
+  document_knowledge_run_id: null,
+  document_knowledge_run_state: null,
+};
+
+async function run() {
+  const { cleanup, render, waitFor, fireEvent } = await import("@testing-library/react");
+  const { default: FileDetailPanel } = await import("./FileDetailPanel");
+
+  async function mount(file: ReturnType<typeof makeFile>, refs: Refs, category = "my_files") {
+    currentRefs = refs;
+    const view = render(
+      <FileDetailPanel
+        file={file as never}
+        category={category}
+        onClose={() => {}}
+        onFileChanged={() => {}}
+      />,
+    );
+    await waitFor(() => {
+      assert.ok(view.container.querySelector(".file-detail-panel"));
+    });
+    return view;
+  }
+
+  // ── §8.2.10 — the core defect ────────────────────────────────────────
+  {
+    const view = await mount(makeFile(), {
+      document_knowledge_count: 1,
+      document_knowledge_document_id: "doc-1",
+      document_knowledge_relationship_status: "ready",
+      document_knowledge_run_id: null,
+      document_knowledge_run_state: null,
+    });
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-knowledge-action"));
+    });
+    const text = view.container.textContent || "";
+
+    assert.match(text, /打开文档知识/, "an established document must be openable");
+    assert.match(text, /未建立资料库索引/, "missing kb_documents must be named as such");
+    assert.doesNotMatch(text, /文档不可检索/, "must never claim the document is unsearchable");
+    assert.match(text, /资料库解析状态/);
+    assert.match(text, /资料库索引状态/);
+    assert.match(text, /资料库可检索/);
+    // §8.2.11 — this source file's index of record is 文档知识, not kb_documents.
+    assert.doesNotMatch(text, /重建资料库索引/);
+    // §8.2.9 — chunk preview is a secondary technical aid, renamed.
+    assert.match(text, /查看资料库索引切片/);
+    assert.doesNotMatch(text, /预览切片内容/);
+    cleanup();
+  }
+
+  // ── §8.2.11 — a plain library file keeps the generic rebuild action ──
+  {
+    const view = await mount(
+      makeFile({ source_channel: "library_upload", doc_id: "kb-1", index_status: "success", is_searchable: true }),
+      NO_KNOWLEDGE,
+    );
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-knowledge-action"));
+    });
+    const text = view.container.textContent || "";
+    assert.match(text, /建立文档知识/, "an unlinked file offers creation");
+    assert.match(text, /重建资料库索引/, "plain library files keep the generic rebuild");
+    assert.doesNotMatch(text, /未建立资料库索引/, "this one does have a kb index");
+    cleanup();
+  }
+
+  // ── §8.2.1 — member must not see an admin-only entry ─────────────────
+  {
+    currentRole = "member";
+    const view = await mount(makeFile({ source_channel: "library_upload" }), NO_KNOWLEDGE);
+    assert.equal(view.queryByTestId("document-knowledge-section"), null);
+    cleanup();
+    currentRole = "admin";
+  }
+
+  // ── 文档知识 is scoped to 我的文件, not every category ────────────────
+  {
+    const view = await mount(makeFile(), NO_KNOWLEDGE, "chat_attachments");
+    assert.equal(view.queryByTestId("document-knowledge-section"), null);
+    cleanup();
+  }
+
+  // ── §8.2.12 — archive/delete must disclose that nothing cascades ─────
+  {
+    const view = await mount(makeFile(), {
+      document_knowledge_count: 1,
+      document_knowledge_document_id: "doc-1",
+      document_knowledge_relationship_status: "ready",
+      document_knowledge_run_id: null,
+      document_knowledge_run_state: null,
+    });
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-knowledge-action"));
+    });
+    fireEvent.click(view.getByText("删除"));
+    await waitFor(() => {
+      const dialog = dom.window.document.querySelector('[role="alertdialog"]');
+      assert.ok(dialog, "delete confirmation should open");
+      const copy = dialog?.textContent || "";
+      assert.match(copy, /文档知识 1/, "the count must be shown");
+      assert.match(copy, /不会删除或停用/, "non-cascade must be stated outright");
+    });
+    cleanup();
+  }
+
+  // ── a terminally failed run must not offer a doomed recovery button ──
+  {
+    const view = await mount(makeFile(), {
+      document_knowledge_count: 1,
+      document_knowledge_document_id: "doc-1",
+      document_knowledge_relationship_status: "recoverable_run",
+      document_knowledge_run_id: "run-1",
+      document_knowledge_run_state: "terminal_not_recoverable",
+    });
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-knowledge-action"));
+    });
+    const label = view.getByTestId("document-knowledge-action").textContent || "";
+    assert.match(label, /查看文档知识失败原因/);
+    assert.doesNotMatch(label, /建立文档知识/);
+    cleanup();
+  }
+
+  console.log("FileDetailPanel document-knowledge DOM test: passed");
+}
+
+void run().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

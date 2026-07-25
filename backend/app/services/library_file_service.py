@@ -102,7 +102,7 @@ def list_library_files(
         params.append(user_id)
         where_clauses.append(
             "("
-            "f.source_channel IN ('library_upload', 'kb_submission') "
+            "f.source_channel IN ('library_upload', 'kb_submission', 'document_distillation') "
             "OR (f.source_channel = 'legacy' AND f.owner_user_id = %s) "
             "OR (f.source_channel = 'kb_upload' AND f.owner_user_id = %s)"
             ")"
@@ -760,9 +760,9 @@ def get_file_references(
     user_id: str,
     is_admin: bool = False,
 ) -> dict[str, Any]:
-    """Get reference counts for a file across skills, chat, and reviews."""
+    """Get reference counts for a file across skills, chat, reviews, and 文档知识."""
     # Verify file is visible to user
-    get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+    row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
 
     # Skill bindings: skill_kb_bindings -> kb_documents.source_file_id
     skill_row = fetch_one(conn, """
@@ -790,11 +790,34 @@ def get_file_references(
     """, (file_id,))
     review_count = int((review_row or {}).get("cnt", 0))
 
+    # 文档知识 references. This read-only path has no intake form to read a
+    # source_authority from, so it can only ever report an *exact* binding;
+    # a matching content hash surfaces as identity_unproven and is deliberately
+    # excluded from the count that drives the delete/archive confirmation.
+    from app.services.document_distillation_pipeline import WORKBENCH_ROOT
+    from app.services.document_distillation_workspace_service import (
+        resolve_document_knowledge_for_file,
+    )
+
+    knowledge = resolve_document_knowledge_for_file(
+        conn,
+        WORKBENCH_ROOT,
+        file_id=file_id,
+        owner_user_id=str(row.get("owner_user_id") or ""),
+    )
+
     return {
         "file_id": file_id,
         "skill_count": skill_count,
         "chat_count": chat_count,
         "review_count": review_count,
+        "document_knowledge_count": int(knowledge.get("exact_document_count") or 0),
+        "document_knowledge_document_id": knowledge.get("document_id"),
+        "document_knowledge_relationship_status": knowledge.get("relationship_status"),
+        "document_knowledge_run_id": knowledge.get("run_id"),
+        # Lets the UI tell "retry this run" apart from "this failed for good",
+        # which are both relationship_status=recoverable_run.
+        "document_knowledge_run_state": knowledge.get("run_state"),
     }
 
 
@@ -818,6 +841,12 @@ def reprocess_file(
     _check_write_permission(row, user_id=user_id, is_admin=is_admin)
     if row.get("source_channel") == "chat_artifact":
         raise ValueError("REPROCESS_UNSUPPORTED_FOR_CHAT_ARTIFACT")
+    if row.get("source_channel") == "document_distillation":
+        # This file's index of record is 文档知识 (document_parse_runs +
+        # document_source), not kb_documents. Re-running the generic library
+        # ingest here would build a second, unrelated index over the same bytes.
+        # Re-parsing belongs to the document workbench.
+        raise ValueError("REPROCESS_UNSUPPORTED_FOR_DOCUMENT_KNOWLEDGE")
     stored_path = row["stored_path"]
     structured_runtime_name = first_structured_runtime_file_name([
         str(row.get("original_name") or ""),

@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { DatabaseZap, FileStack, Files, FolderKanban, LockKeyhole, Upload as UploadIcon } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { DatabaseZap, FileSearch, FileStack, Files, FolderKanban, LockKeyhole, Upload as UploadIcon } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import FileTable from "@/components/library/FileTable";
 import FileDetailPanel from "@/components/library/FileDetailPanel";
 import { StorageIntegrityManagerDialog } from "@/components/library/StorageIntegrityManagerDialog";
 import UploadDialog from "@/components/library/UploadDialog";
+import { DocumentDistillationIntakeDialog } from "@/components/document-distillation/DocumentDistillationIntakeDialog";
 import type {
   LibraryFile,
   LibraryFileCategory,
@@ -27,6 +28,12 @@ import type {
 } from "@/lib/api";
 import { getFeatureFlags, getLibraryFile, getLibraryStorageIntegrityOverview, getUserId } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { toast } from "sonner";
+import {
+  buildDocumentWorkbenchDocumentUrl,
+  type DocumentKnowledgeFileAction,
+} from "@/lib/document-distillation-workbench";
+import type { FileReferences } from "@/lib/api";
 import "./library.css";
 
 function formatStorageScanTime(value?: string | null): string {
@@ -42,6 +49,7 @@ function formatStorageScanTime(value?: string | null): string {
 }
 
 export default function LibraryPage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const searchParamString = searchParams.toString();
   const { user } = useAuth();
@@ -68,6 +76,7 @@ export default function LibraryPage() {
   const [duplicateManagerOpen, setDuplicateManagerOpen] = useState(false);
   const [storageManagerOpen, setStorageManagerOpen] = useState(false);
   const [directoryOpen, setDirectoryOpen] = useState(false);
+  const [intakeFileId, setIntakeFileId] = useState<string | null>(null);
   const [storageOverview, setStorageOverview] = useState<LibraryStorageIntegrityOverview | null>(null);
 
   useEffect(() => {
@@ -83,6 +92,27 @@ export default function LibraryPage() {
     setSelectedFolderId(null);
     setSelectedFolderOwner(undefined);
     setSelectedFile(null);
+  }, [searchParamString]);
+
+  // Returning from a single-document page: re-select the file the user came
+  // from. Read-only and best-effort — a deleted or forbidden file silently
+  // falls back to the plain list rather than blocking the page.
+  useEffect(() => {
+    const params = new URLSearchParams(searchParamString);
+    const fileId = (params.get("file_id") || "").trim();
+    if (!fileId) return;
+    if ((params.get("category") || "my_files") !== "my_files") return;
+    let cancelled = false;
+    void getLibraryFile(fileId)
+      .then((detail) => {
+        if (!cancelled) setSelectedFile(detail);
+      })
+      .catch(() => {
+        if (!cancelled) toast.info("原来的文件已不可访问，已返回资料库列表。");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [searchParamString]);
 
   useEffect(() => {
@@ -182,6 +212,29 @@ export default function LibraryPage() {
     };
   }, [selectedFile?.file_id]);
 
+  function handleOpenDocumentKnowledge(
+    action: DocumentKnowledgeFileAction,
+    refs: FileReferences | null,
+  ) {
+    if (!selectedFile) return;
+    const source = {
+      entry: "library" as const,
+      libraryFileId: selectedFile.file_id,
+    };
+    if (action.kind === "inspect") {
+      router.push(action.href || "/document-distillation");
+      return;
+    }
+    const documentId = refs?.document_knowledge_document_id;
+    if ((action.kind === "open" || action.kind === "recover") && documentId) {
+      router.push(buildDocumentWorkbenchDocumentUrl(documentId, source));
+      return;
+    }
+    // create, or a recover with no document to jump to yet: collect the intake
+    // fields first.
+    setIntakeFileId(selectedFile.file_id);
+  }
+
   function handleFileChanged() {
     setRefreshKey((k) => k + 1);
     setSelectedFile(null);
@@ -227,8 +280,10 @@ export default function LibraryPage() {
   const detailPanel = selectedFile ? (
     <FileDetailPanel
       file={selectedFile}
+      category={activeCategory}
       onClose={() => setSelectedFile(null)}
       onFileChanged={handleFileChanged}
+      onOpenDocumentKnowledge={handleOpenDocumentKnowledge}
     />
   ) : (
     <div className="file-detail-empty">
@@ -311,6 +366,19 @@ export default function LibraryPage() {
             </div>
           </div>
           <div className="library-hero-actions">
+            {isAdmin ? (
+              // Secondary entry into the cross-document 文档知识 workbench.
+              // Deliberately not a category tab: categories classify files,
+              // 文档知识 is a workbench over documents.
+              <Button
+                variant="outline"
+                className="h-10 px-4"
+                onClick={() => router.push("/document-distillation")}
+              >
+                <FileSearch className="mr-2 h-4 w-4" />
+                文档知识
+              </Button>
+            ) : null}
             {isAdmin ? (
               <Button
                 variant="outline"
@@ -449,6 +517,29 @@ export default function LibraryPage() {
 
         {canManage ? (
           <>
+            {intakeFileId && selectedFile ? (
+              <DocumentDistillationIntakeDialog
+                documents={[]}
+                mode="existing_file"
+                existingFile={{
+                  file_id: selectedFile.file_id,
+                  original_name: selectedFile.original_name,
+                }}
+                open
+                onOpenChange={(next) => {
+                  if (!next) setIntakeFileId(null);
+                }}
+                onCreated={(result) => {
+                  setIntakeFileId(null);
+                  router.push(
+                    buildDocumentWorkbenchDocumentUrl(result.document_id, {
+                      entry: "library",
+                      libraryFileId: selectedFile.file_id,
+                    }),
+                  );
+                }}
+              />
+            ) : null}
             <UploadDialog
               open={uploadOpen}
               onClose={() => setUploadOpen(false)}

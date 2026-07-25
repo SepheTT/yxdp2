@@ -276,7 +276,8 @@ async function run() {
   assert.equal(caseStatusLabel({ status: "resolved", triage_action: null } as Parameters<typeof caseStatusLabel>[0]), "已关闭");
 
   const intake = render(<DocumentDistillationIntakeDialog documents={[]} onCreated={() => {}} />);
-  fireEvent.click(intake.getByText("上传文档"));
+  // Uploading here establishes 文档知识, not merely a file — the label says so.
+  fireEvent.click(intake.getByText("上传并建立文档知识"));
   const fileInput = await waitFor(() => {
     const input = document.querySelector('input[type="file"]');
     assert.ok(input);
