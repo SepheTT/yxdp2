@@ -13,6 +13,7 @@ These tests use two real PostgreSQL connections and an explicit barrier — a
 
 from __future__ import annotations
 
+import json
 import tempfile
 import threading
 import unittest
@@ -22,6 +23,10 @@ from typing import Any
 
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.services.document_distillation_lifecycle_service import create_document
+from app.services.document_distillation_pipeline import (
+    bind_document_governance,
+    create_run_manifest,
+)
 from app.services.document_distillation_workspace_service import (
     resolve_document_knowledge_for_file,
 )
@@ -72,8 +77,40 @@ class LibraryDocumentKnowledgeLinearizationTest(unittest.TestCase):
 
     # ─── helpers ─────────────────────────────────────────────────────
 
+    def _create_source_ingest(self, row: dict[str, Any], document: dict[str, Any]) -> None:
+        """Write the run artifacts exactly as the endpoint does.
+
+        Creating the manifest is what makes the *second* contender observe an
+        exact binding, so a test that skips it can never prove that only one
+        source-ingest exists.
+        """
+        run_id = f"distill-lin-{uuid.uuid4().hex[:10]}"
+        run_dir = self.workbench_root / run_id
+        create_run_manifest(
+            run_dir,
+            file_row=row,
+            source_title="并发建立文档知识",
+            source_doc_type="guideline",
+            source_authority=self.AUTHORITY,
+            source_clearance="local_only",
+            phi_attestation=False,
+            parse_strategy="fast",
+            ocr_transmission_authorized=False,
+            model_transmission_authorized=False,
+            model_id="",
+            created_by=self.OWNER,
+            run_kind="source_ingest",
+        )
+        bind_document_governance(
+            run_dir,
+            document_id=str(document["document_id"]),
+            logical_source_key=str(document["logical_source_key"]),
+            parent_version_id=None,
+        )
+
     def _intake_transaction_body(self, conn: Any) -> tuple[str, str | None]:
-        """Mirror of the intake endpoint's transactional section."""
+        """Mirror of the intake endpoint's transactional section, including the
+        run artifacts it writes before committing."""
         row = fetch_one(
             conn, "SELECT * FROM files WHERE file_id=%s FOR UPDATE", (self.file_id,)
         )
@@ -94,8 +131,35 @@ class LibraryDocumentKnowledgeLinearizationTest(unittest.TestCase):
                 source_authority=self.AUTHORITY,
                 logical_source_key=f"source-file:{self.file_hash}",
             )
+            self._create_source_ingest(row, document)
             return "created", str(document["document_id"])
+        if status == "identity_only_orphan":
+            document = fetch_one(
+                conn,
+                "SELECT * FROM distilled_documents WHERE document_id=%s",
+                (knowledge["document_id"],),
+            )
+            assert document is not None
+            self._create_source_ingest(row, document)
+            return "recovered", str(document["document_id"])
         return status, knowledge.get("document_id")
+
+    def _source_ingest_runs(self) -> list[str]:
+        """Run directories whose manifest binds this exact file to a document."""
+        found: list[str] = []
+        for run_dir in sorted(self.workbench_root.iterdir()):
+            manifest_path = run_dir / "source_manifest.json"
+            if not manifest_path.is_file():
+                continue
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            governance = manifest.get("document_governance") or {}
+            if (
+                str(manifest.get("source_file_id") or "") == self.file_id
+                and manifest.get("run_kind") == "source_ingest"
+                and governance.get("document_id")
+            ):
+                found.append(run_dir.name)
+        return found
 
     def _assert_backend_waiting_for_lock(self, backend_pid: int) -> None:
         with get_conn() as observer:
@@ -184,6 +248,10 @@ class LibraryDocumentKnowledgeLinearizationTest(unittest.TestCase):
             len(documents),
             f"expected exactly one document, got {[d['document_id'] for d in documents]}",
         )
+        runs = self._source_ingest_runs()
+        self.assertEqual(
+            1, len(runs), f"expected exactly one source-ingest, got {runs}"
+        )
 
     def test_concurrent_recovery_reuses_the_committed_document(self) -> None:
         """Second pass over an already-committed identity: with no parse row and
@@ -202,11 +270,17 @@ class LibraryDocumentKnowledgeLinearizationTest(unittest.TestCase):
 
         shared = self._run_contending_pair()
 
-        self.assertEqual("identity_only_orphan", shared["first"][0])
-        self.assertEqual("identity_only_orphan", shared["second"][0])
+        self.assertEqual("recovered", shared["first"][0])
+        # Once the winner has written its manifest the loser sees an exact
+        # binding, not the orphan shape it started from.
+        self.assertNotEqual("recovered", shared["second"][0])
         for outcome in (shared["first"], shared["second"]):
             self.assertEqual(existing["document_id"], outcome[1])
         self.assertEqual(1, len(self._documents()))
+        runs = self._source_ingest_runs()
+        self.assertEqual(
+            1, len(runs), f"recovery must not fan out into several runs, got {runs}"
+        )
 
 
 if __name__ == "__main__":

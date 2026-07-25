@@ -381,6 +381,37 @@ export function getDocumentKnowledgeFileAction(input: {
   }
 }
 
+/**
+ * What clicking the 文档知识 action must actually do.
+ *
+ * Kept separate from the label mapping so the two cannot drift: a button
+ * reading "恢复文档知识处理" has to reach the intake endpoint and re-enqueue.
+ * Routing recovery straight to the document page would leave the run stalled
+ * while telling the user it was being recovered.
+ */
+export type DocumentKnowledgeNavigation =
+  | { kind: "open"; documentId: string }
+  | { kind: "intake" }
+  | { kind: "inspect"; href: string };
+
+export function resolveDocumentKnowledgeNavigation(
+  action: DocumentKnowledgeFileAction,
+  documentId: string | null,
+): DocumentKnowledgeNavigation {
+  if (action.kind === "inspect") {
+    return { kind: "inspect", href: action.href || "/document-distillation" };
+  }
+  // `open` covers both a ready document and a terminally failed one — the latter
+  // is opened precisely so the user can read the failure, never retried.
+  if (action.kind === "open" && documentId) {
+    return { kind: "open", documentId };
+  }
+  // create, recover, orphan recovery, and any open with nothing to open:
+  // all of these go through intake, which owns document/run creation and the
+  // idempotent re-enqueue.
+  return { kind: "intake" };
+}
+
 export function buildDocumentWorkbenchDocumentUrl(
   documentId: string,
   source: DocumentWorkbenchEntry,

@@ -67,6 +67,11 @@ from app.services.document_distillation_lifecycle_service import (
     get_current_derived_document, get_document, list_documents, list_events, list_versions, mark_in_review,
     register_version, resolve_chat_context, resolve_current_source_run, resolve_document_set_chat_context,
 )
+from app.core.storage import StorageKeyError, require_local_path
+from app.services.document_parse_orchestrator_service import (
+    DocumentParseOrchestratorError,
+    build_parse_plan,
+)
 from app.services.document_distillation_workspace_service import (
     get_document_workspace,
     list_document_remediation_cases,
@@ -1085,6 +1090,11 @@ async def api_document_distillation_library_file_intake(
                     "recovery_action": "none",
                 }
             elif status == "recoverable_run" and knowledge.get("run_id"):
+                if str(knowledge.get("run_state") or "") == "terminal_not_recoverable":
+                    # Blocked / non-retryable: re-enqueuing would bump the attempt
+                    # and rewrite the terminal stage back to queued, destroying the
+                    # error that explains what went wrong.
+                    raise _api_error(409, "document_knowledge_run_not_recoverable")
                 # The run artifacts survive: retry that exact run, never a new one.
                 pending_enqueue = (str(knowledge["run_id"]), True)
                 response = {
@@ -1100,6 +1110,24 @@ async def api_document_distillation_library_file_intake(
                 # the run artifacts are gone. Recovery then means a fresh
                 # source-ingest on the document that already exists.
                 orphan_recovery = status != "unlinked"
+                # Everything below commits a document and a run, so the source has
+                # to be provably parseable *first*. storage_status is a cached
+                # projection; only resolving the path proves the bytes exist, and
+                # only the parse plan proves this strategy is authorised. Both are
+                # the same checks the worker performs — just moved ahead of the
+                # point of no return.
+                try:
+                    source_path = require_local_path(row)
+                    build_parse_plan(
+                        source_path=source_path,
+                        requested_strategy=payload.parse_strategy,
+                        ocr_transmission_authorized=payload.ocr_transmission_authorized,
+                    )
+                except StorageKeyError as exc:
+                    raise _api_error(409, "source_file_unavailable") from exc
+                except OSError as exc:
+                    raise _api_error(409, "source_file_unavailable") from exc
+
                 run_id = _new_run_id()
                 run_dir = _resolve_run_dir(run_id)
                 if orphan_recovery:
@@ -1154,6 +1182,11 @@ async def api_document_distillation_library_file_intake(
                 }
             elif status == "identity_unproven":
                 raise _api_error(409, "document_knowledge_file_identity_unproven")
+            elif str(knowledge.get("run_state") or "") == "binding_drift":
+                # The manifest and the document row disagree about this source —
+                # a different failure from "several documents match", and one the
+                # user resolves by re-checking the binding, not by picking one.
+                raise _api_error(409, "document_knowledge_binding_drift")
             else:
                 raise _api_error(409, "document_knowledge_file_ambiguous")
     except Exception as exc:  # noqa: BLE001
@@ -1166,10 +1199,17 @@ async def api_document_distillation_library_file_intake(
 
     if pending_enqueue is not None:
         run_id, retry = pending_enqueue
-        if retry:
-            await enqueue_document_distillation(run_id, retry=True)
-        else:
-            await enqueue_document_distillation(run_id)
+        try:
+            if retry:
+                await enqueue_document_distillation(run_id, retry=True)
+            else:
+                await enqueue_document_distillation(run_id)
+        except Exception as exc:  # noqa: BLE001
+            # The document row is committed and the run artifacts are preserved,
+            # so this is a retryable infrastructure failure — the next request can
+            # recover the same run. Surfacing it as an opaque 500 would hide that.
+            logger.exception("document knowledge enqueue failed for run %s", run_id)
+            raise _api_error(503, "document_knowledge_run_status_unavailable") from exc
     return _ok(response)
 
 

@@ -362,6 +362,113 @@ class ResolveDocumentKnowledgeForFileTests(unittest.TestCase):
         self.assertEqual("terminal_not_recoverable", result["run_state"])
 
 
+class ManifestIdentityDriftTests(unittest.TestCase):
+    """The manifest and the document row must agree on who this source is.
+
+    A manifest that claims a different authority or a different logical source key
+    than the document it points at means the two records have diverged. Opening or
+    re-enqueuing on top of that would let a drifted manifest quietly re-point an
+    existing document's source.
+    """
+
+    def _resolve(self, run_overrides):
+        runs = [
+            {
+                "run_id": "run-1",
+                "document_id": "doc-1",
+                "source_file_id": "file-1",
+                "run_kind": "source_ingest",
+                "source_authority": "his",
+                "logical_source_key": "source-file:sha-1",
+                "stage": "prepared",
+                "updated_at": "2026-07-25",
+                **run_overrides,
+            }
+        ]
+        fetch_all, fetch_one = _fake_db(documents=[_document("doc-1")])
+        with patch.object(workspace, "_scan_runs", return_value=runs), patch.object(
+            workspace, "fetch_all", side_effect=fetch_all
+        ), patch.object(workspace, "fetch_one", side_effect=fetch_one), patch.object(
+            workspace,
+            "resolve_current_source_run",
+            return_value={"source_run_id": "run-1", "source_chunk_count": 5},
+        ), patch.object(
+            workspace, "redacted_status", return_value={"stage": "prepared", "job_id": ""}
+        ):
+            return workspace.resolve_document_knowledge_for_file(
+                MagicMock(),
+                _WORKBENCH,
+                file_id="file-1",
+                owner_user_id="owner-1",
+                source_authority="his",
+            )
+
+    def test_matching_identity_still_resolves(self) -> None:
+        result = self._resolve({})
+        self.assertEqual("ready", result["relationship_status"])
+        self.assertEqual("doc-1", result["document_id"])
+
+    def test_authority_drift_fails_closed(self) -> None:
+        result = self._resolve({"source_authority": "another-hospital"})
+        self.assertEqual("ambiguous", result["relationship_status"])
+        self.assertIsNone(result["document_id"])
+        self.assertEqual("binding_drift", result["run_state"])
+
+    def test_logical_source_key_drift_fails_closed(self) -> None:
+        result = self._resolve({"logical_source_key": "source-file:some-other-hash"})
+        self.assertEqual("ambiguous", result["relationship_status"])
+        self.assertIsNone(result["document_id"])
+        self.assertEqual("binding_drift", result["run_state"])
+
+
+class ReadRunIdentityTests(unittest.TestCase):
+    def test_read_run_exposes_governance_logical_source_key(self) -> None:
+        """The drift check above is only real if the scanner actually surfaces the
+        manifest's governance identity. Built through the real writer so the test
+        cannot pass against a hand-made manifest the code never produces."""
+        import tempfile
+        from pathlib import Path as _Path
+
+        from app.services.document_distillation_pipeline import (
+            bind_document_governance,
+            create_run_manifest,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = _Path(tmp) / "distill-x"
+            create_run_manifest(
+                run_dir,
+                file_row={
+                    "file_id": "file-1",
+                    "original_name": "guideline.pdf",
+                    "file_sha256": "sha-1",
+                },
+                source_title="t",
+                source_doc_type="guideline",
+                source_authority="his",
+                source_clearance="local_only",
+                phi_attestation=False,
+                parse_strategy="fast",
+                ocr_transmission_authorized=False,
+                model_transmission_authorized=False,
+                model_id="",
+                created_by="tester",
+                run_kind="source_ingest",
+            )
+            bind_document_governance(
+                run_dir,
+                document_id="doc-1",
+                logical_source_key="source-file:sha-1",
+                parent_version_id=None,
+            )
+            row = workspace._read_run(run_dir)  # noqa: SLF001 - scanner contract
+
+        self.assertEqual("doc-1", row["document_id"])
+        self.assertEqual("source-file:sha-1", row["logical_source_key"])
+        self.assertEqual("his", row["source_authority"])
+        self.assertEqual("source_ingest", row["run_kind"])
+
+
 class ContentIdentityCandidateTests(unittest.TestCase):
     """A matching content hash is a lead, never a relationship."""
 

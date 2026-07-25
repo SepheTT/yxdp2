@@ -242,6 +242,83 @@ async function run() {
     cleanup();
   }
 
+  // ── the click path itself ────────────────────────────────────────────
+  //
+  // Regression guard for the defect where "恢复文档知识处理" merely navigated to
+  // the document instead of re-running intake: the run stayed stalled while the
+  // UI claimed recovery. Asserting the rendered label is not enough — what the
+  // click resolves to is the part that was wrong.
+  {
+    const { resolveDocumentKnowledgeNavigation } = await import(
+      "../../lib/document-distillation-workbench"
+    );
+    const seen: { label: string; nav: unknown }[] = [];
+
+    async function clickAction(refs: Refs) {
+      currentRefs = refs;
+      const view = render(
+        <FileDetailPanel
+          file={makeFile() as never}
+          category="my_files"
+          onClose={() => {}}
+          onFileChanged={() => {}}
+          onOpenDocumentKnowledge={(action, panelRefs) => {
+            seen.push({
+              label: action.label,
+              nav: resolveDocumentKnowledgeNavigation(
+                action,
+                panelRefs?.document_knowledge_document_id ?? null,
+              ),
+            });
+          }}
+        />,
+      );
+      await waitFor(() => {
+        assert.ok(view.getByTestId("document-knowledge-action"));
+      });
+      fireEvent.click(view.getByTestId("document-knowledge-action"));
+      await waitFor(() => assert.equal(seen.length, 1));
+      cleanup();
+      return seen.pop()!;
+    }
+
+    const recoverable = await clickAction({
+      document_knowledge_count: 1,
+      document_knowledge_document_id: "doc-1",
+      document_knowledge_relationship_status: "recoverable_run",
+      document_knowledge_run_id: "run-1",
+      document_knowledge_run_state: "prepared_no_job",
+    });
+    assert.equal(recoverable.label, "恢复文档知识处理");
+    assert.deepEqual(
+      recoverable.nav,
+      { kind: "intake" },
+      "a stalled run must be re-enqueued through intake, not just navigated to",
+    );
+
+    const terminal = await clickAction({
+      document_knowledge_count: 1,
+      document_knowledge_document_id: "doc-1",
+      document_knowledge_relationship_status: "recoverable_run",
+      document_knowledge_run_id: "run-1",
+      document_knowledge_run_state: "terminal_not_recoverable",
+    });
+    assert.deepEqual(
+      terminal.nav,
+      { kind: "open", documentId: "doc-1" },
+      "a terminal failure opens the document; retrying it would 409",
+    );
+
+    const ready = await clickAction({
+      document_knowledge_count: 1,
+      document_knowledge_document_id: "doc-1",
+      document_knowledge_relationship_status: "ready",
+      document_knowledge_run_id: null,
+      document_knowledge_run_state: null,
+    });
+    assert.deepEqual(ready.nav, { kind: "open", documentId: "doc-1" });
+  }
+
   console.log("FileDetailPanel document-knowledge DOM test: passed");
 }
 

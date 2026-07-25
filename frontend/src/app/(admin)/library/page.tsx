@@ -31,6 +31,7 @@ import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
 import {
   buildDocumentWorkbenchDocumentUrl,
+  resolveDocumentKnowledgeNavigation,
   type DocumentKnowledgeFileAction,
 } from "@/lib/document-distillation-workbench";
 import type { FileReferences } from "@/lib/api";
@@ -221,17 +222,21 @@ export default function LibraryPage() {
       entry: "library" as const,
       libraryFileId: selectedFile.file_id,
     };
-    if (action.kind === "inspect") {
-      router.push(action.href || "/document-distillation");
+    const nav = resolveDocumentKnowledgeNavigation(
+      action,
+      refs?.document_knowledge_document_id ?? null,
+    );
+    if (nav.kind === "inspect") {
+      router.push(nav.href);
       return;
     }
-    const documentId = refs?.document_knowledge_document_id;
-    if ((action.kind === "open" || action.kind === "recover") && documentId) {
-      router.push(buildDocumentWorkbenchDocumentUrl(documentId, source));
+    if (nav.kind === "open") {
+      router.push(buildDocumentWorkbenchDocumentUrl(nav.documentId, source));
       return;
     }
-    // create, or a recover with no document to jump to yet: collect the intake
-    // fields first.
+    // Recovery and creation both go through intake: it owns document/run
+    // creation and the idempotent re-enqueue. Navigating instead would leave a
+    // stalled run untouched while claiming to have recovered it.
     setIntakeFileId(selectedFile.file_id);
   }
 
@@ -471,13 +476,7 @@ export default function LibraryPage() {
                 <SheetHeader>
                   <SheetTitle>{selectedFile?.original_name}</SheetTitle>
                 </SheetHeader>
-                {selectedFile ? (
-                  <FileDetailPanel
-                    file={selectedFile}
-                    onClose={() => setSelectedFile(null)}
-                    onFileChanged={handleFileChanged}
-                  />
-                ) : null}
+                {selectedFile ? detailPanel : null}
               </SheetContent>
             </Sheet>
           ) : (

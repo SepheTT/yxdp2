@@ -97,6 +97,9 @@ def _read_run(run_dir: Path) -> dict[str, Any]:
     return {
         "run_id": run_dir.name,
         "document_id": str(governance.get("document_id") or "") or None,
+        # Carried so callers can detect a manifest that has drifted away from
+        # the document row it claims to belong to.
+        "logical_source_key": str(governance.get("logical_source_key") or "") or None,
         "source_file_id": str(manifest.get("source_file_id") or "") or None,
         "parse_strategy": str(manifest.get("parse_strategy") or "fast"),
         "source_title": str(manifest.get("source_title") or run_dir.name),
@@ -574,6 +577,22 @@ def resolve_document_knowledge_for_file(
         ):
             # Binding drift or a cross-owner document: never pick one of them.
             return {**result, "relationship_status": "ambiguous"}
+
+        # The manifest and the document row must still describe the same source.
+        # A manifest claiming a different authority or logical key than the
+        # document it points at means the two records have diverged; acting on it
+        # would let a drifted manifest re-point an existing document's source.
+        run = binding.get("run") or {}
+        for manifest_value, document_value in (
+            (run.get("source_authority"), document.get("source_authority")),
+            (run.get("logical_source_key"), document.get("logical_source_key")),
+        ):
+            if manifest_value and str(manifest_value) != str(document_value or ""):
+                return {
+                    **result,
+                    "relationship_status": "ambiguous",
+                    "run_state": "binding_drift",
+                }
         owned.append(binding)
     if len(owned) > 1:
         return {**result, "relationship_status": "ambiguous"}

@@ -16,6 +16,7 @@ from app.schemas.auth import CurrentUser
 from app.services import document_distillation_operator as operator_service
 from app.services import document_distillation_workbench as workbench_service
 from app.services.document_distillation_pipeline import DocumentDistillationError
+from app.core.storage import StorageKeyError
 from app.services.document_parse_orchestrator_service import DocumentParseOrchestratorError
 
 
@@ -259,7 +260,7 @@ class DocumentDistillationApiTests(unittest.TestCase):
         preflight.assert_not_called()
         enqueue.assert_awaited_once_with(ANY)
 
-    def _library_intake(self, *, resolved, enqueue=None, file_row=...):
+    def _library_intake(self, *, resolved, enqueue=None, file_row=..., path_effect=None, plan_effect=None):
         # `...` means "use the default row"; an explicit None means the file row
         # is genuinely missing, which must surface as 404.
         conn = MagicMock()
@@ -293,7 +294,7 @@ class DocumentDistillationApiTests(unittest.TestCase):
                 "document_id": "doc-1",
                 "logical_source_key": "source-file:sha256:file",
             }
-        ), patch.object(
+        ) as created, patch.object(
             api, "get_document", return_value={
                 "document_id": "doc-1",
                 "logical_source_key": "source-file:sha256:file",
@@ -301,6 +302,14 @@ class DocumentDistillationApiTests(unittest.TestCase):
         ), patch.object(
             api, "create_run_manifest", side_effect=_create_run_manifest
         ), patch.object(api, "bind_document_governance"), patch.object(
+            api,
+            "require_local_path",
+            **({"side_effect": path_effect} if path_effect else {"return_value": Path("/tmp/source.pdf")}),
+        ), patch.object(
+            api,
+            "build_parse_plan",
+            **({"side_effect": plan_effect} if plan_effect else {"return_value": {}}),
+        ), patch.object(
             api, "enqueue_document_distillation", enqueue
         ):
             response = _client().post(
@@ -315,6 +324,7 @@ class DocumentDistillationApiTests(unittest.TestCase):
             )
         self.uploaded = uploaded
         self.enqueue = enqueue
+        self.created = created
         return response
 
     def test_library_intake_reuses_the_existing_file_and_never_uploads_again(self) -> None:
@@ -443,6 +453,127 @@ class DocumentDistillationApiTests(unittest.TestCase):
                 self.assertIn(code, response.text)
                 self.enqueue.assert_not_awaited()
 
+    def test_library_intake_refuses_to_requeue_a_terminal_run(self) -> None:
+        """`recoverable_run` also carries runs that failed for good. Retrying one
+        rewrites its terminal stage back to `queued` and destroys the error that
+        explains what happened — the resolver already distinguishes them via
+        run_state, so the API must honour it."""
+        enqueue = AsyncMock()
+        response = self._library_intake(
+            resolved={
+                "relationship_status": "recoverable_run",
+                "document_id": "doc-1",
+                "run_id": "run-terminal",
+                "run_state": "terminal_not_recoverable",
+                "exact_document_count": 1,
+                "hash_candidate_count": 1,
+            },
+            enqueue=enqueue,
+        )
+
+        self.assertEqual(409, response.status_code, response.text)
+        self.assertIn("document_knowledge_run_not_recoverable", response.text)
+        enqueue.assert_not_awaited()
+
+    def test_library_intake_reports_a_stable_retryable_error_when_enqueue_fails(self) -> None:
+        """Redis being unreachable must not surface as an opaque 500: the document
+        and run survive, so the client needs to know this is worth retrying."""
+        enqueue = AsyncMock(side_effect=RuntimeError("redis down"))
+        response = self._library_intake(
+            resolved={
+                "relationship_status": "unlinked",
+                "document_id": None,
+                "run_id": None,
+                "run_state": None,
+                "exact_document_count": 0,
+                "hash_candidate_count": 0,
+            },
+            enqueue=enqueue,
+        )
+
+        self.assertEqual(503, response.status_code, response.text)
+        self.assertIn("document_knowledge_run_status_unavailable", response.text)
+
+    def test_library_intake_reports_binding_drift_distinctly(self) -> None:
+        """A manifest that has drifted from its document row is a different problem
+        from "this file maps to several documents", and the plan freezes a separate
+        code for it so the user is told to re-check the binding rather than to pick
+        one of several documents."""
+        response = self._library_intake(
+            resolved={
+                "relationship_status": "ambiguous",
+                "document_id": None,
+                "run_id": "run-1",
+                "run_state": "binding_drift",
+                "exact_document_count": 1,
+                "hash_candidate_count": 1,
+            }
+        )
+
+        self.assertEqual(409, response.status_code, response.text)
+        self.assertIn("document_knowledge_binding_drift", response.text)
+        self.enqueue.assert_not_awaited()
+
+    def test_library_intake_rejects_an_unreadable_source_before_creating_anything(self) -> None:
+        """`storage_status` is a cached projection; only resolving the path proves
+        the bytes are there. Committing a document for a file that cannot be read
+        leaves a permanent identity whose parse can only ever fail."""
+        unlinked = {
+            "relationship_status": "unlinked",
+            "document_id": None,
+            "run_id": None,
+            "run_state": None,
+            "exact_document_count": 0,
+            "hash_candidate_count": 0,
+        }
+        response = self._library_intake(
+            resolved=unlinked, path_effect=StorageKeyError("STORAGE_KEY_MISSING")
+        )
+
+        self.assertEqual(409, response.status_code, response.text)
+        self.assertIn("source_file_unavailable", response.text)
+        self.created.assert_not_called()
+        self.enqueue.assert_not_awaited()
+
+    def test_library_intake_rejects_unauthorized_external_ocr_before_creating_anything(self) -> None:
+        """An external parse strategy without OCR authorisation fails in the
+        worker today. It must fail here, before a document exists."""
+        unlinked = {
+            "relationship_status": "unlinked",
+            "document_id": None,
+            "run_id": None,
+            "run_state": None,
+            "exact_document_count": 0,
+            "hash_candidate_count": 0,
+        }
+        response = self._library_intake(
+            resolved=unlinked,
+            plan_effect=DocumentParseOrchestratorError("ocr_transmission_not_authorized"),
+        )
+
+        self.assertGreaterEqual(response.status_code, 400)
+        self.assertIn("ocr_transmission_not_authorized", response.text)
+        self.created.assert_not_called()
+        self.enqueue.assert_not_awaited()
+
+    def test_library_intake_opens_a_ready_document_even_if_the_blob_is_gone(self) -> None:
+        """The parsed source lives independently of the original upload, so a
+        missing blob must not block opening an already-established document."""
+        response = self._library_intake(
+            resolved={
+                "relationship_status": "ready",
+                "document_id": "doc-1",
+                "run_id": None,
+                "run_state": None,
+                "exact_document_count": 1,
+                "hash_candidate_count": 1,
+            },
+            path_effect=StorageKeyError("STORAGE_KEY_MISSING"),
+        )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("source_ready", response.json()["data"]["stage"])
+
     def test_library_intake_refuses_an_unproven_identity(self) -> None:
         """Same bytes as an existing document, but nothing proves this file is its
         source. Guessing here would re-point someone else's document."""
@@ -559,6 +690,8 @@ class DocumentDistillationApiTests(unittest.TestCase):
             ), patch.object(
                 api, "create_run_manifest", return_value={"source_title": "指南"}
             ), patch.object(api, "bind_document_governance"), patch.object(
+                api, "require_local_path", return_value=Path("/tmp/source.pdf")
+            ), patch.object(api, "build_parse_plan", return_value={}), patch.object(
                 api, "enqueue_document_distillation", enqueue
             ):
                 response = _client().post(
@@ -566,7 +699,8 @@ class DocumentDistillationApiTests(unittest.TestCase):
                     json={"source_title": "指南", "source_authority": "his"},
                 )
 
-            self.assertGreaterEqual(response.status_code, 400)
+            self.assertEqual(503, response.status_code, response.text)
+            self.assertIn("document_knowledge_run_status_unavailable", response.text)
             self.assertTrue(run_dir.exists())
             self.assertTrue((run_dir / "source_manifest.json").exists())
 

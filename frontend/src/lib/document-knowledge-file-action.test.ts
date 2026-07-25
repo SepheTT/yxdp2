@@ -8,7 +8,10 @@
  */
 import assert from "node:assert/strict";
 
-import { getDocumentKnowledgeFileAction } from "./document-distillation-workbench";
+import {
+  getDocumentKnowledgeFileAction,
+  resolveDocumentKnowledgeNavigation,
+} from "./document-distillation-workbench";
 
 function run() {
   const create = getDocumentKnowledgeFileAction({ status: "unlinked" });
@@ -69,6 +72,75 @@ function run() {
   assert.equal(
     getDocumentKnowledgeFileAction({ status: "ready", sourceFileAvailable: false }).disabled,
     false,
+  );
+
+  // ─── what each action actually *does* ────────────────────────────────
+  //
+  // The mapping above only decides wording. This decides behaviour, and the two
+  // must not drift: a button that says "恢复文档知识处理" has to actually run a
+  // recovery. Sending recover down the same path as open makes the label a lie —
+  // the run stays stalled and the user is dropped on a page that never advances.
+
+  assert.deepEqual(
+    resolveDocumentKnowledgeNavigation(
+      getDocumentKnowledgeFileAction({ status: "ready" }),
+      "doc-1",
+    ),
+    { kind: "open", documentId: "doc-1" },
+  );
+
+  // Recovery must reach the intake endpoint even though a document already
+  // exists — that is the whole point of the state.
+  assert.deepEqual(
+    resolveDocumentKnowledgeNavigation(
+      getDocumentKnowledgeFileAction({ status: "recoverable_run" }),
+      "doc-1",
+    ),
+    { kind: "intake" },
+    "recoverable_run must run a recovery, not merely navigate",
+  );
+  assert.deepEqual(
+    resolveDocumentKnowledgeNavigation(
+      getDocumentKnowledgeFileAction({ status: "identity_only_orphan" }),
+      "doc-1",
+    ),
+    { kind: "intake" },
+  );
+
+  // A terminal failure is *not* recoverable: it only opens the document so the
+  // user can read why it failed. Routing it to intake would guarantee a 409.
+  assert.deepEqual(
+    resolveDocumentKnowledgeNavigation(
+      getDocumentKnowledgeFileAction({
+        status: "recoverable_run",
+        runState: "terminal_not_recoverable",
+      }),
+      "doc-1",
+    ),
+    { kind: "open", documentId: "doc-1" },
+  );
+
+  assert.deepEqual(
+    resolveDocumentKnowledgeNavigation(
+      getDocumentKnowledgeFileAction({ status: "unlinked" }),
+      null,
+    ),
+    { kind: "intake" },
+  );
+  assert.deepEqual(
+    resolveDocumentKnowledgeNavigation(
+      getDocumentKnowledgeFileAction({ status: "identity_unproven" }),
+      null,
+    ),
+    { kind: "inspect", href: "/document-distillation" },
+  );
+  // open without a document id has nothing to open; fall back to intake.
+  assert.deepEqual(
+    resolveDocumentKnowledgeNavigation(
+      getDocumentKnowledgeFileAction({ status: "ready" }),
+      null,
+    ),
+    { kind: "intake" },
   );
 
   console.log("document knowledge file action mapping: passed");
