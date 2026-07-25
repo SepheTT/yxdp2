@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+import uuid
 import json
 from pathlib import Path
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
@@ -260,9 +261,16 @@ class DocumentDistillationApiTests(unittest.TestCase):
         preflight.assert_not_called()
         enqueue.assert_awaited_once_with(ANY)
 
-    def _library_intake(self, *, resolved, enqueue=None, file_row=..., path_effect=None, plan_effect=None):
+    def _library_intake(self, *, resolved, enqueue=None, file_row=..., path_effect=None, plan_effect=None, path_return=None):
         # `...` means "use the default row"; an explicit None means the file row
         # is genuinely missing, which must surface as 404.
+        # The happy path needs a source that really exists on disk, since intake
+        # now refuses to commit a document for bytes it cannot read.
+        holder = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+        holder.write(b"%PDF-1.4 test")
+        holder.close()
+        default_source = Path(holder.name)
+        self.addCleanup(lambda: default_source.unlink(missing_ok=True))
         conn = MagicMock()
         conn_ctx = MagicMock()
         conn_ctx.__enter__.return_value = conn
@@ -304,7 +312,11 @@ class DocumentDistillationApiTests(unittest.TestCase):
         ), patch.object(api, "bind_document_governance"), patch.object(
             api,
             "require_local_path",
-            **({"side_effect": path_effect} if path_effect else {"return_value": Path("/tmp/source.pdf")}),
+            **(
+                {"side_effect": path_effect}
+                if path_effect
+                else {"return_value": path_return or default_source}
+            ),
         ), patch.object(
             api,
             "build_parse_plan",
@@ -535,6 +547,51 @@ class DocumentDistillationApiTests(unittest.TestCase):
         self.created.assert_not_called()
         self.enqueue.assert_not_awaited()
 
+    def test_library_intake_rejects_a_resolvable_but_missing_blob(self) -> None:
+        """`require_local_path` resolves a path; it does not prove the bytes are
+        there — strict mode returns the storage path unconditionally, and legacy
+        mode falls back to it when neither candidate exists. `build_parse_plan`
+        only inspects the suffix. So a deleted blob would sail through both checks
+        and only fail in the worker, after the document is already committed."""
+        missing = Path("/tmp/definitely-not-here-%s.pdf" % uuid.uuid4().hex)
+        self.assertFalse(missing.exists())
+        response = self._library_intake(
+            resolved={
+                "relationship_status": "unlinked",
+                "document_id": None,
+                "run_id": None,
+                "run_state": None,
+                "exact_document_count": 0,
+                "hash_candidate_count": 0,
+            },
+            path_return=missing,
+        )
+
+        self.assertEqual(409, response.status_code, response.text)
+        self.assertIn("source_file_unavailable", response.text)
+        self.created.assert_not_called()
+        self.assertNotIn("manifest_kwargs", self.captured)
+        self.enqueue.assert_not_awaited()
+
+    def test_library_intake_rejects_a_directory_masquerading_as_a_source(self) -> None:
+        """`exists()` is not enough: a directory exists but has no bytes to parse."""
+        with tempfile.TemporaryDirectory() as tmp:
+            response = self._library_intake(
+                resolved={
+                    "relationship_status": "unlinked",
+                    "document_id": None,
+                    "run_id": None,
+                    "run_state": None,
+                    "exact_document_count": 0,
+                    "hash_candidate_count": 0,
+                },
+                path_return=Path(tmp),
+            )
+
+        self.assertEqual(409, response.status_code, response.text)
+        self.assertIn("source_file_unavailable", response.text)
+        self.created.assert_not_called()
+
     def test_library_intake_rejects_unauthorized_external_ocr_before_creating_anything(self) -> None:
         """An external parse strategy without OCR authorisation fails in the
         worker today. It must fail here, before a document exists."""
@@ -656,6 +713,8 @@ class DocumentDistillationApiTests(unittest.TestCase):
             run_dir = Path(temporary) / "run-new"
             run_dir.mkdir()
             (run_dir / "source_manifest.json").write_text("{}", encoding="utf-8")
+            real_source = Path(temporary) / "source.pdf"
+            real_source.write_bytes(b"%PDF-1.4 test")
             with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
                 api, "_resolve_run_dir", return_value=run_dir
             ), patch.object(api, "save_uploaded_files"), patch.object(
@@ -690,7 +749,7 @@ class DocumentDistillationApiTests(unittest.TestCase):
             ), patch.object(
                 api, "create_run_manifest", return_value={"source_title": "指南"}
             ), patch.object(api, "bind_document_governance"), patch.object(
-                api, "require_local_path", return_value=Path("/tmp/source.pdf")
+                api, "require_local_path", return_value=real_source
             ), patch.object(api, "build_parse_plan", return_value={}), patch.object(
                 api, "enqueue_document_distillation", enqueue
             ):

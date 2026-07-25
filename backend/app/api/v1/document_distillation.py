@@ -1118,6 +1118,13 @@ async def api_document_distillation_library_file_intake(
                 # point of no return.
                 try:
                     source_path = require_local_path(row)
+                    # `require_local_path` resolves a path, it does not prove the
+                    # bytes are there: strict mode returns the storage path
+                    # unconditionally, and legacy mode falls back to it when
+                    # neither candidate exists. `is_file()` rather than `exists()`
+                    # — a directory exists but has nothing to parse.
+                    if not source_path.is_file():
+                        raise _api_error(409, "source_file_unavailable")
                     build_parse_plan(
                         source_path=source_path,
                         requested_strategy=payload.parse_strategy,
