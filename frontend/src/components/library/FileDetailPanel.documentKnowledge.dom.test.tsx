@@ -3,10 +3,13 @@
  * Run with: npx tsx src/components/library/FileDetailPanel.documentKnowledge.dom.test.tsx
  *
  * The defect this pins down: a file whose 文档知识 is already answerable has no
- * kb_documents row, so the panel used to render "解析状态 -", "索引状态 -" and
- * "可检索 否" — telling the user the document was unusable while it was in fact
- * fully queryable. Generic 资料库 index state and 文档知识 readiness are two
- * different facts and must never be shown as one.
+ * kb_documents row, so the panel reported it purely through what the 资料库
+ * generic index lacks — three "未建立资料库索引" rows, a greyed 切片 button and
+ * "暂时不能查看" — telling the user the document was never parsed or sliced while
+ * its 原文 was in fact parsed, sliced and queryable. Generic 资料库 index state
+ * and 文档知识 readiness are two different facts: for a 文档知识 source file the
+ * generic ones are not just shown separately, they are not shown at all, because
+ * that file is never meant to have them.
  */
 import assert from "node:assert/strict";
 import React from "react";
@@ -156,15 +159,26 @@ async function run() {
     const text = view.container.textContent || "";
 
     assert.match(text, /打开文档知识/, "an established document must be openable");
-    assert.match(text, /未建立资料库索引/, "missing kb_documents must be named as such");
+    assert.match(
+      text,
+      /原文已处理，可用于问答和按目标整理。/,
+      "the 原文 processing that did happen must be stated, not left implicit",
+    );
     assert.doesNotMatch(text, /文档不可检索/, "must never claim the document is unsearchable");
-    assert.match(text, /资料库解析状态/);
-    assert.match(text, /资料库索引状态/);
-    assert.match(text, /资料库可检索/);
+    assert.doesNotMatch(
+      text,
+      /未建立资料库索引/,
+      "the generic index is irrelevant here and reads as 'never sliced'",
+    );
+    assert.doesNotMatch(text, /资料库解析状态/);
+    assert.doesNotMatch(text, /资料库索引状态/);
+    assert.doesNotMatch(text, /资料库可检索/);
     // §8.2.11 — this source file's index of record is 文档知识, not kb_documents.
     assert.doesNotMatch(text, /重建资料库索引/);
-    // §8.2.9 — chunk preview is a secondary technical aid, renamed.
-    assert.match(text, /查看资料库索引切片/);
+    // The generic 切片 viewer can never open for this file: offering it greyed
+    // out only suggests a missing step the user is supposed to complete.
+    assert.doesNotMatch(text, /查看资料库索引切片/);
+    assert.doesNotMatch(text, /暂时不能查看/);
     assert.doesNotMatch(text, /预览切片内容/);
     cleanup();
   }
@@ -182,6 +196,31 @@ async function run() {
     assert.match(text, /建立文档知识/, "an unlinked file offers creation");
     assert.match(text, /重建资料库索引/, "plain library files keep the generic rebuild");
     assert.doesNotMatch(text, /未建立资料库索引/, "this one does have a kb index");
+    assert.match(text, /资料库解析状态/);
+    assert.match(text, /资料库索引状态/);
+    assert.match(text, /资料库可检索/);
+    assert.match(text, /查看资料库索引切片/);
+    cleanup();
+  }
+
+  // ── a plain library file with no index yet keeps every generic signal ──
+  //
+  // Hiding those signals is scoped to 文档知识 source files; for an ordinary
+  // upload "未建立资料库索引" is the true and actionable state.
+  {
+    const view = await mount(makeFile({ source_channel: "library_upload" }), NO_KNOWLEDGE);
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-knowledge-action"));
+    });
+    const text = view.container.textContent || "";
+    assert.match(text, /资料库解析状态/);
+    assert.match(text, /资料库索引状态/);
+    assert.match(text, /资料库可检索/);
+    assert.match(text, /未建立资料库索引/, "an unindexed plain upload still says so");
+    assert.match(text, /该文件还没有建立资料库索引，暂时不能查看资料库索引切片。/);
+    const chunkButton = view.getByText("查看资料库索引切片");
+    assert.equal(chunkButton.tagName, "BUTTON");
+    assert.ok(chunkButton.hasAttribute("disabled"), "no kb doc means nothing to preview");
     cleanup();
   }
 

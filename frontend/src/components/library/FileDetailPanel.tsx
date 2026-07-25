@@ -248,6 +248,12 @@ export default function FileDetailPanel({
   const sourceFileAvailable = !sourceFileKnownUnavailable;
   const chunkPreviewAvailable = !!file.doc_id;
   const hasLibraryIndex = !!file.doc_id;
+  // A 文档知识 source file is processed by the document pipeline, whose index of
+  // record is 文档知识 — it never gets a kb_documents row. Showing the generic
+  // 资料库 index facts for it only tells the user what is *not* there, which
+  // reads as "this document was never parsed or chunked" even though its 原文 is
+  // parsed, sliced and answerable.
+  const showLibraryIndexFacts = !isDocumentKnowledgeSourceFile;
   const storageMeta = getStorageStatusMeta(file);
 
   // 文档知识 is admin-only and only meaningful for one's own active source files.
@@ -269,6 +275,12 @@ export default function FileDetailPanel({
         sourceFileAvailable,
       })
     : null;
+  // `ready` is the one state whose action label ("打开文档知识") says nothing about
+  // the 原文 having been parsed and sliced. Without this line the panel is silent
+  // on the only processing that actually happened for this file.
+  const knowledgeHint =
+    knowledgeAction?.hint
+    ?? (knowledgeStatus === "ready" ? "原文已处理，可用于问答和按目标整理。" : undefined);
   const hasDocumentKnowledge = (refs?.document_knowledge_count ?? 0) > 0;
   const nonCascadeNotice = hasDocumentKnowledge
     ? "这里只影响资料库中的文件记录，不会删除或停用已经建立的文档知识、原文问答和历史问答。"
@@ -320,27 +332,31 @@ export default function FileDetailPanel({
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-badge">资料库解析状态</dt>
-        <dd>
-          {hasLibraryIndex ? (
-            <Badge variant={statusBadgeVariant(file.parse_status)} className="text-badge px-1.5 py-0 h-5">
-              {file.parse_status || "-"}
-            </Badge>
-          ) : (
-            <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
-          )}
-        </dd>
+        {showLibraryIndexFacts ? (
+          <>
+            <dt className="text-muted-foreground text-badge">资料库解析状态</dt>
+            <dd>
+              {hasLibraryIndex ? (
+                <Badge variant={statusBadgeVariant(file.parse_status)} className="text-badge px-1.5 py-0 h-5">
+                  {file.parse_status || "-"}
+                </Badge>
+              ) : (
+                <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
+              )}
+            </dd>
 
-        <dt className="text-muted-foreground text-badge">资料库索引状态</dt>
-        <dd>
-          {hasLibraryIndex ? (
-            <Badge variant={statusBadgeVariant(file.index_status)} className="text-badge px-1.5 py-0 h-5">
-              {file.index_status || "-"}
-            </Badge>
-          ) : (
-            <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
-          )}
-        </dd>
+            <dt className="text-muted-foreground text-badge">资料库索引状态</dt>
+            <dd>
+              {hasLibraryIndex ? (
+                <Badge variant={statusBadgeVariant(file.index_status)} className="text-badge px-1.5 py-0 h-5">
+                  {file.index_status || "-"}
+                </Badge>
+              ) : (
+                <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
+              )}
+            </dd>
+          </>
+        ) : null}
 
         <dt className="text-muted-foreground text-badge">存储后端</dt>
         <dd>
@@ -359,19 +375,23 @@ export default function FileDetailPanel({
           </div>
         </dd>
 
-        <dt className="text-muted-foreground text-badge">资料库可检索</dt>
-        <dd>
-          {!hasLibraryIndex ? (
-            // No kb_documents row at all. Saying "否" here reads as "this file
-            // cannot be searched", which is wrong for a file whose 文档知识 is
-            // already answerable.
-            <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
-          ) : file.is_searchable ? (
-            <Badge variant="success" className="text-badge px-1.5 py-0 h-5">是</Badge>
-          ) : (
-            <Badge variant="secondary" className="text-badge px-1.5 py-0 h-5">否</Badge>
-          )}
-        </dd>
+        {showLibraryIndexFacts ? (
+          <>
+            <dt className="text-muted-foreground text-badge">资料库可检索</dt>
+            <dd>
+              {!hasLibraryIndex ? (
+                // No kb_documents row yet. Saying "否" here reads as "this file
+                // cannot be searched at all", when the only fact known is that
+                // the generic 资料库 index has not been built.
+                <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
+              ) : file.is_searchable ? (
+                <Badge variant="success" className="text-badge px-1.5 py-0 h-5">是</Badge>
+              ) : (
+                <Badge variant="secondary" className="text-badge px-1.5 py-0 h-5">否</Badge>
+              )}
+            </dd>
+          </>
+        ) : null}
 
         <dt className="text-muted-foreground text-badge">图谱状态</dt>
         <dd>
@@ -424,9 +444,9 @@ export default function FileDetailPanel({
               >
                 {knowledgeAction.label}
               </Button>
-              {knowledgeAction.hint ? (
+              {knowledgeHint ? (
                 <div className="text-xs leading-5 text-muted-foreground">
-                  {knowledgeAction.hint}
+                  {knowledgeHint}
                 </div>
               ) : null}
             </div>
@@ -461,19 +481,23 @@ export default function FileDetailPanel({
             )}
             下载原文件
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start text-muted-foreground"
-            disabled={!chunkPreviewAvailable}
-            onClick={() => setChunkPreviewOpen(true)}
-          >
-            <Eye className="mr-2 h-4 w-4" />
-            查看资料库索引切片
-          </Button>
-          <div className="text-xs leading-5 text-muted-foreground">
-            这里展示资料库通用索引切片；文档问答和按目标整理使用文档知识的原文处理结果。
-          </div>
+          {showLibraryIndexFacts ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start text-muted-foreground"
+                disabled={!chunkPreviewAvailable}
+                onClick={() => setChunkPreviewOpen(true)}
+              >
+                <Eye className="mr-2 h-4 w-4" />
+                查看资料库索引切片
+              </Button>
+              <div className="text-xs leading-5 text-muted-foreground">
+                这里展示资料库通用索引切片；文档问答和按目标整理使用文档知识的原文处理结果。
+              </div>
+            </>
+          ) : null}
           {sourceFileKnownUnavailable ? (
             <div className="text-xs leading-5 text-muted-foreground">
               {file.stored_file_error === "FILE_PROBE_FAILED"
@@ -483,7 +507,7 @@ export default function FileDetailPanel({
                   : "这条记录的原始文件已不在本地磁盘，当前只能保留元信息，无法预览或下载。"}
             </div>
           ) : null}
-          {!chunkPreviewAvailable ? (
+          {showLibraryIndexFacts && !chunkPreviewAvailable ? (
             <div className="text-xs leading-5 text-muted-foreground">
               该文件还没有建立资料库索引，暂时不能查看资料库索引切片。
             </div>
