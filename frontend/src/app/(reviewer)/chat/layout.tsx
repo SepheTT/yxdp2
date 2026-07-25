@@ -60,7 +60,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
       <div className="flex h-[100dvh] flex-col overflow-hidden bg-background">
         <ChatShellHeader />
         <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
-          <ChatSessionSidebarNav featureEnabled />
+          <ChatSessionSidebarNav featureEnabled showOnlyPersistedTasks />
           <div className="flex flex-1 flex-col overflow-hidden">
             {children}
           </div>
@@ -72,7 +72,7 @@ export default function ChatLayout({ children }: { children: React.ReactNode }) 
   // 标准用户：嵌在全局 SidebarLayout 中，只渲染会话列表 + 聊天区
   return (
     <div className="relative flex h-full overflow-hidden bg-background">
-      <ChatSessionSidebarNav featureEnabled />
+      <ChatSessionSidebarNav featureEnabled showOnlyPersistedTasks />
       <div className="flex flex-1 flex-col overflow-hidden">
         {children}
       </div>

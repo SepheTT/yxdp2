@@ -98,7 +98,8 @@ async function main() {
         <ChatSessionListContent
           sessions={sessions}
           filteredSessions={filtered}
-          totalSessions={70}
+          loadedSessionCount={sessions.length}
+          rawTotal={70}
           activeSessionId="session-4"
           pathname="/chat/session-4"
           loading={false}
@@ -147,17 +148,17 @@ async function main() {
   assert.equal(view.queryByText(/当前搜索范围/), null);
   assert.equal(view.container.textContent?.includes("共 70 条会话"), false);
 
-  fireEvent.click(view.getByRole("button", { name: "新建对话" }));
+  fireEvent.click(view.getByRole("button", { name: "新建任务" }));
   assert.equal(records.newCount, 1);
 
-  fireEvent.change(view.getByRole("searchbox", { name: "搜索会话" }), {
+  fireEvent.change(view.getByRole("searchbox", { name: "搜索任务" }), {
     target: { value: "病例" },
   });
   assert.ok(view.getByText("病例复盘"));
-  assert.ok(view.getByText("当前搜索范围为最近 50 条会话。"));
+  assert.ok(view.getByText("当前搜索范围为最近 50 个任务。"));
   assert.equal(view.queryByText("资料整理"), null);
 
-  fireEvent.change(view.getByRole("searchbox", { name: "搜索会话" }), {
+  fireEvent.change(view.getByRole("searchbox", { name: "搜索任务" }), {
     target: { value: "" },
   });
   fireEvent.click(view.getByRole("button", { name: "重命名 病例复盘" }));
@@ -180,7 +181,7 @@ async function main() {
     new URL("./ChatSessionSidebarNav.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(source, /aria-label="打开会话列表"/);
+  assert.match(source, /aria-label="打开任务列表"/);
   assert.match(source, /<Sheet open=\{mobileOpen\} onOpenChange=\{setMobileOpen\}>/);
   assert.match(source, /onNavigate: \(\) => setMobileOpen\(false\)/);
   assert.match(source, /w-\[236px\]/);

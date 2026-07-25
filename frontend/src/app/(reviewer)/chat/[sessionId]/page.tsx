@@ -22,6 +22,10 @@ import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
 import { useAuth } from "@/lib/auth-context";
 import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 import { CHAT_SESSION_UPDATED_EVENT } from "@/components/chat/chat-session-events";
+import {
+  readPendingFirstTurn,
+  type PendingFirstTurn,
+} from "@/components/chat/first-turn";
 import { DocumentSetPickerDialog } from "@/components/document-distillation/DocumentSetPickerDialog";
 import type { DocumentInteractionMode } from "@/lib/document-grounded-chat";
 
@@ -43,6 +47,8 @@ export default function ChatSessionPage() {
   const [documents, setDocuments] = useState<DistilledDocument[]>([]);
   const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
   const [initialDraft, setInitialDraft] = useState("");
+  const [initialSubmission, setInitialSubmission] = useState<PendingFirstTurn | null>(null);
+  const [pendingFirstTurnLoaded, setPendingFirstTurnLoaded] = useState(false);
   const chatViewRef = useRef<ChatViewHandle>(null);
 
   const handleSessionUpdate = useCallback((next: ChatSession) => {
@@ -90,6 +96,14 @@ export default function ChatSessionPage() {
   }, [sessionId]);
 
   useEffect(() => {
+    try {
+      setInitialSubmission(readPendingFirstTurn(window.sessionStorage, sessionId));
+    } finally {
+      setPendingFirstTurnLoaded(true);
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
     const key = `document-retest-draft:${sessionId}`;
     const value = sessionStorage.getItem(key) || "";
     if (value) {
@@ -134,7 +148,7 @@ export default function ChatSessionPage() {
     };
   }, [handleSessionUpdate, sessionId]);
 
-  if (loadingSession) {
+  if (loadingSession || !pendingFirstTurnLoaded) {
     return (
       <div className="p-8 flex flex-col gap-4">
         <Skeleton className="h-8 w-48" />
@@ -216,6 +230,7 @@ export default function ChatSessionPage() {
             onOpenDocumentPicker={() => setDocumentPickerOpen(true)}
             initialDraft={initialDraft}
             documentFeedbackHrefBase={documentInteractionMode === "single_document_validation" && user?.role === "admin" && documentContext?.document_id ? `/document-distillation/documents/${encodeURIComponent(String(documentContext.document_id))}?tab=feedback&case=` : undefined}
+            initialSubmission={initialMessages.length === 0 ? initialSubmission : null}
           />
         </div>
       </div>

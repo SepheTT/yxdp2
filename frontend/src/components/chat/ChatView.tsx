@@ -131,6 +131,13 @@ import {
 import { isSafeToCompactDefaultAgentActivity } from "@/lib/default-agent-activity";
 import { useAuth } from "@/lib/auth-context";
 import { useSavedArtifacts } from "@/components/chat/useSavedArtifacts";
+import {
+  completeAcceptedFirstTurn,
+  pendingFirstTurnRequestBody,
+  removePendingFirstTurn,
+  type PendingFirstTurn,
+} from "@/components/chat/first-turn";
+import { dispatchChatSessionListInvalidated } from "@/components/chat/chat-session-events";
 import { DocumentGroundedAnswerCard } from "@/components/chat/DocumentGroundedAnswer";
 import {
   documentAnswerEnvelopeFromMessage,
@@ -213,6 +220,7 @@ interface ChatViewProps {
   onOpenDocumentPicker?: () => void;
   initialDraft?: string;
   documentFeedbackHrefBase?: string;
+  initialSubmission?: PendingFirstTurn | null;
 }
 
 export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
@@ -235,6 +243,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   onOpenDocumentPicker,
   initialDraft,
   documentFeedbackHrefBase,
+  initialSubmission = null,
 }, ref) {
   const router = useRouter();
   const documentMode = documentInteractionMode !== "none";
@@ -364,6 +373,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const hydratedRef = useRef(false);
   const historyReplayHandledRef = useRef(false);
   const initialMessageIdsRef = useRef<Set<string>>(new Set(initialMessages.map((m) => m.id)));
+  const initialSubmissionRef = useRef<PendingFirstTurn | null>(initialSubmission);
+  const initialSubmissionStartedRef = useRef<string | null>(null);
+  const initialSubmissionAcceptedRef = useRef(false);
 
   useEffect(() => {
     setRunProgressByToolCall(initialRunProgressByToolCall);
@@ -392,6 +404,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     headers: userHeaders(),
     initialMessages: initialMessages as unknown as Message[],
     experimental_prepareRequestBody: ({ messages: msgs, requestBody }) => {
+      const pendingFirstTurn = initialSubmissionRef.current;
+      if (pendingFirstTurn && !initialSubmissionAcceptedRef.current) {
+        return pendingFirstTurnRequestBody(pendingFirstTurn);
+      }
       const lastMsg = msgs[msgs.length - 1];
       const body: Record<string, unknown> = {
         content: lastMsg?.content ?? "",
@@ -429,10 +445,54 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         setStreamError("生成回复时出错，请重试");
       }
     },
+    onResponse: (response) => {
+      initialSubmissionRef.current = completeAcceptedFirstTurn(
+        response,
+        initialSubmissionRef.current,
+        () => {
+          initialSubmissionAcceptedRef.current = true;
+          dispatchChatSessionListInvalidated();
+        },
+      );
+    },
     onError: (err) => {
       setStreamError(err.message || "网络错误，请重试");
     },
   });
+
+  const startInitialSubmission = useCallback(() => {
+    const pending = initialSubmissionRef.current;
+    if (!pending || initialSubmissionStartedRef.current === pending.submissionId) {
+      return;
+    }
+
+    try {
+      removePendingFirstTurn(window.sessionStorage, sessionId);
+    } catch {
+      setStreamError("无法消费首次任务信息，请重试");
+      return;
+    }
+
+    initialSubmissionStartedRef.current = pending.submissionId;
+    setStreamError(null);
+    shouldFollowScrollRef.current = true;
+    void append(
+      {
+        id: pending.submissionId,
+        role: "user",
+        content: pending.content,
+      },
+      {
+        body: pending.requestedSkillId
+          ? { requested_skill_id: pending.requestedSkillId }
+          : undefined,
+      },
+    );
+  }, [append, sessionId]);
+
+  useEffect(() => {
+    startInitialSubmission();
+  }, [startInitialSubmission]);
 
   const initialDraftAppliedRef = useRef(false);
   useEffect(() => {
@@ -965,11 +1025,29 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   }, [sessionId, setMessages, closeArtifact]);
 
   const handleSkillSelect = useCallback(
-    (prompt: string) => {
+    (prompt: string, _skillId: string) => {
       setInput(prompt);
     },
     [setInput]
   );
+
+  const handleRetry = useCallback(() => {
+    setStreamError(null);
+    if (initialSubmissionRef.current && !initialSubmissionStartedRef.current) {
+      startInitialSubmission();
+      return;
+    }
+    const pending = initialSubmissionRef.current;
+    if (pending && !initialSubmissionAcceptedRef.current) {
+      void reload({
+        body: pending.requestedSkillId
+          ? { requested_skill_id: pending.requestedSkillId }
+          : undefined,
+      });
+      return;
+    }
+    void reload();
+  }, [reload, startInitialSubmission]);
 
   return (
     <TooltipProvider delayDuration={300}>
@@ -1124,7 +1202,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     variant="outline"
                     size="sm"
                     className="border-danger-border bg-surface text-danger-fg hover:bg-surface-raised"
-                    onClick={() => { setStreamError(null); reload(); }}
+                    onClick={handleRetry}
                   >
                     重试
                   </Button>

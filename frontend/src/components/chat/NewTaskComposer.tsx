@@ -1,0 +1,374 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { useRouter } from "next/navigation";
+import { ClipboardList, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+
+import { ChatInputArea, type AttachedFile } from "@/components/chat/ChatInputArea";
+import { ReferencedFilePicker } from "@/components/chat/ReferencedFilePicker";
+import type { ReferencedFile } from "@/components/chat/ReferencedFileChips";
+import {
+  beginFirstTurnHandoff,
+  deriveFirstTurnTitle,
+  writePendingFirstTurn,
+  type FirstTurnHandoff,
+  type PendingFirstTurn,
+} from "@/components/chat/first-turn";
+import { Button } from "@/components/ui/button";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  createChatSession,
+  getChatFileParseStatus,
+  listChatModels,
+  listSkills,
+  uploadChatFiles,
+  type ChatModel,
+  type LibraryFile,
+  type SkillItem,
+} from "@/lib/api";
+import { filterActivePublishedSkills } from "@/lib/skills";
+
+type SubmissionPhase = "idle" | "creating" | "handoff_ready" | "navigating";
+
+let batchCounter = 0;
+
+function nextBatchId(): string {
+  batchCounter += 1;
+  return `new-task-${batchCounter}-${Date.now()}`;
+}
+
+function newSubmissionId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `submission-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export function NewTaskComposer() {
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const submissionLockRef = useRef(false);
+  const handoffRef = useRef<FirstTurnHandoff | null>(null);
+  const [phase, setPhase] = useState<SubmissionPhase>("idle");
+  const [handoff, setHandoff] = useState<FirstTurnHandoff | null>(null);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
+  const [input, setInput] = useState("");
+  const [models, setModels] = useState<ChatModel[]>([]);
+  const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [selectedModelId, setSelectedModelId] = useState("");
+  const [requestedSkillId, setRequestedSkillId] = useState<string | undefined>();
+  const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
+  const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
+  const [referencePickerOpen, setReferencePickerOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      listChatModels(),
+      listSkills({ active_published: true }).catch(() => [] as SkillItem[]),
+    ]).then(([modelList, skillList]) => {
+      if (cancelled) return;
+      setModels(modelList);
+      setSelectedModelId(
+        modelList.find((model) => model.default)?.id || modelList[0]?.id || "",
+      );
+      const seen = new Set<string>();
+      setSkills(filterActivePublishedSkills(skillList).filter((skill) => {
+        if (seen.has(skill.skill_name)) return false;
+        seen.add(skill.skill_name);
+        return true;
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const hasUploadingFiles = attachedFiles.some((file) => file.uploading);
+  const hasParsingFiles = attachedFiles.some(
+    (file) => file.fileId && !file.parseReady && !file.error,
+  );
+  const hasMissingReference = referencedFiles.some(
+    (file) => file.storage_status === "missing",
+  );
+  const readyFiles = attachedFiles.filter((file) => file.fileId && !file.error);
+  const canSubmit = phase === "idle"
+    && !hasUploadingFiles
+    && !hasParsingFiles
+    && !hasMissingReference
+    && Boolean(input.trim() || readyFiles.length > 0 || referencedFiles.length > 0);
+
+  useEffect(() => {
+    const pending = attachedFiles.filter(
+      (file) => file.fileId && !file.parseReady && !file.error,
+    );
+    if (pending.length === 0) return;
+
+    const timer = window.setInterval(() => {
+      for (const file of pending) {
+        if (!file.fileId) continue;
+        void getChatFileParseStatus(file.fileId)
+          .then((status) => {
+            setAttachedFiles((current) => current.map((item) => (
+              item.fileId === file.fileId
+                ? {
+                    ...item,
+                    parseProgress: status.progress,
+                    parseReady: status.is_ready || status.parse_status === "failed",
+                  }
+                : item
+            )));
+          })
+          .catch(() => {
+            // Keep polling; transient parse-status failures should not discard the upload.
+          });
+      }
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [attachedFiles]);
+
+  const enterCreatedTask = useCallback((nextHandoff?: FirstTurnHandoff | null) => {
+    const current = nextHandoff || handoffRef.current;
+    if (!current) return;
+    setHandoffError(null);
+    setPhase("handoff_ready");
+    try {
+      writePendingFirstTurn(window.sessionStorage, current.sessionId, current.pending);
+      setPhase("navigating");
+      router.push(`/chat/${current.sessionId}`);
+    } catch {
+      setPhase("handoff_ready");
+      setHandoffError("无法保存任务交接信息，请重试进入。");
+    }
+  }, [router]);
+
+  const submit = useCallback(async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (!canSubmit || submissionLockRef.current || handoffRef.current) return;
+
+    const pending: PendingFirstTurn = {
+      submissionId: newSubmissionId(),
+      content: input,
+      requestedSkillId,
+      files: readyFiles.map((file) => ({
+        fileId: file.fileId!,
+        displayName: file.file.name,
+      })),
+      referencedFiles: referencedFiles.map((file) => ({
+        fileId: file.file_id,
+        displayName: file.original_name,
+      })),
+    };
+    const title = deriveFirstTurnTitle(
+      pending.content,
+      pending.files,
+      pending.referencedFiles,
+    );
+    if (!title) return;
+
+    setPhase("creating");
+    setHandoffError(null);
+    try {
+      const next = await beginFirstTurnHandoff({
+        lock: submissionLockRef,
+        existingHandoff: handoffRef.current,
+        pending,
+        title,
+        modelName: selectedModelId,
+        createSession: createChatSession,
+      });
+      if (!next) return;
+      handoffRef.current = next;
+      setHandoff(next);
+      setPhase("handoff_ready");
+      enterCreatedTask(next);
+    } catch (error) {
+      setPhase("idle");
+      toast.error(error instanceof Error ? error.message : "创建任务失败");
+    }
+  }, [
+    canSubmit,
+    enterCreatedTask,
+    input,
+    readyFiles,
+    referencedFiles,
+    requestedSkillId,
+    selectedModelId,
+  ]);
+
+  const handleFileSelect = useCallback(async (event: ChangeEvent<HTMLInputElement>) => {
+    if (phase !== "idle") return;
+    const files = Array.from(event.target.files || []);
+    if (files.length === 0) return;
+
+    const batchId = nextBatchId();
+    setAttachedFiles((current) => [
+      ...current,
+      ...files.map((file) => ({ file, batchId, uploading: true })),
+    ]);
+    try {
+      const results = await uploadChatFiles(files);
+      setAttachedFiles((current) => current.map((item) => {
+        if (item.batchId !== batchId) return item;
+        const index = files.indexOf(item.file);
+        const result = index >= 0 ? results[index] : undefined;
+        return result?.file_id
+          ? { ...item, fileId: result.file_id, uploading: false }
+          : { ...item, uploading: false, error: result?.error || "上传失败" };
+      }));
+    } catch {
+      setAttachedFiles((current) => current.map((item) => (
+        item.batchId === batchId
+          ? { ...item, uploading: false, error: "上传失败" }
+          : item
+      )));
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }, [phase]);
+
+  const addReferences = useCallback((files: LibraryFile[]) => {
+    if (phase !== "idle") return;
+    setReferencePickerOpen(false);
+    setReferencedFiles((current) => {
+      const seen = new Set(current.map((file) => file.file_id));
+      return [
+        ...current,
+        ...files.filter((file) => !seen.has(file.file_id)).map((file) => ({
+          file_id: file.file_id,
+          original_name: file.original_name,
+          is_searchable: file.is_searchable,
+          visibility_scope: file.visibility_scope,
+          storage_status: file.storage_status,
+        })),
+      ];
+    });
+  }, [phase]);
+
+  const referencedFileIds = useMemo(
+    () => new Set(referencedFiles.map((file) => file.file_id)),
+    [referencedFiles],
+  );
+
+  const handleKeyDown = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && event.shiftKey && canSubmit) {
+      event.preventDefault();
+      void submit(event as unknown as FormEvent);
+    }
+  }, [canSubmit, submit]);
+
+  return (
+    <TooltipProvider delayDuration={300}>
+      <div className="flex h-full min-h-0 flex-col bg-background">
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto px-5 py-10">
+          <div className="w-full max-w-2xl text-center">
+            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-border-faint bg-surface-subtle text-primary shadow-sm">
+              <ClipboardList className="size-7" aria-hidden="true" />
+            </div>
+            <h1 className="mt-5 text-2xl font-semibold tracking-tight text-foreground">
+              开始一个新任务
+            </h1>
+            <p className="mx-auto mt-2 max-w-xl text-sm leading-7 text-muted-foreground">
+              输入你要完成的事情，或先添加文件和参考资料。发送后任务才会出现在左侧列表。
+            </p>
+            {phase !== "idle" ? (
+              <div className="mx-auto mt-5 flex max-w-md items-center justify-center gap-2 rounded-xl border border-border-faint bg-surface px-4 py-3 text-sm text-muted-foreground">
+                {phase === "creating" || phase === "navigating" ? (
+                  <Loader2 className="size-4 animate-spin text-primary" aria-hidden="true" />
+                ) : null}
+                <span>
+                  {phase === "creating" ? "正在创建任务…" : "任务已创建，正在进入…"}
+                </span>
+              </div>
+            ) : null}
+            {handoffError && handoff ? (
+              <div className="mx-auto mt-3 flex max-w-md flex-wrap items-center justify-between gap-3 rounded-xl border border-danger-border bg-danger-bg px-4 py-3 text-left text-sm text-danger-fg">
+                <span>{handoffError}</span>
+                <Button variant="outline" size="sm" onClick={() => enterCreatedTask(handoff)}>
+                  进入已创建任务
+                </Button>
+              </div>
+            ) : null}
+            {phase === "navigating" && handoff ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="mt-3"
+                onClick={() => enterCreatedTask(handoff)}
+              >
+                仍未跳转？进入已创建任务
+              </Button>
+            ) : null}
+          </div>
+        </div>
+
+        <ChatInputArea
+          input={input}
+          onInputChange={(event) => {
+            if (phase === "idle") setInput(event.target.value);
+          }}
+          onSubmit={(event) => void submit(event)}
+          onKeyDown={handleKeyDown}
+          onStop={() => undefined}
+          status="ready"
+          models={models}
+          currentModel={selectedModelId}
+          onModelChange={async (modelId) => {
+            if (phase === "idle") setSelectedModelId(modelId);
+          }}
+          skills={skills}
+          onSkillSelect={(prompt, skillId) => {
+            if (phase !== "idle") return;
+            setInput(prompt);
+            setRequestedSkillId(skillId);
+          }}
+          attachedFiles={attachedFiles}
+          onFileSelect={handleFileSelect}
+          onRemoveFile={(index) => {
+            if (phase === "idle") {
+              setAttachedFiles((current) => current.filter((_, itemIndex) => itemIndex !== index));
+            }
+          }}
+          fileInputRef={fileInputRef}
+          referencedFiles={referencedFiles}
+          onOpenReferencePicker={() => {
+            if (phase === "idle") setReferencePickerOpen(true);
+          }}
+          onRemoveReference={(fileId) => {
+            if (phase === "idle") {
+              setReferencedFiles((current) => current.filter((file) => file.file_id !== fileId));
+            }
+          }}
+          onClearContext={() => {
+            if (phase !== "idle") return;
+            setInput("");
+            setRequestedSkillId(undefined);
+            setAttachedFiles([]);
+            setReferencedFiles([]);
+          }}
+          messagesLength={0}
+          canSubmit={canSubmit}
+          hasUploadingFiles={hasUploadingFiles || hasParsingFiles}
+          inputPlaceholder="输入任务需求"
+        />
+
+        <ReferencedFilePicker
+          open={referencePickerOpen}
+          onClose={() => setReferencePickerOpen(false)}
+          onConfirm={addReferences}
+          alreadyReferencedIds={referencedFileIds}
+        />
+      </div>
+    </TooltipProvider>
+  );
+}
