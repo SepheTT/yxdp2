@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import secrets
 import shutil
@@ -63,8 +64,8 @@ from app.services.document_distillation_repair_service import (
 )
 from app.services.document_distillation_lifecycle_service import (
     activate_version, archive_version, compare_versions, create_document,
-    get_document, list_documents, list_events, list_versions, mark_in_review,
-    register_version, resolve_chat_context, resolve_document_set_chat_context,
+    get_current_derived_document, get_document, list_documents, list_events, list_versions, mark_in_review,
+    register_version, resolve_chat_context, resolve_current_source_run, resolve_document_set_chat_context,
 )
 from app.services.document_distillation_workspace_service import (
     get_document_workspace,
@@ -90,9 +91,16 @@ from app.services.document_parse_orchestrator_service import (
 )
 from app.services.document_source_coverage_service import CoverageStateConflict, apply_coverage_updates
 from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
+from app.services.document_source_retrieval_service import retry_document_source_index
+from app.services.document_targeted_derivation_service import (
+    create_targeted_derivation,
+    preview_targeted_scope,
+    set_targeted_status,
+)
 
 
 router = APIRouter(prefix="/document-distillation", tags=["document-distillation"])
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[4]
 WORKBENCH_ROOT = ROOT / "storage" / "document-distillation-workbench"
@@ -144,6 +152,10 @@ class HumanContentDecision(BaseModel):
     outlet_correctness: Optional[str] = None
     field_quality: Optional[str] = None
     pdf_spot_check_passed: bool = False
+    revised_statement_text: Optional[str] = None
+    reviewer_attested_source_support: bool = False
+    expected_item_hash: Optional[str] = None
+    expected_source_refs_hash: Optional[str] = None
     review_note: str = ""
 
 
@@ -268,13 +280,38 @@ class PublishReviewedVersionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     apply: bool = False
-    expected_current_version_id: Optional[str] = None
+    expected_current_version_id: str | None
     expected_scope_hash: Optional[str] = None
     expected_decisions_hash: Optional[str] = None
     expected_parse_run_id: Optional[str] = None
     expected_coverage_state_hash: Optional[str] = None
     expected_table_asset_hash: Optional[str] = None
     allow_coverage_regression: bool = False
+
+
+class TargetedScopePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    objective_text: str = Field(min_length=1)
+
+
+class CreateTargetedDerivationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    objective_text: str = Field(min_length=1)
+    objective_hash: str = Field(min_length=1)
+    source_run_id: str = Field(min_length=1)
+    parse_run_id: str = Field(min_length=1)
+    document_ir_hash: str = Field(min_length=1)
+    selected_structure_node_ids: list[str] = Field(min_length=1)
+    model_transmission_authorized: bool
+    expected_current_version_id: str | None
+
+
+class TargetedDerivationMutationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_current_version_id: str | None
 
 
 class SourceCoverageUpdate(BaseModel):
@@ -458,6 +495,8 @@ PHASE_B_ERROR_MESSAGES = {
     "distilled_publish_coverage_state_drift": "覆盖状态已变化，请刷新页面后重新预览。",
     "distilled_publish_table_asset_drift": "表格资产已变化，请刷新页面后重新预览。",
     "distilled_publish_version_drift": "已发布版本与当前审核依据不一致，请刷新页面。",
+    "targeted_model_route_required": "尚未配置文档定向整理模型，请先配置 document_distillation_extract 任务路由。",
+    "targeted_model_route_drift": "文档定向整理模型路由已经变化，请刷新范围并重新授权。",
 }
 
 
@@ -617,6 +656,19 @@ def _map_exception(exc: Exception) -> HTTPException:
         "distilled_run_already_registered",
         "redistill_related_scope_required",
         "remediation_case_not_redistill",
+        "source_reparse_required",
+        "targeted_draft_already_active",
+        "targeted_source_stale",
+        "targeted_scope_stale",
+        "targeted_unit_state_stale",
+        "targeted_unit_artifact_drift",
+        "targeted_unit_artifact_missing",
+        "targeted_units_incomplete",
+        "targeted_candidate_mapping_drift",
+        "targeted_source_ref_invalid",
+        "targeted_draft_conflict",
+        "current_version_conflict",
+        "table_structure_untrusted",
     }:
         return _api_error(409, text, PHASE_B_ERROR_MESSAGES.get(text))
     if text.endswith("_not_found") or text.endswith("_missing"):
@@ -645,6 +697,18 @@ def _map_exception(exc: Exception) -> HTTPException:
         "repair_retraction_evidence_forbidden",
         "repair_retraction_source_refs_forbidden",
         "redistill_mode_invalid",
+        "targeted_objective_required",
+        "targeted_objective_hash_mismatch",
+        "targeted_scope_empty",
+        "model_transmission_not_authorized",
+        "targeted_model_forbidden",
+        "targeted_reviewer_model_forbidden",
+        "targeted_status_invalid",
+        "targeted_run_required",
+        "revised_statement_action_invalid",
+        "revised_statement_empty",
+        "revised_statement_unchanged",
+        "revised_statement_attestation_required",
     }:
         return _api_error(400, text)
     if text.startswith("distilled_") or text.startswith("document_version_") or text.startswith("repair_version_"):
@@ -667,7 +731,7 @@ def _map_exception(exc: Exception) -> HTTPException:
             status = 400
         if exc.code in {"source_clearance_blocked", "phi_input_forbidden", "run_path_forbidden"}:
             status = 403
-        return _api_error(status, exc.code)
+        return _api_error(status, exc.code, PHASE_B_ERROR_MESSAGES.get(exc.code))
     if "decision_pack_required" in text:
         return _api_error(400, "decision_pack_required")
     if "collection_id_required" in text:
@@ -731,8 +795,117 @@ def api_document_distillation_document_remediation_cases(
         raise _map_exception(exc) from exc
 
 
+@router.post("/documents/{document_id}/source-index/retry")
+def api_retry_document_source_index(
+    document_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        with get_conn() as conn:
+            source = resolve_current_source_run(conn, document_id)
+            result = retry_document_source_index(
+                conn,
+                run_dir=_resolve_run_dir(str(source["source_run_id"])),
+                document_id=document_id,
+                source_run_id=str(source["source_run_id"]),
+                parse_run_id=str(source["parse_run_id"]),
+                document_ir_hash=str(source["document_ir_hash"]),
+            )
+            conn.rollback()
+        return _ok(
+            {
+                "document_id": document_id,
+                "source_run_id": source["source_run_id"],
+                "parse_run_id": source["parse_run_id"],
+                "document_ir_hash": source["document_ir_hash"],
+                "source_readiness": result,
+            }
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/targeted-scope-preview")
+def api_preview_targeted_scope(
+    document_id: str,
+    payload: TargetedScopePreviewRequest,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        with get_conn() as conn:
+            result = preview_targeted_scope(
+                conn,
+                document_id=document_id,
+                objective_text=payload.objective_text,
+            )
+            conn.rollback()
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/targeted-derivations")
+def api_create_targeted_derivation(
+    document_id: str,
+    payload: CreateTargetedDerivationRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            result = create_targeted_derivation(
+                conn,
+                document_id=document_id,
+                objective_text=payload.objective_text,
+                objective_hash=payload.objective_hash,
+                source_run_id=payload.source_run_id,
+                parse_run_id=payload.parse_run_id,
+                document_ir_hash=payload.document_ir_hash,
+                selected_structure_node_ids=payload.selected_structure_node_ids,
+                model_transmission_authorized=payload.model_transmission_authorized,
+                expected_current_version_id=payload.expected_current_version_id,
+                created_by=current_user.user_id,
+            )
+            conn.commit()
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/targeted-derivations/{run_id}/discard")
+def api_discard_targeted_derivation(
+    document_id: str,
+    run_id: str,
+    payload: TargetedDerivationMutationRequest,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        with get_conn() as conn:
+            document = get_document(conn, document_id, lock=True)
+            current = fetch_one(
+                conn,
+                """SELECT version_id FROM distilled_document_versions
+                   WHERE document_id=%s AND lifecycle_status='current' FOR UPDATE""",
+                (document_id,),
+            )
+            current_id = str((current or {}).get("version_id") or "") or None
+            if current_id != payload.expected_current_version_id:
+                raise ValueError("current_version_conflict")
+            result = set_targeted_status(
+                run_id,
+                "discarded",
+                expected_document_id=str(document["document_id"]),
+            )
+            conn.commit()
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
 @router.post("/intakes")
-def api_document_distillation_intake(
+async def api_document_distillation_intake(
     file: UploadFile = File(...),
     source_title: str = Form(...),
     source_doc_type: str = Form("other"),
@@ -800,11 +973,12 @@ def api_document_distillation_intake(
                 phi_attestation=phi_attestation,
                 parse_strategy=parse_strategy,
                 ocr_transmission_authorized=ocr_transmission_authorized,
-                model_transmission_authorized=model_transmission_authorized,
-                model_id=model_id,
-                reviewer_model_id=reviewer_model_id,
-                review_mode=review_mode,
+                model_transmission_authorized=False,
+                model_id="",
+                reviewer_model_id="",
+                review_mode="human_only",
                 created_by=current_user.user_id,
+                run_kind="source_ingest",
             )
             bind_document_governance(
                 run_dir,
@@ -812,15 +986,16 @@ def api_document_distillation_intake(
                 logical_source_key=str(document["logical_source_key"]),
                 parent_version_id=parent_version_id,
             )
-            bind_model_authorization(run_dir)
             conn.commit()
+        enqueue_result = await enqueue_document_distillation(run_id)
         return _ok(
             {
                 "document_id": document["document_id"],
                 "run_id": run_id,
                 "source_title": manifest["source_title"],
-                "stage": "prepared",
-                "next_action": "preflight",
+                "stage": str(enqueue_result.get("stage") or "queued"),
+                "next_action": "refresh",
+                "source_readiness": None,
             }
         )
     except Exception as exc:  # noqa: BLE001
@@ -1401,6 +1576,22 @@ def api_get_distilled_document(document_id: str, _current_user: CurrentUser = De
     except Exception as exc: raise _map_exception(exc) from exc
 
 
+@router.get("/documents/{document_id}/current-derived")
+def api_get_current_derived_document(
+    document_id: str,
+    response: Response,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        with get_conn() as conn:
+            result = get_current_derived_document(conn, document_id)
+        response.headers["Cache-Control"] = "no-store"
+        return ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
 @router.post("/documents/{document_id}/versions")
 def api_register_distilled_version(document_id: str, payload: RegisterDistilledVersionRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
     try:
@@ -1492,15 +1683,25 @@ def api_publish_reviewed_distillation_version(
     current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
     try:
-        if payload.apply and not all(
-            [payload.expected_parse_run_id, payload.expected_coverage_state_hash, payload.expected_table_asset_hash]
+        run_dir = _resolve_run_dir(run_id)
+        manifest = load_pipeline_manifest(run_dir)
+        if (
+            payload.apply
+            and manifest.get("run_kind") != "targeted_derivation"
+            and not all(
+                [
+                    payload.expected_parse_run_id,
+                    payload.expected_coverage_state_hash,
+                    payload.expected_table_asset_hash,
+                ]
+            )
         ):
             raise ValueError("distilled_publish_expected_coverage_required")
         with get_conn() as conn:
             result = publish_reviewed_distillation_version(
                 conn,
                 document_id=document_id,
-                run_dir=_resolve_run_dir(run_id),
+                run_dir=run_dir,
                 actor_user_id=current_user.user_id,
                 expected_current_version_id=payload.expected_current_version_id,
                 expected_scope_hash=payload.expected_scope_hash,
@@ -1513,6 +1714,24 @@ def api_publish_reviewed_distillation_version(
             )
             if payload.apply:
                 conn.commit()
+                if manifest.get("run_kind") == "targeted_derivation":
+                    try:
+                        set_targeted_status(
+                            run_id,
+                            "published",
+                            expected_document_id=document_id,
+                        )
+                    except Exception:  # noqa: BLE001 - database commit is authoritative
+                        logger.exception(
+                            "targeted publish committed but manifest status sync failed "
+                            "document_id=%s run_id=%s version_id=%s",
+                            document_id,
+                            run_id,
+                            result.get("version_id"),
+                        )
+                        result["artifact_sync_warning"] = (
+                            "targeted_status_manifest_sync_failed"
+                        )
                 result = finalize_deferred_semantic_projection(result)
                 result.update({"committed": True, "rolled_back": False, "dry_run": False})
             else:
@@ -1521,6 +1740,15 @@ def api_publish_reviewed_distillation_version(
                 result.update({"committed": False, "rolled_back": True, "dry_run": True, "writes_db": False})
         return _ok(result)
     except Exception as exc:  # noqa: BLE001
+        if str(exc) == "targeted_source_stale":
+            try:
+                set_targeted_status(
+                    run_id,
+                    "source_stale",
+                    expected_document_id=document_id,
+                )
+            except Exception:  # noqa: BLE001 - preserve the publish error
+                pass
         raise _map_exception(exc) from exc
 
 
@@ -1535,7 +1763,7 @@ def api_distilled_version_events(document_id: str, _current_user: CurrentUser = 
 def api_create_current_document_chat(document_id: str, payload: CreateDocumentChatRequest, current_user: CurrentUser = Depends(require_role("admin"))) -> dict[str, Any]:
     try:
         with get_conn() as conn:
-            context = resolve_chat_context(conn, document_id)
+            context = resolve_chat_context(conn, document_id, lock=True)
             session = create_session(conn, user_id=current_user.user_id, title=f"问文档：{context['document_title']}", model_name=payload.model_name, document_context=context)
         return _ok(session)
     except Exception as exc: raise _map_exception(exc) from exc

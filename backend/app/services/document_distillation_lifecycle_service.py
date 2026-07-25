@@ -248,15 +248,108 @@ def current_version(conn: Any, document_id: str, *, require_consumable: bool = T
     return row
 
 
-def resolve_chat_context(conn: Any, document_id: str) -> dict[str, Any]:
-    doc = get_document(conn, document_id)
-    version = current_version(conn, document_id)
+def _source_parse_context(conn: Any, parse_row: dict[str, Any]) -> dict[str, Any]:
+    from app.retrieval.pg_fts import get_retrieval_chunks_table
+
+    table_name = get_retrieval_chunks_table()
+    source_run_id = str(parse_row.get("distillation_run_id") or "")
+    chunk_count = int(
+        (
+            fetch_one(
+                conn,
+                f"""SELECT COUNT(*) AS n FROM {table_name}
+                    WHERE run_id=%s AND source_scope='document_source'
+                      AND is_searchable IS TRUE""",
+                (source_run_id,),
+            )
+            or {}
+        ).get("n")
+        or 0
+    )
+    return {
+        "document_id": str(parse_row.get("document_id") or ""),
+        "source_run_id": source_run_id,
+        "parse_run_id": str(parse_row.get("parse_run_id") or ""),
+        "document_ir_hash": str(parse_row.get("document_ir_hash") or ""),
+        "source_file_id": str(parse_row.get("source_file_id") or ""),
+        "source_file_sha256": str(parse_row.get("source_file_sha256") or ""),
+        "parse_status": str(parse_row.get("parse_status") or ""),
+        "source_index_status": "ready" if chunk_count > 0 else "failed",
+        "source_chunk_count": chunk_count,
+    }
+
+
+def resolve_current_source_run(conn: Any, document_id: str, *, lock: bool = False) -> dict[str, Any]:
+    """Resolve the newest successful parse identity for a document.
+
+    The parse table is the identity/order authority.  Filesystem mtimes and
+    derivation run mtimes are deliberately excluded.
+    """
+    get_document(conn, document_id, lock=lock)
+    parse_row = fetch_one(
+        conn,
+        """SELECT p.*
+           FROM document_parse_runs p
+           JOIN files f ON f.file_id=p.source_file_id
+           WHERE p.document_id=%s
+             AND p.parse_status='success'
+             AND NULLIF(BTRIM(p.document_ir_hash),'') IS NOT NULL
+             AND f.file_sha256=p.source_file_sha256
+           ORDER BY p.created_at DESC,p.parse_run_id DESC
+           LIMIT 1""",
+        (document_id,),
+    )
+    if not parse_row:
+        raise ValueError("source_run_not_ready")
+    return _source_parse_context(conn, parse_row)
+
+
+def _source_for_version(conn: Any, version: dict[str, Any]) -> dict[str, Any]:
+    parse_run_id = str(version.get("parse_run_id") or "")
+    if not parse_run_id:
+        raise ValueError("source_run_not_ready")
+    row = fetch_one(
+        conn,
+        """SELECT p.* FROM document_parse_runs p
+           JOIN files f ON f.file_id=p.source_file_id
+           WHERE p.parse_run_id=%s AND p.document_id=%s
+             AND p.parse_status='success'
+             AND f.file_sha256=p.source_file_sha256""",
+        (parse_run_id, version["document_id"]),
+    )
+    if not row:
+        raise ValueError("source_run_not_ready")
+    return _source_parse_context(conn, row)
+
+
+def resolve_chat_context(conn: Any, document_id: str, *, lock: bool = False) -> dict[str, Any]:
+    doc = get_document(conn, document_id, lock=lock)
+    version = fetch_one(
+        conn,
+        "SELECT * FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current'",
+        (document_id,),
+    )
+    if not version:
+        source = resolve_current_source_run(conn, document_id, lock=False)
+        if int(source["source_chunk_count"]) <= 0:
+            raise ValueError("document_source_index_unavailable")
+        return {
+            "context_type": "document_source_qa",
+            "document_id": document_id,
+            "document_title": doc["title"],
+            "source_title": doc["title"],
+            "retrieval_mode": "document_source",
+            **source,
+        }
+    _validate_binding(conn, version, require_consumable=True)
     context = {"context_type": "distilled_document_validation", "document_id": document_id, "document_title": doc["title"], "source_title": doc["title"], "version_id": version["version_id"],
             "version_number": version["version_number"], "run_id": version["run_id"], "collection_id": version["collection_id"],
             "source_manifest_id": version["source_manifest_id"], "scope_hash": version.get("scope_hash"),
             "collection_content_hash": version.get("collection_content_hash"),
             "retrieval_mode": "explicit_document_lexical_v1"}
     if version.get("parse_run_id"):
+        source = _source_for_version(conn, version)
+        context.update(source)
         kb_doc_id = projected_kb_doc_id(str(version["version_id"]))
         projection = fetch_one(
             conn,
@@ -270,6 +363,207 @@ def resolve_chat_context(conn: Any, document_id: str) -> dict[str, Any]:
         context["kb_doc_id"] = kb_doc_id
         context["retrieval_mode"] = "explicit_document_exact_kb_v2"
     return context
+
+
+def get_current_derived_document(conn: Any, document_id: str) -> dict[str, Any]:
+    document = get_document(conn, document_id)
+    version = fetch_one(
+        conn,
+        """SELECT * FROM distilled_document_versions
+           WHERE document_id=%s AND lifecycle_status='current'""",
+        (document_id,),
+    )
+    if not version:
+        return {
+            "document_id": document_id,
+            "document_title": document.get("title"),
+            "current_version": None,
+            "objective": None,
+            "source": None,
+            "sections": [],
+            "item_count": 0,
+        }
+    collection = fetch_one(
+        conn,
+        """SELECT source_summary_json FROM knowledge_item_collections
+           WHERE collection_id=%s""",
+        (version["collection_id"],),
+    )
+    if not collection:
+        raise ValueError("distilled_version_collection_not_found")
+    source_summary = (
+        json.loads(collection.get("source_summary_json") or "{}")
+        if not isinstance(collection.get("source_summary_json"), dict)
+        else dict(collection["source_summary_json"])
+    )
+    parse_row = fetch_one(
+        conn,
+        """SELECT parse_run_id,distillation_run_id,document_ir_hash,
+                  source_file_id,source_file_sha256
+           FROM document_parse_runs WHERE parse_run_id=%s""",
+        (version.get("parse_run_id"),),
+    )
+    if not parse_row:
+        raise ValueError("document_source_parse_missing")
+    rows = fetch_all(
+        conn,
+        """SELECT item_id,item_type,claim_text,source_refs_json,
+                  review_decision_json
+           FROM knowledge_items
+           WHERE collection_id=%s AND review_status='approved' AND stale IS FALSE
+           ORDER BY item_id""",
+        (version["collection_id"],),
+    )
+    sections_by_label: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        refs = (
+            json.loads(row.get("source_refs_json") or "[]")
+            if not isinstance(row.get("source_refs_json"), list)
+            else list(row["source_refs_json"])
+        )
+        decision = (
+            json.loads(row.get("review_decision_json") or "{}")
+            if not isinstance(row.get("review_decision_json"), dict)
+            else dict(row["review_decision_json"])
+        )
+        section_label = next(
+            (
+                str(ref.get("section") or "").strip()
+                for ref in refs
+                if isinstance(ref, dict) and str(ref.get("section") or "").strip()
+            ),
+            "未分组",
+        )
+        pages = sorted(
+            {
+                int(ref["page_no"])
+                for ref in refs
+                if isinstance(ref, dict) and ref.get("page_no") is not None
+            }
+        )
+        evidence = [
+            {
+                "page_no": ref.get("page_no"),
+                "quote_text": str(ref.get("quote_text") or ""),
+                "quote_hash": str(ref.get("quote_hash") or ""),
+                "paragraph_id": str(ref.get("paragraph_id") or ""),
+                "source_chunk_id": str(ref.get("source_chunk_id") or ""),
+                "document_block_id": str(ref.get("document_block_id") or ""),
+                "table_id": str(ref.get("table_id") or "") or None,
+                "row_id": str(ref.get("row_id") or "") or None,
+                "cell_ids": list(ref.get("cell_ids") or []),
+                "cell_header_paths": (
+                    dict(ref.get("cell_header_paths") or {})
+                    if isinstance(ref.get("cell_header_paths"), dict)
+                    else {}
+                ),
+            }
+            for ref in refs
+            if isinstance(ref, dict)
+        ]
+        item = {
+            "item_id": str(row["item_id"]),
+            "item_type": str(row.get("item_type") or "other"),
+            "original_statement_text": str(
+                decision.get("original_statement_text")
+                or row.get("claim_text")
+                or ""
+            ),
+            "statement_text": str(row.get("claim_text") or ""),
+            "review_action": str(decision.get("action") or "accept"),
+            "was_edited": bool(
+                str(decision.get("revised_statement_text") or "").strip()
+            ),
+            "page_numbers": pages,
+            "evidence": evidence,
+        }
+        section = sections_by_label.setdefault(
+            section_label,
+            {"section": section_label, "page_numbers": set(), "items": []},
+        )
+        section["page_numbers"].update(pages)
+        section["items"].append(item)
+    sections = sorted(
+        (
+            {
+                **section,
+                "page_numbers": sorted(section["page_numbers"]),
+                "items": sorted(
+                    section["items"],
+                    key=lambda item: (
+                        item["page_numbers"][0]
+                        if item["page_numbers"]
+                        else 10**9,
+                        item["item_id"],
+                    ),
+                ),
+            }
+            for section in sections_by_label.values()
+        ),
+        key=lambda section: (
+            section["page_numbers"][0] if section["page_numbers"] else 10**9,
+            section["section"],
+        ),
+    )
+    return {
+        "document_id": document_id,
+        "document_title": document.get("title"),
+        "current_version": {
+            "version_id": version["version_id"],
+            "version_number": version["version_number"],
+            "collection_id": version["collection_id"],
+            "published_at": version.get("activated_at") or version.get("updated_at"),
+        },
+        "objective": {
+            "text": str(source_summary.get("objective_text") or ""),
+            "hash": str(source_summary.get("objective_hash") or ""),
+        },
+        "source": {
+            "source_run_id": str(
+                source_summary.get("source_run_id")
+                or parse_row.get("distillation_run_id")
+                or ""
+            ),
+            "parse_run_id": str(parse_row.get("parse_run_id") or ""),
+            "document_ir_hash": str(parse_row.get("document_ir_hash") or ""),
+            "source_file_id": str(parse_row.get("source_file_id") or ""),
+            "source_file_sha256": str(
+                parse_row.get("source_file_sha256") or ""
+            ),
+        },
+        "sections": sections,
+        "item_count": len(rows),
+    }
+
+
+def validate_pinned_source_context(conn: Any, context: dict[str, Any]) -> dict[str, Any]:
+    if context.get("context_type") != "document_source_qa":
+        raise ValueError("document_source_context_invalid")
+    document_id = str(context.get("document_id") or "")
+    get_document(conn, document_id)
+    parse_row = fetch_one(
+        conn,
+        """SELECT p.* FROM document_parse_runs p
+           JOIN files f ON f.file_id=p.source_file_id
+           WHERE p.parse_run_id=%s AND p.distillation_run_id=%s
+             AND p.document_id=%s AND p.parse_status='success'
+             AND f.file_id=%s AND f.file_sha256=%s""",
+        (
+            str(context.get("parse_run_id") or ""),
+            str(context.get("source_run_id") or ""),
+            document_id,
+            str(context.get("source_file_id") or ""),
+            str(context.get("source_file_sha256") or ""),
+        ),
+    )
+    if not parse_row:
+        raise ValueError("document_source_context_mismatch")
+    if str(parse_row.get("document_ir_hash") or "") != str(context.get("document_ir_hash") or ""):
+        raise ValueError("document_source_context_mismatch")
+    resolved = _source_parse_context(conn, parse_row)
+    if int(resolved["source_chunk_count"]) <= 0:
+        raise ValueError("document_source_index_unavailable")
+    return resolved
 
 
 def resolve_document_set_chat_context(conn: Any, document_ids: list[str]) -> dict[str, Any]:
@@ -302,6 +596,16 @@ def validate_pinned_context(conn: Any, context: dict[str, Any]) -> dict[str, Any
     if not context_hash or not version_hash or context_hash != version_hash:
         raise ValueError("document_context_content_hash_mismatch")
     if version.get("parse_run_id"):
+        source = _source_for_version(conn, version)
+        for key in (
+            "source_run_id",
+            "parse_run_id",
+            "document_ir_hash",
+            "source_file_id",
+            "source_file_sha256",
+        ):
+            if str(context.get(key) or "") != str(source.get(key) or ""):
+                raise ValueError("document_source_context_mismatch")
         expected_kb_doc_id = projected_kb_doc_id(str(version["version_id"]))
         if str(context.get("kb_doc_id") or "") != expected_kb_doc_id:
             raise ValueError("document_context_kb_doc_mismatch")
@@ -326,7 +630,7 @@ def upgrade_legacy_pinned_context(conn: Any, context: dict[str, Any]) -> dict[st
     compatibility step is deliberately separate and only runs when every
     immutable version identity already matches the current pinned version.
     """
-    if str(context.get("collection_content_hash") or ""):
+    if str(context.get("collection_content_hash") or "") and str(context.get("source_run_id") or ""):
         return context
     document_id = str(context.get("document_id") or "").strip()
     if not document_id:
@@ -336,7 +640,17 @@ def upgrade_legacy_pinned_context(conn: Any, context: dict[str, Any]) -> dict[st
     if any(str(context.get(key) or "") != str(fresh.get(key) or "") for key in identity_keys):
         return context
     upgraded = dict(context)
-    for key in ("collection_content_hash", "kb_doc_id", "scope_hash", "retrieval_mode"):
+    for key in (
+        "collection_content_hash",
+        "kb_doc_id",
+        "scope_hash",
+        "retrieval_mode",
+        "source_run_id",
+        "parse_run_id",
+        "document_ir_hash",
+        "source_file_id",
+        "source_file_sha256",
+    ):
         if key in fresh and not upgraded.get(key):
             upgraded[key] = fresh[key]
     return upgraded

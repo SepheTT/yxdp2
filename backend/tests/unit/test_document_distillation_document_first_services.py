@@ -12,6 +12,28 @@ from app.services import document_distillation_workspace_service as workspace
 
 
 class DocumentFirstWorkspaceServiceTests(unittest.TestCase):
+    def test_legacy_parse_owner_is_projected_as_ready_source_not_old_distillation(self) -> None:
+        projected = workspace._current_source_projection(  # noqa: SLF001
+            {
+                "run_id": "legacy-run",
+                "run_kind": "legacy_full",
+                "stage": "coverage_blocked",
+                "next_action": "remediate_coverage",
+                "candidate_count": 207,
+            },
+            {
+                "source_run_id": "legacy-run",
+                "source_file_id": "file-1",
+                "source_chunk_count": 314,
+            },
+        )
+
+        self.assertEqual("source_ingest", projected["run_kind"])
+        self.assertEqual("source_ready", projected["stage"])
+        self.assertEqual("ask_document", projected["next_action"])
+        self.assertEqual(0, projected["candidate_count"])
+        self.assertEqual(314, projected["completed_units"])
+
     def test_scan_isolates_corrupt_runs_and_ignores_symlink_escape(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "workbench"
@@ -46,6 +68,96 @@ class DocumentFirstWorkspaceServiceTests(unittest.TestCase):
         self.assertEqual("审核候选内容", result["documents"][0]["current_task"])
         self.assertEqual(3, result["documents"][0]["pending_review_count"])
         self.assertEqual("legacy-run", result["unregistered_runs"][0]["run_id"])
+
+    def test_workspace_exposes_queued_source_as_processing_not_index_failure(self) -> None:
+        runs = [
+            {
+                "run_id": "source-run",
+                "document_id": "doc-1",
+                "run_kind": "source_ingest",
+                "stage": "queued",
+                "next_action": "refresh",
+                "candidate_count": 0,
+                "decided_count": 0,
+                "updated_at": "2026-07-25",
+            }
+        ]
+        documents = [
+            {
+                "document_id": "doc-1",
+                "title": "Guideline",
+                "source_authority": "Authority",
+                "current_version_id": None,
+                "current_version_number": None,
+                "current_run_id": None,
+                "updated_at": "2026-07-25",
+            }
+        ]
+        with patch.object(workspace, "_scan_runs", return_value=runs), patch.object(
+            workspace,
+            "fetch_all",
+            return_value=documents,
+        ), patch.object(
+            workspace,
+            "_document_case_counts",
+            return_value={},
+        ), patch.object(
+            workspace,
+            "resolve_current_source_run",
+            side_effect=ValueError("source_run_not_ready"),
+        ):
+            result = workspace.list_workspace_documents(MagicMock(), Path("/unused"))
+
+        row = result["documents"][0]
+        self.assertEqual("processing", row["source_status"])
+        self.assertEqual("source_index_failed", row["chat_status"])
+        self.assertEqual("等待原文解析完成", row["current_task"])
+        self.assertEqual("source-run", row["source_run"]["run_id"])
+
+    def test_workspace_treats_current_derivation_as_published_not_pending(self) -> None:
+        runs = [
+            {
+                "run_id": "target-run",
+                "document_id": "doc-1",
+                "run_kind": "targeted_derivation",
+                "targeted_status": "review_pending",
+                "stage": "completed",
+                "next_action": "review_content",
+                "candidate_count": 12,
+                "decided_count": 0,
+                "updated_at": "2026-07-25",
+            }
+        ]
+        documents = [
+            {
+                "document_id": "doc-1",
+                "title": "Guideline",
+                "source_authority": "Authority",
+                "current_version_id": "version-1",
+                "current_version_number": 1,
+                "current_run_id": "target-run",
+                "updated_at": "2026-07-25",
+            }
+        ]
+        with patch.object(workspace, "_scan_runs", return_value=runs), patch.object(
+            workspace,
+            "fetch_all",
+            return_value=documents,
+        ), patch.object(
+            workspace,
+            "_document_case_counts",
+            return_value={},
+        ), patch.object(
+            workspace,
+            "resolve_current_source_run",
+            return_value={"source_run_id": "source-run", "source_chunk_count": 4},
+        ):
+            result = workspace.list_workspace_documents(MagicMock(), Path("/unused"))
+
+        row = result["documents"][0]
+        self.assertEqual("published", row["derivation_status"])
+        self.assertEqual(0, row["pending_review_count"])
+        self.assertEqual("查看当前版本", row["current_task"])
 
 
 class DocumentFirstPublishServiceTests(unittest.TestCase):

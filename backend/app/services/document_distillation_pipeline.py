@@ -45,6 +45,7 @@ SUPPORTED_ARTIFACT_MODES = {ARTIFACT_MODE, SCOPE_ARTIFACT_MODE}
 PROMPT_VERSION = "document_distillation_extract/v3c.3"
 SCOPE_PROMPT_VERSION = "document_distillation_extract/scope-driven-v1.4"
 REVIEW_PROMPT_VERSION = "document_distillation_review/v3c"
+DOCUMENT_DISTILLATION_EXTRACT_TASK = "document_distillation_extract"
 DOCUMENT_DISTILLATION_QUEUE = "arq:document_distillation"
 SCOPE_ITEMS_PER_CALL = 3
 MAX_TABLE_SCOPE_CALLS = 12
@@ -184,6 +185,7 @@ def create_run_manifest(
     reviewer_model_id: str = "",
     review_mode: str = "human_only",
     created_by: str,
+    run_kind: str = "legacy_full",
 ) -> dict[str, Any]:
     clearance = str(source_clearance or "").strip()
     if clearance not in ALLOWED_CLEARANCE:
@@ -203,6 +205,7 @@ def create_run_manifest(
         "schema_version": PIPELINE_SCHEMA_VERSION,
         "artifact_mode": SCOPE_ARTIFACT_MODE,
         "run_id": run_dir.name,
+        "run_kind": run_kind if run_kind in {"legacy_full", "source_ingest", "targeted_derivation"} else "legacy_full",
         "source_id": f"document:{file_row['file_id']}",
         "source_file_id": str(file_row["file_id"]),
         "source_file_sha256": str(file_row.get("file_sha256") or ""),
@@ -253,6 +256,7 @@ def bind_document_governance(
                 if current and current != binding[key]:
                     raise DocumentDistillationError("document_governance_binding_conflict")
         manifest["document_governance"] = binding
+        manifest["document_id"] = binding["document_id"]
         _atomic_write_json(run_dir / "source_manifest.json", manifest)
         return binding
 
@@ -618,6 +622,32 @@ def _target_snapshot(target: ChatCompletionTarget) -> dict[str, Any]:
     }
 
 
+def require_exact_task_route(
+    conn: Any,
+    *,
+    task_name: str,
+    capability: str = "chat",
+) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        """
+        SELECT r.task_name,r.capability,m.model_id,m.model_alias,m.model_name,
+               m.capabilities,p.provider_id,p.provider_name
+        FROM llm_task_routing r
+        JOIN llm_model_registry m ON m.model_id=r.model_id
+        JOIN llm_provider p ON p.provider_id=m.provider_id
+        WHERE r.task_name=%s
+          AND r.capability=%s
+          AND m.status='enabled'
+          AND p.status='enabled'
+        """,
+        (task_name, capability),
+    )
+    if not row:
+        raise DocumentDistillationError("targeted_model_route_required")
+    return row
+
+
 def resolve_attempt_targets(
     manifest: dict[str, Any],
     *,
@@ -630,8 +660,14 @@ def resolve_attempt_targets(
         raise DocumentDistillationError("model_registry_required")
     if require_authorization and not manifest.get("model_transmission_authorized"):
         raise DocumentDistillationError("model_transmission_not_authorized")
+    exact_distiller_route: dict[str, Any] | None = None
     with get_conn() as conn:
         config_version = get_config_version(conn)
+        if manifest.get("run_kind") == "targeted_derivation":
+            exact_distiller_route = require_exact_task_route(
+                conn,
+                task_name=DOCUMENT_DISTILLATION_EXTRACT_TASK,
+            )
         conn.rollback()
     base_context = {
         "source_kind": "document_distillation",
@@ -640,10 +676,18 @@ def resolve_attempt_targets(
         "config_version": config_version,
     }
     distiller = resolve_chat_completion_target(
-        task_name="document_distillation_extract",
+        task_name=DOCUMENT_DISTILLATION_EXTRACT_TASK,
         model_override=str(manifest.get("model_id") or "") or None,
         source_context={**base_context, "stage": "distilling"},
     )
+    if exact_distiller_route and (
+        distiller.resolved is None
+        or str(distiller.resolved.model_id)
+        != str(exact_distiller_route.get("model_id") or "")
+        or str(distiller.resolved.provider_id)
+        != str(exact_distiller_route.get("provider_id") or "")
+    ):
+        raise DocumentDistillationError("targeted_model_route_drift")
     reviewer: ChatCompletionTarget | None = None
     if manifest.get("review_mode") == "second_model_suggestion":
         reviewer = resolve_chat_completion_target(
@@ -679,6 +723,7 @@ def bind_model_authorization(run_dir: Path) -> dict[str, Any]:
 def prepare_preflight(run_dir: Path) -> dict[str, Any]:
     with run_lock(run_dir):
         manifest = load_manifest(run_dir)
+        source_only = manifest.get("run_kind") == "source_ingest"
         scope_mode = manifest.get("artifact_mode") == SCOPE_ARTIFACT_MODE
         manifest["prompt_version"] = SCOPE_PROMPT_VERSION if scope_mode else PROMPT_VERSION
         if manifest["source_clearance"] == "blocked" or manifest.get("phi_attestation"):
@@ -689,8 +734,11 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
         parse_plan = dict(((getattr(parsed, "metadata", None) or {}).get("parse_plan") or {}))
         manifest["parse_run_id"] = parse_orchestrator.parse_run_id_for(manifest)
         units = [] if scope_mode else build_units(manifest, packet)
-        distiller, reviewer, snapshots = resolve_attempt_targets(manifest)
-        del distiller, reviewer
+        if source_only:
+            snapshots: dict[str, Any] = {"config_version": None, "distiller": None, "reviewer": None}
+        else:
+            distiller, reviewer, snapshots = resolve_attempt_targets(manifest)
+            del distiller, reviewer
         packet_path = run_dir / "source_packet.json"
         prompt_path = ROOT / "backend" / "app" / "llm" / "prompts" / "tasks" / "document_distillation_extract.md"
         _atomic_write_json(packet_path, packet)
@@ -802,8 +850,10 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
             source_index_receipt = source_retrieval_engine.index_document_source_run(
                 document_ir,
                 run_id=run_dir.name,
-                document_id=str(manifest.get("document_id") or ""),
+                document_id=str((manifest.get("document_governance") or {}).get("document_id") or manifest.get("document_id") or ""),
                 file_id=str(manifest.get("source_file_id") or ""),
+                parse_run_id=str(manifest.get("parse_run_id") or ""),
+                document_ir_hash=str(manifest.get("document_ir_hash") or ""),
                 run_dir=run_dir,
             )
         except Exception as exc:  # source parsing remains valid when retrieval indexing is unavailable
@@ -827,7 +877,7 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
             "failed_page_count": ingestion["failed_pages"],
             "unit_count": len(units),
             "estimated_input_tokens": sum(unit["estimated_input_tokens"] for unit in units),
-            "distiller_model_alias": snapshots["distiller"]["model_alias"],
+            "distiller_model_alias": (snapshots.get("distiller") or {}).get("model_alias", ""),
             "reviewer_model_alias": (snapshots.get("reviewer") or {}).get("model_alias", ""),
             "ingestion_gate_passed": True,
             "parse_run_id": manifest["parse_run_id"],
@@ -838,13 +888,32 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
             "document_source_retrieval": source_index_receipt,
             "table_structure_proven": bool(document_ir["metrics"]["table_count"])
             and document_ir["metrics"]["structured_table_count"] == document_ir["metrics"]["table_count"],
-            **({"structure": structure_map["metrics"], "scope_confirmation_required": True} if scope_mode else {}),
+            **(
+                {
+                    "structure": structure_map["metrics"],
+                    "scope_confirmation_required": not source_only,
+                }
+                if scope_mode
+                else {}
+            ),
         }
         _atomic_write_json(run_dir / "preflight.json", preflight)
         write_state(
             run_dir,
-            stage="scope_pending" if scope_mode else "preflight_passed",
-            status="ready",
+            stage=(
+                "source_ready"
+                if source_only and source_index_receipt.get("retrieval_mode") in {"hybrid", "lexical_only"}
+                else "source_index_failed"
+                if source_only
+                else "scope_pending"
+                if scope_mode
+                else "preflight_passed"
+            ),
+            status=(
+                "ready"
+                if not source_only or source_index_receipt.get("retrieval_mode") in {"hybrid", "lexical_only"}
+                else "failed"
+            ),
             total_units=len(units),
             progress_percent=15,
             stage_output_hash=canonical_hash(preflight),
@@ -1261,6 +1330,7 @@ def _scope_unit_user_content(
     max_calls: int = 4,
     validation_feedback: str = "",
 ) -> str:
+    targeted = manifest.get("run_kind") == "targeted_derivation"
     return canonical_json(
         {
             "source_id": manifest["source_id"],
@@ -1286,8 +1356,16 @@ def _scope_unit_user_content(
             "validation_feedback": validation_feedback,
             "output_contract": {
                 "max_items_this_call": SCOPE_ITEMS_PER_CALL,
-                "continue_with_node_complete_false_when_more_claims_remain": True,
+                "continue_with_node_complete_false_when_more_claims_remain": not targeted,
                 "do_not_restate_or_split_prior_claims": True,
+                "targeted_single_pass": targeted,
+                "targeted_single_pass_instruction": (
+                    "This is a bounded targeted extraction, not exhaustive chapter distillation. "
+                    "Return only distinct content relevant to the stated objective from this unit. "
+                    "Do not request a continuation; set node_complete=true."
+                    if targeted
+                    else ""
+                ),
                 "single_fragment_completion": len(unit.get("evidence_fragments") or []) <= 1,
                 "single_fragment_instruction": (
                     "This child contains one evidence fragment. Extract all genuinely distinct claims from it in this call, "
@@ -1425,6 +1503,7 @@ def _parse_scope_unit_items(manifest: dict[str, Any], unit: dict[str, Any], raw_
                     "row_id": structured_ref.get("row_id"),
                     "row_index": structured_ref.get("row_index"),
                     "cell_ids": structured_ref.get("cell_ids") or [],
+                    "cell_header_paths": structured_ref.get("cell_header_paths") or {},
                     "caption_id": structured_ref.get("caption_id"),
                     "footnote_id": structured_ref.get("footnote_id"),
                     "bbox": structured_ref.get("bbox"),
@@ -1486,6 +1565,527 @@ def _parse_scope_unit_items(manifest: dict[str, Any], unit: dict[str, Any], raw_
             raise DocumentDistillationError("candidate_claim_empty")
         items.append(item)
     return items, bool(payload.get("node_complete", False))
+
+
+def _targeted_unit_input_hash(
+    manifest: dict[str, Any],
+    scope: dict[str, Any],
+    unit: dict[str, Any],
+) -> str:
+    return canonical_hash(
+        {
+            "unit": unit,
+            "scope_hash": scope.get("scope_hash"),
+            "source_run_id": manifest.get("source_run_id"),
+            "source_document_ir_hash": manifest.get("source_document_ir_hash"),
+            "objective_hash": manifest.get("objective_hash"),
+            "prompt_hash": manifest.get("prompt_hash"),
+            "registry_snapshot": manifest.get("registry_snapshot"),
+        }
+    )
+
+
+def _targeted_state_path(run_dir: Path) -> Path:
+    return run_dir / "targeted_unit_state.json"
+
+
+def _load_targeted_unit_state(run_dir: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+    path = _targeted_state_path(run_dir)
+    if path.is_file():
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            payload.get("source_run_id") != manifest.get("source_run_id")
+            or payload.get("source_document_ir_hash") != manifest.get("source_document_ir_hash")
+            or payload.get("objective_hash") != manifest.get("objective_hash")
+            or payload.get("prompt_hash") != manifest.get("prompt_hash")
+            or payload.get("registry_snapshot_hash") != canonical_hash(manifest.get("registry_snapshot") or {})
+        ):
+            raise DocumentDistillationError("targeted_unit_state_stale")
+        return payload
+    return {
+        "schema_version": "document_targeted_unit_state/v1",
+        "run_id": run_dir.name,
+        "source_run_id": manifest.get("source_run_id"),
+        "source_document_ir_hash": manifest.get("source_document_ir_hash"),
+        "objective_hash": manifest.get("objective_hash"),
+        "prompt_hash": manifest.get("prompt_hash"),
+        "registry_snapshot_hash": canonical_hash(manifest.get("registry_snapshot") or {}),
+        "units": {},
+        "updated_at": utc_now(),
+    }
+
+
+def _write_targeted_unit_state(run_dir: Path, payload: dict[str, Any]) -> None:
+    payload["updated_at"] = utc_now()
+    _atomic_write_json(_targeted_state_path(run_dir), payload)
+
+
+def _targeted_unit_dir(run_dir: Path, unit_id: str) -> Path:
+    return run_dir / "targeted_units" / unit_id.replace("sha256:", "")
+
+
+def _targeted_candidate_dedupe_key(item: dict[str, Any]) -> str:
+    statement = re.sub(r"\s+", " ", str(item.get("claim_text") or "")).strip().casefold()
+    evidence_span_ids = sorted(
+        {
+            str(ref.get("evidence_span_id") or "")
+            for ref in item.get("source_refs") or []
+            if isinstance(ref, dict) and str(ref.get("evidence_span_id") or "")
+        }
+    )
+    return canonical_hash(
+        {
+            "item_type": str(item.get("item_type") or ""),
+            "normalized_statement": statement,
+            "evidence_span_ids": evidence_span_ids,
+        }
+    )
+
+
+def _targeted_coverage_ledger(
+    structure_map: dict[str, Any],
+    scope: dict[str, Any],
+    items: list[dict[str, Any]],
+    node_results: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    ledger = scope_engine.build_coverage_ledger(structure_map, scope, items, node_results)
+    for node in ledger.get("nodes") or []:
+        if (
+            node.get("in_scope")
+            and node.get("terminal_status") == "blocked_needs_human"
+            and (node_results.get(str(node.get("structure_node_id") or "")) or {}).get("completed_no_relevant_content")
+        ):
+            node["terminal_status"] = "no_eligible_knowledge"
+            node["exclusion_reason"] = "model_returned_no_items"
+    in_scope = [
+        node
+        for node in ledger.get("nodes") or []
+        if node.get("in_scope") and node.get("role") not in scope_engine.DEFAULT_EXCLUDED_ROLES
+    ]
+    terminal_statuses = set(scope_engine.TERMINAL_STATUSES)
+    metrics = dict(ledger.get("metrics") or {})
+    for status in terminal_statuses:
+        metrics[f"{status}_count"] = sum(1 for node in in_scope if node.get("terminal_status") == status)
+    metrics["terminally_accounted_nodes"] = sum(
+        1 for node in in_scope if node.get("terminal_status") in terminal_statuses
+    )
+    metrics["unaccounted_nodes"] = len(in_scope) - int(metrics["terminally_accounted_nodes"])
+    blocking = sum(
+        1
+        for node in in_scope
+        if node.get("terminal_status")
+        in {"needs_structure_review", "coverage_blocked", "blocked_needs_human"}
+    )
+    ledger["metrics"] = metrics
+    ledger["review_ready"] = blocking == 0 and all(item.get("source_refs") for item in items)
+    ledger["coverage_hash"] = canonical_hash(
+        {key: value for key, value in ledger.items() if key != "coverage_hash"}
+    )
+    return ledger
+
+
+def _set_targeted_manifest_status(run_dir: Path, manifest: dict[str, Any], status: str) -> None:
+    manifest["targeted_status"] = status
+    manifest["targeted_status_updated_at"] = utc_now()
+    _atomic_write_json(run_dir / "source_manifest.json", manifest)
+
+
+def _run_targeted_distillation_sync(
+    run_dir: Path,
+    *,
+    call_fn: Callable[..., tuple[dict[str, Any], ChatCompletionReceipt]],
+) -> dict[str, Any]:
+    manifest = load_manifest(run_dir)
+    structural_packet, structure_map = load_structure_artifacts(run_dir)
+    scope = json.loads((run_dir / "scope_contract.json").read_text(encoding="utf-8"))
+    unit_manifest = json.loads((run_dir / "unit_manifest.json").read_text(encoding="utf-8"))
+    distiller, reviewer, snapshots = resolve_attempt_targets(manifest)
+    if reviewer is not None:
+        raise DocumentDistillationError("targeted_reviewer_model_forbidden")
+    if snapshots != manifest.get("registry_snapshot"):
+        raise DocumentDistillationError("registry_snapshot_stale")
+    model_identity = " ".join(
+        str((snapshots.get("distiller") or {}).get(key) or "")
+        for key in ("model_id", "model_alias", "model_name")
+    ).casefold()
+    if any(marker in model_identity for marker in ("minimax-m2.7", "minimax_m2.7", "minimax m2.7")):
+        raise DocumentDistillationError("targeted_model_forbidden")
+
+    prompt = _load_prompt(ROOT / manifest["prompt_path"])
+    blocks_by_id = {
+        str(block["block_id"]): block for block in structural_packet.get("blocks") or []
+    }
+    state = _load_targeted_unit_state(run_dir, manifest)
+    state_units = state.setdefault("units", {})
+    _set_targeted_manifest_status(run_dir, manifest, "running")
+    write_state(
+        run_dir,
+        stage="distilling",
+        status="running",
+        completed_units=0,
+        total_units=len(unit_manifest["units"]),
+        progress_percent=20,
+    )
+    all_items: list[dict[str, Any]] = []
+    call_receipts: list[dict[str, Any]] = []
+    node_units: dict[str, list[dict[str, Any]]] = {}
+
+    for unit_index, unit_stub in enumerate(unit_manifest["units"], start=1):
+        unit = {
+            **unit_stub,
+            "blocks": [
+                blocks_by_id[value]
+                for value in unit_stub.get("block_ids") or []
+                if value in blocks_by_id
+            ],
+        }
+        all_fragments = [
+            fragment
+            for block_id in unit.get("evidence_block_ids") or []
+            if block_id in blocks_by_id
+            for fragment in scope_engine.build_evidence_fragments(blocks_by_id[block_id])
+        ]
+        selected_fragment_ids = set(unit.get("evidence_fragment_ids") or [])
+        unit["evidence_fragments"] = [
+            fragment
+            for fragment in all_fragments
+            if not selected_fragment_ids
+            or fragment["evidence_span_id"] in selected_fragment_ids
+        ]
+        input_hash = _targeted_unit_input_hash(manifest, scope, unit)
+        unit_id = str(unit["unit_id"])
+        record = state_units.get(unit_id)
+        if record and record.get("input_hash") != input_hash:
+            raise DocumentDistillationError("targeted_unit_state_stale")
+        if not record:
+            record = {
+                "unit_id": unit_id,
+                "structure_node_id": unit["structure_node_id"],
+                "input_hash": input_hash,
+                "status": "pending",
+                "normal_receipt_hash": "",
+                "repair_receipt_hash": "",
+                "normal_receipt_path": "",
+                "repair_receipt_path": "",
+                "call_count": 0,
+                "candidate_item_ids": [],
+                "candidate_items_path": "",
+                "candidate_items_hash": "",
+                "receipt_records": [],
+                "error_code": "",
+            }
+            state_units[unit_id] = record
+            _write_targeted_unit_state(run_dir, state)
+        node_units.setdefault(str(unit["structure_node_id"]), []).append(record)
+
+        candidate_path = _targeted_unit_dir(run_dir, unit_id) / "candidate_items.json"
+        completed = record.get("status") in {
+            "completed_with_items",
+            "completed_no_relevant_content",
+        }
+        if completed:
+            if not candidate_path.is_file():
+                raise DocumentDistillationError("targeted_unit_artifact_missing")
+            candidates = json.loads(candidate_path.read_text(encoding="utf-8"))
+            if canonical_hash(candidates) != record.get("candidate_items_hash"):
+                raise DocumentDistillationError("targeted_unit_artifact_drift")
+            all_items.extend(candidates.get("items") or [])
+            call_receipts.extend(record.get("receipt_records") or [])
+        elif int(record.get("call_count") or 0) >= 2:
+            record["status"] = "failed"
+            record["error_code"] = record.get("error_code") or "targeted_unit_call_limit"
+            _write_targeted_unit_state(run_dir, state)
+        else:
+            validation_feedback = ""
+            parsed_items: list[dict[str, Any]] | None = None
+            while int(record.get("call_count") or 0) < 2 and parsed_items is None:
+                call_index = int(record.get("call_count") or 0) + 1
+                audit_unit_id = f"{unit_id}:call:{call_index}"
+                call_dir = _targeted_unit_dir(run_dir, unit_id) / "calls" / str(call_index)
+                raw_path = call_dir / "raw_model_output.md"
+                receipt_path = call_dir / "model_receipt.json"
+                record["status"] = "running"
+                record["call_count"] = call_index
+                record["error_code"] = ""
+                _write_targeted_unit_state(run_dir, state)
+                try:
+                    if raw_path.is_file() and receipt_path.is_file():
+                        receipt_payload = json.loads(receipt_path.read_text(encoding="utf-8"))
+                        if receipt_payload.get("raw_output_hash") != sha256_uri(raw_path.read_bytes()):
+                            raise DocumentDistillationError("raw_output_hash_mismatch")
+                        _verify_audit(receipt_payload, run_dir.name, audit_unit_id)
+                        raw_text = raw_path.read_text(encoding="utf-8")
+                    else:
+                        context = {
+                            **distiller.source_context,
+                            "source_id": run_dir.name,
+                            "run_id": run_dir.name,
+                            "unit_id": audit_unit_id,
+                            "stage": "targeted_distilling",
+                        }
+                        _data, receipt = call_fn(
+                            dataclasses.replace(distiller, source_context=context),
+                            messages=[
+                                {
+                                    "role": "system",
+                                    "content": _scope_prompt_for_unit(unit, prompt),
+                                },
+                                {
+                                    "role": "user",
+                                    "content": _scope_unit_user_content(
+                                        manifest,
+                                        scope,
+                                        unit,
+                                        continuation_index=call_index,
+                                        prior_source_record_ids=[],
+                                        max_calls=1,
+                                        validation_feedback=validation_feedback,
+                                    ),
+                                },
+                            ],
+                            max_tokens=int(
+                                getattr(
+                                    get_settings(),
+                                    "document_distillation_unit_output_tokens",
+                                    2500,
+                                )
+                            ),
+                            response_format={"type": "json_object"},
+                        )
+                        raw_text = receipt.assistant_content
+                        if not raw_text:
+                            raise DocumentDistillationError("model_output_empty")
+                        _atomic_write_text(raw_path, raw_text)
+                        receipt_payload = _receipt_payload(
+                            receipt,
+                            raw_hash=sha256_uri(raw_path.read_bytes()),
+                            packet_unit_hash=input_hash,
+                            unit_id=audit_unit_id,
+                            stage="targeted_distilling",
+                        )
+                        _atomic_write_json(receipt_path, receipt_payload)
+                        _verify_audit(receipt_payload, run_dir.name, audit_unit_id)
+                    receipt_record = {
+                        "unit_id": audit_unit_id,
+                        "structure_node_id": unit["structure_node_id"],
+                        "receipt_relpath": str(receipt_path.relative_to(run_dir)),
+                        "raw_output_relpath": str(raw_path.relative_to(run_dir)),
+                        "raw_output_hash": receipt_payload["raw_output_hash"],
+                        "receipt_hash": sha256_uri(receipt_path.read_bytes()),
+                        "logical_call_id": receipt_payload["logical_call_id"],
+                        "audit_call_id": receipt_payload["audit_call_id"],
+                        "provider_id": receipt_payload["provider_id"],
+                        "model_id": receipt_payload["model_id"],
+                        "request_hash": receipt_payload["request_hash"],
+                    }
+                    prior_receipts = [
+                        value
+                        for value in record.get("receipt_records") or []
+                        if value.get("unit_id") != audit_unit_id
+                    ]
+                    record["receipt_records"] = [*prior_receipts, receipt_record]
+                    if call_index == 1:
+                        record["normal_receipt_hash"] = receipt_record["receipt_hash"]
+                        record["normal_receipt_path"] = receipt_record["receipt_relpath"]
+                    else:
+                        record["repair_receipt_hash"] = receipt_record["receipt_hash"]
+                        record["repair_receipt_path"] = receipt_record["receipt_relpath"]
+                    parsed_items, _node_complete = _parse_scope_unit_items(
+                        manifest,
+                        unit,
+                        raw_text,
+                    )
+                except DocumentDistillationError as exc:
+                    repairable = exc.code.startswith("evidence_span_") or exc.code in {
+                        "model_output_json_invalid",
+                        "model_output_schema_invalid",
+                        "candidate_evidence_spans_missing",
+                        "candidate_evidence_span_invalid",
+                        "candidate_evidence_block_not_eligible",
+                        "candidate_evidence_fragment_mismatch",
+                        "candidate_source_block_unknown",
+                        "candidate_claim_empty",
+                    }
+                    record["error_code"] = exc.code
+                    _write_targeted_unit_state(run_dir, state)
+                    if not repairable or call_index >= 2:
+                        break
+                    validation_feedback = (
+                        f"The previous response failed server validation with {exc.code}. "
+                        "Return one complete JSON object. Correct only the schema or evidence "
+                        "references; do not broaden the requested scope."
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    record["error_code"] = f"model_call_failed:{type(exc).__name__}"
+                    _write_targeted_unit_state(run_dir, state)
+                    break
+            if parsed_items is None:
+                record["status"] = "failed"
+                _write_targeted_unit_state(run_dir, state)
+            else:
+                candidates = {"items": parsed_items}
+                _atomic_write_json(candidate_path, candidates)
+                record["candidate_items_path"] = str(candidate_path.relative_to(run_dir))
+                record["candidate_items_hash"] = canonical_hash(candidates)
+                record["candidate_item_ids"] = [
+                    str(item["item_id"]) for item in parsed_items
+                ]
+                record["status"] = (
+                    "completed_with_items"
+                    if parsed_items
+                    else "completed_no_relevant_content"
+                )
+                record["error_code"] = ""
+                _write_targeted_unit_state(run_dir, state)
+                all_items.extend(parsed_items)
+                call_receipts.extend(record.get("receipt_records") or [])
+        completed_count = sum(
+            1
+            for value in state_units.values()
+            if value.get("status")
+            in {"completed_with_items", "completed_no_relevant_content"}
+        )
+        write_state(
+            run_dir,
+            stage="distilling",
+            status="running",
+            completed_units=completed_count,
+            total_units=len(unit_manifest["units"]),
+            progress_percent=20
+            + int(45 * completed_count / max(1, len(unit_manifest["units"]))),
+        )
+
+    deduped: dict[str, dict[str, Any]] = {}
+    for item in all_items:
+        deduped.setdefault(_targeted_candidate_dedupe_key(item), item)
+    all_items = list(deduped.values())
+    node_results: dict[str, dict[str, Any]] = {}
+    for node_id, records in node_units.items():
+        failed = [record for record in records if record.get("status") == "failed"]
+        receipts = [
+            str(value.get("audit_call_id") or "")
+            for record in records
+            for value in record.get("receipt_records") or []
+            if str(value.get("audit_call_id") or "")
+        ]
+        node_results[node_id] = {
+            "model_call_ids": receipts,
+            "continuation_count": sum(max(0, int(record.get("call_count") or 0) - 1) for record in records),
+            "coverage_blocked": bool(failed),
+            "reason": "targeted_unit_failed" if failed else "",
+            "completed_no_relevant_content": all(
+                record.get("status") == "completed_no_relevant_content"
+                for record in records
+            ),
+        }
+    ledger = _targeted_coverage_ledger(
+        structure_map,
+        scope,
+        all_items,
+        node_results,
+    )
+    _atomic_write_json(run_dir / "coverage_ledger.json", ledger)
+    ordered_receipts = sorted(
+        {
+            str(value.get("audit_call_id")): value
+            for value in call_receipts
+            if value.get("audit_call_id")
+        }.values(),
+        key=lambda value: str(value.get("unit_id") or ""),
+    )
+    distillation_output_hash = canonical_hash(ordered_receipts)
+    unit_call_set_hash = canonical_hash(
+        [
+            {
+                key: value.get(key)
+                for key in (
+                    "unit_id",
+                    "logical_call_id",
+                    "audit_call_id",
+                    "provider_id",
+                    "model_id",
+                )
+            }
+            for value in ordered_receipts
+        ]
+    )
+    aggregate_receipt = {
+        "schema_version": "document_distillation_aggregate_receipt/targeted-v1",
+        "artifact_kind": "derived_scope_aggregate",
+        "artifact_mode": SCOPE_ARTIFACT_MODE,
+        "scope_hash": scope["scope_hash"],
+        "coverage_hash": ledger["coverage_hash"],
+        "distillation_session_id": f"dds_{uuid.uuid4().hex}",
+        "distillation_output_hash": distillation_output_hash,
+        "unit_call_set_hash": unit_call_set_hash,
+        "resolved_distiller_identities": sorted(
+            {
+                f"{value['provider_id']}:{value['model_id']}"
+                for value in ordered_receipts
+            }
+        ),
+        "unit_provenance": ordered_receipts,
+        "unit_count": len(unit_manifest["units"]),
+        "model_call_count": len(ordered_receipts),
+        "created_at": utc_now(),
+    }
+    aggregate_artifact = {
+        "schema_version": "document_distillation_aggregate_artifact/targeted-v1",
+        "artifact_kind": "derived_scope_aggregate",
+        "artifact_mode": SCOPE_ARTIFACT_MODE,
+        "source_id": manifest["source_id"],
+        "scope_hash": scope["scope_hash"],
+        "coverage_hash": ledger["coverage_hash"],
+        "items": sorted(
+            all_items,
+            key=lambda item: (
+                str(item.get("structure_node_id") or ""),
+                str(item.get("item_id") or ""),
+            ),
+        ),
+    }
+    _atomic_write_json(run_dir / "aggregate_artifact.json", aggregate_artifact)
+    _atomic_write_json(run_dir / "aggregate_receipt.json", aggregate_receipt)
+    _write_common_artifacts(
+        run_dir,
+        manifest,
+        aggregate_artifact["items"],
+        aggregate_receipt,
+    )
+    manifest = load_manifest(run_dir)
+    if not ledger["review_ready"]:
+        _set_targeted_manifest_status(run_dir, manifest, "partially_failed")
+        write_state(
+            run_dir,
+            stage="coverage_blocked",
+            status="blocked",
+            progress_percent=65,
+            stage_output_hash=ledger["coverage_hash"],
+            error_code="targeted_units_incomplete",
+            retryable=True,
+        )
+        return {
+            "item_count": len(all_items),
+            "review_ready": False,
+            "coverage": ledger["metrics"],
+            **aggregate_receipt,
+        }
+    _set_targeted_manifest_status(run_dir, manifest, "review_pending")
+    write_state(
+        run_dir,
+        stage="awaiting_human_review",
+        status="waiting",
+        progress_percent=70,
+        stage_output_hash=distillation_output_hash,
+        error_code="",
+        retryable=False,
+    )
+    return {
+        "item_count": len(all_items),
+        "review_ready": True,
+        "coverage": ledger["metrics"],
+        **aggregate_receipt,
+    }
 
 
 def _run_scope_distillation_sync(
@@ -1746,6 +2346,8 @@ def run_distillation_sync(
     call_fn: Callable[..., tuple[dict[str, Any], ChatCompletionReceipt]] = post_chat_completion_to_target_with_receipt,
 ) -> dict[str, Any]:
     manifest = load_manifest(run_dir)
+    if manifest.get("run_kind") == "targeted_derivation":
+        return _run_targeted_distillation_sync(run_dir, call_fn=call_fn)
     if manifest.get("artifact_mode") == SCOPE_ARTIFACT_MODE:
         return _run_scope_distillation_sync(run_dir, call_fn=call_fn)
     packet = json.loads((run_dir / "source_packet.json").read_text(encoding="utf-8"))
@@ -2039,6 +2641,12 @@ def human_decision_progress(run_dir: Path) -> dict[str, Any]:
         "candidate_count": len(items),
         "decided_count": len(set(by_id).intersection({str(item["item_id"]) for item in items})),
         "accepted_count": counts["accept"],
+        "edited_accepted_count": sum(
+            1
+            for value in by_id.values()
+            if value.get("action") == "accept"
+            and str(value.get("revised_statement_text") or "").strip()
+        ),
         "revise_count": counts["revise"],
         "rejected_count": counts["reject"],
         "merge_count": counts["merge"],
@@ -2079,12 +2687,39 @@ def save_human_content_decisions(run_dir: Path, decisions: list[dict[str, Any]],
             if action == "clear":
                 sealed_by_id.pop(item["item_id"], None)
                 continue
+            expected_item_hash = _item_hash(item)
+            expected_source_refs_hash = canonical_hash(item["source_refs"])
+            if manifest.get("run_kind") == "targeted_derivation" and (
+                decision.get("expected_item_hash") != expected_item_hash
+                or decision.get("expected_source_refs_hash") != expected_source_refs_hash
+            ):
+                raise DocumentDistillationError("human_decisions_stale")
             pdf_spot_check_passed = bool(decision.get("pdf_spot_check_passed"))
             if action == "accept" and not pdf_spot_check_passed:
                 raise DocumentDistillationError("pdf_spot_check_required")
+            revised_raw = decision.get("revised_statement_text")
+            revised_statement_text = (
+                str(revised_raw).strip() if revised_raw is not None else ""
+            )
+            if action != "accept" and revised_statement_text:
+                raise DocumentDistillationError("revised_statement_action_invalid")
+            if revised_raw is not None and action == "accept":
+                if not revised_statement_text:
+                    raise DocumentDistillationError("revised_statement_empty")
+                if revised_statement_text == str(item.get("claim_text") or "").strip():
+                    raise DocumentDistillationError("revised_statement_unchanged")
+                if not bool(decision.get("reviewer_attested_source_support")):
+                    raise DocumentDistillationError("revised_statement_attestation_required")
             sealed_by_id[item["item_id"]] = {
                     "item_id": item["item_id"],
                     "action": action,
+                    "original_statement_text": str(item.get("claim_text") or "").strip(),
+                    "revised_statement_text": revised_statement_text,
+                    "final_statement_text": revised_statement_text
+                    or str(item.get("claim_text") or "").strip(),
+                    "reviewer_attested_source_support": bool(
+                        decision.get("reviewer_attested_source_support")
+                    ),
                     "evidence_support": str(decision.get("evidence_support") or ("direct" if action == "accept" else "partial" if action == "revise" else "wrong")),
                     "medical_usefulness": str(decision.get("medical_usefulness") or ("useful" if action == "accept" else "needs_revision")),
                     "outlet_correctness": str(decision.get("outlet_correctness") or "reviewed"),
@@ -2094,8 +2729,8 @@ def save_human_content_decisions(run_dir: Path, decisions: list[dict[str, Any]],
                     "reviewer_id": reviewer_id,
                     "reviewed_at": utc_now(),
                     "review_independent_from_distiller": True,
-                    "expected_item_hash": _item_hash(item),
-                    "expected_source_refs_hash": canonical_hash(item["source_refs"]),
+                    "expected_item_hash": expected_item_hash,
+                    "expected_source_refs_hash": expected_source_refs_hash,
                     "distillation_output_hash": manifest["distillation_output_hash"],
                     "unit_call_set_hash": manifest["unit_call_set_hash"],
                 }
@@ -2280,6 +2915,19 @@ def validate_scope_run(run_dir: Path, *, write_artifacts: bool = True) -> dict[s
             raise DocumentDistillationError("human_decisions_stale")
         action = decision.get("action")
         if action == "accept":
+            revised_statement = str(
+                decision.get("revised_statement_text") or ""
+            ).strip()
+            if revised_statement:
+                if (
+                    decision.get("original_statement_text")
+                    != str(item.get("claim_text") or "").strip()
+                    or revised_statement == str(item.get("claim_text") or "").strip()
+                    or not decision.get("reviewer_attested_source_support")
+                ):
+                    raise DocumentDistillationError(
+                        "revised_statement_attestation_required"
+                    )
             for ref in item.get("source_refs") or []:
                 if ref.get("quote_hash") != workbench.quote_hash(str(ref.get("quote_text") or "")):
                     raise DocumentDistillationError("accepted_quote_hash_invalid")
@@ -2324,6 +2972,49 @@ def execute_pipeline_sync(run_id: str) -> dict[str, Any]:
         if not (run_dir / "preflight.json").exists():
             prepare_preflight(run_dir)
         manifest = load_manifest(run_dir)
+        if manifest.get("run_kind") == "source_ingest":
+            preflight = json.loads(
+                (run_dir / "preflight.json").read_text(encoding="utf-8")
+            )
+            readiness = dict(preflight.get("document_source_retrieval") or {})
+            return {
+                "run_id": run_id,
+                "source_readiness": readiness,
+                "source_ready": readiness.get("retrieval_mode") in {"hybrid", "lexical_only"},
+            }
+        if manifest.get("run_kind") == "targeted_derivation":
+            from app.services.document_distillation_lifecycle_service import (
+                resolve_current_source_run,
+            )
+
+            document_id = str(
+                (manifest.get("document_governance") or {}).get("document_id")
+                or manifest.get("document_id")
+                or ""
+            )
+            with get_conn() as conn:
+                current_source = resolve_current_source_run(conn, document_id)
+                conn.rollback()
+            if any(
+                str(current_source.get(current_key) or "")
+                != str(manifest.get(manifest_key) or "")
+                for current_key, manifest_key in (
+                    ("source_run_id", "source_run_id"),
+                    ("parse_run_id", "source_parse_run_id"),
+                    ("document_ir_hash", "source_document_ir_hash"),
+                )
+            ):
+                with run_lock(run_dir):
+                    stale_manifest = load_manifest(run_dir)
+                    _set_targeted_manifest_status(run_dir, stale_manifest, "source_stale")
+                    write_state(
+                        run_dir,
+                        stage="blocked",
+                        status="blocked",
+                        error_code="targeted_source_stale",
+                        retryable=False,
+                    )
+                raise DocumentDistillationError("targeted_source_stale")
         if manifest.get("artifact_mode") == SCOPE_ARTIFACT_MODE and not (run_dir / "scope_contract.json").exists():
             raise DocumentDistillationError("scope_confirmation_required")
         with run_lock(run_dir):
@@ -2431,6 +3122,8 @@ def redacted_status(run_dir: Path) -> dict[str, Any]:
         "failed": "retry",
         "orphaned_job": "retry",
         "completed": "done",
+        "source_ready": "ask_document",
+        "source_index_failed": "retry_source_index",
     }.get(stage, "refresh")
     if manifest.get("artifact_mode") == ARTIFACT_MODE and stage in {"awaiting_human_review", "validating", "staging_ready"}:
         next_action = "legacy_coverage_unproven"
@@ -2447,6 +3140,8 @@ def redacted_status(run_dir: Path) -> dict[str, Any]:
         "source_clearance": manifest["source_clearance"],
         "parse_strategy": manifest["parse_strategy"],
         "review_mode": manifest["review_mode"],
+        "run_kind": manifest.get("run_kind") or "legacy_full",
+        "targeted_status": manifest.get("targeted_status"),
         "preflight": preflight,
         "artifact_mode": manifest.get("artifact_mode"),
         "structure_metrics": structure.get("metrics") or {},
@@ -2504,6 +3199,7 @@ def review_items_summary(run_dir: Path) -> list[dict[str, Any]]:
             "max_execution_class": item["max_execution_class"],
             "suggestion": suggestions_by_id.get(item["item_id"]),
             "candidate_hash": candidate_item_hash(item),
+            "source_refs_hash": canonical_hash(item.get("source_refs") or []),
             "decision": decisions_by_id.get(item["item_id"]),
             "group_label": str(
                 (item.get("normalized_payload") or {}).get("clinical_question")

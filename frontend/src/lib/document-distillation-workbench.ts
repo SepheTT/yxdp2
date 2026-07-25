@@ -50,9 +50,12 @@ const DOCUMENT_DISTILLATION_REASON_LABELS: Record<string, string> = {
 
 const DOCUMENT_DISTILLATION_STAGE_LABELS: Record<string, string> = {
   prepared: "等待解析",
+  parsing: "正在解析",
+  source_ready: "原文可问答",
+  source_index_failed: "原文索引失败",
   preflighted: "解析完成",
   scope_confirmed: "范围已确认",
-  running: "正在提炼",
+  running: "正在整理",
   awaiting_human_review: "待人工确认",
   staging_ready: "待发布",
   completed: "处理完成",
@@ -73,6 +76,11 @@ const DOCUMENT_DISTILLATION_TASK_LABELS: Record<string, string> = {
   查看当前版本: "查看已发布版本",
   处理运行失败: "重新处理",
   按当前流程重新蒸馏: "按当前流程重新处理",
+  问这份文档: "问这份文档",
+  重新建立索引: "重新建立索引",
+  确认整理范围: "确认整理范围",
+  开始整理: "开始整理",
+  等待整理完成: "正在整理",
 };
 
 export function documentDistillationParseStrategyLabel(value: string | null | undefined): string {

@@ -1,5 +1,5 @@
 /**
- * Product wording, upload defaults, grouped review, bulk decisions, and undo.
+ * Product wording, upload defaults, grouped review, safe bulk decisions, and undo.
  * Run with: npx tsx src/components/document-distillation/DocumentDistillationProductUx.dom.test.tsx
  */
 import assert from "node:assert/strict";
@@ -177,6 +177,55 @@ Object.defineProperty(globalThis, "fetch", {
     if (url.pathname.endsWith(`/document-distillation/runs/${runId}/coverage`)) {
       return envelope({ run_id: runId, coverage: null, source_coverage: coverage() });
     }
+    if (url.pathname.endsWith("/document-distillation/documents/doc-1/current-derived")) {
+      return envelope({
+        document_id: "doc-1",
+        document_title: "妊娠期用药共识",
+        current_version: {
+          version_id: "version-1",
+          version_number: 1,
+          collection_id: "collection-1",
+          published_at: "2026-07-17T00:00:00Z",
+        },
+        objective: {
+          text: "整理妊娠期用药建议",
+          hash: "sha256:objective",
+        },
+        source: {
+          source_run_id: "source-1",
+          parse_run_id: "parse-1",
+          document_ir_hash: "sha256:ir",
+          source_file_id: "file-1",
+          source_file_sha256: "sha256:file",
+        },
+        item_count: 1,
+        sections: [{
+          section: "治疗建议",
+          page_numbers: [3],
+          items: [{
+            item_id: "published-item-1",
+            item_type: "recommendation",
+            original_statement_text: "妊娠期应优先采用单药治疗",
+            statement_text: "妊娠期应优先采用单药治疗",
+            review_action: "accept",
+            was_edited: false,
+            page_numbers: [3],
+            evidence: [{
+              page_no: 3,
+              quote_text: "原文：妊娠期应优先采用单药治疗",
+              quote_hash: "sha256:quote",
+              paragraph_id: "paragraph-1",
+              source_chunk_id: "chunk-1",
+              document_block_id: "block-1",
+              table_id: null,
+              row_id: null,
+              cell_ids: [],
+              cell_header_paths: {},
+            }],
+          }],
+        }],
+      });
+    }
     const evidenceMatch = url.pathname.match(/\/review-items\/([^/]+)\/evidence$/);
     if (evidenceMatch) {
       const itemId = decodeURIComponent(evidenceMatch[1]);
@@ -216,6 +265,7 @@ async function run() {
   const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
   const { DocumentDistillationIntakeDialog } = await import("./DocumentDistillationIntakeDialog");
   const { DocumentContentReview } = await import("./DocumentContentReview");
+  const { CurrentDerivedDocumentView } = await import("./CurrentDerivedDocumentView");
   const { DocumentDistillationOverview } = await import("./DocumentDistillationOverview");
   const { DocumentDistillationWorkspaceList } = await import("./DocumentDistillationWorkspaceList");
   const { caseStatusLabel } = await import("./DocumentRepairWorkspace");
@@ -310,6 +360,8 @@ async function run() {
           pending_review_count: 302,
           open_feedback_count: 0,
           chat_status: "ready",
+          source_status: "ready",
+          derivation_status: "published",
           updated_at: "2026-07-17T00:00:00Z",
         },
         {
@@ -340,6 +392,8 @@ async function run() {
           pending_review_count: 7,
           open_feedback_count: 0,
           chat_status: "ready",
+          source_status: "ready",
+          derivation_status: "review_pending",
           updated_at: "2026-07-17T00:00:00Z",
         },
       ]}
@@ -352,7 +406,7 @@ async function run() {
   assert.ok(within(publishedRow).getByText("已发布"));
   assert.ok(within(publishedRow).getByText("—"), "published current runs must not advertise historical pending work");
   const newRunRow = workspace.getByText("待审核新版本").closest("tr")!;
-  assert.ok(within(newRunRow).getByText("7"), "a newer run must keep its real pending count");
+  assert.match(newRunRow.textContent || "", /待审核\s*7\s*条/, "a newer run must keep its real pending count");
   cleanup();
 
   decisions = new Map();
@@ -380,11 +434,16 @@ async function run() {
   fireEvent.change(review.getByPlaceholderText("搜索知识陈述、适用对象或页码"), { target: { value: "" } });
 
   fireEvent.click(review.getByLabelText("选择妊娠期用药建议全部候选"));
-  fireEvent.click(within(review.getByTestId("batch-review-bar")).getByText("审核通过"));
+  assert.equal(
+    within(review.getByTestId("batch-review-bar")).queryByText("保留"),
+    null,
+    "keeping extracted knowledge requires item-by-item review",
+  );
+  fireEvent.click(within(review.getByTestId("batch-review-bar")).getByText("稍后处理"));
   await waitFor(() => assert.equal(decisionRequests.length, 1));
-  assert.equal(confirmCalls, 1);
+  assert.equal(confirmCalls, 0);
   assert.equal(decisionRequests[0].length, 2);
-  assert.ok(decisionRequests[0].every((value) => value.action === "accept" && value.pdf_spot_check_passed === true));
+  assert.ok(decisionRequests[0].every((value) => value.action === "revise" && value.pdf_spot_check_passed === false));
   await waitFor(() => assert.ok(review.getByText("撤销最近操作")));
   fireEvent.click(review.getByText("撤销最近操作"));
   await waitFor(() => assert.equal(decisionRequests.length, 2));
@@ -392,23 +451,22 @@ async function run() {
 
   const confirmsBeforeSingle = confirmCalls;
   fireEvent.click(review.getByText("妊娠期用药建议"));
-  fireEvent.click(review.getAllByLabelText(/审核通过：妊娠期应优先采用单药治疗/)[0]);
+  fireEvent.click(review.getAllByLabelText(/保留：妊娠期应优先采用单药治疗/)[0]);
   await waitFor(() => assert.equal(decisionRequests.length, 3));
   assert.equal(confirmCalls, confirmsBeforeSingle, "single accept must not open a browser confirmation");
   cleanup();
 
-  decisions = new Map();
+  decisions = new Map([
+    ["item-table-1", { item_id: "item-table-1", action: "accept" }],
+    ["item-table-2", { item_id: "item-table-2", action: "accept" }],
+    ["item-page-5", { item_id: "item-page-5", action: "accept" }],
+  ]);
   tableConfirmed = false;
   const blocked = render(
     <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onOpenTable={() => {}} onChanged={async () => {}} />,
   );
-  await waitFor(() => assert.ok(blocked.getByText("妊娠期用药建议")));
-  fireEvent.click(blocked.getByLabelText("选择妊娠期用药建议全部候选"));
-  const confirmsBeforeBlocked = confirmCalls;
-  fireEvent.click(within(blocked.getByTestId("batch-review-bar")).getByText("审核通过"));
-  await waitFor(() => assert.ok(blocked.getByText(/来源表格尚未确认/)));
-  assert.equal(confirmCalls, confirmsBeforeBlocked);
-  assert.ok(blocked.getByText("打开对应原文核对"));
+  await waitFor(() => assert.ok(blocked.getByText(/还有 1 张引用表格未确认结构/)));
+  assert.equal((blocked.getByTestId("review-primary-action") as HTMLButtonElement).disabled, true);
   cleanup();
 
   tableConfirmed = true;
@@ -427,11 +485,23 @@ async function run() {
   const published = render(
     <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId="version-1" isCurrentVersion onChanged={async () => {}} />,
   );
-  await waitFor(() => assert.ok(published.getByText("当前版本已发布")));
+  await waitFor(() => assert.ok(published.getAllByLabelText(/保留：妊娠期应优先采用单药治疗/).length));
+  assert.ok(published.getByText("当前版本已发布"));
   assert.equal(published.queryByTestId("review-primary-action"), null);
   assert.ok(published.getByText(/当前发布版本仅供查看/));
   assert.equal((published.getByText("选择当前结果") as HTMLButtonElement).disabled, true);
-  assert.equal((published.getAllByLabelText(/审核通过：妊娠期应优先采用单药治疗/)[0] as HTMLButtonElement).disabled, true);
+  assert.equal((published.getAllByLabelText(/保留：妊娠期应优先采用单药治疗/)[0] as HTMLButtonElement).disabled, true);
+  cleanup();
+
+  const currentDerived = render(
+    <CurrentDerivedDocumentView documentId="doc-1" onOpenPdf={() => {}} />,
+  );
+  await waitFor(() => assert.ok(currentDerived.getByText("妊娠期应优先采用单药治疗")));
+  assert.ok(currentDerived.getByText("当前 v1"));
+  assert.equal(currentDerived.queryByText("保留"), null);
+  assert.equal(currentDerived.queryByText("不采用"), null);
+  assert.equal(currentDerived.queryByText("稍后处理"), null);
+  assert.equal(currentDerived.queryByText("编辑后保留"), null);
   cleanup();
 
   console.log("DocumentDistillationProductUx DOM test: passed");

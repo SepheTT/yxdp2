@@ -30,35 +30,41 @@ export function DocumentDistillationWorkspaceList({
     onRegistered(result.document.document_id);
   }
 
-  function isCurrentPublished(item: DocumentWorkspaceSummary) {
-    return Boolean(
-      item.current_version_number
-      && item.current_run_id
-      && item.active_run?.run_id === item.current_run_id,
-    );
+  function derivationLabel(item: DocumentWorkspaceSummary) {
+    const status = item.derivation_status;
+    return {
+      not_created: "未创建",
+      prepared: "待开始",
+      running: "整理中",
+      review_pending: "待审核",
+      partially_failed: "部分失败",
+      source_stale: "原文已变化",
+      published: "已发布",
+      discarded: "已放弃",
+      cancelled: "已取消",
+    }[String(status || "")] || "未创建";
   }
 
   return (
     <div className="min-w-0">
       <div className="flex items-center justify-between border-b px-5 py-3">
-        <div><h2 className="text-sm font-semibold">文档与当前状态</h2><p className="mt-1 text-xs text-muted-foreground">从待处理内容进入原文核对、知识审核和发布。</p></div>
+        <div><h2 className="text-sm font-semibold">文档与当前状态</h2><p className="mt-1 text-xs text-muted-foreground">上传后先用于原文检索；需要时再创建定向整理。</p></div>
         <Button variant="ghost" size="icon" title="刷新" onClick={onRefresh}><RefreshCw className="size-4" /></Button>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[860px] text-sm">
-          <thead className="border-b bg-surface-subtle text-left text-xs text-muted-foreground"><tr><th className="px-5 py-2 font-medium">文档</th><th className="px-3 py-2 font-medium">当前版本</th><th className="px-3 py-2 font-medium">现在要做</th><th className="px-3 py-2 font-medium">待审核</th><th className="px-3 py-2 font-medium">未处理反馈</th><th className="px-3 py-2 font-medium">问答状态</th><th className="px-3 py-2 font-medium">更新时间</th><th className="w-12 px-3 py-2" /></tr></thead>
+          <thead className="border-b bg-surface-subtle text-left text-xs text-muted-foreground"><tr><th className="px-5 py-2 font-medium">文档</th><th className="px-3 py-2 font-medium">原文状态</th><th className="px-3 py-2 font-medium">定向整理</th><th className="px-3 py-2 font-medium">当前整理结果</th><th className="px-3 py-2 font-medium">现在要做</th><th className="px-3 py-2 font-medium">更新时间</th><th className="w-12 px-3 py-2" /></tr></thead>
           <tbody>
             {documents.map((item) => <tr key={item.document_id} className="border-b hover:bg-surface-subtle/60">
               <td className="px-5 py-3"><Link href={`/document-distillation/documents/${item.document_id}`} className="flex items-center gap-2 font-medium hover:underline"><FileText className="size-4 text-muted-foreground" />{item.title}</Link><div className="mt-1 text-xs text-muted-foreground">{documentDistillationSourceAuthorityLabel(item.source_authority)}</div></td>
-              <td className="px-3 py-3">{item.current_version_number ? `v${item.current_version_number}` : <span className="text-muted-foreground">未发布</span>}</td>
-              <td className="px-3 py-3"><Badge variant={item.open_feedback_count ? "warning" : "secondary"}>{isCurrentPublished(item) ? "已发布" : documentDistillationTaskLabel(item.current_task)}</Badge></td>
-              <td className="px-3 py-3 tabular-nums">{isCurrentPublished(item) ? <span className="text-muted-foreground">—</span> : item.pending_review_count}</td>
-              <td className="px-3 py-3 tabular-nums">{item.open_feedback_count}</td>
-              <td className="px-3 py-3">{item.chat_status === "ready" ? "可测试" : "未发布"}</td>
+              <td className="px-3 py-3"><Badge variant={item.source_status === "ready" ? "success" : item.source_status === "processing" ? "secondary" : "warning"}>{item.source_status === "ready" ? "可问答" : item.source_status === "processing" ? "解析中" : item.chat_status === "ready" ? "旧原文可用，新版本失败" : "处理失败"}</Badge></td>
+              <td className="px-3 py-3"><span>{derivationLabel(item)}</span>{item.derivation_status !== "published" && item.derivation_run?.total_units ? <div className="mt-1 text-xs text-muted-foreground">已处理 {item.derivation_run.completed_units || 0}/{item.derivation_run.total_units}</div> : item.derivation_status !== "published" && item.pending_review_count ? <div className="mt-1 text-xs text-muted-foreground">待审核 {item.pending_review_count} 条</div> : null}</td>
+              <td className="px-3 py-3">{item.current_version_number ? `v${item.current_version_number}` : <span className="text-muted-foreground">暂无</span>}</td>
+              <td className="px-3 py-3"><Badge variant={item.open_feedback_count ? "warning" : "secondary"}>{item.derivation_status === "published" && !item.open_feedback_count ? "—" : documentDistillationTaskLabel(item.current_task)}</Badge></td>
               <td className="px-3 py-3 text-xs text-muted-foreground">{formatDocumentDistillationTime(item.updated_at)}</td>
               <td className="px-3 py-3"><Button asChild variant="ghost" size="icon"><Link href={`/document-distillation/documents/${item.document_id}`} aria-label={`打开${item.title}`}><ArrowRight className="size-4" /></Link></Button></td>
             </tr>)}
-            {documents.length === 0 ? <tr><td colSpan={8} className="px-5 py-12 text-center text-muted-foreground">尚未上传蒸馏文档</td></tr> : null}
+            {documents.length === 0 ? <tr><td colSpan={7} className="px-5 py-12 text-center text-muted-foreground">尚未上传文档</td></tr> : null}
           </tbody>
         </table>
       </div>

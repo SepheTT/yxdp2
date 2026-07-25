@@ -52,7 +52,7 @@ export default function DocumentDistillationPage() {
   const visible = useMemo(() => documents.filter((item) => {
     if (filter === "review") return item.pending_review_count > 0;
     if (filter === "feedback") return item.open_feedback_count > 0;
-    if (filter === "running") return ["等待蒸馏完成", "开始预检", "确认蒸馏范围", "开始蒸馏"].includes(item.current_task);
+    if (filter === "running") return ["等待整理完成", "开始预检", "确认整理范围", "开始整理"].includes(item.current_task);
     if (filter === "failed") return item.active_run?.needs_attention || item.active_run?.status === "failed";
     return true;
   }), [documents, filter]);
@@ -60,10 +60,10 @@ export default function DocumentDistillationPage() {
   if (!user || user.role !== "admin") return null;
 
   return <>
-    <Header fixed><div className="flex min-w-0 items-center gap-3"><FileSearch className="size-5 text-muted-foreground" /><h1 className="truncate text-base font-semibold">文档蒸馏</h1></div></Header>
+    <Header fixed><div className="flex min-w-0 items-center gap-3"><FileSearch className="size-5 text-muted-foreground" /><h1 className="truncate text-base font-semibold">文档知识</h1></div></Header>
     <Main className="gap-0 px-0 py-0">
       <section className="flex flex-wrap items-center gap-3 border-b px-5 py-4">
-        <div className="mr-auto"><h2 className="text-lg font-semibold">文档知识工作台</h2><p className="mt-1 text-sm text-muted-foreground">从文档进入审核、发布和反馈修复。</p></div>
+        <div className="mr-auto"><h2 className="text-lg font-semibold">文档知识</h2><p className="mt-1 text-sm text-muted-foreground">上传后即可检索和问答；需要时再按目标整理信息。</p></div>
         <DocumentDistillationIntakeDialog documents={documents} onCreated={(result) => router.push(`/document-distillation/documents/${result.document_id}`)} />
       </section>
       <div className="flex flex-wrap gap-1 border-b px-5 py-2" role="tablist" aria-label="待办筛选">

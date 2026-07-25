@@ -7,18 +7,25 @@ import { ArrowLeft, ChevronDown, FileSearch, MessageSquareText } from "lucide-re
 
 import {
   createCurrentDocumentChatSession,
+  discardTargetedDocumentDerivation,
+  getCurrentDerivedDocument,
   getDocumentWorkspace,
   getLibraryFile,
+  retryCurrentDocumentSourceIndex,
+  startDocumentDistillationRun,
   type DocumentWorkspaceDetail,
+  type CurrentDerivedDocument,
   type LibraryFile,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { DocumentContentReview } from "@/components/document-distillation/DocumentContentReview";
+import { CurrentDerivedDocumentView } from "@/components/document-distillation/CurrentDerivedDocumentView";
 import { DocumentCoverageReview } from "@/components/document-distillation/DocumentCoverageReview";
 import { DocumentDistillationIntakeDialog } from "@/components/document-distillation/DocumentDistillationIntakeDialog";
 import { DocumentDistillationOverview } from "@/components/document-distillation/DocumentDistillationOverview";
 import { DocumentFeedbackWorkspace } from "@/components/document-distillation/DocumentFeedbackWorkspace";
 import { DocumentVersionPanel } from "@/components/document-distillation/DocumentVersionPanel";
+import { TargetedDerivationDialog } from "@/components/document-distillation/TargetedDerivationDialog";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -27,12 +34,13 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { documentDistillationTaskLabel, formatDocumentDistillationTime } from "@/lib/document-distillation-workbench";
 
-type Tab = "overview" | "coverage" | "review" | "feedback" | "versions";
+type Tab = "overview" | "coverage" | "review" | "derived" | "feedback" | "versions";
 
 const TABS: Array<[Tab, string]> = [
-  ["overview", "概览"],
-  ["coverage", "原文核对"],
-  ["review", "知识审核"],
+  ["overview", "原文"],
+  ["coverage", "原文结构"],
+  ["review", "整理草稿"],
+  ["derived", "当前整理结果"],
   ["feedback", "问题反馈"],
   ["versions", "发布版本"],
 ];
@@ -55,6 +63,8 @@ export default function DocumentDistillationDocumentPage() {
   const [previewFile, setPreviewFile] = useState<LibraryFile | null>(null);
   const [previewPage, setPreviewPage] = useState(1);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [currentDerived, setCurrentDerived] = useState<CurrentDerivedDocument | null>(null);
+  const [busyAction, setBusyAction] = useState("");
 
   useEffect(() => {
     if (user && user.role !== "admin") router.replace("/");
@@ -63,7 +73,12 @@ export default function DocumentDistillationDocumentPage() {
   const refresh = useCallback(async () => {
     setError("");
     try {
-      setDetail(await getDocumentWorkspace(documentId));
+      const [workspace, derived] = await Promise.all([
+        getDocumentWorkspace(documentId),
+        getCurrentDerivedDocument(documentId),
+      ]);
+      setDetail(workspace);
+      setCurrentDerived(derived);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -75,10 +90,18 @@ export default function DocumentDistillationDocumentPage() {
     if (user?.role === "admin") void refresh();
   }, [refresh, user?.role]);
 
+  useEffect(() => {
+    if (detail?.source_status !== "processing") return;
+    const timer = window.setInterval(() => void refresh(), 2000);
+    return () => window.clearInterval(timer);
+  }, [detail?.source_status, refresh]);
+
   const activeRun = useMemo(() => {
     if (!detail) return null;
     return detail.runs.find((run) => run.run_id === requestedRunId)
       || detail.active_run
+      || detail.derivation_run
+      || detail.source_run
       || detail.runs[0]
       || null;
   }, [detail, requestedRunId]);
@@ -99,13 +122,14 @@ export default function DocumentDistillationDocumentPage() {
   }
 
   async function openPdf(page: number) {
-    if (!activeRun?.source_file_id) {
+    const sourceFileId = detail?.current_source?.source_file_id || detail?.source_run?.source_file_id;
+    if (!sourceFileId) {
       setError("当前运行没有可预览的源文件。");
       return;
     }
     setError("");
     try {
-      const file = await getLibraryFile(activeRun.source_file_id);
+      const file = await getLibraryFile(sourceFileId);
       setPreviewFile(file);
       setPreviewPage(page);
       setPreviewOpen(true);
@@ -119,7 +143,60 @@ export default function DocumentDistillationDocumentPage() {
     router.push(`/chat/${next.session_id}`);
   }
 
+  async function retrySourceIndex() {
+    setBusyAction("source-index");
+    setError("");
+    try {
+      await retryCurrentDocumentSourceIndex(documentId);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusyAction("");
+    }
+  }
+
+  async function discardStaleDraft() {
+    if (!draftRun || !window.confirm("放弃这份已失效的整理草稿，并重新定位范围？")) return;
+    setBusyAction("discard");
+    setError("");
+    try {
+      await discardTargetedDocumentDerivation(
+        documentId,
+        draftRun.run_id,
+        detail?.current_version?.version_id || null,
+      );
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusyAction("");
+    }
+  }
+
+  async function resumeDraft() {
+    if (!draftRun) return;
+    const retry = draftRun.targeted_status === "partially_failed";
+    setBusyAction("resume");
+    setError("");
+    try {
+      await startDocumentDistillationRun(draftRun.run_id, retry);
+      await refresh();
+      openTab("review", { run: draftRun.run_id });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusyAction("");
+    }
+  }
+
   const openFeedbackCount = useMemo(() => detail?.remediation_cases.filter((item) => !["resolved", "dismissed"].includes(item.status)).length || 0, [detail]);
+  const draftRun = useMemo(() => {
+    const run = detail?.derivation_run;
+    return run && ["prepared", "running", "review_pending", "partially_failed", "source_stale"].includes(String(run.targeted_status || ""))
+      ? run
+      : null;
+  }, [detail?.derivation_run]);
 
   if (!user || user.role !== "admin") return null;
 
@@ -135,9 +212,23 @@ export default function DocumentDistillationDocumentPage() {
       {error ? <div className="border-b border-danger-border bg-danger-bg px-5 py-3 text-sm text-danger-fg">{error}</div> : null}
       {loading ? <div className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载文档…</div> : detail ? <>
         <section className="flex flex-wrap items-start gap-4 border-b px-5 py-4">
-          <div className="w-full lg:min-w-0 lg:flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.current_version ? <Badge variant="success">已发布 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">尚未发布</Badge>}{detail.current_version && activeRun && detail.current_version.run_id !== activeRun.run_id ? <Badge variant="outline">新版本处理中</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{activeRun?.run_id === detail.current_version?.run_id ? "当前版本已可用于智能问答。" : documentDistillationTaskLabel(detail.current_task)}</p></div>
+          <div className="w-full lg:min-w-0 lg:flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.chat_status === "ready" ? <Badge variant="success">原文可问答</Badge> : detail.source_status === "processing" ? <Badge variant="secondary">原文解析中</Badge> : <Badge variant="warning">原文处理失败</Badge>}{detail.chat_status === "ready" && detail.source_status === "processing" ? <Badge variant="secondary">新版本解析中</Badge> : null}{detail.chat_status === "ready" && detail.source_status === "failed" ? <Badge variant="warning">新版本处理失败</Badge> : null}{detail.current_version ? <Badge variant="outline">已有整理结果 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">未创建整理结果</Badge>}{draftRun ? <Badge variant="outline">有整理草稿</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{detail.chat_status === "ready" && detail.source_status !== "processing" && detail.source_status !== "failed" ? "上传解析后的原文已经可以直接检索；定向整理是可选操作。" : documentDistillationTaskLabel(detail.current_task)}</p></div>
           {detail.runs.length > 1 ? <div className="w-full lg:w-64"><div className="mb-1 text-xs text-muted-foreground">处理批次</div><Select value={activeRun?.run_id || ""} onValueChange={selectRun}><SelectTrigger aria-label="选择处理批次"><SelectValue placeholder="选择处理批次" /></SelectTrigger><SelectContent>{detail.runs.map((run) => <SelectItem key={run.run_id} value={run.run_id}>{run.run_id === detail.current_version?.run_id ? `已发布 v${detail.current_version.version_number}` : "处理批次"} · {formatDocumentDistillationTime(run.updated_at)}</SelectItem>)}</SelectContent></Select></div> : null}
-          {detail.current_version ? <Button variant="outline" onClick={() => void openCurrentVersionChat()}><MessageSquareText className="size-4" />测试问答</Button> : null}
+          {detail.chat_status === "ready" ? <Button variant="outline" onClick={() => void openCurrentVersionChat()}><MessageSquareText className="size-4" />问这份文档</Button> : null}
+          {detail.chat_status !== "ready" && detail.source_run?.stage === "source_index_failed" ? <Button variant="outline" disabled={busyAction === "source-index"} onClick={() => void retrySourceIndex()}>重新建立索引</Button> : null}
+          {draftRun?.targeted_status === "source_stale" ? <Button variant="outline" disabled={busyAction === "discard"} onClick={() => void discardStaleDraft()}>放弃失效草稿</Button> : null}
+          {draftRun?.targeted_status === "partially_failed" ? <Button disabled={busyAction === "resume"} onClick={() => void resumeDraft()}>只重试失败范围</Button> : null}
+          {draftRun?.targeted_status === "prepared" ? <Button disabled={busyAction === "resume"} onClick={() => void resumeDraft()}>开始整理</Button> : null}
+          {draftRun && !["prepared", "partially_failed", "source_stale"].includes(String(draftRun.targeted_status || "")) ? <Button onClick={() => openTab("review", { run: draftRun.run_id })}>继续现有整理</Button> : !draftRun ? <TargetedDerivationDialog
+            documentId={documentId}
+            currentVersionId={detail.current_version?.version_id || null}
+            hasCurrentDerived={Boolean(detail.current_version)}
+            disabled={detail.chat_status !== "ready" || detail.source_status === "processing"}
+            onStarted={async (runId) => {
+              await refresh();
+              router.replace(`/document-distillation/documents/${encodeURIComponent(documentId)}?tab=review&run=${encodeURIComponent(runId)}`);
+            }}
+          /> : null}
           <DocumentDistillationIntakeDialog
             documents={[]}
             defaultDocument={{ document_id: documentId, title: detail.document.title }}
@@ -151,16 +242,17 @@ export default function DocumentDistillationDocumentPage() {
               router.replace(`/document-distillation/documents/${encodeURIComponent(documentId)}?tab=overview&run=${encodeURIComponent(result.run_id)}`);
             }}
           />
-          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-right text-xs text-muted-foreground"><span>待审核</span><strong className="text-foreground">{Math.max(0, (activeRun?.candidate_count || 0) - (activeRun?.decided_count || 0))}</strong><span>未处理反馈</span><strong className="text-foreground">{openFeedbackCount}</strong></div>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-right text-xs text-muted-foreground"><span>待审核</span><strong className="text-foreground">{Math.max(0, (draftRun?.candidate_count || 0) - (draftRun?.decided_count || 0))}</strong><span>未处理反馈</span><strong className="text-foreground">{openFeedbackCount}</strong></div>
         </section>
 
         <nav className="flex overflow-x-auto border-b px-5" aria-label="文档工作台页面">
           {TABS.map(([value, label]) => <button key={value} type="button" className={`shrink-0 border-b-2 px-4 py-3 text-sm ${tab === value ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`} onClick={() => openTab(value)}>{label}{value === "feedback" && openFeedbackCount ? ` (${openFeedbackCount})` : ""}</button>)}
         </nav>
 
-        {tab === "overview" ? <DocumentDistillationOverview run={activeRun} currentVersionRunId={detail.current_version?.run_id} onChanged={refresh} onOpenReview={() => openTab("review")} onOpenCoverage={() => openTab("coverage")} /> : null}
-        {tab === "coverage" ? activeRun ? <DocumentCoverageReview run={activeRun} isCurrentVersion={activeRun.run_id === detail.current_version?.run_id} initialTableId={tableId} initialItemId={itemId} onSelectTable={(nextTableId) => openTab("coverage", { table: nextTableId })} onOpenItem={(nextItemId) => openTab("review", { item: nextItemId })} onOpenPdf={(page) => void openPdf(page)} onChanged={refresh} /> : <Empty text="该文档还没有可审核的蒸馏任务。" /> : null}
-        {tab === "review" ? activeRun ? <DocumentContentReview documentId={documentId} runId={activeRun.run_id} currentVersionId={detail.current_version?.version_id} isCurrentVersion={activeRun.run_id === detail.current_version?.run_id} initialItemId={itemId} onOpenTable={(nextTableId, nextItemId) => openTab("coverage", { table: nextTableId, item: nextItemId })} onChanged={refresh} /> : <Empty text="该文档还没有可审核的蒸馏任务。" /> : null}
+        {tab === "overview" ? <DocumentDistillationOverview run={detail.source_run} currentVersionRunId={undefined} onChanged={refresh} onOpenReview={() => openTab("review")} onOpenCoverage={() => openTab("coverage")} /> : null}
+        {tab === "coverage" ? detail.source_run ? <DocumentCoverageReview run={detail.source_run} isCurrentVersion={false} initialTableId={tableId} initialItemId={itemId} onSelectTable={(nextTableId) => openTab("coverage", { table: nextTableId })} onOpenItem={(nextItemId) => openTab("review", { item: nextItemId })} onOpenPdf={(page) => void openPdf(page)} onChanged={refresh} /> : <Empty text="该文档还没有可查看的原文结构。" /> : null}
+        {tab === "review" ? draftRun?.review_ready ? <DocumentContentReview documentId={documentId} runId={draftRun.run_id} currentVersionId={detail.current_version?.version_id || null} currentDerivedItemCount={currentDerived?.item_count || 0} initialItemId={itemId} onOpenTable={(nextTableId, nextItemId) => openTab("coverage", { table: nextTableId, item: nextItemId })} onChanged={async () => { await refresh(); openTab("derived"); }} /> : draftRun ? <Empty text={draftRun.targeted_status === "source_stale" ? "原文已变化，本次范围已失效。请放弃旧整理后重新定位。" : draftRun.targeted_status === "partially_failed" ? "部分范围处理失败，可以从原文页重试失败范围。" : "定向整理正在运行，完成后即可审核。"} /> : <Empty text="当前没有整理草稿。原文可直接问答，需要时再创建定向整理。" /> : null}
+        {tab === "derived" ? <CurrentDerivedDocumentView documentId={documentId} onOpenPdf={(page) => void openPdf(page)} /> : null}
         {tab === "feedback" ? activeRun || detail.remediation_cases.length || detail.current_version ? <DocumentFeedbackWorkspace documentId={documentId} currentUserId={user.user_id} hasCurrentVersion={Boolean(detail.current_version)} cases={detail.remediation_cases} initialCaseId={caseId} onChanged={refresh} /> : <Empty text="尚未收到问答反馈。" /> : null}
         {tab === "versions" ? <DocumentVersionPanel documentId={documentId} /> : null}
 

@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Search,
   Table2,
+  Pencil,
   X,
 } from "lucide-react";
 
@@ -31,6 +32,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type Action = "accept" | "revise" | "reject";
@@ -47,7 +49,7 @@ type UndoState = {
 };
 
 const ACTION_LABELS: Record<string, string> = {
-  accept: "审核通过",
+  accept: "保留",
   revise: "稍后处理",
   reject: "不采用",
   merge: "已合并",
@@ -76,6 +78,19 @@ function formatRecordValues(value: Record<string, unknown>): string {
   return [...new Set(values.map((item) => item.trim()).filter(Boolean))].join("、");
 }
 
+function formatHeaderPaths(ref: Record<string, unknown>): string {
+  const raw = ref.cell_header_paths;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return "";
+  return [
+    ...new Set(
+      Object.values(raw)
+        .filter(Array.isArray)
+        .map((path) => path.map(String).filter(Boolean).join(" › "))
+        .filter(Boolean),
+    ),
+  ].join("；");
+}
+
 function restoreDecisionPayload(itemId: string, decision?: StoredDecision): Record<string, unknown> {
   if (!decision) return { item_id: itemId, action: "clear" };
   return {
@@ -86,6 +101,10 @@ function restoreDecisionPayload(itemId: string, decision?: StoredDecision): Reco
     outlet_correctness: decision.outlet_correctness,
     field_quality: decision.field_quality,
     pdf_spot_check_passed: Boolean(decision.pdf_spot_check_passed),
+    revised_statement_text: decision.revised_statement_text,
+    reviewer_attested_source_support: Boolean(decision.reviewer_attested_source_support),
+    expected_item_hash: decision.expected_item_hash,
+    expected_source_refs_hash: decision.expected_source_refs_hash,
     review_note: String(decision.review_note || ""),
   };
 }
@@ -98,6 +117,7 @@ export function DocumentContentReview({
   initialItemId,
   onOpenTable,
   onChanged,
+  currentDerivedItemCount = 0,
 }: {
   documentId: string;
   runId: string;
@@ -106,6 +126,7 @@ export function DocumentContentReview({
   initialItemId?: string;
   onOpenTable?: (tableId: string, itemId: string) => void;
   onChanged: () => Promise<void>;
+  currentDerivedItemCount?: number;
 }) {
   const [items, setItems] = useState<DocumentDistillationReviewItem[]>([]);
   const [progress, setProgress] = useState<DocumentDistillationReviewProgress | null>(null);
@@ -125,6 +146,9 @@ export function DocumentContentReview({
   const [notice, setNotice] = useState("");
   const [noticeTableId, setNoticeTableId] = useState("");
   const [undoState, setUndoState] = useState<UndoState | null>(null);
+  const [editingItemId, setEditingItemId] = useState("");
+  const [editedStatement, setEditedStatement] = useState("");
+  const [editAttested, setEditAttested] = useState(false);
 
   async function load() {
     const [review, nextProgress, status] = await Promise.all([
@@ -157,12 +181,13 @@ export function DocumentContentReview({
         .filter((tableId) => tableUnits.get(tableId)?.spot_check_decision !== "confirmed"),
     );
     setUnconfirmedTableIds(nextUnconfirmedTables);
+    const targeted = status.run_kind === "targeted_derivation";
     const ready = !isCurrentVersion
       && nextProgress.complete
       && nextProgress.accepted_count > 0
       && status.coverage?.review_ready === true
-      && nextSourceCoverage?.blocking_unit_count === 0
-      && nextUnconfirmedTables.size === 0
+      && (targeted || nextSourceCoverage?.blocking_unit_count === 0)
+      && (targeted || nextUnconfirmedTables.size === 0)
       && status.go_qualified === true;
     setCanPublish(ready);
     setBlockReason(isCurrentVersion
@@ -175,11 +200,11 @@ export function DocumentContentReview({
             ? "至少审核通过一条知识后才能发布"
             : status.coverage?.review_ready !== true
               ? "原文核对尚未完成"
-              : !nextSourceCoverage
+              : !targeted && !nextSourceCoverage
                 ? coverageError || "原文核对结果尚未生成，请先返回概览完成处理"
-                : nextSourceCoverage.blocking_unit_count > 0
-                  ? `原文仍有 ${nextSourceCoverage.blocking_unit_count} 项待处理`
-                  : nextUnconfirmedTables.size > 0
+                : !targeted && Number(nextSourceCoverage?.blocking_unit_count || 0) > 0
+                  ? `原文仍有 ${nextSourceCoverage?.blocking_unit_count || 0} 项待处理`
+                  : !targeted && nextUnconfirmedTables.size > 0
                     ? `还有 ${nextUnconfirmedTables.size} 张引用表格未确认结构，请进入原文核对`
                     : status.go_qualified !== true
                       ? "审核决定尚未满足发布条件"
@@ -319,6 +344,8 @@ export function DocumentContentReview({
         item_id: item.item_id,
         action,
         pdf_spot_check_passed: action === "accept",
+        expected_item_hash: item.candidate_hash,
+        expected_source_refs_hash: item.source_refs_hash,
         review_note: mode === "batch" ? "document workbench batch decision" : "document workbench decision",
       })));
       setUndoState({ label: `${mode === "batch" ? "批量" : ""}${ACTION_LABELS[action]} ${targets.length} 条`, previous });
@@ -328,6 +355,39 @@ export function DocumentContentReview({
       const nextPending = next.items.find((item) => !nextDecisions.has(item.item_id));
       if (nextPending) await openItem(nextPending.item_id, nextPending);
       else setExpandedItemId("");
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveEditedDecision(item: DocumentDistillationReviewItem) {
+    if (!editedStatement.trim() || editedStatement.trim() === item.statement_text.trim()) {
+      setNotice("修改后的陈述不能为空，也不能与原陈述完全相同。");
+      return;
+    }
+    if (!editAttested) {
+      setNotice("请先确认修改后的陈述仍由所示原文直接支持。");
+      return;
+    }
+    setBusy(item.item_id);
+    setNotice("");
+    try {
+      await saveDocumentDistillationContentDecisions(runId, [{
+        item_id: item.item_id,
+        action: "accept",
+        revised_statement_text: editedStatement.trim(),
+        reviewer_attested_source_support: true,
+        pdf_spot_check_passed: true,
+        expected_item_hash: item.candidate_hash,
+        expected_source_refs_hash: item.source_refs_hash,
+        review_note: "edited after source verification",
+      }]);
+      setEditingItemId("");
+      setEditedStatement("");
+      setEditAttested(false);
+      await load();
     } catch (cause) {
       setNotice(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -363,17 +423,20 @@ export function DocumentContentReview({
     try {
       const preview = await publishReviewedDocumentVersion(documentId, runId, {
         apply: false,
-        expected_current_version_id: currentVersionId,
+        expected_current_version_id: currentVersionId || null,
       });
       const itemCount = Number(preview.imported_item_count || preview.item_count || progress?.accepted_count || 0);
       const regression = preview.coverage_regression as { regression?: boolean; reasons?: string[] } | undefined;
       const regressionWarning = regression?.regression
         ? `\n\n检测到原文范围缩小：${(regression.reasons || []).join("、")}。继续将确认使用本次范围。`
         : "";
-      if (!window.confirm(`将 ${itemCount} 条已通过知识发布为新的当前版本？不采用的候选不会进入问答。${regressionWarning}`)) return;
+      const replacementWarning = currentVersionId
+        ? `\n\n这会替换当前整理结果（${currentDerivedItemCount} 条）。`
+        : "";
+      if (!window.confirm(`将 ${itemCount} 条保留内容发布为当前整理结果？不采用的候选不会进入问答。${replacementWarning}${regressionWarning}`)) return;
       const result = await publishReviewedDocumentVersion(documentId, runId, {
         apply: true,
-        expected_current_version_id: currentVersionId,
+        expected_current_version_id: currentVersionId || null,
         expected_scope_hash: typeof preview.scope_hash === "string" ? preview.scope_hash : undefined,
         expected_decisions_hash: typeof preview.decisions_hash === "string" ? preview.decisions_hash : undefined,
         expected_parse_run_id: typeof preview.parse_run_id === "string" ? preview.parse_run_id : sourceCoverage?.parse_run_id,
@@ -455,7 +518,13 @@ export function DocumentContentReview({
                       </div>
                     </button>
                     <div className="flex flex-wrap gap-2 lg:justify-end">
-                      <Button aria-label={`审核通过：${item.statement_text.slice(0, 32)}`} size="sm" variant={action === "accept" ? "default" : "outline"} disabled={isCurrentVersion || busy === item.item_id} onClick={() => void applyDecision([item], "accept", "single")}><Check className="size-4" />审核通过</Button>
+                      <Button aria-label={`保留：${item.statement_text.slice(0, 32)}`} size="sm" variant={action === "accept" ? "default" : "outline"} disabled={isCurrentVersion || busy === item.item_id} onClick={() => void applyDecision([item], "accept", "single")}><Check className="size-4" />保留</Button>
+                      <Button aria-label={`编辑后保留：${item.statement_text.slice(0, 32)}`} size="sm" variant="outline" disabled={isCurrentVersion || busy === item.item_id} onClick={() => {
+                        setEditingItemId(item.item_id);
+                        setEditedStatement(String(decisionRecordById.get(item.item_id)?.revised_statement_text || item.statement_text));
+                        setEditAttested(false);
+                        void openItem(item.item_id, item);
+                      }}><Pencil className="size-4" />编辑后保留</Button>
                       <Button aria-label={`稍后处理：${item.statement_text.slice(0, 32)}`} size="sm" variant={action === "revise" ? "secondary" : "ghost"} disabled={isCurrentVersion || busy === item.item_id} onClick={() => void applyDecision([item], "revise", "single")}>稍后处理</Button>
                       <Button aria-label={`不采用：${item.statement_text.slice(0, 32)}`} size="sm" variant={action === "reject" ? "secondary" : "ghost"} disabled={isCurrentVersion || busy === item.item_id} onClick={() => void applyDecision([item], "reject", "single")}><X className="size-4" />不采用</Button>
                     </div>
@@ -463,7 +532,13 @@ export function DocumentContentReview({
                   {expandedItemId === item.item_id ? <div className="border-t bg-background px-8 py-4">
                     {!detail ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />加载完整证据</div> : <div className="space-y-5">
                       <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="text-xs font-medium text-muted-foreground">候选知识</div><p className="mt-1 text-sm leading-6">{detail.claim_text}</p>{formatRecordValues(detail.condition_expression) ? <p className="mt-2 text-xs text-muted-foreground">适用条件：{formatRecordValues(detail.condition_expression)}</p> : null}</div>{tableId && onOpenTable ? <Button size="sm" variant="outline" onClick={() => onOpenTable(tableId, item.item_id)}><Table2 className="size-4" />查看表格原文</Button> : null}</div>
-                      {detail.source_refs.map((ref, index) => <div key={index} className="border-l-2 border-foreground/20 pl-4"><div className="mb-1 text-xs text-muted-foreground">原文依据 {index + 1} · 第 {String(ref.page_no || "-")} 页</div><p className="max-h-72 overflow-auto whitespace-pre-wrap text-sm leading-6">{String(ref.quote_text || "")}</p></div>)}
+                      {detail.source_refs.map((ref, index) => <div key={index} className="border-l-2 border-foreground/20 pl-4"><div className="mb-1 text-xs text-muted-foreground">原文依据 {index + 1} · 第 {String(ref.page_no || "-")} 页</div>{formatHeaderPaths(ref) ? <p className="mb-2 text-xs text-muted-foreground">表头路径：{formatHeaderPaths(ref)}</p> : null}<p className="max-h-72 overflow-auto whitespace-pre-wrap text-sm leading-6">{String(ref.quote_text || "")}</p></div>)}
+                      {editingItemId === item.item_id ? <div className="space-y-3 rounded-md border p-3">
+                        <div className="text-xs font-medium text-muted-foreground">修改陈述</div>
+                        <Textarea value={editedStatement} onChange={(event) => setEditedStatement(event.target.value)} rows={4} />
+                        <label className="flex items-start gap-2 text-sm"><Checkbox checked={editAttested} onCheckedChange={(value) => setEditAttested(value === true)} /><span>我已核对原文，修改后的陈述仍由所示原文直接支持。</span></label>
+                        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setEditingItemId("")}>取消</Button><Button disabled={!editAttested || busy === item.item_id} onClick={() => void saveEditedDecision(item)}>{busy === item.item_id ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}保存并保留</Button></div>
+                      </div> : null}
                     </div>}
                   </div> : null}
                 </article>;
@@ -477,15 +552,14 @@ export function DocumentContentReview({
       <div className="sticky bottom-0 z-10 border-t bg-background/95 px-5 py-3 backdrop-blur">
         {selected.length ? <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="batch-review-bar">
           <span className="mr-2 text-sm font-medium">已选 {selected.length} 条</span>
-          <Button size="sm" disabled={Boolean(busy)} onClick={() => void applyDecision(selected, "accept", "batch")}>{busy === "batch-accept" ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}审核通过</Button>
           <Button size="sm" variant="secondary" disabled={Boolean(busy)} onClick={() => void applyDecision(selected, "revise", "batch")}>稍后处理</Button>
           <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void applyDecision(selected, "reject", "batch")}><X className="size-4" />不采用</Button>
         </div> : null}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="text-sm"><span className="font-medium">已审核 {progress?.decided_count || 0}/{progress?.candidate_count || items.length}</span><span className="ml-3 text-muted-foreground">通过 {progress?.accepted_count || 0} · 稍后处理 {progress?.revise_count || 0} · 不采用 {progress?.rejected_count || 0}</span></div>
+          <div className="text-sm"><span className="font-medium">已审核 {progress?.decided_count || 0}/{progress?.candidate_count || items.length}</span><span className="ml-3 text-muted-foreground">保留 {progress?.accepted_count || 0}（编辑后 {progress?.edited_accepted_count || 0}） · 稍后处理 {progress?.revise_count || 0} · 不采用 {progress?.rejected_count || 0}</span></div>
           {undoState ? <Button size="sm" variant="ghost" disabled={busy === "undo"} onClick={() => void undoLastDecision()}>{busy === "undo" ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />}撤销最近操作</Button> : null}
           <div className="w-full text-left text-xs text-muted-foreground lg:min-w-0 lg:flex-1 lg:text-right">{canPublish ? "仅审核通过的知识进入新版本" : blockReason}</div>
-          {isCurrentVersion ? <Badge variant="success"><Check className="mr-1 size-3" />当前版本已发布</Badge> : <Button data-testid="review-primary-action" disabled={!canPublish || publishing} onClick={() => void publish()}>{publishing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{`发布 ${progress?.accepted_count || 0} 条已通过知识`}</Button>}
+          {isCurrentVersion ? <Badge variant="success"><Check className="mr-1 size-3" />当前版本已发布</Badge> : <Button data-testid="review-primary-action" disabled={!canPublish || publishing} onClick={() => void publish()}>{publishing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{`发布 ${progress?.accepted_count || 0} 条保留内容`}</Button>}
         </div>
       </div>
       {notice ? <div className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3 text-sm text-muted-foreground"><span>{notice}</span>{noticeTableId && onOpenTable ? <Button size="sm" variant="outline" onClick={() => onOpenTable(noticeTableId, "")}><Table2 className="size-4" />打开对应原文核对</Button> : null}</div> : null}

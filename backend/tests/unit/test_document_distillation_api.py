@@ -4,7 +4,7 @@ import tempfile
 import unittest
 import json
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 from types import SimpleNamespace
 
 from fastapi import FastAPI, HTTPException
@@ -59,6 +59,39 @@ class DocumentDistillationApiTests(unittest.TestCase):
         self.assertEqual(403, client.get("/api/v1/document-distillation/documents/doc-1/workspace").status_code)
         self.assertEqual(403, client.post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={}).status_code)
 
+    def test_targeted_create_maps_route_drift_to_stable_configuration_error(self) -> None:
+        conn = MagicMock()
+        conn_ctx = MagicMock()
+        conn_ctx.__enter__.return_value = conn
+        with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
+            api,
+            "create_targeted_derivation",
+            side_effect=DocumentDistillationError("targeted_model_route_drift"),
+        ):
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/targeted-derivations",
+                json={
+                    "objective_text": "提取妊娠期推荐",
+                    "objective_hash": "sha256:objective",
+                    "source_run_id": "source-1",
+                    "parse_run_id": "parse-1",
+                    "document_ir_hash": "sha256:ir",
+                    "selected_structure_node_ids": ["node-1"],
+                    "model_transmission_authorized": True,
+                    "expected_current_version_id": None,
+                },
+            )
+
+        self.assertEqual(409, response.status_code, response.text)
+        self.assertEqual(
+            {
+                "code": "targeted_model_route_drift",
+                "message": "文档定向整理模型路由已经变化，请刷新范围并重新授权。",
+            },
+            response.json()["detail"],
+        )
+        conn.commit.assert_not_called()
+
     def test_publish_reviewed_version_rolls_back_preview_and_commits_apply(self) -> None:
         preview_conn = MagicMock()
         apply_conn = MagicMock()
@@ -69,15 +102,162 @@ class DocumentDistillationApiTests(unittest.TestCase):
             self.assertTrue(apply_conn.commit.called)
             return value
 
-        with patch.object(api, "get_conn", side_effect=[preview_ctx, apply_ctx]), patch.object(api, "_resolve_run_dir", return_value=Path("run-1")), patch.object(api, "publish_reviewed_distillation_version", return_value=result), patch.object(api, "finalize_deferred_semantic_projection", side_effect=finalize_after_commit):
-            preview = _client().post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={"apply": False})
-            applied = _client().post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={"apply": True, "expected_parse_run_id": "parse-1", "expected_coverage_state_hash": "sha256:coverage", "expected_table_asset_hash": "sha256:tables"})
+        with patch.object(api, "get_conn", side_effect=[preview_ctx, apply_ctx]), patch.object(api, "_resolve_run_dir", return_value=Path("run-1")), patch.object(api, "load_pipeline_manifest", return_value={"run_kind": "legacy"}), patch.object(api, "publish_reviewed_distillation_version", return_value=result), patch.object(api, "finalize_deferred_semantic_projection", side_effect=finalize_after_commit):
+            preview = _client().post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={"apply": False, "expected_current_version_id": None})
+            applied = _client().post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={"apply": True, "expected_current_version_id": None, "expected_parse_run_id": "parse-1", "expected_coverage_state_hash": "sha256:coverage", "expected_table_asset_hash": "sha256:tables"})
         self.assertEqual(200, preview.status_code, preview.text)
         self.assertTrue(preview.json()["data"]["rolled_back"])
         preview_conn.rollback.assert_called_once()
         preview_conn.commit.assert_not_called()
         self.assertEqual(200, applied.status_code, applied.text)
         apply_conn.commit.assert_called_once()
+
+    def test_targeted_publish_manifest_sync_failure_keeps_committed_success(self) -> None:
+        conn = MagicMock()
+        conn_ctx = MagicMock()
+        conn_ctx.__enter__.return_value = conn
+        result = {
+            "document_id": "doc-1",
+            "version_id": "version-1",
+            "projected_kb_doc_id": "distilled-kb-1",
+            "chunk_count": 1,
+            "accepted_count": 1,
+            "decisions_hash": "sha256:d",
+            "already_applied": False,
+        }
+
+        with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
+            api,
+            "_resolve_run_dir",
+            return_value=Path("target-1"),
+        ), patch.object(
+            api,
+            "load_pipeline_manifest",
+            return_value={"run_kind": "targeted_derivation"},
+        ), patch.object(
+            api,
+            "publish_reviewed_distillation_version",
+            return_value=result,
+        ), patch.object(
+            api,
+            "set_targeted_status",
+            side_effect=OSError("disk unavailable"),
+        ), patch.object(
+            api.logger,
+            "exception",
+        ) as log_exception, patch.object(
+            api,
+            "finalize_deferred_semantic_projection",
+            side_effect=lambda value: value,
+        ):
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/runs/target-1/publish-reviewed-version",
+                json={
+                    "apply": True,
+                    "expected_current_version_id": None,
+                },
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertTrue(response.json()["data"]["committed"])
+        self.assertEqual(
+            "targeted_status_manifest_sync_failed",
+            response.json()["data"]["artifact_sync_warning"],
+        )
+        conn.commit.assert_called_once()
+        log_exception.assert_called_once()
+
+    def test_publish_requires_explicit_nullable_current_version_guard(self) -> None:
+        response = _client().post(
+            "/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version",
+            json={"apply": False},
+        )
+        self.assertEqual(422, response.status_code, response.text)
+
+    def test_current_derived_keeps_reviewable_evidence_and_disables_cache(self) -> None:
+        conn = MagicMock()
+        conn_ctx = MagicMock()
+        conn_ctx.__enter__.return_value = conn
+        payload = {
+            "document_id": "doc-1",
+            "sections": [
+                {
+                    "section": "妊娠期",
+                    "items": [
+                        {
+                            "statement_text": "应监测血药浓度。",
+                            "evidence": [{"quote_text": "原文证据"}],
+                        }
+                    ],
+                }
+            ],
+        }
+        with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
+            api,
+            "get_current_derived_document",
+            return_value=payload,
+        ):
+            response = _client().get(
+                "/api/v1/document-distillation/documents/doc-1/current-derived"
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("no-store", response.headers["cache-control"])
+        self.assertEqual("妊娠期", response.json()["data"]["sections"][0]["section"])
+        self.assertEqual(
+            "原文证据",
+            response.json()["data"]["sections"][0]["items"][0]["evidence"][0]["quote_text"],
+        )
+
+    def test_intake_queues_source_parse_without_running_preflight_in_request(self) -> None:
+        conn = MagicMock()
+        conn_ctx = MagicMock()
+        conn_ctx.__enter__.return_value = conn
+        file_row = {
+            "file_id": "file-1",
+            "file_sha256": "sha256:file",
+            "original_name": "source.txt",
+        }
+        document = {
+            "document_id": "doc-1",
+            "logical_source_key": "source-file:sha256:file",
+        }
+        manifest = {"source_id": "source-1", "source_title": "测试文档"}
+        enqueue = AsyncMock(return_value={"stage": "queued", "job_id": "job-1"})
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            api,
+            "get_conn",
+            return_value=conn_ctx,
+        ), patch.object(api, "_resolve_run_dir", return_value=Path(temporary) / "run-1"), patch.object(
+            api,
+            "save_uploaded_files",
+            return_value={"files": [{"file_id": "file-1"}]},
+        ), patch.object(api, "resolve_uploaded_file_id", return_value="file-1"), patch.object(
+            api,
+            "fetch_one",
+            return_value=file_row,
+        ), patch.object(api, "create_document", return_value=document), patch.object(
+            api,
+            "create_run_manifest",
+            return_value=manifest,
+        ), patch.object(api, "bind_document_governance"), patch.object(
+            api,
+            "enqueue_document_distillation",
+            enqueue,
+        ), patch.object(api, "prepare_preflight") as preflight:
+            response = _client().post(
+                "/api/v1/document-distillation/intakes",
+                data={
+                    "source_title": "测试文档",
+                    "source_authority": "测试来源",
+                    "parse_strategy": "fast",
+                },
+                files={"file": ("source.txt", b"source", "text/plain")},
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("queued", response.json()["data"]["stage"])
+        preflight.assert_not_called()
+        enqueue.assert_awaited_once_with(ANY)
 
     def test_server_generated_run_id_is_safe_and_not_user_supplied(self) -> None:
         first = api._new_run_id()  # noqa: SLF001 - intake identity contract

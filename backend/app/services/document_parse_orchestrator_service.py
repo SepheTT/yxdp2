@@ -234,6 +234,13 @@ def persist_parse_run(
     document_id = str(governance.get("document_id") or "")
     if not document_id:
         raise DocumentParseOrchestratorError("parse_run_document_binding_missing")
+    document = fetch_one(
+        conn,
+        "SELECT document_id FROM distilled_documents WHERE document_id=%s FOR UPDATE",
+        (document_id,),
+    )
+    if not document:
+        raise DocumentParseOrchestratorError("distilled_document_not_found")
     source_file_id = str(manifest.get("source_file_id") or "")
     source_file_sha256 = str(manifest.get("source_file_sha256") or "")
     file_row = fetch_one(conn, "SELECT file_sha256 FROM files WHERE file_id=%s", (source_file_id,))

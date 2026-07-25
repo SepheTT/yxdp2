@@ -810,6 +810,10 @@ def import_workbench_run_to_knowledge_staging(
         if action not in {"accept", "revise"}:
             skipped_missing_decision.append({"workbench_item_id": workbench_item_id, "action": action})
             continue
+        revised_statement = _text(decision.get("revised_statement_text"))
+        if action == "accept" and revised_statement:
+            item = copy.deepcopy(item)
+            item["claim_text"] = revised_statement
 
         capsules = _capsules_for_workbench_item(
             collection_id=collection_id,
@@ -2494,6 +2498,11 @@ def _item_row_for_workbench_item(
         "distillation_model_or_agent": quality.get("model_or_agent_used"),
         "reviewer_id": decision.get("reviewer_id"),
         "review_action": decision.get("action"),
+        "original_statement_text": _text(decision.get("original_statement_text")),
+        "revised_statement_text": _text(decision.get("revised_statement_text")),
+        "reviewer_attested_source_support": bool(
+            decision.get("reviewer_attested_source_support")
+        ),
     }
     quality_flags: list[str] = []
     if workbench_max_execution_class == "executable":
@@ -2546,6 +2555,19 @@ def _item_row_for_workbench_item(
                 "workbench_item_type": workbench_item_type,
                 "workbench_source_doc_type": _text(item.get("source_doc_type") or manifest.get("source_doc_type")),
                 "action": _text(decision.get("action")),
+                "original_statement_text": _text(
+                    decision.get("original_statement_text")
+                ),
+                "revised_statement_text": _text(
+                    decision.get("revised_statement_text")
+                ),
+                "final_statement_text": _text(
+                    decision.get("final_statement_text")
+                    or item.get("claim_text")
+                ),
+                "reviewer_attested_source_support": bool(
+                    decision.get("reviewer_attested_source_support")
+                ),
                 "evidence_support": _text(decision.get("evidence_support")),
                 "medical_usefulness": _text(decision.get("medical_usefulness")),
                 "outlet_correctness": _text(decision.get("outlet_correctness")),

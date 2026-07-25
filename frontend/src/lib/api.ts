@@ -8703,6 +8703,8 @@ export type DocumentDistillationStatus = {
   source_clearance?: string;
   parse_strategy?: string;
   review_mode?: string;
+  run_kind?: "source_ingest" | "targeted_derivation" | "legacy_full";
+  targeted_status?: string | null;
   human_decisions_complete?: boolean;
   artifact_mode?: string;
   structure_metrics?: Record<string, number>;
@@ -8856,6 +8858,7 @@ export type DocumentDistillationReviewItem = {
   source_table_ids: string[];
   max_execution_class: string;
   candidate_hash: string;
+  source_refs_hash: string;
   suggestion?: Record<string, unknown> | null;
   decision?: Record<string, unknown> | null;
   group_label?: string;
@@ -8865,6 +8868,7 @@ export type DocumentDistillationReviewProgress = {
   candidate_count: number;
   decided_count: number;
   accepted_count: number;
+  edited_accepted_count?: number;
   revise_count: number;
   rejected_count: number;
   merge_count: number;
@@ -9071,11 +9075,19 @@ export type DocumentWorkspaceRun = {
   source_authority: string;
   source_doc_type: string;
   artifact_mode: string;
+  run_kind: "source_ingest" | "targeted_derivation" | "legacy_full";
+  targeted_status?: "prepared" | "running" | "review_pending" | "partially_failed" | "source_stale" | "published" | "discarded" | "cancelled" | null;
+  source_run_id?: string | null;
+  source_parse_run_id?: string | null;
+  source_document_ir_hash?: string | null;
+  objective_text?: string;
   stage: string;
   status: string;
   next_action: string;
   blocking_reasons: string[];
   progress_percent: number;
+  completed_units?: number;
+  total_units?: number;
   review_ready?: boolean | null;
   candidate_count: number;
   decided_count: number;
@@ -9092,10 +9104,15 @@ export type DocumentWorkspaceSummary = {
   current_version_number?: number | null;
   current_run_id?: string | null;
   active_run?: DocumentWorkspaceRun | null;
+  source_run?: DocumentWorkspaceRun | null;
+  current_source?: DocumentSourceIdentity | null;
+  derivation_run?: DocumentWorkspaceRun | null;
   current_task: string;
   pending_review_count: number;
   open_feedback_count: number;
-  chat_status: "ready" | "not_published";
+  chat_status: "ready" | "source_index_failed";
+  source_status?: "ready" | "processing" | "failed";
+  derivation_status?: string;
   updated_at: string;
 };
 
@@ -9105,8 +9122,97 @@ export type DocumentWorkspaceDetail = {
   versions: DistilledDocumentVersion[];
   runs: DocumentWorkspaceRun[];
   active_run?: DocumentWorkspaceRun | null;
+  source_run?: DocumentWorkspaceRun | null;
+  current_source?: DocumentSourceIdentity | null;
+  derivation_run?: DocumentWorkspaceRun | null;
+  chat_status?: "ready" | "source_index_failed";
+  source_status?: "ready" | "processing" | "failed";
   remediation_cases: DocumentDistillationRemediationCase[];
   current_task: string;
+};
+
+export type DocumentSourceIdentity = {
+  document_id: string;
+  source_run_id: string;
+  parse_run_id: string;
+  document_ir_hash: string;
+  source_file_id: string;
+  source_file_sha256: string;
+  parse_status: string;
+  source_index_status: "ready" | "failed";
+  source_chunk_count: number;
+};
+
+export type TargetedScopeNode = {
+  structure_node_id: string;
+  label: string;
+  role: string;
+  page_numbers: number[];
+  matched: boolean;
+  preview: string;
+  table_ids: string[];
+  eligible: boolean;
+  estimated_unit_count: number;
+  blocked: boolean;
+  blocking_reason: string;
+  untrusted_table_ids: string[];
+};
+
+export type TargetedScopePreview = DocumentSourceIdentity & {
+  objective_text: string;
+  objective_hash: string;
+  expected_current_version_id: string | null;
+  suggestions: TargetedScopeNode[];
+  full_directory: TargetedScopeNode[];
+  suggested_structure_node_ids: string[];
+  estimated_unit_count: number;
+  maximum_model_calls: number;
+};
+
+export type CurrentDerivedDocument = {
+  document_id: string;
+  document_title: string;
+  current_version: {
+    version_id: string;
+    version_number: number;
+    collection_id: string;
+    published_at: string;
+  } | null;
+  objective: { text: string; hash: string } | null;
+  source: Pick<
+    DocumentSourceIdentity,
+    | "source_run_id"
+    | "parse_run_id"
+    | "document_ir_hash"
+    | "source_file_id"
+    | "source_file_sha256"
+  > | null;
+  item_count: number;
+  sections: Array<{
+    section: string;
+    page_numbers: number[];
+    items: Array<{
+      item_id: string;
+      item_type: string;
+      original_statement_text: string;
+      statement_text: string;
+      review_action: string;
+      was_edited: boolean;
+      page_numbers: number[];
+      evidence: Array<{
+        page_no?: number | null;
+        quote_text: string;
+        quote_hash: string;
+        paragraph_id: string;
+        source_chunk_id: string;
+        document_block_id: string;
+        table_id?: string | null;
+        row_id?: string | null;
+        cell_ids: string[];
+        cell_header_paths: Record<string, string[]>;
+      }>;
+    }>;
+  }>;
 };
 
 export type DocumentRelatedCandidate = {
@@ -9146,10 +9252,6 @@ export async function createDocumentDistillationIntake(payload: {
   source_clearance: "cleared" | "local_only";
   parse_strategy: "fast" | "vlm_ocr" | "force_vlm_ocr" | "mineru_table_first";
   ocr_transmission_authorized: boolean;
-  model_transmission_authorized: boolean;
-  model_id: string;
-  reviewer_model_id?: string;
-  review_mode: "human_only" | "second_model_suggestion";
 }): Promise<{ document_id: string; run_id: string; source_title: string; stage: string; next_action: string }> {
   const form = new FormData();
   form.append("file", payload.file);
@@ -9161,10 +9263,6 @@ export async function createDocumentDistillationIntake(payload: {
   form.append("phi_attestation", "false");
   form.append("parse_strategy", payload.parse_strategy);
   form.append("ocr_transmission_authorized", String(payload.ocr_transmission_authorized));
-  form.append("model_transmission_authorized", String(payload.model_transmission_authorized));
-  form.append("model_id", payload.model_id);
-  form.append("reviewer_model_id", payload.reviewer_model_id || "");
-  form.append("review_mode", payload.review_mode);
   return requestFormData("/document-distillation/intakes", form);
 }
 
@@ -9180,7 +9278,7 @@ export async function publishReviewedDocumentVersion(
   runId: string,
   payload: {
     apply?: boolean;
-    expected_current_version_id?: string | null;
+    expected_current_version_id: string | null;
     expected_scope_hash?: string;
     expected_decisions_hash?: string;
     expected_parse_run_id?: string;
@@ -9193,6 +9291,61 @@ export async function publishReviewedDocumentVersion(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export async function retryCurrentDocumentSourceIndex(
+  documentId: string,
+): Promise<{ document_id: string; source_readiness: Record<string, unknown> }> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/source-index/retry`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function previewTargetedDocumentScope(
+  documentId: string,
+  objectiveText: string,
+): Promise<TargetedScopePreview> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/targeted-scope-preview`, {
+    method: "POST",
+    body: JSON.stringify({ objective_text: objectiveText }),
+  });
+}
+
+export async function createTargetedDocumentDerivation(
+  documentId: string,
+  payload: {
+    objective_text: string;
+    objective_hash: string;
+    source_run_id: string;
+    parse_run_id: string;
+    document_ir_hash: string;
+    selected_structure_node_ids: string[];
+    model_transmission_authorized: boolean;
+    expected_current_version_id: string | null;
+  },
+): Promise<{ run_id: string; targeted_status: string; unit_count: number; maximum_model_calls: number }> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/targeted-derivations`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function discardTargetedDocumentDerivation(
+  documentId: string,
+  runId: string,
+  expectedCurrentVersionId: string | null,
+): Promise<{ run_id: string; targeted_status: string }> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/targeted-derivations/${encodeURIComponent(runId)}/discard`, {
+    method: "POST",
+    body: JSON.stringify({ expected_current_version_id: expectedCurrentVersionId }),
+  });
+}
+
+export async function getCurrentDerivedDocument(
+  documentId: string,
+): Promise<CurrentDerivedDocument> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/current-derived`);
 }
 
 export async function listDocumentRemediationCases(documentId: string): Promise<{ document_id: string; cases: DocumentDistillationRemediationCase[] }> {

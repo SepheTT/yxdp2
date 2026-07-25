@@ -1,0 +1,258 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { FileSearch, Loader2, Play } from "lucide-react";
+
+import {
+  createTargetedDocumentDerivation,
+  previewTargetedDocumentScope,
+  startDocumentDistillationRun,
+  type TargetedScopePreview,
+} from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+
+export function TargetedDerivationDialog({
+  documentId,
+  currentVersionId,
+  hasCurrentDerived,
+  disabled = false,
+  onStarted,
+}: {
+  documentId: string;
+  currentVersionId: string | null;
+  hasCurrentDerived: boolean;
+  disabled?: boolean;
+  onStarted: (runId: string) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [objective, setObjective] = useState("");
+  const [preview, setPreview] = useState<TargetedScopePreview | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [rangeConfirmed, setRangeConfirmed] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const selectable = useMemo(
+    () => (preview?.full_directory || []).filter((item) => !item.blocked),
+    [preview],
+  );
+  const selectedUnitCount = useMemo(
+    () => (preview?.full_directory || [])
+      .filter((item) => selected.includes(item.structure_node_id))
+      .reduce((total, item) => total + Number(item.estimated_unit_count || 0), 0),
+    [preview, selected],
+  );
+
+  function resetForObjective(value: string) {
+    setObjective(value);
+    setPreview(null);
+    setSelected([]);
+    setRangeConfirmed(false);
+    setAuthorized(false);
+    setError("");
+  }
+
+  async function locate() {
+    if (!objective.trim()) {
+      setError("请先填写本次要整理的信息。");
+      return;
+    }
+    setBusy("preview");
+    setError("");
+    try {
+      const result = await previewTargetedDocumentScope(documentId, objective.trim());
+      setPreview(result);
+      setSelected(result.suggested_structure_node_ids);
+      setRangeConfirmed(false);
+      setAuthorized(false);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function start() {
+    if (!preview || !selected.length || !rangeConfirmed || !authorized) return;
+    setBusy("start");
+    setError("");
+    try {
+      const created = await createTargetedDocumentDerivation(documentId, {
+        objective_text: preview.objective_text,
+        objective_hash: preview.objective_hash,
+        source_run_id: preview.source_run_id,
+        parse_run_id: preview.parse_run_id,
+        document_ir_hash: preview.document_ir_hash,
+        selected_structure_node_ids: selected,
+        model_transmission_authorized: true,
+        expected_current_version_id: preview.expected_current_version_id,
+      });
+      await startDocumentDistillationRun(created.run_id);
+      setOpen(false);
+      await onStarted(created.run_id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button disabled={disabled}>
+          <FileSearch className="size-4" />
+          {hasCurrentDerived ? "重新定向整理" : "创建定向整理"}
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[90vh] max-w-3xl overflow-y-auto"
+      >
+        <DialogHeader>
+          <DialogTitle>{hasCurrentDerived ? "重新定向整理" : "创建定向整理"}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          {hasCurrentDerived ? (
+            <div className="border-l-2 border-warning-fg bg-warning-bg px-3 py-2 text-sm">
+              发布新结果会替换当前整理结果；原文和原文问答不受影响。
+            </div>
+          ) : null}
+          <div className="space-y-1.5">
+            <Label htmlFor="targeted-objective">这次要整理什么？</Label>
+            <Textarea
+              id="targeted-objective"
+              value={objective}
+              onChange={(event) => resetForObjective(event.target.value)}
+              placeholder="例如：只整理诊断标准、评估量表、治疗与监测要求"
+              rows={3}
+            />
+          </div>
+          <div className="flex justify-end">
+            <Button
+              variant="outline"
+              disabled={busy === "preview" || !objective.trim()}
+              onClick={() => void locate()}
+            >
+              {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <FileSearch className="size-4" />}
+              定位相关范围
+            </Button>
+          </div>
+
+          {preview ? (
+            <section className="space-y-3 border-t pt-4">
+              <div>
+                <h3 className="text-sm font-semibold">确认本次范围</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  这是系统建议范围，可能遗漏未召回内容。你可以在全文目录中补充。
+                </p>
+              </div>
+              <div className="max-h-72 overflow-auto rounded-md border">
+                {(preview.full_directory || []).map((item) => {
+                  const checked = selected.includes(item.structure_node_id);
+                  return (
+                    <label
+                      key={item.structure_node_id}
+                      className="grid cursor-pointer grid-cols-[28px_minmax(0,1fr)_90px] gap-2 border-b px-3 py-2.5 text-sm last:border-b-0"
+                    >
+                      <Checkbox
+                        checked={checked}
+                        disabled={item.blocked}
+                        onCheckedChange={(value) => {
+                          setRangeConfirmed(false);
+                          setAuthorized(false);
+                          setSelected((current) =>
+                            value === true
+                              ? [...new Set([...current, item.structure_node_id])]
+                              : current.filter((id) => id !== item.structure_node_id),
+                          );
+                        }}
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-medium">{item.label}</span>
+                        {item.preview ? (
+                          <span className="mt-1 block line-clamp-2 text-xs text-muted-foreground">
+                            {item.preview}
+                          </span>
+                        ) : null}
+                        {item.blocked ? (
+                          <span className="mt-1 block text-xs text-danger-fg">
+                            {item.blocking_reason === "table_structure_untrusted"
+                              ? "表格结构尚未确认，需重新解析或完成结构确认"
+                              : "该目录项不属于可摘取内容"}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="text-right text-xs text-muted-foreground">
+                        第 {item.page_numbers.join(", ") || "-"} 页
+                        {!item.blocked ? <span className="mt-1 block">{item.estimated_unit_count} 个单元</span> : null}
+                      </span>
+                    </label>
+                  );
+                })}
+                {!preview.full_directory.length ? (
+                  <div className="px-4 py-10 text-center text-sm text-muted-foreground">
+                    没有定位到建议范围。请修改目标，或稍后从完整目录选择。
+                  </div>
+                ) : null}
+              </div>
+              {!rangeConfirmed ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm text-muted-foreground">
+                    已选 {selected.length} 项
+                  </span>
+                  <Button
+                    disabled={!selected.length}
+                    onClick={() => setRangeConfirmed(true)}
+                  >
+                    确认范围并继续
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3 rounded-md border p-3">
+                  <div className="text-sm">
+                    将处理 {selected.length} 个范围、{selectedUnitCount} 个执行单元；
+                    模型请求上限为 {selectedUnitCount * 2} 次（每单元最多 2 次）。
+                    可以离开页面，任务会继续运行。
+                  </div>
+                  <label className="flex items-start gap-2 text-sm">
+                    <Checkbox
+                      checked={authorized}
+                      onCheckedChange={(value) => setAuthorized(value === true)}
+                    />
+                    <span>确认允许平台配置的摘取模型接收本次选中范围。</span>
+                  </label>
+                  <div className="flex justify-end">
+                    <Button
+                      disabled={!authorized || busy === "start"}
+                      onClick={() => void start()}
+                    >
+                      {busy === "start" ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
+                      开始整理
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </section>
+          ) : null}
+          {error ? <p className="text-sm text-danger-fg">{error}</p> : null}
+          {selectable.length === 0 && preview?.full_directory.length ? (
+            <p className="text-xs text-muted-foreground">
+              当前命中范围都受表格结构阻断，尚未创建整理草稿。
+            </p>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

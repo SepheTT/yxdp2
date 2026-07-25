@@ -10,6 +10,8 @@ from typing import Any
 
 from app.retrieval.pg_fts import replace_retrieval_chunks_by_run
 from app.retrieval.vector_qdrant import delete_qdrant_by_run, upsert_document_source_semantic_chunks
+from app.retrieval.pg_fts import get_retrieval_chunks_table
+from app.core.database import fetch_one
 
 
 SOURCE_SCOPE = "document_source"
@@ -209,6 +211,8 @@ def index_document_source_run(
     run_id: str,
     document_id: str = "",
     file_id: str = "",
+    parse_run_id: str = "",
+    document_ir_hash: str = "",
     run_dir: Path | None = None,
 ) -> dict[str, Any]:
     chunks = build_document_source_chunks(
@@ -226,7 +230,10 @@ def index_document_source_run(
     receipt = {
         "schema_version": SOURCE_PROJECTION_SCHEMA,
         "run_id": str(run_id),
+        "source_run_id": str(run_id),
         "document_id": str(document_id or ""),
+        "parse_run_id": str(parse_run_id or document_ir.get("parse_run_id") or ""),
+        "document_ir_hash": str(document_ir_hash or document_ir.get("ir_hash") or ""),
         "chunk_count": len(chunks),
         "content_hash": _sha256(
             [{"chunk_id": chunk["chunk_id"], "text": chunk["text"]} for chunk in chunks]
@@ -238,6 +245,92 @@ def index_document_source_run(
     if run_dir is not None:
         _atomic_write_json(Path(run_dir) / "document_source_index_receipt.json", receipt)
     return receipt
+
+
+def retry_document_source_index(
+    conn: Any,
+    *,
+    run_dir: Path,
+    document_id: str,
+    source_run_id: str,
+    parse_run_id: str,
+    document_ir_hash: str,
+) -> dict[str, Any]:
+    """Strictly rebuild retrieval from the immutable, identity-bound IR only."""
+    root = Path(run_dir)
+    manifest_path = root / "source_manifest.json"
+    ir_path = root / "document_ir.json"
+    if not manifest_path.is_file() or not ir_path.is_file():
+        raise ValueError("source_reparse_required")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        document_ir = json.loads(ir_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError) as exc:
+        raise ValueError("source_reparse_required") from exc
+    governance = manifest.get("document_governance") if isinstance(manifest.get("document_governance"), dict) else {}
+    identity = {
+        "document_id": str(governance.get("document_id") or manifest.get("document_id") or ""),
+        "source_run_id": str(manifest.get("run_id") or root.name),
+        "parse_run_id": str(manifest.get("parse_run_id") or document_ir.get("parse_run_id") or ""),
+        "document_ir_hash": str(manifest.get("document_ir_hash") or document_ir.get("ir_hash") or ""),
+    }
+    expected = {
+        "document_id": str(document_id),
+        "source_run_id": str(source_run_id),
+        "parse_run_id": str(parse_run_id),
+        "document_ir_hash": str(document_ir_hash),
+    }
+    if identity != expected or str(document_ir.get("ir_hash") or "") != str(document_ir_hash):
+        raise ValueError("source_reparse_required")
+    parse_row = fetch_one(
+        conn,
+        """SELECT parse_run_id FROM document_parse_runs
+           WHERE parse_run_id=%s AND distillation_run_id=%s
+             AND document_id=%s AND document_ir_hash=%s AND parse_status='success'""",
+        (parse_run_id, source_run_id, document_id, document_ir_hash),
+    )
+    if not parse_row:
+        raise ValueError("source_reparse_required")
+
+    receipt_path = root / "document_source_index_receipt.json"
+    receipt: dict[str, Any] = {}
+    if receipt_path.is_file():
+        try:
+            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            receipt = {}
+    table_name = get_retrieval_chunks_table()
+    chunk_count = int(
+        (
+            fetch_one(
+                conn,
+                f"""SELECT COUNT(*) AS n FROM {table_name}
+                    WHERE run_id=%s AND source_scope='document_source'
+                      AND is_searchable IS TRUE""",
+                (source_run_id,),
+            )
+            or {}
+        ).get("n")
+        or 0
+    )
+    receipt_identity = {key: str(receipt.get(key) or "") for key in expected}
+    if (
+        receipt.get("retrieval_mode") in {"hybrid", "lexical_only"}
+        and receipt_identity == expected
+        and chunk_count > 0
+        and int(receipt.get("chunk_count") or 0) == chunk_count
+    ):
+        return {**receipt, "reused": True}
+    rebuilt = index_document_source_run(
+        document_ir,
+        run_id=source_run_id,
+        document_id=document_id,
+        file_id=str(manifest.get("source_file_id") or ""),
+        parse_run_id=parse_run_id,
+        document_ir_hash=document_ir_hash,
+        run_dir=root,
+    )
+    return {**rebuilt, "reused": False}
 
 
 def ensure_document_source_index(run_dir: Path) -> dict[str, Any]:

@@ -1,0 +1,571 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import uuid
+from pathlib import Path
+from typing import Any
+
+from app.core.database import fetch_all, fetch_one, utc_now_iso
+from app.retrieval.pg_qdrant_stack import search_document_source_hybrid
+from app.services import document_distillation_scope as scope_engine
+from app.services.document_distillation_lifecycle_service import (
+    get_document,
+    resolve_current_source_run,
+)
+from app.services.document_distillation_pipeline import (
+    DOCUMENT_DISTILLATION_EXTRACT_TASK,
+    SCOPE_ARTIFACT_MODE,
+    DocumentDistillationError,
+    bind_document_governance,
+    bind_model_authorization,
+    confirm_distillation_scope,
+    create_run_manifest,
+    load_manifest,
+    require_exact_task_route,
+    resolve_attempt_targets,
+    run_lock,
+    write_state,
+)
+
+
+ROOT = Path(__file__).resolve().parents[3]
+WORKBENCH_ROOT = ROOT / "storage" / "document-distillation-workbench"
+TARGETED_NON_TERMINAL = {
+    "prepared",
+    "running",
+    "review_pending",
+    "partially_failed",
+    "source_stale",
+}
+TARGETED_TERMINAL = {"published", "discarded", "cancelled"}
+TRUSTED_TABLE_STATUS = {"structured"}
+FORBIDDEN_MODEL_MARKERS = {"minimax-m2.7", "minimax_m2.7", "minimax m2.7"}
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _hash(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def _atomic_write_json(path: Path, value: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    temporary.write_text(
+        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    os.replace(temporary, path)
+
+
+def _run_dir(run_id: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", str(run_id or "")) or run_id in {".", ".."}:
+        raise ValueError("document_run_id_invalid")
+    root = WORKBENCH_ROOT.resolve()
+    candidate = (root / run_id).resolve()
+    candidate.relative_to(root)
+    return candidate
+
+
+def _source_artifacts(source_run_id: str) -> tuple[Path, dict[str, Any], dict[str, Any], dict[str, Any]]:
+    source_dir = _run_dir(source_run_id)
+    required = {
+        "manifest": source_dir / "source_manifest.json",
+        "packet": source_dir / "structural_packet.json",
+        "structure": source_dir / "structure_map.json",
+        "ir": source_dir / "document_ir.json",
+    }
+    if any(not path.is_file() for path in required.values()):
+        raise ValueError("source_reparse_required")
+    manifest = json.loads(required["manifest"].read_text(encoding="utf-8"))
+    packet = json.loads(required["packet"].read_text(encoding="utf-8"))
+    structure = json.loads(required["structure"].read_text(encoding="utf-8"))
+    ir = json.loads(required["ir"].read_text(encoding="utf-8"))
+    if str(ir.get("ir_hash") or "") != str(manifest.get("document_ir_hash") or ""):
+        raise ValueError("source_reparse_required")
+    return source_dir, manifest, packet, structure
+
+
+def _node_table_ids(packet: dict[str, Any], structure: dict[str, Any]) -> dict[str, set[str]]:
+    block_by_id = {
+        str(block.get("block_id") or ""): block
+        for block in packet.get("blocks") or []
+        if str(block.get("block_id") or "")
+    }
+    output: dict[str, set[str]] = {}
+    for node in structure.get("nodes") or []:
+        node_id = str(node.get("structure_node_id") or "")
+        table_ids = {
+            str(((block_by_id.get(str(block_id)) or {}).get("source_ref") or {}).get("table_id") or "")
+            for block_id in node.get("structural_block_ids") or []
+        }
+        output[node_id] = {value for value in table_ids if value}
+    return output
+
+
+def _table_statuses(conn: Any, parse_run_id: str) -> dict[str, str]:
+    rows = fetch_all(
+        conn,
+        "SELECT table_id,structure_status FROM document_tables WHERE parse_run_id=%s",
+        (parse_run_id,),
+    )
+    return {
+        str(row.get("table_id") or ""): str(row.get("structure_status") or "")
+        for row in rows
+        if str(row.get("table_id") or "")
+    }
+
+
+def _hit_source_identity(hit: dict[str, Any]) -> tuple[str, str]:
+    paragraph_id = str(hit.get("paragraph_id") or "")
+    block_match = re.match(r"block:([^:]+):window:", paragraph_id)
+    if block_match:
+        return "block", block_match.group(1)
+    table_match = re.match(r"table:([^:]+):row:([^:]+)", paragraph_id)
+    if table_match:
+        return "table", table_match.group(1)
+    return "", ""
+
+
+def _objective_queries(objective: str) -> list[str]:
+    pieces = [
+        value.strip()
+        for value in re.split(r"[，,、；;。.\n]+|以及|并且|和(?=[^和]{2,})", objective)
+        if value.strip()
+    ]
+    bounded = list(dict.fromkeys([objective, *pieces]))
+    return bounded[:6]
+
+
+def preview_targeted_scope(conn: Any, *, document_id: str, objective_text: str) -> dict[str, Any]:
+    objective = str(objective_text or "").strip()
+    if not objective:
+        raise ValueError("targeted_objective_required")
+    source = resolve_current_source_run(conn, document_id)
+    _source_dir, source_manifest, packet, structure = _source_artifacts(source["source_run_id"])
+    hits_by_chunk: dict[str, dict[str, Any]] = {}
+    retrieval_runs: list[dict[str, Any]] = []
+    for query in _objective_queries(objective):
+        query_hits, retrieval_meta = search_document_source_hybrid(
+            run_ids=[source["source_run_id"]],
+            query=query,
+            top_k=12,
+            conn=conn,
+        )
+        retrieval_runs.append({"query": query, **retrieval_meta})
+        for hit in query_hits:
+            key = str(hit.get("chunk_id") or hit.get("paragraph_id") or "")
+            if not key:
+                continue
+            existing = hits_by_chunk.get(key)
+            if existing is None or float(hit.get("score") or 0) > float(existing.get("score") or 0):
+                hits_by_chunk[key] = hit
+    hits = list(hits_by_chunk.values())
+    hit_blocks: set[str] = set()
+    hit_tables: set[str] = set()
+    preview_by_identity: dict[tuple[str, str], str] = {}
+    for hit in hits:
+        kind, identity = _hit_source_identity(hit)
+        if not identity:
+            continue
+        (hit_blocks if kind == "block" else hit_tables).add(identity)
+        preview_by_identity[(kind, identity)] = str(hit.get("text") or "")[:280]
+
+    block_by_id = {
+        str(block.get("block_id") or ""): block
+        for block in packet.get("blocks") or []
+        if str(block.get("block_id") or "")
+    }
+    node_tables = _node_table_ids(packet, structure)
+    statuses = _table_statuses(conn, source["parse_run_id"])
+    selectable_node_ids = [
+        str(node.get("structure_node_id") or "")
+        for node in structure.get("nodes") or []
+        if node.get("eligible_for_distillation")
+        and all(
+            statuses.get(table_id) in TRUSTED_TABLE_STATUS
+            for table_id in node_tables.get(str(node.get("structure_node_id") or "")) or set()
+        )
+    ]
+    unit_count_by_node: dict[str, int] = {}
+    if selectable_node_ids:
+        estimate_contract = scope_engine.build_scope_contract(
+            structure,
+            {
+                "mode": "selected",
+                "objective_text": objective,
+                "selected_structure_node_ids": selectable_node_ids,
+            },
+            confirmed_by="scope_preview",
+            confirmed_at="preview",
+        )
+        for unit in scope_engine.build_structure_units(
+            source_manifest,
+            packet,
+            structure,
+            estimate_contract,
+        ):
+            node_id = str(unit.get("structure_node_id") or "")
+            unit_count_by_node[node_id] = unit_count_by_node.get(node_id, 0) + 1
+    suggestions: list[dict[str, Any]] = []
+    full_directory: list[dict[str, Any]] = []
+    for node in structure.get("nodes") or []:
+        node_id = str(node.get("structure_node_id") or "")
+        parent_ids = {
+            str((block_by_id.get(str(block_id)) or {}).get("parent_page_block_id") or "")
+            for block_id in node.get("structural_block_ids") or []
+        }
+        table_ids = node_tables.get(node_id) or set()
+        matched = bool(parent_ids.intersection(hit_blocks) or table_ids.intersection(hit_tables))
+        untrusted = sorted(
+            table_id for table_id in table_ids if statuses.get(table_id) not in TRUSTED_TABLE_STATUS
+        )
+        eligible = bool(node.get("eligible_for_distillation"))
+        preview = ""
+        for identity in sorted(parent_ids.intersection(hit_blocks)):
+            preview = preview_by_identity.get(("block", identity), "")
+            if preview:
+                break
+        if not preview:
+            for identity in sorted(table_ids.intersection(hit_tables)):
+                preview = preview_by_identity.get(("table", identity), "")
+                if preview:
+                    break
+        record = {
+            "structure_node_id": node_id,
+            "label": str(node.get("label") or "未命名范围"),
+            "role": str(node.get("role") or "other"),
+            "page_numbers": list(node.get("page_numbers") or []),
+            "matched": matched,
+            "preview": preview,
+            "table_ids": sorted(table_ids),
+            "eligible": eligible,
+            "estimated_unit_count": unit_count_by_node.get(node_id, 0),
+            "blocked": bool(untrusted) or not eligible,
+            "blocking_reason": (
+                "table_structure_untrusted"
+                if untrusted
+                else "scope_not_eligible"
+                if not eligible
+                else ""
+            ),
+            "untrusted_table_ids": untrusted,
+        }
+        full_directory.append(record)
+        if matched:
+            suggestions.append(record)
+    current = fetch_one(
+        conn,
+        "SELECT version_id FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current'",
+        (document_id,),
+    )
+    suggested_unit_count = sum(
+        int(row.get("estimated_unit_count") or 0)
+        for row in suggestions
+        if not row["blocked"]
+    )
+    return {
+        **source,
+        "objective_text": objective,
+        "objective_hash": _hash(objective),
+        "expected_current_version_id": str((current or {}).get("version_id") or "") or None,
+        "suggestions": suggestions,
+        "full_directory": full_directory,
+        "suggested_structure_node_ids": [
+            row["structure_node_id"] for row in suggestions if not row["blocked"]
+        ],
+        "retrieval": {
+            "query_count": len(retrieval_runs),
+            "queries": retrieval_runs,
+            "unique_hit_count": len(hits),
+        },
+        "estimated_unit_count": suggested_unit_count,
+        "maximum_model_calls": 2 * suggested_unit_count,
+    }
+
+
+def _active_targeted_draft(
+    document_id: str,
+    *,
+    conn: Any | None = None,
+) -> dict[str, Any] | None:
+    if not WORKBENCH_ROOT.exists():
+        return None
+    registered_run_ids = (
+        {
+            str(row.get("run_id") or "")
+            for row in fetch_all(
+                conn,
+                "SELECT run_id FROM distilled_document_versions WHERE document_id=%s",
+                (document_id,),
+            )
+            if str(row.get("run_id") or "")
+        }
+        if conn is not None
+        else set()
+    )
+    for candidate in WORKBENCH_ROOT.iterdir():
+        path = candidate / "source_manifest.json"
+        if not candidate.is_dir() or not path.is_file():
+            continue
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            continue
+        governance = manifest.get("document_governance") if isinstance(manifest.get("document_governance"), dict) else {}
+        status = str(manifest.get("targeted_status") or "")
+        if (
+            manifest.get("run_kind") == "targeted_derivation"
+            and str(governance.get("document_id") or manifest.get("document_id") or "") == document_id
+            and str(manifest.get("run_id") or candidate.name) not in registered_run_ids
+            and status in TARGETED_NON_TERMINAL
+        ):
+            return manifest
+    return None
+
+
+def active_targeted_draft(
+    document_id: str,
+    *,
+    conn: Any | None = None,
+) -> dict[str, Any] | None:
+    return _active_targeted_draft(document_id, conn=conn)
+
+
+def _validate_expected_current(
+    conn: Any,
+    *,
+    document_id: str,
+    expected_current_version_id: str | None,
+) -> None:
+    current = fetch_one(
+        conn,
+        "SELECT version_id FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current' FOR UPDATE",
+        (document_id,),
+    )
+    current_id = str((current or {}).get("version_id") or "") or None
+    if current_id != expected_current_version_id:
+        raise ValueError("current_version_conflict")
+
+
+def create_targeted_derivation(
+    conn: Any,
+    *,
+    document_id: str,
+    objective_text: str,
+    objective_hash: str,
+    source_run_id: str,
+    parse_run_id: str,
+    document_ir_hash: str,
+    selected_structure_node_ids: list[str],
+    model_transmission_authorized: bool,
+    expected_current_version_id: str | None,
+    created_by: str,
+) -> dict[str, Any]:
+    objective = str(objective_text or "").strip()
+    if not objective or _hash(objective) != str(objective_hash or ""):
+        raise ValueError("targeted_objective_hash_mismatch")
+    selected = list(dict.fromkeys(str(value or "").strip() for value in selected_structure_node_ids))
+    if not selected or any(not value for value in selected):
+        raise ValueError("targeted_scope_empty")
+    if not model_transmission_authorized:
+        raise ValueError("model_transmission_not_authorized")
+
+    document = get_document(conn, document_id, lock=True)
+    source = resolve_current_source_run(conn, document_id, lock=False)
+    if (
+        source["source_run_id"] != source_run_id
+        or source["parse_run_id"] != parse_run_id
+        or source["document_ir_hash"] != document_ir_hash
+    ):
+        raise ValueError("targeted_source_stale")
+    _validate_expected_current(
+        conn,
+        document_id=document_id,
+        expected_current_version_id=expected_current_version_id,
+    )
+    active = _active_targeted_draft(document_id, conn=conn)
+    if active:
+        raise ValueError("targeted_draft_already_active")
+    exact_route = require_exact_task_route(
+        conn,
+        task_name=DOCUMENT_DISTILLATION_EXTRACT_TASK,
+    )
+    exact_model_identity = " ".join(
+        str(exact_route.get(key) or "")
+        for key in ("model_id", "model_alias", "model_name")
+    ).lower()
+    if any(marker in exact_model_identity for marker in FORBIDDEN_MODEL_MARKERS):
+        raise ValueError("targeted_model_forbidden")
+
+    source_dir, source_manifest, packet, structure = _source_artifacts(source_run_id)
+    node_ids = {
+        str(node.get("structure_node_id") or "") for node in structure.get("nodes") or []
+    }
+    if not set(selected).issubset(node_ids):
+        raise ValueError("targeted_scope_stale")
+    statuses = _table_statuses(conn, parse_run_id)
+    node_tables = _node_table_ids(packet, structure)
+    if any(
+        statuses.get(table_id) not in TRUSTED_TABLE_STATUS
+        for node_id in selected
+        for table_id in node_tables.get(node_id) or set()
+    ):
+        raise ValueError("table_structure_untrusted")
+
+    file_row = fetch_one(conn, "SELECT * FROM files WHERE file_id=%s", (source["source_file_id"],))
+    if not file_row:
+        raise ValueError("source_file_not_found")
+    run_id = "targeted_" + uuid.uuid4().hex
+    run_dir = _run_dir(run_id)
+    try:
+        manifest = create_run_manifest(
+            run_dir,
+            file_row=file_row,
+            source_title=str(source_manifest.get("source_title") or document["title"]),
+            source_doc_type=str(source_manifest.get("source_doc_type") or "other"),
+            source_authority=str(source_manifest.get("source_authority") or document.get("source_authority") or "unknown"),
+            source_clearance=str(source_manifest.get("source_clearance") or "local_only"),
+            phi_attestation=False,
+            parse_strategy=str(source_manifest.get("parse_strategy") or "fast"),
+            ocr_transmission_authorized=bool(source_manifest.get("ocr_transmission_authorized")),
+            model_transmission_authorized=True,
+            model_id="",
+            reviewer_model_id="",
+            review_mode="human_only",
+            created_by=created_by,
+            run_kind="targeted_derivation",
+        )
+        bind_document_governance(
+            run_dir,
+            document_id=document_id,
+            logical_source_key=str(document.get("logical_source_key") or ""),
+            parent_version_id=expected_current_version_id,
+        )
+        _atomic_write_json(run_dir / "structural_packet.json", packet)
+        _atomic_write_json(run_dir / "structure_map.json", structure)
+        manifest = load_manifest(run_dir)
+        manifest.update(
+            {
+                "targeted_status": "prepared",
+                "source_run_id": source_run_id,
+                "source_parse_run_id": parse_run_id,
+                "source_document_ir_hash": document_ir_hash,
+                "parse_run_id": parse_run_id,
+                "document_ir_hash": document_ir_hash,
+                "document_ir_path": str((source_dir / "document_ir.json").relative_to(ROOT)),
+                "objective_text": objective,
+                "objective_hash": objective_hash,
+                "expected_current_version_id": expected_current_version_id,
+                "prompt_path": "backend/app/llm/prompts/tasks/document_distillation_extract.md",
+                "prompt_hash": str(source_manifest.get("prompt_hash") or ""),
+                "artifact_mode": SCOPE_ARTIFACT_MODE,
+            }
+        )
+        _atomic_write_json(run_dir / "source_manifest.json", manifest)
+        snapshots = bind_model_authorization(run_dir)
+        resolved = snapshots.get("distiller") or {}
+        if (
+            str(resolved.get("model_id") or "")
+            != str(exact_route.get("model_id") or "")
+            or str(resolved.get("provider_id") or "")
+            != str(exact_route.get("provider_id") or "")
+        ):
+            raise DocumentDistillationError("targeted_model_route_drift")
+        model_identity = " ".join(
+            str(resolved.get(key) or "") for key in ("model_id", "model_alias", "model_name")
+        ).lower()
+        if any(marker in model_identity for marker in FORBIDDEN_MODEL_MARKERS):
+            raise ValueError("targeted_model_forbidden")
+        manifest = load_manifest(run_dir)
+        manifest["registry_snapshot"] = snapshots
+        _atomic_write_json(run_dir / "source_manifest.json", manifest)
+        _atomic_write_json(
+            run_dir / "preflight.json",
+            {
+                "run_id": run_id,
+                "source_run_id": source_run_id,
+                "parse_run_id": parse_run_id,
+                "document_ir_hash": document_ir_hash,
+                "objective_hash": objective_hash,
+                "scope_confirmation_required": True,
+                "document_source_retrieval": {
+                    "chunk_count": source.get("source_chunk_count"),
+                    "retrieval_mode": "document_source",
+                },
+                "created_at": utc_now_iso(),
+            },
+        )
+        confirmed = confirm_distillation_scope(
+            run_dir,
+            {
+                "mode": "selected",
+                "objective_text": objective,
+                "selected_structure_node_ids": selected,
+                "selected_knowledge_types": [],
+                "desired_outlets": ["source_rag_only"],
+            },
+            confirmed_by=created_by,
+        )
+        manifest = load_manifest(run_dir)
+        manifest["targeted_status"] = "prepared"
+        _atomic_write_json(run_dir / "source_manifest.json", manifest)
+        write_state(
+            run_dir,
+            stage="preflight_passed",
+            status="ready",
+            progress_percent=0,
+            total_units=int(confirmed["unit_count"]),
+        )
+        return {
+            "run_id": run_id,
+            "document_id": document_id,
+            "source_run_id": source_run_id,
+            "parse_run_id": parse_run_id,
+            "document_ir_hash": document_ir_hash,
+            "objective_hash": objective_hash,
+            "targeted_status": "prepared",
+            "unit_count": int(confirmed["unit_count"]),
+            "maximum_model_calls": int(confirmed["unit_count"]) * 2,
+            "resolved_model": resolved,
+        }
+    except Exception:
+        if run_dir.exists():
+            shutil.rmtree(run_dir, ignore_errors=True)
+        raise
+
+
+def set_targeted_status(
+    run_id: str,
+    status: str,
+    *,
+    expected_document_id: str | None = None,
+) -> dict[str, Any]:
+    if status not in TARGETED_NON_TERMINAL | TARGETED_TERMINAL:
+        raise ValueError("targeted_status_invalid")
+    run_dir = _run_dir(run_id)
+    with run_lock(run_dir):
+        manifest = load_manifest(run_dir)
+        if manifest.get("run_kind") != "targeted_derivation":
+            raise ValueError("targeted_run_required")
+        document_id = str(
+            (manifest.get("document_governance") or {}).get("document_id")
+            or manifest.get("document_id")
+            or ""
+        )
+        if expected_document_id is not None and document_id != expected_document_id:
+            raise ValueError("distilled_run_document_mismatch")
+        manifest["targeted_status"] = status
+        manifest["targeted_status_updated_at"] = utc_now_iso()
+        _atomic_write_json(run_dir / "source_manifest.json", manifest)
+    return {
+        "run_id": run_id,
+        "targeted_status": status,
+        "document_id": document_id,
+    }

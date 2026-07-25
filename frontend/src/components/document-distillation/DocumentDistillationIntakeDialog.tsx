@@ -6,8 +6,6 @@ import { ChevronDown, Loader2, Upload } from "lucide-react";
 
 import {
   createDocumentDistillationIntake,
-  listDocumentDistillationModels,
-  type DocumentDistillationModel,
   type DocumentWorkspaceSummary,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -55,9 +53,6 @@ export function DocumentDistillationIntakeDialog({
   const [documentId, setDocumentId] = useState("new");
   const [clearance, setClearance] = useState<"local_only" | "cleared">("local_only");
   const [parseStrategy, setParseStrategy] = useState<ParseStrategy>(defaultParseStrategy);
-  const [modelId, setModelId] = useState("");
-  const [models, setModels] = useState<DocumentDistillationModel[]>([]);
-  const [modelAuthorized, setModelAuthorized] = useState(false);
   const [ocrAuthorized, setOcrAuthorized] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -71,7 +66,7 @@ export function DocumentDistillationIntakeDialog({
         current_task: "",
         pending_review_count: 0,
         open_feedback_count: 0,
-        chat_status: "not_published" as const,
+        chat_status: "source_index_failed" as const,
         updated_at: "",
       },
       ...documents,
@@ -87,7 +82,6 @@ export function DocumentDistillationIntakeDialog({
     setParseStrategy(defaultParseStrategy);
     setAdvanced(false);
     setFile(null);
-    setModelAuthorized(false);
     setOcrAuthorized(false);
     setError("");
   }, [
@@ -99,19 +93,9 @@ export function DocumentDistillationIntakeDialog({
     open,
   ]);
 
-  useEffect(() => {
-    if (!open || models.length) return;
-    void listDocumentDistillationModels()
-      .then((result) => {
-        setModels(result.models);
-        setModelId(result.models[0]?.model_id || "");
-      })
-      .catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)));
-  }, [open, models.length]);
-
   async function submit() {
-    if (!file || !title.trim() || !authority.trim() || !modelId || !modelAuthorized || (parseStrategy !== "fast" && !ocrAuthorized)) {
-      setError("请补齐文件、标题、来源机构、模型及本次解析所需的传输授权");
+    if (!file || !title.trim() || !authority.trim() || (parseStrategy !== "fast" && !ocrAuthorized)) {
+      setError("请补齐文件、标题、来源机构及本次解析所需的授权");
       return;
     }
     setBusy(true);
@@ -126,9 +110,6 @@ export function DocumentDistillationIntakeDialog({
         source_clearance: clearance,
         parse_strategy: parseStrategy,
         ocr_transmission_authorized: ocrAuthorized,
-        model_transmission_authorized: modelAuthorized,
-        model_id: modelId,
-        review_mode: "human_only",
       });
       setOpen(false);
       onCreated(result);
@@ -145,7 +126,7 @@ export function DocumentDistillationIntakeDialog({
         <Button variant={triggerVariant} data-testid={triggerTestId}><Upload className="size-4" />{triggerLabel}</Button>
       </DialogTrigger>
       <DialogContent aria-describedby={undefined} className="max-h-[88vh] max-w-2xl overflow-y-auto">
-        <DialogHeader><DialogTitle>上传蒸馏文档</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>上传文档</DialogTitle></DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="文件"><Input type="file" accept=".pdf,.docx,.md,.txt" onChange={(event) => {
             const next = event.target.files?.[0] || null;
@@ -165,11 +146,8 @@ export function DocumentDistillationIntakeDialog({
           <Field label="文档类型"><Select value={docType} onValueChange={setDocType}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>
             <SelectItem value="guideline">指南</SelectItem><SelectItem value="review_consensus">共识</SelectItem><SelectItem value="drug_label">说明书</SelectItem><SelectItem value="local_policy">本院规则</SelectItem><SelectItem value="other">其他</SelectItem>
           </SelectContent></Select></Field>
+          <Field label="许可范围"><Select value={clearance} onValueChange={(value) => setClearance(value as typeof clearance)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="local_only">仅本机</SelectItem><SelectItem value="cleared">已获授权</SelectItem></SelectContent></Select></Field>
         </div>
-        <label className="flex items-start gap-2 border-l-2 border-border pl-3 text-sm">
-          <Checkbox checked={modelAuthorized} onCheckedChange={(value) => setModelAuthorized(value === true)} />
-          <span>确认允许所选模型接收该文档内容用于本次蒸馏。</span>
-        </label>
         {parseStrategy !== "fast" ? <label className="flex items-start gap-2 border-l-2 border-border pl-3 text-sm">
           <Checkbox checked={ocrAuthorized} onCheckedChange={(value) => setOcrAuthorized(value === true)} />
           <span>确认允许本次完整识别服务处理该 PDF 页面。</span>
@@ -177,15 +155,11 @@ export function DocumentDistillationIntakeDialog({
         <button type="button" className="flex items-center gap-1 text-sm font-medium" onClick={() => setAdvanced((value) => !value)}>
           <ChevronDown className={`size-4 transition-transform ${advanced ? "rotate-180" : ""}`} />高级设置
         </button>
-        {advanced ? <div className="grid gap-4 border-t pt-4 sm:grid-cols-3">
+        {advanced ? <div className="grid gap-4 border-t pt-4 sm:grid-cols-2">
           <Field label="解析方式"><Select value={parseStrategy} onValueChange={(value) => { setParseStrategy(value as ParseStrategy); setOcrAuthorized(false); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{(["mineru_table_first", "fast", "vlm_ocr", "force_vlm_ocr"] as ParseStrategy[]).map((value) => <SelectItem key={value} value={value}>{documentDistillationParseStrategyLabel(value)}</SelectItem>)}</SelectContent></Select></Field>
-          <Field label="蒸馏模型"><Select value={modelId} onValueChange={setModelId}><SelectTrigger><SelectValue placeholder="选择模型" /></SelectTrigger><SelectContent>
-            {models.map((model) => <SelectItem key={model.model_id} value={model.model_id}>{model.display_name || model.model_alias}</SelectItem>)}
-          </SelectContent></Select></Field>
-          <Field label="许可范围"><Select value={clearance} onValueChange={(value) => setClearance(value as typeof clearance)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="local_only">仅本机</SelectItem><SelectItem value="cleared">已获授权</SelectItem></SelectContent></Select></Field>
         </div> : null}
         {error ? <p className="text-sm text-danger-fg">{error}</p> : null}
-        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setOpen(false)}>取消</Button><Button onClick={() => void submit()} disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}上传并创建文档</Button></div>
+        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setOpen(false)}>取消</Button><Button onClick={() => void submit()} disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}上传并解析</Button></div>
       </DialogContent>
     </Dialog>
   );

@@ -3449,7 +3449,10 @@ def _document_context(session: dict[str, Any]) -> dict[str, Any] | None:
         value = json.loads(raw) if isinstance(raw, str) else raw
     except (TypeError, ValueError):
         return None
-    if not isinstance(value, dict) or value.get("context_type") != "distilled_document_validation":
+    if not isinstance(value, dict) or value.get("context_type") not in {
+        "distilled_document_validation",
+        "document_source_qa",
+    }:
         return None
     return value
 
@@ -3468,7 +3471,12 @@ def _document_set_context(session: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _document_run_dir(context: dict[str, Any]) -> Path:
-    run_id = str(context.get("run_id") or "")
+    run_id = str(
+        context.get("source_run_id")
+        if context.get("context_type") == "document_source_qa"
+        else context.get("run_id")
+        or ""
+    )
     if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id) or run_id in {".", ".."}:
         raise ValueError("document_context_run_invalid")
     root = Path(__file__).resolve().parents[4]
@@ -3487,6 +3495,8 @@ def _document_context_error_text(detail: Any) -> str:
         return "这份文档已有新版本，请从文档页重新开始问答。"
     if code in {"document_context_content_hash_mismatch", "document_knowledge_updated_new_session_required"}:
         return "这份文档的已审核内容已更新，请从文档页重新开始问答。"
+    if code == "document_source_index_unavailable":
+        return "这份文档的原文索引当前不可用，请返回文档页重新建立索引。"
     return "文档上下文已变化，请从文档页重新开始问答。"
 
 
@@ -3497,6 +3507,9 @@ def _is_document_context_error(detail: Any) -> bool:
         "document_context_version_mismatch",
         "document_context_kb_doc_mismatch",
         "document_context_projection_unavailable",
+        "document_source_context_invalid",
+        "document_source_context_mismatch",
+        "document_source_index_unavailable",
         "document_set_context_invalid",
     }
 
@@ -3513,8 +3526,12 @@ def _prepare_document_context_for_stream(
         upgrade_legacy_pinned_context,
         validate_document_set_context,
         validate_pinned_context,
+        validate_pinned_source_context,
     )
 
+    if not is_document_set and context.get("context_type") == "document_source_qa":
+        validate_pinned_source_context(conn, context)
+        return context
     prepared = (
         upgrade_legacy_document_set_context(conn, context)
         if is_document_set
@@ -3542,20 +3559,27 @@ async def _handle_document_grounded_turn(
     user_id: str,
 ) -> AsyncGenerator[str, None]:
     context = _document_context(session)
-    from app.services.document_distillation_lifecycle_service import validate_pinned_context
+    from app.services.document_distillation_lifecycle_service import (
+        validate_pinned_context,
+        validate_pinned_source_context,
+    )
     if not context:
         yield format_text_delta("文档上下文无效，已阻止本次回答。")
         yield format_finish(finish_reason="error")
         return
     try:
-        run_dir = _document_run_dir(context)
+        candidate_run_dir = _document_run_dir(context)
+        run_dir = candidate_run_dir if candidate_run_dir.is_dir() else None
     except ValueError:
         yield format_text_delta("文档上下文无效，已阻止本次回答。")
         yield format_finish(finish_reason="error")
         return
     try:
         with get_conn() as conn:
-            validate_pinned_context(conn, context)
+            if context.get("context_type") == "document_source_qa":
+                validate_pinned_source_context(conn, context)
+            else:
+                validate_pinned_context(conn, context)
             current = _require_session_owner(conn, session_id, user_id)
             if _document_context(current) != context:
                 yield format_text_delta("文档上下文已变化，已阻止本次回答。")
@@ -3707,17 +3731,25 @@ def api_get_document_answer_source(
         context = _document_context(session)
         if not context:
             raise HTTPException(status_code=409, detail="document_context_required")
-        from app.services.document_distillation_lifecycle_service import validate_pinned_context
+        from app.services.document_distillation_lifecycle_service import (
+            validate_pinned_context,
+            validate_pinned_source_context,
+        )
 
         try:
-            validate_pinned_context(conn, context)
-            run_dir = _document_run_dir(context)
+            if context.get("context_type") == "document_source_qa":
+                validate_pinned_source_context(conn, context)
+            else:
+                validate_pinned_context(conn, context)
+            candidate_run_dir = _document_run_dir(context)
+            run_dir = candidate_run_dir if candidate_run_dir.is_dir() else None
             result = load_document_answer_source(
                 conn,
                 session_id=session_id,
                 message_id=message_id,
                 source_key=source_key,
                 run_dir=run_dir,
+                source_run_id=str(context.get("source_run_id") or context.get("run_id") or ""),
             )
         except ValueError as exc:
             if str(exc) == "document_version_superseded":

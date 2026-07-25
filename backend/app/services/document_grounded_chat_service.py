@@ -482,12 +482,15 @@ def _format_dual_layer_answer(
     }
 
 
-def build_document_grounded_answer(conn: Any, context: dict[str, Any], question: str, run_dir: Path) -> dict[str, Any]:
-    try:
-        source_index = ensure_document_source_index(run_dir)
-    except Exception as exc:  # noqa: BLE001 - approved retrieval remains available
-        source_index = {"retrieval_mode": "unavailable", "embedding_status": type(exc).__name__}
-    source_run_ids = [str(context.get("run_id") or "")] if source_index.get("retrieval_mode") in {"hybrid", "lexical_only"} else []
+def build_document_grounded_answer(
+    conn: Any,
+    context: dict[str, Any],
+    question: str,
+    run_dir: Path | None = None,
+) -> dict[str, Any]:
+    del run_dir
+    source_run_id = str(context.get("source_run_id") or "").strip()
+    source_run_ids = [source_run_id] if source_run_id else []
     scope = {
         "ordinary_kb_doc_ids": [],
         "distilled_kb_doc_ids": [str(context.get("kb_doc_id") or "")] if context.get("kb_doc_id") else [],
@@ -525,15 +528,18 @@ def build_multi_document_grounded_answer(
             distilled_doc_ids.append(kb_doc_id)
         elif collection_id:
             legacy_collection_ids.append(collection_id)
+        source_run_id = str(document.get("source_run_id") or "").strip()
+        if source_run_id:
+            source_run_ids.append(source_run_id)
+            continue
         run_dir = _workbench_run_dir(document.get("run_id"))
-        if run_dir is None:
-            continue
-        try:
-            receipt = ensure_document_source_index(run_dir)
-        except Exception:  # noqa: BLE001 - other selected documents remain searchable
-            continue
-        if receipt.get("retrieval_mode") in {"hybrid", "lexical_only"}:
-            source_run_ids.append(run_dir.name)
+        if run_dir is not None:
+            try:
+                receipt = ensure_document_source_index(run_dir)
+            except Exception:  # noqa: BLE001 - legacy selected documents remain usable
+                continue
+            if receipt.get("retrieval_mode") in {"hybrid", "lexical_only"}:
+                source_run_ids.append(run_dir.name)
 
     result = run_dual_layer_rag(
         conn,
@@ -557,7 +563,9 @@ def _raw_text_hash(value: Any) -> str:
     return "sha256:" + hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
 
 
-def _scoped_structural_blocks(run_dir: Path) -> dict[str, dict[str, Any]]:
+def _scoped_structural_blocks(run_dir: Path | None) -> dict[str, dict[str, Any]]:
+    if run_dir is None:
+        return {}
     packet_path = run_dir / "structural_packet.json"
     structure_path = run_dir / "structure_map.json"
     scope_path = run_dir / "scope_contract.json"
@@ -582,10 +590,34 @@ def _scoped_structural_blocks(run_dir: Path) -> dict[str, dict[str, Any]]:
     return result
 
 
-def _document_source_record(run_dir: Path, paragraph_id: str) -> dict[str, Any] | None:
+def _document_source_record(
+    conn: Any,
+    *,
+    source_run_id: str,
+    paragraph_id: str,
+    run_dir: Path | None,
+) -> dict[str, Any] | None:
+    if not paragraph_id:
+        return None
+    from app.retrieval.pg_fts import get_retrieval_chunks_table
+
+    table_name = get_retrieval_chunks_table()
+    row = fetch_one(
+        conn,
+        f"""SELECT run_id,file_id,page_no,paragraph_id,text
+            FROM {table_name}
+            WHERE run_id=%s AND source_scope='document_source'
+              AND paragraph_id=%s AND is_searchable IS TRUE
+            ORDER BY chunk_id LIMIT 1""",
+        (source_run_id, paragraph_id),
+    )
+    if row:
+        return row
+    if run_dir is None:
+        return None
     ir_path = run_dir / "document_ir.json"
     manifest_path = run_dir / "source_manifest.json"
-    if not paragraph_id or not ir_path.is_file() or not manifest_path.is_file():
+    if not ir_path.is_file() or not manifest_path.is_file():
         return None
     from app.services.document_source_retrieval_service import build_document_source_chunks
 
@@ -606,7 +638,8 @@ def load_document_answer_source(
     session_id: str,
     message_id: str,
     source_key: str,
-    run_dir: Path,
+    run_dir: Path | None,
+    source_run_id: str = "",
 ) -> dict[str, Any]:
     message = fetch_one(
         conn,
@@ -694,7 +727,12 @@ def load_document_answer_source(
                 "source_role": block.get("source_role"),
                 "raw_text_hash": selected_hash,
             }
-        source_record = _document_source_record(run_dir, str(match.get("paragraph_id") or ""))
+        source_record = _document_source_record(
+            conn,
+            source_run_id=source_run_id,
+            paragraph_id=str(match.get("paragraph_id") or ""),
+            run_dir=run_dir,
+        )
         if not source_record or _raw_text_hash(source_record.get("text")) != selected_hash:
             raise ValueError("document_source_not_found")
         return {
@@ -892,18 +930,19 @@ def set_document_message_feedback(
     status = "active"
     stored_reaction: str | None = reaction
     if reaction == "down":
-        case = create_remediation_case(
-            conn,
-            context=context,
-            session_id=session_id,
-            message_id=message_id,
-            case_type=str(case_type),
-            note=normalized_note,
-            reported_by=reported_by,
-        )
-        remediation_case_id = str(case["case_id"])
         issue_type = str(case_type)
         stored_note = normalized_note
+        if context.get("context_type") != "document_source_qa":
+            case = create_remediation_case(
+                conn,
+                context=context,
+                session_id=session_id,
+                message_id=message_id,
+                case_type=str(case_type),
+                note=normalized_note,
+                reported_by=reported_by,
+            )
+            remediation_case_id = str(case["case_id"])
     elif reaction == "none":
         status = "cancelled"
         stored_reaction = None

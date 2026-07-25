@@ -5,7 +5,10 @@ from pathlib import Path
 from typing import Any
 
 from app.core.database import fetch_all, fetch_one
-from app.services.document_distillation_lifecycle_service import list_versions
+from app.services.document_distillation_lifecycle_service import (
+    list_versions,
+    resolve_current_source_run,
+)
 from app.services.document_distillation_pipeline import (
     DocumentDistillationError,
     human_decision_progress,
@@ -18,19 +21,65 @@ def _task_label(status: dict[str, Any], feedback_count: int) -> str:
     if feedback_count:
         return "处理反馈"
     action = str(status.get("next_action") or "")
+    if status.get("run_kind") == "source_ingest" and action == "refresh":
+        return "等待原文解析完成"
     return {
         "preflight": "开始预检",
-        "confirm_scope": "确认蒸馏范围",
-        "start": "开始蒸馏",
-        "refresh": "等待蒸馏完成",
+        "confirm_scope": "确认整理范围",
+        "start": "开始整理",
+        "refresh": "等待整理完成",
         "review_content": "审核候选内容",
         "remediate_coverage": "处理覆盖阻断",
         "validate_pack": "校验蒸馏结果",
         "import_staging": "发布审核结果",
         "done": "查看当前版本",
         "retry": "处理运行失败",
-        "legacy_coverage_unproven": "按当前流程重新蒸馏",
+        "legacy_coverage_unproven": "按当前流程重新整理",
+        "ask_document": "问这份文档",
+        "retry_source_index": "重新建立索引",
     }.get(action, "查看文档")
+
+
+def _current_source_projection(
+    run: dict[str, Any] | None,
+    source_identity: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Keep legacy full-distillation state out of the source-first UI.
+
+    A migrated document may use a legacy run as the owner of its successful
+    parse.  The run remains available in ``runs`` for technical history, while
+    its source projection reflects only whether that exact parse is searchable.
+    """
+    if (
+        not run
+        or not source_identity
+        or run.get("run_kind") == "source_ingest"
+        or str(run.get("run_id") or "")
+        != str(source_identity.get("source_run_id") or "")
+    ):
+        return run
+    ready = int(source_identity.get("source_chunk_count") or 0) > 0
+    projected = dict(run)
+    projected.update(
+        {
+            "run_kind": "source_ingest",
+            "targeted_status": None,
+            "source_file_id": source_identity.get("source_file_id")
+            or run.get("source_file_id"),
+            "stage": "source_ready" if ready else "source_index_failed",
+            "status": "completed" if ready else "failed",
+            "next_action": "ask_document" if ready else "retry_source_index",
+            "blocking_reasons": [] if ready else ["source_index_failed"],
+            "progress_percent": 100 if ready else 0,
+            "completed_units": int(source_identity.get("source_chunk_count") or 0),
+            "total_units": int(source_identity.get("source_chunk_count") or 0),
+            "candidate_count": 0,
+            "decided_count": 0,
+            "accepted_count": 0,
+            "review_ready": None,
+        }
+    )
+    return projected
 
 
 def _read_run(run_dir: Path) -> dict[str, Any]:
@@ -53,11 +102,27 @@ def _read_run(run_dir: Path) -> dict[str, Any]:
         "source_authority": str(manifest.get("source_authority") or "unknown"),
         "source_doc_type": str(manifest.get("source_doc_type") or "other"),
         "artifact_mode": str(manifest.get("artifact_mode") or ""),
+        "run_kind": str(manifest.get("run_kind") or "legacy_full"),
+        "targeted_status": str(manifest.get("targeted_status") or "") or None,
+        "source_run_id": str(manifest.get("source_run_id") or "") or None,
+        "source_parse_run_id": str(
+            manifest.get("source_parse_run_id") or manifest.get("parse_run_id") or ""
+        )
+        or None,
+        "source_document_ir_hash": str(
+            manifest.get("source_document_ir_hash")
+            or manifest.get("document_ir_hash")
+            or ""
+        )
+        or None,
+        "objective_text": str(manifest.get("objective_text") or ""),
         "stage": str(status.get("stage") or "prepared"),
         "status": str(status.get("status") or "prepared"),
         "next_action": str(status.get("next_action") or "refresh"),
         "blocking_reasons": list(status.get("blocking_reasons") or []),
         "progress_percent": int(status.get("progress_percent") or 0),
+        "completed_units": int(status.get("completed_units") or 0),
+        "total_units": int(status.get("total_units") or 0),
         "review_ready": (status.get("coverage") or {}).get("review_ready"),
         "candidate_count": int(progress.get("candidate_count") or 0),
         "decided_count": int(progress.get("decided_count") or 0),
@@ -148,7 +213,39 @@ def list_workspace_documents(conn: Any, workbench_root: Path) -> dict[str, Any]:
             candidate_runs.append(run_by_id[current_run_id])
         deduped = {str(row["run_id"]): row for row in candidate_runs}
         latest = sorted(deduped.values(), key=lambda row: (str(row.get("updated_at") or ""), str(row["run_id"])), reverse=True)
-        run = latest[0] if latest else None
+        source: dict[str, Any] | None = next(
+            (
+                row
+                for row in latest
+                if row.get("run_kind") == "source_ingest"
+            ),
+            None,
+        )
+        source_identity: dict[str, Any] | None = None
+        try:
+            source_identity = resolve_current_source_run(conn, document_id)
+            if source is None:
+                source = run_by_id.get(str(source_identity["source_run_id"]))
+            source = _current_source_projection(source, source_identity)
+        except ValueError:
+            source_identity = None
+        derivations = [
+            row for row in latest if row.get("run_kind") == "targeted_derivation"
+        ]
+        non_terminal = [
+            row
+            for row in derivations
+            if row.get("targeted_status")
+            in {"prepared", "running", "review_pending", "partially_failed", "source_stale"}
+            and str(row.get("run_id") or "") != current_run_id
+        ]
+        derivation = non_terminal[0] if non_terminal else (derivations[0] if derivations else None)
+        current_derivation = bool(
+            derivation
+            and document.get("current_version_id")
+            and str(derivation.get("run_id") or "") == current_run_id
+        )
+        run = derivation or source or (latest[0] if latest else None)
         bound_run_ids.update(deduped)
         feedback_count = case_counts.get(document_id, 0)
         output.append(
@@ -160,10 +257,48 @@ def list_workspace_documents(conn: Any, workbench_root: Path) -> dict[str, Any]:
                 "current_version_number": document.get("current_version_number"),
                 "current_run_id": current_run_id or None,
                 "active_run": run,
-                "current_task": _task_label(run or {}, feedback_count),
-                "pending_review_count": max(int((run or {}).get("candidate_count") or 0) - int((run or {}).get("decided_count") or 0), 0),
+                "source_run": source,
+                "current_source": source_identity,
+                "derivation_run": derivation,
+                "current_task": (
+                    _task_label(run or {}, feedback_count)
+                    if not current_derivation or feedback_count
+                    else "查看当前版本"
+                ),
+                "pending_review_count": (
+                    0
+                    if current_derivation
+                    else max(
+                        int((run or {}).get("candidate_count") or 0)
+                        - int((run or {}).get("decided_count") or 0),
+                        0,
+                    )
+                ),
                 "open_feedback_count": feedback_count,
-                "chat_status": "ready" if document.get("current_version_id") else "not_published",
+                "chat_status": (
+                    "ready"
+                    if source_identity
+                    and int(source_identity.get("source_chunk_count") or 0) > 0
+                    else "source_index_failed"
+                ),
+                "source_status": (
+                    "processing"
+                    if source
+                    and source.get("stage") in {"prepared", "queued", "parsing"}
+                    else "ready"
+                    if source_identity
+                    and int(source_identity.get("source_chunk_count") or 0) > 0
+                    else "failed"
+                ),
+                "derivation_status": (
+                    "published"
+                    if current_derivation
+                    else derivation.get("targeted_status")
+                    if derivation
+                    else "published"
+                    if document.get("current_version_id")
+                    else "not_created"
+                ),
                 "updated_at": (run or {}).get("updated_at") or document.get("current_version_updated_at") or document.get("updated_at"),
             }
         )
@@ -201,15 +336,98 @@ def get_document_workspace(conn: Any, document_id: str, workbench_root: Path) ->
             except (OSError, ValueError, DocumentDistillationError, json.JSONDecodeError):
                 continue
     ordered_runs = sorted(known.values(), key=lambda row: (str(row.get("updated_at") or ""), str(row["run_id"])), reverse=True)
-    active_run = ordered_runs[0] if ordered_runs else None
+    try:
+        current_source = resolve_current_source_run(conn, document_id)
+    except ValueError:
+        current_source = None
+    source_run = next(
+        (
+            row
+            for row in ordered_runs
+            if row.get("run_kind") == "source_ingest"
+        ),
+        None,
+    )
+    if source_run is None:
+        source_run = next(
+            (
+                row
+                for row in ordered_runs
+                if current_source
+                and row.get("run_id") == current_source.get("source_run_id")
+            ),
+            None,
+        )
+    if source_run is None:
+        source_run = next(
+            (
+                row
+                for row in ordered_runs
+                if row.get("run_kind") != "targeted_derivation"
+            ),
+            None,
+        )
+    source_run = _current_source_projection(source_run, current_source)
+    derivations = [
+        row for row in ordered_runs if row.get("run_kind") == "targeted_derivation"
+    ]
+    current = next(
+        (row for row in versions if row.get("lifecycle_status") == "current"),
+        None,
+    )
+    current_run_id = str((current or {}).get("run_id") or "")
+    active_derivations = [
+        row
+        for row in derivations
+        if row.get("targeted_status")
+        in {"prepared", "running", "review_pending", "partially_failed", "source_stale"}
+        and str(row.get("run_id") or "") != current_run_id
+    ]
+    derivation_run = (
+        active_derivations[0]
+        if active_derivations
+        else derivations[0]
+        if derivations
+        else None
+    )
+    if (
+        derivation_run
+        and current_run_id
+        and str(derivation_run.get("run_id") or "") == current_run_id
+    ):
+        derivation_run = {
+            **derivation_run,
+            "targeted_status": "published",
+            "stage": "completed",
+            "status": "completed",
+            "next_action": "done",
+        }
+    active_run = derivation_run or source_run
     cases = list_document_remediation_cases(conn, document_id)
-    current = next((row for row in versions if row.get("lifecycle_status") == "current"), None)
     return {
         "document": document,
         "current_version": current,
         "versions": versions,
         "runs": ordered_runs,
         "active_run": active_run,
+        "source_run": source_run,
+        "current_source": current_source,
+        "derivation_run": derivation_run,
+        "chat_status": (
+            "ready"
+            if current_source
+            and int(current_source.get("source_chunk_count") or 0) > 0
+            else "source_index_failed"
+        ),
+        "source_status": (
+            "processing"
+            if source_run
+            and source_run.get("stage") in {"prepared", "queued", "parsing"}
+            else "ready"
+            if current_source
+            and int(current_source.get("source_chunk_count") or 0) > 0
+            else "failed"
+        ),
         "remediation_cases": cases,
         "current_task": _task_label(active_run or {}, len([row for row in cases if row.get("status") not in {"resolved", "dismissed"}])),
     }

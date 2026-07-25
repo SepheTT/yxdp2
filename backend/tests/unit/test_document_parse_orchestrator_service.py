@@ -535,7 +535,15 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
             "raw_artifact_hash": "",
             "table_asset_hash": orchestrator.canonical_hash([]),
         }
-        with patch.object(orchestrator, "fetch_one", side_effect=[{"file_sha256": "source-sha"}, existing]):
+        with patch.object(
+            orchestrator,
+            "fetch_one",
+            side_effect=[
+                {"document_id": "doc-1"},
+                {"file_sha256": "source-sha"},
+                existing,
+            ],
+        ):
             with self.assertRaisesRegex(orchestrator.DocumentParseOrchestratorError, "parse_run_artifact_hash_mismatch"):
                 orchestrator.persist_parse_run(
                     object(),
@@ -571,7 +579,12 @@ class DocumentParseOrchestratorServiceTests(unittest.TestCase):
         with patch.object(
             orchestrator,
             "fetch_one",
-            side_effect=[{"file_sha256": "source-sha"}, existing, counts],
+            side_effect=[
+                {"document_id": "doc-1"},
+                {"file_sha256": "source-sha"},
+                existing,
+                counts,
+            ],
         ):
             persisted = orchestrator.persist_parse_run(
                 object(),

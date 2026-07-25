@@ -255,6 +255,31 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         self.assertFalse(report["table_structure_proven"])
         self.assertEqual(report["packet_to_parse_reconstruction_rate"], 1.0)
 
+    def test_source_ingest_worker_stops_after_parse_and_index(self):
+        manifest = pipeline.load_manifest(self.run_dir)
+        manifest["run_kind"] = "source_ingest"
+        manifest["artifact_mode"] = pipeline.SCOPE_ARTIFACT_MODE
+        pipeline._atomic_write_json(self.run_dir / "source_manifest.json", manifest)
+        pipeline._atomic_write_json(
+            self.run_dir / "preflight.json",
+            {
+                "document_source_retrieval": {
+                    "retrieval_mode": "hybrid",
+                    "chunk_count": 3,
+                }
+            },
+        )
+        with patch.object(
+            pipeline,
+            "resolve_run_dir",
+            return_value=self.run_dir,
+        ), patch.object(pipeline, "run_distillation_sync") as distill:
+            result = pipeline.execute_pipeline_sync(self.run_dir.name)
+
+        self.assertTrue(result["source_ready"])
+        self.assertEqual(3, result["source_readiness"]["chunk_count"])
+        distill.assert_not_called()
+
     def test_preflight_writes_ir_coverage_and_raw_structured_sidecars(self):
         manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
         manifest["artifact_mode"] = pipeline.SCOPE_ARTIFACT_MODE
@@ -381,6 +406,104 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
             with patch.object(pipeline, "get_config_version", return_value=3):
                 with self.assertRaisesRegex(pipeline.DocumentDistillationError, "reviewer_model_not_independent"):
                     pipeline.resolve_attempt_targets(manifest)
+
+    def test_targeted_resolution_requires_exact_extract_route(self):
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        manifest["run_kind"] = "targeted_derivation"
+        settings = SimpleNamespace(
+            llm_mock_mode=False,
+            model_registry_enabled="true",
+        )
+        with patch.object(pipeline, "get_settings", return_value=settings), patch.object(
+            pipeline,
+            "get_conn",
+        ) as get_conn_mock, patch.object(
+            pipeline,
+            "get_config_version",
+            return_value=3,
+        ), patch.object(
+            pipeline,
+            "require_exact_task_route",
+            side_effect=pipeline.DocumentDistillationError(
+                "targeted_model_route_required"
+            ),
+        ), patch.object(
+            pipeline,
+            "resolve_chat_completion_target",
+        ) as resolve:
+            get_conn_mock.return_value.__enter__.return_value = MagicMock()
+            with self.assertRaisesRegex(
+                pipeline.DocumentDistillationError,
+                "targeted_model_route_required",
+            ):
+                pipeline.resolve_attempt_targets(
+                    manifest,
+                    require_authorization=False,
+                )
+        resolve.assert_not_called()
+
+    def test_targeted_resolution_accepts_only_the_exact_route_identity(self):
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        manifest["run_kind"] = "targeted_derivation"
+        settings = SimpleNamespace(
+            llm_mock_mode=False,
+            model_registry_enabled="true",
+        )
+        exact = {
+            "model_id": "model-distiller",
+            "provider_id": "provider-1",
+        }
+        with patch.object(pipeline, "get_settings", return_value=settings), patch.object(
+            pipeline,
+            "get_conn",
+        ) as get_conn_mock, patch.object(
+            pipeline,
+            "get_config_version",
+            return_value=3,
+        ), patch.object(
+            pipeline,
+            "require_exact_task_route",
+            return_value=exact,
+        ), patch.object(
+            pipeline,
+            "resolve_chat_completion_target",
+            return_value=_target(),
+        ):
+            get_conn_mock.return_value.__enter__.return_value = MagicMock()
+            distiller, reviewer, snapshots = pipeline.resolve_attempt_targets(
+                manifest,
+                require_authorization=False,
+            )
+
+        self.assertEqual("model-distiller", distiller.resolved.model_id)
+        self.assertIsNone(reviewer)
+        self.assertEqual("model-distiller", snapshots["distiller"]["model_id"])
+
+        with patch.object(pipeline, "get_settings", return_value=settings), patch.object(
+            pipeline,
+            "get_conn",
+        ) as get_conn_mock, patch.object(
+            pipeline,
+            "get_config_version",
+            return_value=3,
+        ), patch.object(
+            pipeline,
+            "require_exact_task_route",
+            return_value=exact,
+        ), patch.object(
+            pipeline,
+            "resolve_chat_completion_target",
+            return_value=_target("default-chat-model"),
+        ):
+            get_conn_mock.return_value.__enter__.return_value = MagicMock()
+            with self.assertRaisesRegex(
+                pipeline.DocumentDistillationError,
+                "targeted_model_route_drift",
+            ):
+                pipeline.resolve_attempt_targets(
+                    manifest,
+                    require_authorization=False,
+                )
 
     def test_accept_requires_explicit_pdf_spot_check(self):
         self._distill()
@@ -602,6 +725,49 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         )
         return {"choices": [{"message": {"content": content}}]}, receipt
 
+    def _enable_targeted_run(self) -> dict:
+        manifest = pipeline.load_manifest(self.run_dir)
+        prompt_path = pipeline.ROOT / manifest["prompt_path"]
+        manifest.update(
+            {
+                "run_kind": "targeted_derivation",
+                "targeted_status": "prepared",
+                "source_run_id": "source-run-1",
+                "source_parse_run_id": "parse-run-1",
+                "source_document_ir_hash": "sha256:source-ir",
+                "document_ir_hash": "sha256:source-ir",
+                "objective_text": "提取妊娠期监测建议",
+                "objective_hash": pipeline.canonical_hash("提取妊娠期监测建议"),
+                "prompt_hash": pipeline.sha256_uri(prompt_path.read_bytes()),
+                "document_governance": {
+                    "document_id": "document-1",
+                    "logical_source_key": "logical-1",
+                    "parent_version_id": None,
+                },
+            }
+        )
+        pipeline._atomic_write_json(self.run_dir / "source_manifest.json", manifest)
+        return manifest
+
+    @staticmethod
+    def _receipt(target, *, call_index: int, content: str) -> ChatCompletionReceipt:
+        return ChatCompletionReceipt(
+            logical_call_id=f"logical-targeted-{call_index}",
+            request_hash=f"request-targeted-{call_index}",
+            audit_call_id=f"audit-targeted-{call_index}",
+            assistant_content=content,
+            provider_id=target.resolved.provider_id,
+            provider_name=target.resolved.provider_name,
+            model_id=target.resolved.model_id,
+            model_alias=target.resolved.model_alias,
+            model_name=target.resolved.model_name,
+            config_version=target.resolved.config_version,
+            task_name=target.task_name,
+            retry_index=0,
+            elapsed_ms=5,
+            usage={},
+        )
+
     def test_table_row_candidate_keeps_parse_table_row_and_cell_refs(self):
         block = {
             "block_id": "sblock-table-row",
@@ -618,6 +784,10 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
                 "table_id": "table-1",
                 "row_id": "row-2",
                 "cell_ids": ["cell-3", "cell-4"],
+                "cell_header_paths": {
+                    "cell-3": ["药物"],
+                    "cell-4": ["推荐级别"],
+                },
                 "bbox": [1, 2, 3, 4],
             },
         }
@@ -661,6 +831,160 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(ref["table_id"], "table-1")
         self.assertEqual(ref["row_id"], "row-2")
         self.assertEqual(ref["cell_ids"], ["cell-3", "cell-4"])
+        self.assertEqual(
+            ref["cell_header_paths"],
+            {"cell-3": ["药物"], "cell-4": ["推荐级别"]},
+        )
+
+    def test_targeted_retry_reuses_completed_units_without_new_model_calls(self):
+        manifest = self._enable_targeted_run()
+        snapshots = manifest["registry_snapshot"]
+        calls = 0
+
+        def counted_call(target, **kwargs):
+            nonlocal calls
+            calls += 1
+            return self._fake_call(target, **kwargs)
+
+        with patch.object(
+            pipeline,
+            "resolve_attempt_targets",
+            return_value=(_target(), None, snapshots),
+        ), patch.object(pipeline, "_verify_audit", return_value=None):
+            first = pipeline.run_distillation_sync(self.run_dir, call_fn=counted_call)
+            second = pipeline.run_distillation_sync(
+                self.run_dir,
+                call_fn=lambda *_args, **_kwargs: self.fail(
+                    "completed targeted unit called the model again"
+                ),
+            )
+
+        self.assertEqual(1, calls)
+        self.assertTrue(first["review_ready"])
+        self.assertTrue(second["review_ready"])
+        state = json.loads((self.run_dir / "targeted_unit_state.json").read_text())
+        record = next(iter(state["units"].values()))
+        self.assertEqual(1, record["call_count"])
+        self.assertEqual("completed_with_items", record["status"])
+
+    def test_targeted_validation_repair_is_bounded_to_two_calls_and_reused(self):
+        manifest = self._enable_targeted_run()
+        snapshots = manifest["registry_snapshot"]
+        call_count = 0
+
+        def repair_call(target, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                content = '{"items": ['
+            else:
+                _data, valid = self._fake_call(target, **kwargs)
+                content = valid.assistant_content
+            receipt = self._receipt(
+                target,
+                call_index=call_count,
+                content=content,
+            )
+            return {"choices": [{"message": {"content": content}}]}, receipt
+
+        with patch.object(
+            pipeline,
+            "resolve_attempt_targets",
+            return_value=(_target(), None, snapshots),
+        ), patch.object(pipeline, "_verify_audit", return_value=None):
+            result = pipeline.run_distillation_sync(self.run_dir, call_fn=repair_call)
+            repeated = pipeline.run_distillation_sync(
+                self.run_dir,
+                call_fn=lambda *_args, **_kwargs: self.fail(
+                    "bounded repair result was not reused"
+                ),
+            )
+
+        self.assertEqual(2, call_count)
+        self.assertTrue(result["review_ready"])
+        self.assertTrue(repeated["review_ready"])
+        state = json.loads((self.run_dir / "targeted_unit_state.json").read_text())
+        record = next(iter(state["units"].values()))
+        self.assertEqual(2, record["call_count"])
+        self.assertTrue(record["normal_receipt_path"])
+        self.assertTrue(record["repair_receipt_path"])
+
+    def test_targeted_run_deduplicates_same_claim_and_evidence_across_units(self):
+        manifest = self._enable_targeted_run()
+        snapshots = manifest["registry_snapshot"]
+        unit_manifest = json.loads((self.run_dir / "unit_manifest.json").read_text())
+        duplicate = {
+            **unit_manifest["units"][0],
+            "unit_id": "sha256:duplicate-targeted-unit",
+            "structure_child_index": 2,
+            "structure_child_count": 2,
+        }
+        unit_manifest["units"].append(duplicate)
+        pipeline._atomic_write_json(self.run_dir / "unit_manifest.json", unit_manifest)
+        call_count = 0
+
+        def duplicate_call(target, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            _data, valid = self._fake_call(target, **kwargs)
+            receipt = self._receipt(
+                target,
+                call_index=call_count,
+                content=valid.assistant_content,
+            )
+            return {"choices": [{"message": {"content": valid.assistant_content}}]}, receipt
+
+        with patch.object(
+            pipeline,
+            "resolve_attempt_targets",
+            return_value=(_target(), None, snapshots),
+        ), patch.object(pipeline, "_verify_audit", return_value=None):
+            result = pipeline.run_distillation_sync(
+                self.run_dir,
+                call_fn=duplicate_call,
+            )
+
+        self.assertEqual(2, call_count)
+        self.assertEqual(1, result["item_count"])
+        aggregate = json.loads((self.run_dir / "aggregate_artifact.json").read_text())
+        self.assertEqual(1, len(aggregate["items"]))
+
+    def test_targeted_run_rejects_forbidden_model_before_transport(self):
+        self._enable_targeted_run()
+        for forbidden_identity in (
+            "MiniMax-M2.7",
+            "MINIMAX-M2.7",
+            "minimax_m2.7",
+        ):
+            with self.subTest(forbidden_identity=forbidden_identity):
+                forbidden = _target(forbidden_identity)
+                snapshots = {
+                    "config_version": 3,
+                    "distiller": pipeline._target_snapshot(forbidden),
+                    "reviewer": None,
+                }
+                manifest = pipeline.load_manifest(self.run_dir)
+                manifest["registry_snapshot"] = snapshots
+                pipeline._atomic_write_json(
+                    self.run_dir / "source_manifest.json",
+                    manifest,
+                )
+                transport = MagicMock()
+
+                with patch.object(
+                    pipeline,
+                    "resolve_attempt_targets",
+                    return_value=(forbidden, None, snapshots),
+                ):
+                    with self.assertRaisesRegex(
+                        pipeline.DocumentDistillationError,
+                        "targeted_model_forbidden",
+                    ):
+                        pipeline.run_distillation_sync(
+                            self.run_dir,
+                            call_fn=transport,
+                        )
+                transport.assert_not_called()
 
     def test_table_caption_candidate_keeps_caption_ref(self):
         block = {

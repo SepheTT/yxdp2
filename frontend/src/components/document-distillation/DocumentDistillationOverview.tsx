@@ -52,9 +52,18 @@ export function DocumentDistillationOverview({
   const [resolution, setResolution] = useState<Record<string, "retry" | "exclude_with_reason" | "keep_blocked">>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const isSourceRun = run?.run_kind === "source_ingest";
 
   async function load() {
     if (!run?.run_id) return;
+    if (run.run_kind === "source_ingest") {
+      setStatus(null);
+      setStructure(null);
+      setCoverage(null);
+      setSourceCoverage(null);
+      setError("");
+      return;
+    }
     const next = await getDocumentDistillationStatus(run.run_id);
     setStatus(next);
     if (["confirm_scope", "remediate_coverage"].includes(next.next_action)) {
@@ -76,13 +85,23 @@ export function DocumentDistillationOverview({
     }
   }
 
-  useEffect(() => { void load().catch((cause) => setError(cause instanceof Error ? cause.message : String(cause))); }, [run?.run_id]);
+  useEffect(() => { void load().catch((cause) => setError(cause instanceof Error ? cause.message : String(cause))); }, [run?.run_id, run?.updated_at]);
 
   const isPublishedRun = Boolean(run?.run_id && currentVersionRunId && run.run_id === currentVersionRunId);
   const primary = useMemo(() => status ? getDocumentDistillationPrimaryAction(status) : null, [status]);
-  const visiblePrimary = isPublishedRun ? null : primary;
-  const currentState = isPublishedRun ? "已发布" : documentDistillationStageLabel(status?.stage || run?.stage);
-  const nextStep = isPublishedRun ? "可测试问答" : visiblePrimary?.label || "查看状态";
+  const visiblePrimary = isPublishedRun || isSourceRun ? null : primary;
+  const displayStage = status?.stage || run?.stage;
+  const currentState = isPublishedRun ? "已发布" : documentDistillationStageLabel(displayStage);
+  const nextStep = isPublishedRun ? "可测试问答" : isSourceRun && displayStage === "source_ready" ? "可直接问答或按需整理" : visiblePrimary?.label || "查看状态";
+  const processingProgress = isSourceRun && displayStage === "source_ready"
+    ? `${run?.completed_units || 0} 个原文检索片段已就绪`
+    : (status?.total_units || run?.total_units)
+    ? `已处理 ${status?.completed_units || run?.completed_units || 0}/${status?.total_units || run?.total_units || 0} 个执行单元`
+    : displayStage === "source_ready"
+      ? "原文已就绪"
+      : displayStage === "source_index_failed"
+        ? "索引失败"
+        : "处理中";
 
   async function execute() {
     if (!run || !status || !visiblePrimary) return;
@@ -108,7 +127,7 @@ export function DocumentDistillationOverview({
 
   return <div>
     <div className="grid gap-4 border-b px-5 py-4 sm:grid-cols-4">
-      <Metric label="当前状态" value={currentState} /><Metric label="处理进度" value={isPublishedRun ? "已完成" : `${status?.progress_percent ?? run.progress_percent}%`} /><Metric label="原文核对" value={status?.coverage?.review_ready === true ? "已完成" : status?.coverage?.review_ready === false ? "有待处理项" : "待处理"} /><Metric label="下一步" value={nextStep} />
+      <Metric label="当前状态" value={currentState} /><Metric label="处理进度" value={isPublishedRun ? "已完成" : processingProgress} /><Metric label="原文状态" value={displayStage === "source_ready" ? "可问答" : displayStage === "source_index_failed" ? "索引失败" : "处理中"} /><Metric label="下一步" value={nextStep} />
     </div>
     {!isPublishedRun && status?.blocking_reasons?.length ? <div className="flex flex-wrap gap-2 border-b px-5 py-3">{status.blocking_reasons.map((reason) => <Badge key={reason} variant="warning"><AlertTriangle className="mr-1 size-3" />{documentDistillationReasonLabel(reason)}</Badge>)}</div> : null}
     {status?.next_action === "confirm_scope" && structure ? <section className="space-y-3 border-b px-5 py-4">

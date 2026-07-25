@@ -29,7 +29,6 @@ async def run_document_distillation_job(
     with worker_attempt(job_id, int(attempt_no)):
         write_state(run_dir, stage="parsing", status="running", progress_percent=max(2, int(state.get("progress_percent") or 0)))
         result = await asyncio.to_thread(execute_pipeline_sync, run_id)
-        write_state(run_dir, stage="awaiting_human_review", status="waiting", progress_percent=70)
         return result
 
 

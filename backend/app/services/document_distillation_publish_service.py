@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from app.core.database import fetch_all, fetch_one, loads_json
+from app.core.database import execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.services import document_distillation_workbench as workbench
 from app.services.document_distillation_lifecycle_service import (
     activate_version,
@@ -13,6 +13,7 @@ from app.services.document_distillation_lifecycle_service import (
     mark_in_review,
     projected_kb_doc_id,
     register_version,
+    resolve_current_source_run,
 )
 from app.services.document_distillation_pipeline import (
     SCOPE_ARTIFACT_MODE,
@@ -25,6 +26,7 @@ from app.services.document_distillation_skill_projection_service import (
     stage_version_projection,
 )
 from app.services.document_parse_orchestrator_service import load_source_coverage_ledger
+from app.services.document_targeted_derivation_service import active_targeted_draft
 from app.services.knowledge_item_service import (
     apply_knowledge_item_review_decisions,
     build_approved_source_grounding_candidates,
@@ -227,6 +229,252 @@ def _coverage_regression(old: dict[str, Any], new: dict[str, Any]) -> dict[str, 
     return {"old": old, "new": new, "regression": bool(reasons), "reasons": reasons}
 
 
+def _targeted_source_ref_valid(
+    conn: Any,
+    *,
+    parse_run_id: str,
+    source_run_id: str,
+    ref: dict[str, Any],
+) -> bool:
+    if (
+        str(ref.get("parse_run_id") or "") != parse_run_id
+        or str(ref.get("quote_hash") or "")
+        != workbench.quote_hash(str(ref.get("quote_text") or ""))
+    ):
+        return False
+    table_id = str(ref.get("table_id") or "")
+    if table_id:
+        table = fetch_one(
+            conn,
+            """SELECT structure_status FROM document_tables
+               WHERE parse_run_id=%s AND table_id=%s""",
+            (parse_run_id, table_id),
+        )
+        if not table or str(table.get("structure_status") or "") != "structured":
+            return False
+        row_id = str(ref.get("row_id") or "")
+        cell_ids = [str(value) for value in ref.get("cell_ids") or [] if str(value)]
+        if not row_id or not cell_ids:
+            return False
+        cells = fetch_all(
+            conn,
+            """SELECT cell_id,header_path_json FROM document_table_cells
+               WHERE parse_run_id=%s AND table_id=%s AND row_id=%s
+                 AND cell_id = ANY(%s)""",
+            (parse_run_id, table_id, row_id, cell_ids),
+        )
+        if {str(cell.get("cell_id") or "") for cell in cells} != set(cell_ids):
+            return False
+        expected_paths = (
+            ref.get("cell_header_paths")
+            if isinstance(ref.get("cell_header_paths"), dict)
+            else {}
+        )
+        if set(expected_paths) != set(cell_ids):
+            return False
+        for cell in cells:
+            actual = loads_json(cell.get("header_path_json"), [])
+            if expected_paths.get(str(cell["cell_id"])) != actual:
+                return False
+        return True
+    source_chunk_id = str(ref.get("source_chunk_id") or "")
+    if not source_chunk_id:
+        return False
+    block = fetch_one(
+        conn,
+        """SELECT block_id FROM document_blocks
+           WHERE parse_run_id=%s AND block_id=%s""",
+        (parse_run_id, source_chunk_id),
+    )
+    if block:
+        return True
+    # Structural scope blocks retain the original page block in document_block_id.
+    document_block_id = str(ref.get("document_block_id") or "")
+    if document_block_id:
+        return bool(
+            fetch_one(
+                conn,
+                """SELECT document_block_id FROM document_blocks
+                   WHERE parse_run_id=%s AND document_block_id=%s""",
+                (parse_run_id, document_block_id),
+            )
+        )
+    # Older scope artifacts only have paragraph identity. Require an indexed source row.
+    from app.retrieval.pg_fts import get_retrieval_chunks_table
+
+    table_name = get_retrieval_chunks_table()
+    return bool(
+        fetch_one(
+            conn,
+            f"""SELECT chunk_id FROM {table_name}
+                WHERE run_id=%s AND source_scope='document_source'
+                  AND paragraph_id=%s AND is_searchable IS TRUE
+                LIMIT 1""",
+            (source_run_id, str(ref.get("paragraph_id") or "")),
+        )
+    )
+
+
+def _validate_targeted_publish_gate(
+    conn: Any,
+    *,
+    document_id: str,
+    derivation_run_id: str,
+    run_dir: Path,
+    manifest: dict[str, Any],
+    progress: dict[str, Any],
+    accepted_workbench_ids: set[str],
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    source_run_id = str(manifest.get("source_run_id") or "")
+    source_parse_run_id = str(manifest.get("source_parse_run_id") or "")
+    source_ir_hash = str(manifest.get("source_document_ir_hash") or "")
+    parse_row = fetch_one(
+        conn,
+        """SELECT * FROM document_parse_runs
+           WHERE parse_run_id=%s FOR UPDATE""",
+        (source_parse_run_id,),
+    )
+    if not parse_row or any(
+        (
+            str(parse_row.get("document_id") or "") != document_id,
+            str(parse_row.get("distillation_run_id") or "") != source_run_id,
+            str(parse_row.get("document_ir_hash") or "") != source_ir_hash,
+            str(parse_row.get("parse_status") or "") != "success",
+        )
+    ):
+        raise ValueError("targeted_source_stale")
+    file_row = fetch_one(
+        conn,
+        "SELECT file_sha256 FROM files WHERE file_id=%s",
+        (parse_row["source_file_id"],),
+    )
+    if (
+        not file_row
+        or str(parse_row.get("source_file_id") or "")
+        != str(manifest.get("source_file_id") or "")
+        or str(parse_row.get("source_file_sha256") or "")
+        != str(manifest.get("source_file_sha256") or "")
+        or str(file_row.get("file_sha256") or "")
+        != str(parse_row.get("source_file_sha256") or "")
+    ):
+        raise ValueError("targeted_source_stale")
+
+    scope, coverage = _coverage_inputs(run_dir)
+    if (
+        scope.get("completeness_policy") != "selected_accounting"
+        or coverage.get("scope_hash") != scope.get("scope_hash")
+        or coverage.get("review_ready") is not True
+    ):
+        raise ValueError("targeted_units_incomplete")
+    unit_manifest = json.loads((run_dir / "unit_manifest.json").read_text(encoding="utf-8"))
+    unit_state = json.loads((run_dir / "targeted_unit_state.json").read_text(encoding="utf-8"))
+    units = unit_state.get("units") if isinstance(unit_state.get("units"), dict) else {}
+    expected_unit_ids = {
+        str(unit.get("unit_id") or "")
+        for unit in unit_manifest.get("units") or []
+        if str(unit.get("unit_id") or "")
+    }
+    if not expected_unit_ids or set(units) != expected_unit_ids:
+        raise ValueError("targeted_units_incomplete")
+    successful = {"completed_with_items", "completed_no_relevant_content"}
+    if any(
+        (units[unit_id].get("status") not in successful)
+        or int(units[unit_id].get("call_count") or 0) > 2
+        for unit_id in expected_unit_ids
+    ):
+        raise ValueError("targeted_units_incomplete")
+    if progress.get("complete") is not True or not accepted_workbench_ids:
+        raise ValueError("human_decisions_incomplete")
+    aggregate = json.loads((run_dir / "aggregate_artifact.json").read_text(encoding="utf-8"))
+    aggregate_items = {
+        str(item.get("item_id") or ""): item
+        for item in aggregate.get("items") or []
+        if str(item.get("item_id") or "")
+    }
+    ledger_item_ids = {
+        str(item_id)
+        for node in coverage.get("nodes") or []
+        if node.get("in_scope")
+        for item_id in node.get("candidate_item_ids") or []
+        if str(item_id)
+    }
+    if not accepted_workbench_ids.issubset(set(aggregate_items) & ledger_item_ids):
+        raise ValueError("targeted_candidate_mapping_drift")
+    for item_id in accepted_workbench_ids:
+        refs = aggregate_items[item_id].get("source_refs") or []
+        if not refs or not all(
+            isinstance(ref, dict)
+            and _targeted_source_ref_valid(
+                conn,
+                parse_run_id=source_parse_run_id,
+                source_run_id=source_run_id,
+                ref=ref,
+            )
+            for ref in refs
+        ):
+            raise ValueError("targeted_source_ref_invalid")
+    active = active_targeted_draft(document_id, conn=conn)
+    registered = fetch_one(
+        conn,
+        """SELECT lifecycle_status FROM distilled_document_versions
+           WHERE document_id=%s AND run_id=%s""",
+        (document_id, derivation_run_id),
+    )
+    if (
+        (not registered or registered.get("lifecycle_status") != "current")
+        and (not active or str(active.get("run_id") or "") != derivation_run_id)
+    ):
+        raise ValueError("targeted_draft_conflict")
+    coverage_hash = _canonical_hash(
+        {
+            "source_parse_run_id": source_parse_run_id,
+            "source_document_ir_hash": source_ir_hash,
+            "target_scope_hash": scope.get("scope_hash"),
+            "target_coverage_hash": coverage.get("coverage_hash"),
+            "target_unit_state_hash": _canonical_hash(unit_state),
+        }
+    )
+    return parse_row, coverage, coverage_hash
+
+
+def _persist_targeted_collection_summary(
+    conn: Any,
+    *,
+    collection_id: str,
+    manifest: dict[str, Any],
+) -> None:
+    collection = fetch_one(
+        conn,
+        "SELECT source_summary_json FROM knowledge_item_collections WHERE collection_id=%s FOR UPDATE",
+        (collection_id,),
+    )
+    if not collection:
+        raise ValueError("knowledge_collection_missing")
+    summary = loads_json(collection.get("source_summary_json"), {})
+    summary.update(
+        {
+            "run_kind": "targeted_derivation",
+            "objective_text": str(manifest.get("objective_text") or ""),
+            "objective_hash": str(manifest.get("objective_hash") or ""),
+            "source_run_id": str(manifest.get("source_run_id") or ""),
+            "source_parse_run_id": str(manifest.get("source_parse_run_id") or ""),
+            "source_document_ir_hash": str(
+                manifest.get("source_document_ir_hash") or ""
+            ),
+        }
+    )
+    execute(
+        conn,
+        """UPDATE knowledge_item_collections
+           SET source_summary_json=%s,updated_at=%s WHERE collection_id=%s""",
+        (
+            json.dumps(summary, ensure_ascii=False, sort_keys=True),
+            utc_now_iso(),
+            collection_id,
+        ),
+    )
+
+
 def publish_reviewed_distillation_version(
     conn: Any,
     *,
@@ -250,6 +498,27 @@ def publish_reviewed_distillation_version(
         raise ValueError("distilled_run_document_mismatch")
     if manifest.get("artifact_mode") != SCOPE_ARTIFACT_MODE:
         raise ValueError("legacy_coverage_unproven")
+    targeted = manifest.get("run_kind") == "targeted_derivation"
+    current = fetch_one(
+        conn,
+        "SELECT * FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current' FOR UPDATE",
+        (document_id,),
+    )
+    current_id = str((current or {}).get("version_id") or "") or None
+    if targeted:
+        if expected_current_version_id != current_id:
+            raise ValueError("current_version_conflict")
+        current_source = resolve_current_source_run(conn, document_id, lock=False)
+        if any(
+            str(current_source.get(current_key) or "")
+            != str(manifest.get(manifest_key) or "")
+            for current_key, manifest_key in (
+                ("source_run_id", "source_run_id"),
+                ("parse_run_id", "source_parse_run_id"),
+                ("document_ir_hash", "source_document_ir_hash"),
+            )
+        ):
+            raise ValueError("targeted_source_stale")
     scope, file_coverage = _coverage_inputs(run_dir)
     scope_hash = str(scope.get("scope_hash") or "")
     if expected_scope_hash is not None and expected_scope_hash != scope_hash:
@@ -268,16 +537,31 @@ def publish_reviewed_distillation_version(
     decisions_hash = reviewed_decisions_hash(run_dir, manifest)
     if expected_decisions_hash is not None and expected_decisions_hash != decisions_hash:
         raise ValueError("distilled_publish_decision_drift")
-    parse_row, source_coverage, coverage_hash = _validate_db_coverage_gate(
-        conn,
-        document_id=document_id,
-        run_id=run_dir.name,
-        manifest=manifest,
-        accepted_workbench_ids=accepted_workbench_ids,
-        expected_parse_run_id=expected_parse_run_id,
-        expected_coverage_state_hash=expected_coverage_state_hash,
-        expected_table_asset_hash=expected_table_asset_hash,
-    )
+    if targeted:
+        parse_row, target_coverage, coverage_hash = _validate_targeted_publish_gate(
+            conn,
+            document_id=document_id,
+            derivation_run_id=run_dir.name,
+            run_dir=run_dir,
+            manifest=manifest,
+            progress=progress,
+            accepted_workbench_ids=accepted_workbench_ids,
+        )
+        source_coverage: dict[str, Any] = {
+            "coverage_state_hash": str(parse_row.get("coverage_state_hash") or ""),
+            "target_coverage_hash": str(target_coverage.get("coverage_hash") or ""),
+        }
+    else:
+        parse_row, source_coverage, coverage_hash = _validate_db_coverage_gate(
+            conn,
+            document_id=document_id,
+            run_id=run_dir.name,
+            manifest=manifest,
+            accepted_workbench_ids=accepted_workbench_ids,
+            expected_parse_run_id=expected_parse_run_id,
+            expected_coverage_state_hash=expected_coverage_state_hash,
+            expected_table_asset_hash=expected_table_asset_hash,
+        )
     config_hash = _canonical_hash(
         {
             "model_id": manifest.get("model_id"),
@@ -288,13 +572,7 @@ def publish_reviewed_distillation_version(
             "decisions_hash": decisions_hash,
         }
     )
-    current = fetch_one(
-        conn,
-        "SELECT * FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current' FOR UPDATE",
-        (document_id,),
-    )
-    current_id = str((current or {}).get("version_id") or "") or None
-    if expected_current_version_id is not None and expected_current_version_id != current_id:
+    if not targeted and expected_current_version_id is not None and expected_current_version_id != current_id:
         raise ValueError("distilled_version_expected_current_mismatch")
     existing = fetch_one(
         conn,
@@ -348,6 +626,12 @@ def publish_reviewed_distillation_version(
         accepted_subset=True,
     )
     collection_id = str(imported["collection_id"])
+    if targeted:
+        _persist_targeted_collection_summary(
+            conn,
+            collection_id=collection_id,
+            manifest=manifest,
+        )
     pack = export_knowledge_item_reviewer_pack(conn, collection_id)
     items = list(pack.get("items") or [])
     if len(items) != int(progress.get("accepted_count") or 0):
@@ -378,17 +662,37 @@ def publish_reviewed_distillation_version(
     mapped_ids, approved_rows = _approved_item_mapping(conn, collection_id)
     if mapped_ids != accepted_workbench_ids:
         raise ValueError("distilled_publish_coverage_item_mapping_drift")
-    _validate_referenced_tables_confirmed(source_coverage, accepted_workbench_ids)
+    if not targeted:
+        _validate_referenced_tables_confirmed(source_coverage, accepted_workbench_ids)
 
     candidate_version = {
         "collection_id": collection_id,
         "parse_run_id": parse_row["parse_run_id"],
     }
-    regression = _coverage_regression(
-        _version_coverage_summary(conn, current),
-        _version_coverage_summary(conn, candidate_version, item_rows=approved_rows),
+    regression = (
+        {
+            "old": _version_coverage_summary(conn, current),
+            "new": _version_coverage_summary(
+                conn,
+                candidate_version,
+                item_rows=approved_rows,
+            ),
+            "regression": False,
+            "reasons": [],
+            "not_applicable": "targeted_derivation",
+        }
+        if targeted
+        else _coverage_regression(
+            _version_coverage_summary(conn, current),
+            _version_coverage_summary(conn, candidate_version, item_rows=approved_rows),
+        )
     )
-    if regression["regression"] and enforce_coverage_regression and not allow_coverage_regression:
+    if (
+        not targeted
+        and regression["regression"]
+        and enforce_coverage_regression
+        and not allow_coverage_regression
+    ):
         raise ValueError("distilled_publish_coverage_regression")
 
     version = register_version(
@@ -440,6 +744,7 @@ def publish_reviewed_distillation_version(
         "coverage_hash": coverage_hash,
         "table_asset_hash": parse_row.get("table_asset_hash"),
         "coverage_regression": regression,
+        "run_kind": manifest.get("run_kind") or "legacy_full",
         "already_applied": False,
         "current": True,
         **projection,

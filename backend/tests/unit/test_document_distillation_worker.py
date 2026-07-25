@@ -72,13 +72,63 @@ class DocumentDistillationWorkerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "run"
             pipeline.write_state(run_dir, run_id="run", job_id="job", attempt_no=1, stage="queued", status="queued")
+            def execute_pipeline(run_id: str):
+                pipeline.write_state(
+                    run_dir,
+                    stage="awaiting_human_review",
+                    status="waiting",
+                    progress_percent=70,
+                )
+                return {"item_count": 2}
+
             with patch.object(worker, "resolve_run_dir", return_value=run_dir), patch.object(
-                worker, "execute_pipeline_sync", return_value={"item_count": 2}
+                worker, "execute_pipeline_sync", side_effect=execute_pipeline
             ) as execute:
                 result = asyncio.run(worker.run_document_distillation_job({}, "run", 1, "job"))
             execute.assert_called_once_with("run")
             self.assertEqual(result["item_count"], 2)
             self.assertEqual(pipeline.load_state(run_dir)["stage"], "awaiting_human_review")
+
+    def test_worker_does_not_overwrite_pipeline_source_or_partial_terminal_state(self):
+        for stage, status in (
+            ("source_ready", "ready"),
+            ("coverage_blocked", "blocked"),
+        ):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as tmp:
+                run_dir = Path(tmp) / "run"
+                pipeline.write_state(
+                    run_dir,
+                    run_id="run",
+                    job_id="job",
+                    attempt_no=1,
+                    stage="queued",
+                    status="queued",
+                )
+
+                def execute_pipeline(_run_id: str):
+                    pipeline.write_state(run_dir, stage=stage, status=status)
+                    return {"stage": stage}
+
+                with patch.object(
+                    worker,
+                    "resolve_run_dir",
+                    return_value=run_dir,
+                ), patch.object(
+                    worker,
+                    "execute_pipeline_sync",
+                    side_effect=execute_pipeline,
+                ):
+                    asyncio.run(
+                        worker.run_document_distillation_job(
+                            {},
+                            "run",
+                            1,
+                            "job",
+                        )
+                    )
+                terminal = pipeline.load_state(run_dir)
+                self.assertEqual(stage, terminal["stage"])
+                self.assertEqual(status, terminal["status"])
 
     def test_unexpected_pipeline_error_writes_retryable_stable_state(self):
         with tempfile.TemporaryDirectory() as tmp:
