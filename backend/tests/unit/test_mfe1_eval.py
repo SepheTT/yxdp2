@@ -79,7 +79,7 @@ class TestMFE1EvalThresholds(unittest.TestCase):
         cls.models = {item["model"]: item for item in cls.report["models"]}
 
     def test_good_model_passes(self):
-        self.assertTrue(self.models["MiniMax-M2.7"]["passed"])
+        self.assertTrue(self.models["legacy-model-x"]["passed"])
 
     def test_bad_model_fails(self):
         self.assertFalse(self.models["qwen3.5-27b"]["passed"])
@@ -91,10 +91,10 @@ class TestMFE1EvalThresholds(unittest.TestCase):
         self.assertEqual(self.models["qwen3.5-27b"]["metrics"]["high_risk_false_pass_count"], 2)
 
     def test_good_model_has_perfect_verdict_accuracy(self):
-        self.assertEqual(self.models["MiniMax-M2.7"]["metrics"]["e2e_verdict_accuracy"], 1.0)
+        self.assertEqual(self.models["legacy-model-x"]["metrics"]["e2e_verdict_accuracy"], 1.0)
 
     def test_leaderboard_orders_good_model_first(self):
-        self.assertEqual(self.report["leaderboard"][0]["model"], "MiniMax-M2.7")
+        self.assertEqual(self.report["leaderboard"][0]["model"], "legacy-model-x")
 
 
 class TestMFE1EvalCaseDetails(unittest.TestCase):
@@ -161,9 +161,9 @@ class TestMFE1RegistryGate(unittest.TestCase):
     def test_registry_gate_passes_for_m27_fixture(self):
         from scripts.run_llm_registry_mfe_gate import build_gate_result
 
-        result = build_gate_result(manifest=_MANIFEST_PATH, model="MiniMax-M2.7")
+        result = build_gate_result(manifest=_MANIFEST_PATH, model="legacy-model-x")
         self.assertTrue(result["passed"])
-        self.assertEqual(result["selected_models"][0]["model"], "MiniMax-M2.7")
+        self.assertEqual(result["selected_models"][0]["model"], "legacy-model-x")
 
     def test_registry_gate_fails_for_failed_fixture_model(self):
         from scripts.run_llm_registry_mfe_gate import build_gate_result

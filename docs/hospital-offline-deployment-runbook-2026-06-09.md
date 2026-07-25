@@ -321,7 +321,16 @@ VLM_OCR_TIMEOUT_SECONDS=700
 说明：
 
 - `MODEL_REGISTRY_ENABLED=false` 表示先走 legacy 环境变量路由，部署最稳定。
-- `LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true` 会让 legacy 任务路由全部使用 `LLM_MODEL_NAME`，避免落回代码里的历史 MiniMax 任务默认值。院内 27B 交付不要关闭它。
+- `LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true` 会让 legacy 任务路由全部使用 `LLM_MODEL_NAME`。院内 27B 交付不要关闭它。（`model_router` 的任务默认值已全部迁至 `deepseek-v4-flash` / `qwen3.6-27b`，本文档早期版本提到的"历史 MiniMax 任务默认值"已不复存在。）
+- **MiniMax-M2.7 为本项目永久禁用模型**：不得选用、路由、配置为可用模型，MiniMax 供应商端点同样禁用。判定与错误信息的单一真源是 `backend/app/core/forbidden_models.py`。启动时硬失败的受检字段（任一命中即拒绝启动）：
+
+      LLM_MODEL_NAME              CHAT_AVAILABLE_MODELS       LLM_TASK_MODEL_OVERRIDES_JSON
+      LLM_API_BASE / OPENAI_BASE_URL
+      EMBEDDING_MODEL_NAME        EMBEDDING_API_BASE
+      VLM_OCR_MODEL               VLM_OCR_API_BASE
+      WEB_SEARCH_API_BASE
+
+  除配置层外，registry 写入（新建/更新/启用/设默认/写路由）、模型解析出口、以及 chat/structured 的最终出站目标各有拦截。交付前若在配置或 registry 中发现 M2.7，必须替换为非 M2.7 模型，不得静默沿用。
 - `RERANKER_ENABLED=false` 表示本包不启用在线/未打包的 reranker 模型；除非另行提供并验证离线模型资产，否则不要改成 `true`。
 - `OCR_BACKEND=mineru_selfhost` 使用院内自部署 MinerU 的开源 `/tasks` 协议。默认 `pipeline`，这是当前院内部署最稳的解析路径。
 - `VLM_OCR_BATCH_MAX_PAGES` / `VLM_OCR_BATCH_MAX_SIZE_MB` 控制 backend/worker 发给 OCR adapter 的单批大小；默认按代表性多页病历配置，避免继承旧 vLLM 的 4 页上限。

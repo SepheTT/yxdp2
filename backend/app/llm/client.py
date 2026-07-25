@@ -13,6 +13,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.core.config import get_settings
 from app.core.database import get_conn
+from app.core.forbidden_models import assert_api_base_allowed, assert_model_allowed
 from app.llm.prompt_loader import load_prompt
 from app.llm.request_options import (
     apply_llm_request_options,
@@ -450,6 +451,11 @@ class LLMClient:
 
         api_base = resolved.api_base if resolved else self.settings.llm_api_base
         api_key = resolved.api_key if resolved else self.settings.llm_api_key
+        # Final outbound target for the structured-output path: payload["model"]
+        # and api_base are both settled here, and an explicit model_override
+        # reaches this point without passing any earlier gate.
+        assert_model_allowed(payload.get("model"), where=f"llm request (task={task_name!r})")
+        assert_api_base_allowed(api_base, where=f"llm request (task={task_name!r})")
         url = _chat_completions_url(api_base)
         last_error: Optional[Exception] = None
         attempts = max(1, self.settings.llm_retry_attempts + 1)

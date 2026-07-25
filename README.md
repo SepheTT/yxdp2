@@ -44,7 +44,7 @@ When switching from mock to a real OpenAI-compatible endpoint:
 
 ```bash
 export LLM_MOCK_MODE=false
-export OPENAI_BASE_URL=https://api.minimaxi.com/v1
+export OPENAI_BASE_URL=https://aiapi.chocwell.com/v1
 export OPENAI_API_KEY=your_api_key
 # optional
 export LLM_MODEL_NAME=qwen3-32b

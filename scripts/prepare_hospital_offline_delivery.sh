@@ -144,7 +144,10 @@ INITIAL_ADMIN_USERNAME=admin
 STORAGE_HOST_PATH=/var/yxdp2/storage
 # Keep legacy env route for deterministic offline rollout. The switch below
 # forces legacy task routing to use LLM_MODEL_NAME instead of model_router's
-# hardcoded MiniMax defaults. Do not turn it off for 27B-only hospital delivery.
+# per-task defaults. Do not turn it off for 27B-only hospital delivery.
+# (Those per-task defaults are now deepseek-v4-flash / qwen3.6-27b; the earlier
+# "hardcoded MiniMax defaults" note is obsolete. MiniMax-M2.7 and MiniMax
+# endpoints are permanently banned and fail at startup.)
 MODEL_REGISTRY_ENABLED=false
 LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true
 CHAT_AVAILABLE_MODELS=Qwen3.6-27B

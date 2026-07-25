@@ -135,8 +135,8 @@ services:
       FEATURE_SCHEDULER: "true"
       FEATURE_GENERAL_ENGINE: "true"
       FEATURE_LINEARRAG: "true"
-      LLM_MODEL_NAME: "MiniMax-M2.7"
-      CHAT_AVAILABLE_MODELS: "kimi-k2.5,MiniMax-M2.7,deepseek-v4-flash"
+      LLM_MODEL_NAME: "deepseek-v4-flash"
+      CHAT_AVAILABLE_MODELS: "deepseek-v4-flash,qwen3.6-27b"
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
       MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
       VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-true}

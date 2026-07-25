@@ -86,7 +86,7 @@ def _qc_row() -> dict:
         "parser_version": "v1",
         "rulebase_version": "rules",
         "prompt_version": "prompt",
-        "model_name": "MiniMax-M2.7",
+        "model_name": "legacy-model-x",
         "skill_id": "skill-1",
         "status": "failed",
         "attempt_no": 2,
@@ -387,7 +387,7 @@ class RuntimeDiagnosticServiceTests(unittest.TestCase):
         llm = report["runtime"]["llm_route"]
         ocr = report["runtime"]["ocr"]
         self.assertEqual(llm["effective_mode"], "legacy")
-        self.assertIn("MiniMax-M2.7", llm["summary"])
+        self.assertIn("deepseek-v4", llm["summary"])
         self.assertEqual(ocr["status"], "backend_above_adapter")
         self.assertTrue(ocr["truncation_risk"])
 
@@ -466,7 +466,7 @@ class EffectiveConfigReportTests(unittest.TestCase):
         self.assertEqual(llm["effective_mode"], "legacy")
         self.assertTrue(llm["force_default_model_for_tasks"])
         self.assertIn("Qwen3.6-27B", llm["summary"])
-        self.assertNotIn("硬编码默认 MiniMax-M2.7", llm["summary"])
+        self.assertNotIn("model_router 硬编码任务默认模型", llm["summary"])
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ from app.core.config import get_settings
 
 DEFAULT_MODELS = [
     "qwen3.5-27b",
-    "MiniMax-M2.7",
+    "deepseek-v4-flash",
 ]
 
 

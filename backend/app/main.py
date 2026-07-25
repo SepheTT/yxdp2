@@ -3,8 +3,12 @@ from __future__ import annotations
 import logging
 import threading
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.core.forbidden_models import ForbiddenModelError
+from app.schemas.common import fail
 
 from app.api.v1.auth import router as auth_router
 from app.api.v1.audits import router as audits_router
@@ -58,6 +62,19 @@ from app.startup.preflight import preflight_check_env_and_keys
 preflight_check_env_and_keys(settings)
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
+
+
+@app.exception_handler(ForbiddenModelError)
+def _handle_forbidden_model(request: Request, exc: ForbiddenModelError) -> JSONResponse:
+    """Banned model/endpoint is a rejected request, not a server fault.
+
+    ForbiddenModelError subclasses RuntimeError, so route handlers that only
+    catch ValueError would otherwise leak it as an unstructured HTTP 500.
+    Registered once here so every current and future endpoint is covered.
+    """
+    return JSONResponse(status_code=400, content=fail(str(exc), "model_forbidden"))
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allow_origins,
@@ -150,6 +167,14 @@ async def startup() -> None:
                 try:
                     with conn.transaction():
                         sync_registry_models_from_settings(conn)
+                except ForbiddenModelError:
+                    # Never downgrade the ban to a warning: registry_enabled=false
+                    # would otherwise keep a legacy MiniMax provider/model alive.
+                    logger.error(
+                        "startup_failed",
+                        extra={"event": "startup_failed", "code": "model_forbidden", "stage": "stage2_model_sync"},
+                    )
+                    raise
                 except Exception as exc:
                     if settings.model_registry_enabled in {"shadow", "true"}:
                         if not isinstance(exc, RuntimeError):
@@ -169,6 +194,12 @@ async def startup() -> None:
                 ):
                     with conn.transaction():
                         ensure_default_agent_kb_v2_task_route(conn)
+            except ForbiddenModelError:
+                logger.error(
+                    "startup_failed",
+                    extra={"event": "startup_failed", "code": "model_forbidden", "stage": "stage2"},
+                )
+                raise
             except RuntimeError as exc:
                 if settings.model_registry_enabled in {"shadow", "true"}:
                     logger.error(

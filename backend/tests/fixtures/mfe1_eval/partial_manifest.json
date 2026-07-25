@@ -2,12 +2,12 @@
   "evaluation_id": "mfe1_partial_fixture",
   "models": [
     {
-      "model": "MiniMax-M2.7",
+      "model": "legacy-model-x",
       "cases": [
         {
           "case_id": "case_a",
           "baseline": "case_a_baseline.json",
-          "prediction": "minimax_case_a_prediction.json"
+          "prediction": "legacy_case_a_prediction.json"
         },
         {
           "case_id": "case_b",

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.core.forbidden_models import is_forbidden_model
 from app.llm.request_options import QWEN36_THINKING_MODES, coerce_qwen36_thinking_mode
 
 logger = logging.getLogger(__name__)
@@ -619,7 +620,15 @@ def get_available_llm_models(conn) -> list[str]:
         )
     except Exception:
         registry_rows = []
-    registry_models = _ordered_unique_models([str(row["model_name"]) for row in registry_rows if row.get("model_name")])
+    registry_models = _ordered_unique_models(
+        [
+            str(row["model_name"])
+            for row in registry_rows
+            # A legacy banned row restored from a backup can still be 'enabled';
+            # never offer it as a selectable model.
+            if row.get("model_name") and not is_forbidden_model(row.get("model_name"))
+        ]
+    )
     return registry_models or _env_available_models()
 
 
@@ -657,14 +666,16 @@ def get_effective_llm_model(conn) -> str:
             LIMIT 1
             """,
         )
-        if row and row.get("model_name"):
+        if row and row.get("model_name") and not is_forbidden_model(row.get("model_name")):
             return str(row["model_name"])
     except Exception:
         pass
     raw = _read_setting(conn, _SETTING_KEY_DEFAULT_MODEL)
-    if raw and isinstance(raw, str):
+    if raw and isinstance(raw, str) and not is_forbidden_model(raw):
         s = get_settings()
         allowed = [m.strip() for m in s.chat_available_models.split(",") if m.strip()]
+        # An empty allowlist means "no env restriction", so this branch would
+        # otherwise return a historical banned DB value unchecked.
         if not allowed or raw in allowed:
             return raw
     return get_settings().llm_model_name

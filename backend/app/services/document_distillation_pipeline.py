@@ -15,6 +15,7 @@ from typing import Any, Callable, Iterator
 
 from app.core.config import get_settings
 from app.core.database import fetch_all, fetch_one, get_conn
+from app.core.forbidden_models import is_forbidden_model
 from app.core.storage import require_local_path
 from app.llm.registry_runtime import (
     ChatCompletionReceipt,
@@ -1708,7 +1709,7 @@ def _run_targeted_distillation_sync(
         str((snapshots.get("distiller") or {}).get(key) or "")
         for key in ("model_id", "model_alias", "model_name")
     ).casefold()
-    if any(marker in model_identity for marker in ("minimax-m2.7", "minimax_m2.7", "minimax m2.7")):
+    if is_forbidden_model(model_identity):
         raise DocumentDistillationError("targeted_model_forbidden")
 
     prompt = _load_prompt(ROOT / manifest["prompt_path"])

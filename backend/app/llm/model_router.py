@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.core.config import Settings, get_settings
+from app.core.forbidden_models import ForbiddenModelError, assert_model_allowed
 
 _DEFAULT_TASK_MODELS: dict[str, str] = {
     "extract_patient_facts": "deepseek-v4-flash",
@@ -28,18 +29,27 @@ def resolve_task_model(task_name: str, *, fallback: str | None = None, settings:
             from app.services.llm_registry_service import resolve_model_name_for_task
 
             with get_conn() as conn:
-                return resolve_model_name_for_task(conn, task_key, fallback=fallback or cfg.llm_model_name)
+                return _checked(resolve_model_name_for_task(conn, task_key, fallback=fallback or cfg.llm_model_name), task_key)
+        except ForbiddenModelError:
+            # The ban is not a resilience concern: never degrade it into a
+            # silent fallback the way we do for registry/DB failures.
+            raise
         except Exception:
             pass
     if not task_key:
-        return fallback or cfg.llm_model_name
+        return _checked(fallback or cfg.llm_model_name, task_key)
     if task_key in cfg.llm_task_model_overrides:
-        return cfg.llm_task_model_overrides[task_key]
+        return _checked(cfg.llm_task_model_overrides[task_key], task_key)
     if getattr(cfg, "llm_force_default_model_for_tasks", False):
-        return cfg.llm_model_name
+        return _checked(cfg.llm_model_name, task_key)
     if task_key in _DEFAULT_TASK_MODELS:
-        return _DEFAULT_TASK_MODELS[task_key]
-    return fallback or cfg.llm_model_name
+        return _checked(_DEFAULT_TASK_MODELS[task_key], task_key)
+    return _checked(fallback or cfg.llm_model_name, task_key)
+
+
+def _checked(model_name: str, task_key: str) -> str:
+    assert_model_allowed(model_name, where=f"resolve_task_model(task={task_key!r})")
+    return model_name
 
 
 def default_task_model_map() -> dict[str, str]:
