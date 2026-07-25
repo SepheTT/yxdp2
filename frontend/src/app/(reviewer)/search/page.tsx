@@ -124,12 +124,12 @@ export default function SearchPage() {
                 统一搜索入口
               </div>
               <div className="space-y-1">
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">搜索能力、资料或对话</h1>
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">搜索能力、资料或任务</h1>
                 <p className="text-sm leading-6 text-muted-foreground">
                   输入标题、名称或标识，快速找到页面入口和相关内容。
                 </p>
                 <p className="text-xs leading-5 text-muted-foreground">
-                  页面入口来自能力注册表；内容只搜索对话标题、文件名、能力名称和标识，不搜索正文；对话范围为最近 50 条。
+                  页面入口来自能力注册表；内容只搜索任务标题、文件名、能力名称和标识，不搜索正文；任务范围为最近 50 条。
                 </p>
               </div>
             </div>
@@ -147,13 +147,13 @@ export default function SearchPage() {
                     router.push(firstHref);
                   }
                 }}
-                placeholder="搜索能力、资料或对话"
+                placeholder="搜索能力、资料或任务"
                 className="h-11 rounded-[12px] border-border bg-white pl-10 text-sm"
               />
             </div>
 
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <Badge variant="outline">对话标题</Badge>
+              <Badge variant="outline">任务标题</Badge>
               <Badge variant="outline">文件名搜索</Badge>
               <Badge variant="outline">能力名称 / 标识</Badge>
               <Badge variant="outline">页面与管理入口</Badge>
@@ -165,14 +165,14 @@ export default function SearchPage() {
           <EmptyState
             icon={<Search className="size-10" />}
             title="输入关键词开始搜索"
-            description="这里会按分组展示对话标题、资料库文件和能力，回车会优先打开第一条结果。"
+            description="这里会按分组展示任务标题、资料库文件和能力，回车会优先打开第一条结果。"
             className="rounded-[16px] border border-dashed border-border bg-white"
           />
         ) : !hasLoading && !hasError && totalResults === 0 ? (
           <EmptyState
             icon={<Search className="size-10" />}
             title={`没有找到“${query.trim()}”`}
-            description="可以试试缩短关键词，或者换成文件名、能力名称、对话标题中的核心词。"
+            description="可以试试缩短关键词，或者换成文件名、能力名称、任务标题中的核心词。"
             className="rounded-[16px] border border-dashed border-border bg-white"
           />
         ) : (
@@ -210,15 +210,15 @@ export default function SearchPage() {
             </ResultSection>
 
             <ResultSection
-              title="对话"
-              description="搜索对话标题，点击后继续在原会话里查看上下文。"
+              title="任务"
+              description="搜索任务标题，点击后继续在原任务里查看上下文。"
               count={chatBucket.items.length}
               loading={chatBucket.loading}
               error={chatBucket.error}
             >
               {chatBucket.items.length === 0 ? (
                 <div className="rounded-[10px] border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
-                  没有匹配的对话标题
+                  没有匹配的任务标题
                 </div>
               ) : (
                 <div className="space-y-2">

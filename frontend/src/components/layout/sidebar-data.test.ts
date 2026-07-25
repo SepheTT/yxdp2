@@ -22,42 +22,29 @@ const base = {
   marketEnabled: true,
   productShellEnabled: true,
   agentCatalogEnabled: true,
+  schedulerEnabled: true,
   accessProfile: "standard",
 };
 
-for (const role of ["viewer", "member", "admin"]) {
-  const data = buildSidebarData({ ...base, role });
-  assert.deepEqual(data.navGroups[0].items.map((item) => item.title), ["首页", "能力", "对话", "任务", "知识"]);
-  assert.equal(nestedUrls(data).includes("/my-skills"), true);
-  assert.equal(nestedUrls(data).includes("/agents"), false);
-  assert.equal(nestedUrls(data).includes("/writing"), false);
-  assert.equal(nestedTitles(data).includes(role === "viewer" ? "可用能力" : "我的能力"), true);
-}
-
 const viewer = buildSidebarData({ ...base, role: "viewer" });
-assert.equal(nestedTitles(viewer).includes("能力广场"), false);
-assert.equal(nestedTitles(viewer).includes("创建能力"), false);
+assert.deepEqual(viewer.navGroups[0].items.map((item) => item.title), ["任务", "能力", "知识", "运行记录"]);
+assert.equal(nestedUrls(viewer).includes("/scheduled-tasks"), false);
+assert.equal(nestedUrls(viewer).includes("/platform-config"), false);
 
 const member = buildSidebarData({ ...base, role: "member" });
-assert.equal(nestedUrls(member).includes("/my-skills?presentation=agent"), true);
-assert.equal(nestedUrls(member).includes("/my-skills?presentation=skill"), true);
-assert.equal(nestedUrls(member).includes("/market"), true);
-assert.equal(nestedUrls(member).includes("/skill-studio/ai-create?returnTo=%2Fmy-skills"), true);
-
-const noAgentCatalog = buildSidebarData({ ...base, agentCatalogEnabled: false, role: "member" });
-assert.equal(nestedTitles(noAgentCatalog).includes("智能体"), false);
-assert.equal(nestedTitles(noAgentCatalog).includes("技能"), true);
-assert.equal(nestedUrls(noAgentCatalog).includes("/my-skills"), true);
-
-const flagsOff = buildSidebarData({ ...base, studioEnabled: false, marketEnabled: false, role: "member" });
-assert.equal(nestedTitles(flagsOff).includes("能力广场"), false);
-assert.equal(nestedTitles(flagsOff).includes("创建能力"), false);
+assert.deepEqual(member.navGroups[0].items.map((item) => item.title), ["任务", "能力", "知识", "定时执行", "运行记录"]);
 
 const admin = buildSidebarData({ ...base, role: "admin" });
-assert.deepEqual(admin.navGroups.map((group) => group.title), ["导航", "管理"]);
-for (const title of ["管理首页", "人员与权限", "能力治理与发布", "知识与规则", "平台与集成", "运维与审计"]) {
-  assert.equal(nestedTitles(admin).includes(title), true, `missing ${title}`);
-}
+assert.deepEqual(admin.navGroups.map((group) => group.title), ["导航"]);
+assert.deepEqual(admin.navGroups[0].items.map((item) => item.title), ["任务", "能力", "知识", "定时执行", "运行记录", "管理中心"]);
+assert.equal(admin.navGroups[0].items.every((item) => !("items" in item)), true);
+
+const schedulerOff = buildSidebarData({ ...base, schedulerEnabled: false, role: "admin" });
+assert.equal(nestedUrls(schedulerOff).includes("/scheduled-tasks"), false);
+
+const chatOff = buildSidebarData({ ...base, chatEnabled: false, role: "member" });
+assert.equal(nestedUrls(chatOff).includes("/chat"), false);
+assert.deepEqual(chatOff.navGroups[0].items.map((item) => item.title), ["能力", "知识", "定时执行", "运行记录"]);
 
 const chatFirst = buildSidebarData({ ...base, accessProfile: "chat_first", role: "member" });
 assert.equal(chatFirst.navGroups.some((group) => group.title === "实验室"), true);

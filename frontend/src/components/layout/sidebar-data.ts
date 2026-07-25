@@ -60,7 +60,6 @@ export const VIEWER_ITEMS = [
 
 export const CHAT_ITEM = {
   ...capabilityItem('agents.chat', MessageSquare),
-  collapseSidebarOnClick: true,
 }
 
 export const SEARCH_ITEM = capabilityItem('home.search', Search)
@@ -144,71 +143,16 @@ export const MEMBER_MGMT_ITEMS = [
 export const SETTINGS_ITEM = capabilityItem('people.personal_settings', Settings)
 
 export const HOME_ITEM = capabilityItem('home.dashboard', Home)
-export const PRODUCT_AGENT_ITEM = capabilityItem('agents.catalog', Bot, '智能体')
-export const PRODUCT_AGENT_LEGACY_ITEM = capabilityItem('agents.my_skills', Bot, '智能体')
-export const PRODUCT_TASKS_ITEM = capabilityItem('tasks.runs', FileText, '任务')
-export const PRODUCT_KNOWLEDGE_ITEM = capabilityItem('knowledge.library', FolderOpen, '知识')
-export const MANAGEMENT_CENTER_ITEM = capabilityItem('platform.directory', Settings, '管理中心')
-
-function buildCapabilityCenterItem(flags: {
-  role: string
-  marketEnabled?: boolean
-  studioEnabled: boolean
-  agentCatalogEnabled?: boolean
-}) {
-  const isAdmin = flags.role === 'admin'
-  const canManage = flags.role === 'member' || isAdmin
-  return {
-    title: '能力',
-    icon: Briefcase,
-    activeMatch: 'capability_group' as const,
-    items: [
-      {
-        title: flags.role === 'viewer' ? '可用能力' : '我的能力',
-        url: '/my-skills',
-        icon: Briefcase,
-        activeMatch: 'capability_root' as const,
-      },
-      ...(flags.agentCatalogEnabled ? [{
-        title: '智能体',
-        url: '/my-skills?presentation=agent',
-        icon: Bot,
-        activeMatch: 'capability_agent' as const,
-      }] : []),
-      {
-        title: '技能',
-        url: '/my-skills?presentation=skill',
-        icon: Wrench,
-        activeMatch: 'capability_skill' as const,
-      },
-      ...(canManage && flags.marketEnabled ? [{
-        title: '能力广场',
-        url: '/market',
-        icon: BookOpen,
-        activeMatch: 'capability_market' as const,
-      }] : []),
-      ...(canManage && flags.studioEnabled ? [{
-        title: '创建能力',
-        url: isAdmin ? '/skill-studio' : '/skill-studio/ai-create?returnTo=%2Fmy-skills',
-        icon: Plus,
-        activeMatch: 'capability_create' as const,
-      }] : []),
-    ],
-  }
+export const PRODUCT_TASK_ITEM = capabilityItem('agents.chat', MessageSquare, '任务')
+export const PRODUCT_CAPABILITY_ITEM = {
+  ...capabilityItem('agents.my_skills', Briefcase, '能力'),
+  activeMatch: 'capability_group' as const,
 }
-
-const MANAGEMENT_CENTER_GROUP = {
-  title: '管理中心',
-  icon: Settings,
+export const PRODUCT_KNOWLEDGE_ITEM = capabilityItem('knowledge.library', FolderOpen, '知识')
+export const PRODUCT_RUNS_ITEM = capabilityItem('tasks.runs', FileText, '运行记录')
+export const MANAGEMENT_CENTER_ITEM = {
+  ...capabilityItem('platform.directory', Settings, '管理中心'),
   activeMatch: 'management_group' as const,
-  items: [
-    { title: '管理首页', url: '/platform-config', icon: Home, activeMatch: 'management_home' as const },
-    { title: '人员与权限', url: '/users', icon: Users, activeMatch: 'management_people' as const },
-    { title: '能力治理与发布', url: '/skills', icon: Layers, activeMatch: 'management_capabilities' as const },
-    { title: '知识与规则', url: '/kb', icon: BookOpen, activeMatch: 'management_knowledge' as const },
-    { title: '平台与集成', url: '/admin-settings', icon: Settings, activeMatch: 'management_platform' as const },
-    { title: '运维与审计', url: '/audits', icon: Shield, activeMatch: 'management_operations' as const },
-  ],
 }
 
 // Backward compat: old name used by some components
@@ -245,19 +189,14 @@ export function buildSidebarData(flags: {
         {
           title: '导航',
           items: [
-            HOME_ITEM,
-            buildCapabilityCenterItem({
-              role,
-              marketEnabled: flags.marketEnabled,
-              studioEnabled: flags.studioEnabled,
-              agentCatalogEnabled: flags.agentCatalogEnabled,
-            }),
-            ...(flags.chatEnabled ? [CHAT_ITEM] : []),
-            PRODUCT_TASKS_ITEM,
+            ...(flags.chatEnabled ? [PRODUCT_TASK_ITEM] : []),
+            PRODUCT_CAPABILITY_ITEM,
             PRODUCT_KNOWLEDGE_ITEM,
+            ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
+            PRODUCT_RUNS_ITEM,
+            ...(isAdmin ? [MANAGEMENT_CENTER_ITEM] : []),
           ],
         },
-        ...(isAdmin ? [{ title: '管理', items: [MANAGEMENT_CENTER_GROUP] }] : []),
       ],
     }
   }

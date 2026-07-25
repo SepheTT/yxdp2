@@ -78,6 +78,7 @@ type ChatSessionListContentProps = {
   editingSessionId: string | null;
   editingTitle: string;
   savingRenameId: string | null;
+  embedded?: boolean;
   onNew: () => void;
   onSearchChange: (value: string) => void;
   onLoadMore: () => void;
@@ -102,6 +103,7 @@ export function ChatSessionListContent({
   editingSessionId,
   editingTitle,
   savingRenameId,
+  embedded = false,
   onNew,
   onSearchChange,
   onLoadMore,
@@ -115,16 +117,21 @@ export function ChatSessionListContent({
   const searchLimited = isChatSessionSearchLimited(searchQuery, rawTotal);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className={cn(
+      "flex h-full min-h-0 flex-col",
+      embedded && "text-sidebar-foreground [&_.border-border]:border-sidebar-border [&_.border-border-faint]:border-sidebar-border [&_.bg-background]:bg-sidebar-accent [&_.bg-surface-raised]:bg-sidebar-accent [&_.bg-surface-subtle]:bg-sidebar-accent [&_.text-foreground]:text-sidebar-accent-foreground [&_.text-muted-foreground]:text-sidebar-foreground/70",
+    )}>
       <div className="space-y-2.5 px-3 pb-2 pt-3">
-        <Button
-          variant="default"
-          className="h-9 w-full justify-start rounded-xl px-3 shadow-sm"
-          onClick={onNew}
-        >
-          <Plus className="size-4" aria-hidden="true" />
-          新建任务
-        </Button>
+        {!embedded ? (
+          <Button
+            variant="default"
+            className="h-9 w-full justify-start rounded-xl px-3 shadow-sm"
+            onClick={onNew}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            新建任务
+          </Button>
+        ) : null}
 
         <div>
           <div className="relative">
@@ -358,6 +365,7 @@ type Props = {
   activeSessionId?: string | null;
   activeSessionFallbackHref?: string;
   featureEnabled?: boolean;
+  embedded?: boolean;
   showOnlyPersistedTasks?: boolean;
 };
 
@@ -365,6 +373,7 @@ export function ChatSessionSidebarNav({
   activeSessionId = null,
   activeSessionFallbackHref = "/chat",
   featureEnabled,
+  embedded = false,
   showOnlyPersistedTasks = false,
 }: Props) {
   const router = useRouter();
@@ -556,6 +565,7 @@ export function ChatSessionSidebarNav({
     editingSessionId,
     editingTitle,
     savingRenameId,
+    embedded,
     onNew: handleNew,
     onSearchChange: setSearchQuery,
     onLoadMore: () => void handleLoadMore(),
@@ -566,6 +576,10 @@ export function ChatSessionSidebarNav({
     onRename: (sessionId) => void handleRename(sessionId),
     onDelete: (event, sessionId) => void handleDelete(event, sessionId),
   };
+
+  if (embedded) {
+    return <ChatSessionListContent {...contentProps} />;
+  }
 
   return (
     <>
