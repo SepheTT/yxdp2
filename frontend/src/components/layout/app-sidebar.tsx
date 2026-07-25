@@ -1,7 +1,6 @@
 "use client"
 
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { LogOut, PanelLeftClose, PanelLeftOpen, Plus, Settings, User, Wrench } from 'lucide-react'
 import {
@@ -41,11 +40,21 @@ export function isSchedulerNavigationEnabled(result: {
   return !result.statusUnknown && result.flags.scheduler
 }
 
+export function isEmbeddedTaskListVisible(input: {
+  productShellEnabled: boolean
+  chatEnabled: boolean
+  isMobile: boolean
+  sidebarState: 'expanded' | 'collapsed'
+}): boolean {
+  return input.productShellEnabled
+    && input.chatEnabled
+    && (input.isMobile || input.sidebarState === 'expanded')
+}
+
 export function AppSidebar() {
   const { user, logout } = useAuth()
   const { branding } = useBranding()
   const { isMobile, setOpen, setOpenMobile, state } = useSidebar()
-  const pathname = usePathname()
   const role = user?.role || 'member'
 
   const [data, setData] = useState<SidebarData>(() =>
@@ -92,11 +101,12 @@ export function AppSidebar() {
     setOpen(state !== 'expanded')
   }
 
-  const taskRouteActive = pathname === '/chat' || pathname.startsWith('/chat/')
-  const showEmbeddedTasks = productShellEnabled
-    && chatEnabled
-    && taskRouteActive
-    && (isMobile || state === 'expanded')
+  const showEmbeddedTasks = isEmbeddedTaskListVisible({
+    productShellEnabled,
+    chatEnabled,
+    isMobile,
+    sidebarState: state,
+  })
   const brandHref = productShellEnabled && chatEnabled ? '/chat' : '/'
 
   return (

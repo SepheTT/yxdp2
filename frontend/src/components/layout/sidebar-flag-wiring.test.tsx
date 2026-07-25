@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import React from "react";
 
-import { isSchedulerNavigationEnabled } from "./app-sidebar";
+import {
+  isEmbeddedTaskListVisible,
+  isSchedulerNavigationEnabled,
+} from "./app-sidebar";
 import { MobilePrimaryNavView } from "./mobile-primary-nav";
 
 const { renderToStaticMarkup } = createRequire(import.meta.url)("react-dom/server") as {
@@ -22,6 +25,43 @@ assert.equal(
     flags: { scheduler: true },
   }),
   true,
+);
+
+assert.equal(
+  isEmbeddedTaskListVisible({
+    productShellEnabled: true,
+    chatEnabled: true,
+    isMobile: false,
+    sidebarState: "expanded",
+  }),
+  true,
+);
+assert.equal(
+  isEmbeddedTaskListVisible({
+    productShellEnabled: true,
+    chatEnabled: true,
+    isMobile: false,
+    sidebarState: "collapsed",
+  }),
+  false,
+);
+assert.equal(
+  isEmbeddedTaskListVisible({
+    productShellEnabled: true,
+    chatEnabled: true,
+    isMobile: true,
+    sidebarState: "collapsed",
+  }),
+  true,
+);
+assert.equal(
+  isEmbeddedTaskListVisible({
+    productShellEnabled: true,
+    chatEnabled: false,
+    isMobile: false,
+    sidebarState: "expanded",
+  }),
+  false,
 );
 
 const chatDisabledMarkup = renderToStaticMarkup(

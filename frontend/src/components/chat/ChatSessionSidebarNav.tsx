@@ -9,6 +9,7 @@ import {
   Loader2,
   Menu,
   MessageSquare,
+  MoreHorizontal,
   Pencil,
   Plus,
   Search,
@@ -38,6 +39,12 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Sheet,
   SheetContent,
@@ -249,14 +256,7 @@ export function ChatSessionListContent({
                   ) : null}
                 </div>
 
-                <div
-                  className={cn(
-                    "flex shrink-0 items-center gap-0.5 transition-opacity",
-                    isEditing
-                      ? "opacity-100"
-                      : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
-                  )}
-                >
+                <div className="flex shrink-0 items-center gap-0.5">
                   {isEditing ? (
                     <>
                       <Button
@@ -291,28 +291,40 @@ export function ChatSessionListContent({
                       </Button>
                     </>
                   ) : (
-                    <>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-7 rounded-full text-muted-foreground"
-                        onClick={(event) => onStartRename(event, session)}
-                        aria-label={`重命名 ${session.title}`}
-                      >
-                        <Pencil className="size-3.5" aria-hidden="true" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-7 rounded-full text-muted-foreground"
-                        onClick={(event) => onDelete(event, session.session_id)}
-                        aria-label={`删除 ${session.title}`}
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                      </Button>
-                    </>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 rounded-full text-muted-foreground"
+                          onClick={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                          }}
+                          aria-label={`任务操作 ${session.title}`}
+                        >
+                          <MoreHorizontal className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-32">
+                        <DropdownMenuItem
+                          onClick={(event) => onStartRename(event, session)}
+                          aria-label={`重命名 ${session.title}`}
+                        >
+                          <Pencil aria-hidden="true" />
+                          重命名
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={(event) => onDelete(event, session.session_id)}
+                          aria-label={`删除 ${session.title}`}
+                          className="text-red-600 focus:bg-red-50 focus:text-red-600"
+                        >
+                          <Trash2 aria-hidden="true" />
+                          删除
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   )}
                 </div>
               </div>

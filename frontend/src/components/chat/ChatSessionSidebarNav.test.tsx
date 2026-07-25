@@ -161,14 +161,21 @@ async function main() {
   fireEvent.change(view.getByRole("searchbox", { name: "搜索任务" }), {
     target: { value: "" },
   });
-  fireEvent.click(view.getByRole("button", { name: "重命名 病例复盘" }));
+  fireEvent.keyDown(view.getByRole("button", { name: "任务操作 病例复盘" }), {
+    key: "Enter",
+  });
+  fireEvent.click(await view.findByRole("menuitem", { name: "重命名 病例复盘" }));
   const renameInput = view.getByRole("textbox", { name: "重命名 病例复盘" });
   fireEvent.change(renameInput, { target: { value: "病例复盘（更新）" } });
   fireEvent.keyDown(renameInput, { key: "Enter" });
   assert.deepEqual(records.renameIds, ["session-4"]);
 
-  fireEvent.click(view.getByRole("button", { name: "删除 资料整理" }));
+  fireEvent.keyDown(view.getByRole("button", { name: "任务操作 资料整理" }), {
+    key: "Enter",
+  });
+  fireEvent.click(await view.findByRole("menuitem", { name: "删除 资料整理" }));
   assert.deepEqual(records.deleteIds, ["session-3"]);
+  fireEvent.keyDown(document, { key: "Escape" });
 
   fireEvent.click(view.getByRole("button", { name: "加载更多" }));
   assert.equal(records.loadMoreCount, 1);
