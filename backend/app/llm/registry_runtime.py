@@ -12,6 +12,7 @@ import httpx
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_conn
+from app.core.forbidden_models import assert_api_base_allowed, assert_model_allowed
 from app.llm.client import (
     DETERMINISTIC_SEED,
     DETERMINISTIC_TEMPERATURE,
@@ -147,6 +148,13 @@ class ChatCompletionTarget:
     qwen36_thinking_mode: str = "provider_default"
     qwen36_thinking_source: str = "default"
     resolved: Optional[ResolvedProvider] = None
+
+    def __post_init__(self) -> None:
+        # Final outbound target. Every branch above (registry false, shadow,
+        # true-with-fallback, explicit model_override) converges here, so this
+        # is the only place the ban cannot be routed around.
+        assert_model_allowed(self.model_name, where=f"chat completion target (task={self.task_name!r})")
+        assert_api_base_allowed(self.api_base, where=f"chat completion target (task={self.task_name!r})")
 
     @property
     def url(self) -> str:

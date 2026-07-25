@@ -13,6 +13,11 @@ from urllib.parse import urlsplit, urlunsplit
 
 from app.core.config import Settings, get_settings
 from app.core.database import execute, fetch_all, fetch_one
+from app.core.forbidden_models import (
+    ForbiddenModelError,
+    assert_api_base_allowed,
+    assert_model_allowed,
+)
 from app.llm.key_manager import EncryptionKeyMismatch, get_key_manager, key_status_payload
 from app.llm.model_router import default_task_model_map
 
@@ -294,6 +299,29 @@ def preload_run_context(conn, *, config_version: int | None) -> RunResolverConte
     return RunResolverContext(config_version=version, providers=providers, models=models, routes=routes)
 
 
+def _assert_registry_model_allowed(conn, model_id: str, *, where: str) -> None:
+    """Gate mutations that enable, default, or route to an *existing* row.
+
+    create_model/update_model only see the fields being submitted. A legacy
+    banned row (e.g. restored from a backup) carries its identity in the DB, so
+    any mutation that makes it usable must re-check the stored identity.
+    """
+    row = fetch_one(
+        conn,
+        """
+        SELECT m.model_alias, m.model_name, p.api_base
+        FROM llm_model_registry m
+        LEFT JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE m.model_id = %s
+        """,
+        (model_id,),
+    )
+    if not row:
+        return
+    assert_model_allowed(row.get("model_alias"), row.get("model_name"), where=where)
+    assert_api_base_allowed(row.get("api_base"), where=where)
+
+
 def _validate_alias(alias: str) -> str:
     value = str(alias or "").strip()
     if not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$", value):
@@ -344,10 +372,10 @@ def bootstrap_llm_registry(conn) -> dict[str, Any]:
 
 
 def _select_registry_sync_provider(conn) -> dict[str, Any] | None:
-    return fetch_one(
+    provider = fetch_one(
         conn,
         """
-        SELECT p.provider_id
+        SELECT p.provider_id, p.api_base
         FROM llm_model_registry m
         JOIN llm_provider p ON p.provider_id = m.provider_id
         WHERE p.status = 'enabled'
@@ -358,13 +386,18 @@ def _select_registry_sync_provider(conn) -> dict[str, Any] | None:
     ) or fetch_one(
         conn,
         """
-        SELECT provider_id
+        SELECT provider_id, api_base
         FROM llm_provider
         WHERE status = 'enabled'
         ORDER BY is_bootstrap DESC, created_at ASC
         LIMIT 1
         """,
     )
+    if provider:
+        # Sync would otherwise mount cleanly-named models on a legacy banned
+        # provider, producing rows that only fail at resolution time.
+        assert_api_base_allowed(provider.get("api_base"), where="sync_registry_models_from_settings")
+    return provider
 
 
 def _unique_model_alias(conn, model_name: str) -> str:
@@ -545,6 +578,11 @@ def seed_task_routing_from_code(conn, *, allow_single_bootstrap_fallback: bool =
         if not model:
             missing.append((task_name, legacy_model_name))
             continue
+        # The fallback query picks whatever is enabled; refuse rather than
+        # auto-promote a legacy banned row into a task route.
+        _assert_registry_model_allowed(
+            conn, str(model["model_id"]), where=f"seed_task_routing_from_code(task={task_name!r})"
+        )
         rows.append((task_name, str(model["model_id"])))
     if missing:
         raise RuntimeError(f"task_routing_seed_missing_models:{missing}")
@@ -590,6 +628,10 @@ def ensure_exactly_one_active_default(conn) -> None:
     )
     if not fallback:
         raise RuntimeError("active_default_missing")
+    # Fail rather than silently making a legacy banned row the active default.
+    _assert_registry_model_allowed(
+        conn, str(fallback["model_id"]), where="ensure_exactly_one_active_default"
+    )
     execute(conn, "UPDATE llm_model_registry SET is_default_chat = false")
     execute(
         conn,
@@ -715,6 +757,14 @@ def _resolved_from_row(row: dict[str, Any], *, task_name: str | None, capability
     except EncryptionKeyMismatch as exc:
         raise ProviderTemporaryKeyCannotDecrypt(str(exc)) from exc
     api_base = str(row["api_base"])
+    # Last line of defence: a banned row that predates the write-side gates
+    # (or arrived via a config snapshot) must never reach a caller.
+    assert_model_allowed(
+        row.get("model_alias"),
+        row.get("model_name"),
+        where=f"resolved provider for task={task_name!r}",
+    )
+    assert_api_base_allowed(api_base, where=f"resolved provider for task={task_name!r}")
     return ResolvedProvider(
         provider_id=str(row["provider_id"]),
         provider_name=str(row["provider_name"]),
@@ -803,6 +853,9 @@ def resolve_provider_for_model_name(
 def resolve_model_name_for_task(conn, task_name: str, *, fallback: str | None = None) -> str:
     try:
         return resolve_provider_for_task(conn, task_name=task_name, capability="chat").model_name
+    except ForbiddenModelError:
+        # A banned route must surface, not be silently downgraded to the default.
+        raise
     except Exception:
         return fallback or get_settings().llm_model_name
 
@@ -1066,6 +1119,7 @@ def list_registry(conn) -> dict[str, Any]:
 def create_provider(conn, *, provider_name: str, display_name: str, api_base: str, api_key: str, updated_by: str | None = None) -> dict[str, Any]:
     if not provider_name.strip() or not api_base.strip() or not api_key:
         raise ValueError("provider_required_fields_missing")
+    assert_api_base_allowed(api_base, where="create_provider")
     key_manager = get_key_manager()
     provider_id = f"llmp_{uuid.uuid4().hex}"
     execute(
@@ -1097,6 +1151,8 @@ def update_provider(conn, provider_id: str, *, display_name: str | None = None, 
         raise ValueError("provider_not_found")
     if status and status not in STATUSES:
         raise ValueError("provider_status_invalid")
+    if api_base is not None:
+        assert_api_base_allowed(api_base, where="update_provider")
     key_manager = get_key_manager()
     execute(
         conn,
@@ -1126,9 +1182,13 @@ def update_provider(conn, provider_id: str, *, display_name: str | None = None, 
 
 def create_model(conn, *, provider_id: str, model_alias: str, model_name: str, display_name: str | None, capabilities: list[str] | None, is_default_chat: bool = False, sort_order: int = 0) -> dict[str, Any]:
     alias = _validate_alias(model_alias)
-    provider = fetch_one(conn, "SELECT provider_id FROM llm_provider WHERE provider_id = %s AND status != 'archived'", (provider_id,))
+    assert_model_allowed(alias, model_name, display_name, where="create_model")
+    provider = fetch_one(conn, "SELECT provider_id, api_base FROM llm_provider WHERE provider_id = %s AND status != 'archived'", (provider_id,))
     if not provider:
         raise ValueError("provider_not_found")
+    # A cleanly-named model must not be mounted on a legacy banned provider;
+    # otherwise the config looks valid and only fails at resolution time.
+    assert_api_base_allowed(provider.get("api_base"), where="create_model(provider)")
     caps = [item for item in (capabilities or ["chat", "reasoning"]) if item in CAPABILITIES] or ["chat"]
     model_id = f"llmm_{uuid.uuid4().hex}"
     if is_default_chat:
@@ -1160,6 +1220,15 @@ def update_model(conn, model_id: str, **fields: Any) -> dict[str, Any]:
         raise ValueError("model_status_invalid")
     if "model_alias" in fields and fields["model_alias"] is not None:
         fields["model_alias"] = _validate_alias(str(fields["model_alias"]))
+    # Validate the merged row, not just the submitted fields: a legacy banned
+    # row must not stay usable just because this call did not restate its name.
+    assert_model_allowed(
+        *(
+            fields[key] if fields.get(key) is not None else model.get(key)
+            for key in ("model_alias", "model_name", "display_name")
+        ),
+        where="update_model",
+    )
     caps = fields.get("capabilities")
     execute(
         conn,
@@ -1243,6 +1312,7 @@ def _promote_default_model_without_version(conn, model_id: str, *, excluded_prov
     )
     if not model:
         raise ValueError("fallback_default_model_not_active")
+    _assert_registry_model_allowed(conn, model_id, where="promote_default_model")
     if excluded_provider_id and str(model.get("provider_id")) == excluded_provider_id:
         raise ValueError("fallback_default_model_same_provider")
     if excluded_model_id and str(model.get("model_id")) == excluded_model_id:
@@ -1254,9 +1324,11 @@ def _promote_default_model_without_version(conn, model_id: str, *, excluded_prov
 def set_provider_status(conn, provider_id: str, *, status: str, fallback_default_model_id: str | None = None) -> dict[str, Any]:
     if status not in STATUSES:
         raise ValueError("provider_status_invalid")
-    provider = fetch_one(conn, "SELECT provider_id FROM llm_provider WHERE provider_id = %s", (provider_id,))
+    provider = fetch_one(conn, "SELECT provider_id, api_base FROM llm_provider WHERE provider_id = %s", (provider_id,))
     if not provider:
         raise ValueError("provider_not_found")
+    if status == "enabled":
+        assert_api_base_allowed(provider.get("api_base"), where="set_provider_status(enabled)")
     affects_default = fetch_one(
         conn,
         """
@@ -1284,6 +1356,8 @@ def set_model_status(conn, model_id: str, *, status: str, fallback_default_model
     model = fetch_one(conn, "SELECT model_id, is_default_chat FROM llm_model_registry WHERE model_id = %s", (model_id,))
     if not model:
         raise ValueError("model_not_found")
+    if status == "enabled":
+        _assert_registry_model_allowed(conn, model_id, where="set_model_status(enabled)")
     if status in {"disabled", "archived"} and bool(model.get("is_default_chat")):
         if not fallback_default_model_id:
             raise ValueError("must_specify_fallback_default")
@@ -1301,6 +1375,7 @@ def upsert_task_route(conn, *, task_name: str, model_id: str, capability: str = 
     model = fetch_one(conn, "SELECT model_id FROM llm_model_registry WHERE model_id = %s AND status != 'archived'", (model_id,))
     if not model:
         raise ValueError("model_not_found")
+    _assert_registry_model_allowed(conn, model_id, where=f"upsert_task_route(task={task_name!r})")
     execute(
         conn,
         """

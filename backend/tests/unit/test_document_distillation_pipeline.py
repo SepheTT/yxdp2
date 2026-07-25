@@ -17,7 +17,7 @@ from app.services import document_distillation_pipeline as pipeline
 from app.services.llm_registry_service import ResolvedProvider
 
 
-def _target(model_id: str = "model-distiller") -> ChatCompletionTarget:
+def _target(model_id: str = "model-distiller", *, bypass_outbound_gate: bool = False) -> ChatCompletionTarget:
     from app.core.config import get_settings
 
     resolved = ResolvedProvider(
@@ -33,7 +33,7 @@ def _target(model_id: str = "model-distiller") -> ChatCompletionTarget:
         task_name="document_distillation_extract",
         config_version=3,
     )
-    return ChatCompletionTarget(
+    fields = dict(
         settings=get_settings(),
         task_name="document_distillation_extract",
         source_context={"source_kind": "document_distillation", "source_id": "run-1", "run_id": "run-1", "config_version": 3},
@@ -43,6 +43,17 @@ def _target(model_id: str = "model-distiller") -> ChatCompletionTarget:
         registry_mode="true",
         resolved=resolved,
     )
+    if bypass_outbound_gate:
+        # ChatCompletionTarget.__post_init__ refuses banned identities, so a
+        # banned fixture cannot be built normally. Bypass it deliberately to
+        # prove the pipeline's own check is still load-bearing on its own.
+        target = object.__new__(ChatCompletionTarget)
+        for key, value in fields.items():
+            object.__setattr__(target, key, value)
+        object.__setattr__(target, "qwen36_thinking_mode", "provider_default")
+        object.__setattr__(target, "qwen36_thinking_source", "default")
+        return target
+    return ChatCompletionTarget(**fields)
 
 
 class DocumentDistillationPipelineTests(unittest.TestCase):
@@ -957,7 +968,15 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
             "minimax_m2.7",
         ):
             with self.subTest(forbidden_identity=forbidden_identity):
-                forbidden = _target(forbidden_identity)
+                # Outer layer: the outbound target refuses to be built at all.
+                from app.core.forbidden_models import ForbiddenModelError
+
+                with self.assertRaises(ForbiddenModelError):
+                    _target(forbidden_identity)
+
+                # Inner layer: even if a target reaches the pipeline some other
+                # way, the pipeline still blocks it before transport.
+                forbidden = _target(forbidden_identity, bypass_outbound_gate=True)
                 snapshots = {
                     "config_version": 3,
                     "distiller": pipeline._target_snapshot(forbidden),

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, require_role
 from app.core.config import get_settings
+from app.core.forbidden_models import ForbiddenModelError
 from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
 from app.services.llm_registry_service import (
@@ -304,6 +305,10 @@ def api_test_provider(
                 gate_phase="manual",
             )
         )
+    except ForbiddenModelError:
+        # Let the global handler report model_forbidden instead of masking the
+        # ban as a misleading "model not found".
+        raise
     except Exception as exc:  # noqa: BLE001
         return JSONResponse(
             status_code=422,

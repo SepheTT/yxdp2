@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.database import fetch_all, fetch_one, utc_now_iso
+from app.core.forbidden_models import is_forbidden_model
 from app.retrieval.pg_qdrant_stack import search_document_source_hybrid
 from app.services import document_distillation_scope as scope_engine
 from app.services.document_distillation_lifecycle_service import (
@@ -43,7 +44,6 @@ TARGETED_NON_TERMINAL = {
 }
 TARGETED_TERMINAL = {"published", "discarded", "cancelled"}
 TRUSTED_TABLE_STATUS = {"structured"}
-FORBIDDEN_MODEL_MARKERS = {"minimax-m2.7", "minimax_m2.7", "minimax m2.7"}
 
 
 def _canonical_json(value: Any) -> str:
@@ -401,7 +401,7 @@ def create_targeted_derivation(
         str(exact_route.get(key) or "")
         for key in ("model_id", "model_alias", "model_name")
     ).lower()
-    if any(marker in exact_model_identity for marker in FORBIDDEN_MODEL_MARKERS):
+    if is_forbidden_model(exact_model_identity):
         raise ValueError("targeted_model_forbidden")
 
     source_dir, source_manifest, packet, structure = _source_artifacts(source_run_id)
@@ -481,7 +481,7 @@ def create_targeted_derivation(
         model_identity = " ".join(
             str(resolved.get(key) or "") for key in ("model_id", "model_alias", "model_name")
         ).lower()
-        if any(marker in model_identity for marker in FORBIDDEN_MODEL_MARKERS):
+        if is_forbidden_model(model_identity):
             raise ValueError("targeted_model_forbidden")
         manifest = load_manifest(run_dir)
         manifest["registry_snapshot"] = snapshots

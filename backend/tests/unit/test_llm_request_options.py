@@ -12,7 +12,7 @@ class TestQwen36ModelMatch(unittest.TestCase):
     def test_does_not_match_other_models(self):
         self.assertFalse(is_qwen36_model("qwen3.5-27b"))
         self.assertFalse(is_qwen36_model("qwen3-32b"))
-        self.assertFalse(is_qwen36_model("MiniMax-M2.7"))
+        self.assertFalse(is_qwen36_model("legacy-model-x"))
         self.assertFalse(is_qwen36_model("deepseek-v4-flash"))
 
 
@@ -82,10 +82,10 @@ class TestApplyLlmRequestOptions(unittest.TestCase):
         self.assertNotIn("enable_thinking", payload)
 
     def test_non_qwen36_does_not_write_qwen36_disable(self):
-        payload = {"model": "MiniMax-M2.7", "messages": []}
+        payload = {"model": "legacy-model-x", "messages": []}
         apply_llm_request_options(
             payload,
-            model_name="MiniMax-M2.7",
+            model_name="legacy-model-x",
             qwen36_thinking_mode="disabled",
             reasoning_split=False,
         )
@@ -93,10 +93,10 @@ class TestApplyLlmRequestOptions(unittest.TestCase):
         self.assertNotIn("extra_body", payload)
 
     def test_legacy_enable_thinking_true_is_kept_for_non_qwen36(self):
-        payload = {"model": "MiniMax-M2.7", "messages": []}
+        payload = {"model": "legacy-model-x", "messages": []}
         apply_llm_request_options(
             payload,
-            model_name="MiniMax-M2.7",
+            model_name="legacy-model-x",
             qwen36_thinking_mode="provider_default",
             reasoning_split=False,
             legacy_enable_thinking=True,

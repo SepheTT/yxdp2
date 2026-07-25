@@ -16,7 +16,9 @@ from app.services.llm_health_service import record_mfe_gate_result  # noqa: E402
 from scripts.eval_phase1_model_fit import run_evaluation  # noqa: E402
 
 _DEFAULT_MANIFEST_PATH = _BACKEND_DIR / "tests" / "fixtures" / "mfe1_eval" / "sample_manifest.json"
-_DEFAULT_MODEL = "MiniMax-M2.7"
+# Must stay in sync with the model named in _DEFAULT_MANIFEST_PATH, otherwise a
+# no-argument invocation fails with mfe_gate_model_not_found.
+_DEFAULT_MODEL = "legacy-model-x"
 
 
 def _select_models(report: dict[str, Any], *, model: str | None, all_models: bool) -> list[dict[str, Any]]:
@@ -80,9 +82,9 @@ def _write_output(path: str | Path, payload: dict[str, Any]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run the LLM registry MFE-1/M2.7 gate")
+    parser = argparse.ArgumentParser(description="Run the LLM registry MFE-1 gate")
     parser.add_argument("--manifest", default=str(_DEFAULT_MANIFEST_PATH), help="MFE-1 manifest path")
-    parser.add_argument("--model", default=_DEFAULT_MODEL, help="Model name to gate; defaults to MiniMax-M2.7")
+    parser.add_argument("--model", default=_DEFAULT_MODEL, help=f"Model name to gate; defaults to {_DEFAULT_MODEL}")
     parser.add_argument("--all-models", action="store_true", help="Require every model in the manifest to pass")
     parser.add_argument(
         "--gate-phase",

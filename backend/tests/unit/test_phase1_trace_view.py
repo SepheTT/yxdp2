@@ -180,7 +180,7 @@ class TestPhase1TraceIntegration(unittest.TestCase):
         mock_build_audit_payload.return_value = {
             "skill_version_bundle": {"versions": ["v1"]},
             "kb_snapshot_id": "kb-1",
-            "model_name": "MiniMax-M2.7",
+            "model_name": "legacy-model-x",
             "model_version": "2026-04",
             "prompt_hash": "hash-1",
             "retrieval_trace": [{"finding_id": "f-1"}],

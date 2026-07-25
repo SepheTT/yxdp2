@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from app.core.forbidden_models import assert_api_base_allowed, assert_model_allowed
+
 
 def _parse_optional_bool(val: str | None) -> bool | None:
     """Parse an optional boolean env var. Returns None if unset/empty."""
@@ -759,6 +761,7 @@ def _get_settings_cached() -> Settings:
         )
 
     _validate_linearrag_general(s)
+    _validate_forbidden_models(s)
 
     return s
 
@@ -795,6 +798,31 @@ def _validate_linearrag_general(s: "Settings") -> None:
         raise RuntimeError(
             "FEATURE_LINEARRAG_GENERAL requires FEATURE_LINEARRAG=true"
         )
+
+
+def _validate_forbidden_models(s: "Settings") -> None:
+    """Refuse to boot on a config that names MiniMax-M2.7 or a MiniMax endpoint.
+
+    Config is the earliest trigger: LLM_MODEL_NAME feeds registry bootstrap
+    seeding and the chat model candidate list, so a banned value here poisons
+    every downstream path. Fail loudly instead of substituting silently.
+    """
+    assert_model_allowed(s.llm_model_name, where="LLM_MODEL_NAME")
+    for name in str(s.chat_available_models or "").split(","):
+        if name.strip():
+            assert_model_allowed(name.strip(), where="CHAT_AVAILABLE_MODELS")
+    for task_name, model_name in (s.llm_task_model_overrides or {}).items():
+        assert_model_allowed(model_name, where=f"LLM_TASK_MODEL_OVERRIDES[{task_name}]")
+    assert_api_base_allowed(s.llm_api_base, where="LLM_API_BASE/OPENAI_BASE_URL")
+
+    # Non-chat remote paths ship real patient data (embedding text, OCR PDF
+    # bytes) to their own endpoints and never pass the chat-completion gates.
+    assert_model_allowed(s.embedding_model_name, where="EMBEDDING_MODEL_NAME")
+    assert_api_base_allowed(s.embedding_api_base, where="EMBEDDING_API_BASE")
+    assert_model_allowed(s.vlm_ocr_model, where="VLM_OCR_MODEL")
+    assert_api_base_allowed(s.vlm_ocr_api_base, where="VLM_OCR_API_BASE")
+    # Not an inference endpoint, but the ban covers any MiniMax provider host.
+    assert_api_base_allowed(s.web_search_api_base, where="WEB_SEARCH_API_BASE")
 
 
 def normalize_stored_path(raw_path: str) -> str:

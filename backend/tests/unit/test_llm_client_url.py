@@ -18,8 +18,8 @@ class LLMClientURLTests(unittest.TestCase):
 
     def test_respects_base_with_v1(self) -> None:
         self.assertEqual(
-            _chat_completions_url("https://api.minimaxi.com/v1"),
-            "https://api.minimaxi.com/v1/chat/completions",
+            _chat_completions_url("https://api.example-llm.com/v1"),
+            "https://api.example-llm.com/v1/chat/completions",
         )
 
     def test_respects_full_chat_completions_url(self) -> None:

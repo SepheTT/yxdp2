@@ -225,9 +225,14 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
         self.assertEqual(self._model_for_task("generate_report")["model_id"], "model-deepseek")
         self.assertEqual(self._model_for_task("custom_review")["model_id"], "model-m2")
 
-        promote_default_model_and_sync_bootstrap_routes(self.conn, "model-m2")
+        # model-m2 is the legacy MiniMax-M2.7 fixture row: promoting it is now
+        # refused outright, and the previous default must survive the refusal.
+        from app.core.forbidden_models import ForbiddenModelError
+
+        with self.assertRaises(ForbiddenModelError):
+            promote_default_model_and_sync_bootstrap_routes(self.conn, "model-m2")
         self.assertEqual(self._model_for_task("extract_patient_facts")["model_id"], "model-custom")
-        self.assertEqual(self._model_for_task("generate_report")["model_id"], "model-m2")
+        self.assertEqual(self._model_for_task("generate_report")["model_id"], "model-deepseek")
         self.assertEqual(self._model_for_task("custom_review")["model_id"], "model-m2")
 
     def test_sync_is_idempotent_and_does_not_revive_archived_deepseek(self) -> None:
@@ -253,9 +258,11 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
         self.assertEqual(first["created_models"], [])
         self.assertEqual(second["created_models"], [])
         self.assertEqual(after_version, before_version)
+        # The legacy MiniMax-M2.7 row is still 'enabled' in this fixture, but the
+        # read side must never offer a banned model as selectable.
         self.assertEqual(
             available,
-            ["MiniMax-M2.7", "qwen3.6-27b", "custom-pinned"],
+            ["qwen3.6-27b", "custom-pinned"],
         )
         deepseek = self.conn.execute(
             "SELECT status FROM llm_model_registry WHERE model_id = 'model-deepseek'"

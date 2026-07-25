@@ -75,7 +75,7 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             "Qwen3.6-27B",
         )
         self.assertEqual(
-            resolve_task_model("unknown_task", fallback="MiniMax-M2.7", settings=settings),
+            resolve_task_model("unknown_task", fallback="legacy-model-x", settings=settings),
             "Qwen3.6-27B",
         )
 
@@ -135,7 +135,7 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             if "MAX(sort_order)" in query:
                 return {"next_sort_order": 10}
             if "WHERE model_name = %s" in query:
-                return {"model_id": "m-m2"} if params[0] == "MiniMax-M2.7" else None
+                return {"model_id": "m-m2"} if params[0] == "legacy-model-x" else None
             if "WHERE model_alias = %s" in query:
                 return None
             return None
@@ -145,8 +145,8 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             inserted.append(params)
 
         settings = SimpleNamespace(
-            chat_available_models="MiniMax-M2.7",
-            llm_model_name="MiniMax-M2.7",
+            chat_available_models="legacy-model-x",
+            llm_model_name="legacy-model-x",
         )
         with patch.object(service, "get_settings", return_value=settings), patch.object(
             service,
@@ -262,25 +262,25 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             service,
             "fetch_all",
             return_value=[
-                {"model_name": "MiniMax-M2.7"},
+                {"model_name": "legacy-model-x"},
                 {"model_name": "deepseek-v4-flash"},
             ],
         ):
             result = service.get_available_llm_models(object())
 
-        self.assertEqual(result, ["MiniMax-M2.7", "deepseek-v4-flash"])
+        self.assertEqual(result, ["legacy-model-x", "deepseek-v4-flash"])
 
     def test_available_models_falls_back_to_env_and_keeps_default_candidate(self):
         from app.services import system_settings_service as service
 
         settings = SimpleNamespace(
             chat_available_models="kimi-k2.5",
-            llm_model_name="MiniMax-M2.7",
+            llm_model_name="legacy-model-x",
         )
         with patch.object(service, "fetch_all", return_value=[]), patch.object(service, "get_settings", return_value=settings):
             result = service.get_available_llm_models(object())
 
-        self.assertEqual(result, ["kimi-k2.5", "MiniMax-M2.7"])
+        self.assertEqual(result, ["kimi-k2.5", "legacy-model-x"])
 
 
 if __name__ == "__main__":
