@@ -167,8 +167,8 @@ export function ChatSessionListContent({
         最近任务
       </div>
 
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="space-y-0.5 px-2 py-1.5">
+      <ScrollArea className="min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:!w-full">
+        <div className="w-full min-w-0 space-y-0.5 px-2 py-1.5">
           {loading && sessions.length === 0 ? (
             <div className="space-y-1">
               {Array.from({ length: 6 }).map((_, index) => (

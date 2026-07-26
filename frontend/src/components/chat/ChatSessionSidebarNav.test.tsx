@@ -145,6 +145,19 @@ async function main() {
   }
 
   const view = render(<Harness />);
+  const scrollArea = view.container.querySelector('[data-slot="scroll-area"]');
+  assert.ok(scrollArea);
+  assert.ok(
+    scrollArea.querySelector('[data-slot="scroll-area-viewport"] > div'),
+  );
+  assert.match(
+    scrollArea.className,
+    /\[&_\[data-slot=scroll-area-viewport\]>div\]:!block/,
+  );
+  assert.match(
+    scrollArea.className,
+    /\[&_\[data-slot=scroll-area-viewport\]>div\]:!w-full/,
+  );
   assert.equal(view.queryByText(/当前搜索范围/), null);
   assert.equal(view.container.textContent?.includes("共 70 条会话"), false);
 
