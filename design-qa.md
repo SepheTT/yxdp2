@@ -200,3 +200,50 @@ final result: passed
 - Real plain, file-result, grounded-answer, and partial/selection sessions loaded with zero browser console warnings or errors during the final manual smoke.
 
 final result: passed
+
+---
+
+# Sidebar navigation spacing design QA
+
+## Comparison target
+
+- Source visual truth: `/Users/ryan/.codex/generated_images/019f9f3b-471d-7380-89c0-63e87460c1ef/call_Zj0IvGV9EmMBaR2Ypinpehc7.png`
+- Browser-rendered implementation: `/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/sidebar-navigation-spacing-option-2-implementation-1440x936.jpg`
+- Same-input comparison: `/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/sidebar-navigation-spacing-option-2-design-qa-comparison.jpg`
+- Viewport and implementation pixels: `1440 x 936`, device density `1`
+- Source pixels: `1555 x 1011`; normalized to `1440 x 936` for comparison
+- State: authenticated Admin, `/library`, expanded product shell, `知识` selected, task search empty
+
+## Findings
+
+- No actionable P0, P1, or P2 differences remain.
+- Fonts and typography: unchanged; the existing compact Chinese navigation labels, weights, and icon sizes remain consistent with the selected reference.
+- Spacing and layout rhythm: product-shell navigation now measures `35px` row height and `5.25px` inter-row gap under the project's `14px` root scale (`h-10` and `gap-1.5`). The six-item block is visibly more breathable while retaining several recent tasks above the fold.
+- Colors and visual tokens: unchanged; the active low-contrast band and cyan underline remain intact.
+- Image quality and asset fidelity: no new UI assets were required. Existing brand and Lucide icons remain unchanged.
+- Copy and content: all labels, task titles, and library content are unchanged.
+- Accessibility and behavior: semantic links, active route state, collapsed-sidebar sizing, task search, and keyboard focus behavior are preserved. Browser console warnings/errors: `0`.
+
+## Full-view comparison
+
+- The selected source and browser implementation are combined in `tasks/sidebar-navigation-spacing-option-2-design-qa-comparison.jpg`.
+- Both show the intended balanced rhythm without turning navigation entries into separate cards or displacing the search and recent-task regions.
+
+## Focused-region comparison
+
+- The sidebar is readable at native density in the full comparison; no separate crop is required.
+- Browser measurements cover all six production navigation links and confirm uniform row height and gap.
+
+## Comparison history
+
+### Final pass
+
+- First visual comparison found no actionable P0/P1/P2 mismatch.
+- No post-comparison code changes were required.
+- Primary interactions remain covered by the focused sidebar DOM test and the existing Phase 0 capability suite.
+
+## Follow-up polish
+
+- None required for the selected spacing adjustment.
+
+final result: passed

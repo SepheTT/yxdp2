@@ -47,7 +47,7 @@ export function NavGroup({
   return (
     <SidebarGroup>
       <SidebarGroupLabel>{title}</SidebarGroupLabel>
-      <SidebarMenu>
+      <SidebarMenu className={selectionStyle === 'band' ? 'gap-1.5' : undefined}>
         {items.map((item) => {
           const key = `${item.title}-${item.url}`
 
@@ -111,7 +111,7 @@ function SidebarMenuLink({
         asChild
         isActive={checkIsActive(pathname, query, item)}
         tooltip={item.title}
-        className={selectionStyle === 'band' ? 'product-shell-nav-item' : undefined}
+        className={selectionStyle === 'band' ? 'h-10 product-shell-nav-item' : undefined}
       >
         <Link href={item.url} onClick={handleLinkClick}>
           {item.icon && <item.icon />}
