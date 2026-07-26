@@ -23,6 +23,9 @@ assert.match(component, /本人 install entitlement 立即消失/);
 assert.match(component, /aria-pressed=\{active\}/);
 assert.match(component, /当前筛选/);
 assert.match(component, /清除筛选，查看全部能力/);
+// Owner wiring only: role, flag and DOM behaviour of the tools menu belong to
+// CapabilityLibraryPage.actions.dom.test.tsx.
+assert.match(component, /<CapabilityManagementToolsMenu role=\{user\?\.role\} productRegistryEnabled=\{flags\.product_registry_v1\} \/>/);
 assert.doesNotMatch(component, /launch_source/);
 assert.doesNotMatch(component, /Agent Workspace|智能体工作台/);
 

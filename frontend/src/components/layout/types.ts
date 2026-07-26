@@ -10,6 +10,7 @@ type BaseNavItem = {
     | 'capability_skill'
     | 'capability_market'
     | 'capability_create'
+    | 'knowledge_group'
     | 'management_group'
     | 'management_home'
     | 'management_people'

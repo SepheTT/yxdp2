@@ -148,7 +148,10 @@ export const PRODUCT_CAPABILITY_ITEM = {
   ...capabilityItem('agents.my_skills', Briefcase, '能力'),
   activeMatch: 'capability_group' as const,
 }
-export const PRODUCT_KNOWLEDGE_ITEM = capabilityItem('knowledge.library', FolderOpen, '知识')
+export const PRODUCT_KNOWLEDGE_ITEM = {
+  ...capabilityItem('knowledge.library', FolderOpen, '知识'),
+  activeMatch: 'knowledge_group' as const,
+}
 export const PRODUCT_RUNS_ITEM = capabilityItem('tasks.runs', FileText, '运行记录')
 export const MANAGEMENT_CENTER_ITEM = {
   ...capabilityItem('platform.directory', Settings, '管理中心'),

@@ -27,7 +27,64 @@ assert.equal(checkIsActive("/skills/skill-1/edit", "", capabilityAdmin), true);
 
 const flatManagement = { title: "管理中心", url: "/platform-config", activeMatch: "management_group" } as NavItem;
 assert.equal(checkIsActive("/users", "", flatManagement), true);
-assert.equal(checkIsActive("/document-distillation", "", flatManagement), true);
 assert.equal(checkIsActive("/skills/skill-1/run", "", flatManagement), false);
+
+// ── the three primary groups own disjoint route sets ─────────────────────
+//
+// A professional page moved out of the management directory must highlight the
+// workspace that now owns it, and exactly one of the three.
+const flatKnowledge = { title: "知识", url: "/library", activeMatch: "knowledge_group" } as NavItem;
+const groups: [string, NavItem][] = [
+  ["capability", flatCapability],
+  ["knowledge", flatKnowledge],
+  ["management", flatManagement],
+];
+
+const ownership: Record<string, string> = {
+  "/my-skills": "capability",
+  "/agents/skill-1": "capability",
+  "/market": "capability",
+  "/skill-studio": "capability",
+  "/skill-studio/prompt": "capability",
+  "/skills": "capability",
+  "/skills/agent-exposure": "capability",
+  "/skills/type-registry": "capability",
+  "/skills/capability-catalog": "capability",
+  "/skills/nl-author": "capability",
+  "/skills/skill-1/run": "capability",
+  "/admin-market": "capability",
+  "/skill-assets": "capability",
+  "/skill-packages": "capability",
+  "/releases": "capability",
+  "/sandbox": "capability",
+  "/skill-platform/capabilities": "capability",
+  "/library": "knowledge",
+  "/kb": "knowledge",
+  "/kb-submissions": "knowledge",
+  "/rule-assets": "knowledge",
+  "/document-distillation": "knowledge",
+  "/document-distillation/documents/doc-1": "knowledge",
+  "/platform-config": "management",
+  "/platform-config/branding": "management",
+  "/platform-config/runtime-diagnostics": "management",
+  "/users": "management",
+  "/departments": "management",
+  "/admin-settings": "management",
+  "/external-apis": "management",
+  "/external-tenants": "management",
+  "/nanobot-config": "management",
+  "/audits": "management",
+  "/sandbox-settings": "management",
+};
+
+for (const [path, owner] of Object.entries(ownership)) {
+  for (const [name, item] of groups) {
+    assert.equal(
+      checkIsActive(path, "", item),
+      name === owner,
+      `${path} should highlight ${owner}, not ${name}`,
+    );
+  }
+}
 
 console.log("query-aware navigation tests passed");

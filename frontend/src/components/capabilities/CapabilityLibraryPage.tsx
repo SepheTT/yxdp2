@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Archive,
@@ -79,6 +79,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -102,6 +104,76 @@ const ACTION_LABELS: Record<LifecycleAction, { title: string; verb: string }> = 
   delete: { title: "永久删除能力", verb: "删除" },
   uninstall: { title: "卸载能力", verb: "卸载" },
 };
+
+// Capability governance entries that used to live in the management directory.
+// They are named for what an administrator does here, not for the technical
+// route, and they are deliberately independent of skill_studio /
+// agent_catalog_v1 so that turning those flags off cannot orphan them.
+const CAPABILITY_MANAGEMENT_SECTIONS: { label: string; items: { label: string; href: string; flag?: "product_registry_v1" }[] }[] = [
+  {
+    label: "管理与交付",
+    items: [
+      { label: "能力管理", href: "/skills" },
+      { label: "市场管理", href: "/admin-market" },
+      { label: "能力资产", href: "/skill-assets" },
+      { label: "能力包", href: "/skill-packages" },
+      { label: "发布中心", href: "/releases" },
+      { label: "沙箱测试", href: "/sandbox" },
+    ],
+  },
+  {
+    label: "诊断与高级治理",
+    items: [
+      { label: "曝光诊断", href: "/skills/agent-exposure" },
+      { label: "类型治理", href: "/skills/type-registry" },
+      { label: "能力目录", href: "/skills/capability-catalog" },
+      { label: "临床方法创建", href: "/skills/nl-author" },
+      { label: "能力矩阵", href: "/skill-platform/capabilities", flag: "product_registry_v1" },
+    ],
+  },
+];
+
+/**
+ * Admin-only header entry for the capability governance pages that the
+ * management directory no longer lists. Named 能力管理工具 to stay distinct from
+ * the /skill-studio 能力治理 button, which points at /skills/capability-catalog.
+ */
+export function CapabilityManagementToolsMenu({
+  role,
+  productRegistryEnabled,
+}: {
+  role?: string;
+  productRegistryEnabled: boolean;
+}) {
+  if (role !== "admin") return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" aria-label="能力管理工具">
+          <Wrench className="size-4" aria-hidden="true" />
+          能力管理工具
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" aria-label="能力管理工具菜单">
+        {CAPABILITY_MANAGEMENT_SECTIONS.map((section, index) => {
+          const items = section.items.filter((item) => item.flag !== "product_registry_v1" || productRegistryEnabled);
+          if (items.length === 0) return null;
+          return (
+            <Fragment key={section.label}>
+              {index > 0 ? <DropdownMenuSeparator /> : null}
+              <DropdownMenuLabel>{section.label}</DropdownMenuLabel>
+              {items.map((item) => (
+                <DropdownMenuItem key={item.href} asChild>
+                  <Link href={item.href}>{item.label}</Link>
+                </DropdownMenuItem>
+              ))}
+            </Fragment>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 function CapabilityCard({
   item,
@@ -288,7 +360,7 @@ export function CapabilityLibraryPage() {
   const [error, setError] = useState<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const [flags, setFlags] = useState({ skill_market: false, skill_studio: false });
+  const [flags, setFlags] = useState({ skill_market: false, skill_studio: false, product_registry_v1: false });
   const [pendingOp, setPendingOp] = useState<PendingLifecycleOp | null>(null);
   const [executing, setExecuting] = useState(false);
   const isAdmin = user?.role === "admin";
@@ -299,7 +371,13 @@ export function CapabilityLibraryPage() {
   useEffect(() => {
     let active = true;
     void getFeatureFlagsResult().then((response) => {
-      if (active) setFlags({ skill_market: response.flags.skill_market, skill_studio: response.flags.skill_studio });
+      if (active) {
+        setFlags({
+          skill_market: response.flags.skill_market,
+          skill_studio: response.flags.skill_studio,
+          product_registry_v1: response.flags.product_registry_v1,
+        });
+      }
     });
     return () => { active = false; };
   }, []);
@@ -455,6 +533,7 @@ export function CapabilityLibraryPage() {
             <p className="mt-1 max-w-2xl text-body text-muted-foreground">统一查看智能体和技能；展示形态不改变底层 Skill 授权、运行和产物链路。</p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <CapabilityManagementToolsMenu role={user?.role} productRegistryEnabled={flags.product_registry_v1} />
             {canCreate && flags.skill_market ? <Button asChild variant="outline"><Link href="/market"><Store className="size-4" />能力广场</Link></Button> : null}
             {canCreate && flags.skill_studio ? (
               <Button asChild><Link href={isAdmin ? "/skill-studio" : `/skill-studio/ai-create?returnTo=${encodeURIComponent(returnTo)}`}><Sparkles className="size-4" />创建能力</Link></Button>

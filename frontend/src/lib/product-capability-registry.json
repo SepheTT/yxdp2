@@ -511,7 +511,7 @@
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
       "showInGlobalSearch": true,
-      "entrySurface": "sidebar",
+      "entrySurface": "header",
       "backendPolicyRef": "member_department_acl"
     },
     {
@@ -526,10 +526,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["规则工作台", "规则资产", "临床签署"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "knowledge_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "sidebar",
+      "entrySurface": "header",
       "backendPolicyRef": "member_owner_clinical_acl"
     },
     {
@@ -577,10 +577,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["能力管理", "Skill", "技能管理"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -612,10 +612,10 @@
       "searchableKeywords": ["智能体曝光", "Product Profile", "门禁诊断"],
       "parentId": "agent_admin.skills",
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -631,10 +631,10 @@
       "featureFlagFailurePolicy": "last_known_good",
       "searchableKeywords": ["创作中心", "Skill Studio", "能力创作"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "sidebar",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -670,10 +670,10 @@
       "searchableKeywords": ["Prompt", "原始配置"],
       "parentId": "agent_admin.studio",
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "contextual",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -709,10 +709,10 @@
       "searchableKeywords": ["多能力编排", "Workflow", "流程"],
       "parentId": "agent_admin.studio",
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "contextual",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -748,10 +748,10 @@
       "searchableKeywords": ["临床方法", "Chart", "方法工作台"],
       "parentId": "agent_admin.studio",
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "contextual",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -841,10 +841,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["能力包", "Skill Package", "包管理"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -875,10 +875,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["能力资产", "Skill资产"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -894,10 +894,10 @@
       "featureFlagFailurePolicy": "disabled",
       "searchableKeywords": ["能力矩阵", "Capability Matrix", "产品能力"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "admin_ui_member_read_api"
     },
     {
@@ -911,10 +911,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["类型治理", "类型注册表"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -928,10 +928,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["能力目录", "Capability Catalog"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -945,10 +945,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["自然语言创作", "NL Author"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -962,10 +962,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["市场管理", "上架"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -979,10 +979,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["发布中心", "Release", "发布"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -996,10 +996,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["沙箱测试", "Sandbox"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -1014,7 +1014,7 @@
       "searchableKeywords": ["运行时镜像", "沙箱配置", "构建"],
       "showInPrimaryNav": false,
       "showInManagementDirectory": true,
-      "managementGroup": "agent_admin",
+      "managementGroup": "operations",
       "showInGlobalSearch": true,
       "entrySurface": "management_directory",
       "backendPolicyRef": "authenticated_admin"
@@ -1030,10 +1030,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["知识库管理", "KB", "索引"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "knowledge_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {
@@ -1047,10 +1047,10 @@
       "accessProfiles": ["standard"],
       "searchableKeywords": ["文档蒸馏", "Method", "解析"],
       "showInPrimaryNav": false,
-      "showInManagementDirectory": true,
+      "showInManagementDirectory": false,
       "managementGroup": "knowledge_admin",
       "showInGlobalSearch": true,
-      "entrySurface": "management_directory",
+      "entrySurface": "header",
       "backendPolicyRef": "authenticated_admin"
     },
     {

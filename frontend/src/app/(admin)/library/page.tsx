@@ -21,6 +21,7 @@ import FileDetailPanel from "@/components/library/FileDetailPanel";
 import { StorageIntegrityManagerDialog } from "@/components/library/StorageIntegrityManagerDialog";
 import UploadDialog from "@/components/library/UploadDialog";
 import { DocumentDistillationIntakeDialog } from "@/components/document-distillation/DocumentDistillationIntakeDialog";
+import { LibraryGovernanceActions } from "./LibraryGovernanceActions";
 import type {
   LibraryFile,
   LibraryFileCategory,
@@ -371,6 +372,7 @@ export default function LibraryPage() {
             </div>
           </div>
           <div className="library-hero-actions">
+            <LibraryGovernanceActions role={user?.role} />
             {isAdmin ? (
               // Secondary entry into the cross-document 文档知识 workbench.
               // Deliberately not a category tab: categories classify files,

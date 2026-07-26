@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { buildSidebarData } from "./sidebar-data";
+import { PRODUCT_CAPABILITY_ITEM, PRODUCT_KNOWLEDGE_ITEM, MANAGEMENT_CENTER_ITEM, buildSidebarData } from "./sidebar-data";
 
 function nestedTitles(data: ReturnType<typeof buildSidebarData>): string[] {
   return data.navGroups.flatMap((group) => group.items.flatMap((item) => [
@@ -49,5 +49,13 @@ assert.deepEqual(chatOff.navGroups[0].items.map((item) => item.title), ["能力"
 const chatFirst = buildSidebarData({ ...base, accessProfile: "chat_first", role: "member" });
 assert.equal(chatFirst.navGroups.some((group) => group.title === "实验室"), true);
 assert.equal(nestedUrls(chatFirst).includes("/writing"), false);
+
+// The knowledge workspace owns the knowledge governance routes, so the real
+// production item must carry the group matcher rather than plain URL matching.
+assert.equal(PRODUCT_CAPABILITY_ITEM.activeMatch, "capability_group");
+assert.equal(PRODUCT_KNOWLEDGE_ITEM.activeMatch, "knowledge_group");
+assert.equal(MANAGEMENT_CENTER_ITEM.activeMatch, "management_group");
+const productKnowledgeItem = admin.navGroups[0].items.find((item) => item.title === "知识");
+assert.equal(productKnowledgeItem?.activeMatch, "knowledge_group");
 
 console.log("sidebar target-state tests passed");

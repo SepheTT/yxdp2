@@ -28,18 +28,89 @@ assert.equal(canAccessProductCapability(matchProductCapability("/writing")!, vie
 assert.equal(canAccessProductCapability(matchProductCapability("/chat/session-1")!, chatFirst), true);
 assert.equal(canAccessProductCapability(matchProductCapability("/skill-runs")!, chatFirst), false);
 
+// The management directory is the organisation / platform / operations
+// directory only. Capability and knowledge professional pages moved to their
+// own workspace headers and must not come back here.
 const managementRoutes = new Set(getManagementCapabilities(admin).map((entry) => entry.route));
+assert.deepEqual([...managementRoutes].sort(), [
+  "/admin-settings",
+  "/audits",
+  "/departments",
+  "/external-apis",
+  "/external-tenants",
+  "/nanobot-config",
+  "/platform-config/api-readiness",
+  "/platform-config/branding",
+  "/platform-config/offline-delivery",
+  "/platform-config/runtime-diagnostics",
+  "/sandbox-settings",
+  "/users",
+].sort());
 for (const route of [
+  "/skills",
   "/skills/agent-exposure",
-  "/releases",
-  "/sandbox",
-  "/rule-assets",
-  "/skill-packages",
   "/skills/type-registry",
   "/skills/capability-catalog",
+  "/skills/nl-author",
+  "/skill-studio",
+  "/skill-studio/prompt",
+  "/skill-packages",
+  "/skill-assets",
+  "/skill-platform/capabilities",
+  "/admin-market",
+  "/releases",
+  "/sandbox",
+  "/kb",
+  "/kb-submissions",
+  "/rule-assets",
+  "/document-distillation",
 ]) {
-  assert.equal(managementRoutes.has(route), true, `missing management route ${route}`);
+  assert.equal(managementRoutes.has(route), false, `route ${route} must be owned by its workspace header`);
 }
+// Every moved entry keeps a real owner surface, so nothing depends on global
+// search or a typed URL.
+for (const [id, surface] of [
+  ["agent_admin.skills", "header"],
+  ["agent_admin.exposure", "header"],
+  ["agent_admin.studio", "header"],
+  ["agent_admin.prompt", "contextual"],
+  ["agent_admin.flow", "contextual"],
+  ["agent_admin.chart", "contextual"],
+  ["agent_admin.packages", "header"],
+  ["agent_admin.assets", "header"],
+  ["agent_admin.capability_matrix", "header"],
+  ["agent_admin.type_registry", "header"],
+  ["agent_admin.capability_catalog", "header"],
+  ["agent_admin.nl_author", "header"],
+  ["agent_admin.market", "header"],
+  ["agent_admin.releases", "header"],
+  ["agent_admin.sandbox", "header"],
+  ["agent_admin.sandbox_settings", "management_directory"],
+  ["knowledge.rule_assets", "header"],
+  ["knowledge.submissions", "header"],
+  ["knowledge_admin.kb", "header"],
+  ["knowledge_admin.distillation", "header"],
+] as const) {
+  assert.equal(
+    PRODUCT_CAPABILITIES.find((entry) => entry.id === id)?.entrySurface,
+    surface,
+    `${id} entry surface`,
+  );
+}
+// The four advanced governance entries carry no feature flag, so the header
+// menu that owns them must not be gated either.
+for (const id of [
+  "agent_admin.exposure",
+  "agent_admin.type_registry",
+  "agent_admin.capability_catalog",
+  "agent_admin.nl_author",
+]) {
+  assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === id)?.featureFlag, undefined, `${id} must stay unflagged`);
+}
+assert.equal(
+  PRODUCT_CAPABILITIES.find((entry) => entry.id === "agent_admin.capability_matrix")?.featureFlag,
+  "product_registry_v1",
+);
 assert.equal(getManagementCapabilities(member).some((entry) => entry.route === "/skill-platform/capabilities"), false);
 assert.deepEqual(
   PRODUCT_CAPABILITIES.filter((entry) => entry.showInPrimaryNav).map((entry) => entry.route).sort(),
@@ -51,8 +122,18 @@ assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.scheduled"
 assert.equal(PRODUCT_CAPABILITIES.find((entry) => entry.id === "tasks.runs")?.label, "运行记录");
 assert.deepEqual(
   [...new Set(getManagementCapabilities(admin).map((entry) => entry.managementGroup))].sort(),
-  ["agent_admin", "knowledge_admin", "operations", "people", "platform"],
+  ["operations", "people", "platform"],
 );
+assert.equal(
+  PRODUCT_CAPABILITIES.find((entry) => entry.id === "agent_admin.sandbox_settings")?.managementGroup,
+  "operations",
+);
+// Knowledge governance visibility is the registry's job, not the menu's.
+assert.equal(canAccessProductCapability(matchProductCapability("/kb-submissions")!, member), true);
+assert.equal(canAccessProductCapability(matchProductCapability("/kb-submissions")!, viewer), false);
+assert.equal(canAccessProductCapability(matchProductCapability("/rule-assets")!, viewer), false);
+assert.equal(canAccessProductCapability(matchProductCapability("/kb")!, member), false);
+assert.equal(canAccessProductCapability(matchProductCapability("/kb")!, admin), true);
 
 const reviewerSearch = getSearchableProductCapabilities("临床审核人", admin);
 assert.equal(reviewerSearch.some((entry) => entry.id === "people.users"), true);

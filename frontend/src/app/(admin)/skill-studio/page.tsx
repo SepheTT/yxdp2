@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { FileInput, Library, Play, Search, Sparkles, Workflow, Wrench, X } from "lucide-react";
+import { FileInput, Library, Play, Search, Sparkles, Workflow, X } from "lucide-react";
 import { listSkills, type SkillItem } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
@@ -30,6 +30,7 @@ import {
   isChartStudioSkill,
 } from "@/lib/skill-studio-navigation";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
+import { SkillStudioAdminActions } from "./SkillStudioAdminActions";
 
 const STUDIO_SHORTCUTS = [
   { title: "创建能力", href: "/skill-studio/ai-create" },
@@ -557,31 +558,7 @@ export default function SkillStudioPage() {
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    <Button asChild size="sm" variant="outline" className="h-8 px-3 text-sm">
-                      <Link href={resolveStudioHref("/skill-studio/flow?scope=user", "studio-start")}>
-                        <Workflow className="mr-1.5 h-3.5 w-3.5" />
-                        新建流程
-                      </Link>
-                    </Button>
-                    <Button asChild size="sm" variant="ghost" className="h-8 px-3 text-sm">
-                      <Link href="/skills/nl-author">
-                        <Wrench className="mr-1.5 h-3.5 w-3.5" />
-                        遗留临床创建/诊断
-                      </Link>
-                    </Button>
-                    <Button asChild size="sm" variant="ghost" className="h-8 px-3 text-sm">
-                      <Link href="/skills/type-registry">类型治理</Link>
-                    </Button>
-                    <Button asChild size="sm" variant="ghost" className="h-8 px-3 text-sm">
-                      <Link href="/skills/capability-catalog">能力治理</Link>
-                    </Button>
-                    <Button asChild size="sm" variant="ghost" className="h-8 px-3 text-sm">
-                      <Link href={resolveStudioHref("/skill-studio/flow?scope=system", "studio-start")}>
-                        系统流程
-                      </Link>
-                    </Button>
-                  </div>
+                  <SkillStudioAdminActions resolveStudioHref={resolveStudioHref} />
                 </div>
               </div>
             ) : null}

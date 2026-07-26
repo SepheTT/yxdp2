@@ -213,6 +213,47 @@ function isSkillRuntimePath(pathname: string): boolean {
   return /^\/skills\/[^/]+\/(chat|run|case|workspace)(?:\/|$)/.test(pathname)
 }
 
+function matchesRoute(pathname: string, routes: string[]): boolean {
+  return routes.some((route) => pathname === route || pathname.startsWith(`${route}/`))
+}
+
+// Primary-nav ownership of every professional route. The three sets are
+// disjoint on purpose: a page belongs to the 能力 workspace, the 知识 workspace
+// or the management directory, never to two of them at once.
+const CAPABILITY_GROUP_ROUTES = [
+  '/my-skills',
+  '/agents',
+  '/market',
+  '/skill-studio',
+  '/skills',
+  '/admin-market',
+  '/skill-assets',
+  '/skill-packages',
+  '/releases',
+  '/sandbox',
+  '/skill-platform',
+]
+
+const KNOWLEDGE_GROUP_ROUTES = [
+  '/library',
+  '/kb',
+  '/rule-assets',
+  '/kb-submissions',
+  '/document-distillation',
+]
+
+const MANAGEMENT_GROUP_ROUTES = [
+  '/platform-config',
+  '/users',
+  '/departments',
+  '/admin-settings',
+  '/external-apis',
+  '/external-tenants',
+  '/nanobot-config',
+  '/audits',
+  '/sandbox-settings',
+]
+
 export function checkIsActive(pathname: string, query: string, item: NavItem, mainNav = false) {
   const cleanPath = pathname.split('?')[0] || '/'
   const params = new URLSearchParams(query)
@@ -220,14 +261,9 @@ export function checkIsActive(pathname: string, query: string, item: NavItem, ma
 
   switch (item.activeMatch) {
     case 'capability_group':
-      return cleanPath === '/my-skills'
-        || cleanPath === '/agents'
-        || cleanPath.startsWith('/agents/')
-        || cleanPath === '/market'
-        || cleanPath.startsWith('/market/')
-        || cleanPath === '/skill-studio'
-        || cleanPath.startsWith('/skill-studio/')
-        || isSkillRuntimePath(cleanPath)
+      return matchesRoute(cleanPath, CAPABILITY_GROUP_ROUTES)
+    case 'knowledge_group':
+      return matchesRoute(cleanPath, KNOWLEDGE_GROUP_ROUTES)
     case 'capability_root':
       return cleanPath === '/my-skills' && presentation !== 'agent' && presentation !== 'skill'
     case 'capability_agent':
@@ -241,9 +277,7 @@ export function checkIsActive(pathname: string, query: string, item: NavItem, ma
     case 'capability_create':
       return cleanPath === '/skill-studio' || cleanPath.startsWith('/skill-studio/')
     case 'management_group':
-      return ['/platform-config', '/users', '/departments', '/skills', '/skill-platform', '/releases', '/sandbox', '/kb', '/rule-assets', '/kb-submissions', '/document-distillation', '/admin-settings', '/branding', '/external-apis', '/external-tenants', '/nanobot', '/audits', '/offline-delivery', '/api-readiness', '/runtime-diagnostics']
-        .some((route) => cleanPath === route || cleanPath.startsWith(`${route}/`))
-        && !isSkillRuntimePath(cleanPath)
+      return matchesRoute(cleanPath, MANAGEMENT_GROUP_ROUTES)
     case 'management_home':
       return cleanPath === '/platform-config'
     case 'management_people':
