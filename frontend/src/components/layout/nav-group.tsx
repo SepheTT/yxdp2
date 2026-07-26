@@ -36,7 +36,11 @@ import {
   type NavGroup as NavGroupProps,
 } from './types'
 
-export function NavGroup({ title, items }: NavGroupProps) {
+export function NavGroup({
+  title,
+  items,
+  selectionStyle = 'default',
+}: NavGroupProps & { selectionStyle?: 'default' | 'band' }) {
   const { state, isMobile } = useSidebar()
   const pathname = usePathname()
   const query = useSearchParams().toString()
@@ -48,7 +52,15 @@ export function NavGroup({ title, items }: NavGroupProps) {
           const key = `${item.title}-${item.url}`
 
           if (!item.items)
-            return <SidebarMenuLink key={key} item={item} pathname={pathname} query={query} />
+            return (
+              <SidebarMenuLink
+                key={key}
+                item={item}
+                pathname={pathname}
+                query={query}
+                selectionStyle={selectionStyle}
+              />
+            )
 
           if (state === 'collapsed' && !isMobile)
             return (
@@ -66,7 +78,17 @@ function NavBadge({ children }: { children: ReactNode }) {
   return <Badge className='rounded-full px-1 py-0 text-xs'>{children}</Badge>
 }
 
-function SidebarMenuLink({ item, pathname, query }: { item: NavLink; pathname: string; query: string }) {
+function SidebarMenuLink({
+  item,
+  pathname,
+  query,
+  selectionStyle,
+}: {
+  item: NavLink
+  pathname: string
+  query: string
+  selectionStyle: 'default' | 'band'
+}) {
   const { isMobile, state, setOpen, setOpenMobile } = useSidebar()
 
   function handleLinkClick() {
@@ -89,6 +111,7 @@ function SidebarMenuLink({ item, pathname, query }: { item: NavLink; pathname: s
         asChild
         isActive={checkIsActive(pathname, query, item)}
         tooltip={item.title}
+        className={selectionStyle === 'band' ? 'product-shell-nav-item' : undefined}
       >
         <Link href={item.url} onClick={handleLinkClick}>
           {item.icon && <item.icon />}
