@@ -4,7 +4,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from app.core.database import fetch_all, fetch_one, get_conn, loads_json
+from app.core.database import fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.services.launch_input_validator import LaunchInputValidationError, validate_launch_input_files
 from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID
 from app.services.tool_runtime.registry import BudgetClass, Realm, ToolBuilder, ToolDispatchResult, ToolSpec
@@ -22,6 +22,15 @@ _DEFAULT_LIST_LIMIT = 20
 _MAX_LIST_LIMIT = 50
 _MAX_INPUT_CHARS = 24_000
 _MAX_CHILD_ERROR_CHARS = 500
+
+# Default Agent capability discovery has one effective ceiling. Anything wider
+# stays "truncated/discovery incomplete" and costs one narrower retry instead of
+# producing a silently cut CTA.
+CAPABILITY_DISCOVERY_MAX_CANDIDATES = 20
+
+HOST_PRE_DISPATCH_DECISION_SOURCE = "host_pre_dispatch_multiple_candidates"
+HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON = "host_pre_dispatch_selection_required"
+HOST_PRE_DISPATCH_SELECTION_WARNING = "capability_decision_host_pre_dispatch_selection"
 
 
 @dataclass(frozen=True)
@@ -212,6 +221,12 @@ def display_list_skills(args: dict[str, Any], payload: dict[str, Any] | None = N
             "display_summary": str(payload.get("display_summary") or "请从已有候选中选择"),
             "suppress_suffix": True,
         }
+    if code == "capability_discovery_empty":
+        return {
+            "display_title": "未匹配到能力",
+            "display_summary": str(payload.get("display_summary") or "请换更宽的关键词重试"),
+            "suppress_suffix": True,
+        }
     total = payload.get("total")
     if total is not None and isinstance(total, (int, float)) and not isinstance(total, bool):
         return {
@@ -250,6 +265,43 @@ def display_request_skill_selection(args: dict[str, Any], payload: dict[str, Any
     return result
 
 
+def revalidate_delivered_candidates(
+    run_ctx: Any,
+    dispatch_ctx: Any,
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    """Revalidate this turn's delivered discovery snapshot. Pure, no side effects.
+
+    Returns the current capability projection keyed by ``skill_id`` and the
+    delivered candidates that are still runnable at the exact delivered Version,
+    in the original delivered order.
+
+    The set ``S`` is: this turn's delivered snapshot ∩ currently ``can_launch``
+    ∩ unchanged ``resolved_version_id``.
+
+    This does one projection, revalidates, and preserves order. It never reads
+    ``decision_path_committed``, never terminalizes, and never builds a payload;
+    the host recovery path and the pre-dispatch gate each own their own guards,
+    provenance, and terminal state.
+    """
+
+    state = dispatch_ctx.capability_decision_state
+    current = _project_capabilities(run_ctx, dispatch_ctx)
+    ordered: list[dict[str, Any]] = []
+    if state.phase != "delivered":
+        return current, ordered
+    for skill_id, delivered in state.delivered_candidates.items():
+        row = current.get(skill_id)
+        if not isinstance(row, dict):
+            continue
+        availability = row.get("availability") if isinstance(row.get("availability"), dict) else {}
+        if not bool(availability.get("can_launch")):
+            continue
+        if str(row.get("resolved_version_id") or "") != str(delivered.get("resolved_version_id") or ""):
+            continue
+        ordered.append(row)
+    return current, ordered
+
+
 def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, Any] | None:
     """Build an explicit host-owned CTA after the model declines to decide.
 
@@ -266,25 +318,13 @@ def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, 
     ):
         return None
 
-    current = _project_capabilities(run_ctx, dispatch_ctx)
-    candidates: list[dict[str, Any]] = []
-    for skill_id, delivered in state.delivered_candidates.items():
-        row = current.get(skill_id)
-        availability = row.get("availability") if isinstance(row, dict) else {}
-        if (
-            not isinstance(row, dict)
-            or not isinstance(availability, dict)
-            or not bool(availability.get("can_launch"))
-            or str(row.get("resolved_version_id") or "")
-            != str(delivered.get("resolved_version_id") or "")
-        ):
-            continue
-        candidates.append(_selection_candidate(row))
-
-    if not candidates:
+    _current, ordered = revalidate_delivered_candidates(run_ctx, dispatch_ctx)
+    if not ordered:
         return None
 
-    candidates = candidates[:20]
+    candidates = [
+        _selection_candidate(row) for row in ordered[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
+    ]
     reason = "ambiguous" if len(candidates) > 1 else "confirmation_required"
     state.terminalize("host_recovery_selection_required")
     return {
@@ -301,6 +341,65 @@ def build_host_recovery_selection(run_ctx: Any, dispatch_ctx: Any) -> dict[str, 
         "display_title": "请选择能力",
         "display_summary": f"提供 {len(candidates)} 个已重新校验的候选",
     }
+
+
+def _host_pre_dispatch_selection(
+    dispatch_ctx: Any,
+    ordered_rows: list[dict[str, Any]],
+) -> ToolDispatchResult:
+    """Terminal host CTA raised before any child run or Entry Shell handoff.
+
+    Unlike the post-hoc recovery this runs while the model *is* acting, so it
+    carries its own provenance and emits its own progress event instead of
+    relying on the run_skill display projection.
+    """
+
+    candidates = [
+        _selection_candidate(row) for row in ordered_rows[:CAPABILITY_DISCOVERY_MAX_CANDIDATES]
+    ]
+    reason = "ambiguous" if len(candidates) > 1 else "confirmation_required"
+    selection = {"reason": reason, "candidates": candidates}
+    display_summary = f"提供 {len(candidates)} 个已重新校验的候选"
+    if HOST_PRE_DISPATCH_SELECTION_WARNING not in dispatch_ctx.warnings:
+        dispatch_ctx.warnings.append(HOST_PRE_DISPATCH_SELECTION_WARNING)
+    dispatch_ctx.trace_steps.append(
+        {
+            "step": dispatch_ctx.counters.tool_calls_executed,
+            "tool": "capability_selection_required",
+            "status": "awaiting_user_selection",
+            "decision_source": HOST_PRE_DISPATCH_DECISION_SOURCE,
+            "model_action": True,
+            "candidate_ids": [candidate["skill_id"] for candidate in candidates],
+            "candidate_count": len(candidates),
+            "timestamp": utc_now_iso(),
+        }
+    )
+    dispatch_ctx.emit(
+        "capability_selection_required",
+        "done",
+        "请选择能力",
+        detail="本轮已交付多个仍可运行的能力，请由你确认",
+        payload={
+            "selection": selection,
+            "decision_source": HOST_PRE_DISPATCH_DECISION_SOURCE,
+            "model_action": True,
+            "display_title": "请选择能力",
+            "display_summary": display_summary,
+        },
+    )
+    return _terminal_result(
+        dispatch_ctx,
+        {
+            "ok": True,
+            "code": "host_capability_selection_required",
+            "decision_source": HOST_PRE_DISPATCH_DECISION_SOURCE,
+            "model_action": True,
+            "selection": selection,
+            "display_title": "请选择能力",
+            "display_summary": display_summary,
+        },
+        reason=HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON,
+    )
 
 
 def _version_is_runnable(version: dict[str, Any] | None) -> bool:
@@ -355,6 +454,7 @@ def _list_skills_schema() -> dict[str, Any]:
             "description": (
                 "List visible published yxdp2 Skills that the Default Agent may call. "
                 "Always provide a focused semantic keyword derived from the requested deliverable. "
+                f"Discovery returns at most {CAPABILITY_DISCOVERY_MAX_CANDIDATES} candidates. "
                 "A truncated result is incomplete and requires the one allowed narrower retry."
             ),
             "parameters": {
@@ -365,7 +465,12 @@ def _list_skills_schema() -> dict[str, Any]:
                         "minLength": 1,
                         "description": "Focused semantic keyword for the requested deliverable.",
                     },
-                    "limit": {"type": "integer", "default": _DEFAULT_LIST_LIMIT},
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": CAPABILITY_DISCOVERY_MAX_CANDIDATES,
+                        "default": _DEFAULT_LIST_LIMIT,
+                    },
                 },
                 "required": ["keyword"],
                 "additionalProperties": False,
@@ -414,7 +519,7 @@ def _request_skill_selection_schema() -> dict[str, Any]:
                         "type": "array",
                         "items": {"type": "string"},
                         "minItems": 1,
-                        "maxItems": 5,
+                        "maxItems": CAPABILITY_DISCOVERY_MAX_CANDIDATES,
                         "uniqueItems": True,
                     },
                     "reason": {
@@ -450,6 +555,8 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
         def execute(args: dict[str, Any]) -> ToolDispatchResult:
             keyword = str(args.get("keyword") or "").strip() or None
             limit = _limit(args.get("limit"))
+            if dispatch_ctx.capability_decision_state.enabled:
+                limit = min(limit, CAPABILITY_DISCOVERY_MAX_CANDIDATES)
             allowed, blocked_payload = dispatch_ctx.orchestration_state.reserve_list_skills(keyword)
             if not allowed:
                 return ToolDispatchResult(
@@ -487,6 +594,10 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         "display_summary": f"{len(skills)}/{total} 个可见技能",
                 }
                 if dispatch_ctx.capability_decision_state.enabled:
+                    budget = dispatch_ctx.orchestration_state
+                    retry_available = budget.list_skills_calls < max(
+                        1, int(budget.max_list_skills_calls or 1)
+                    )
                     if truncated:
                         dispatch_ctx.capability_decision_state.record_discovery_failure()
                         payload.update({
@@ -494,6 +605,22 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             "code": "capability_discovery_truncated",
                             "error": "Discovery is incomplete. Retry list_skills once with a narrower keyword.",
                             "display_summary": f"结果不完整（{len(skills)}/{total}），请缩小关键词",
+                        })
+                    elif not skills and retry_available:
+                        # One keyword matching nothing is not evidence that the
+                        # platform has no capability. Spend the remaining discovery
+                        # call on a different keyword before native execution is
+                        # unlocked; a second complete-empty result proves absence.
+                        dispatch_ctx.capability_decision_state.record_discovery_failure()
+                        payload.update({
+                            "ok": False,
+                            "code": "capability_discovery_empty",
+                            "error": (
+                                "Discovery is incomplete: this keyword matched no capability. "
+                                "Retry list_skills once with a broader or differently worded keyword "
+                                "before native execution."
+                            ),
+                            "display_summary": "未匹配到能力，请换更宽的关键词重试",
                         })
                     else:
                         dispatch_ctx.capability_decision_state.record_pending(skills)
@@ -521,7 +648,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
             reason = str(args.get("reason") or "").strip()
             if (
                 reason not in {"ambiguous", "confirmation_required"}
-                or not 1 <= len(skill_ids) <= 5
+                or not 1 <= len(skill_ids) <= CAPABILITY_DISCOVERY_MAX_CANDIDATES
                 or any(not value for value in skill_ids)
                 or len(set(skill_ids)) != len(skill_ids)
             ):
@@ -539,7 +666,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     _error_payload("只能请求选择上一轮已交付的能力候选", code="skill_selection_not_delivered"),
                     reason="skill_selection_not_delivered",
                 )
-            current = _project_capabilities(run_ctx, dispatch_ctx)
+            current, full_candidates = revalidate_delivered_candidates(run_ctx, dispatch_ctx)
             selected = [current.get(skill_id) for skill_id in skill_ids]
             if any(
                 not isinstance(row, dict)
@@ -571,14 +698,36 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 "reason": reason,
                 "candidates": [_selection_candidate(row) for row in selected if isinstance(row, dict)],
             }
+            submitted_subset_size = len(selection["candidates"])
+            full_candidate_size = len(full_candidates)
+            dispatch_ctx.trace_steps.append(
+                {
+                    "step": dispatch_ctx.counters.tool_calls_executed,
+                    "tool": "skill_selection_submitted",
+                    "status": "awaiting_user_selection",
+                    "decision_source": "model_request_skill_selection",
+                    "model_action": True,
+                    "reason": reason,
+                    "submitted_subset_size": submitted_subset_size,
+                    "full_candidate_size": full_candidate_size,
+                    "candidate_ids": [
+                        candidate["skill_id"] for candidate in selection["candidates"]
+                    ],
+                    "timestamp": utc_now_iso(),
+                }
+            )
             return _terminal_result(
                 dispatch_ctx,
                 {
                     "ok": True,
                     "code": "skill_selection_required",
+                    # Kept ahead of the candidate list so both sizes survive the
+                    # bounded trace result preview.
+                    "submitted_subset_size": submitted_subset_size,
+                    "full_candidate_size": full_candidate_size,
                     "selection": selection,
                     "display_title": "请选择能力",
-                    "display_summary": f"提供 {len(selection['candidates'])} 个候选",
+                    "display_summary": f"提供 {submitted_subset_size} 个候选",
                 },
                 reason="selection_required",
             )
@@ -617,24 +766,46 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         ),
                         reason="requested_skill_target_mismatch",
                     )
-                explicit_target = bool(target and target.get("skill_id") == skill_id)
-                delivered_candidate = decision.delivered_candidate(skill_id)
+                target_source = str(target.get("source") or "") if isinstance(target, dict) else ""
+                target_matches = bool(target and target.get("skill_id") == skill_id)
+                # A `requested` target is this turn's hard binding. A `default`
+                # target is only a session preference: it keeps its direct-exec
+                # compatibility path until this turn delivers discovery, after
+                # which it is gated like any other delivered candidate.
+                hard_target = target_matches and (
+                    target_source == "requested"
+                    or (target_source == "default" and decision.phase != "delivered")
+                )
                 if decision.enabled:
-                    if not explicit_target:
+                    current_map, delivered_runnable = revalidate_delivered_candidates(
+                        run_ctx,
+                        dispatch_ctx,
+                    )
+                    if not hard_target:
                         blocked = decision.discovery_guard_payload()
                         if blocked is not None:
                             return ToolDispatchResult(blocked)
-                        if not delivered_candidate or not bool(delivered_candidate.get("can_auto_select")):
+                        runnable_ids = [
+                            str(row.get("skill_id") or "").strip() for row in delivered_runnable
+                        ]
+                        if skill_id not in runnable_ids:
                             return _terminal_result(
                                 dispatch_ctx,
                                 _error_payload(
-                                    "该能力不允许隐式自动选择，请请求用户确认",
-                                    code="skill_auto_select_not_allowed",
+                                    "该能力不在本轮已交付且仍可运行的候选中，请重新发起请求",
+                                    code="skill_candidate_not_delivered",
                                 ),
-                                reason="skill_auto_select_not_allowed",
+                                reason="skill_candidate_not_delivered",
                             )
+                        if len(delivered_runnable) > 1:
+                            return _host_pre_dispatch_selection(dispatch_ctx, delivered_runnable)
+                        only_candidate = _candidate_from_projection(delivered_runnable[0])
+                        if (
+                            only_candidate.get("execution_route") != "entry_shell"
+                            and not only_candidate.get("can_auto_select")
+                        ):
+                            return _host_pre_dispatch_selection(dispatch_ctx, delivered_runnable)
 
-                    current_map = _project_capabilities(run_ctx, dispatch_ctx)
                     current_projection = current_map.get(skill_id)
                     current_candidate = (
                         _candidate_from_projection(current_projection)
@@ -647,20 +818,14 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             _error_payload("能力已不可用，请重新发起请求", code="skill_candidate_stale"),
                             reason="skill_candidate_stale",
                         )
-                    if explicit_target:
-                        if current_candidate.get("resolved_version_id") != target.get("skill_version_id"):
-                            return _terminal_result(
-                                dispatch_ctx,
-                                _error_payload("已指定能力版本发生变化，请重新选择", code="skill_candidate_stale"),
-                                reason="skill_candidate_stale",
-                            )
-                    elif (
-                        current_candidate.get("resolved_version_id") != delivered_candidate.get("resolved_version_id")
-                        or not current_candidate.get("can_auto_select")
+                    # Non-hard-target dispatch already passed the pre-dispatch gate,
+                    # which revalidated membership in S against this same projection.
+                    if hard_target and current_candidate.get("resolved_version_id") != target.get(
+                        "skill_version_id"
                     ):
                         return _terminal_result(
                             dispatch_ctx,
-                            _error_payload("能力候选或授权状态已变化，请重新发起请求", code="skill_candidate_stale"),
+                            _error_payload("已指定能力版本发生变化，请重新选择", code="skill_candidate_stale"),
                             reason="skill_candidate_stale",
                         )
                     if current_candidate.get("execution_route") == "entry_shell":
@@ -726,7 +891,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             dispatch_ctx.host_conn,
                             file_ids=runtime_file_ids,
                             launch_contract_snapshot=raw_contract if isinstance(raw_contract, dict) else None,
-                            require_explicit_contract_when_files=not explicit_target,
+                            require_explicit_contract_when_files=not hard_target,
                             enabled=True,
                         )
                     except LaunchInputValidationError as exc:

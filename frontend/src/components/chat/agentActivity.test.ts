@@ -324,6 +324,107 @@ test("host recovery selection keeps all delivered CTA candidates without project
   );
 });
 
+test("host pre-dispatch selection survives the run_skill result event that follows it", () => {
+  const candidates = Array.from({ length: 6 }, (_, index) => ({
+    skill_id: `skill-${index + 1}`,
+    skill_name: `能力${index + 1}`,
+    execution_route: "child_run",
+  }));
+  const view = buildAgentActivityView({
+    runId: "run-host-pre-dispatch",
+    status: "success",
+    events: [
+      event({
+        seq: 1,
+        event_type: "capability_selection_required",
+        status: "done",
+        payload: {
+          decision_source: "host_pre_dispatch_multiple_candidates",
+          model_action: true,
+          selection: { reason: "ambiguous", candidates },
+        },
+      }),
+      // The blocked run_skill call still reports itself; it carries no selection
+      // and must not clear the host CTA.
+      event({
+        seq: 2,
+        event_type: "tool_call_finished",
+        status: "done",
+        payload: { tool: "run_skill", ok: true, display_summary: "skill-3" },
+      }),
+    ],
+  }, { isComplete: true });
+
+  assert(view.selection?.reason === "ambiguous", `unexpected reason: ${view.selection?.reason}`);
+  assert(view.selection?.candidates.length === 6, "the CTA must keep all six delivered candidates");
+  assert(
+    JSON.stringify(view.selection?.candidates.map((candidate) => candidate.skillId))
+      === JSON.stringify(candidates.map((candidate) => candidate.skill_id)),
+    "delivered candidate order must be preserved",
+  );
+  assert(
+    view.selection?.candidates.every((candidate) => Object.keys(candidate).every(
+      (key) => ["skillId", "name", "description", "executionRoute", "preferredEntryShell"].includes(key),
+    )) ?? false,
+    "host provenance must stay outside the public candidate projection",
+  );
+});
+
+test("host pre-dispatch selection renders the full twenty-candidate ceiling", () => {
+  const candidates = Array.from({ length: 20 }, (_, index) => ({
+    skill_id: `skill-${index + 1}`,
+    skill_name: `能力${index + 1}`,
+    execution_route: "child_run",
+  }));
+  const view = buildAgentActivityView({
+    runId: "run-host-pre-dispatch-20",
+    status: "success",
+    events: [event({
+      seq: 1,
+      event_type: "capability_selection_required",
+      status: "done",
+      payload: {
+        decision_source: "host_pre_dispatch_multiple_candidates",
+        model_action: true,
+        selection: { reason: "ambiguous", candidates },
+      },
+    })],
+  }, { isComplete: true });
+
+  assert(view.selection?.candidates.length === 20, "all twenty candidates must render");
+  assert(
+    view.selection?.candidates[19]?.skillId === "skill-20",
+    "the twentieth candidate must not be dropped",
+  );
+});
+
+test("host pre-dispatch single confirmation CTA is projected", () => {
+  const view = buildAgentActivityView({
+    runId: "run-host-pre-dispatch-single",
+    status: "success",
+    events: [event({
+      seq: 1,
+      event_type: "capability_selection_required",
+      status: "done",
+      payload: {
+        decision_source: "host_pre_dispatch_multiple_candidates",
+        model_action: true,
+        selection: {
+          reason: "confirmation_required",
+          candidates: [{
+            skill_id: "skill-1",
+            skill_name: "能力一",
+            execution_route: "child_run",
+          }],
+        },
+      },
+    })],
+  }, { isComplete: true });
+
+  assert(view.selection?.reason === "confirmation_required", "expected a confirmation CTA");
+  assert(view.selection?.candidates.length === 1, "expected exactly one candidate");
+});
+
 test("entry shell terminal projects a direct navigation CTA", () => {
   const view = buildAgentActivityView(progress([
     event({

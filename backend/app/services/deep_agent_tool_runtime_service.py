@@ -113,6 +113,7 @@ from app.services.tool_runtime.task_tools import (
     build_task_tool_specs,
 )
 from app.services.tool_runtime.orchestration_tools import (
+    HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON,
     ORCHESTRATION_TOOL_NAMES,
     REQUEST_SKILL_SELECTION_TOOL_NAME,
     RUN_SKILL_TOOL_NAME,
@@ -3536,6 +3537,14 @@ def run_tool_runtime_agent(
                 decision_state.deliver_pending_for_round(round_idx + 1)
                 round_tool_schemas = tool_schemas
                 if decision_state.enabled and decision_state.terminal:
+                    if (
+                        decision_state.terminal_reason
+                        == HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON
+                    ):
+                        # The host already emitted the CTA and its candidate order.
+                        # Do not spend another model round to restate it.
+                        output_text = "请选择一个能力继续。"
+                        break
                     terminal_projection = _project_terminal_child_result(terminal_result_payload)
                     if terminal_projection:
                         terminal_status = terminal_projection["status"]

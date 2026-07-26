@@ -6,8 +6,14 @@ from unittest.mock import MagicMock, patch
 from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID
 from app.services.tool_runtime.capability_decision_state import CapabilityDecisionState
 from app.services.tool_runtime.orchestration_tools import (
+    CAPABILITY_DISCOVERY_MAX_CANDIDATES,
+    HOST_PRE_DISPATCH_DECISION_SOURCE,
+    HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON,
+    HOST_PRE_DISPATCH_SELECTION_WARNING,
+    _SkillResolution,
     build_host_recovery_selection,
     build_orchestration_tool_catalog,
+    revalidate_delivered_candidates,
 )
 from app.services.tool_runtime.registry import Realm, ToolBuilder, ToolDispatchResult, ToolSpec, build_runtime_tool_set
 from app.services.tool_runtime.run_tool_context import RunToolContext
@@ -491,7 +497,10 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
         self.assertTrue(other_ctx.capability_decision_state.terminal)
 
     @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
-    def test_implicit_non_auto_candidate_fails_terminal_without_native_fallback(self, mock_project) -> None:
+    def test_implicit_non_auto_candidate_returns_confirmation_cta_without_native_fallback(
+        self,
+        mock_project,
+    ) -> None:
         mock_project.return_value = {"skill-1": _projection("skill-1", auto=False)}
         ctx = _dispatch_ctx()
         ctx.capability_decision_state.set_current_round(1)
@@ -502,8 +511,18 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
             {"skill_id": "skill-1", "input_text": "do work"}
         )
 
-        self.assertEqual(result.payload["code"], "skill_auto_select_not_allowed")
+        self.assertEqual(result.payload["code"], "host_capability_selection_required")
+        self.assertEqual(result.payload["selection"]["reason"], "confirmation_required")
+        self.assertEqual(
+            [item["skill_id"] for item in result.payload["selection"]["candidates"]],
+            ["skill-1"],
+        )
+        self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
         self.assertTrue(ctx.capability_decision_state.terminal)
+        self.assertEqual(
+            ctx.capability_decision_state.terminal_reason,
+            "host_pre_dispatch_selection_required",
+        )
 
     @patch("app.services.capability_library_service.list_capability_library")
     def test_truncated_discovery_never_becomes_deliverable(self, mock_library) -> None:
@@ -575,6 +594,636 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
         self.assertEqual(result.payload["code"], "skill_input_contract_mismatch")
         self.assertEqual(result.payload["validation"]["error"], "explicit_file_contract_required")
         self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
+
+
+_REACHED_RESOLUTION = "probe_reached_skill_resolution"
+
+
+def _deliver(ctx, snapshots: list[dict]) -> None:
+    ctx.capability_decision_state.set_current_round(1)
+    ctx.capability_decision_state.record_pending(snapshots)
+    ctx.capability_decision_state.deliver_pending_for_round(2)
+
+
+def _run_skill(ctx, args: dict, *, run_ctx=None):
+    return build_orchestration_tool_catalog()["run_skill"].build_executor(
+        run_ctx if run_ctx is not None else _run_ctx(),
+        ctx,
+    )(args)
+
+
+class CapabilityPreDispatchGateTests(unittest.TestCase):
+    """Host-owned multi-candidate gate that runs before any child dispatch."""
+
+    def _selection_events(self, ctx) -> list:
+        return [
+            call for call in ctx.emit.call_args_list
+            if call.args and call.args[0] == "capability_selection_required"
+        ]
+
+    def _selection_trace_steps(self, ctx) -> list[dict]:
+        return [
+            step for step in ctx.trace_steps
+            if step.get("tool") == "capability_selection_required"
+        ]
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_six_delivered_candidates_block_implicit_dispatch_with_full_ordered_cta(
+        self,
+        mock_project,
+    ) -> None:
+        ids = [f"skill-{index}" for index in range(1, 7)]
+        mock_project.return_value = {
+            skill_id: _projection(skill_id, auto=skill_id == "skill-3") for skill_id in ids
+        }
+        ctx = _dispatch_ctx()
+        _deliver(ctx, [_snapshot(skill_id, auto=skill_id == "skill-3") for skill_id in ids])
+
+        result = _run_skill(ctx, {"skill_id": "skill-3", "input_text": "make a deck"})
+
+        payload = result.payload
+        self.assertEqual(payload["code"], "host_capability_selection_required")
+        self.assertEqual(payload["decision_source"], HOST_PRE_DISPATCH_DECISION_SOURCE)
+        self.assertTrue(payload["model_action"])
+        self.assertEqual(payload["terminal_reason"], HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON)
+        self.assertEqual(payload["selection"]["reason"], "ambiguous")
+        self.assertEqual(
+            [item["skill_id"] for item in payload["selection"]["candidates"]],
+            ids,
+        )
+        self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
+        self.assertIn(HOST_PRE_DISPATCH_SELECTION_WARNING, ctx.warnings)
+
+        events = self._selection_events(ctx)
+        self.assertEqual(len(events), 1)
+        event_payload = events[0].kwargs["payload"]
+        self.assertEqual(
+            [item["skill_id"] for item in event_payload["selection"]["candidates"]],
+            ids,
+        )
+        self.assertEqual(event_payload["decision_source"], HOST_PRE_DISPATCH_DECISION_SOURCE)
+        self.assertTrue(event_payload["model_action"])
+
+        traces = self._selection_trace_steps(ctx)
+        self.assertEqual(len(traces), 1)
+        self.assertEqual(traces[0]["candidate_ids"], ids)
+        self.assertEqual(traces[0]["candidate_count"], 6)
+        self.assertEqual(traces[0]["decision_source"], HOST_PRE_DISPATCH_DECISION_SOURCE)
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_gate_still_fires_after_native_side_effect_committed_the_decision_path(
+        self,
+        mock_project,
+    ) -> None:
+        mock_project.return_value = {
+            "skill-1": _projection("skill-1"),
+            "skill-2": _projection("skill-2"),
+        }
+        ctx = _dispatch_ctx()
+        _deliver(ctx, [_snapshot("skill-1"), _snapshot("skill-2")])
+        ctx.capability_decision_state.commit_native_path()
+
+        # The post-hoc recovery guard intentionally stands down here.
+        self.assertIsNone(build_host_recovery_selection(_run_ctx(), ctx))
+
+        result = _run_skill(ctx, {"skill_id": "skill-1", "input_text": "do work"})
+
+        self.assertEqual(result.payload["code"], "host_capability_selection_required")
+        self.assertEqual(
+            ctx.capability_decision_state.terminal_reason,
+            HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON,
+        )
+        self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
+
+    @patch("app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result")
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_requested_target_executes_exactly_despite_multiple_delivered_candidates(
+        self,
+        mock_project,
+        mock_resolve,
+    ) -> None:
+        mock_project.return_value = {
+            "skill-1": _projection("skill-1", auto=False),
+            "skill-2": _projection("skill-2"),
+        }
+        mock_resolve.return_value = _SkillResolution(code=_REACHED_RESOLUTION, message="reached")
+        target = {
+            "source": "requested",
+            "skill_id": "skill-1",
+            "skill_version_id": "version-skill-1",
+        }
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_frozen_target(target)
+        _deliver(ctx, [_snapshot("skill-1", auto=False), _snapshot("skill-2")])
+
+        result = _run_skill(
+            ctx,
+            {"skill_id": "skill-1", "input_text": "do work"},
+            run_ctx=_run_ctx(target=target),
+        )
+
+        self.assertEqual(result.payload["code"], _REACHED_RESOLUTION)
+        self.assertEqual(self._selection_events(ctx), [])
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_requested_target_that_went_stale_fails_with_its_own_code(self, mock_project) -> None:
+        stale = _projection("skill-1")
+        stale["resolved_version_id"] = "version-new"
+        mock_project.return_value = {"skill-1": stale, "skill-2": _projection("skill-2")}
+        target = {
+            "source": "requested",
+            "skill_id": "skill-1",
+            "skill_version_id": "version-skill-1",
+        }
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_frozen_target(target)
+        _deliver(ctx, [_snapshot("skill-1"), _snapshot("skill-2")])
+
+        result = _run_skill(
+            ctx,
+            {"skill_id": "skill-1", "input_text": "do work"},
+            run_ctx=_run_ctx(target=target),
+        )
+
+        self.assertEqual(result.payload["code"], "skill_candidate_stale")
+        self.assertNotIn("selection", result.payload)
+        self.assertEqual(self._selection_events(ctx), [])
+
+    @patch("app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result")
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_default_target_keeps_direct_execution_before_discovery_is_delivered(
+        self,
+        mock_project,
+        mock_resolve,
+    ) -> None:
+        mock_project.return_value = {"skill-1": _projection("skill-1", auto=False)}
+        mock_resolve.return_value = _SkillResolution(code=_REACHED_RESOLUTION, message="reached")
+        target = {
+            "source": "default",
+            "skill_id": "skill-1",
+            "skill_version_id": "version-skill-1",
+        }
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_frozen_target(target)
+
+        result = _run_skill(
+            ctx,
+            {"skill_id": "skill-1", "input_text": "do work"},
+            run_ctx=_run_ctx(target=target),
+        )
+
+        self.assertEqual(result.payload["code"], _REACHED_RESOLUTION)
+        self.assertEqual(self._selection_events(ctx), [])
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_default_target_is_gated_once_discovery_delivered_candidates(
+        self,
+        mock_project,
+    ) -> None:
+        mock_project.return_value = {
+            "skill-1": _projection("skill-1"),
+            "skill-2": _projection("skill-2"),
+        }
+        target = {
+            "source": "default",
+            "skill_id": "skill-1",
+            "skill_version_id": "version-skill-1",
+        }
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_frozen_target(target)
+        _deliver(ctx, [_snapshot("skill-1"), _snapshot("skill-2")])
+
+        result = _run_skill(
+            ctx,
+            {"skill_id": "skill-1", "input_text": "do work"},
+            run_ctx=_run_ctx(target=target),
+        )
+
+        self.assertEqual(result.payload["code"], "host_capability_selection_required")
+        self.assertEqual(
+            [item["skill_id"] for item in result.payload["selection"]["candidates"]],
+            ["skill-1", "skill-2"],
+        )
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_non_default_skill_before_discovery_hits_the_discovery_guard(
+        self,
+        mock_project,
+    ) -> None:
+        mock_project.return_value = {"skill-2": _projection("skill-2")}
+        target = {
+            "source": "default",
+            "skill_id": "skill-1",
+            "skill_version_id": "version-skill-1",
+        }
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_frozen_target(target)
+
+        result = _run_skill(
+            ctx,
+            {"skill_id": "skill-2", "input_text": "do work"},
+            run_ctx=_run_ctx(target=target),
+        )
+
+        self.assertEqual(result.payload["code"], "capability_discovery_required")
+        self.assertFalse(ctx.capability_decision_state.terminal)
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_skill_outside_the_revalidated_set_is_terminal_without_a_cta(
+        self,
+        mock_project,
+    ) -> None:
+        gone = _projection("skill-2")
+        gone["availability"]["can_launch"] = False
+        mock_project.return_value = {"skill-1": _projection("skill-1"), "skill-2": gone}
+        ctx = _dispatch_ctx()
+        _deliver(ctx, [_snapshot("skill-1"), _snapshot("skill-2")])
+
+        result = _run_skill(ctx, {"skill_id": "skill-2", "input_text": "do work"})
+
+        self.assertEqual(result.payload["code"], "skill_candidate_not_delivered")
+        self.assertNotIn("selection", result.payload)
+        self.assertEqual(self._selection_events(ctx), [])
+        self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_empty_revalidated_set_produces_no_cta(self, mock_project) -> None:
+        first = _projection("skill-1")
+        first["resolved_version_id"] = "version-new"
+        second = _projection("skill-2")
+        second["availability"]["can_launch"] = False
+        mock_project.return_value = {"skill-1": first, "skill-2": second}
+        ctx = _dispatch_ctx()
+        _deliver(ctx, [_snapshot("skill-1"), _snapshot("skill-2")])
+
+        _current, ordered = revalidate_delivered_candidates(_run_ctx(), ctx)
+        self.assertEqual(ordered, [])
+
+        result = _run_skill(ctx, {"skill_id": "skill-1", "input_text": "do work"})
+
+        self.assertEqual(result.payload["code"], "skill_candidate_not_delivered")
+        self.assertEqual(self._selection_events(ctx), [])
+
+    @patch("app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result")
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_single_auto_child_candidate_still_executes_without_a_cta(
+        self,
+        mock_project,
+        mock_resolve,
+    ) -> None:
+        mock_project.return_value = {"skill-1": _projection("skill-1")}
+        mock_resolve.return_value = _SkillResolution(code=_REACHED_RESOLUTION, message="reached")
+        ctx = _dispatch_ctx()
+        _deliver(ctx, [_snapshot("skill-1")])
+
+        result = _run_skill(ctx, {"skill_id": "skill-1", "input_text": "do work"})
+
+        self.assertEqual(result.payload["code"], _REACHED_RESOLUTION)
+        self.assertEqual(self._selection_events(ctx), [])
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_selection_terminal_is_never_projected_as_a_child_result(
+        self,
+        mock_project,
+    ) -> None:
+        from app.services.deep_agent_tool_runtime_service import _project_terminal_child_result
+
+        mock_project.return_value = {
+            "skill-1": _projection("skill-1"),
+            "skill-2": _projection("skill-2"),
+        }
+        ctx = _dispatch_ctx()
+        _deliver(ctx, [_snapshot("skill-1"), _snapshot("skill-2")])
+
+        result = _run_skill(ctx, {"skill_id": "skill-1", "input_text": "do work"})
+
+        self.assertEqual(_project_terminal_child_result(result.payload), {})
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_single_entry_shell_candidate_returns_entry_shell_without_child(
+        self,
+        mock_project,
+    ) -> None:
+        mock_project.return_value = {
+            "skill-shell": _projection("skill-shell", auto=False, route="entry_shell")
+        }
+        ctx = _dispatch_ctx()
+        _deliver(ctx, [_snapshot("skill-shell", auto=False)])
+
+        result = _run_skill(ctx, {"skill_id": "skill-shell", "input_text": "continue"})
+
+        self.assertEqual(result.payload["code"], "entry_shell_required")
+        self.assertEqual(result.payload["entry_shell"]["skill_id"], "skill-shell")
+        self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
+        self.assertEqual(self._selection_events(ctx), [])
+
+
+class CapabilityEmptyDiscoveryTests(unittest.TestCase):
+    """A single keyword matching nothing is not evidence that nothing exists."""
+
+    def _native_tool_set(self, ctx):
+        called: list[str] = []
+        catalog = {
+            "write_file": ToolBuilder(
+                schema={"type": "function", "function": {"name": "write_file"}},
+                build_executor=lambda _run, _dispatch: lambda _args: (
+                    called.append("write") or ToolDispatchResult({"ok": True})
+                ),
+            ),
+        }
+        tool_set = build_runtime_tool_set(
+            [ToolSpec("write_file", Realm.SANDBOX, "write", True, False)],
+            catalog,
+            run_ctx=_run_ctx(),
+            dispatch_ctx=ctx,
+        )
+        return tool_set, called
+
+    def _list_skills(self, ctx, keyword: str):
+        return build_orchestration_tool_catalog()["list_skills"].build_executor(_run_ctx(), ctx)(
+            {"keyword": keyword}
+        )
+
+    @staticmethod
+    def _library(items: list[dict]) -> dict:
+        return {"items": items, "total": len(items), "page": 1, "page_size": 20}
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_first_empty_discovery_is_incomplete_and_keeps_native_locked(
+        self,
+        mock_library,
+    ) -> None:
+        mock_library.return_value = self._library([])
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        tool_set, called = self._native_tool_set(ctx)
+
+        result = self._list_skills(ctx, "PPT制作")
+
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual(result.payload["code"], "capability_discovery_empty")
+        self.assertEqual(result.payload["total"], 0)
+        self.assertEqual(ctx.capability_decision_state.phase, "failed")
+        self.assertFalse(ctx.capability_decision_state.deliver_pending_for_round(2))
+        self.assertIsNotNone(ctx.capability_decision_state.discovery_guard_payload())
+        self.assertEqual(
+            tool_set.dispatch("write_file", {"path": "/output/summer-introduction.pptx"}).payload["code"],
+            "capability_discovery_required",
+        )
+        self.assertEqual(called, [])
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_second_distinct_empty_discovery_proves_absence_and_unlocks_native(
+        self,
+        mock_library,
+    ) -> None:
+        mock_library.return_value = self._library([])
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        tool_set, called = self._native_tool_set(ctx)
+
+        self._list_skills(ctx, "PPT制作")
+        second = self._list_skills(ctx, "演示文稿")
+
+        self.assertTrue(second.payload["ok"])
+        self.assertEqual(second.payload["total"], 0)
+        self.assertNotIn("code", second.payload)
+        self.assertEqual(ctx.capability_decision_state.phase, "pending")
+        self.assertTrue(ctx.capability_decision_state.deliver_pending_for_round(2))
+        self.assertIsNone(ctx.capability_decision_state.discovery_guard_payload())
+        self.assertTrue(tool_set.dispatch("write_file", {"path": "/output/x.md"}).payload["ok"])
+        self.assertEqual(called, ["write"])
+
+        run_result = _run_skill(ctx, {"skill_id": "skill-1", "input_text": "do work"})
+        self.assertEqual(run_result.payload["code"], "skill_candidate_not_delivered")
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_repeating_the_same_keyword_stays_locked_with_zero_side_effects(
+        self,
+        mock_library,
+    ) -> None:
+        mock_library.return_value = self._library([])
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        tool_set, called = self._native_tool_set(ctx)
+
+        self._list_skills(ctx, "PPT制作")
+        repeated = self._list_skills(ctx, "PPT制作")
+
+        self.assertEqual(repeated.payload["code"], "list_skills_repeat_limit")
+        self.assertEqual(ctx.capability_decision_state.phase, "failed")
+        self.assertEqual(
+            tool_set.dispatch("write_file", {"path": "/output/x.pptx"}).payload["code"],
+            "capability_discovery_required",
+        )
+        self.assertEqual(called, [])
+        self.assertEqual(ctx.orchestration_state.list_skills_calls, 1)
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_incident_keyword_miss_then_broader_retry_reaches_the_six_candidate_cta(
+        self,
+        mock_library,
+    ) -> None:
+        """Regression for parent 84a6c43a: 'PPT制作' matched nothing, native ran."""
+        ids = [f"skill-{index}" for index in range(1, 7)]
+        rows = [_projection(skill_id, auto=skill_id == "skill-3") for skill_id in ids]
+
+        def library(_conn, *, subject, page, page_size, query=None, **_kwargs):
+            # The catalog tokenizer only splits on whitespace/punctuation, so the
+            # single CJK-adjacent needle matches nothing while the bare term does.
+            matched = [] if str(query or "") == "PPT制作" else rows
+            return {"items": matched, "total": len(matched), "page": page, "page_size": page_size}
+
+        mock_library.side_effect = library
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        tool_set, called = self._native_tool_set(ctx)
+
+        first = self._list_skills(ctx, "PPT制作")
+        self.assertEqual(first.payload["code"], "capability_discovery_empty")
+        self.assertEqual(
+            tool_set.dispatch("write_file", {"path": "/output/summer-introduction.pptx"}).payload["code"],
+            "capability_discovery_required",
+        )
+        self.assertEqual(called, [])
+
+        second = self._list_skills(ctx, "PPT")
+        self.assertTrue(second.payload["ok"])
+        self.assertEqual([item["skill_id"] for item in second.payload["skills"]], ids)
+        self.assertTrue(ctx.capability_decision_state.deliver_pending_for_round(2))
+
+        cta = _run_skill(ctx, {"skill_id": "skill-3", "input_text": "make a deck"})
+
+        self.assertEqual(cta.payload["code"], "host_capability_selection_required")
+        self.assertEqual(
+            [item["skill_id"] for item in cta.payload["selection"]["candidates"]],
+            ids,
+        )
+        self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_non_empty_first_discovery_is_unchanged(self, mock_library) -> None:
+        ids = [f"skill-{index}" for index in range(1, 7)]
+        mock_library.return_value = self._library([_projection(skill_id) for skill_id in ids])
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+
+        result = self._list_skills(ctx, "PPT")
+
+        self.assertTrue(result.payload["ok"])
+        self.assertNotIn("code", result.payload)
+        self.assertEqual(ctx.capability_decision_state.phase, "pending")
+        self.assertEqual(ctx.orchestration_state.list_skills_calls, 1)
+        self.assertTrue(ctx.capability_decision_state.deliver_pending_for_round(2))
+        self.assertEqual(list(ctx.capability_decision_state.delivered_candidates), ids)
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_truncated_and_empty_are_both_incomplete_with_distinct_codes(
+        self,
+        mock_library,
+    ) -> None:
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+
+        mock_library.return_value = {
+            "items": [_projection(f"skill-{index}") for index in range(1, 21)],
+            "total": 25,
+            "page": 1,
+            "page_size": 20,
+        }
+        truncated = self._list_skills(ctx, "everything")
+        self.assertEqual(truncated.payload["code"], "capability_discovery_truncated")
+        self.assertEqual(ctx.capability_decision_state.phase, "failed")
+
+        mock_library.return_value = self._library([])
+        empty = self._list_skills(ctx, "nothing at all")
+        # The retry allowance is already spent, so a complete-empty second result
+        # is the proof of absence rather than another incomplete discovery.
+        self.assertTrue(empty.payload["ok"])
+        self.assertEqual(ctx.capability_decision_state.phase, "pending")
+
+    def test_empty_discovery_display_does_not_read_as_a_successful_listing(self) -> None:
+        from app.services.tool_runtime.orchestration_tools import display_list_skills
+
+        display = display_list_skills(
+            {"keyword": "PPT制作"},
+            {"ok": False, "code": "capability_discovery_empty", "total": 0,
+             "display_summary": "未匹配到能力，请换更宽的关键词重试"},
+        )
+
+        self.assertEqual(display["display_title"], "未匹配到能力")
+        self.assertNotIn("找到 0 个可用能力", display["display_summary"])
+
+
+class CapabilityDiscoveryCeilingTests(unittest.TestCase):
+    def test_list_skills_schema_advertises_the_twenty_candidate_ceiling(self) -> None:
+        schema = build_orchestration_tool_catalog()["list_skills"].schema["function"]
+        limit = schema["parameters"]["properties"]["limit"]
+
+        self.assertEqual(limit["maximum"], CAPABILITY_DISCOVERY_MAX_CANDIDATES)
+        self.assertEqual(limit["minimum"], 1)
+        self.assertEqual(limit["default"], CAPABILITY_DISCOVERY_MAX_CANDIDATES)
+        self.assertIn(
+            f"at most {CAPABILITY_DISCOVERY_MAX_CANDIDATES} candidates",
+            schema["description"],
+        )
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_more_than_twenty_capabilities_stay_truncated_and_undeliverable(
+        self,
+        mock_library,
+    ) -> None:
+        items = [
+            _projection(f"skill-{index}")
+            for index in range(1, CAPABILITY_DISCOVERY_MAX_CANDIDATES + 1)
+        ]
+        mock_library.return_value = {"items": items, "total": 25, "page": 1, "page_size": 20}
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        executor = build_orchestration_tool_catalog()["list_skills"].build_executor(_run_ctx(), ctx)
+
+        first = executor({"keyword": "everything", "limit": 50})
+
+        self.assertEqual(
+            mock_library.call_args.kwargs["page_size"],
+            CAPABILITY_DISCOVERY_MAX_CANDIDATES,
+        )
+        self.assertTrue(first.payload["truncated"])
+        self.assertEqual(first.payload["code"], "capability_discovery_truncated")
+        self.assertEqual(ctx.capability_decision_state.phase, "failed")
+
+        second = executor({"keyword": "still broad", "limit": 20})
+
+        self.assertEqual(second.payload["code"], "capability_discovery_truncated")
+        self.assertEqual(ctx.capability_decision_state.phase, "failed")
+        self.assertFalse(ctx.capability_decision_state.deliver_pending_for_round(3))
+        guard = ctx.capability_decision_state.discovery_guard_payload()
+        self.assertIsNotNone(guard)
+        self.assertIn("focused keyword", guard["error"])
+
+        third = executor({"keyword": "another try", "limit": 20})
+        self.assertEqual(third.payload["code"], "list_skills_repeat_limit")
+
+        blocked = build_orchestration_tool_catalog()["run_skill"].build_executor(_run_ctx(), ctx)(
+            {"skill_id": "skill-1", "input_text": "do work"}
+        )
+        self.assertEqual(blocked.payload["code"], "capability_discovery_required")
+        self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_explicit_selection_accepts_six_and_twenty_candidates(self, mock_project) -> None:
+        schema = build_orchestration_tool_catalog()["request_skill_selection"].schema["function"]
+        self.assertEqual(
+            schema["parameters"]["properties"]["skill_ids"]["maxItems"],
+            CAPABILITY_DISCOVERY_MAX_CANDIDATES,
+        )
+
+        for size in (6, CAPABILITY_DISCOVERY_MAX_CANDIDATES):
+            with self.subTest(size=size):
+                ids = [f"skill-{index}" for index in range(1, size + 1)]
+                mock_project.return_value = {
+                    skill_id: _projection(skill_id, auto=False) for skill_id in ids
+                }
+                ctx = _dispatch_ctx()
+                _deliver(ctx, [_snapshot(skill_id, auto=False) for skill_id in ids])
+                executor = build_orchestration_tool_catalog()[
+                    "request_skill_selection"
+                ].build_executor(_run_ctx(), ctx)
+
+                result = executor({"skill_ids": ids, "reason": "ambiguous"})
+
+                self.assertTrue(result.payload["ok"])
+                self.assertEqual(result.payload["submitted_subset_size"], size)
+                self.assertEqual(result.payload["full_candidate_size"], size)
+                self.assertEqual(
+                    [item["skill_id"] for item in result.payload["selection"]["candidates"]],
+                    ids,
+                )
+
+    @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
+    def test_explicit_selection_subset_records_both_sizes(self, mock_project) -> None:
+        ids = [f"skill-{index}" for index in range(1, 7)]
+        mock_project.return_value = {
+            skill_id: _projection(skill_id, auto=False) for skill_id in ids
+        }
+        ctx = _dispatch_ctx()
+        _deliver(ctx, [_snapshot(skill_id, auto=False) for skill_id in ids])
+        executor = build_orchestration_tool_catalog()["request_skill_selection"].build_executor(
+            _run_ctx(),
+            ctx,
+        )
+
+        result = executor({"skill_ids": ids[:2], "reason": "ambiguous"})
+
+        self.assertEqual(result.payload["submitted_subset_size"], 2)
+        self.assertEqual(result.payload["full_candidate_size"], 6)
+        submitted = [
+            step for step in ctx.trace_steps if step.get("tool") == "skill_selection_submitted"
+        ]
+        self.assertEqual(len(submitted), 1)
+        self.assertEqual(submitted[0]["submitted_subset_size"], 2)
+        self.assertEqual(submitted[0]["full_candidate_size"], 6)
+        self.assertEqual(submitted[0]["candidate_ids"], ids[:2])
 
 
 if __name__ == "__main__":
