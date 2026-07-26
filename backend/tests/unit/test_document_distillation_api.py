@@ -61,6 +61,109 @@ class DocumentDistillationApiTests(unittest.TestCase):
         self.assertEqual(403, client.get("/api/v1/document-distillation/documents/doc-1/workspace").status_code)
         self.assertEqual(403, client.post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={}).status_code)
 
+    def _source_chunk_conn(self):
+        conn = MagicMock()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        return conn, ctx
+
+    def test_source_chunks_read_the_db_resolved_identity_and_write_nothing(self) -> None:
+        conn, ctx = self._source_chunk_conn()
+        source = {
+            "source_run_id": "source-current",
+            "parse_run_id": "parse-current",
+            "source_file_id": "file-current",
+            "document_ir_hash": "sha256:ir",
+        }
+        page = {
+            "document_id": "doc-1",
+            "source_run_id": "source-current",
+            "parse_run_id": "parse-current",
+            "total": 314,
+            "offset": 20,
+            "limit": 20,
+            "items": [{"chunk_id": "docsrc_1", "page_no": 3, "paragraph_id": "block:b1:window:1", "chunk_text": "原文"}],
+        }
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api, "resolve_current_source_run", return_value=source
+        ) as resolve, patch.object(api, "read_current_source_chunks", return_value=page) as read:
+            response = _client().get(
+                "/api/v1/document-distillation/documents/doc-1/source-chunks",
+                params={"offset": 20, "limit": 20, "source_run_id": "attacker-run", "run_id": "attacker-run"},
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(page, response.json()["data"])
+        resolve.assert_called_once_with(conn, "doc-1")
+        # The identity reaches the reader from the database only; the query
+        # string cannot redirect the read to another run.
+        self.assertEqual(
+            {
+                "document_id": "doc-1",
+                "source_run_id": "source-current",
+                "parse_run_id": "parse-current",
+                "source_file_id": "file-current",
+                "offset": 20,
+                "limit": 20,
+            },
+            read.call_args.kwargs,
+        )
+        conn.rollback.assert_called_once()
+        conn.commit.assert_not_called()
+
+    def test_source_chunks_bound_the_page_size_and_reject_negative_offsets(self) -> None:
+        conn, ctx = self._source_chunk_conn()
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api, "resolve_current_source_run"
+        ) as resolve, patch.object(api, "read_current_source_chunks") as read:
+            client = _client()
+            over = client.get("/api/v1/document-distillation/documents/doc-1/source-chunks", params={"limit": 101})
+            zero = client.get("/api/v1/document-distillation/documents/doc-1/source-chunks", params={"limit": 0})
+            negative = client.get("/api/v1/document-distillation/documents/doc-1/source-chunks", params={"offset": -1})
+
+        self.assertEqual(422, over.status_code, over.text)
+        self.assertEqual(422, zero.status_code, zero.text)
+        self.assertEqual(422, negative.status_code, negative.text)
+        resolve.assert_not_called()
+        read.assert_not_called()
+
+    def test_source_chunks_fail_closed_with_stable_codes(self) -> None:
+        conn, ctx = self._source_chunk_conn()
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api, "resolve_current_source_run", side_effect=ValueError("source_run_not_ready")
+        ):
+            missing_run = _client().get("/api/v1/document-distillation/documents/doc-1/source-chunks")
+
+        conn2, ctx2 = self._source_chunk_conn()
+        with patch.object(api, "get_conn", return_value=ctx2), patch.object(
+            api, "resolve_current_source_run", return_value={"source_run_id": "r", "parse_run_id": "p", "source_file_id": "f"}
+        ), patch.object(
+            api, "read_current_source_chunks", side_effect=ValueError("document_source_index_unavailable")
+        ):
+            no_index = _client().get("/api/v1/document-distillation/documents/doc-1/source-chunks")
+
+        conn3, ctx3 = self._source_chunk_conn()
+        with patch.object(api, "get_conn", return_value=ctx3), patch.object(
+            api, "resolve_current_source_run", side_effect=ValueError("distilled_document_not_found")
+        ):
+            no_document = _client().get("/api/v1/document-distillation/documents/doc-1/source-chunks")
+
+        self.assertEqual(404, missing_run.status_code, missing_run.text)
+        self.assertEqual("document_source_run_not_found", missing_run.json()["detail"]["code"])
+        self.assertEqual(409, no_index.status_code, no_index.text)
+        self.assertEqual("document_source_index_unavailable", no_index.json()["detail"]["code"])
+        self.assertEqual(404, no_document.status_code, no_document.text)
+        self.assertEqual("distilled_document_not_found", no_document.json()["detail"]["code"])
+        for failed_conn in (conn, conn2, conn3):
+            failed_conn.commit.assert_not_called()
+            failed_conn.rollback.assert_called_once()
+
+    def test_source_chunks_are_admin_only(self) -> None:
+        self.assertEqual(
+            403,
+            _client(_member_user).get("/api/v1/document-distillation/documents/doc-1/source-chunks").status_code,
+        )
+
     def test_targeted_create_maps_route_drift_to_stable_configuration_error(self) -> None:
         conn = MagicMock()
         conn_ctx = MagicMock()
