@@ -108,11 +108,73 @@ class DocumentDistillationApiTests(unittest.TestCase):
                 "offset": 20,
                 "limit": 20,
                 "q": "",
+                # No page asked for means no page filter — the whole current
+                # source, exactly as before this parameter existed.
+                "page_no": None,
             },
             read.call_args.kwargs,
         )
         conn.rollback.assert_called_once()
         conn.commit.assert_not_called()
+
+    def test_source_chunks_pass_the_requested_page_through_and_echo_it_back(self) -> None:
+        """The page the caller is on reaches the reader, and comes back named.
+
+        A viewer and this list are only in sync if the response says which page
+        it describes; an offset/limit page alone cannot be told apart from a
+        stale read of another page.
+        """
+        conn, ctx = self._source_chunk_conn()
+        page = {
+            "document_id": "doc-1",
+            "source_run_id": "source-current",
+            "parse_run_id": "parse-current",
+            "total": 2,
+            "source_total": 314,
+            "matched_total": 2,
+            "offset": 0,
+            "limit": 20,
+            "page_no": 7,
+            "items": [{"chunk_id": "docsrc_7", "page_no": 7, "paragraph_id": "block:b7:window:1", "chunk_text": "第七页"}],
+        }
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api,
+            "resolve_current_source_run",
+            return_value={
+                "source_run_id": "source-current",
+                "parse_run_id": "parse-current",
+                "source_file_id": "file-current",
+            },
+        ), patch.object(api, "read_current_source_chunks", return_value=page) as read:
+            response = _client().get(
+                "/api/v1/document-distillation/documents/doc-1/source-chunks",
+                params={"page_no": 7},
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(7, read.call_args.kwargs["page_no"])
+        # A page filter is not a search: the two narrow the read independently.
+        self.assertEqual("", read.call_args.kwargs["q"])
+        self.assertEqual(7, response.json()["data"]["page_no"])
+        self.assertEqual(314, response.json()["data"]["source_total"])
+        conn.rollback.assert_called_once()
+        conn.commit.assert_not_called()
+
+    def test_source_chunks_reject_a_page_below_one_before_touching_the_database(self) -> None:
+        """Page 0 is not a page; it is refused at the edge, not read as 'no filter'."""
+        conn, ctx = self._source_chunk_conn()
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api, "resolve_current_source_run"
+        ) as resolve, patch.object(api, "read_current_source_chunks") as read:
+            client = _client()
+            zero = client.get("/api/v1/document-distillation/documents/doc-1/source-chunks", params={"page_no": 0})
+            negative = client.get("/api/v1/document-distillation/documents/doc-1/source-chunks", params={"page_no": -3})
+
+        self.assertEqual(422, zero.status_code, zero.text)
+        self.assertEqual(422, negative.status_code, negative.text)
+        resolve.assert_not_called()
+        read.assert_not_called()
+        conn.rollback.assert_not_called()
 
     def test_source_chunk_search_is_trimmed_bounded_and_read_only(self) -> None:
         conn, ctx = self._source_chunk_conn()

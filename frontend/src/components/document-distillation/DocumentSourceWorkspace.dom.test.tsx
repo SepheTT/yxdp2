@@ -36,6 +36,13 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 Object.defineProperty(globalThis, "React", { value: React, configurable: true });
 
 Object.defineProperty(dom.window.HTMLElement.prototype, "scrollIntoView", { value() {}, configurable: true });
+// jsdom computes no layout, so its own `scrollTop` always reads back 0 and could
+// never tell "the list was reset to the top" from "it was never scrolled".
+Object.defineProperty(dom.window.HTMLElement.prototype, "scrollTop", {
+  configurable: true,
+  get(this: HTMLElement & { __scrollTop?: number }) { return this.__scrollTop || 0; },
+  set(this: HTMLElement & { __scrollTop?: number }, value: number) { this.__scrollTop = value; },
+});
 Object.defineProperty(dom.window.HTMLElement.prototype, "focus", { value() {}, configurable: true });
 Object.defineProperty(dom.window.HTMLElement.prototype, "hasPointerCapture", { value() { return false; }, configurable: true });
 Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
@@ -67,8 +74,10 @@ Object.defineProperty(dom.window, "setInterval", {
 type Chunk = { chunk_id: string; page_no: number | null; paragraph_id: string; chunk_text: string };
 
 const SOURCE_CHUNKS: Chunk[] = [
-  { chunk_id: "c1", page_no: 3, paragraph_id: "block:b1:window:1", chunk_text: "妊娠期癫痫的诊断标准与评估量表。" },
+  { chunk_id: "c1", page_no: 1, paragraph_id: "block:b1:window:1", chunk_text: "妊娠期癫痫的诊断标准与评估量表。" },
+  { chunk_id: "c3", page_no: 3, paragraph_id: "block:b3:window:1", chunk_text: "第三页：治疗方案与剂量调整。" },
   { chunk_id: "c2", page_no: 12, paragraph_id: "block:b2:window:1", chunk_text: "监测要求：每 3 个月复查血药浓度。" },
+  { chunk_id: "c9", page_no: null, paragraph_id: "block:b9:window:1", chunk_text: "页码未知的补充说明。" },
 ];
 
 const sourceChunkRequests: string[] = [];
@@ -236,7 +245,16 @@ Object.defineProperty(globalThis, "fetch", {
         return errorResponse(409, "document_source_index_unavailable");
       }
       const q = url.searchParams.get("q") || "";
-      const matched = q ? SOURCE_CHUNKS.filter((chunk) => chunk.chunk_text.includes(q)) : SOURCE_CHUNKS;
+      const rawPageNo = url.searchParams.get("page_no");
+      // Mirrors the backend contract: a search is cross-page and drops the page
+      // filter; without a search the page filter selects one printed page and a
+      // chunk whose page is unknown belongs to none of them.
+      const matched = q
+        ? SOURCE_CHUNKS.filter((chunk) => chunk.chunk_text.includes(q))
+        : rawPageNo
+          ? SOURCE_CHUNKS.filter((chunk) => String(chunk.page_no) === rawPageNo)
+          : SOURCE_CHUNKS;
+      const filtered = Boolean(q || rawPageNo);
       const offset = Number(url.searchParams.get("offset") || 0);
       const limit = Number(url.searchParams.get("limit") || 20);
       return envelope({
@@ -244,15 +262,36 @@ Object.defineProperty(globalThis, "fetch", {
         source_run_id: "source-run-1",
         parse_run_id: "parse-run-1",
         source_total: 314,
-        matched_total: q ? matched.length : 314,
-        total: q ? matched.length : 314,
+        matched_total: filtered ? matched.length : 314,
+        total: filtered ? matched.length : 314,
         offset,
         limit,
+        page_no: rawPageNo ? Number(rawPageNo) : null,
         items: matched.slice(offset, offset + limit),
       });
     }
     if (url.pathname.endsWith("/library/files/file-1/download")) {
       return new Response("%PDF-1.4", { status: 200, headers: { "Content-Type": "application/pdf" } });
+    }
+    if (url.pathname.endsWith("/library/files/file-2")) {
+      return envelope({
+        file_id: "file-2",
+        original_name: "protocol.docx",
+        file_size_bytes: 1024,
+        visibility_scope: "user",
+        owner_user_id: "admin-1",
+        folder_id: null,
+        source_channel: "document_distillation",
+        lifecycle_status: "active",
+        created_at: "2026-07-26T00:00:00Z",
+        doc_id: null,
+        doc_type: null,
+        parse_status: "success",
+        index_status: "indexed",
+        is_searchable: true,
+        graph_status: null,
+        stored_file_exists: true,
+      });
     }
     if (url.pathname.endsWith("/library/files/file-1")) {
       return envelope({
@@ -333,6 +372,44 @@ Object.defineProperty(globalThis, "fetch", {
     throw new Error(`unexpected fetch: ${method} ${url.pathname}`);
   },
 });
+
+// The workbench's own PDF surface. `react-pdf`/`pdfjs-dist` need a real browser
+// (DOMMatrix, canvas, a worker) and cannot be loaded under jsdom at all, so the
+// renderer is stubbed at its module boundary. Everything this workspace owns —
+// which page is shown, what the page count is, what the chunk list asks for —
+// stays real production code.
+const REPORTED_PAGE_COUNT = 24;
+const canvasPath = require.resolve("./SourcePdfCanvas");
+require.cache[canvasPath] = {
+  id: canvasPath,
+  filename: canvasPath,
+  loaded: true,
+  exports: {
+    __esModule: true,
+    SourcePdfCanvas: ({
+      url,
+      pageNumber,
+      fitHeight,
+      onLoadSuccess,
+    }: { url: string; pageNumber: number; fitHeight: number; onLoadSuccess: (n: number) => void }) => {
+      // A real document reports its length once, when it loads.
+      React.useEffect(() => { onLoadSuccess(REPORTED_PAGE_COUNT); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+      return (
+        <div
+          data-testid="source-pdf-canvas"
+          data-page={String(pageNumber)}
+          data-url={url}
+          data-fit-height={String(fitHeight)}
+        />
+      );
+    },
+  },
+} as never;
+
+/** The single page the app is showing, as the viewer actually received it. */
+function renderedPdfPage(view: { getByTestId: (id: string) => HTMLElement }): string {
+  return view.getByTestId("source-pdf-canvas").getAttribute("data-page") || "";
+}
 
 // The page only needs the admin role; the real provider would drag in the app
 // router, and Header would need a SidebarProvider that this page never renders.
@@ -435,6 +512,14 @@ async function run() {
       assert.equal(text.includes(forbidden), false, `原文页 must not show 旧覆盖账本 copy: ${forbidden}`);
     }
 
+    // The very first chunk read is already bound to the page the source opens
+    // on — the list never starts as an unfiltered whole-document dump.
+    assert.equal(sourceChunkRequests.length, 1, "the list must not be read once unfiltered and again per page");
+    assert.ok(sourceChunkRequests[0].includes("page_no=1"), sourceChunkRequests[0]);
+    assert.ok(sourceChunkRequests[0].includes("offset=0"));
+    assert.equal((view.container.textContent || "").includes("第三页：治疗方案"), false, "another page's slices must not be listed");
+    assert.ok(view.getByText("正在显示第 1 页的原文切片"));
+
     // Typing alone must not query the backend; only the explicit search does.
     const requestsBeforeTyping = sourceChunkRequests.length;
     fireEvent.change(view.getByLabelText("搜索原文切片"), { target: { value: "监测要求" } });
@@ -442,9 +527,13 @@ async function run() {
     fireEvent.click(view.getByText("搜索"));
     await waitFor(() => assert.ok(view.getByText("监测要求：每 3 个月复查血药浓度。")));
     assert.ok(sourceChunkRequests.at(-1)?.includes("q=%E7%9B%91%E6%B5%8B%E8%A6%81%E6%B1%82"));
+    // A search is full-text and cross-page: page 12's slice is reachable from
+    // page 1 only because the page filter was dropped.
+    assert.equal(sourceChunkRequests.at(-1)?.includes("page_no"), false, "a search must not be narrowed to the current page");
     assert.equal((view.container.textContent || "").includes("妊娠期癫痫的诊断标准"), false);
     assert.ok(view.getByText("命中 1 条"));
     assert.ok(view.getByText("314 个原文切片已可检索"), "the source count is the run's, not the query's");
+    assert.ok(view.getByText(/全文搜索结果，跨所有页面/));
 
     // A query that matches nothing is an empty page, never "rebuild the index".
     fireEvent.change(view.getByLabelText("搜索原文切片"), { target: { value: "不存在的词" } });
@@ -453,21 +542,137 @@ async function run() {
     assert.equal(view.queryByTestId("document-source-chunk-rebuild"), null);
     assert.ok(view.getByText("314 个原文切片已可检索"));
 
-    // Two consecutive page jumps must really move the PDF, not just re-render.
+    // Clearing the search returns the list to the page the source is on.
     fireEvent.change(view.getByLabelText("搜索原文切片"), { target: { value: "" } });
     fireEvent.click(view.getByText("搜索"));
     await waitFor(() => assert.ok(view.getByTestId("document-source-locate-c1")));
-    await waitFor(() => assert.ok(view.container.querySelector("iframe")));
-    const firstFrame = view.container.querySelector("iframe")!;
-    fireEvent.click(view.getByTestId("document-source-locate-c1"));
-    await waitFor(() => assert.match(view.container.querySelector("iframe")!.getAttribute("src") || "", /#page=3/));
-    const thirdPageFrame = view.container.querySelector("iframe")!;
-    fireEvent.click(view.getByTestId("document-source-locate-c2"));
-    await waitFor(() => assert.match(view.container.querySelector("iframe")!.getAttribute("src") || "", /#page=12/));
-    assert.notEqual(view.container.querySelector("iframe"), thirdPageFrame, "the iframe must remount, not only get new props");
-    assert.notEqual(thirdPageFrame, firstFrame);
-    assert.equal((view.getByTestId("document-source-pdf-page").textContent || "").includes("/"), false, "an unknown page count must not be invented");
+    assert.ok(sourceChunkRequests.at(-1)?.includes("page_no=1"), sourceChunkRequests.at(-1));
+    assert.equal(sourceChunkRequests.at(-1)?.includes("q="), false);
 
+    // ── The application owns the current page ──────────────────────────
+    await waitFor(() => assert.equal(renderedPdfPage(view), "1"));
+    assert.equal(view.container.querySelector("iframe"), null, "no browser PDF frame may hold a second, invisible page state");
+    // The count is the document's, not an invention of the workspace.
+    assert.equal((view.getByTestId("document-source-pdf-page").textContent || "").trim(), `第 1 页 / 共 ${REPORTED_PAGE_COUNT} 页`);
+    assert.equal((view.getByTestId("document-source-pdf-prev") as HTMLButtonElement).disabled, true, "page 1 has no previous page");
+
+    // 下一页: the viewer and the list move together, from the top.
+    const listBox = view.getByTestId("document-source-chunk-scroll");
+    listBox.scrollTop = 640;
+    fireEvent.click(view.getByTestId("document-source-pdf-next"));
+    await waitFor(() => assert.equal(renderedPdfPage(view), "2"));
+    await waitFor(() => assert.ok(sourceChunkRequests.at(-1)?.includes("page_no=2")));
+    assert.ok(sourceChunkRequests.at(-1)?.includes("offset=0"), "a new page starts at the first slice");
+    await waitFor(() => assert.ok(view.getByTestId("document-source-chunk-empty")));
+    assert.equal(view.getByTestId("document-source-chunk-scroll").scrollTop, 0, "the list must return to its top");
+    assert.ok(view.getByText("正在显示第 2 页的原文切片"));
+
+    // The page box is the same app-owned state, not a third one.
+    fireEvent.change(view.getByLabelText("跳转到原文页码"), { target: { value: "3" } });
+    fireEvent.submit(view.getByLabelText("跳转到原文页码").closest("form") as HTMLFormElement);
+    await waitFor(() => assert.equal(renderedPdfPage(view), "3"));
+    await waitFor(() => assert.ok(view.getByText("第三页：治疗方案与剂量调整。")));
+    assert.ok(sourceChunkRequests.at(-1)?.includes("page_no=3"));
+
+    // 定位原文 drives that same state: the source moves to the slice's page and
+    // the list follows it.
+    fireEvent.click(view.getByTestId("document-source-locate-c3"));
+    await waitFor(() => assert.equal(renderedPdfPage(view), "3"));
+    fireEvent.change(view.getByLabelText("跳转到原文页码"), { target: { value: "12" } });
+    fireEvent.submit(view.getByLabelText("跳转到原文页码").closest("form") as HTMLFormElement);
+    await waitFor(() => assert.ok(view.getByTestId("document-source-locate-c2")));
+    fireEvent.click(view.getByTestId("document-source-locate-c2"));
+    await waitFor(() => assert.equal(renderedPdfPage(view), "12"));
+    assert.equal((view.getByTestId("document-source-pdf-page").textContent || "").trim(), `第 12 页 / 共 ${REPORTED_PAGE_COUNT} 页`);
+
+    // A page beyond the document cannot be reached at all.
+    fireEvent.change(view.getByLabelText("跳转到原文页码"), { target: { value: "9999" } });
+    fireEvent.submit(view.getByLabelText("跳转到原文页码").closest("form") as HTMLFormElement);
+    await waitFor(() => assert.equal(renderedPdfPage(view), String(REPORTED_PAGE_COUNT)));
+    assert.equal((view.getByTestId("document-source-pdf-next") as HTMLButtonElement).disabled, true);
+
+    // ── One bounded surface: each side scrolls inside its own box ───────
+    const root = view.getByTestId("document-source-workspace");
+    assert.match(root.className, /lg:h-\[var\(--source-workspace-height\)\]/);
+    assert.match(root.className, /lg:overflow-hidden/);
+    const measured = Number((root.getAttribute("style") || "").match(/--source-workspace-height:\s*(\d+(?:\.\d+)?)px/)?.[1]);
+    assert.ok(measured > 0, `the surface must be given a measured height, got ${root.getAttribute("style")}`);
+
+    const scrollRegion = view.getByTestId("document-source-chunk-scroll");
+    assert.match(scrollRegion.className, /overflow-y-auto/);
+    assert.equal(scrollRegion.getAttribute("tabindex"), "0", "the slice list needs its own focusable scroll region");
+    assert.ok(scrollRegion.getAttribute("aria-label"));
+    // The source pane is a sibling of that region, so scrolling slices can
+    // never scroll it away.
+    const surface = view.getByTestId("document-source-pdf-surface");
+    assert.equal(scrollRegion.contains(surface), false);
+    // Header, search and the current-page context stay outside the scroller.
+    assert.equal(scrollRegion.contains(view.getByLabelText("搜索原文切片")), false);
+    assert.equal(scrollRegion.contains(view.getByTestId("document-source-chunk-total")), false);
+    assert.equal(scrollRegion.contains(view.getByTestId("document-source-chunk-scope")), false);
+
+    // The surface's height comes from the viewport, not from the slice list: the
+    // empty page 24 and the populated page 1 measure exactly the same.
+    const styleOnEmptyPage = root.getAttribute("style");
+    fireEvent.change(view.getByLabelText("跳转到原文页码"), { target: { value: "1" } });
+    fireEvent.submit(view.getByLabelText("跳转到原文页码").closest("form") as HTMLFormElement);
+    await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
+    assert.equal(view.getByTestId("document-source-workspace").getAttribute("style"), styleOnEmptyPage);
+
+    cleanup();
+  }
+
+  // ── A search survives moving the source page; clearing it comes back ──
+  resetPageState();
+  {
+    const view = render(
+      <DocumentSourceWorkspace documentId="doc-1" sourceFileId="file-1" documentTitle="妊娠期用药共识" />,
+    );
+    await waitFor(() => assert.ok(view.getByTestId("document-source-locate-c1")));
+    fireEvent.change(view.getByLabelText("搜索原文切片"), { target: { value: "监测要求" } });
+    fireEvent.click(view.getByText("搜索"));
+    await waitFor(() => assert.ok(view.getByText("监测要求：每 3 个月复查血药浓度。")));
+
+    // Reading a cross-page hit next to its source page is the whole point of
+    // this surface: moving the viewer must not silently discard the hits.
+    const requestsBeforeLocate = sourceChunkRequests.length;
+    fireEvent.click(view.getByTestId("document-source-locate-c2"));
+    await waitFor(() => assert.equal(renderedPdfPage(view), "12"));
+    assert.equal(sourceChunkRequests.length, requestsBeforeLocate, "moving the page must not re-read while a search owns the list");
+    assert.ok(view.getByText("监测要求：每 3 个月复查血药浓度。"));
+
+    // Clearing the search returns the list to the page the source is now on.
+    fireEvent.change(view.getByLabelText("搜索原文切片"), { target: { value: "" } });
+    fireEvent.click(view.getByText("搜索"));
+    await waitFor(() => assert.ok(view.getByText("正在显示第 12 页的原文切片")));
+    assert.ok(sourceChunkRequests.at(-1)?.includes("page_no=12"), sourceChunkRequests.at(-1));
+    cleanup();
+  }
+
+  // ── No inline source: the list must not be trapped on a page ──────────
+  resetPageState();
+  {
+    let previewPages: number[] = [];
+    const view = render(
+      <DocumentSourceWorkspace
+        documentId="doc-1"
+        sourceFileId="file-2"
+        documentTitle="妊娠期用药共识"
+        onOpenFilePreview={(page) => previewPages.push(page)}
+      />,
+    );
+    await waitFor(() => assert.ok(view.getByTestId("document-source-file-fallback")));
+    await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
+    // Nothing on screen owns a page, so filtering by one could only hide
+    // slices the user has no control to reach.
+    assert.equal(sourceChunkRequests.length, 1);
+    assert.equal(sourceChunkRequests[0].includes("page_no"), false, sourceChunkRequests[0]);
+    assert.ok(view.getByText("正在显示全文的原文切片"));
+    assert.ok(view.getByText("页码未知的补充说明。"), "unknown-page slices stay reachable");
+    // 定位原文 keeps its existing external fallback.
+    fireEvent.click(view.getByTestId("document-source-locate-c2"));
+    assert.deepEqual(previewPages, [12]);
+    assert.equal(sourceChunkRequests.length, 1);
     cleanup();
   }
 

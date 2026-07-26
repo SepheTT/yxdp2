@@ -271,6 +271,7 @@ def read_current_source_chunks(
     offset: int = 0,
     limit: int = DEFAULT_SOURCE_CHUNK_PAGE_SIZE,
     q: str = "",
+    page_no: int | None = None,
 ) -> dict[str, Any]:
     """Read one page of a document's *current* source-run chunks. Read-only.
 
@@ -296,6 +297,15 @@ def read_current_source_chunks(
     unfiltered current source, and only that number decides whether the index is
     missing — a query that simply matches nothing is an empty result, not a
     broken document.
+
+    `page_no` narrows the same read to one printed page of the source, so the
+    caller can keep a side-by-side viewer and this list on the same page. It
+    composes with `q`, `offset` and `limit` as one filtered result set:
+    `matched_total`/`total` describe that filtered set, while `source_total`
+    keeps describing the unfiltered document. A chunk whose page is unknown
+    (`page_no IS NULL`) matches no page filter — it cannot be attributed to a
+    page, so it stays out of every page view rather than being shown on the
+    wrong one, and remains reachable through an unfiltered read or a search.
     """
     run_id = str(source_run_id or "").strip()
     parse_id = str(parse_run_id or "").strip()
@@ -330,13 +340,20 @@ def read_current_source_chunks(
         # show. The index has to be rebuilt instead.
         raise ValueError("document_source_index_unavailable")
 
+    # One filter clause and one parameter tuple, shared by the count and the
+    # page, so the two can never describe different result sets.
+    clauses: list[str] = []
+    params: list[Any] = []
     if query_text:
-        text_filter = " AND c.chunk_text ILIKE %s ESCAPE '\\'"
-        filter_params: tuple = (_like_pattern(query_text),)
-    else:
-        text_filter = ""
-        filter_params = ()
-    matched_total = source_total if not query_text else _count(text_filter, identity + filter_params)
+        clauses.append(" AND c.chunk_text ILIKE %s ESCAPE '\\'")
+        params.append(_like_pattern(query_text))
+    page_filter = None if page_no is None else int(page_no)
+    if page_filter is not None:
+        clauses.append(" AND c.page_no=%s")
+        params.append(page_filter)
+    text_filter = "".join(clauses)
+    filter_params: tuple = tuple(params)
+    matched_total = source_total if not text_filter else _count(text_filter, identity + filter_params)
 
     rows = fetch_all(
         conn,
@@ -392,6 +409,9 @@ def read_current_source_chunks(
         "matched_total": matched_total,
         "offset": start,
         "limit": page_size,
+        # Echoes the page this read was filtered by (`None` = the whole source),
+        # so a client cannot mistake a stale response for the page it is on.
+        "page_no": page_filter,
         "items": [
             {
                 "chunk_id": str(row.get("chunk_id") or ""),
