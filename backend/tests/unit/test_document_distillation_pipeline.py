@@ -1577,5 +1577,36 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertTrue((self.run_dir / "attempts" / "2" / "units" / unit_id / "calls" / "1" / "model_receipt.json").exists())
 
 
+class EnqueueDocumentDistillationTests(unittest.IsolatedAsyncioTestCase):
+    """Enqueue must not report a run as active before Redis is actually reachable."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.run_dir = Path(self.tmp.name) / "run-enqueue"
+        self.run_dir.mkdir()
+        pipeline.write_state(self.run_dir, attempt_no=1, stage="prepared", status="prepared")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    async def test_redis_connection_failure_leaves_run_prepared(self):
+        import arq.connections
+
+        async def failing_create_pool(*_args, **_kwargs):
+            raise OSError("redis unavailable")
+
+        with patch.object(pipeline, "resolve_run_dir", return_value=self.run_dir), patch.object(
+            arq.connections, "create_pool", failing_create_pool
+        ):
+            with self.assertRaises(OSError):
+                await pipeline.enqueue_document_distillation(self.run_dir.name)
+
+        state = pipeline.load_state(self.run_dir)
+        self.assertEqual("prepared", state["stage"])
+        self.assertEqual("prepared", state["status"])
+        self.assertEqual("", state["job_id"])
+        self.assertEqual(1, state["attempt_no"])
+
+
 if __name__ == "__main__":
     unittest.main()

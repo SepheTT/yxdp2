@@ -30,6 +30,21 @@ Object.defineProperty(globalThis, "localStorage", {
   configurable: true,
 });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+// Next compiles JSX with the automatic runtime; this harness uses the classic
+// one, so shared components that do not import React need it in scope here.
+Object.defineProperty(globalThis, "React", { value: React, configurable: true });
+
+// Intervals the list page registers, plus their handlers, so background polling
+// is observable instead of timing-dependent.
+const pollHandlers: Array<{ delay: number; handler: () => void }> = [];
+const realSetInterval = dom.window.setInterval.bind(dom.window);
+Object.defineProperty(dom.window, "setInterval", {
+  value: (handler: TimerHandler, delay?: number, ...rest: unknown[]) => {
+    if (typeof handler === "function") pollHandlers.push({ delay: Number(delay || 0), handler: handler as () => void });
+    return realSetInterval(handler as never, delay as never, ...(rest as never[]));
+  },
+  configurable: true,
+});
 
 Object.defineProperty(dom.window.HTMLElement.prototype, "scrollIntoView", { value() {}, configurable: true });
 Object.defineProperty(dom.window.HTMLElement.prototype, "focus", { value() {}, configurable: true });
@@ -135,10 +150,42 @@ function coverage() {
   };
 }
 
+function workspaceRun(overrides: Record<string, unknown> = {}) {
+  return {
+    run_id: "run-1",
+    parse_strategy: "mineru_table_first",
+    source_title: "文档",
+    source_authority: "专业学会",
+    source_doc_type: "review_consensus",
+    artifact_mode: "targeted_derivation_v1",
+    run_kind: "targeted_derivation",
+    stage: "distilling",
+    status: "running",
+    next_action: "refresh",
+    blocking_reasons: [],
+    progress_percent: 40,
+    completed_units: 4,
+    total_units: 10,
+    candidate_count: 0,
+    decided_count: 0,
+    accepted_count: 0,
+    updated_at: "2026-07-26T00:00:00Z",
+    needs_attention: false,
+    ...overrides,
+  };
+}
+
+let workspaceListPayload: Record<string, unknown> = { documents: [], unregistered_runs: [] };
+let workspaceListRequests = 0;
+
 Object.defineProperty(globalThis, "fetch", {
   configurable: true,
   value: async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    if (url.pathname.endsWith("/document-distillation/workspace")) {
+      workspaceListRequests += 1;
+      return envelope(workspaceListPayload);
+    }
     if (url.pathname.endsWith("/document-distillation/models")) {
       return envelope({ models: [{ model_id: "model-1", model_alias: "strong-model", display_name: "高质量模型" }] });
     }
@@ -254,6 +301,49 @@ Object.defineProperty(globalThis, "fetch", {
   },
 });
 
+// The list page only needs the admin role and a router; the real providers drag
+// in the app router and a SidebarProvider this page never renders.
+const authPath = require.resolve("../../lib/auth-context");
+require.cache[authPath] = {
+  id: authPath,
+  filename: authPath,
+  loaded: true,
+  exports: { useAuth: () => ({ user: { role: "admin", user_id: "admin-1" } }) },
+} as never;
+
+const headerPath = require.resolve("../layout/header");
+require.cache[headerPath] = {
+  id: headerPath,
+  filename: headerPath,
+  loaded: true,
+  exports: { Header: ({ children }: { children?: React.ReactNode }) => <div>{children}</div> },
+} as never;
+
+const linkPath = require.resolve("next/link");
+require.cache[linkPath] = {
+  id: linkPath,
+  filename: linkPath,
+  loaded: true,
+  exports: {
+    __esModule: true,
+    default: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) =>
+      <a href={href} {...rest}>{children}</a>,
+  },
+} as never;
+
+const navigationPath = require.resolve("next/navigation");
+require.cache[navigationPath] = {
+  id: navigationPath,
+  filename: navigationPath,
+  loaded: true,
+  exports: {
+    useParams: () => ({}),
+    useSearchParams: () => new URLSearchParams(),
+    useRouter: () => ({ replace: () => {}, push: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+    usePathname: () => "/document-distillation",
+  },
+} as never;
+
 async function chooseSelectOption(trigger: HTMLElement, label: string) {
   const { fireEvent, waitFor, within } = await import("@testing-library/react");
   fireEvent.pointerDown(trigger, { button: 0, buttons: 1, ctrlKey: false, pointerType: "mouse" });
@@ -262,7 +352,7 @@ async function chooseSelectOption(trigger: HTMLElement, label: string) {
 }
 
 async function run() {
-  const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
+  const { act, cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
   const { DocumentDistillationIntakeDialog } = await import("./DocumentDistillationIntakeDialog");
   const { DocumentContentReview } = await import("./DocumentContentReview");
   const { CurrentDerivedDocumentView } = await import("./CurrentDerivedDocumentView");
@@ -308,6 +398,7 @@ async function run() {
         source_authority: "专业学会",
         source_doc_type: "review_consensus",
         artifact_mode: "scope_driven_v1",
+        run_kind: "legacy_full",
         stage: "staging_ready",
         status: "completed",
         next_action: "review_content",
@@ -346,6 +437,7 @@ async function run() {
             source_authority: "专业学会",
             source_doc_type: "review_consensus",
             artifact_mode: "scope_driven_v1",
+            run_kind: "legacy_full",
             stage: "completed",
             status: "completed",
             next_action: "review_content",
@@ -378,6 +470,7 @@ async function run() {
             source_authority: "专业学会",
             source_doc_type: "review_consensus",
             artifact_mode: "scope_driven_v1",
+            run_kind: "legacy_full",
             stage: "completed",
             status: "completed",
             next_action: "review_content",
@@ -503,6 +596,152 @@ async function run() {
   assert.equal(currentDerived.queryByText("不采用"), null);
   assert.equal(currentDerived.queryByText("稍后处理"), null);
   assert.equal(currentDerived.queryByText("编辑后保留"), null);
+  cleanup();
+
+  // ── 文档知识列表: one table, structured filters, real background progress ──
+  const { default: DocumentDistillationListPage } = await import("../../app/(admin)/document-distillation/page");
+  workspaceListPayload = {
+    documents: [
+      {
+        document_id: "doc-review",
+        title: "待审核共识",
+        source_authority: "专业学会",
+        current_version_number: null,
+        derivation_run: workspaceRun({
+          run_id: "run-review",
+          stage: "completed",
+          status: "completed",
+          targeted_status: "review_pending",
+          objective_text: "整理不良反应处置",
+          completed_units: 10,
+          total_units: 10,
+        }),
+        // Deliberately unrelated display copy: filters must not read it.
+        current_task: "查看文档",
+        pending_review_count: 5,
+        open_feedback_count: 0,
+        chat_status: "ready",
+        source_status: "ready",
+        derivation_status: "review_pending",
+        updated_at: "2026-07-20T00:00:00Z",
+      },
+      {
+        document_id: "doc-running",
+        title: "整理中的共识",
+        source_authority: "专业学会",
+        current_version_number: null,
+        derivation_run: workspaceRun({
+          run_id: "run-running",
+          objective_text: "提取诊断标准、评估量表、治疗方案与监测要求",
+        }),
+        current_task: "查看文档",
+        pending_review_count: 0,
+        open_feedback_count: 0,
+        chat_status: "ready",
+        source_status: "ready",
+        derivation_status: "running",
+        updated_at: "2026-07-26T00:00:00Z",
+      },
+    ],
+    unregistered_runs: [],
+  };
+  pollHandlers.length = 0;
+  const listPage = render(<DocumentDistillationListPage />);
+  await waitFor(() => assert.ok(listPage.getByText("整理中的共识")));
+
+  // Counts sit on the filters themselves.
+  assert.match(listPage.getByTestId("document-workspace-filter-all").textContent || "", /全部\s*2/);
+  assert.match(listPage.getByTestId("document-workspace-filter-running").textContent || "", /整理中\s*1/);
+  assert.match(listPage.getByTestId("document-workspace-filter-review").textContent || "", /待审核\s*1/);
+  assert.match(listPage.getByTestId("document-workspace-filter-attention").textContent || "", /需处理\s*0/);
+
+  // Objective and progress come from the run itself.
+  const runningRow = listPage.getByText("整理中的共识").closest("tr")!;
+  assert.match(runningRow.textContent || "", /提取诊断标准、评估量表、治疗方案与监测要求/);
+  assert.match(runningRow.textContent || "", /已完成 4\/10 个原文单元/);
+  assert.match(runningRow.textContent || "", /可问答/);
+
+  // Newest first, regardless of the order the API returned.
+  const titles = [...listPage.container.querySelectorAll("tbody tr")].map((row) => row.querySelector("a")?.textContent || "");
+  assert.deepEqual(titles, ["整理中的共识", "待审核共识"]);
+
+  fireEvent.click(listPage.getByTestId("document-workspace-filter-running"));
+  await waitFor(() => assert.equal(listPage.queryByText("待审核共识"), null));
+  assert.ok(listPage.getByText("整理中的共识"));
+  fireEvent.click(listPage.getByTestId("document-workspace-filter-all"));
+  await waitFor(() => assert.ok(listPage.getByText("待审核共识")));
+
+  // An active stage polls; the refresh is silent, so the rows already on screen
+  // never flash back to a full-table loading placeholder.
+  const poll = pollHandlers.find((entry) => entry.delay === 5000);
+  assert.ok(poll, "an active derivation stage must keep the list refreshing");
+  const requestsBeforePoll = workspaceListRequests;
+  await act(async () => { poll!.handler(); });
+  assert.ok(listPage.getByText("整理中的共识"), "rows stay in the DOM during a silent refresh");
+  assert.equal(listPage.queryByText("正在加载文档…"), null);
+  await waitFor(() => assert.equal(workspaceListRequests, requestsBeforePoll + 1));
+  assert.ok(listPage.getByText("整理中的共识"));
+  cleanup();
+
+  // Nothing active: no polling at all.
+  workspaceListPayload = {
+    documents: [{
+      document_id: "doc-prepared",
+      title: "等待开始的共识",
+      source_authority: "专业学会",
+      current_version_number: null,
+      // A scoped draft already knows how many units it will cover, so total_units
+      // is set here on purpose: 等待开始 must win over 已完成 0/8.
+      derivation_run: workspaceRun({ run_id: "run-prepared", stage: "prepared", status: "prepared", targeted_status: "prepared", completed_units: 0, total_units: 8, progress_percent: 0 }),
+      current_task: "查看文档",
+      pending_review_count: 0,
+      open_feedback_count: 0,
+      chat_status: "ready",
+      source_status: "ready",
+      derivation_status: "prepared",
+      updated_at: "2026-07-26T00:00:00Z",
+    }],
+    unregistered_runs: [],
+  };
+  pollHandlers.length = 0;
+  const preparedList = render(<DocumentDistillationListPage />);
+  await waitFor(() => assert.ok(preparedList.getByText("等待开始的共识")));
+  const preparedRow = preparedList.getByText("等待开始的共识").closest("tr")!;
+  assert.match(preparedRow.textContent || "", /等待开始/);
+  assert.equal((preparedRow.textContent || "").includes("已完成 0/8"), false, "a run nothing has started must not read as 0 done");
+  assert.match(preparedList.getByTestId("document-workspace-filter-running").textContent || "", /整理中\s*1/);
+  assert.equal(pollHandlers.some((entry) => entry.delay === 5000), false, "prepared waits for a person, it must not poll");
+  cleanup();
+
+  // The real post-enqueue transition: the summary still reports prepared while a
+  // worker is already advancing the run, so the stage decides both the copy and
+  // the polling. Same total_units as the row above, opposite reading.
+  workspaceListPayload = {
+    documents: [{
+      document_id: "doc-queued",
+      title: "刚入队的共识",
+      source_authority: "专业学会",
+      current_version_number: null,
+      derivation_run: workspaceRun({ run_id: "run-queued", stage: "queued", status: "queued", targeted_status: "prepared", completed_units: 0, total_units: 8, progress_percent: 0 }),
+      current_task: "查看文档",
+      pending_review_count: 0,
+      open_feedback_count: 0,
+      chat_status: "ready",
+      source_status: "ready",
+      derivation_status: "prepared",
+      updated_at: "2026-07-26T00:00:00Z",
+    }],
+    unregistered_runs: [],
+  };
+  pollHandlers.length = 0;
+  const queuedList = render(<DocumentDistillationListPage />);
+  await waitFor(() => assert.ok(queuedList.getByText("刚入队的共识")));
+  const queuedRow = queuedList.getByText("刚入队的共识").closest("tr")!;
+  assert.match(queuedRow.textContent || "", /整理中/, "an enqueued run is being worked on, not waiting for a person");
+  assert.equal((queuedRow.textContent || "").includes("等待开始"), false);
+  assert.match(queuedRow.textContent || "", /已完成 0\/8 个原文单元/, "a running run shows its real counters, 0/N included");
+  assert.match(queuedList.getByTestId("document-workspace-filter-running").textContent || "", /整理中\s*1/);
+  assert.ok(pollHandlers.some((entry) => entry.delay === 5000), "an active stage must keep the list refreshing");
   cleanup();
 
   console.log("DocumentDistillationProductUx DOM test: passed");

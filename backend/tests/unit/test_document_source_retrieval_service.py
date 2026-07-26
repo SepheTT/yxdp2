@@ -518,6 +518,78 @@ class CurrentDocumentSourceChunkReaderTest(_SourceChunkFixture, unittest.TestCas
         self.assertEqual(4, len(capped["items"]))
         self.assertEqual(first["items"], repeated["items"])
 
+    def test_search_stays_inside_the_current_run_and_reports_both_totals(self) -> None:
+        with get_conn() as conn:
+            hit = self._read(conn, offset=0, limit=100, q="第三页")
+            superseded = self._read(conn, offset=0, limit=100, q="旧版本")
+            conn.rollback()
+        self.assertEqual(4, hit["source_total"])
+        self.assertEqual(2, hit["matched_total"])
+        self.assertEqual(hit["matched_total"], hit["total"])
+        self.assertEqual(
+            ["第三页第二窗口", "第三页第十窗口"],
+            [item["chunk_text"] for item in hit["items"]],
+        )
+        # The superseded run holds the only chunk that matches this query, and it
+        # must stay invisible — a zero-hit page, not a leak.
+        self.assertEqual(4, superseded["source_total"])
+        self.assertEqual(0, superseded["matched_total"])
+        self.assertEqual(0, superseded["total"])
+        self.assertEqual([], superseded["items"])
+
+    def test_query_constrains_the_count_and_the_page_together(self) -> None:
+        with get_conn() as conn:
+            first = self._read(conn, offset=0, limit=1, q="第三页")
+            second = self._read(conn, offset=1, limit=1, q="第三页")
+            beyond = self._read(conn, offset=2, limit=1, q="第三页")
+            conn.rollback()
+        for page in (first, second, beyond):
+            self.assertEqual(2, page["matched_total"])
+            self.assertEqual(2, page["total"])
+            self.assertEqual(4, page["source_total"])
+        self.assertEqual(["第三页第二窗口"], [item["chunk_text"] for item in first["items"]])
+        self.assertEqual(["第三页第十窗口"], [item["chunk_text"] for item in second["items"]])
+        self.assertEqual([], beyond["items"])
+
+    def test_blank_query_keeps_the_unfiltered_order_and_pagination(self) -> None:
+        with get_conn() as conn:
+            plain = self._read(conn, offset=0, limit=100)
+            blank = self._read(conn, offset=0, limit=100, q="   ")
+            paged = self._read(conn, offset=2, limit=2, q="")
+            conn.rollback()
+        self.assertEqual(plain["items"], blank["items"])
+        self.assertEqual(4, blank["source_total"])
+        self.assertEqual(4, blank["matched_total"])
+        self.assertEqual(4, blank["total"])
+        self.assertEqual(["第三页第二窗口", "第三页第十窗口"], [item["chunk_text"] for item in paged["items"]])
+
+    def test_pattern_and_quote_characters_are_matched_literally(self) -> None:
+        with get_conn() as conn:
+            self._index(
+                conn,
+                self.new_run_id,
+                self.new_file_id,
+                [
+                    (3, "block:pct:window:1", "缓解率 100% 的人群"),
+                    (3, "block:und:window:1", "字段 a_b 的说明"),
+                    (3, "block:quo:window:1", "含 '; DROP TABLE files; -- 的文本"),
+                ],
+            )
+            percent = self._read(conn, offset=0, limit=100, q="100%")
+            underscore = self._read(conn, offset=0, limit=100, q="a_b")
+            wildcard_only = self._read(conn, offset=0, limit=100, q="%")
+            injection = self._read(conn, offset=0, limit=100, q="'; DROP TABLE files; --")
+            still_there = fetch_one(conn, "SELECT COUNT(*) AS n FROM files")["n"]
+            conn.rollback()
+        self.assertEqual(["缓解率 100% 的人群"], [item["chunk_text"] for item in percent["items"]])
+        self.assertEqual(["字段 a_b 的说明"], [item["chunk_text"] for item in underscore["items"]])
+        # A bare `%` is a character to look for, not "match everything".
+        self.assertEqual(1, wildcard_only["matched_total"])
+        self.assertEqual(7, wildcard_only["source_total"])
+        self.assertEqual(["含 '; DROP TABLE files; -- 的文本"], [item["chunk_text"] for item in injection["items"]])
+        # The quoted text stayed a value: the schema it names is untouched.
+        self.assertGreaterEqual(still_there, 2)
+
     def test_zero_current_chunks_fails_closed_instead_of_showing_an_empty_document(self) -> None:
         with get_conn() as conn:
             execute(
@@ -527,8 +599,13 @@ class CurrentDocumentSourceChunkReaderTest(_SourceChunkFixture, unittest.TestCas
             )
             with self.assertRaises(ValueError) as caught:
                 self._read(conn, offset=0, limit=20)
+            # A search over a genuinely empty source keeps the same fail-closed
+            # meaning; only a zero-hit query over a real source is an empty page.
+            with self.assertRaises(ValueError) as searched:
+                self._read(conn, offset=0, limit=20, q="第一段")
             conn.rollback()
         self.assertEqual("document_source_index_unavailable", str(caught.exception))
+        self.assertEqual("document_source_index_unavailable", str(searched.exception))
 
     def test_an_unresolved_source_identity_is_refused_before_any_query(self) -> None:
         with get_conn() as conn:
@@ -546,6 +623,7 @@ class CurrentDocumentSourceChunkReaderTest(_SourceChunkFixture, unittest.TestCas
         with get_conn() as conn:
             before = fetch_one(conn, f"SELECT COUNT(*) AS n FROM {table_name}")["n"]
             self._read(conn, offset=0, limit=100)
+            self._read(conn, offset=0, limit=100, q="第三页")
             after = fetch_one(conn, f"SELECT COUNT(*) AS n FROM {table_name}")["n"]
             blocks = fetch_one(
                 conn,

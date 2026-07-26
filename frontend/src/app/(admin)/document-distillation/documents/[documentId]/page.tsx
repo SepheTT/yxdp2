@@ -25,10 +25,18 @@ import { DocumentDistillationIntakeDialog } from "@/components/document-distilla
 import {
   buildDocumentWorkbenchBackTarget,
   buildDocumentWorkbenchDocumentUrl,
+  documentWorkbenchTabLabel,
+  getVisibleDocumentWorkbenchTabs,
+  isDocumentDerivationRunActive,
   parseDocumentWorkbenchEntry,
+  resolveDocumentWorkbenchTab,
+  shouldOfferLegacyFullRunEntry,
+  type DocumentWorkbenchTab,
 } from "@/lib/document-distillation-workbench";
 import { DocumentDistillationOverview } from "@/components/document-distillation/DocumentDistillationOverview";
 import { DocumentFeedbackWorkspace } from "@/components/document-distillation/DocumentFeedbackWorkspace";
+import { DocumentSourceWorkspace } from "@/components/document-distillation/DocumentSourceWorkspace";
+import { DocumentTargetedProgressBanner } from "@/components/document-distillation/DocumentTargetedProgressBanner";
 import { DocumentVersionPanel } from "@/components/document-distillation/DocumentVersionPanel";
 import { TargetedDerivationDialog } from "@/components/document-distillation/TargetedDerivationDialog";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
@@ -39,16 +47,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { documentDistillationTaskLabel, formatDocumentDistillationTime } from "@/lib/document-distillation-workbench";
 
-type Tab = "overview" | "coverage" | "review" | "derived" | "feedback" | "versions";
-
-const TABS: Array<[Tab, string]> = [
-  ["overview", "原文"],
-  ["coverage", "原文结构"],
-  ["review", "整理草稿"],
-  ["derived", "当前整理结果"],
-  ["feedback", "问题反馈"],
-  ["versions", "发布版本"],
-];
+const DERIVATION_POLL_INTERVAL_MS = 3000;
 
 export default function DocumentDistillationDocumentPage() {
   const params = useParams();
@@ -61,7 +60,6 @@ export default function DocumentDistillationDocumentPage() {
   const entrySource = parseDocumentWorkbenchEntry(searchParams);
   const backTarget = buildDocumentWorkbenchBackTarget(entrySource);
   const requestedTab = String(searchParams.get("tab") || "overview");
-  const tab: Tab = TABS.some(([value]) => value === requestedTab) ? requestedTab as Tab : "overview";
   const requestedRunId = searchParams.get("run") || "";
   const tableId = searchParams.get("table") || undefined;
   const caseId = searchParams.get("case") || undefined;
@@ -69,6 +67,7 @@ export default function DocumentDistillationDocumentPage() {
   const [detail, setDetail] = useState<DocumentWorkspaceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [previewFile, setPreviewFile] = useState<LibraryFile | null>(null);
   const [previewPage, setPreviewPage] = useState(1);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -105,6 +104,15 @@ export default function DocumentDistillationDocumentPage() {
     return () => window.clearInterval(timer);
   }, [detail?.source_status, refresh]);
 
+  const derivationActive = isDocumentDerivationRunActive(detail?.derivation_run);
+  useEffect(() => {
+    // Only a stage the pipeline is actually advancing is polled. `prepared`
+    // waits for the user, so polling it would never end.
+    if (!derivationActive) return;
+    const timer = window.setInterval(() => void refresh(), DERIVATION_POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [derivationActive, refresh]);
+
   const activeRun = useMemo(() => {
     if (!detail) return null;
     return detail.runs.find((run) => run.run_id === requestedRunId)
@@ -115,7 +123,27 @@ export default function DocumentDistillationDocumentPage() {
       || null;
   }, [detail, requestedRunId]);
 
-  function openTab(next: Tab, additions?: Record<string, string | undefined>) {
+  const openFeedbackCount = useMemo(() => detail?.remediation_cases.filter((item) => !["resolved", "dismissed"].includes(item.status)).length || 0, [detail]);
+  const draftRun = useMemo(() => {
+    const run = detail?.derivation_run;
+    return run && ["prepared", "running", "review_pending", "partially_failed", "source_stale"].includes(String(run.targeted_status || ""))
+      ? run
+      : null;
+  }, [detail?.derivation_run]);
+
+  // The visible tabs and the tab a URL resolves to come from one pure function
+  // pair, used here in production — not a helper the tests own alone.
+  const visibleTabs = useMemo(
+    () => getVisibleDocumentWorkbenchTabs({
+      hasReviewableDraft: Boolean(draftRun?.review_ready),
+      hasCurrentVersion: Boolean(detail?.current_version),
+    }),
+    [draftRun?.review_ready, detail?.current_version],
+  );
+  const tab: DocumentWorkbenchTab = resolveDocumentWorkbenchTab(requestedTab, visibleTabs);
+  const showLegacyEntry = shouldOfferLegacyFullRunEntry(activeRun);
+
+  function openTab(next: DocumentWorkbenchTab, additions?: Record<string, string | undefined>) {
     router.replace(
       buildDocumentWorkbenchDocumentUrl(documentId, entrySource, {
         tab: next,
@@ -189,10 +217,14 @@ export default function DocumentDistillationDocumentPage() {
     const retry = draftRun.targeted_status === "partially_failed";
     setBusyAction("resume");
     setError("");
+    setNotice("");
     try {
+      // Recovery only ever starts/retries the run that already exists.
       await startDocumentDistillationRun(draftRun.run_id, retry);
       await refresh();
-      openTab("review", { run: draftRun.run_id });
+      // Staying on 原文 is the point: the run is a background task, and the
+      // review page has nothing in it until the run produces candidates.
+      setNotice("已开始整理，任务会在后台继续，你可以继续阅读或离开页面。");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -200,15 +232,9 @@ export default function DocumentDistillationDocumentPage() {
     }
   }
 
-  const openFeedbackCount = useMemo(() => detail?.remediation_cases.filter((item) => !["resolved", "dismissed"].includes(item.status)).length || 0, [detail]);
-  const draftRun = useMemo(() => {
-    const run = detail?.derivation_run;
-    return run && ["prepared", "running", "review_pending", "partially_failed", "source_stale"].includes(String(run.targeted_status || ""))
-      ? run
-      : null;
-  }, [detail?.derivation_run]);
-
   if (!user || user.role !== "admin") return null;
+
+  const sourceFileId = detail?.current_source?.source_file_id || detail?.source_run?.source_file_id || null;
 
   return <>
     <Header fixed>
@@ -220,6 +246,7 @@ export default function DocumentDistillationDocumentPage() {
     </Header>
     <Main className="gap-0 px-0 py-0">
       {error ? <div className="border-b border-danger-border bg-danger-bg px-5 py-3 text-sm text-danger-fg">{error}</div> : null}
+      {notice ? <div className="border-b bg-surface-subtle px-5 py-3 text-sm" data-testid="document-notice">{notice}</div> : null}
       {loading ? <div className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载文档…</div> : detail ? <>
         <section className="flex flex-wrap items-start gap-4 border-b px-5 py-4">
           <div className="w-full lg:min-w-0 lg:flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.chat_status === "ready" ? <Badge variant="success">原文可问答</Badge> : detail.source_status === "processing" ? <Badge variant="secondary">原文解析中</Badge> : <Badge variant="warning">原文处理失败</Badge>}{detail.chat_status === "ready" && detail.source_status === "processing" ? <Badge variant="secondary">新版本解析中</Badge> : null}{detail.chat_status === "ready" && detail.source_status === "failed" ? <Badge variant="warning">新版本处理失败</Badge> : null}{detail.current_version ? <Badge variant="outline">已有整理结果 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">未创建整理结果</Badge>}{draftRun ? <Badge variant="outline">有整理草稿</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{detail.chat_status === "ready" && detail.source_status !== "processing" && detail.source_status !== "failed" ? "上传解析后的原文已经可以直接检索；定向整理是可选操作。" : documentDistillationTaskLabel(detail.current_task)}</p></div>
@@ -227,16 +254,29 @@ export default function DocumentDistillationDocumentPage() {
           {detail.chat_status === "ready" ? <Button variant="outline" onClick={() => void openCurrentVersionChat()}><MessageSquareText className="size-4" />问这份文档</Button> : null}
           {detail.chat_status !== "ready" && detail.source_run?.stage === "source_index_failed" ? <Button variant="outline" disabled={busyAction === "source-index"} onClick={() => void retrySourceIndex()}>重新建立索引</Button> : null}
           {draftRun?.targeted_status === "source_stale" ? <Button variant="outline" disabled={busyAction === "discard"} onClick={() => void discardStaleDraft()}>放弃失效草稿</Button> : null}
-          {draftRun?.targeted_status === "partially_failed" ? <Button disabled={busyAction === "resume"} onClick={() => void resumeDraft()}>只重试失败范围</Button> : null}
-          {draftRun?.targeted_status === "prepared" ? <Button disabled={busyAction === "resume"} onClick={() => void resumeDraft()}>开始整理</Button> : null}
-          {draftRun && !["prepared", "partially_failed", "source_stale"].includes(String(draftRun.targeted_status || "")) ? <Button onClick={() => openTab("review", { run: draftRun.run_id })}>继续现有整理</Button> : !draftRun ? <TargetedDerivationDialog
+          {/* Enqueue flips the pipeline stage to `queued` before the worker rewrites
+              the targeted manifest, so a just-started or just-retried run really is
+              prepared/partially_failed + queued for a moment. The stage decides: a
+              run a worker is already moving must not still offer 开始整理 or
+              只重试失败范围 next to its progress. */}
+          {draftRun?.targeted_status === "partially_failed" && !derivationActive ? <Button data-testid="retry-failed-scope" disabled={busyAction === "resume"} onClick={() => void resumeDraft()}>只重试失败范围</Button> : null}
+          {draftRun?.targeted_status === "prepared" && !derivationActive ? <Button data-testid="resume-prepared-run" disabled={busyAction === "resume"} onClick={() => void resumeDraft()}>开始整理</Button> : null}
+          {draftRun?.review_ready ? <Button onClick={() => openTab("review", { run: draftRun.run_id })}>审核整理结果</Button> : null}
+          {!draftRun ? <TargetedDerivationDialog
             documentId={documentId}
             currentVersionId={detail.current_version?.version_id || null}
             hasCurrentDerived={Boolean(detail.current_version)}
             disabled={detail.chat_status !== "ready" || detail.source_status === "processing"}
-            onStarted={async (runId) => {
+            onStarted={async () => {
+              setError("");
               await refresh();
-              router.replace(buildDocumentWorkbenchDocumentUrl(documentId, entrySource, { tab: "review", run: runId }));
+              setNotice("已开始整理，任务会在后台继续，你可以继续阅读或离开页面。");
+            }}
+            onCreatedButNotStarted={async () => {
+              setNotice("");
+              // The draft survived; the page now shows its own 开始整理.
+              await refresh();
+              setError("整理草稿已保存，但没有排入后台队列。可以在本页重新开始。");
             }}
           /> : null}
           <DocumentDistillationIntakeDialog
@@ -255,13 +295,30 @@ export default function DocumentDistillationDocumentPage() {
           <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-right text-xs text-muted-foreground"><span>待审核</span><strong className="text-foreground">{Math.max(0, (draftRun?.candidate_count || 0) - (draftRun?.decided_count || 0))}</strong><span>未处理反馈</span><strong className="text-foreground">{openFeedbackCount}</strong></div>
         </section>
 
+        {derivationActive ? <DocumentTargetedProgressBanner
+          objectiveText={detail.derivation_run?.objective_text}
+          completedUnits={detail.derivation_run?.completed_units}
+          totalUnits={detail.derivation_run?.total_units}
+          progressPercent={detail.derivation_run?.progress_percent}
+        /> : null}
+
         <nav className="flex overflow-x-auto border-b px-5" aria-label="文档工作台页面">
-          {TABS.map(([value, label]) => <button key={value} type="button" className={`shrink-0 border-b-2 px-4 py-3 text-sm ${tab === value ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`} onClick={() => openTab(value)}>{label}{value === "feedback" && openFeedbackCount ? ` (${openFeedbackCount})` : ""}</button>)}
+          {visibleTabs.map((value) => <button key={value} type="button" className={`shrink-0 border-b-2 px-4 py-3 text-sm ${tab === value ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`} onClick={() => openTab(value)}>{documentWorkbenchTabLabel(value)}{value === "feedback" && openFeedbackCount ? ` (${openFeedbackCount})` : ""}</button>)}
         </nav>
 
-        {tab === "overview" ? <DocumentDistillationOverview run={detail.source_run} currentVersionRunId={undefined} onChanged={refresh} onOpenReview={() => openTab("review")} onOpenCoverage={() => openTab("coverage")} /> : null}
+        {tab === "overview" ? <DocumentSourceWorkspace
+          documentId={documentId}
+          sourceFileId={sourceFileId}
+          documentTitle={detail.document.title}
+          rebuilding={busyAction === "source-index"}
+          onRebuildSourceIndex={retrySourceIndex}
+          onOpenFilePreview={(page) => void openPdf(page)}
+        /> : null}
+        {/* Kept reachable by its existing deep link for review evidence and
+            diagnosis; deliberately out of the ordinary navigation. */}
         {tab === "coverage" ? detail.source_run ? <DocumentCoverageReview run={detail.source_run} isCurrentVersion={false} initialTableId={tableId} initialItemId={itemId} onSelectTable={(nextTableId) => openTab("coverage", { table: nextTableId })} onOpenItem={(nextItemId) => openTab("review", { item: nextItemId })} onOpenPdf={(page) => void openPdf(page)} onChanged={refresh} /> : <Empty text="该文档还没有可查看的原文结构。" /> : null}
-        {tab === "review" ? draftRun?.review_ready ? <DocumentContentReview documentId={documentId} runId={draftRun.run_id} currentVersionId={detail.current_version?.version_id || null} currentDerivedItemCount={currentDerived?.item_count || 0} initialItemId={itemId} onOpenTable={(nextTableId, nextItemId) => openTab("coverage", { table: nextTableId, item: nextItemId })} onChanged={async () => { await refresh(); openTab("derived"); }} /> : draftRun ? <Empty text={draftRun.targeted_status === "source_stale" ? "原文已变化，本次范围已失效。请放弃旧整理后重新定位。" : draftRun.targeted_status === "partially_failed" ? "部分范围处理失败，可以从原文页重试失败范围。" : "定向整理正在运行，完成后即可审核。"} /> : <Empty text="当前没有整理草稿。原文可直接问答，需要时再创建定向整理。" /> : null}
+        {tab === "legacy" ? <DocumentDistillationOverview run={activeRun} currentVersionRunId={detail.current_version?.run_id || undefined} onChanged={refresh} onOpenReview={() => openTab("review")} onOpenCoverage={() => openTab("coverage")} /> : null}
+        {tab === "review" ? draftRun?.review_ready ? <DocumentContentReview documentId={documentId} runId={draftRun.run_id} currentVersionId={detail.current_version?.version_id || null} currentDerivedItemCount={currentDerived?.item_count || 0} initialItemId={itemId} onOpenTable={(nextTableId, nextItemId) => openTab("coverage", { table: nextTableId, item: nextItemId })} onChanged={async () => { await refresh(); openTab("derived"); }} /> : <Empty text="当前没有可审核的整理内容。原文可直接问答，需要时再按目标整理。" /> : null}
         {tab === "derived" ? <CurrentDerivedDocumentView documentId={documentId} onOpenPdf={(page) => void openPdf(page)} /> : null}
         {tab === "feedback" ? activeRun || detail.remediation_cases.length || detail.current_version ? <DocumentFeedbackWorkspace documentId={documentId} currentUserId={user.user_id} hasCurrentVersion={Boolean(detail.current_version)} cases={detail.remediation_cases} initialCaseId={caseId} onChanged={refresh} /> : <Empty text="尚未收到问答反馈。" /> : null}
         {tab === "versions" ? <DocumentVersionPanel documentId={documentId} /> : null}
@@ -269,6 +326,12 @@ export default function DocumentDistillationDocumentPage() {
         <details className="border-t px-5 py-3 text-xs text-muted-foreground">
           <summary className="flex cursor-pointer list-none items-center gap-1 font-medium"><ChevronDown className="size-3.5" />技术详情</summary>
           <div className="mt-3 grid gap-2 md:grid-cols-2"><span>文档标识：{detail.document.document_id}</span><span>当前任务运行：{activeRun?.run_id || "无"}</span><span>版本数：{detail.versions.length}</span><span>运行数：{detail.runs.length}</span></div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button variant="ghost" size="sm" data-testid="open-versions-tab" onClick={() => openTab("versions")}>发布版本记录</Button>
+            <Button variant="ghost" size="sm" data-testid="open-coverage-tab" onClick={() => openTab("coverage")}>原文结构核对</Button>
+            {/* Only a legacy full run that still has an executable step. */}
+            {showLegacyEntry ? <Button variant="ghost" size="sm" data-testid="open-legacy-tab" onClick={() => openTab("legacy")}>处理旧任务</Button> : null}
+          </div>
         </details>
       </> : null}
     </Main>

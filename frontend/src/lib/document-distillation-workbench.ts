@@ -412,6 +412,192 @@ export function resolveDocumentKnowledgeNavigation(
   return { kind: "intake" };
 }
 
+/**
+ * The one pipeline stage set that means "a worker is still moving this run".
+ *
+ * Mirrors `ACTIVE_STAGES` in `document_distillation_pipeline.py`. `prepared` is
+ * deliberately absent: it means the run is waiting for the *user* to press 开始整理,
+ * so polling it would spin forever against a run nothing is advancing.
+ */
+export const DOCUMENT_DISTILLATION_ACTIVE_STAGES = new Set([
+  "queued",
+  "parsing",
+  "ingestion_gate",
+  "unitizing",
+  "distilling",
+  "reviewer_suggestion",
+  "validating",
+]);
+
+export function isDocumentDerivationRunActive(
+  run: { stage?: string | null } | null | undefined,
+): boolean {
+  return DOCUMENT_DISTILLATION_ACTIVE_STAGES.has(String(run?.stage || ""));
+}
+
+export type DocumentWorkbenchTab =
+  | "overview"
+  | "coverage"
+  | "review"
+  | "derived"
+  | "feedback"
+  | "versions"
+  | "legacy";
+
+/**
+ * Tabs a normal user navigates by. 原文 is always first and always the default.
+ *
+ * `coverage`, `versions` and `legacy` are intentionally missing: they still
+ * render from their own deep links (existing review evidence and diagnosis rely
+ * on that), but the old full-coverage ledger is not a prerequisite of 原文 RAG or
+ * of targeted derivation, so it must not sit in the ordinary navigation.
+ */
+const DOCUMENT_WORKBENCH_TAB_LABELS: Record<DocumentWorkbenchTab, string> = {
+  overview: "原文",
+  coverage: "原文结构",
+  review: "整理与审核",
+  derived: "整理结果",
+  feedback: "问题反馈",
+  versions: "发布版本",
+  legacy: "旧任务",
+};
+
+const DOCUMENT_WORKBENCH_HIDDEN_TABS: DocumentWorkbenchTab[] = ["coverage", "versions", "legacy"];
+
+export function documentWorkbenchTabLabel(tab: DocumentWorkbenchTab): string {
+  return DOCUMENT_WORKBENCH_TAB_LABELS[tab];
+}
+
+export function getVisibleDocumentWorkbenchTabs(input: {
+  hasReviewableDraft?: boolean;
+  hasCurrentVersion?: boolean;
+}): DocumentWorkbenchTab[] {
+  const tabs: DocumentWorkbenchTab[] = ["overview"];
+  if (input.hasReviewableDraft) tabs.push("review");
+  if (input.hasCurrentVersion) tabs.push("derived");
+  tabs.push("feedback");
+  return tabs;
+}
+
+/**
+ * Which tab a URL actually resolves to.
+ *
+ * A hidden tab stays reachable by link; anything else that is not currently
+ * visible — a stale `tab=review` after the draft was published, say — falls back
+ * to 原文 rather than rendering a dead page.
+ */
+export function resolveDocumentWorkbenchTab(
+  requested: string | null | undefined,
+  visible: DocumentWorkbenchTab[],
+): DocumentWorkbenchTab {
+  const value = String(requested || "") as DocumentWorkbenchTab;
+  if (DOCUMENT_WORKBENCH_HIDDEN_TABS.includes(value)) return value;
+  return visible.includes(value) ? value : "overview";
+}
+
+/** Next actions on a legacy full run that a user can still execute today. */
+const LEGACY_FULL_RUN_ACTIONABLE_NEXT_ACTIONS = new Set([
+  "preflight",
+  "confirm_scope",
+  "start",
+  "retry",
+  "remediate_coverage",
+  "remediate_validation",
+]);
+
+/**
+ * Whether to surface the secondary “处理旧任务” entry.
+ *
+ * Only a selected `legacy_full` run that still has something to execute earns
+ * it. A source-first document has no such run, so it never sees the entry.
+ */
+export function shouldOfferLegacyFullRunEntry(
+  run: { run_kind?: string | null; next_action?: string | null } | null | undefined,
+): boolean {
+  if (!run || String(run.run_kind || "") !== "legacy_full") return false;
+  return LEGACY_FULL_RUN_ACTIONABLE_NEXT_ACTIONS.has(String(run.next_action || ""));
+}
+
+export type DocumentWorkspaceListFilter = "all" | "running" | "review" | "feedback" | "attention";
+
+export const DOCUMENT_WORKSPACE_LIST_FILTERS: Array<[DocumentWorkspaceListFilter, string]> = [
+  ["all", "全部"],
+  ["running", "整理中"],
+  ["review", "待审核"],
+  ["feedback", "有反馈"],
+  ["attention", "需处理"],
+];
+
+type WorkspaceListItem = {
+  derivation_status?: string | null;
+  pending_review_count?: number | null;
+  open_feedback_count?: number | null;
+  source_status?: string | null;
+  active_run?: { status?: string | null; needs_attention?: boolean | null } | null;
+  updated_at?: string | null;
+};
+
+/**
+ * Filtering runs on structured status, never on the Chinese `current_task` text.
+ *
+ * `current_task` is display copy; matching on it makes a filter break the moment
+ * a label is reworded.
+ */
+export function matchesDocumentWorkspaceListFilter(
+  item: WorkspaceListItem,
+  filter: DocumentWorkspaceListFilter,
+): boolean {
+  const derivation = String(item.derivation_status || "");
+  switch (filter) {
+    case "running":
+      return derivation === "prepared" || derivation === "running";
+    case "review":
+      return derivation === "review_pending" || Number(item.pending_review_count || 0) > 0;
+    case "feedback":
+      return Number(item.open_feedback_count || 0) > 0;
+    case "attention":
+      return (
+        derivation === "partially_failed"
+        || derivation === "source_stale"
+        || String(item.source_status || "") === "failed"
+        || Boolean(item.active_run?.needs_attention)
+        || String(item.active_run?.status || "") === "failed"
+      );
+    case "all":
+    default:
+      return true;
+  }
+}
+
+export function countDocumentWorkspaceListFilters<T extends WorkspaceListItem>(
+  items: T[],
+): Record<DocumentWorkspaceListFilter, number> {
+  const counts = { all: 0, running: 0, review: 0, feedback: 0, attention: 0 };
+  for (const [filter] of DOCUMENT_WORKSPACE_LIST_FILTERS) {
+    counts[filter] = items.filter((item) => matchesDocumentWorkspaceListFilter(item, filter)).length;
+  }
+  return counts;
+}
+
+export function sortDocumentWorkspaceListByUpdatedAt<T extends WorkspaceListItem>(items: T[]): T[] {
+  return [...items].sort((left, right) => {
+    const leftTime = Date.parse(String(left.updated_at || "")) || 0;
+    const rightTime = Date.parse(String(right.updated_at || "")) || 0;
+    return rightTime - leftTime;
+  });
+}
+
+/** Progress copy for one derivation run, from real counters only. */
+export function formatDocumentDerivationProgress(
+  run: { completed_units?: number | null; total_units?: number | null; progress_percent?: number | null } | null | undefined,
+): string {
+  if (!run) return "";
+  const total = Number(run.total_units || 0);
+  if (total > 0) return `已完成 ${Number(run.completed_units || 0)}/${total} 个原文单元`;
+  const percent = Number(run.progress_percent || 0);
+  return percent > 0 ? `已完成 ${percent}%` : "";
+}
+
 export function buildDocumentWorkbenchDocumentUrl(
   documentId: string,
   source: DocumentWorkbenchEntry,

@@ -11,7 +11,15 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { DocumentDistillationIntakeDialog } from "@/components/document-distillation/DocumentDistillationIntakeDialog";
-import { buildDocumentWorkbenchDocumentUrl } from "@/lib/document-distillation-workbench";
+import {
+  buildDocumentWorkbenchDocumentUrl,
+  countDocumentWorkspaceListFilters,
+  DOCUMENT_WORKSPACE_LIST_FILTERS,
+  isDocumentDerivationRunActive,
+  matchesDocumentWorkspaceListFilter,
+  sortDocumentWorkspaceListByUpdatedAt,
+  type DocumentWorkspaceListFilter,
+} from "@/lib/document-distillation-workbench";
 
 /** Everything reached from this list returns to this list. */
 const WORKSPACE_SOURCE = { entry: "workspace" as const, libraryFileId: null };
@@ -20,14 +28,14 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 
-type Filter = "all" | "review" | "feedback" | "running" | "failed";
+const LIST_POLL_INTERVAL_MS = 5000;
 
 export default function DocumentDistillationPage() {
   const { user } = useAuth();
   const router = useRouter();
   const [documents, setDocuments] = useState<DocumentWorkspaceSummary[]>([]);
   const [unregistered, setUnregistered] = useState<DocumentWorkspaceRun[]>([]);
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<DocumentWorkspaceListFilter>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -35,8 +43,10 @@ export default function DocumentDistillationPage() {
     if (user && user.role !== "admin") router.replace("/");
   }, [router, user]);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  const refresh = useCallback(async (options?: { silent?: boolean }) => {
+    // A silent pass is what background polling uses: the rows already on screen
+    // stay in the DOM instead of flashing back to a full-table loading state.
+    if (!options?.silent) setLoading(true);
     setError("");
     try {
       const result = await getDocumentDistillationWorkspace();
@@ -45,7 +55,7 @@ export default function DocumentDistillationPage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setLoading(false);
+      if (!options?.silent) setLoading(false);
     }
   }, []);
 
@@ -53,13 +63,25 @@ export default function DocumentDistillationPage() {
     if (user?.role === "admin") void refresh();
   }, [refresh, user?.role]);
 
-  const visible = useMemo(() => documents.filter((item) => {
-    if (filter === "review") return item.pending_review_count > 0;
-    if (filter === "feedback") return item.open_feedback_count > 0;
-    if (filter === "running") return ["等待整理完成", "开始预检", "确认整理范围", "开始整理"].includes(item.current_task);
-    if (filter === "failed") return item.active_run?.needs_attention || item.active_run?.status === "failed";
-    return true;
-  }), [documents, filter]);
+  // Only a run the pipeline is actually advancing keeps the list polling;
+  // `prepared` waits for a person, so it must not spin.
+  const hasActiveRun = useMemo(
+    () => documents.some((item) => isDocumentDerivationRunActive(item.derivation_run)),
+    [documents],
+  );
+  useEffect(() => {
+    if (user?.role !== "admin" || !hasActiveRun) return;
+    const timer = window.setInterval(() => void refresh({ silent: true }), LIST_POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [hasActiveRun, refresh, user?.role]);
+
+  const filterCounts = useMemo(() => countDocumentWorkspaceListFilters(documents), [documents]);
+  const visible = useMemo(
+    () => sortDocumentWorkspaceListByUpdatedAt(
+      documents.filter((item) => matchesDocumentWorkspaceListFilter(item, filter)),
+    ),
+    [documents, filter],
+  );
 
   if (!user || user.role !== "admin") return null;
 
@@ -71,9 +93,7 @@ export default function DocumentDistillationPage() {
         <DocumentDistillationIntakeDialog documents={documents} onCreated={(result) => router.push(buildDocumentWorkbenchDocumentUrl(result.document_id, WORKSPACE_SOURCE))} />
       </section>
       <div className="flex flex-wrap gap-1 border-b px-5 py-2" role="tablist" aria-label="待办筛选">
-        {([
-          ["all", "全部"], ["review", "待审核"], ["feedback", "有反馈"], ["running", "进行中"], ["failed", "需处理"],
-        ] as const).map(([value, label]) => <Button key={value} role="tab" aria-selected={filter === value} variant={filter === value ? "secondary" : "ghost"} size="sm" onClick={() => setFilter(value)}>{label}</Button>)}
+        {DOCUMENT_WORKSPACE_LIST_FILTERS.map(([value, label]) => <Button key={value} role="tab" aria-selected={filter === value} variant={filter === value ? "secondary" : "ghost"} size="sm" data-testid={`document-workspace-filter-${value}`} onClick={() => setFilter(value)}>{label} {filterCounts[value]}</Button>)}
       </div>
       {error ? <div className="border-b border-danger-border bg-danger-bg px-5 py-3 text-sm text-danger-fg">{error}</div> : null}
       {loading ? <div className="px-5 py-12 text-center text-sm text-muted-foreground">正在加载文档…</div> : <DocumentDistillationWorkspaceList documents={visible} unregisteredRuns={unregistered} onRefresh={() => void refresh()} onRegistered={(documentId) => router.push(`/document-distillation/documents/${documentId}`)} />}

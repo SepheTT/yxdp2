@@ -1,0 +1,765 @@
+/**
+ * 原文优先工作区 and the single-document page it is the default view of.
+ * Run with: npx tsx src/components/document-distillation/DocumentSourceWorkspace.dom.test.tsx
+ */
+import assert from "node:assert/strict";
+import React from "react";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
+Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
+Object.defineProperty(globalThis, "self", { value: dom.window, configurable: true });
+Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true });
+Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+Object.defineProperty(globalThis, "HTMLElement", { value: dom.window.HTMLElement, configurable: true });
+Object.defineProperty(globalThis, "HTMLInputElement", { value: dom.window.HTMLInputElement, configurable: true });
+Object.defineProperty(globalThis, "HTMLTextAreaElement", { value: dom.window.HTMLTextAreaElement, configurable: true });
+Object.defineProperty(globalThis, "Element", { value: dom.window.Element, configurable: true });
+Object.defineProperty(globalThis, "Node", { value: dom.window.Node, configurable: true });
+Object.defineProperty(globalThis, "NodeFilter", { value: dom.window.NodeFilter, configurable: true });
+Object.defineProperty(globalThis, "DocumentFragment", { value: dom.window.DocumentFragment, configurable: true });
+Object.defineProperty(globalThis, "MutationObserver", { value: dom.window.MutationObserver, configurable: true });
+Object.defineProperty(globalThis, "getComputedStyle", { value: dom.window.getComputedStyle.bind(dom.window), configurable: true });
+Object.defineProperty(globalThis, "Event", { value: dom.window.Event, configurable: true });
+Object.defineProperty(globalThis, "CustomEvent", { value: dom.window.CustomEvent, configurable: true });
+Object.defineProperty(globalThis, "FocusEvent", { value: dom.window.FocusEvent, configurable: true });
+Object.defineProperty(globalThis, "PointerEvent", { value: dom.window.MouseEvent, configurable: true });
+Object.defineProperty(globalThis, "File", { value: dom.window.File, configurable: true });
+Object.defineProperty(globalThis, "localStorage", {
+  value: { getItem() { return null; }, setItem() {}, removeItem() {}, clear() {} },
+  configurable: true,
+});
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+// Next compiles JSX with the automatic runtime; this harness compiles it with
+// the classic one, so components that do not import React themselves (the
+// shared PdfPageViewer) need it in scope here.
+Object.defineProperty(globalThis, "React", { value: React, configurable: true });
+
+Object.defineProperty(dom.window.HTMLElement.prototype, "scrollIntoView", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "focus", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "hasPointerCapture", { value() { return false; }, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window, "matchMedia", {
+  value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }),
+  configurable: true,
+});
+Object.defineProperty(dom.window, "confirm", { value: () => true, configurable: true });
+
+let blobUrlSeq = 0;
+const revokedUrls: string[] = [];
+Object.defineProperty(dom.window.URL, "createObjectURL", { value: () => `blob:mock-${++blobUrlSeq}`, configurable: true });
+Object.defineProperty(dom.window.URL, "revokeObjectURL", { value: (url: string) => { revokedUrls.push(url); }, configurable: true });
+Object.defineProperty(globalThis, "URL", { value: dom.window.URL, configurable: true });
+
+// Every interval the pages register, so "does this state poll?" is a fact and
+// not a guess.
+const registeredIntervals: number[] = [];
+const realSetInterval = dom.window.setInterval.bind(dom.window);
+Object.defineProperty(dom.window, "setInterval", {
+  value: (handler: TimerHandler, delay?: number, ...rest: unknown[]) => {
+    registeredIntervals.push(Number(delay || 0));
+    return realSetInterval(handler as never, delay as never, ...(rest as never[]));
+  },
+  configurable: true,
+});
+
+type Chunk = { chunk_id: string; page_no: number | null; paragraph_id: string; chunk_text: string };
+
+const SOURCE_CHUNKS: Chunk[] = [
+  { chunk_id: "c1", page_no: 3, paragraph_id: "block:b1:window:1", chunk_text: "妊娠期癫痫的诊断标准与评估量表。" },
+  { chunk_id: "c2", page_no: 12, paragraph_id: "block:b2:window:1", chunk_text: "监测要求：每 3 个月复查血药浓度。" },
+];
+
+const sourceChunkRequests: string[] = [];
+let sourceChunkFailure: "none" | "index_unavailable" = "none";
+
+let workspaceDetail: Record<string, unknown> = {};
+let currentDerived: Record<string, unknown> = {};
+let createCalls = 0;
+let startCalls: string[] = [];
+// `run:start` vs `run:retry`, so "did it retry the same run?" is a fact and not
+// an inference from the run id alone.
+let startEndpoints: string[] = [];
+let startShouldFail = false;
+let createdRunIds: string[] = [];
+
+function envelope(data: unknown): Response {
+  return new Response(JSON.stringify({ success: true, data }), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function errorResponse(status: number, code: string): Response {
+  return new Response(JSON.stringify({ detail: { code, message: code } }), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function sourceRun(overrides: Record<string, unknown> = {}) {
+  return {
+    run_id: "source-run-1",
+    document_id: "doc-1",
+    source_file_id: "file-1",
+    parse_strategy: "mineru_table_first",
+    source_title: "妊娠期用药共识",
+    source_authority: "专业学会",
+    source_doc_type: "review_consensus",
+    artifact_mode: "source_first_v1",
+    run_kind: "source_ingest",
+    stage: "source_ready",
+    status: "completed",
+    next_action: "source_grounding_ready",
+    blocking_reasons: [],
+    progress_percent: 100,
+    completed_units: 314,
+    total_units: 314,
+    candidate_count: 0,
+    decided_count: 0,
+    accepted_count: 0,
+    updated_at: "2026-07-26T00:00:00Z",
+    needs_attention: false,
+    ...overrides,
+  };
+}
+
+function derivationRun(overrides: Record<string, unknown> = {}) {
+  return {
+    ...sourceRun(),
+    run_id: "targeted-run-1",
+    run_kind: "targeted_derivation",
+    artifact_mode: "targeted_derivation_v1",
+    objective_text: "提取诊断标准、评估量表、治疗方案与监测要求",
+    stage: "distilling",
+    status: "running",
+    next_action: "refresh",
+    targeted_status: "running",
+    completed_units: 4,
+    total_units: 10,
+    progress_percent: 40,
+    review_ready: false,
+    ...overrides,
+  };
+}
+
+function detail(overrides: Record<string, unknown> = {}) {
+  return {
+    document: { document_id: "doc-1", title: "妊娠期用药共识", source_authority: "专业学会", status: "active" },
+    current_version: null,
+    versions: [],
+    runs: [sourceRun()],
+    active_run: sourceRun(),
+    source_run: sourceRun(),
+    current_source: {
+      document_id: "doc-1",
+      source_run_id: "source-run-1",
+      parse_run_id: "parse-run-1",
+      document_ir_hash: "sha256:ir",
+      source_file_id: "file-1",
+      source_file_sha256: "sha256:file",
+      parse_status: "success",
+      source_index_status: "ready",
+      source_chunk_count: 314,
+    },
+    derivation_run: null,
+    chat_status: "ready",
+    source_status: "ready",
+    remediation_cases: [],
+    current_task: "问这份文档",
+    ...overrides,
+  };
+}
+
+function scopePreview() {
+  return {
+    document_id: "doc-1",
+    source_run_id: "source-run-1",
+    parse_run_id: "parse-run-1",
+    document_ir_hash: "sha256:ir",
+    source_file_id: "file-1",
+    source_file_sha256: "sha256:file",
+    parse_status: "success",
+    source_index_status: "ready",
+    source_chunk_count: 314,
+    objective_text: "提取诊断标准、评估量表、治疗方案与监测要求",
+    objective_hash: "sha256:objective",
+    expected_current_version_id: null,
+    suggested_structure_node_ids: ["node-1"],
+    estimated_unit_count: 6,
+    maximum_model_calls: 12,
+    suggestions: [],
+    full_directory: [
+      {
+        structure_node_id: "node-1",
+        label: "诊断与评估",
+        role: "section",
+        page_numbers: [3],
+        matched: true,
+        preview: "诊断标准与评估量表",
+        table_ids: [],
+        eligible: true,
+        estimated_unit_count: 4,
+        blocked: false,
+        blocking_reason: "",
+        untrusted_table_ids: [],
+      },
+      {
+        structure_node_id: "node-2",
+        label: "附录：参考文献",
+        role: "section",
+        page_numbers: [40],
+        matched: false,
+        preview: "参考文献列表",
+        table_ids: [],
+        eligible: true,
+        estimated_unit_count: 2,
+        blocked: false,
+        blocking_reason: "",
+        untrusted_table_ids: [],
+      },
+    ],
+  };
+}
+
+Object.defineProperty(globalThis, "fetch", {
+  configurable: true,
+  value: async (input: string | URL | Request, init?: RequestInit) => {
+    const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const url = new URL(raw, "http://127.0.0.1/");
+    const method = (init?.method || "GET").toUpperCase();
+
+    if (url.pathname.endsWith("/documents/doc-1/source-chunks")) {
+      sourceChunkRequests.push(url.search);
+      if (sourceChunkFailure === "index_unavailable") {
+        return errorResponse(409, "document_source_index_unavailable");
+      }
+      const q = url.searchParams.get("q") || "";
+      const matched = q ? SOURCE_CHUNKS.filter((chunk) => chunk.chunk_text.includes(q)) : SOURCE_CHUNKS;
+      const offset = Number(url.searchParams.get("offset") || 0);
+      const limit = Number(url.searchParams.get("limit") || 20);
+      return envelope({
+        document_id: "doc-1",
+        source_run_id: "source-run-1",
+        parse_run_id: "parse-run-1",
+        source_total: 314,
+        matched_total: q ? matched.length : 314,
+        total: q ? matched.length : 314,
+        offset,
+        limit,
+        items: matched.slice(offset, offset + limit),
+      });
+    }
+    if (url.pathname.endsWith("/library/files/file-1/download")) {
+      return new Response("%PDF-1.4", { status: 200, headers: { "Content-Type": "application/pdf" } });
+    }
+    if (url.pathname.endsWith("/library/files/file-1")) {
+      return envelope({
+        file_id: "file-1",
+        original_name: "consensus.pdf",
+        file_size_bytes: 1024,
+        visibility_scope: "user",
+        owner_user_id: "admin-1",
+        folder_id: null,
+        source_channel: "document_distillation",
+        lifecycle_status: "active",
+        created_at: "2026-07-26T00:00:00Z",
+        doc_id: null,
+        doc_type: null,
+        parse_status: "success",
+        index_status: "indexed",
+        is_searchable: true,
+        graph_status: null,
+        stored_file_exists: true,
+      });
+    }
+    if (url.pathname.endsWith("/documents/doc-1/workspace")) {
+      return envelope(workspaceDetail);
+    }
+    if (url.pathname.endsWith("/documents/doc-1/current-derived")) {
+      return envelope(currentDerived);
+    }
+    if (url.pathname.endsWith("/documents/doc-1/targeted-scope-preview")) {
+      return envelope(scopePreview());
+    }
+    if (url.pathname.endsWith("/documents/doc-1/targeted-derivations") && method === "POST") {
+      createCalls += 1;
+      const runId = `targeted-run-${createCalls}`;
+      createdRunIds.push(runId);
+      return envelope({ run_id: runId, document_id: "doc-1", targeted_status: "prepared" });
+    }
+    const startMatch = url.pathname.match(/\/document-distillation\/runs\/([^/]+)\/(start|retry)$/);
+    if (startMatch && method === "POST") {
+      startCalls.push(startMatch[1]);
+      startEndpoints.push(`${startMatch[1]}:${startMatch[2]}`);
+      if (startShouldFail) return errorResponse(503, "queue_unavailable");
+      return envelope({ run_id: startMatch[1], stage: "queued", status: "running", next_action: "refresh" });
+    }
+    if (url.pathname.endsWith("/document-distillation/runs/source-run-1/status")) {
+      return envelope({
+        run_id: "source-run-1",
+        stage: "preflighted",
+        status: "preflighted",
+        progress_percent: 20,
+        next_action: "confirm_scope",
+        blocking_reasons: [],
+        coverage: null,
+        go_qualified: null,
+      });
+    }
+    if (url.pathname.endsWith("/document-distillation/runs/source-run-1/structure")) {
+      return envelope({
+        run_id: "source-run-1",
+        structure: {
+          schema_version: "document_structure/v1",
+          source_id: "source-run-1",
+          structure_map_hash: "sha256:structure",
+          metrics: {},
+          nodes: [{
+            structure_node_id: "node-1",
+            role: "section",
+            label: "诊断与评估",
+            page_numbers: [3],
+            eligible_for_distillation: true,
+            status: "eligible",
+          }],
+        },
+      });
+    }
+    if (url.pathname.endsWith("/feature-flags")) {
+      return envelope({ flags: {} });
+    }
+    throw new Error(`unexpected fetch: ${method} ${url.pathname}`);
+  },
+});
+
+// The page only needs the admin role; the real provider would drag in the app
+// router, and Header would need a SidebarProvider that this page never renders.
+const authPath = require.resolve("../../lib/auth-context");
+require.cache[authPath] = {
+  id: authPath,
+  filename: authPath,
+  loaded: true,
+  exports: { useAuth: () => ({ user: { role: "admin", user_id: "admin-1" } }) },
+} as never;
+
+const headerPath = require.resolve("../layout/header");
+require.cache[headerPath] = {
+  id: headerPath,
+  filename: headerPath,
+  loaded: true,
+  exports: { Header: ({ children }: { children?: React.ReactNode }) => <div>{children}</div> },
+} as never;
+
+const linkPath = require.resolve("next/link");
+require.cache[linkPath] = {
+  id: linkPath,
+  filename: linkPath,
+  loaded: true,
+  exports: {
+    __esModule: true,
+    default: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) =>
+      <a href={href} {...rest}>{children}</a>,
+  },
+} as never;
+
+let currentQuery = new URLSearchParams("entry=library&library_file_id=file-1");
+const replacedUrls: string[] = [];
+const pushedUrls: string[] = [];
+const navigationPath = require.resolve("next/navigation");
+require.cache[navigationPath] = {
+  id: navigationPath,
+  filename: navigationPath,
+  loaded: true,
+  exports: {
+    useParams: () => ({ documentId: "doc-1" }),
+    useSearchParams: () => currentQuery,
+    useRouter: () => ({
+      replace: (url: string) => {
+        replacedUrls.push(url);
+        currentQuery = new URLSearchParams(url.split("?")[1] || "");
+      },
+      push: (url: string) => { pushedUrls.push(url); },
+      refresh: () => {},
+      back: () => {},
+      forward: () => {},
+      prefetch: () => {},
+    }),
+    usePathname: () => "/document-distillation/documents/doc-1",
+  },
+} as never;
+
+function resetPageState() {
+  currentQuery = new URLSearchParams("entry=library&library_file_id=file-1");
+  replacedUrls.length = 0;
+  pushedUrls.length = 0;
+  registeredIntervals.length = 0;
+  sourceChunkRequests.length = 0;
+  startCalls = [];
+  startEndpoints = [];
+  createdRunIds = [];
+  createCalls = 0;
+  startShouldFail = false;
+  sourceChunkFailure = "none";
+  currentDerived = { document_id: "doc-1", document_title: "妊娠期用药共识", current_version: null, objective: null, source: null, item_count: 0, sections: [] };
+}
+
+async function run() {
+  const { cleanup, fireEvent, render, waitFor } = await import("@testing-library/react");
+  const { DocumentSourceWorkspace } = await import("./DocumentSourceWorkspace");
+  const { default: DocumentPage } = await import("../../app/(admin)/document-distillation/documents/[documentId]/page");
+
+  function tabLabels(container: HTMLElement): string[] {
+    return [...container.querySelectorAll('nav[aria-label="文档工作台页面"] button')].map(
+      (node) => (node.textContent || "").trim(),
+    );
+  }
+
+  // ── 原文工作区: real slices, no old full-coverage ledger ──────────────
+  resetPageState();
+  {
+    const view = render(
+      <DocumentSourceWorkspace
+        documentId="doc-1"
+        sourceFileId="file-1"
+        documentTitle="妊娠期用药共识"
+        onRebuildSourceIndex={() => {}}
+        onOpenFilePreview={() => {}}
+      />,
+    );
+    await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
+    assert.ok(view.getByText("314 个原文切片已可检索"));
+    const text = view.container.textContent || "";
+    for (const forbidden of ["207 项待处理", "等待人工判断", "剩余表格内容", "原文结构"]) {
+      assert.equal(text.includes(forbidden), false, `原文页 must not show 旧覆盖账本 copy: ${forbidden}`);
+    }
+
+    // Typing alone must not query the backend; only the explicit search does.
+    const requestsBeforeTyping = sourceChunkRequests.length;
+    fireEvent.change(view.getByLabelText("搜索原文切片"), { target: { value: "监测要求" } });
+    assert.equal(sourceChunkRequests.length, requestsBeforeTyping);
+    fireEvent.click(view.getByText("搜索"));
+    await waitFor(() => assert.ok(view.getByText("监测要求：每 3 个月复查血药浓度。")));
+    assert.ok(sourceChunkRequests.at(-1)?.includes("q=%E7%9B%91%E6%B5%8B%E8%A6%81%E6%B1%82"));
+    assert.equal((view.container.textContent || "").includes("妊娠期癫痫的诊断标准"), false);
+    assert.ok(view.getByText("命中 1 条"));
+    assert.ok(view.getByText("314 个原文切片已可检索"), "the source count is the run's, not the query's");
+
+    // A query that matches nothing is an empty page, never "rebuild the index".
+    fireEvent.change(view.getByLabelText("搜索原文切片"), { target: { value: "不存在的词" } });
+    fireEvent.click(view.getByText("搜索"));
+    await waitFor(() => assert.ok(view.getByTestId("document-source-chunk-empty")));
+    assert.equal(view.queryByTestId("document-source-chunk-rebuild"), null);
+    assert.ok(view.getByText("314 个原文切片已可检索"));
+
+    // Two consecutive page jumps must really move the PDF, not just re-render.
+    fireEvent.change(view.getByLabelText("搜索原文切片"), { target: { value: "" } });
+    fireEvent.click(view.getByText("搜索"));
+    await waitFor(() => assert.ok(view.getByTestId("document-source-locate-c1")));
+    await waitFor(() => assert.ok(view.container.querySelector("iframe")));
+    const firstFrame = view.container.querySelector("iframe")!;
+    fireEvent.click(view.getByTestId("document-source-locate-c1"));
+    await waitFor(() => assert.match(view.container.querySelector("iframe")!.getAttribute("src") || "", /#page=3/));
+    const thirdPageFrame = view.container.querySelector("iframe")!;
+    fireEvent.click(view.getByTestId("document-source-locate-c2"));
+    await waitFor(() => assert.match(view.container.querySelector("iframe")!.getAttribute("src") || "", /#page=12/));
+    assert.notEqual(view.container.querySelector("iframe"), thirdPageFrame, "the iframe must remount, not only get new props");
+    assert.notEqual(thirdPageFrame, firstFrame);
+    assert.equal((view.getByTestId("document-source-pdf-page").textContent || "").includes("/"), false, "an unknown page count must not be invented");
+
+    cleanup();
+  }
+
+  // ── A genuinely missing index still offers the existing rebuild ───────
+  resetPageState();
+  {
+    sourceChunkFailure = "index_unavailable";
+    let rebuilds = 0;
+    const view = render(
+      <DocumentSourceWorkspace
+        documentId="doc-1"
+        sourceFileId="file-1"
+        documentTitle="妊娠期用药共识"
+        onRebuildSourceIndex={async () => {
+          rebuilds += 1;
+          // The real rebuild is synchronous: when it resolves, the index is back.
+          sourceChunkFailure = "none";
+        }}
+      />,
+    );
+    await waitFor(() => assert.ok(view.getByTestId("document-source-chunk-error")));
+    fireEvent.click(view.getByTestId("document-source-chunk-rebuild"));
+    assert.equal(rebuilds, 1);
+    // A succeeded rebuild re-reads by itself; the user must not have to press 重试.
+    await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
+    assert.ok(view.queryByTestId("document-source-chunk-error") === null, "the stale index error must be gone");
+    assert.ok(view.queryByTestId("document-source-chunk-retry") === null, "no second click on 重试 may be required");
+    cleanup();
+  }
+
+  // ── Page: source-only document shows 原文 + 问题反馈 and nothing else ──
+  resetPageState();
+  {
+    workspaceDetail = detail();
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.ok(view.getByTestId("document-source-workspace")));
+    assert.deepEqual(tabLabels(view.container), ["原文", "问题反馈"]);
+    await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
+    assert.equal(view.queryByTestId("targeted-progress-banner"), null);
+    assert.equal(registeredIntervals.includes(3000), false, "a settled document must not poll");
+    // The legacy full-run entry belongs to legacy runs only.
+    assert.equal(view.queryByTestId("open-legacy-tab"), null);
+
+    // Entry provenance survives ordinary tab navigation.
+    fireEvent.click(view.getByText("问题反馈"));
+    assert.ok(replacedUrls.at(-1)?.includes("entry=library"));
+    assert.ok(replacedUrls.at(-1)?.includes("library_file_id=file-1"));
+    cleanup();
+  }
+
+  // ── Page: enqueue succeeds — drawer closes, 原文 stays usable ─────────
+  resetPageState();
+  {
+    workspaceDetail = detail();
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.ok(view.getByTestId("targeted-derivation-trigger")));
+    assert.equal((view.getByTestId("targeted-derivation-trigger").textContent || "").trim(), "按目标整理");
+    fireEvent.click(view.getByTestId("targeted-derivation-trigger"));
+    await waitFor(() => assert.ok(view.getByLabelText("这次要整理什么？")));
+    fireEvent.change(view.getByLabelText("这次要整理什么？"), {
+      target: { value: "提取诊断标准、评估量表、治疗方案与监测要求" },
+    });
+    fireEvent.click(view.getByText("定位相关范围"));
+    // Suggested scope first; the full table of contents is opt-in.
+    await waitFor(() => assert.ok(view.getByText("诊断与评估")));
+    assert.equal(view.queryByText("附录：参考文献"), null);
+    fireEvent.click(view.getByTestId("targeted-directory-toggle"));
+    await waitFor(() => assert.ok(view.getByText("附录：参考文献")));
+    fireEvent.click(view.getByText("确认范围并继续"));
+    fireEvent.click(await waitFor(() => view.getByText("确认允许平台配置的摘取模型接收本次选中范围。")));
+    // The real transition a successful enqueue leaves behind: the pipeline stage
+    // is already `queued`, while the targeted manifest still says `prepared`
+    // until a worker picks the run up.
+    const justEnqueued = derivationRun({
+      run_id: "targeted-run-1",
+      stage: "queued",
+      status: "queued",
+      targeted_status: "prepared",
+      completed_units: 0,
+      progress_percent: 1,
+    });
+    workspaceDetail = detail({
+      derivation_run: justEnqueued,
+      runs: [sourceRun(), justEnqueued],
+      active_run: justEnqueued,
+    });
+    fireEvent.click(view.getByText("开始整理"));
+
+    await waitFor(() => assert.equal(startCalls.length, 1));
+    assert.deepEqual(createdRunIds, ["targeted-run-1"]);
+    await waitFor(() => assert.ok(view.getByTestId("document-notice")));
+    assert.equal(view.queryByTestId("targeted-derivation-drawer"), null, "an enqueued run must not leave a drawer over the page");
+    // prepared + queued must read as one state, not as "running" and "not started".
+    await waitFor(() => assert.ok(view.getByTestId("targeted-progress-banner")));
+    assert.ok(view.getByText("已完成 0/10 个原文单元"));
+    // `assert.ok(... === null)` rather than `assert.equal(node, null)`: a failure
+    // here must print a sentence, not a serialized DOM tree.
+    assert.ok(view.queryByTestId("resume-prepared-run") === null, "a run a worker is already moving must not still offer 开始整理");
+    assert.equal(createCalls, 1);
+    // Never navigated to an empty review page.
+    assert.equal(replacedUrls.some((url) => url.includes("tab=review")), false);
+    assert.ok(view.getByTestId("document-source-workspace"), "原文 stays rendered and operable");
+    // Where the user came from survives the state change too.
+    fireEvent.click(view.getByText("问题反馈"));
+    assert.ok(replacedUrls.at(-1)?.includes("entry=library"));
+    assert.ok(replacedUrls.at(-1)?.includes("library_file_id=file-1"));
+    cleanup();
+  }
+
+  // ── Page: create succeeded, enqueue failed — one run, recoverable ─────
+  resetPageState();
+  {
+    workspaceDetail = detail();
+    startShouldFail = true;
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.ok(view.getByTestId("targeted-derivation-trigger")));
+    fireEvent.click(view.getByTestId("targeted-derivation-trigger"));
+    await waitFor(() => assert.ok(view.getByLabelText("这次要整理什么？")));
+    fireEvent.change(view.getByLabelText("这次要整理什么？"), { target: { value: "提取监测要求" } });
+    fireEvent.click(view.getByText("定位相关范围"));
+    await waitFor(() => assert.ok(view.getByText("诊断与评估")));
+    fireEvent.click(view.getByText("确认范围并继续"));
+    fireEvent.click(await waitFor(() => view.getByText("确认允许平台配置的摘取模型接收本次选中范围。")));
+    // The parent's refresh has to see the draft that was created.
+    workspaceDetail = detail({
+      derivation_run: derivationRun({
+        run_id: "targeted-run-1",
+        stage: "prepared",
+        status: "prepared",
+        targeted_status: "prepared",
+        completed_units: 0,
+        progress_percent: 0,
+      }),
+    });
+    fireEvent.click(view.getByText("开始整理"));
+
+    await waitFor(() => assert.ok(view.getByTestId("resume-prepared-run")));
+    assert.equal(view.queryByTestId("targeted-derivation-drawer"), null, "the drawer must unmount so it cannot create a second draft");
+    assert.equal(createCalls, 1);
+    assert.equal(startCalls.length, 1);
+    // `prepared` waits for a person: it shows an action, it does not poll.
+    assert.equal(registeredIntervals.includes(3000), false);
+
+    // Recovery reuses the same run and never creates another draft.
+    startShouldFail = false;
+    fireEvent.click(view.getByTestId("resume-prepared-run"));
+    await waitFor(() => assert.equal(startCalls.length, 2));
+    assert.equal(createCalls, 1);
+    assert.deepEqual(startCalls, ["targeted-run-1", "targeted-run-1"]);
+    await waitFor(() => assert.ok(view.getByTestId("document-notice")));
+    // resumeDraft keeps the user on 原文 rather than a review page with nothing in it.
+    assert.ok(view.getByTestId("document-source-workspace"));
+    assert.equal(replacedUrls.some((url) => url.includes("tab=review")), false);
+    cleanup();
+  }
+
+  // ── Page: a partial failure retries the same run, never creates a new one ──
+  resetPageState();
+  {
+    // What a partially failed targeted run really looks like: the pipeline
+    // stopped at `coverage_blocked`, a stage no worker is advancing.
+    const failedRun = derivationRun({
+      stage: "coverage_blocked",
+      status: "blocked",
+      targeted_status: "partially_failed",
+      completed_units: 7,
+      progress_percent: 65,
+    });
+    workspaceDetail = detail({ derivation_run: failedRun, runs: [sourceRun(), failedRun], active_run: failedRun });
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.ok(view.getByTestId("retry-failed-scope")));
+    assert.equal(view.queryByTestId("targeted-progress-banner"), null);
+    assert.equal(registeredIntervals.includes(3000), false, "a blocked run waits for a person, it does not poll");
+    assert.equal(view.queryByTestId("targeted-derivation-trigger"), null, "the draft still exists, so a second one must not be creatable");
+
+    // Retry leaves behind the same transient state a fresh enqueue does: the
+    // pipeline stage is already `queued` while the targeted manifest still says
+    // `partially_failed` until a worker rewrites it.
+    const retriedRun = derivationRun({
+      stage: "queued",
+      status: "queued",
+      targeted_status: "partially_failed",
+      completed_units: 7,
+      progress_percent: 65,
+    });
+    workspaceDetail = detail({ derivation_run: retriedRun, runs: [sourceRun(), retriedRun], active_run: retriedRun });
+    fireEvent.click(view.getByTestId("retry-failed-scope"));
+
+    // The retry endpoint of the run that already exists — not a new draft.
+    await waitFor(() => assert.deepEqual(startEndpoints, ["targeted-run-1:retry"]));
+    assert.equal(createCalls, 0);
+    assert.deepEqual(createdRunIds, []);
+    // partially_failed + queued must read as one state, not as "running" and
+    // "not started".
+    const banner = await waitFor(() => view.getByTestId("targeted-progress-banner"));
+    assert.ok(view.queryByTestId("retry-failed-scope") === null, "a run a worker is already moving must not still offer 只重试失败范围");
+    assert.ok((banner.textContent || "").includes("已完成 7/10 个原文单元"));
+    assert.ok((banner.textContent || "").includes("任务会在后台继续"));
+    assert.ok(view.getByTestId("document-source-workspace"), "原文 stays rendered and operable");
+    await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
+    // Never navigated to a review page that has nothing in it.
+    assert.equal(replacedUrls.some((url) => url.includes("tab=review")), false);
+    cleanup();
+  }
+
+  // ── Page: running is non-blocking and polls only while really active ──
+  resetPageState();
+  {
+    workspaceDetail = detail({ derivation_run: derivationRun(), runs: [sourceRun(), derivationRun()] });
+    const view = render(<DocumentPage />);
+    const banner = await waitFor(() => view.getByTestId("targeted-progress-banner"));
+    assert.equal(banner.getAttribute("aria-live"), "polite");
+    assert.ok(view.getByText("已完成 4/10 个原文单元"));
+    assert.ok(view.getByText(/任务会在后台继续/));
+    assert.ok(registeredIntervals.includes(3000), "an active stage polls the workspace");
+    // 原文, 切片 and 问这份文档 all stay available underneath it.
+    assert.ok(view.getByTestId("document-source-workspace"));
+    await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
+    assert.equal((view.getByText("问这份文档").closest("button") as HTMLButtonElement).disabled, false);
+    assert.deepEqual(tabLabels(view.container), ["原文", "问题反馈"]);
+    fireEvent.click(view.getByTestId("targeted-progress-toggle"));
+    assert.ok(view.getByText(/提取诊断标准、评估量表、治疗方案与监测要求/));
+    cleanup();
+  }
+
+  // ── Page: review and published states add exactly their own tab ───────
+  resetPageState();
+  {
+    workspaceDetail = detail({
+      derivation_run: derivationRun({
+        stage: "completed",
+        status: "completed",
+        targeted_status: "review_pending",
+        review_ready: true,
+      }),
+    });
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.deepEqual(tabLabels(view.container), ["原文", "整理与审核", "问题反馈"]));
+    assert.ok(view.getByText("审核整理结果"));
+    cleanup();
+  }
+
+  resetPageState();
+  {
+    workspaceDetail = detail({
+      current_version: { version_id: "version-1", version_number: 2, run_id: "targeted-run-1" },
+      versions: [{ version_id: "version-1", version_number: 2 }],
+    });
+    currentDerived = { document_id: "doc-1", document_title: "妊娠期用药共识", current_version: { version_id: "version-1", version_number: 2, collection_id: "collection-1", published_at: "2026-07-26T00:00:00Z" }, objective: null, source: null, item_count: 3, sections: [] };
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.deepEqual(tabLabels(view.container), ["原文", "整理结果", "问题反馈"]));
+    assert.equal((view.getByTestId("targeted-derivation-trigger").textContent || "").trim(), "重新按目标整理");
+    cleanup();
+  }
+
+  // ── Deep links: hidden tabs still render, invalid ones fall back ──────
+  resetPageState();
+  {
+    workspaceDetail = detail({
+      runs: [sourceRun({ run_kind: "legacy_full", next_action: "confirm_scope", stage: "preflighted" })],
+      active_run: sourceRun({ run_kind: "legacy_full", next_action: "confirm_scope", stage: "preflighted" }),
+      source_run: sourceRun({ run_kind: "legacy_full", next_action: "confirm_scope", stage: "preflighted" }),
+    });
+    currentQuery = new URLSearchParams("entry=workspace&tab=legacy");
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.equal(view.queryByTestId("document-source-workspace"), null));
+    // The old full-run screen still works behind its hidden link, with its own
+    // real preflight/scope actions intact…
+    await waitFor(() => assert.ok(view.getByText("当前状态")));
+    await waitFor(() => assert.ok(view.getByTestId("primary-action")));
+    assert.equal((view.getByTestId("primary-action").textContent || "").trim(), "确认提炼范围");
+    assert.ok(view.getByText("全文有价值内容"), "the legacy scope form is still usable");
+    // …while normal navigation stays source-first.
+    assert.deepEqual(tabLabels(view.container), ["原文", "问题反馈"]);
+    assert.ok(view.getByTestId("open-legacy-tab"), "an actionable legacy run keeps a secondary entry");
+    cleanup();
+  }
+
+  resetPageState();
+  {
+    workspaceDetail = detail();
+    currentQuery = new URLSearchParams("entry=workspace&tab=review");
+    const view = render(<DocumentPage />);
+    // No draft exists, so a stale review link lands on 原文 instead of a dead page.
+    await waitFor(() => assert.ok(view.getByTestId("document-source-workspace")));
+    cleanup();
+  }
+
+  console.log("DocumentSourceWorkspace DOM test: passed");
+}
+
+void run().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

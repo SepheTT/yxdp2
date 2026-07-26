@@ -100,6 +100,7 @@ from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_
 from app.services.document_source_retrieval_service import (
     DEFAULT_SOURCE_CHUNK_PAGE_SIZE,
     MAX_SOURCE_CHUNK_PAGE_SIZE,
+    MAX_SOURCE_CHUNK_QUERY_CHARS,
     read_current_source_chunks,
     retry_document_source_index,
 )
@@ -852,12 +853,15 @@ def api_list_document_source_chunks(
     document_id: str,
     offset: int = Query(0, ge=0),
     limit: int = Query(DEFAULT_SOURCE_CHUNK_PAGE_SIZE, ge=1, le=MAX_SOURCE_CHUNK_PAGE_SIZE),
+    q: str = Query("", max_length=MAX_SOURCE_CHUNK_QUERY_CHARS),
     _current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
     """Read the current source run's 原文切片 — the basis of document QA.
 
     Strictly read-only: the identity comes from the database, never from the
-    client, and nothing is written, re-indexed or re-parsed on this path.
+    client, and nothing is written, re-indexed or re-parsed on this path. `q`
+    only narrows that same read; it never selects another run and never starts
+    a retrieval or re-index action.
     """
     del _current_user
     try:
@@ -872,6 +876,7 @@ def api_list_document_source_chunks(
                     source_file_id=str(source["source_file_id"]),
                     offset=offset,
                     limit=limit,
+                    q=q.strip(),
                 )
             except ValueError as exc:
                 code = SOURCE_CHUNK_ERROR_CODES.get(str(exc))
