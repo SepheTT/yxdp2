@@ -149,7 +149,7 @@ export function AppSidebar() {
         {productShellEnabled && chatEnabled ? (
           <Button
             asChild
-            className='h-9 w-full justify-start rounded-md px-2.5 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0'
+            className='h-9 w-full justify-start rounded-lg px-2.5 shadow-none group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0'
           >
             <Link href='/chat' onClick={() => setOpenMobile(false)} title='新建任务'>
               <Plus className='size-4 shrink-0' />
@@ -165,7 +165,11 @@ export function AppSidebar() {
           </div>
         ) : null}
         {data.navGroups.map((props) => (
-          <NavGroup key={props.title} {...props} />
+          <NavGroup
+            key={props.title}
+            {...props}
+            selectionStyle={productShellEnabled ? 'band' : 'default'}
+          />
         ))}
         {showEmbeddedTasks ? (
           <div className='min-h-[220px] flex-1 border-t border-sidebar-border'>

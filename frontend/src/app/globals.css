@@ -308,6 +308,33 @@ input[type="file"]::file-selector-button:hover {
   -webkit-backdrop-filter: blur(12px);
 }
 
+/* Product shell navigation uses a quiet location marker, not a second CTA. */
+.product-shell-nav-item {
+  border-radius: 0.5rem !important;
+}
+
+.product-shell-nav-item[data-active="true"] {
+  border-left: 0 !important;
+  background: rgba(93, 140, 192, 0.13) !important;
+  box-shadow: none !important;
+}
+
+.product-shell-nav-item[data-active="true"] > span:last-child {
+  position: relative;
+  overflow: visible !important;
+}
+
+.product-shell-nav-item[data-active="true"] > span:last-child::after {
+  position: absolute;
+  right: 0;
+  bottom: -0.4rem;
+  left: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--sidebar-primary);
+  content: "";
+}
+
 /* ─── Scrollbar ──────────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }

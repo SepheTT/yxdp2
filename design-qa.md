@@ -64,6 +64,67 @@ final result: passed
 
 ---
 
+# Sidebar selection hierarchy design QA
+
+## Comparison target
+
+- Source visual truth: `/Users/ryan/.codex/generated_images/019f9f3b-471d-7380-89c0-63e87460c1ef/call_MwXT2PrnNvLhZcWxrDGshqZI.png`
+- Browser-rendered implementation: `/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/sidebar-selection-hierarchy-implementation-1440x936.jpg`
+- Same-input comparison: `/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/sidebar-selection-hierarchy-design-qa-comparison.png`
+- Viewport and implementation pixels: `1440 x 936`, device density `1`
+- Source pixels: `1023 x 1537`; normalized to `624 x 936` in the comparison
+- Implementation comparison crop: left `624 x 936` pixels from the full browser capture
+- State: authenticated Admin, `/library`, expanded product shell, `知识` selected, task search empty
+
+## Findings
+
+- No actionable P0, P1, or P2 differences remain.
+- Fonts and typography: the project font stack and existing compact navigation type scale are intentionally preserved. The active label has the source's stronger white weight and short cyan underline without changing product-wide typography.
+- Spacing and layout rhythm: the production sidebar remains denser than the generated concept because it must retain the real recent-task list. The three target controls now have distinct silhouettes: compact filled CTA, quiet tonal navigation band, and transparent utility search row.
+- Colors and visual tokens: the existing navy, royal blue, cyan, and muted slate tokens are reused. The active band is reduced to `rgba(93, 140, 192, 0.13)` and no longer carries the previous bright outline or shadow.
+- Image quality and asset fidelity: no new raster assets are required. Existing product branding and Lucide navigation icons are preserved; no placeholder or handcrafted icon replacement was introduced.
+- Copy and content: all existing Chinese labels and real task content are unchanged.
+- Accessibility and behavior: the task search remains a semantic `searchbox`, its focus state uses the cyan divider, and filtering was exercised against the real task list. The concept's `⌘K` hint was intentionally omitted because the real product already assigns `⌘K` to global search; showing the same shortcut here would be misleading.
+
+## Full-view comparison
+
+- The source and implementation appear together in `tasks/sidebar-selection-hierarchy-design-qa-comparison.png`.
+- The directly comparable hierarchy matches: only `新建任务` reads as a primary button, `知识` reads as current location, and `搜索任务` reads as a subdued utility input.
+- The implementation retains the real page and task-list density rather than enlarging the entire sidebar to the concept image's presentation scale.
+
+## Focused-region comparison
+
+- The left sidebar region is readable at native browser density in the full capture, so a separate focused crop is not required.
+- Browser-computed and visible evidence confirm that the selected row has no left border, no shadow, a low-contrast band, and a short cyan label underline.
+
+## Comparison history
+
+### Pass 1
+
+- P2: the existing active-state Tailwind utilities overrode the first custom band rule, leaving the old bright outline/shadow visible.
+- Fix: scoped the product-shell selection style and made its active background, border, radius, overflow, and shadow declarations authoritative.
+- Post-fix evidence: the browser capture shows the quiet band and underline with the old pill outline removed.
+
+### Pass 2
+
+- P1: directly implementing the generated `⌘K` hint would conflict with the existing global-search shortcut and misstate behavior.
+- Fix: retained the transparent search-row treatment but removed the duplicate hint and listener.
+- Post-fix evidence: sidebar filtering returned five matching real tasks for `validation-default`; the final default-state capture shows the neutral empty search row.
+
+### Final pass
+
+- Browser console warnings/errors on the final `/library` state: `0`.
+- Primary interaction tested: sidebar task search accepts input, filters the real recent-task list, and preserves the selected `知识` navigation state.
+- TypeScript and focused sidebar feature-flag tests passed.
+
+## Follow-up polish
+
+- None required for the requested hierarchy correction.
+
+final result: passed
+
+---
+
 # Management center section spacing design QA
 
 ## Comparison target

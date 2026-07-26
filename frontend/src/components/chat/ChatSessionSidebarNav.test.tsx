@@ -84,7 +84,7 @@ async function main() {
     session(1, "药物咨询"),
   ];
 
-  function Harness() {
+  function Harness({ embedded = false }: { embedded?: boolean }) {
     const [query, setQuery] = useState("");
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editingTitle, setEditingTitle] = useState("");
@@ -96,6 +96,7 @@ async function main() {
     return (
       <div style={{ height: 700 }}>
         <ChatSessionListContent
+          embedded={embedded}
           sessions={sessions}
           filteredSessions={filtered}
           loadedSessionCount={sessions.length}
@@ -195,6 +196,12 @@ async function main() {
 
   fireEvent.click(view.getByRole("link", { name: /药物咨询/ }));
   assert.equal(records.navigations, 1);
+  cleanup();
+
+  const embeddedView = render(<Harness embedded />);
+  const embeddedSearch = embeddedView.getByRole("searchbox", { name: "搜索任务" });
+  assert.match(embeddedSearch.className, /bg-transparent/);
+  assert.equal(embeddedView.queryByText("⌘K"), null);
   cleanup();
 
   const source = readFileSync(

@@ -128,7 +128,10 @@ export function ChatSessionListContent({
       "flex h-full min-h-0 flex-col",
       embedded && "text-sidebar-foreground [&_.border-border]:border-sidebar-border [&_.border-border-faint]:border-sidebar-border [&_.bg-background]:bg-sidebar-accent [&_.bg-surface-raised]:bg-sidebar-accent [&_.bg-surface-subtle]:bg-sidebar-accent [&_.text-foreground]:text-sidebar-accent-foreground [&_.text-muted-foreground]:text-sidebar-foreground/70",
     )}>
-      <div className="space-y-2.5 px-3 pb-2 pt-3">
+      <div className={cn(
+        "space-y-2.5 px-3 pb-2 pt-3",
+        embedded && "border-t border-sidebar-border",
+      )}>
         {!embedded ? (
           <Button
             variant="default"
@@ -141,9 +144,15 @@ export function ChatSessionListContent({
         ) : null}
 
         <div>
-          <div className="relative">
+          <div className={cn(
+            "relative",
+            embedded && "border-b border-sidebar-border focus-within:border-sidebar-primary",
+          )}>
             <Search
-              className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              className={cn(
+                "absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground",
+                embedded && "text-sidebar-foreground/55",
+              )}
               aria-hidden="true"
             />
             <Input
@@ -152,7 +161,10 @@ export function ChatSessionListContent({
               placeholder="搜索任务"
               value={searchQuery}
               onChange={(event) => onSearchChange(event.target.value)}
-              className="h-9 rounded-xl border-transparent bg-background pl-9 text-[13px] shadow-sm focus-visible:ring-1"
+              className={cn(
+                "h-9 rounded-xl border-transparent bg-background pl-9 text-[13px] shadow-sm focus-visible:ring-1",
+                embedded && "rounded-none border-0 bg-transparent text-sidebar-accent-foreground shadow-none focus-visible:ring-0",
+              )}
             />
           </div>
           {searchLimited ? (
