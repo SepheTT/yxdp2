@@ -854,14 +854,15 @@ def api_list_document_source_chunks(
     offset: int = Query(0, ge=0),
     limit: int = Query(DEFAULT_SOURCE_CHUNK_PAGE_SIZE, ge=1, le=MAX_SOURCE_CHUNK_PAGE_SIZE),
     q: str = Query("", max_length=MAX_SOURCE_CHUNK_QUERY_CHARS),
+    page_no: int | None = Query(None, ge=1),
     _current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
     """Read the current source run's 原文切片 — the basis of document QA.
 
     Strictly read-only: the identity comes from the database, never from the
     client, and nothing is written, re-indexed or re-parsed on this path. `q`
-    only narrows that same read; it never selects another run and never starts
-    a retrieval or re-index action.
+    and `page_no` only narrow that same read; neither selects another run and
+    neither starts a retrieval or re-index action.
     """
     del _current_user
     try:
@@ -877,6 +878,7 @@ def api_list_document_source_chunks(
                     offset=offset,
                     limit=limit,
                     q=q.strip(),
+                    page_no=page_no,
                 )
             except ValueError as exc:
                 code = SOURCE_CHUNK_ERROR_CODES.get(str(exc))

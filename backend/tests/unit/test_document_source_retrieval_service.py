@@ -563,6 +563,70 @@ class CurrentDocumentSourceChunkReaderTest(_SourceChunkFixture, unittest.TestCas
         self.assertEqual(4, blank["total"])
         self.assertEqual(["第三页第二窗口", "第三页第十窗口"], [item["chunk_text"] for item in paged["items"]])
 
+    def test_page_filter_returns_only_that_page_and_keeps_the_source_total(self) -> None:
+        """One printed page, so a side-by-side viewer and the list agree.
+
+        `source_total` must keep describing the whole document: it is the number
+        that decides whether the index is missing, and a page that happens to
+        hold no slices is an ordinary empty page, not a broken document.
+        """
+        with get_conn() as conn:
+            first = self._read(conn, offset=0, limit=100, page_no=1)
+            second = self._read(conn, offset=0, limit=100, page_no=2)
+            missing = self._read(conn, offset=0, limit=100, page_no=99)
+            whole = self._read(conn, offset=0, limit=100)
+            conn.rollback()
+        self.assertEqual(["第一段", "第二段"], [item["chunk_text"] for item in first["items"]])
+        self.assertEqual([1, 1], [item["page_no"] for item in first["items"]])
+        self.assertEqual(["第三页第二窗口", "第三页第十窗口"], [item["chunk_text"] for item in second["items"]])
+        for page, expected in ((first, 2), (second, 2), (missing, 0)):
+            self.assertEqual(4, page["source_total"])
+            self.assertEqual(expected, page["matched_total"])
+            self.assertEqual(expected, page["total"])
+        self.assertEqual([], missing["items"])
+        self.assertEqual(1, first["page_no"])
+        # An unfiltered read is unchanged and still says so.
+        self.assertIsNone(whole["page_no"])
+        self.assertEqual(4, whole["matched_total"])
+
+    def test_page_filter_composes_with_query_offset_and_limit(self) -> None:
+        """The count and the page must describe one and the same result set."""
+        with get_conn() as conn:
+            on_page = self._read(conn, offset=0, limit=100, q="第三页", page_no=2)
+            other_page = self._read(conn, offset=0, limit=100, q="第三页", page_no=1)
+            paged = self._read(conn, offset=1, limit=1, q="第三页", page_no=2)
+            beyond = self._read(conn, offset=2, limit=1, q="第三页", page_no=2)
+            conn.rollback()
+        self.assertEqual(2, on_page["matched_total"])
+        self.assertEqual(["第三页第二窗口", "第三页第十窗口"], [item["chunk_text"] for item in on_page["items"]])
+        # The text is on page 2 only; intersecting it with page 1 is empty, and
+        # the count follows the page rather than the query alone.
+        self.assertEqual(0, other_page["matched_total"])
+        self.assertEqual([], other_page["items"])
+        self.assertEqual(4, other_page["source_total"])
+        self.assertEqual(2, paged["matched_total"])
+        self.assertEqual(["第三页第十窗口"], [item["chunk_text"] for item in paged["items"]])
+        self.assertEqual(2, beyond["matched_total"])
+        self.assertEqual([], beyond["items"])
+
+    def test_a_slice_with_no_page_belongs_to_no_page_and_stays_readable(self) -> None:
+        """An unknown page must not be attributed to a page it may not be on."""
+        with get_conn() as conn:
+            self._index(conn, self.new_run_id, self.new_file_id, [(None, "block:nop:window:1", "页码未知的补充说明")])
+            first = self._read(conn, offset=0, limit=100, page_no=1)
+            whole = self._read(conn, offset=0, limit=100)
+            searched = self._read(conn, offset=0, limit=100, q="页码未知")
+            searched_on_page = self._read(conn, offset=0, limit=100, q="页码未知", page_no=1)
+            conn.rollback()
+        texts = [item["chunk_text"] for item in first["items"]]
+        self.assertNotIn("页码未知的补充说明", texts)
+        self.assertEqual(2, first["matched_total"])
+        # It is still part of the document and still findable without a page.
+        self.assertEqual(5, first["source_total"])
+        self.assertIn("页码未知的补充说明", [item["chunk_text"] for item in whole["items"]])
+        self.assertEqual(["页码未知的补充说明"], [item["chunk_text"] for item in searched["items"]])
+        self.assertEqual([], searched_on_page["items"])
+
     def test_pattern_and_quote_characters_are_matched_literally(self) -> None:
         with get_conn() as conn:
             self._index(

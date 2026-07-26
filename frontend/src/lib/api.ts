@@ -9369,20 +9369,31 @@ export type DocumentSourceChunkPage = {
   matched_total: number;
   offset: number;
   limit: number;
+  /** The printed page this read was filtered by; `null` = the whole source. */
+  page_no: number | null;
   items: DocumentSourceChunk[];
 };
 
+/**
+ * One page of the document's current 原文切片.
+ *
+ * `pageNo` narrows the read to a single printed page so a side-by-side viewer
+ * and this list can stay on the same page; pass `null` for the whole source,
+ * which is what a cross-page full-text search needs.
+ */
 export async function getCurrentDocumentSourceChunks(
   documentId: string,
   offset: number,
   limit: number,
   q?: string,
+  pageNo?: number | null,
 ): Promise<DocumentSourceChunkPage> {
   return requestJson<DocumentSourceChunkPage>(
     withQuery(`/document-distillation/documents/${encodeURIComponent(documentId)}/source-chunks`, {
       offset: String(offset),
       limit: String(limit),
       q: (q || "").trim() || undefined,
+      page_no: pageNo != null && pageNo >= 1 ? String(pageNo) : undefined,
     }),
   );
 }
