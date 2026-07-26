@@ -77,6 +77,40 @@ function selectionProgress(
   };
 }
 
+function hostPreDispatchProgress(count: number, seq = 1): RunProgressState {
+  return {
+    runId: "run-host-pre-dispatch",
+    status: "success",
+    events: [
+      {
+        seq,
+        event_type: "capability_selection_required",
+        status: "done",
+        label: "请选择能力",
+        payload: {
+          decision_source: "host_pre_dispatch_multiple_candidates",
+          model_action: true,
+          selection: {
+            reason: "ambiguous",
+            candidates: Array.from({ length: count }, (_, index) => ({
+              skill_id: `skill-${index + 1}`,
+              skill_name: `能力${index + 1}`,
+              execution_route: "child_run",
+            })),
+          },
+        },
+      },
+      {
+        seq: seq + 1,
+        event_type: "tool_call_finished",
+        status: "done",
+        label: "调用子技能",
+        payload: { tool: "run_skill", ok: true },
+      },
+    ],
+  };
+}
+
 function assistantMessage(...toolCallIds: string[]) {
   return {
     role: "assistant",
@@ -225,6 +259,62 @@ async function main() {
     )?.candidates[0]?.skillId,
     "skill-child",
     "hydrated final assistant messages must recover their exact linked selection",
+  );
+
+  const hostSelection = currentCapabilitySelection(
+    [assistantMessage("tool-host")],
+    { "tool-host": hostPreDispatchProgress(6) },
+  );
+  assert.equal(
+    hostSelection?.candidates.length,
+    6,
+    "the host pre-dispatch CTA must reach the rendered selection with all candidates",
+  );
+  assert.equal(
+    hostSelection?.candidates[2]?.skillId,
+    "skill-3",
+    "delivered candidate order must survive the progress projection",
+  );
+  assert.equal(
+    capabilitySelectionCandidateForOrdinal("第 3 个", hostSelection)?.skillId,
+    "skill-3",
+    "ordinal replies must resolve against the host pre-dispatch CTA",
+  );
+  assert.equal(
+    capabilitySelectionCandidateForOrdinal("20", currentCapabilitySelection(
+      [assistantMessage("tool-host-20")],
+      { "tool-host-20": hostPreDispatchProgress(20) },
+    ))?.skillId,
+    "skill-20",
+    "the twentieth host candidate must be selectable by ordinal",
+  );
+
+  const hostLock = { current: false };
+  const hostAppends: Array<{ options: unknown }> = [];
+  const hostDispatched = dispatchCapabilitySelection(
+    hostSelection!.candidates[2],
+    "第 3 个",
+    {
+      status: "ready",
+      lock: hostLock,
+      setSubmitting: () => undefined,
+      clearInput: () => undefined,
+      append: (_message, options) => {
+        hostAppends.push({ options });
+        return Promise.resolve();
+      },
+      navigate: () => {
+        throw new Error("child selection must not navigate");
+      },
+    },
+  );
+  assert.equal(hostDispatched, true, "clicking a host CTA candidate should dispatch once");
+  await flushPromises();
+  assert.equal(hostAppends.length, 1, "the host CTA click must produce exactly one request");
+  assert.deepEqual(
+    hostAppends[0].options,
+    { body: { requested_skill_id: "skill-3" } },
+    "only the clicked capability may be bound to the follow-up request",
   );
 
   let resolveChild!: () => void;

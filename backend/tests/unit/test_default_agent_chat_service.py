@@ -92,6 +92,10 @@ class TestDefaultAgentChatService(unittest.TestCase):
 
         self.assertIn("focused semantic keyword", _DEFAULT_AGENT_SKILL_MD)
         self.assertIn("truncated list_skills result is incomplete", _DEFAULT_AGENT_SKILL_MD)
+        self.assertIn(
+            "incomplete because it is truncated or empty",
+            _DEFAULT_AGENT_SKILL_MD,
+        )
 
     def test_default_agent_prompt_contains_kb_grounding_rules(self) -> None:
         from app.services.default_agent_chat_service import _DEFAULT_AGENT_SKILL_MD

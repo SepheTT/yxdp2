@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from contextlib import contextmanager
@@ -959,6 +960,178 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
         self.assertEqual(fake_client.post_count, 1)
         self.assertIsInstance(raised.exception.original_error, httpx.HTTPStatusError)
         self.assertEqual(raised.exception.original_error.response.status_code, 503)
+
+
+class TestChatCompletionResponseMetadata(unittest.TestCase):
+    """Content-free provider evidence used for audit + empty-response classes."""
+
+    def _describe(self, message, *, finish_reason="stop", **kwargs):
+        from app.llm.registry_runtime import describe_chat_completion_response
+
+        return describe_chat_completion_response(
+            {"choices": [{"finish_reason": finish_reason, "message": message}]},
+            **kwargs,
+        )
+
+    def test_normal_answer_metadata_is_lengths_and_flags_only(self):
+        metadata = self._describe(
+            {"role": "assistant", "content": "hello world", "reasoning_content": "secret chain"},
+            requested_max_tokens=1024,
+        )
+
+        self.assertTrue(metadata["response_schema_valid"])
+        self.assertEqual(metadata["finish_reason"], "stop")
+        self.assertEqual(metadata["requested_max_tokens"], 1024)
+        self.assertTrue(metadata["raw_content_present"])
+        self.assertEqual(metadata["raw_content_length"], len("hello world"))
+        self.assertTrue(metadata["reasoning_present"])
+        self.assertEqual(metadata["reasoning_length"], len("secret chain"))
+        self.assertEqual(metadata["reasoning_field"], "reasoning_content")
+        self.assertFalse(metadata["tool_calls_present"])
+        serialized = json.dumps(metadata, ensure_ascii=False)
+        self.assertNotIn("hello world", serialized)
+        self.assertNotIn("secret chain", serialized)
+
+    def test_truncated_answer_keeps_length_finish_reason(self):
+        metadata = self._describe(
+            {"role": "assistant", "content": "", "reasoning_content": "x" * 59},
+            finish_reason="length",
+            requested_max_tokens=1024,
+        )
+
+        self.assertTrue(metadata["response_schema_valid"])
+        self.assertEqual(metadata["finish_reason"], "length")
+        self.assertFalse(metadata["raw_content_present"])
+        self.assertEqual(metadata["reasoning_length"], 59)
+
+    def test_unconfirmed_reasoning_key_is_never_reported_as_reasoning(self):
+        metadata = self._describe({"role": "assistant", "content": "", "thinking": "hidden"})
+
+        self.assertTrue(metadata["response_schema_valid"])
+        self.assertFalse(metadata["reasoning_present"])
+        self.assertIsNone(metadata["reasoning_field"])
+
+    def test_list_content_parts_are_measured(self):
+        metadata = self._describe(
+            {"role": "assistant", "content": [{"type": "text", "text": "abc"}, {"type": "text", "text": "de"}]}
+        )
+
+        self.assertTrue(metadata["response_schema_valid"])
+        self.assertEqual(metadata["raw_content_length"], 5)
+
+    def test_tool_calls_presence_is_recorded(self):
+        metadata = self._describe(
+            {"role": "assistant", "content": None, "tool_calls": [{"id": "c1"}]}
+        )
+
+        self.assertTrue(metadata["response_schema_valid"])
+        self.assertFalse(metadata["raw_content_present"])
+        self.assertTrue(metadata["tool_calls_present"])
+
+    def test_unparseable_shapes_are_marked_invalid(self):
+        from app.llm.registry_runtime import describe_chat_completion_response
+
+        self.assertFalse(describe_chat_completion_response({})["response_schema_valid"])
+        self.assertFalse(
+            describe_chat_completion_response({"choices": ["nope"]})["response_schema_valid"]
+        )
+        self.assertFalse(
+            describe_chat_completion_response({"choices": [{"message": "nope"}]})["response_schema_valid"]
+        )
+        self.assertFalse(self._describe({"role": "assistant", "content": 42})["response_schema_valid"])
+
+    def test_success_audit_carries_response_metadata_without_content(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target
+        from app.services.llm_registry_service import ResolvedProvider
+
+        captured_audits: list[dict] = []
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "choices": [
+                        {
+                            "finish_reason": "length",
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "reasoning_content": "internal chain of thought",
+                            },
+                        }
+                    ],
+                    "usage": {"completion_tokens": 1024},
+                }
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                return None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="general_task",
+            source_context={
+                "source_kind": "general_run",
+                "source_id": "run-empty",
+                "general_run_id": "run-empty",
+                "run_id": "run-empty",
+            },
+            model_name="deepseek-v4-flash",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="true",
+            resolved=ResolvedProvider(
+                provider_id="p1",
+                provider_name="test",
+                api_base="https://example.test/v1",
+                api_key="sk-test",
+                api_base_fingerprint="fp",
+                model_id="m1",
+                model_alias="deepseek-v4-flash",
+                model_name="deepseek-v4-flash",
+                capability="chat",
+                task_name="general_task",
+                config_version=3,
+            ),
+        )
+
+        with patch("app.llm.registry_runtime.httpx.Client", return_value=FakeClient()), patch(
+            "app.llm.registry_runtime.record_chat_completion_attempt",
+            side_effect=lambda *args, **kwargs: captured_audits.append(kwargs),
+        ):
+            post_chat_completion_to_target(
+                target,
+                messages=[{"role": "user", "content": "hello"}],
+                max_tokens=1024,
+            )
+
+        generation_params = captured_audits[0]["generation_params"]
+        self.assertEqual(generation_params["finish_reason"], "length")
+        self.assertEqual(generation_params["requested_max_tokens"], 1024)
+        self.assertFalse(generation_params["raw_content_present"])
+        self.assertEqual(generation_params["raw_content_length"], 0)
+        self.assertTrue(generation_params["reasoning_present"])
+        self.assertEqual(generation_params["reasoning_field"], "reasoning_content")
+        # Pre-existing generation controls are preserved alongside the new fields.
+        self.assertIn("temperature", generation_params)
+        self.assertNotIn(
+            "internal chain of thought",
+            json.dumps(generation_params, ensure_ascii=False, default=str),
+        )
 
 
 class TestRegistryHealthGate(unittest.TestCase):

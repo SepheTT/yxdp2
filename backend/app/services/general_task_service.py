@@ -16,6 +16,7 @@ import time
 import uuid
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -4992,37 +4993,156 @@ def _sanitize_user_visible_llm_text(text: str, *, strip_think: bool) -> str:
     return strip_internal_tool_markup(text).strip()
 
 
-def _call_llm_raw_messages(
+@dataclass(frozen=True)
+class LLMRawMessageEnvelope:
+    """One raw-messages LLM turn plus content-free evidence about its response.
+
+    Only ``sanitized_content`` carries text; every other field is a presence
+    flag, a length, or provider metadata, so the envelope can be traced and
+    audited without ever exposing raw content or raw reasoning.
+    """
+
+    sanitized_content: str
+    finish_reason: str | None = None
+    usage: dict[str, Any] = field(default_factory=dict)
+    requested_max_tokens: int | None = None
+    raw_content_present: bool = False
+    raw_content_length: int = 0
+    sanitized_content_length: int = 0
+    reasoning_present: bool = False
+    reasoning_length: int = 0
+    reasoning_field: str | None = None
+    tool_calls_present: bool = False
+    empty_class: str | None = None
+
+    @property
+    def truncated_by_budget(self) -> bool:
+        """The provider proved this turn hit the token ceiling, so its text is partial.
+
+        Derived from this response's own ``finish_reason`` only. It is deliberately
+        independent of ``empty_class``: a truncated answer can still carry non-empty
+        text, and that text is incomplete regardless of how the empty taxonomy
+        classifies it.
+        """
+        return str(self.finish_reason or "").strip().lower() == "length"
+
+    def trace_metadata(self) -> dict[str, Any]:
+        """Content-free view for trace steps and progress events."""
+        return {
+            "empty_class": self.empty_class,
+            "truncated_by_budget": self.truncated_by_budget,
+            "finish_reason": self.finish_reason,
+            "requested_max_tokens": self.requested_max_tokens,
+            "raw_content_present": self.raw_content_present,
+            "raw_content_length": self.raw_content_length,
+            "sanitized_content_length": self.sanitized_content_length,
+            "reasoning_present": self.reasoning_present,
+            "reasoning_length": self.reasoning_length,
+            "reasoning_field": self.reasoning_field,
+            "tool_calls_present": self.tool_calls_present,
+            "usage": dict(self.usage or {}),
+        }
+
+
+def _classify_empty_envelope(
+    *,
+    response_schema_valid: bool,
+    sanitized_content_length: int,
+    finish_reason: str | None,
+    raw_content_present: bool,
+    reasoning_present: bool,
+) -> str | None:
+    if not response_schema_valid:
+        return "invalid"
+    if sanitized_content_length > 0:
+        return None
+    if str(finish_reason or "").strip().lower() == "length":
+        return "truncated"
+    if not raw_content_present and reasoning_present:
+        return "reasoning_only"
+    if raw_content_present:
+        return "sanitized_away"
+    return "true_empty"
+
+
+def _synthesized_llm_envelope(
+    text: str,
+    *,
+    requested_max_tokens: int | None = None,
+) -> LLMRawMessageEnvelope:
+    """Envelope for mock, missing-key and replay-hit turns.
+
+    There is no provider response to inspect in these modes, so the metadata is
+    derived from the final text alone and never claims reasoning evidence.
+    """
+    sanitized = str(text or "").strip()
+    return LLMRawMessageEnvelope(
+        sanitized_content=sanitized,
+        finish_reason="stop",
+        usage={},
+        requested_max_tokens=requested_max_tokens,
+        raw_content_present=bool(text),
+        raw_content_length=len(str(text or "")),
+        sanitized_content_length=len(sanitized),
+        reasoning_present=False,
+        reasoning_length=0,
+        reasoning_field=None,
+        tool_calls_present=False,
+        empty_class=None if sanitized else "true_empty",
+    )
+
+
+def _mock_general_task_text(messages: list[dict[str, str]]) -> str:
+    user_msgs = [m.get("content", "") for m in messages if m.get("role") == "user"]
+    preview = user_msgs[0][:100] if user_msgs else ""
+    return f"[mock] General task response for: {preview}"
+
+
+def _call_llm_raw_messages_envelope(
     messages: list[dict[str, str]],
     *,
     model: str = "",
     temperature: float | None = None,
     max_tokens: int | None = None,
     source_context: dict[str, Any] | None = None,
-) -> str:
-    """Call LLM with a pre-built messages list and return raw text.
+) -> LLMRawMessageEnvelope:
+    """Call LLM with a pre-built messages list and return text plus evidence.
 
-    Shares retry/timeout logic with _call_llm_raw but accepts an arbitrary
-    messages array (for multi-turn agent loops).
+    Same retry/timeout/replay behaviour as ``_call_llm_raw_messages``; the only
+    addition is content-free provider metadata captured before sanitization so
+    an empty answer can be classified instead of being reported as an
+    unexplained empty response.
     """
     settings = get_settings()
+    # Resolved before the offline branches so every envelope reports the budget
+    # this turn actually requested, not only the live ones.
+    effective_max_tokens = max_tokens if max_tokens is not None else settings.llm_max_tokens
 
     if not settings.llm_enabled or settings.llm_mock_mode:
-        user_msgs = [m.get("content", "") for m in messages if m.get("role") == "user"]
-        preview = user_msgs[0][:100] if user_msgs else ""
-        return f"[mock] General task response for: {preview}"
+        return _synthesized_llm_envelope(
+            _mock_general_task_text(messages),
+            requested_max_tokens=effective_max_tokens,
+        )
     if not settings.llm_api_key and getattr(settings, "model_registry_enabled", "false") != "true":
-        user_msgs = [m.get("content", "") for m in messages if m.get("role") == "user"]
-        preview = user_msgs[0][:100] if user_msgs else ""
-        return f"[mock] General task response for: {preview}"
+        return _synthesized_llm_envelope(
+            _mock_general_task_text(messages),
+            requested_max_tokens=effective_max_tokens,
+        )
 
     effective_model = model or settings.llm_model_name
     effective_temperature = temperature if temperature is not None else settings.llm_temperature
-    effective_max_tokens = max_tokens if max_tokens is not None else settings.llm_max_tokens
     replay_adapter = ReplayLLMAdapter.from_settings(settings)
+    # Live-only holder: the adapter contract stays Callable[[], str], so provider
+    # metadata is captured in this closure instead of changing that signature or
+    # the replay file format.
+    captured: dict[str, Any] = {}
 
     def _invoke_live_llm() -> str:
-        from app.llm.registry_runtime import post_chat_completion
+        from app.llm.registry_runtime import (
+            assistant_content,
+            describe_chat_completion_response,
+            post_chat_completion,
+        )
 
         data = post_chat_completion(
             task_name="general_task",
@@ -5033,10 +5153,15 @@ def _call_llm_raw_messages(
             max_tokens=effective_max_tokens,
             extra_payload={"top_p": settings.llm_top_p},
         )
-        text = data["choices"][0]["message"]["content"] or ""
+        captured["metadata"] = describe_chat_completion_response(
+            data,
+            requested_max_tokens=effective_max_tokens,
+        )
+        captured["usage"] = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+        text = assistant_content(data)
         return _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split).strip()
 
-    return replay_adapter.call(
+    sanitized = replay_adapter.call(
         messages=messages,
         model=effective_model,
         temperature=effective_temperature,
@@ -5044,11 +5169,65 @@ def _call_llm_raw_messages(
         live_callable=_invoke_live_llm,
     ).strip()
 
+    metadata = captured.get("metadata")
+    if not isinstance(metadata, dict):
+        # Replay hit: no provider response exists in this process.
+        return _synthesized_llm_envelope(sanitized, requested_max_tokens=effective_max_tokens)
+
+    if not metadata.get("response_schema_valid"):
+        # The message/content structure could not be parsed, so any text coerced
+        # out of it is not a trustworthy answer. Fail closed instead.
+        sanitized = ""
+
+    return LLMRawMessageEnvelope(
+        sanitized_content=sanitized,
+        finish_reason=metadata.get("finish_reason"),
+        usage=dict(captured.get("usage") or {}),
+        requested_max_tokens=metadata.get("requested_max_tokens"),
+        raw_content_present=bool(metadata.get("raw_content_present")),
+        raw_content_length=int(metadata.get("raw_content_length") or 0),
+        sanitized_content_length=len(sanitized),
+        reasoning_present=bool(metadata.get("reasoning_present")),
+        reasoning_length=int(metadata.get("reasoning_length") or 0),
+        reasoning_field=metadata.get("reasoning_field"),
+        tool_calls_present=bool(metadata.get("tool_calls_present")),
+        empty_class=_classify_empty_envelope(
+            response_schema_valid=bool(metadata.get("response_schema_valid")),
+            sanitized_content_length=len(sanitized),
+            finish_reason=metadata.get("finish_reason"),
+            raw_content_present=bool(metadata.get("raw_content_present")),
+            reasoning_present=bool(metadata.get("reasoning_present")),
+        ),
+    )
+
+
+def _call_llm_raw_messages(
+    messages: list[dict[str, str]],
+    *,
+    model: str = "",
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    source_context: dict[str, Any] | None = None,
+) -> str:
+    """Call LLM with a pre-built messages list and return raw text.
+
+    Thin wrapper over the envelope call; the ``-> str`` contract is unchanged
+    for every existing caller.
+    """
+    return _call_llm_raw_messages_envelope(
+        messages,
+        model=model,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        source_context=source_context,
+    ).sanitized_content
+
 
 # ─── Public aliases (for use by chat_tools.py) ──────────────────────
 
 build_system_prompt = _build_system_prompt
 call_llm_raw = _call_llm_raw
 call_llm_raw_messages = _call_llm_raw_messages
+call_llm_raw_messages_envelope = _call_llm_raw_messages_envelope
 extract_model_config = _extract_model_config
 resolve_general_skill = _resolve_general_skill

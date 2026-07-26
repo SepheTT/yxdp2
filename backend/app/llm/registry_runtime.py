@@ -42,6 +42,13 @@ from app.services.system_settings_service import get_effective_qwen36_thinking_m
 logger = logging.getLogger(__name__)
 _CHART_QC_INPATIENT_V2 = "chart_qc_inpatient_v2"
 
+# Reasoning field names confirmed by a controlled, content-free provider probe
+# (2026-07-26: deepseek-v4-flash and qwen3.6-27b both return
+# `choices[0].message.reasoning_content` as a string). Only a confirmed key may
+# enable the `reasoning_only` empty-response class; an unconfirmed empty
+# response must stay unclassified rather than guessed into that class.
+CONFIRMED_REASONING_FIELDS: tuple[str, ...] = ("reasoning_content",)
+
 
 class LLMProviderResponseError(RuntimeError):
     """Provider returned HTTP 200-ish data that is not a usable chat completion."""
@@ -625,6 +632,8 @@ def _post_chat_completion_to_target(
                 _validate_chat_completion_response(data)
                 usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
                 elapsed_ms = int((time.monotonic() - started) * 1000)
+                # Response-shape evidence is captured before the caller sanitizes
+                # anything, so an empty answer can still be classified later.
                 audit_call_id = record_chat_completion_attempt(
                     target,
                     logical_call_id=logical_call_id,
@@ -634,7 +643,13 @@ def _post_chat_completion_to_target(
                     elapsed_ms=elapsed_ms,
                     usage=usage,
                     error=None,
-                    generation_params=generation_params,
+                    generation_params={
+                        **generation_params,
+                        **describe_chat_completion_response(
+                            data,
+                            requested_max_tokens=max_tokens,
+                        ),
+                    },
                     llm_seed_support=llm_seed_support,
                 )
                 receipt: ChatCompletionReceipt | None = None
@@ -718,6 +733,76 @@ def _post_chat_completion_to_target(
     if last_error is not None:
         raise last_error
     raise RuntimeError("chat_completion_no_response")
+
+
+def _content_text_length(content: Any) -> tuple[bool, int]:
+    """Return (parseable, length) for a chat-completion message content value."""
+    if content is None:
+        return True, 0
+    if isinstance(content, str):
+        return True, len(content)
+    if isinstance(content, list):
+        total = 0
+        for part in content:
+            if not isinstance(part, dict):
+                return False, 0
+            total += len(str(part.get("text") or ""))
+        return True, total
+    return False, 0
+
+
+def describe_chat_completion_response(
+    data: Any,
+    *,
+    requested_max_tokens: int | None = None,
+) -> dict[str, Any]:
+    """Content-free provider metadata for audit and empty-response classification.
+
+    Records only presence flags, lengths, finish reason and the confirmed
+    reasoning key name. Never returns raw content or raw reasoning text.
+    """
+
+    metadata: dict[str, Any] = {
+        "finish_reason": None,
+        "requested_max_tokens": requested_max_tokens,
+        "response_schema_valid": False,
+        "raw_content_present": False,
+        "raw_content_length": 0,
+        "reasoning_present": False,
+        "reasoning_length": 0,
+        "reasoning_field": None,
+        "tool_calls_present": False,
+    }
+    choices = data.get("choices") if isinstance(data, dict) else None
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return metadata
+    choice = choices[0]
+    finish_reason = choice.get("finish_reason")
+    metadata["finish_reason"] = str(finish_reason) if finish_reason is not None else None
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        return metadata
+    parseable, content_length = _content_text_length(message.get("content"))
+    if not parseable:
+        return metadata
+    metadata["response_schema_valid"] = True
+    metadata["raw_content_present"] = content_length > 0
+    metadata["raw_content_length"] = content_length
+    for field_name in CONFIRMED_REASONING_FIELDS:
+        value = message.get(field_name)
+        if isinstance(value, str) and value:
+            metadata["reasoning_present"] = True
+            metadata["reasoning_length"] = len(value)
+            metadata["reasoning_field"] = field_name
+            break
+    tool_calls = message.get("tool_calls")
+    metadata["tool_calls_present"] = bool(isinstance(tool_calls, list) and tool_calls)
+    return metadata
+
+
+def assistant_content(data: dict[str, Any]) -> str:
+    """Public accessor for the assistant text of a chat completion response."""
+    return _assistant_content(data)
 
 
 def _assistant_content(data: dict[str, Any]) -> str:

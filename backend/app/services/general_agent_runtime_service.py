@@ -23,6 +23,23 @@ _LEGACY_ASSEMBLE_REPORT_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/s
 _LEGACY_SCAN_STRUCTURE_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?scan_structure\.py(?:\s|$)")
 _EXECUTION_STDERR_EXCERPT_CHARS = 2000
 _EXECUTION_RECOVERY_MAX_TOKENS = 4096
+# Empty-response classes that carry current-response evidence of a recoverable
+# cause. Everything else fails closed rather than burning another blind round.
+_EMPTY_ENVELOPE_BUDGET_RECOVERABLE = frozenset({"truncated", "reasoning_only"})
+_EMPTY_ENVELOPE_PROMPT_RECOVERABLE = frozenset({"sanitized_away"})
+_ENVELOPE_RECOVERY_MESSAGES = {
+    "empty_response": (
+        "[系统] 你上一次响应没有可用正文。这是本次运行唯一一次分类恢复机会。"
+        "请只输出当前代码协议要求的最终 plan/code，不要输出内部推理过程或工具控制标记；"
+        "如果无法继续，请直接说明原因，不要声称已经生成结果。"
+    ),
+    "truncated_response": (
+        "[系统] 你上一次输出在长度上限处被截断（finish_reason=length），没有完整结束，"
+        "已被丢弃。这是本次运行唯一一次分类恢复机会。"
+        "请重新输出完整、可直接使用的最终 plan/code，不要输出内部推理过程或工具控制标记；"
+        "如果预算不足以一次给出全部内容，请只输出下一步可执行的最小完整代码块。"
+    ),
+}
 
 
 class DeepAgentError(RuntimeError):
@@ -965,7 +982,7 @@ def run_deep_agent(
 
             # ReAct-style agent loop: LLM sees full conversation history
             import re as _re
-            from app.services.general_task_service import call_llm_raw_messages
+            from app.services.general_task_service import call_llm_raw_messages_envelope
 
             _PLAN_RE = _re.compile(r"<<<PLAN>>>(.*?)<<<END_PLAN>>>", _re.DOTALL)
             _REPLAN_RE = _re.compile(r"<<<REPLAN>>>(.*?)<<<END_REPLAN>>>", _re.DOTALL)
@@ -995,6 +1012,16 @@ def run_deep_agent(
             execution_error_context: dict[str, Any] | None = None
             execution_recovery_attempts = 0
             execution_recovery_budget_pending = False
+            # One classified recovery per run, shared by every envelope trigger
+            # (empty or budget-truncated). The two never stack.
+            envelope_recovery_attempts = 0
+            envelope_budget_pending = False
+            llm_source_context = {
+                "source_kind": "general_run",
+                "source_id": run_id,
+                "general_run_id": run_id,
+                "run_id": run_id,
+            }
 
             # Offload reference tracking (two-phase detection)
             prev_offload_trace_idx: Optional[int] = None
@@ -1086,6 +1113,70 @@ def run_deep_agent(
                     partial_trace=_build_partial_trace(),
                 )
 
+            def _record_envelope_incident(
+                envelope: Any,
+                *,
+                trigger: str,
+                recovered: bool,
+            ) -> None:
+                """Evidence for an unusable answer. Content-free by construction."""
+                metadata = envelope.trace_metadata()
+                if trigger == "truncated_response":
+                    step_name = "llm_truncated_envelope"
+                    label = "模型输出被长度上限截断"
+                    detail = f"finish_reason={metadata.get('finish_reason')}"
+                else:
+                    step_name = "llm_empty_envelope"
+                    label = "模型返回空响应"
+                    detail = f"empty_class={metadata.get('empty_class')}"
+                trace_steps.append(
+                    {
+                        "step": iteration,
+                        "tool": step_name,
+                        "status": "recovering" if recovered else "failed",
+                        "trigger": trigger,
+                        "recovery_ordinal": envelope_recovery_attempts,
+                        **metadata,
+                        "timestamp": utc_now_iso(),
+                    }
+                )
+                _emit_progress(
+                    event_type=step_name,
+                    status="running" if recovered else "error",
+                    label=label,
+                    detail=detail,
+                    payload={
+                        "iteration": iteration,
+                        "trigger": trigger,
+                        "recovery_ordinal": envelope_recovery_attempts,
+                        **metadata,
+                    },
+                )
+
+            def _schedule_envelope_recovery(envelope: Any, *, trigger: str) -> bool:
+                """At most one classified recovery per run, only with live evidence.
+
+                Empty and budget-truncated responses share this single allowance, so
+                the two evidence paths can never stack retries within one run.
+                """
+                nonlocal envelope_recovery_attempts, envelope_budget_pending
+                if envelope_recovery_attempts >= 1:
+                    return False
+                if trigger == "truncated_response":
+                    # The provider itself proved the ceiling was the cause.
+                    envelope_budget_pending = True
+                elif envelope.empty_class in _EMPTY_ENVELOPE_BUDGET_RECOVERABLE:
+                    envelope_budget_pending = True
+                elif envelope.empty_class not in _EMPTY_ENVELOPE_PROMPT_RECOVERABLE:
+                    return False
+                envelope_recovery_attempts += 1
+                if "llm_empty_envelope_recovery" not in warnings:
+                    warnings.append("llm_empty_envelope_recovery")
+                messages.append(
+                    {"role": "user", "content": _ENVELOPE_RECOVERY_MESSAGES[trigger]}
+                )
+                return True
+
             while iteration < SAFETY_CAP:
                 iteration += 1
                 step_start = time.monotonic()
@@ -1108,6 +1199,16 @@ def run_deep_agent(
                             _EXECUTION_RECOVERY_MAX_TOKENS,
                         )
                     execution_recovery_budget_pending = False
+                if envelope_budget_pending:
+                    # This one recovery call is raised to the 4096 floor even when
+                    # max_tokens was configured explicitly: the live envelope of the
+                    # previous call already proved the budget was the cause. It
+                    # applies to this call only and changes no global setting.
+                    effective_llm_kwargs["max_tokens"] = max(
+                        int(effective_llm_kwargs.get("max_tokens") or 0),
+                        _EXECUTION_RECOVERY_MAX_TOKENS,
+                    )
+                    envelope_budget_pending = False
 
                 _emit_progress(
                     event_type="llm_wait",
@@ -1119,16 +1220,73 @@ def run_deep_agent(
                         "max_tokens": effective_llm_kwargs.get("max_tokens"),
                     },
                 )
-                llm_response = call_llm_raw_messages(messages, **effective_llm_kwargs)
+                envelope = call_llm_raw_messages_envelope(
+                    messages,
+                    source_context=llm_source_context,
+                    **effective_llm_kwargs,
+                )
+                llm_response = envelope.sanitized_content
                 llm_call_count += 1
 
-                # Empty response = failure
+                # Empty response: classify from this response's own evidence.
                 if not llm_response.strip():
                     if execution_error_context is not None:
+                        # The execution-error recovery stays the sole owner here;
+                        # the two recoveries never stack.
+                        _record_envelope_incident(
+                            envelope,
+                            trigger="empty_response",
+                            recovered=execution_recovery_attempts < 1,
+                        )
                         _schedule_execution_error_recovery("empty_response")
                         continue
+                    recovered = _schedule_envelope_recovery(
+                        envelope,
+                        trigger="empty_response",
+                    )
+                    _record_envelope_incident(
+                        envelope,
+                        trigger="empty_response",
+                        recovered=recovered,
+                    )
+                    if recovered:
+                        continue
+                    if envelope_recovery_attempts >= 1:
+                        raise DeepAgentError(
+                            f"llm_empty_after_recovery:{envelope.empty_class}",
+                            partial_trace=_build_partial_trace(),
+                        )
                     raise DeepAgentError(
-                        "LLM returned empty response",
+                        f"LLM returned empty response:{envelope.empty_class}",
+                        partial_trace=_build_partial_trace(),
+                    )
+
+                # Non-empty but budget-truncated: the provider proved this text is
+                # partial, so it must never reach history, code extraction, or the
+                # final answer. Intercepting here also takes over the legacy
+                # text-shape fence retry, but only when finish_reason=length.
+                if envelope.truncated_by_budget:
+                    if execution_error_context is not None:
+                        _record_envelope_incident(
+                            envelope,
+                            trigger="truncated_response",
+                            recovered=execution_recovery_attempts < 1,
+                        )
+                        _schedule_execution_error_recovery("truncated_response")
+                        continue
+                    recovered = _schedule_envelope_recovery(
+                        envelope,
+                        trigger="truncated_response",
+                    )
+                    _record_envelope_incident(
+                        envelope,
+                        trigger="truncated_response",
+                        recovered=recovered,
+                    )
+                    if recovered:
+                        continue
+                    raise DeepAgentError(
+                        "llm_truncated_after_recovery:length",
                         partial_trace=_build_partial_trace(),
                     )
 
