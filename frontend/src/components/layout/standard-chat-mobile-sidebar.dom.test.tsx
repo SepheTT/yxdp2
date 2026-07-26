@@ -94,9 +94,12 @@ async function main() {
     "utf8",
   );
   const appSidebarSource = readFileSync(new URL("./app-sidebar.tsx", import.meta.url), "utf8");
+  const navGroupSource = readFileSync(new URL("./nav-group.tsx", import.meta.url), "utf8");
   assert.match(chatLayoutSource, /data-testid="standard-chat-product-sidebar-trigger"/);
   assert.match(chatLayoutSource, /aria-label="打开产品导航"/);
   assert.match(appSidebarSource, /<ChatSessionSidebarNav[\s\S]*embedded[\s\S]*showOnlyPersistedTasks/);
+  assert.match(navGroupSource, /selectionStyle === 'band' \? 'gap-1\.5'/);
+  assert.match(navGroupSource, /selectionStyle === 'band' \? 'h-10 product-shell-nav-item'/);
 
   console.log("standard chat mobile Product Sidebar DOM tests passed");
 }
