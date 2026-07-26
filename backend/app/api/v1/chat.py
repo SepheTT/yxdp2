@@ -2248,9 +2248,6 @@ def infer_default_agent_answer_surface(
     if has_rich_sidecar:
         return "rich_artifact", "rich_display"
 
-    if not artifacts and _default_agent_output_looks_structured(output):
-        return "artifact", "long_structured_output"
-
     return "chat_inline", "ordinary_answer"
 
 
