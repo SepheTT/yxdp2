@@ -3055,18 +3055,21 @@ async def enqueue_document_distillation(run_id: str, *, retry: bool = False) -> 
         if retry or state.get("stage") in TERMINAL_STAGES | {"orphaned_job"}:
             attempt_no += 1
         job_id = f"document-distillation:{run_id}:{attempt_no}"
-        state = write_state(
-            run_dir,
-            job_id=job_id,
-            attempt_no=attempt_no,
-            stage="queued",
-            status="queued",
-            error_code="",
-            retryable=False,
-            progress_percent=max(1, int(state.get("progress_percent") or 0)),
-        )
+        # The connection comes first on purpose: a Redis that is down must leave
+        # the run exactly as it was (prepared, same attempt_no, no job_id), or the
+        # API fails while the workspace keeps reading the run as active forever.
         redis = await create_pool(get_arq_redis_settings())
         try:
+            state = write_state(
+                run_dir,
+                job_id=job_id,
+                attempt_no=attempt_no,
+                stage="queued",
+                status="queued",
+                error_code="",
+                retryable=False,
+                progress_percent=max(1, int(state.get("progress_percent") or 0)),
+            )
             enqueued = await redis.enqueue_job(
                 "run_document_distillation_job",
                 run_id,

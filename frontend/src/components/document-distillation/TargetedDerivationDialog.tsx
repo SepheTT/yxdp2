@@ -12,12 +12,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -27,12 +27,19 @@ export function TargetedDerivationDialog({
   hasCurrentDerived,
   disabled = false,
   onStarted,
+  onCreatedButNotStarted,
 }: {
   documentId: string;
   currentVersionId: string | null;
   hasCurrentDerived: boolean;
   disabled?: boolean;
+  /** Enqueued. Must refresh the workspace in place, never navigate away. */
   onStarted: (runId: string) => Promise<void>;
+  /**
+   * Draft created, enqueue failed. The parent refreshes and then shows that
+   * run's own 开始整理/重试; this drawer must not create a second draft.
+   */
+  onCreatedButNotStarted?: (runId: string) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [objective, setObjective] = useState("");
@@ -42,10 +49,23 @@ export function TargetedDerivationDialog({
   const [authorized, setAuthorized] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  // Set the moment a draft exists on the server. From here on this drawer can
+  // only start that run; re-previewing or editing the objective would otherwise
+  // walk back into a second create for the same intent.
+  const [createdRunId, setCreatedRunId] = useState("");
+  // Suggested scope first: the full table of contents is a correction tool, not
+  // the thing a user should have to read before starting.
+  const [showFullDirectory, setShowFullDirectory] = useState(false);
   const selectable = useMemo(
     () => (preview?.full_directory || []).filter((item) => !item.blocked),
     [preview],
   );
+  const visibleScopeNodes = useMemo(() => {
+    const directory = preview?.full_directory || [];
+    if (showFullDirectory) return directory;
+    const suggested = new Set(preview?.suggested_structure_node_ids || []);
+    return directory.filter((item) => suggested.has(item.structure_node_id));
+  }, [preview, showFullDirectory]);
   const selectedUnitCount = useMemo(
     () => (preview?.full_directory || [])
       .filter((item) => selected.includes(item.structure_node_id))
@@ -54,6 +74,7 @@ export function TargetedDerivationDialog({
   );
 
   function resetForObjective(value: string) {
+    if (createdRunId) return;
     setObjective(value);
     setPreview(null);
     setSelected([]);
@@ -63,6 +84,7 @@ export function TargetedDerivationDialog({
   }
 
   async function locate() {
+    if (createdRunId) return;
     if (!objective.trim()) {
       setError("请先填写本次要整理的信息。");
       return;
@@ -73,6 +95,7 @@ export function TargetedDerivationDialog({
       const result = await previewTargetedDocumentScope(documentId, objective.trim());
       setPreview(result);
       setSelected(result.suggested_structure_node_ids);
+      setShowFullDirectory(false);
       setRangeConfirmed(false);
       setAuthorized(false);
     } catch (cause) {
@@ -86,43 +109,64 @@ export function TargetedDerivationDialog({
     if (!preview || !selected.length || !rangeConfirmed || !authorized) return;
     setBusy("start");
     setError("");
+    let runId = createdRunId;
     try {
-      const created = await createTargetedDocumentDerivation(documentId, {
-        objective_text: preview.objective_text,
-        objective_hash: preview.objective_hash,
-        source_run_id: preview.source_run_id,
-        parse_run_id: preview.parse_run_id,
-        document_ir_hash: preview.document_ir_hash,
-        selected_structure_node_ids: selected,
-        model_transmission_authorized: true,
-        expected_current_version_id: preview.expected_current_version_id,
-      });
-      await startDocumentDistillationRun(created.run_id);
-      setOpen(false);
-      await onStarted(created.run_id);
+      if (!runId) {
+        const created = await createTargetedDocumentDerivation(documentId, {
+          objective_text: preview.objective_text,
+          objective_hash: preview.objective_hash,
+          source_run_id: preview.source_run_id,
+          parse_run_id: preview.parse_run_id,
+          document_ir_hash: preview.document_ir_hash,
+          selected_structure_node_ids: selected,
+          model_transmission_authorized: true,
+          expected_current_version_id: preview.expected_current_version_id,
+        });
+        runId = created.run_id;
+        setCreatedRunId(runId);
+      }
     } catch (cause) {
+      // Nothing was created: the drawer stays open so the user can adjust.
       setError(cause instanceof Error ? cause.message : String(cause));
-    } finally {
       setBusy("");
+      return;
     }
+    try {
+      await startDocumentDistillationRun(runId);
+    } catch (cause) {
+      // The draft exists. Recovery belongs to the parent page, which shows this
+      // run's 开始整理/重试 — creating another draft here would orphan this one.
+      setBusy("");
+      setOpen(false);
+      if (onCreatedButNotStarted) await onCreatedButNotStarted(runId);
+      else setError(cause instanceof Error ? cause.message : String(cause));
+      return;
+    }
+    setBusy("");
+    setOpen(false);
+    await onStarted(runId);
   }
 
+  const triggerLabel = hasCurrentDerived ? "重新按目标整理" : "按目标整理";
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button disabled={disabled}>
+    <Sheet open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
+      <SheetTrigger asChild>
+        <Button disabled={disabled} data-testid="targeted-derivation-trigger">
           <FileSearch className="size-4" />
-          {hasCurrentDerived ? "重新定向整理" : "创建定向整理"}
+          {triggerLabel}
         </Button>
-      </DialogTrigger>
-      <DialogContent
+      </SheetTrigger>
+      <SheetContent
+        side="right"
         aria-describedby={undefined}
-        className="max-h-[90vh] max-w-3xl overflow-y-auto"
+        className="!w-full !max-w-2xl overflow-y-auto"
+        data-testid="targeted-derivation-drawer"
       >
-        <DialogHeader>
-          <DialogTitle>{hasCurrentDerived ? "重新定向整理" : "创建定向整理"}</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4">
+        <SheetHeader>
+          <SheetTitle>{triggerLabel}</SheetTitle>
+        </SheetHeader>
+        <div className="space-y-4 px-4 pb-6">
           {hasCurrentDerived ? (
             <div className="border-l-2 border-warning-fg bg-warning-bg px-3 py-2 text-sm">
               发布新结果会替换当前整理结果；原文和原文问答不受影响。
@@ -136,12 +180,13 @@ export function TargetedDerivationDialog({
               onChange={(event) => resetForObjective(event.target.value)}
               placeholder="例如：只整理诊断标准、评估量表、治疗与监测要求"
               rows={3}
+              disabled={Boolean(createdRunId)}
             />
           </div>
           <div className="flex justify-end">
             <Button
               variant="outline"
-              disabled={busy === "preview" || !objective.trim()}
+              disabled={busy === "preview" || !objective.trim() || Boolean(createdRunId)}
               onClick={() => void locate()}
             >
               {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <FileSearch className="size-4" />}
@@ -151,14 +196,25 @@ export function TargetedDerivationDialog({
 
           {preview ? (
             <section className="space-y-3 border-t pt-4">
-              <div>
-                <h3 className="text-sm font-semibold">确认本次范围</h3>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  这是系统建议范围，可能遗漏未召回内容。你可以在全文目录中补充。
-                </p>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold">确认本次范围</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    这是系统建议范围，可能遗漏未召回内容。你可以打开完整目录补充。
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  data-testid="targeted-directory-toggle"
+                  onClick={() => setShowFullDirectory((current) => !current)}
+                >
+                  {showFullDirectory ? "只看建议范围" : "查看完整目录"}
+                </Button>
               </div>
-              <div className="max-h-72 overflow-auto rounded-md border">
-                {(preview.full_directory || []).map((item) => {
+              <div className="max-h-72 overflow-auto rounded-md border" data-testid="targeted-scope-list">
+                {visibleScopeNodes.map((item) => {
                   const checked = selected.includes(item.structure_node_id);
                   return (
                     <label
@@ -200,9 +256,11 @@ export function TargetedDerivationDialog({
                     </label>
                   );
                 })}
-                {!preview.full_directory.length ? (
+                {!visibleScopeNodes.length ? (
                   <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                    没有定位到建议范围。请修改目标，或稍后从完整目录选择。
+                    {showFullDirectory
+                      ? "这份原文没有可摘取的目录项。"
+                      : "没有定位到建议范围。请修改目标，或打开完整目录选择。"}
                   </div>
                 ) : null}
               </div>
@@ -252,7 +310,7 @@ export function TargetedDerivationDialog({
             </p>
           ) : null}
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

@@ -12,7 +12,9 @@ import {
   documentDistillationSourceAuthorityLabel,
   documentDistillationStageLabel,
   documentDistillationTaskLabel,
+  formatDocumentDerivationProgress,
   formatDocumentDistillationTime,
+  isDocumentDerivationRunActive,
 } from "@/lib/document-distillation-workbench";
 
 /** Rows opened from this list return to this list. */
@@ -34,7 +36,15 @@ export function DocumentDistillationWorkspaceList({
     onRegistered(result.document.document_id);
   }
 
+  /**
+   * An active stage outranks `derivation_status`.
+   *
+   * A run that was just enqueued stays `prepared` in the summary for as long as
+   * the worker takes to reach its first checkpoint, so reading the status alone
+   * reports 待开始 on work that is already moving.
+   */
   function derivationLabel(item: DocumentWorkspaceSummary) {
+    if (isDocumentDerivationRunActive(item.derivation_run)) return "整理中";
     const status = item.derivation_status;
     return {
       not_created: "未创建",
@@ -49,6 +59,23 @@ export function DocumentDistillationWorkspaceList({
     }[String(status || "")] || "未创建";
   }
 
+  /**
+   * The line under the label.
+   *
+   * An active stage shows its real counters, 已完成 0/N included: with a worker
+   * running that is progress, not a lie. `prepared` without an active stage is
+   * the opposite case — a scoped draft already knows its total_units, so the
+   * same 已完成 0/N would dress up a run nothing has started yet.
+   */
+  function derivationDetail(item: DocumentWorkspaceSummary) {
+    const progress = formatDocumentDerivationProgress(item.derivation_run);
+    if (isDocumentDerivationRunActive(item.derivation_run)) return progress;
+    if (item.derivation_status === "prepared") return "等待开始";
+    if (item.derivation_status === "published") return "";
+    if (progress) return progress;
+    return item.pending_review_count ? `待审核 ${item.pending_review_count} 条` : "";
+  }
+
   return (
     <div className="min-w-0">
       <div className="flex items-center justify-between border-b px-5 py-3">
@@ -57,18 +84,21 @@ export function DocumentDistillationWorkspaceList({
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[860px] text-sm">
-          <thead className="border-b bg-surface-subtle text-left text-xs text-muted-foreground"><tr><th className="px-5 py-2 font-medium">文档</th><th className="px-3 py-2 font-medium">原文状态</th><th className="px-3 py-2 font-medium">定向整理</th><th className="px-3 py-2 font-medium">当前整理结果</th><th className="px-3 py-2 font-medium">现在要做</th><th className="px-3 py-2 font-medium">更新时间</th><th className="w-12 px-3 py-2" /></tr></thead>
+          <thead className="border-b bg-surface-subtle text-left text-xs text-muted-foreground"><tr><th className="px-5 py-2 font-medium">文档</th><th className="px-3 py-2 font-medium">原文状态</th><th className="px-3 py-2 font-medium">整理目标</th><th className="px-3 py-2 font-medium">定向整理</th><th className="px-3 py-2 font-medium">当前整理结果</th><th className="px-3 py-2 font-medium">现在要做</th><th className="px-3 py-2 font-medium">更新时间</th><th className="w-12 px-3 py-2" /></tr></thead>
           <tbody>
             {documents.map((item) => <tr key={item.document_id} className="border-b hover:bg-surface-subtle/60">
               <td className="px-5 py-3"><Link href={buildDocumentWorkbenchDocumentUrl(item.document_id, WORKSPACE_SOURCE)} className="flex items-center gap-2 font-medium hover:underline"><FileText className="size-4 text-muted-foreground" />{item.title}</Link><div className="mt-1 text-xs text-muted-foreground">{documentDistillationSourceAuthorityLabel(item.source_authority)}</div></td>
               <td className="px-3 py-3"><Badge variant={item.source_status === "ready" ? "success" : item.source_status === "processing" ? "secondary" : "warning"}>{item.source_status === "ready" ? "可问答" : item.source_status === "processing" ? "解析中" : item.chat_status === "ready" ? "旧原文可用，新版本失败" : "处理失败"}</Badge></td>
-              <td className="px-3 py-3"><span>{derivationLabel(item)}</span>{item.derivation_status !== "published" && item.derivation_run?.total_units ? <div className="mt-1 text-xs text-muted-foreground">已处理 {item.derivation_run.completed_units || 0}/{item.derivation_run.total_units}</div> : item.derivation_status !== "published" && item.pending_review_count ? <div className="mt-1 text-xs text-muted-foreground">待审核 {item.pending_review_count} 条</div> : null}</td>
+              {/* The objective the user typed, straight from the run — no new
+                  field, manifest, endpoint or aggregation service. */}
+              <td className="max-w-[16rem] px-3 py-3" data-testid={`document-objective-${item.document_id}`}>{item.derivation_run?.objective_text?.trim() ? <span className="line-clamp-2 text-xs">{item.derivation_run.objective_text}</span> : <span className="text-xs text-muted-foreground">未设置</span>}</td>
+              <td className="px-3 py-3"><span>{derivationLabel(item)}</span>{derivationDetail(item) ? <div className="mt-1 text-xs text-muted-foreground">{derivationDetail(item)}</div> : null}</td>
               <td className="px-3 py-3">{item.current_version_number ? `v${item.current_version_number}` : <span className="text-muted-foreground">暂无</span>}</td>
               <td className="px-3 py-3"><Badge variant={item.open_feedback_count ? "warning" : "secondary"}>{item.derivation_status === "published" && !item.open_feedback_count ? "—" : documentDistillationTaskLabel(item.current_task)}</Badge></td>
               <td className="px-3 py-3 text-xs text-muted-foreground">{formatDocumentDistillationTime(item.updated_at)}</td>
               <td className="px-3 py-3"><Button asChild variant="ghost" size="icon"><Link href={buildDocumentWorkbenchDocumentUrl(item.document_id, WORKSPACE_SOURCE)} aria-label={`打开${item.title}`}><ArrowRight className="size-4" /></Link></Button></td>
             </tr>)}
-            {documents.length === 0 ? <tr><td colSpan={7} className="px-5 py-12 text-center text-muted-foreground">尚未上传文档</td></tr> : null}
+            {documents.length === 0 ? <tr><td colSpan={8} className="px-5 py-12 text-center text-muted-foreground">尚未上传文档</td></tr> : null}
           </tbody>
         </table>
       </div>

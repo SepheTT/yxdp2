@@ -154,6 +154,7 @@ async function run() {
     source_authority: "Authority",
     source_doc_type: "guideline",
     artifact_mode: "scope_driven_v1",
+    run_kind: "legacy_full" as const,
     stage: "completed",
     status: "completed",
     next_action: "review_content",

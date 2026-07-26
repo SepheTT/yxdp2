@@ -80,6 +80,8 @@ class DocumentDistillationApiTests(unittest.TestCase):
             "source_run_id": "source-current",
             "parse_run_id": "parse-current",
             "total": 314,
+            "source_total": 314,
+            "matched_total": 314,
             "offset": 20,
             "limit": 20,
             "items": [{"chunk_id": "docsrc_1", "page_no": 3, "paragraph_id": "block:b1:window:1", "chunk_text": "原文"}],
@@ -105,10 +107,54 @@ class DocumentDistillationApiTests(unittest.TestCase):
                 "source_file_id": "file-current",
                 "offset": 20,
                 "limit": 20,
+                "q": "",
             },
             read.call_args.kwargs,
         )
         conn.rollback.assert_called_once()
+        conn.commit.assert_not_called()
+
+    def test_source_chunk_search_is_trimmed_bounded_and_read_only(self) -> None:
+        conn, ctx = self._source_chunk_conn()
+        page = {
+            "document_id": "doc-1",
+            "source_run_id": "source-current",
+            "parse_run_id": "parse-current",
+            "total": 0,
+            "source_total": 314,
+            "matched_total": 0,
+            "offset": 0,
+            "limit": 20,
+            "items": [],
+        }
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api,
+            "resolve_current_source_run",
+            return_value={
+                "source_run_id": "source-current",
+                "parse_run_id": "parse-current",
+                "source_file_id": "file-current",
+            },
+        ), patch.object(api, "read_current_source_chunks", return_value=page) as read:
+            client = _client()
+            searched = client.get(
+                "/api/v1/document-distillation/documents/doc-1/source-chunks",
+                params={"q": "  妊娠  "},
+            )
+            too_long = client.get(
+                "/api/v1/document-distillation/documents/doc-1/source-chunks",
+                params={"q": "妊" * 201},
+            )
+
+        # Zero hits over a real source is an ordinary empty page, never the
+        # 409 that tells the user their 原文 index has to be rebuilt.
+        self.assertEqual(200, searched.status_code, searched.text)
+        self.assertEqual(0, searched.json()["data"]["matched_total"])
+        self.assertEqual(314, searched.json()["data"]["source_total"])
+        self.assertEqual([], searched.json()["data"]["items"])
+        self.assertEqual("妊娠", read.call_args.kwargs["q"])
+        self.assertEqual(422, too_long.status_code, too_long.text)
+        self.assertEqual(1, read.call_count)
         conn.commit.assert_not_called()
 
     def test_source_chunks_bound_the_page_size_and_reject_negative_offsets(self) -> None:

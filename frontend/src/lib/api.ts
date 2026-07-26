@@ -9361,7 +9361,12 @@ export type DocumentSourceChunkPage = {
   document_id: string;
   source_run_id: string;
   parse_run_id: string;
+  /** Alias of `matched_total`, kept for callers that only page one result set. */
   total: number;
+  /** Chunks in the current source run, ignoring any query. */
+  source_total: number;
+  /** Chunks the current query matched; equal to `source_total` without a query. */
+  matched_total: number;
   offset: number;
   limit: number;
   items: DocumentSourceChunk[];
@@ -9371,11 +9376,13 @@ export async function getCurrentDocumentSourceChunks(
   documentId: string,
   offset: number,
   limit: number,
+  q?: string,
 ): Promise<DocumentSourceChunkPage> {
   return requestJson<DocumentSourceChunkPage>(
     withQuery(`/document-distillation/documents/${encodeURIComponent(documentId)}/source-chunks`, {
       offset: String(offset),
       limit: String(limit),
+      q: (q || "").trim() || undefined,
     }),
   );
 }

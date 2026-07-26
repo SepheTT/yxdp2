@@ -19,6 +19,7 @@ SOURCE_PROJECTION_SCHEMA = "document_source_retrieval/v1"
 DEFAULT_WORKBENCH_ROOT = Path(__file__).resolve().parents[3] / "storage" / "document-distillation-workbench"
 DEFAULT_SOURCE_CHUNK_PAGE_SIZE = 20
 MAX_SOURCE_CHUNK_PAGE_SIZE = 100
+MAX_SOURCE_CHUNK_QUERY_CHARS = 200
 _MAX_CHUNK_CHARS = 1100
 _EXCLUDED_BLOCK_ROLES = {"header", "footer", "bibliography", "reference", "metadata", "publication_metadata"}
 
@@ -249,6 +250,17 @@ def index_document_source_run(
     return receipt
 
 
+def _like_pattern(value: str) -> str:
+    """Turn a user string into a literal ILIKE pattern.
+
+    The text is a parameter, never SQL, so the only thing left to neutralise is
+    the pattern language itself: an unescaped `%` or `_` would silently widen the
+    filter instead of matching the characters the user typed.
+    """
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 def read_current_source_chunks(
     conn: Any,
     *,
@@ -258,6 +270,7 @@ def read_current_source_chunks(
     source_file_id: str,
     offset: int = 0,
     limit: int = DEFAULT_SOURCE_CHUNK_PAGE_SIZE,
+    q: str = "",
 ) -> dict[str, Any]:
     """Read one page of a document's *current* source-run chunks. Read-only.
 
@@ -276,6 +289,13 @@ def read_current_source_chunks(
     windows are numbered in `paragraph_id`, but a table row carries `drow_<hash>`,
     whose real position only exists in `document_table_cells`.`row_index`, so the
     rows of one table are ordered by that column.
+
+    `q` narrows that same page by a literal substring of the chunk text. It is a
+    filter over the already-resolved current source, not a retrieval channel: no
+    vectors, no model, no writes. `source_total` therefore always describes the
+    unfiltered current source, and only that number decides whether the index is
+    missing — a query that simply matches nothing is an empty result, not a
+    broken document.
     """
     run_id = str(source_run_id or "").strip()
     parse_id = str(parse_run_id or "").strip()
@@ -284,26 +304,39 @@ def read_current_source_chunks(
         raise ValueError("document_source_index_unavailable")
     page_size = max(1, min(int(limit), MAX_SOURCE_CHUNK_PAGE_SIZE))
     start = max(0, int(offset))
+    query_text = str(q or "").strip()
     table_name = get_retrieval_chunks_table()
+    identity = (run_id, SOURCE_SCOPE, file_id)
 
-    total = int(
-        (
-            fetch_one(
-                conn,
-                f"""SELECT COUNT(*) AS n FROM {table_name}
-                    WHERE run_id=%s AND source_scope=%s AND file_id=%s
-                      AND is_searchable IS TRUE""",
-                (run_id, SOURCE_SCOPE, file_id),
-            )
-            or {}
-        ).get("n")
-        or 0
-    )
-    if total <= 0:
+    def _count(where_extra: str, params: tuple) -> int:
+        return int(
+            (
+                fetch_one(
+                    conn,
+                    f"""SELECT COUNT(*) AS n FROM {table_name} c
+                        WHERE c.run_id=%s AND c.source_scope=%s AND c.file_id=%s
+                          AND c.is_searchable IS TRUE{where_extra}""",
+                    params,
+                )
+                or {}
+            ).get("n")
+            or 0
+        )
+
+    source_total = _count("", identity)
+    if source_total <= 0:
         # Fail closed: an empty page here is indistinguishable from "this
         # document has no readable 原文", which is exactly the wrong thing to
         # show. The index has to be rebuilt instead.
         raise ValueError("document_source_index_unavailable")
+
+    if query_text:
+        text_filter = " AND c.chunk_text ILIKE %s ESCAPE '\\'"
+        filter_params: tuple = (_like_pattern(query_text),)
+    else:
+        text_filter = ""
+        filter_params = ()
+    matched_total = source_total if not query_text else _count(text_filter, identity + filter_params)
 
     rows = fetch_all(
         conn,
@@ -340,19 +373,23 @@ def read_current_source_chunks(
                AND r.table_id=split_part(c.paragraph_id,':',2)
                AND r.row_id=split_part(c.paragraph_id,':',4)
               WHERE c.run_id=%s AND c.source_scope=%s AND c.file_id=%s
-                AND c.is_searchable IS TRUE
+                AND c.is_searchable IS TRUE{text_filter}
             )
             SELECT chunk_id,page_no,paragraph_id,chunk_text FROM ordered
             ORDER BY page_no NULLS LAST,kind_rank,order_index NULLS LAST,
                      unit_index NULLS LAST,paragraph_id,chunk_id
             OFFSET %s LIMIT %s""",
-        (parse_id, parse_id, parse_id, run_id, SOURCE_SCOPE, file_id, start, page_size),
+        (parse_id, parse_id, parse_id) + identity + filter_params + (start, page_size),
     )
     return {
         "document_id": str(document_id),
         "source_run_id": run_id,
         "parse_run_id": parse_id,
-        "total": total,
+        # `total` stays the paged total so existing callers keep working; it is
+        # the matched count, which equals the source count when `q` is empty.
+        "total": matched_total,
+        "source_total": source_total,
+        "matched_total": matched_total,
         "offset": start,
         "limit": page_size,
         "items": [
