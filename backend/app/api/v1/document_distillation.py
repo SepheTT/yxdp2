@@ -97,7 +97,12 @@ from app.services.document_parse_orchestrator_service import (
 )
 from app.services.document_source_coverage_service import CoverageStateConflict, apply_coverage_updates
 from app.services.upload_service import resolve_uploaded_file_id, save_uploaded_files
-from app.services.document_source_retrieval_service import retry_document_source_index
+from app.services.document_source_retrieval_service import (
+    DEFAULT_SOURCE_CHUNK_PAGE_SIZE,
+    MAX_SOURCE_CHUNK_PAGE_SIZE,
+    read_current_source_chunks,
+    retry_document_source_index,
+)
 from app.services.document_targeted_derivation_service import (
     create_targeted_derivation,
     preview_targeted_scope,
@@ -503,6 +508,16 @@ PHASE_B_ERROR_MESSAGES = {
     "distilled_publish_version_drift": "已发布版本与当前审核依据不一致，请刷新页面。",
     "targeted_model_route_required": "尚未配置文档定向整理模型，请先配置 document_distillation_extract 任务路由。",
     "targeted_model_route_drift": "文档定向整理模型路由已经变化，请刷新范围并重新授权。",
+    "document_source_run_not_found": "这份文档还没有可用的原文处理结果，请先完成或重试原文解析。",
+    "document_source_index_unavailable": "原文切片索引当前不可用，请先重试原文索引后再查看。",
+}
+
+# Read-side translation of the source identity/index failures into the shared
+# DocumentDistillationError mapping. Kept local so the retry endpoint's existing
+# error contract is untouched.
+SOURCE_CHUNK_ERROR_CODES = {
+    "source_run_not_ready": "document_source_run_not_found",
+    "document_source_index_unavailable": "document_source_index_unavailable",
 }
 
 
@@ -828,6 +843,44 @@ def api_retry_document_source_index(
                 "source_readiness": result,
             }
         )
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/documents/{document_id}/source-chunks")
+def api_list_document_source_chunks(
+    document_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(DEFAULT_SOURCE_CHUNK_PAGE_SIZE, ge=1, le=MAX_SOURCE_CHUNK_PAGE_SIZE),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    """Read the current source run's 原文切片 — the basis of document QA.
+
+    Strictly read-only: the identity comes from the database, never from the
+    client, and nothing is written, re-indexed or re-parsed on this path.
+    """
+    del _current_user
+    try:
+        with get_conn() as conn:
+            try:
+                source = resolve_current_source_run(conn, document_id)
+                payload = read_current_source_chunks(
+                    conn,
+                    document_id=document_id,
+                    source_run_id=str(source["source_run_id"]),
+                    parse_run_id=str(source["parse_run_id"]),
+                    source_file_id=str(source["source_file_id"]),
+                    offset=offset,
+                    limit=limit,
+                )
+            except ValueError as exc:
+                code = SOURCE_CHUNK_ERROR_CODES.get(str(exc))
+                if not code:
+                    raise
+                raise DocumentDistillationError(code) from exc
+            finally:
+                conn.rollback()
+        return _ok(payload)
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
 

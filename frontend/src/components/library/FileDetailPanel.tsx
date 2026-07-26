@@ -27,6 +27,7 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
+import { DocumentSourceChunkDrawer } from "@/components/document-distillation/DocumentSourceChunkDrawer";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { getStorageBackendLabel, getStorageStatusMeta } from "@/components/library/storage-status";
 import {
@@ -100,6 +101,7 @@ export default function FileDetailPanel({
   const [targetFolder, setTargetFolder] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [chunkPreviewOpen, setChunkPreviewOpen] = useState(false);
+  const [sourceChunksOpen, setSourceChunksOpen] = useState(false);
 
   const loadRefs = useCallback(async () => {
     setLoadingRefs(true);
@@ -121,6 +123,7 @@ export default function FileDetailPanel({
   useEffect(() => {
     setPreviewOpen(false);
     setChunkPreviewOpen(false);
+    setSourceChunksOpen(false);
   }, [file.file_id]);
 
   async function loadFolders() {
@@ -281,6 +284,11 @@ export default function FileDetailPanel({
   const knowledgeHint =
     knowledgeAction?.hint
     ?? (knowledgeStatus === "ready" ? "原文已处理，可用于问答和按目标整理。" : undefined);
+  const knowledgeDocumentId = refs?.document_knowledge_document_id ?? null;
+  // The 原文切片 are the document's processed source text — what 文档问答 reads.
+  // Readiness, not the upload channel, decides whether they can be opened: a
+  // 文档知识 built from an ordinary 资料库 upload has exactly the same slices.
+  const sourceChunksAvailable = knowledgeStatus === "ready" && !!knowledgeDocumentId;
   const hasDocumentKnowledge = (refs?.document_knowledge_count ?? 0) > 0;
   const nonCascadeNotice = hasDocumentKnowledge
     ? "这里只影响资料库中的文件记录，不会删除或停用已经建立的文档知识、原文问答和历史问答。"
@@ -444,9 +452,26 @@ export default function FileDetailPanel({
               >
                 {knowledgeAction.label}
               </Button>
+              {sourceChunksAvailable ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  data-testid="document-source-chunks-action"
+                  onClick={() => setSourceChunksOpen(true)}
+                >
+                  <Eye className="mr-2 h-4 w-4" />
+                  查看原文切片
+                </Button>
+              ) : null}
               {knowledgeHint ? (
                 <div className="text-xs leading-5 text-muted-foreground">
                   {knowledgeHint}
+                </div>
+              ) : null}
+              {sourceChunksAvailable ? (
+                <div className="text-xs leading-5 text-muted-foreground">
+                  原文切片是文档问答的基础；知识摘要是在原文之上的可选整理结果。
                 </div>
               ) : null}
             </div>
@@ -712,6 +737,12 @@ export default function FileDetailPanel({
         open={chunkPreviewOpen}
         onOpenChange={setChunkPreviewOpen}
         docId={file.doc_id}
+      />
+      <DocumentSourceChunkDrawer
+        open={sourceChunksOpen}
+        onOpenChange={setSourceChunksOpen}
+        documentId={knowledgeDocumentId}
+        documentName={file.original_name}
       />
     </div>
   );

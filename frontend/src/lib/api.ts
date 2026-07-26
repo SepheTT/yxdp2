@@ -9349,6 +9349,37 @@ export async function publishReviewedDocumentVersion(
   });
 }
 
+/** One 原文切片 of the document's current source run — the basis of 文档问答. */
+export type DocumentSourceChunk = {
+  chunk_id: string;
+  page_no: number | null;
+  paragraph_id: string;
+  chunk_text: string;
+};
+
+export type DocumentSourceChunkPage = {
+  document_id: string;
+  source_run_id: string;
+  parse_run_id: string;
+  total: number;
+  offset: number;
+  limit: number;
+  items: DocumentSourceChunk[];
+};
+
+export async function getCurrentDocumentSourceChunks(
+  documentId: string,
+  offset: number,
+  limit: number,
+): Promise<DocumentSourceChunkPage> {
+  return requestJson<DocumentSourceChunkPage>(
+    withQuery(`/document-distillation/documents/${encodeURIComponent(documentId)}/source-chunks`, {
+      offset: String(offset),
+      limit: String(limit),
+    }),
+  );
+}
+
 export async function retryCurrentDocumentSourceIndex(
   documentId: string,
 ): Promise<{ document_id: string; source_readiness: Record<string, unknown> }> {

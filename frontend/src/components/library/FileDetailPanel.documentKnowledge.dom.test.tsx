@@ -66,9 +66,49 @@ type Refs = {
 
 let currentRefs: Refs;
 
+type FetchResult = { ok: boolean; status: number; json: () => Promise<unknown> };
+
+const defaultSourceChunksResponder = (url: string): FetchResult => ({
+  ok: true,
+  status: 200,
+  json: async () => ({
+    success: true,
+    data: sourceChunkPage(url.includes("offset=20") ? 20 : 0),
+    error: null,
+  }),
+});
+/** Overridable per case; receives the requested source-chunks URL. */
+let sourceChunksResponder: (url: string) => FetchResult = defaultSourceChunksResponder;
+const sourceChunkUrls: string[] = [];
+
+function sourceChunksUrlsReset() {
+  sourceChunkUrls.length = 0;
+}
+
+function sourceChunkPage(offset: number) {
+  return {
+    document_id: "doc-1",
+    source_run_id: "distill-current",
+    parse_run_id: "parse-current",
+    total: 25,
+    offset,
+    limit: 20,
+    items: Array.from({ length: offset === 0 ? 20 : 5 }, (_unused, index) => ({
+      chunk_id: `docsrc_${offset + index}`,
+      page_no: offset + index + 1,
+      paragraph_id: `block:b${offset + index}:window:1`,
+      chunk_text: `原文第 ${offset + index + 1} 段`,
+    })),
+  };
+}
+
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown) => {
     const url = String(input);
+    if (url.includes("/source-chunks")) {
+      sourceChunkUrls.push(url);
+      return sourceChunksResponder(url);
+    }
     const body = url.includes("/references")
       ? { file_id: "file-1", skill_count: 0, chat_count: 0, review_count: 0, ...currentRefs }
       : url.includes("/folders")
@@ -120,6 +160,14 @@ const NO_KNOWLEDGE: Refs = {
   document_knowledge_count: 0,
   document_knowledge_document_id: null,
   document_knowledge_relationship_status: "unlinked",
+  document_knowledge_run_id: null,
+  document_knowledge_run_state: null,
+};
+
+const READY_KNOWLEDGE: Refs = {
+  document_knowledge_count: 1,
+  document_knowledge_document_id: "doc-1",
+  document_knowledge_relationship_status: "ready",
   document_knowledge_run_id: null,
   document_knowledge_run_state: null,
 };
@@ -222,6 +270,184 @@ async function run() {
     assert.equal(chunkButton.tagName, "BUTTON");
     assert.ok(chunkButton.hasAttribute("disabled"), "no kb doc means nothing to preview");
     cleanup();
+  }
+
+  // ── 原文切片: the slices that already exist must be openable ──────────
+  //
+  // A ready 文档知识 file has parsed, sliced 原文 backing 文档问答, but the panel
+  // had no way to look at it: the generic KbPreviewDrawer only accepts a
+  // kb_documents doc_id, which such a file never gets.
+  {
+    sourceChunksUrlsReset();
+    const view = await mount(makeFile(), READY_KNOWLEDGE);
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-knowledge-action"));
+    });
+    const entry = view.getByTestId("document-source-chunks-action");
+    assert.match(entry.textContent || "", /查看原文切片/);
+    assert.ok(!entry.hasAttribute("disabled"), "a ready document's slices are readable");
+    assert.match(
+      view.container.textContent || "",
+      /原文切片是文档问答的基础；知识摘要是在原文之上的可选整理结果。/,
+      "the user must learn which artefact answers questions and which is optional",
+    );
+    // The generic 资料库 index entry stays gone for a 文档知识 source file.
+    assert.doesNotMatch(view.container.textContent || "", /查看资料库索引切片/);
+
+    fireEvent.click(entry);
+    await waitFor(() => {
+      assert.equal(view.getAllByTestId("document-source-chunk-item").length, 20);
+    });
+    assert.equal(sourceChunkUrls.length, 1);
+    assert.match(sourceChunkUrls[0], /\/document-distillation\/documents\/doc-1\/source-chunks\?/);
+    assert.match(sourceChunkUrls[0], /offset=0/);
+    assert.match(sourceChunkUrls[0], /limit=20/);
+
+    const drawer = view.getByTestId("document-source-chunk-drawer");
+    assert.match(drawer.textContent || "", /共 25 条/);
+    assert.match(view.getByTestId("document-source-chunk-range").textContent || "", /第 1-20 条/);
+    assert.match(drawer.textContent || "", /原文第 1 段/, "slice text must be shown");
+    assert.match(drawer.textContent || "", /第 1 页/, "page numbers must be shown");
+    assert.ok(
+      view.getByTestId("document-source-chunk-prev").hasAttribute("disabled"),
+      "there is no page before the first one",
+    );
+    assert.ok(!view.getByTestId("document-source-chunk-next").hasAttribute("disabled"));
+
+    fireEvent.click(view.getByTestId("document-source-chunk-next"));
+    await waitFor(() => {
+      assert.equal(view.getAllByTestId("document-source-chunk-item").length, 5);
+    });
+    assert.equal(sourceChunkUrls.length, 2);
+    assert.match(sourceChunkUrls[1], /offset=20/);
+    assert.match(view.getByTestId("document-source-chunk-range").textContent || "", /第 21-25 条/);
+    assert.ok(
+      view.getByTestId("document-source-chunk-next").hasAttribute("disabled"),
+      "the last page must not offer another one",
+    );
+    assert.ok(!view.getByTestId("document-source-chunk-prev").hasAttribute("disabled"));
+    cleanup();
+  }
+
+  // ── 原文切片 follow readiness, not the upload channel ─────────────────
+  //
+  // A 文档知识 built from an ordinary 资料库 upload has the same 原文切片, and its
+  // generic index entry must survive alongside them.
+  {
+    sourceChunksUrlsReset();
+    const view = await mount(
+      makeFile({ source_channel: "library_upload", doc_id: "kb-1", index_status: "success", is_searchable: true }),
+      READY_KNOWLEDGE,
+    );
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-knowledge-action"));
+    });
+    assert.ok(view.getByTestId("document-source-chunks-action"));
+    assert.match(
+      view.container.textContent || "",
+      /查看资料库索引切片/,
+      "the generic 资料库 index viewer is a separate index and must stay",
+    );
+    cleanup();
+  }
+
+  // ── a document knowledge that is not ready has no slices to show ──────
+  {
+    const view = await mount(makeFile(), {
+      document_knowledge_count: 1,
+      document_knowledge_document_id: "doc-1",
+      document_knowledge_relationship_status: "recoverable_run",
+      document_knowledge_run_id: "run-1",
+      document_knowledge_run_state: "prepared_no_job",
+    });
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-knowledge-action"));
+    });
+    assert.equal(view.queryByTestId("document-source-chunks-action"), null);
+    assert.doesNotMatch(view.container.textContent || "", /查看原文切片/);
+    cleanup();
+
+    const unlinked = await mount(makeFile(), NO_KNOWLEDGE);
+    await waitFor(() => {
+      assert.ok(unlinked.getByTestId("document-knowledge-action"));
+    });
+    assert.equal(unlinked.queryByTestId("document-source-chunks-action"), null);
+    cleanup();
+  }
+
+  // ── a fail-closed backend must be readable, not silently empty ────────
+  {
+    sourceChunksUrlsReset();
+    sourceChunksResponder = () => ({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        detail: {
+          code: "document_source_index_unavailable",
+          message: "原文切片索引当前不可用，请先重试原文索引后再查看。",
+        },
+      }),
+    });
+    const view = await mount(makeFile(), READY_KNOWLEDGE);
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-knowledge-action"));
+    });
+    fireEvent.click(view.getByTestId("document-source-chunks-action"));
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-source-chunk-error"));
+    });
+    const failure = view.getByTestId("document-source-chunk-error").textContent || "";
+    assert.match(failure, /无法加载原文切片/);
+    assert.match(failure, /原文切片索引当前不可用/, "the backend's stable reason must reach the user");
+    assert.equal(view.queryAllByTestId("document-source-chunk-item").length, 0);
+    cleanup();
+    sourceChunksResponder = defaultSourceChunksResponder;
+  }
+
+  // ── 重试 must retry the page that failed ──────────────────────────────
+  //
+  // 下一页 failing leaves the viewer showing 第 1-20 条, so a retry driven by the
+  // displayed offset would answer the failure by re-loading the page the reader
+  // already had, and 第 21-25 条 would be unreachable.
+  {
+    sourceChunksUrlsReset();
+    let secondPageAttempts = 0;
+    sourceChunksResponder = (url) => {
+      if (url.includes("offset=20") && ++secondPageAttempts === 1) {
+        return {
+          ok: false,
+          status: 503,
+          json: async () => ({ detail: { code: "upstream_unavailable", message: "网络中断" } }),
+        };
+      }
+      return defaultSourceChunksResponder(url);
+    };
+    const requestedOffsets = () => sourceChunkUrls.map((url) => (url.match(/offset=(\d+)/) || [])[1]);
+
+    const view = await mount(makeFile(), READY_KNOWLEDGE);
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-knowledge-action"));
+    });
+    fireEvent.click(view.getByTestId("document-source-chunks-action"));
+    await waitFor(() => {
+      assert.equal(view.getAllByTestId("document-source-chunk-item").length, 20);
+    });
+
+    fireEvent.click(view.getByTestId("document-source-chunk-next"));
+    await waitFor(() => {
+      assert.ok(view.getByTestId("document-source-chunk-error"));
+    });
+    assert.deepEqual(requestedOffsets(), ["0", "20"]);
+
+    fireEvent.click(view.getByTestId("document-source-chunk-retry"));
+    await waitFor(() => {
+      assert.equal(view.getAllByTestId("document-source-chunk-item").length, 5);
+    });
+    assert.deepEqual(requestedOffsets(), ["0", "20", "20"], "重试 must re-request the failed page");
+    assert.match(view.getByTestId("document-source-chunk-range").textContent || "", /第 21-25 条/);
+    assert.equal(secondPageAttempts, 2);
+    cleanup();
+    sourceChunksResponder = defaultSourceChunksResponder;
   }
 
   // ── §8.2.1 — member must not see an admin-only entry ─────────────────

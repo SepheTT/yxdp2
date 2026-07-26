@@ -3,14 +3,24 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
+from app.core.database import execute, fetch_one, get_conn, utc_now_iso
+from app.retrieval.pg_fts import get_retrieval_chunks_table, upsert_retrieval_chunks
+from app.services.document_distillation_lifecycle_service import (
+    create_document,
+    resolve_current_source_run,
+)
 from app.services.document_source_retrieval_service import (
+    MAX_SOURCE_CHUNK_PAGE_SIZE,
     build_document_source_chunks,
     ensure_document_source_index,
     ensure_document_source_indexes,
     index_document_source_run,
+    read_current_source_chunks,
 )
 
 
@@ -277,6 +287,357 @@ class DocumentSourceRetrievalServiceTests(unittest.TestCase):
         self.assertNotIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[0])
         self.assertNotIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[1])
         self.assertIn("lower(chunk_text) LIKE ANY(%s)", captured_sql[2])
+
+
+class _SourceChunkFixture:
+    """Real rows for the reader tests: files, parse runs, IR units and the index.
+
+    Every reader test needs the same two sides of the story — chunks in
+    `retrieval_chunks` and the parse-run rows that give them a reading order —
+    so the inserts live here and each test class builds its own document.
+    """
+
+    def _insert_file(self, conn: Any, file_id: str, file_hash: str) -> None:
+        execute(
+            conn,
+            """INSERT INTO files(
+                 file_id,original_name,stored_path,storage_backend,storage_key,storage_status,
+                 file_sha256,file_size_bytes,uploaded_by,created_at,visibility_scope,
+                 owner_user_id,source_channel,lifecycle_status)
+               VALUES(%s,%s,%s,'local',%s,'available',%s,10,'source-chunk-test',%s,
+                 'user','source-chunk-test','document_distillation','active')""",
+            (file_id, f"{file_id}.pdf", f"/tmp/{file_id}.pdf", f"tests/{file_id}.pdf", file_hash, utc_now_iso()),
+        )
+
+    def _insert_parse_run(self, conn: Any, parse_run_id: str, run_id: str, file_id: str, tag: str, created_at: str) -> None:
+        execute(
+            conn,
+            """INSERT INTO document_parse_runs(
+                 parse_run_id,distillation_run_id,document_id,source_file_id,source_file_sha256,
+                 parse_strategy,parser_backend,parse_plan_hash,parse_status,document_ir_hash,
+                 raw_artifact_hash,table_asset_hash,coverage_state_hash,artifact_paths_json,
+                 created_by,created_at,updated_at)
+               VALUES(%s,%s,%s,%s,%s,'fast','pymupdf',%s,'success',%s,
+                 NULL,%s,%s,'{}','source-chunk-test',%s,%s)""",
+            (
+                parse_run_id, run_id, self.document_id, file_id, f"sha256:{tag}-{self.token}",
+                f"sha256:{tag}-plan", f"sha256:{tag}-ir-{self.token}",
+                f"sha256:{tag}-table", f"sha256:{tag}-coverage", created_at, created_at,
+            ),
+        )
+
+    def _insert_block(self, conn: Any, parse_run_id: str, block_id: str, *, page_no: int, order_index: int) -> None:
+        execute(
+            conn,
+            """INSERT INTO document_blocks(
+                 document_block_id,parse_run_id,block_id,source_block_id,page_no,order_index,
+                 block_kind,role_hint,locator,text_hash,block_hash,source_ref_json)
+               VALUES(%s,%s,%s,NULL,%s,%s,'paragraph','body',NULL,%s,%s,'{}')""",
+            (
+                f"{parse_run_id}-{block_id}", parse_run_id, block_id, page_no, order_index,
+                f"sha256:text-{block_id}", f"sha256:block-{block_id}",
+            ),
+        )
+
+    def _insert_table(self, conn: Any, parse_run_id: str, table_id: str, *, page_no: int, order_index: int) -> None:
+        execute(
+            conn,
+            """INSERT INTO document_tables(
+                 document_table_id,parse_run_id,table_id,page_no,page_numbers_json,order_index,
+                 bbox_json,caption_json,footnote_json,header_rows_json,structure_status,
+                 parser_backend,table_asset_hash,raw_artifact_hash,source_block_ids_json)
+               VALUES(%s,%s,%s,%s,%s,%s,NULL,'[]','[]','[]','structured','pymupdf',%s,NULL,'[]')""",
+            (
+                f"{parse_run_id}-{table_id}", parse_run_id, table_id, page_no,
+                json.dumps([page_no]), order_index, f"sha256:asset-{table_id}",
+            ),
+        )
+
+    def _insert_table_row(
+        self,
+        conn: Any,
+        parse_run_id: str,
+        table_id: str,
+        row_id: str,
+        *,
+        page_no: int,
+        row_index: int,
+        columns: int = 2,
+    ) -> None:
+        """Insert one table row as its cells — `row_index` only exists per cell."""
+        for column_index in range(columns):
+            cell_id = f"dcell_{row_id}_{column_index}"
+            execute(
+                conn,
+                """INSERT INTO document_table_cells(
+                     document_table_cell_id,parse_run_id,table_id,row_id,cell_id,page_no,
+                     row_index,column_index,rowspan,colspan,is_header,header_path_json,
+                     text_hash,bbox_json,locator)
+                   VALUES(%s,%s,%s,%s,%s,%s,%s,%s,1,1,false,'[]',%s,NULL,%s)""",
+                (
+                    f"{parse_run_id}-{cell_id}", parse_run_id, table_id, row_id, cell_id, page_no,
+                    row_index, column_index, f"sha256:cell-{cell_id}",
+                    f"table:{table_id};row:{row_index}",
+                ),
+            )
+
+    def _index(self, conn: Any, run_id: str, file_id: str, rows: list[tuple[int, str, str]]) -> None:
+        indexed = upsert_retrieval_chunks(
+            [
+                {
+                    "chunk_id": f"chunk-{run_id}-{paragraph_id}",
+                    "source_scope": "document_source",
+                    "run_id": run_id,
+                    "doc_id": None,
+                    "doc_title": "原文切片阅读",
+                    "page_no": page_no,
+                    "paragraph_id": paragraph_id,
+                    "text": text,
+                    "visibility_scope": "user",
+                    "owner_user_id": "source-chunk-test",
+                    "file_id": file_id,
+                    "lifecycle_status": "active",
+                    "is_searchable": True,
+                }
+                for page_no, paragraph_id, text in rows
+            ],
+            conn=conn,
+            raise_on_error=True,
+        )
+        self.assertEqual(len(rows), indexed)
+
+    def _read(self, conn: Any, **kwargs: Any) -> dict:
+        source = resolve_current_source_run(conn, self.document_id)
+        return read_current_source_chunks(
+            conn,
+            document_id=self.document_id,
+            source_run_id=str(source["source_run_id"]),
+            parse_run_id=str(source["parse_run_id"]),
+            source_file_id=str(source["source_file_id"]),
+            **kwargs,
+        )
+
+
+class CurrentDocumentSourceChunkReaderTest(_SourceChunkFixture, unittest.TestCase):
+    """Reading 原文切片 must show the current source run and nothing else.
+
+    Two successful parse runs of the same document coexist in the index, so a
+    reader bound to anything weaker than the resolved current identity would
+    silently serve superseded text.
+    """
+
+    def setUp(self) -> None:
+        self.token = uuid.uuid4().hex
+        self.old_run_id = f"srcread-old-{self.token}"
+        self.new_run_id = f"srcread-new-{self.token}"
+        self.old_parse_id = f"parse-old-{self.token}"
+        self.new_parse_id = f"parse-new-{self.token}"
+        self.old_file_id = f"file-old-{self.token}"
+        self.new_file_id = f"file-new-{self.token}"
+        with get_conn() as conn:
+            self.document = create_document(
+                conn,
+                title="原文切片阅读",
+                owner_user_id="source-chunk-test",
+                source_authority="test",
+                logical_source_key=f"source-chunk-{self.token}",
+            )
+            self.document_id = self.document["document_id"]
+            self._insert_file(conn, self.old_file_id, f"sha256:old-{self.token}")
+            self._insert_file(conn, self.new_file_id, f"sha256:new-{self.token}")
+            self._insert_parse_run(conn, self.old_parse_id, self.old_run_id, self.old_file_id, "old", "2000-01-01T00:00:00+00:00")
+            self._insert_parse_run(conn, self.new_parse_id, self.new_run_id, self.new_file_id, "new", "2030-01-01T00:00:00+00:00")
+
+            # Superseded run: same document, still indexed.
+            self._index(conn, self.old_run_id, self.old_file_id, [(1, "block:zz-old:window:1", "旧版本正文")])
+
+            # Current run. `aaa` sorts before `bbb`, but the parse run says the
+            # opposite, and window 10 must not sort before window 2.
+            self._insert_block(conn, self.new_parse_id, "bbb", page_no=1, order_index=1)
+            self._insert_block(conn, self.new_parse_id, "aaa", page_no=1, order_index=2)
+            self._insert_block(conn, self.new_parse_id, "ccc", page_no=2, order_index=3)
+            rows = [
+                (1, "block:bbb:window:1", "第一段"),
+                (1, "block:aaa:window:1", "第二段"),
+                (2, "block:ccc:window:2", "第三页第二窗口"),
+                (2, "block:ccc:window:10", "第三页第十窗口"),
+            ]
+            self._index(conn, self.new_run_id, self.new_file_id, rows)
+            conn.commit()
+
+    def tearDown(self) -> None:
+        with get_conn() as conn:
+            execute(
+                conn,
+                f"DELETE FROM {get_retrieval_chunks_table()} WHERE run_id=ANY(%s)",
+                ([self.old_run_id, self.new_run_id],),
+            )
+            execute(conn, "DELETE FROM document_blocks WHERE parse_run_id=ANY(%s)", ([self.old_parse_id, self.new_parse_id],))
+            execute(conn, "DELETE FROM document_parse_runs WHERE document_id=%s", (self.document_id,))
+            execute(conn, "DELETE FROM files WHERE file_id=ANY(%s)", ([self.old_file_id, self.new_file_id],))
+            execute(conn, "DELETE FROM distilled_documents WHERE document_id=%s", (self.document_id,))
+            conn.commit()
+
+    def test_reads_only_the_current_run_and_never_leaks_the_superseded_one(self) -> None:
+        with get_conn() as conn:
+            page = self._read(conn, offset=0, limit=100)
+            conn.rollback()
+        self.assertEqual(self.new_run_id, page["source_run_id"])
+        self.assertEqual(self.new_parse_id, page["parse_run_id"])
+        self.assertEqual(self.document_id, page["document_id"])
+        self.assertEqual(4, page["total"])
+        self.assertEqual(4, len(page["items"]))
+        self.assertNotIn("旧版本正文", [item["chunk_text"] for item in page["items"]])
+        self.assertTrue(all(item["chunk_id"].startswith(f"chunk-{self.new_run_id}") for item in page["items"]))
+
+    def test_order_follows_the_parse_run_not_the_identifier_text(self) -> None:
+        with get_conn() as conn:
+            page = self._read(conn, offset=0, limit=100)
+            conn.rollback()
+        self.assertEqual(
+            ["第一段", "第二段", "第三页第二窗口", "第三页第十窗口"],
+            [item["chunk_text"] for item in page["items"]],
+        )
+        self.assertEqual([1, 1, 2, 2], [item["page_no"] for item in page["items"]])
+        self.assertEqual("block:bbb:window:1", page["items"][0]["paragraph_id"])
+
+    def test_pagination_is_stable_disjoint_and_capped(self) -> None:
+        with get_conn() as conn:
+            first = self._read(conn, offset=0, limit=2)
+            second = self._read(conn, offset=2, limit=2)
+            beyond = self._read(conn, offset=10, limit=2)
+            capped = self._read(conn, offset=0, limit=5000)
+            repeated = self._read(conn, offset=0, limit=2)
+            conn.rollback()
+        self.assertEqual(4, first["total"])
+        self.assertEqual(["第一段", "第二段"], [item["chunk_text"] for item in first["items"]])
+        self.assertEqual(["第三页第二窗口", "第三页第十窗口"], [item["chunk_text"] for item in second["items"]])
+        self.assertEqual([], beyond["items"])
+        self.assertEqual(4, beyond["total"])
+        self.assertEqual(MAX_SOURCE_CHUNK_PAGE_SIZE, capped["limit"])
+        self.assertEqual(4, len(capped["items"]))
+        self.assertEqual(first["items"], repeated["items"])
+
+    def test_zero_current_chunks_fails_closed_instead_of_showing_an_empty_document(self) -> None:
+        with get_conn() as conn:
+            execute(
+                conn,
+                f"DELETE FROM {get_retrieval_chunks_table()} WHERE run_id=%s",
+                (self.new_run_id,),
+            )
+            with self.assertRaises(ValueError) as caught:
+                self._read(conn, offset=0, limit=20)
+            conn.rollback()
+        self.assertEqual("document_source_index_unavailable", str(caught.exception))
+
+    def test_an_unresolved_source_identity_is_refused_before_any_query(self) -> None:
+        with get_conn() as conn:
+            for kwargs in (
+                {"source_run_id": "", "parse_run_id": self.new_parse_id, "source_file_id": self.new_file_id},
+                {"source_run_id": self.new_run_id, "parse_run_id": "", "source_file_id": self.new_file_id},
+                {"source_run_id": self.new_run_id, "parse_run_id": self.new_parse_id, "source_file_id": ""},
+            ):
+                with self.assertRaises(ValueError):
+                    read_current_source_chunks(conn, document_id=self.document_id, **kwargs)
+            conn.rollback()
+
+    def test_reading_writes_nothing(self) -> None:
+        table_name = get_retrieval_chunks_table()
+        with get_conn() as conn:
+            before = fetch_one(conn, f"SELECT COUNT(*) AS n FROM {table_name}")["n"]
+            self._read(conn, offset=0, limit=100)
+            after = fetch_one(conn, f"SELECT COUNT(*) AS n FROM {table_name}")["n"]
+            blocks = fetch_one(
+                conn,
+                "SELECT COUNT(*) AS n FROM document_blocks WHERE parse_run_id=%s",
+                (self.new_parse_id,),
+            )["n"]
+            conn.rollback()
+        self.assertEqual(before, after)
+        self.assertEqual(3, blocks)
+
+
+class CurrentDocumentSourceTableRowOrderTest(_SourceChunkFixture, unittest.TestCase):
+    """A table must be read row by row, in the order the parser saw it.
+
+    `paragraph_id` carries `table:<table_id>:row:<row_id>`, and a real `row_id`
+    is a content hash (`drow_...`), so any ordering derived from that string is
+    arbitrary. The only place the true position survives is
+    `document_table_cells.row_index`.
+    """
+
+    TABLE_FIRST = "dtable_zz9f10"
+    TABLE_SECOND = "dtable_aa10b2"
+    # Lexically a0b9d8 < c4d5e6 < f1e2c3 — the exact reverse of the real order.
+    ROWS_FIRST = (("drow_f1e2c3", 0, "表一第一行"), ("drow_a0b9d8", 1, "表一第二行"), ("drow_c4d5e6", 2, "表一第三行"))
+    ROW_SECOND = ("drow_0a1b2c", 0, "表二第一行")
+
+    def setUp(self) -> None:
+        self.token = uuid.uuid4().hex
+        self.run_id = f"srctable-run-{self.token}"
+        self.parse_id = f"srctable-parse-{self.token}"
+        self.file_id = f"srctable-file-{self.token}"
+        with get_conn() as conn:
+            self.document_id = create_document(
+                conn,
+                title="原文切片阅读",
+                owner_user_id="source-chunk-test",
+                source_authority="test",
+                logical_source_key=f"source-chunk-table-{self.token}",
+            )["document_id"]
+            self._insert_file(conn, self.file_id, f"sha256:table-{self.token}")
+            self._insert_parse_run(conn, self.parse_id, self.run_id, self.file_id, "table", "2030-01-01T00:00:00+00:00")
+
+            self._insert_block(conn, self.parse_id, "b0", page_no=1, order_index=1)
+            # The later table sorts first by table_id, so order_index has to win.
+            self._insert_table(conn, self.parse_id, self.TABLE_FIRST, page_no=1, order_index=2)
+            self._insert_table(conn, self.parse_id, self.TABLE_SECOND, page_no=1, order_index=3)
+            for row_id, row_index, _ in self.ROWS_FIRST:
+                self._insert_table_row(conn, self.parse_id, self.TABLE_FIRST, row_id, page_no=1, row_index=row_index)
+            self._insert_table_row(
+                conn, self.parse_id, self.TABLE_SECOND, self.ROW_SECOND[0], page_no=1, row_index=self.ROW_SECOND[1]
+            )
+
+            chunks = [(1, "block:b0:window:1", "正文段落")]
+            chunks += [(1, f"table:{self.TABLE_FIRST}:row:{row_id}", text) for row_id, _, text in self.ROWS_FIRST]
+            chunks.append((1, f"table:{self.TABLE_SECOND}:row:{self.ROW_SECOND[0]}", self.ROW_SECOND[2]))
+            self._index(conn, self.run_id, self.file_id, chunks)
+            conn.commit()
+
+    def tearDown(self) -> None:
+        with get_conn() as conn:
+            execute(conn, f"DELETE FROM {get_retrieval_chunks_table()} WHERE run_id=%s", (self.run_id,))
+            execute(conn, "DELETE FROM document_table_cells WHERE parse_run_id=%s", (self.parse_id,))
+            execute(conn, "DELETE FROM document_tables WHERE parse_run_id=%s", (self.parse_id,))
+            execute(conn, "DELETE FROM document_blocks WHERE parse_run_id=%s", (self.parse_id,))
+            execute(conn, "DELETE FROM document_parse_runs WHERE document_id=%s", (self.document_id,))
+            execute(conn, "DELETE FROM files WHERE file_id=%s", (self.file_id,))
+            execute(conn, "DELETE FROM distilled_documents WHERE document_id=%s", (self.document_id,))
+            conn.commit()
+
+    def test_table_rows_follow_row_index_not_the_hashed_row_id(self) -> None:
+        with get_conn() as conn:
+            page = self._read(conn, offset=0, limit=100)
+            conn.rollback()
+        texts = [item["chunk_text"] for item in page["items"]]
+        self.assertEqual(
+            ["正文段落", "表一第一行", "表一第二行", "表一第三行", "表二第一行"],
+            texts,
+        )
+        paragraph_ids = [item["paragraph_id"] for item in page["items"]]
+        # Guard the guard: the expected order must not be reachable by sorting ids.
+        self.assertNotEqual(sorted(paragraph_ids), paragraph_ids)
+
+    def test_table_row_order_survives_paging_across_the_page_boundary(self) -> None:
+        with get_conn() as conn:
+            first = self._read(conn, offset=0, limit=2)
+            second = self._read(conn, offset=2, limit=2)
+            third = self._read(conn, offset=4, limit=2)
+            conn.rollback()
+        self.assertEqual(5, first["total"])
+        self.assertEqual(["正文段落", "表一第一行"], [item["chunk_text"] for item in first["items"]])
+        self.assertEqual(["表一第二行", "表一第三行"], [item["chunk_text"] for item in second["items"]])
+        self.assertEqual(["表二第一行"], [item["chunk_text"] for item in third["items"]])
 
 
 if __name__ == "__main__":

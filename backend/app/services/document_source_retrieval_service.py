@@ -11,12 +11,14 @@ from typing import Any
 from app.retrieval.pg_fts import replace_retrieval_chunks_by_run
 from app.retrieval.vector_qdrant import delete_qdrant_by_run, upsert_document_source_semantic_chunks
 from app.retrieval.pg_fts import get_retrieval_chunks_table
-from app.core.database import fetch_one
+from app.core.database import fetch_all, fetch_one
 
 
 SOURCE_SCOPE = "document_source"
 SOURCE_PROJECTION_SCHEMA = "document_source_retrieval/v1"
 DEFAULT_WORKBENCH_ROOT = Path(__file__).resolve().parents[3] / "storage" / "document-distillation-workbench"
+DEFAULT_SOURCE_CHUNK_PAGE_SIZE = 20
+MAX_SOURCE_CHUNK_PAGE_SIZE = 100
 _MAX_CHUNK_CHARS = 1100
 _EXCLUDED_BLOCK_ROLES = {"header", "footer", "bibliography", "reference", "metadata", "publication_metadata"}
 
@@ -245,6 +247,124 @@ def index_document_source_run(
     if run_dir is not None:
         _atomic_write_json(Path(run_dir) / "document_source_index_receipt.json", receipt)
     return receipt
+
+
+def read_current_source_chunks(
+    conn: Any,
+    *,
+    document_id: str,
+    source_run_id: str,
+    parse_run_id: str,
+    source_file_id: str,
+    offset: int = 0,
+    limit: int = DEFAULT_SOURCE_CHUNK_PAGE_SIZE,
+) -> dict[str, Any]:
+    """Read one page of a document's *current* source-run chunks. Read-only.
+
+    The caller must have resolved the identity from the database
+    (`resolve_current_source_run`); nothing here is ever taken from the client.
+    Every row is bound to that exact run, scope and source file at once, so an
+    older run whose chunks are still indexed cannot leak into the page.
+
+    `retrieval_chunks` carries no ordinal, and the ids inside `paragraph_id` are
+    content hashes — sorting on them alone scrambles a page. Reading order comes
+    from the parse run that produced the chunks (`document_blocks` /
+    `document_tables`.`order_index`), with the identifiers only as a tiebreak so
+    the order stays total and stable.
+
+    Inside one unit the ordinal is likewise never parsed out of a hash: a block's
+    windows are numbered in `paragraph_id`, but a table row carries `drow_<hash>`,
+    whose real position only exists in `document_table_cells`.`row_index`, so the
+    rows of one table are ordered by that column.
+    """
+    run_id = str(source_run_id or "").strip()
+    parse_id = str(parse_run_id or "").strip()
+    file_id = str(source_file_id or "").strip()
+    if not run_id or not parse_id or not file_id:
+        raise ValueError("document_source_index_unavailable")
+    page_size = max(1, min(int(limit), MAX_SOURCE_CHUNK_PAGE_SIZE))
+    start = max(0, int(offset))
+    table_name = get_retrieval_chunks_table()
+
+    total = int(
+        (
+            fetch_one(
+                conn,
+                f"""SELECT COUNT(*) AS n FROM {table_name}
+                    WHERE run_id=%s AND source_scope=%s AND file_id=%s
+                      AND is_searchable IS TRUE""",
+                (run_id, SOURCE_SCOPE, file_id),
+            )
+            or {}
+        ).get("n")
+        or 0
+    )
+    if total <= 0:
+        # Fail closed: an empty page here is indistinguishable from "this
+        # document has no readable 原文", which is exactly the wrong thing to
+        # show. The index has to be rebuilt instead.
+        raise ValueError("document_source_index_unavailable")
+
+    rows = fetch_all(
+        conn,
+        f"""WITH ordered AS (
+              SELECT c.chunk_id,
+                     c.page_no,
+                     c.paragraph_id,
+                     c.chunk_text,
+                     CASE split_part(c.paragraph_id,':',1) WHEN 'block' THEN 0 ELSE 1 END AS kind_rank,
+                     COALESCE(b.order_index,t.order_index) AS order_index,
+                     COALESCE(
+                       CASE WHEN split_part(c.paragraph_id,':',3)='window'
+                             AND split_part(c.paragraph_id,':',4) ~ '^[0-9]+$'
+                            THEN split_part(c.paragraph_id,':',4)::int END,
+                       r.row_index
+                     ) AS unit_index
+              FROM {table_name} c
+              LEFT JOIN document_blocks b
+                ON b.parse_run_id=%s
+               AND split_part(c.paragraph_id,':',1)='block'
+               AND b.block_id=split_part(c.paragraph_id,':',2)
+              LEFT JOIN document_tables t
+                ON t.parse_run_id=%s
+               AND split_part(c.paragraph_id,':',1)='table'
+               AND t.table_id=split_part(c.paragraph_id,':',2)
+              LEFT JOIN (
+                SELECT table_id,row_id,MIN(row_index) AS row_index
+                  FROM document_table_cells
+                 WHERE parse_run_id=%s
+                 GROUP BY table_id,row_id
+              ) r
+                ON split_part(c.paragraph_id,':',1)='table'
+               AND split_part(c.paragraph_id,':',3)='row'
+               AND r.table_id=split_part(c.paragraph_id,':',2)
+               AND r.row_id=split_part(c.paragraph_id,':',4)
+              WHERE c.run_id=%s AND c.source_scope=%s AND c.file_id=%s
+                AND c.is_searchable IS TRUE
+            )
+            SELECT chunk_id,page_no,paragraph_id,chunk_text FROM ordered
+            ORDER BY page_no NULLS LAST,kind_rank,order_index NULLS LAST,
+                     unit_index NULLS LAST,paragraph_id,chunk_id
+            OFFSET %s LIMIT %s""",
+        (parse_id, parse_id, parse_id, run_id, SOURCE_SCOPE, file_id, start, page_size),
+    )
+    return {
+        "document_id": str(document_id),
+        "source_run_id": run_id,
+        "parse_run_id": parse_id,
+        "total": total,
+        "offset": start,
+        "limit": page_size,
+        "items": [
+            {
+                "chunk_id": str(row.get("chunk_id") or ""),
+                "page_no": row.get("page_no"),
+                "paragraph_id": str(row.get("paragraph_id") or ""),
+                "chunk_text": str(row.get("chunk_text") or ""),
+            }
+            for row in rows
+        ],
+    }
 
 
 def retry_document_source_index(
