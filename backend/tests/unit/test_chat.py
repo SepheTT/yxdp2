@@ -899,6 +899,42 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertNotIn("answer_projection", tool_result_data)
         self.assertEqual(result["assistant_text"], output)
 
+    def test_answer_surface_keeps_long_ordinary_answer_inline_without_artifacts(self):
+        from app.api.v1.chat import infer_default_agent_answer_surface
+
+        output = "\n".join(f"## 第 {i} 个回答角度" for i in range(1, 30))
+        surface, reason = infer_default_agent_answer_surface(
+            user_message="我在宇宙中的意义是什么",
+            tool_result_data={
+                "skill_name": "助手",
+                "output": output,
+                "output_format": "markdown",
+                "run_id": "run-1",
+                "artifacts": [],
+            },
+        )
+
+        self.assertEqual(surface, "chat_inline")
+        self.assertEqual(reason, "ordinary_answer")
+
+    def test_answer_surface_keeps_long_explicit_report_as_artifact(self):
+        from app.api.v1.chat import infer_default_agent_answer_surface
+
+        output = "\n".join(f"## 第 {i} 节" for i in range(1, 30))
+        surface, reason = infer_default_agent_answer_surface(
+            user_message="请把这些内容整理成一份 Markdown 报告",
+            tool_result_data={
+                "skill_name": "助手",
+                "output": output,
+                "output_format": "markdown",
+                "run_id": "run-1",
+                "artifacts": [],
+            },
+        )
+
+        self.assertEqual(surface, "artifact")
+        self.assertEqual(reason, "explicit_deliverable")
+
     def test_answer_surface_treats_short_explicit_file_as_deliverable(self):
         from app.api.v1.chat import infer_default_agent_answer_surface
 
@@ -971,7 +1007,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertEqual(surface, "chat_inline")
         self.assertEqual(reason, "ordinary_answer")
 
-    def test_default_agent_turn_chat_inline_skips_artifact_bridge_and_keeps_full_text(self):
+    def test_default_agent_turn_keeps_long_ordinary_answer_inline_without_artifact_bridge(self):
         import asyncio
         from contextlib import nullcontext
 
@@ -981,14 +1017,13 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
             async def is_disconnected(self) -> bool:
                 return False
 
-        output = "\n".join(f"{i}. 我可以协助检索、整理、分析和生成内容，但这里直接回答能力说明。" for i in range(1, 180))
-        self.assertGreater(len(output), 2000)
+        output = "\n".join(f"## 第 {i} 个回答角度" for i in range(1, 30))
         tool_result_payload = {
             "skill_name": "Default Agent",
             "output": output,
             "output_format": "markdown",
             "run_id": "run-1",
-            "artifacts": [{"name": "capability.md", "path": "capability.md"}],
+            "artifacts": [],
         }
         mock_conn = MagicMock()
         mock_conn.__enter__ = MagicMock(return_value=mock_conn)
@@ -1037,7 +1072,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
                 async for chunk in _handle_default_agent_turn(
                     session_id="s1",
                     session={"session_id": "s1"},
-                    user_message="你还能干啥？",
+                    user_message="我在宇宙中的意义是什么",
                     user_id="u1",
                     is_admin=False,
                     request=FakeRequest(),
