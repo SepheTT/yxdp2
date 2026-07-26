@@ -86,7 +86,14 @@ async function run() {
   // The real registry selection the page passes in — not a test fixture.
   const capabilities = getManagementCapabilities({ role: "admin", accessProfile: "standard" });
   const view = render(<ManagementCenterSections capabilities={capabilities} />);
+  const shelf = view.container.firstElementChild;
   const sections = [...view.container.querySelectorAll("[data-management-section]")];
+
+  assert.ok(shelf, "management shelf root renders");
+  const shelfClass = shelf.getAttribute("class") || "";
+  for (const token of ["space-y-12", "lg:space-y-14"]) {
+    assert.ok(shelfClass.split(/\s+/).includes(token), `shelf must declare ${token} section spacing`);
+  }
 
   assert.deepEqual(
     sections.map((section) => section.getAttribute("data-management-section")),

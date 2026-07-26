@@ -139,7 +139,7 @@ function ShelfSection({ title, items }: { title: string; items: ShelfItem[] }) {
 
 export function ManagementCenterSections({ capabilities }: { capabilities: ProductCapabilityEntry[] }) {
   return (
-    <div className="space-y-8">
+    <div className="space-y-12 lg:space-y-14">
       {REGISTRY_GROUPS.map((group) => (
         <ShelfSection key={group.id} title={group.title} items={toShelfItems(capabilities, group)} />
       ))}

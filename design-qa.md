@@ -64,6 +64,55 @@ final result: passed
 
 ---
 
+# Management center section spacing design QA
+
+## Comparison target
+
+- Source visual truth: `/var/folders/60/1kx6j9_90fs6yp24pzy0rm200000gn/T/codex-clipboard-f9801f60-c6d0-491c-9d6f-39cace745777.png`
+- Browser-rendered implementation: `/Users/ryan/.codex/visualizations/2026/07/26/management-center-section-spacing-desktop.png`
+- Same-input comparison: `/Users/ryan/.codex/visualizations/2026/07/26/management-center-section-spacing-comparison.png`
+- Desktop viewport and implementation pixels: `1547 x 624`, device density `1`
+- Source pixels: `3094 x 1248`; normalized to `1547 x 624` for comparison
+- Mobile evidence: `/Users/ryan/.codex/visualizations/2026/07/26/management-center-section-spacing-mobile.png` at `390 x 844`
+- State: authenticated Admin, standard product shell, management center directory
+
+## Findings
+
+- No actionable P0, P1, or P2 differences remain.
+- Fonts and typography: unchanged from the approved implementation; group headings and entry hierarchy remain consistent.
+- Spacing and layout rhythm: the three desktop inter-section gaps now measure `49px` at the project's `14px` root font size, up from the previous approximately `28px`. Mobile gaps measure `42px`. Entry-level spacing and grid columns are unchanged.
+- Colors and visual tokens: unchanged.
+- Image quality and asset fidelity: no image assets are involved; existing Lucide icons remain unchanged.
+- Copy and content: unchanged.
+- Responsiveness: the `390px` viewport has four sections, `42px` inter-section gaps, and no horizontal overflow (`scrollWidth = clientWidth = 390`).
+- Browser console warnings/errors: `0`.
+- Primary interactions: none required for this spacing-only change; route rendering and all entry links remain covered by the focused DOM test.
+
+## Full-view comparison
+
+- The source and implementation are combined in `management-center-section-spacing-comparison.png`.
+- The source omits the product shell while the implementation includes it, so shell geometry is intentionally excluded from judgment. The directly comparable content region shows clearer separation between all four groups without changing entry density.
+
+## Focused-region comparison
+
+- Not needed: the requested change affects the full-page vertical rhythm, and the group headings and entry rows are readable in the normalized full-view comparison.
+
+## Comparison history
+
+### Pass 1
+
+- P2: the four groups used the same compact `space-y-8` separation, producing approximately `28px` of visible desktop gap and making the categories read as one compressed block.
+- Fix: changed only the shelf root to `space-y-12 lg:space-y-14`.
+- Post-fix evidence: desktop gaps are consistently `49px`; mobile gaps are consistently `42px`; entry grids, copy, icons, and routes are unchanged.
+
+## Follow-up polish
+
+- None required for the requested spacing correction.
+
+final result: passed
+
+---
+
 # Chat conversation-first design QA
 
 ## Compared surfaces
