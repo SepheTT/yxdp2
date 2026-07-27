@@ -203,7 +203,7 @@ class RuntimeToolSet:
                 target_blocked = decision.requested_target_guard_payload()
                 if target_blocked is not None:
                     return ToolDispatchResult(target_blocked)
-                blocked = decision.discovery_guard_payload()
+                blocked = decision.native_path_guard_payload()
                 if blocked is not None:
                     return ToolDispatchResult(blocked)
                 decision.commit_native_path()
