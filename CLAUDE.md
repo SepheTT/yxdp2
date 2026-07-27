@@ -54,17 +54,26 @@ Pharmacy Review MVP (药学点评系统) — an evidence-constrained medication 
 ## Commands
 
 ### Backend
+
+测试从**仓库根**运行，用 venv 解释器（`backend/.venv/bin/python` 已把 `backend/` 放进 `sys.path`，无需 activate，也无需 `PYTHONPATH`）：
+
+```bash
+# Run all tests
+PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest discover -s backend/tests -p 'test_*.py' -v
+
+# Run single test
+PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest backend.tests.unit.test_phase1_workflow -v
+```
+
+模块路径 `backend.tests.*` 与 `-s backend/tests` **只在仓库根成立**：`cd backend` 后 `backend` 这个包名就不存在了（改用 `tests.*`）。用系统 `python3` 而非 venv 解释器则会 `ModuleNotFoundError: No module named 'app'`。
+
+其余命令在 `backend/` 内运行：
+
 ```bash
 cd backend && source .venv/bin/activate
 
 # Run dev server
 uvicorn app.main:app --reload
-
-# Run all tests
-PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest discover -s backend/tests -p 'test_*.py' -v
-
-# Run single test
-PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.unit.test_phase1_workflow -v
 
 # Start async job workers (Redis required)
 arq app.worker.WorkerSettings         # review worker + KB compatibility fallback
