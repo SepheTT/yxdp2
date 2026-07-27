@@ -332,6 +332,32 @@ async function run() {
     assert.ok(view.getByRole("button", { name: "下载 slides.pptx" }));
   });
 
+  await test("session files action is visible in Chat and opens the file panel", () => {
+    let opened = 0;
+    const view = render(
+      <AssistantTurnCard
+        view={baseView({
+          kind: "text_result",
+          primaryContent: { kind: "text", sourceBlockIds: ["m-1:tool:0"] },
+          displayTitle: undefined,
+          summary: "文件已生成。",
+          primaryPanel: undefined,
+          actions: [{
+            kind: "open_session_files",
+            key: "session-files:art-pptx-1",
+            label: "会话文件",
+            artifactIds: ["art-pptx-1"],
+          }],
+          resultUnits: [],
+        })}
+        artifactPanelState={{ isOpen: false }}
+        onOpenSessionFiles={() => { opened += 1; }}
+      />,
+    );
+    fireEvent.click(view.getByRole("button", { name: "会话文件" }));
+    assert.equal(opened, 1);
+  });
+
   console.log(`\n${passed} passed, ${failed} failed`);
   cleanup();
   process.exit(failed > 0 ? 1 : 0);

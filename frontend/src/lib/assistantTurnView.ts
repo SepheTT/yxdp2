@@ -12,6 +12,7 @@ import {
   type RunSkillArtifactFile,
   type RunSkillOutputDisplayType,
   type RunSkillResultPayload,
+  sessionFilesFromRunSkillResult,
 } from "./run-skill-artifacts";
 import type { ArtifactMeta } from "./api";
 import {
@@ -155,6 +156,12 @@ export type TurnAction =
       key: string;
       label: string;
       text: string;
+    }
+  | {
+      kind: "open_session_files";
+      key: string;
+      label: string;
+      artifactIds: string[];
     };
 
 export type TurnBody = {
@@ -224,6 +231,7 @@ export type AssistantTurnView = {
     postCancelRemnant?: boolean;
   };
   autoOpenCandidate?: AutoOpenCandidate;
+  sessionFilesAutoOpenKey?: string;
   hiddenDownloads: HiddenPinnedRunDownload[];
   consumedBlockIds: string[];
   consumedToolCallIds: string[];
@@ -263,6 +271,8 @@ type ToolAnalysis = {
     cancelled: boolean;
     postCancelRemnant: boolean;
   };
+  sessionFileArtifactIds: string[];
+  sessionFilesAutoOpen: boolean;
 };
 
 const TERMINAL_STATUSES = new Set(["success", "done", "completed", "succeeded", "failed", "error", "blocked", "cancelled"]);
@@ -693,10 +703,84 @@ function statusTone(status: string): ActivityDetail["tone"] {
   return "info";
 }
 
+type ToolExecutionRecoveryLedger = {
+  recoveredFailureEventSeqs: Set<number>;
+  recoveredCount: number;
+};
+
+function stableEventValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stableEventValue);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => [key, stableEventValue(item)]),
+  );
+}
+
+function executionAttemptKey(event: RunProgressEvent): { tool: string; key: string } | null {
+  const payload = asRecord(event.payload);
+  const tool = cleanString(payload.tool);
+  const args = payload.args;
+  if (!tool || !args || typeof args !== "object") return null;
+  return {
+    tool,
+    key: `${tool}:${JSON.stringify(stableEventValue(args))}`,
+  };
+}
+
+/**
+ * Reconcile an exact tool retry from persisted progress events.
+ *
+ * The runtime emits a start event with redacted arguments before each terminal
+ * event. When the exact same tool call later finishes successfully, its earlier
+ * failure is an implementation retry, not a remaining partial-result failure.
+ * Different arguments are deliberately not paired.
+ */
+function buildToolExecutionRecoveryLedger(events: RunProgressEvent[]): ToolExecutionRecoveryLedger {
+  const activeAttemptByTool = new Map<string, string>();
+  const pendingFailureSeqsByKey = new Map<string, number[]>();
+  const recoveredFailureEventSeqs = new Set<number>();
+
+  for (const event of events) {
+    const payload = asRecord(event.payload);
+    const tool = cleanString(payload.tool);
+    if (event.event_type === "tool_call_started") {
+      const attempt = executionAttemptKey(event);
+      if (attempt) activeAttemptByTool.set(attempt.tool, attempt.key);
+      continue;
+    }
+    if (!tool) continue;
+    const attemptKey = activeAttemptByTool.get(tool);
+    if (!attemptKey) continue;
+    if (event.event_type === "tool_call_failed") {
+      pendingFailureSeqsByKey.set(
+        attemptKey,
+        [...(pendingFailureSeqsByKey.get(attemptKey) ?? []), event.seq],
+      );
+      activeAttemptByTool.delete(tool);
+      continue;
+    }
+    if (event.event_type === "tool_call_finished") {
+      for (const seq of pendingFailureSeqsByKey.get(attemptKey) ?? []) {
+        recoveredFailureEventSeqs.add(seq);
+      }
+      pendingFailureSeqsByKey.delete(attemptKey);
+      activeAttemptByTool.delete(tool);
+    }
+  }
+
+  return {
+    recoveredFailureEventSeqs,
+    recoveredCount: recoveredFailureEventSeqs.size,
+  };
+}
+
 function progressWarnings(
   block: ChatToolBlock,
   toolCallId: string,
   ledger: ProtocolIncidentLedger,
+  executionRecovery: ToolExecutionRecoveryLedger,
 ): TurnWarning[] {
   const events = block.runProgress?.events ?? [];
   return events.flatMap((event) => {
@@ -704,6 +788,7 @@ function progressWarnings(
     if (!["error", "failed", "blocked", "cancelled"].includes(status)) return [];
     // A protocol incident that the backend recovered is not a current failure.
     if (isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), ledger)) return [];
+    if (executionRecovery.recoveredFailureEventSeqs.has(event.seq)) return [];
     const text = eventSummary(event) || eventTitle(event);
     const item = warning(`${toolCallId}:event-warning:${event.seq}`, text, status === "cancelled" ? "warning" : "error", {
       status,
@@ -716,11 +801,13 @@ function progressDetails(
   block: ChatToolBlock,
   toolCallId: string,
   ledger: ProtocolIncidentLedger,
+  executionRecovery: ToolExecutionRecoveryLedger,
 ): ActivityDetail[] {
   const events = block.runProgress?.events ?? [];
   return events.slice(-8).flatMap((event) => {
     const status = cleanString(event.status).toLowerCase();
     const recovered = isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), ledger);
+    if (executionRecovery.recoveredFailureEventSeqs.has(event.seq)) return [];
     const item = detail(
       `${toolCallId}:event:${event.seq}`,
       eventTitle(event),
@@ -810,10 +897,14 @@ function runStatusHints(
   block: ChatToolBlock,
   parsed: RunSkillResultPayload | null,
   ledger: ProtocolIncidentLedger,
+  executionRecovery: ToolExecutionRecoveryLedger,
 ): ToolAnalysis["statusHints"] {
   const status = cleanString(block.runProgress?.status).toLowerCase();
   const events = (block.runProgress?.events ?? []).filter(
-    (event) => !isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), ledger),
+    (event) => (
+      !isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), ledger)
+      && !executionRecovery.recoveredFailureEventSeqs.has(event.seq)
+    ),
   );
   const eventStatuses = events.map((event) => cleanString(event.status).toLowerCase());
   const trace = traceSteps(parsed).filter(
@@ -864,22 +955,34 @@ function analyzeTool(
     events: block.runProgress?.events ?? [],
     traceSteps: traceSteps(parsed),
   });
+  const executionRecovery = buildToolExecutionRecoveryLedger(block.runProgress?.events ?? []);
   const warnings = uniqueByKey([
     ...parsedWarnings(parsed, toolCallId, incidents),
     ...traceWarnings(parsed, toolCallId, incidents),
-    ...progressWarnings(block, toolCallId, incidents),
+    ...progressWarnings(block, toolCallId, incidents, executionRecovery),
   ]);
   const recoveredDetail = incidents.allRecovered
     ? detail(`${toolCallId}:protocol-recovered`, "已自动恢复", "内部重试后已继续执行", "done", "info")
+    : null;
+  const executionRecoveredDetail = executionRecovery.recoveredCount > 0
+    ? detail(
+        `${toolCallId}:execution-recovered`,
+        "已自动恢复",
+        "失败步骤重试后已成功",
+        "done",
+        "info",
+      )
     : null;
   const details = isDefaultAgentChatInline
     ? []
     : uniqueByKey([
         ...traceDetails(parsed, toolCallId, incidents),
-        ...progressDetails(block, toolCallId, incidents),
+        ...progressDetails(block, toolCallId, incidents, executionRecovery),
         ...(recoveredDetail ? [recoveredDetail] : []),
+        ...(executionRecoveredDetail ? [executionRecoveredDetail] : []),
       ]);
-  const statusHints = runStatusHints(block, parsed, incidents);
+  const statusHints = runStatusHints(block, parsed, incidents, executionRecovery);
+  const sessionFileArtifactIds = sessionFilesFromRunSkillResult(parsed).map((file) => file.artifactId);
   const hasUsableResult = Boolean(
     panels.length > 0
     || artifacts.length > 0
@@ -922,6 +1025,8 @@ function analyzeTool(
     warnings,
     details,
     statusHints,
+    sessionFileArtifactIds,
+    sessionFilesAutoOpen: parsed?.session_files_auto_open !== false && sessionFileArtifactIds.length > 0,
   };
 }
 
@@ -1159,6 +1264,15 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
   const resultUnitMap = new Map<string, ResultUnit>();
 
   for (const tool of consumedTools) {
+    if (tool.sessionFileArtifactIds.length > 0) {
+      const artifactIds = Array.from(new Set(tool.sessionFileArtifactIds));
+      actions.push({
+        kind: "open_session_files",
+        key: `session-files:${artifactIds.join(",")}`,
+        label: artifactIds.length > 1 ? `会话文件 (${artifactIds.length})` : "会话文件",
+        artifactIds,
+      });
+    }
     for (const panel of tool.panels) {
       addPanelUnique(panels, panel);
       const panelKey = panelKeyForPanelData(panel);
@@ -1353,6 +1467,10 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
   const firstPanelCandidate = panels.length <= 1
     ? consumedTools.map(autoOpenForPanel).find(Boolean)
     : undefined;
+  const sessionFilesAutoOpenKey = consumedTools
+    .filter((tool) => tool.sessionFilesAutoOpen)
+    .map((tool) => `session-files:${Array.from(new Set(tool.sessionFileArtifactIds)).join(",")}`)
+    .find(Boolean);
   const headingTitle = firstMarkdownHeading(consumedTools.map((tool) => tool.formattedOutput).find(Boolean) || "");
   const panelTitle = isGenericPanelTitle(primaryPanel?.title) ? "" : cleanString(primaryPanel?.title);
   const nonGenericHeadingTitle = isGenericPanelTitle(headingTitle) ? "" : headingTitle;
@@ -1400,6 +1518,7 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     })),
     flags,
     autoOpenCandidate: firstPreviewCandidate || firstPanelCandidate,
+    sessionFilesAutoOpenKey,
     hiddenDownloads,
     consumedBlockIds: Array.from(consumedBlockIds),
     consumedToolCallIds: Array.from(consumedToolCallIds),

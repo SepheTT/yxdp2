@@ -10,6 +10,14 @@ export type RunSkillArtifactFile = {
   size_bytes?: number;
 };
 
+export type SessionFileResult = {
+  artifactId: string;
+  title: string;
+  sourceRunId?: string;
+  sourceArtifactPath?: string;
+  sizeBytes?: number;
+};
+
 export type RunSkillResultPayload = {
   skill_name?: string;
   output?: string;
@@ -37,6 +45,23 @@ export type RunSkillResultPayload = {
   results?: Array<Record<string, unknown>>;
   /** v5: artifact metas embedded in tool_result JSON (stream + replay unified) */
   artifact_metas?: ArtifactMeta[];
+  session_files?: Array<{
+    artifact_id?: string;
+    title?: string;
+    source_run_id?: string;
+    source_artifact_path?: string;
+    size_bytes?: number;
+  }>;
+  session_files_auto_open?: boolean;
+  trace?: {
+    terminal_result?: {
+      terminal_reason?: string;
+      status?: string;
+      child_run_id?: string;
+      artifacts?: RunSkillArtifactFile[];
+      artifact_metas?: ArtifactMeta[];
+    };
+  };
 };
 
 export type RunSkillPanelData = {
@@ -101,6 +126,71 @@ export function parseRunSkillResult(result: unknown): RunSkillResultPayload | nu
     return result as RunSkillResultPayload;
   }
   return null;
+}
+
+export function sessionFilesFromRunSkillResult(
+  parsedResult: RunSkillResultPayload | null,
+): SessionFileResult[] {
+  if (!parsedResult) return [];
+
+  const explicit = Array.isArray(parsedResult.session_files)
+    ? parsedResult.session_files
+    : [];
+  const terminal = parsedResult.trace?.terminal_result;
+  const legacyMetas = terminal?.terminal_reason === "child_skill_success"
+    && terminal.status === "success"
+    && Array.isArray(terminal.artifact_metas)
+    ? terminal.artifact_metas
+    : [];
+  const childRunId = terminal?.child_run_id;
+  const legacyArtifacts = Array.isArray(terminal?.artifacts) ? terminal.artifacts : [];
+  const legacyByName = new Map(
+    legacyArtifacts
+      .filter((artifact) => typeof artifact?.name === "string" && artifact.name.trim())
+      .map((artifact) => [artifact.name.trim().split(/[\\/]/).pop() || artifact.name.trim(), artifact]),
+  );
+
+  const values = explicit.length > 0
+    ? explicit.map((entry) => ({
+        artifact_id: entry.artifact_id,
+        title: entry.title,
+        source_run_id: entry.source_run_id,
+        source_artifact_path: entry.source_artifact_path,
+        size_bytes: entry.size_bytes,
+      }))
+    : legacyMetas.map((meta) => {
+        const title = typeof meta.title === "string" ? meta.title.trim() : "";
+        const artifact = legacyByName.get(title.split(/[\\/]/).pop() || title);
+        return {
+          artifact_id: meta.artifact_id,
+          title,
+          source_run_id: childRunId,
+          source_artifact_path: artifact?.path || artifact?.name,
+          size_bytes: artifact?.size_bytes,
+        };
+      });
+
+  const results: SessionFileResult[] = [];
+  const seen = new Set<string>();
+  for (const value of values) {
+    const artifactId = typeof value.artifact_id === "string" ? value.artifact_id.trim() : "";
+    if (!artifactId || seen.has(artifactId)) continue;
+    seen.add(artifactId);
+    results.push({
+      artifactId,
+      title: typeof value.title === "string" && value.title.trim() ? value.title.trim() : "生成文件",
+      sourceRunId: typeof value.source_run_id === "string" && value.source_run_id.trim()
+        ? value.source_run_id.trim()
+        : undefined,
+      sourceArtifactPath: typeof value.source_artifact_path === "string" && value.source_artifact_path.trim()
+        ? value.source_artifact_path.trim()
+        : undefined,
+      sizeBytes: typeof value.size_bytes === "number" && Number.isFinite(value.size_bytes)
+        ? value.size_bytes
+        : undefined,
+    });
+  }
+  return results;
 }
 
 function normalizeRunSkillArtifacts(value: unknown): RunSkillArtifactFile[] {

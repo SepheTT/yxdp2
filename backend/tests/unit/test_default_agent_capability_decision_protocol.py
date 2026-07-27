@@ -363,14 +363,16 @@ class CapabilityDecisionRegistryTests(unittest.TestCase):
             )
         self.assertEqual(called, ["task_list", "task_get"])
 
-        # A native side-effect tool is the decision, and it opens the rest.
-        self.assertTrue(tool_set.dispatch("write_file", {}).payload["ok"])
-        self.assertTrue(ctx.capability_decision_state.decision_path_committed)
-        for allowed in _PATH_DEPENDENT_TOOLS:
-            self.assertTrue(tool_set.dispatch(allowed, {}).payload["ok"], allowed)
+        # A delivered capability belongs to the user's decision. Native file
+        # generation cannot silently replace it.
+        native = tool_set.dispatch("write_file", {})
+        self.assertFalse(native.payload["ok"])
+        self.assertEqual(native.payload["code"], "capability_discovery_required")
+        self.assertEqual(native.payload["display_summary"], "已有可用能力，请先选择后继续")
+        self.assertFalse(ctx.capability_decision_state.decision_path_committed)
         self.assertEqual(
             called,
-            ["task_list", "task_get", "write_file", *_PATH_DEPENDENT_TOOLS],
+            ["task_list", "task_get"],
         )
 
     def test_path_dependent_tools_never_commit_the_native_decision_path(self) -> None:
@@ -397,12 +399,11 @@ class CapabilityDecisionRegistryTests(unittest.TestCase):
         self.assertFalse(ctx.capability_decision_state.decision_path_committed)
         self.assertEqual(called, [])
 
-        self.assertTrue(tool_set.dispatch("write_file", {}).payload["ok"])
-        self.assertTrue(ctx.capability_decision_state.decision_path_committed)
-        # Committing the path does not retroactively change what it is: the
-        # once-blocked tools now run without re-committing anything.
-        self.assertTrue(tool_set.dispatch("task_create", {}).payload["ok"])
-        self.assertEqual(called, ["write_file", "task_create"])
+        native = tool_set.dispatch("write_file", {})
+        self.assertFalse(native.payload["ok"])
+        self.assertEqual(native.payload["code"], "capability_discovery_required")
+        self.assertFalse(ctx.capability_decision_state.decision_path_committed)
+        self.assertEqual(called, [])
 
     def test_proven_absence_leaves_nothing_to_choose_and_opens_the_native_stage(self) -> None:
         called: list[str] = []
@@ -1131,18 +1132,18 @@ class CapabilityEmptyDiscoveryTests(unittest.TestCase):
         self.assertEqual(ctx.orchestration_state.list_skills_calls, 1)
 
     @patch("app.services.capability_library_service.list_capability_library")
-    def test_incident_keyword_miss_then_broader_retry_reaches_the_six_candidate_cta(
+    def test_cjk_adjacent_action_keyword_delivers_all_ppt_candidates_and_blocks_native(
         self,
         mock_library,
     ) -> None:
-        """Regression for parent 84a6c43a: 'PPT制作' matched nothing, native ran."""
+        """Regression: ``PPT生成`` used to hide all but one PPT capability."""
         ids = [f"skill-{index}" for index in range(1, 7)]
         rows = [_projection(skill_id, auto=skill_id == "skill-3") for skill_id in ids]
+        seen_queries: list[str] = []
 
         def library(_conn, *, subject, page, page_size, query=None, **_kwargs):
-            # The catalog tokenizer only splits on whitespace/punctuation, so the
-            # single CJK-adjacent needle matches nothing while the bare term does.
-            matched = [] if str(query or "") == "PPT制作" else rows
+            seen_queries.append(str(query or ""))
+            matched = rows if str(query or "") == "PPT" else []
             return {"items": matched, "total": len(matched), "page": page, "page_size": page_size}
 
         mock_library.side_effect = library
@@ -1150,20 +1151,22 @@ class CapabilityEmptyDiscoveryTests(unittest.TestCase):
         ctx.capability_decision_state.set_current_round(1)
         tool_set, called = self._native_tool_set(ctx)
 
-        first = self._list_skills(ctx, "PPT制作")
-        self.assertEqual(first.payload["code"], "capability_discovery_empty")
+        first = self._list_skills(ctx, "PPT生成")
+        self.assertTrue(first.payload["ok"])
+        self.assertEqual(seen_queries, ["PPT"])
+        self.assertEqual([item["skill_id"] for item in first.payload["skills"]], ids)
+        self.assertTrue(ctx.capability_decision_state.deliver_pending_for_round(2))
         self.assertEqual(
             tool_set.dispatch("write_file", {"path": "/output/summer-introduction.pptx"}).payload["code"],
             "capability_discovery_required",
         )
         self.assertEqual(called, [])
 
-        second = self._list_skills(ctx, "PPT")
-        self.assertTrue(second.payload["ok"])
-        self.assertEqual([item["skill_id"] for item in second.payload["skills"]], ids)
-        self.assertTrue(ctx.capability_decision_state.deliver_pending_for_round(2))
-
-        cta = _run_skill(ctx, {"skill_id": "skill-3", "input_text": "make a deck"})
+        with patch(
+            "app.services.tool_runtime.orchestration_tools._project_capabilities",
+            return_value={row["skill_id"]: row for row in rows},
+        ):
+            cta = _run_skill(ctx, {"skill_id": "skill-3", "input_text": "make a deck"})
 
         self.assertEqual(cta.payload["code"], "host_capability_selection_required")
         self.assertEqual(

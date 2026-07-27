@@ -267,6 +267,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     });
   }, [onFilesPanelOpenChange]);
   const closeFiles = useCallback(() => { setFilesPanelOpen(false); }, [setFilesPanelOpen]);
+  const openFiles = useCallback(() => {
+    closeArtifact();
+    setFilesPanelOpen(true);
+  }, [closeArtifact, setFilesPanelOpen]);
   // Wrap openArtifact to notify parent (so it can close RunHistoryDrawer)
   const openArtifact = useCallback((data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => {
     _rawOpenArtifact(data);
@@ -349,6 +353,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     }
   }, [updatePendingCancel]);
   const autoOpenedRef = useRef<Set<string>>(new Set());
+  const autoOpenedSessionFilesRef = useRef<Set<string>>(new Set());
   const canManageDefaultSkill = session.session_type !== "pinned_skill";
 
   // Expose imperative handle for external panels (RunHistoryDrawer)
@@ -1072,7 +1077,19 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     onSessionUpdate={onSessionUpdate}
                   />
                 ) : null}
-                {!documentMode && (chatArtifactsEnabled || onRunHistoryOpen) ? (
+                {!documentMode && chatArtifactsEnabled ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 rounded-full px-2.5 text-xs text-muted-foreground"
+                    onClick={openFiles}
+                  >
+                    <FolderOpen className="mr-1.5 size-4" aria-hidden="true" />
+                    会话文件
+                  </Button>
+                ) : null}
+                {!documentMode && onRunHistoryOpen ? (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button
@@ -1086,17 +1103,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      {chatArtifactsEnabled ? (
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            if (!filesPanelOpen) closeArtifactFromUser();
-                            setFilesPanelOpen((open) => !open);
-                          }}
-                        >
-                          <FolderOpen className="mr-2 size-4" aria-hidden="true" />
-                          会话文件
-                        </DropdownMenuItem>
-                      ) : null}
                       {onRunHistoryOpen ? (
                         <DropdownMenuItem onSelect={onRunHistoryOpen}>
                           <FileText className="mr-2 size-4" aria-hidden="true" />
@@ -1161,7 +1167,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         message={message}
                         chatStatus={status}
                         onOpenArtifact={openArtifact}
+                        onOpenSessionFiles={openFiles}
                         autoOpenedRef={autoOpenedRef}
+                        autoOpenedSessionFilesRef={autoOpenedSessionFilesRef}
                         hydratedRef={hydratedRef}
                         primaryArtifactAutoOpenBlockedRef={primaryArtifactAutoOpenBlockedRef}
                         blockedLivePreviewIdsRef={blockedLivePreviewIdsRef}
@@ -1530,7 +1538,9 @@ export const MessageBubble = React.memo(function MessageBubble({
   message,
   chatStatus = "ready",
   onOpenArtifact,
+  onOpenSessionFiles,
   autoOpenedRef,
+  autoOpenedSessionFilesRef,
   hydratedRef,
   primaryArtifactAutoOpenBlockedRef,
   blockedLivePreviewIdsRef,
@@ -1554,7 +1564,9 @@ export const MessageBubble = React.memo(function MessageBubble({
   message: Message;
   chatStatus?: string;
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
+  onOpenSessionFiles?: () => void;
   autoOpenedRef?: React.RefObject<Set<string>>;
+  autoOpenedSessionFilesRef?: React.RefObject<Set<string>>;
   hydratedRef?: React.RefObject<boolean>;
   primaryArtifactAutoOpenBlockedRef?: React.RefObject<boolean>;
   blockedLivePreviewIdsRef?: React.RefObject<Set<string>>;
@@ -1711,6 +1723,7 @@ export const MessageBubble = React.memo(function MessageBubble({
       view={turnView}
       artifactPanelState={artifactPanelState}
       onOpenArtifact={onOpenArtifact}
+      onOpenSessionFiles={onOpenSessionFiles}
       timestamp={messageTimeLabel}
       selection={promotedCapabilitySelection}
       chatStatus={chatStatus}
@@ -1773,6 +1786,24 @@ export const MessageBubble = React.memo(function MessageBubble({
     onOpenArtifact,
     primaryArtifactAutoOpenBlockedRef,
     turnView.autoOpenCandidate,
+  ]);
+
+  useEffect(() => {
+    const key = turnView.sessionFilesAutoOpenKey;
+    if (!key || !onOpenSessionFiles) return;
+    if (isInitialHistoryMessage || !isLatestAssistantMessage || !hydratedRef?.current) return;
+    if (chatStatus === "submitted" || chatStatus === "streaming") return;
+    if (autoOpenedSessionFilesRef?.current?.has(key)) return;
+    autoOpenedSessionFilesRef?.current?.add(key);
+    onOpenSessionFiles();
+  }, [
+    autoOpenedSessionFilesRef,
+    chatStatus,
+    hydratedRef,
+    isInitialHistoryMessage,
+    isLatestAssistantMessage,
+    onOpenSessionFiles,
+    turnView.sessionFilesAutoOpenKey,
   ]);
 
   return (

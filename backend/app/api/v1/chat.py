@@ -2222,6 +2222,66 @@ def _default_agent_artifact_exts(tool_result_data: dict) -> set[str]:
     return exts
 
 
+def extract_default_agent_session_files(result: dict) -> list[dict]:
+    """Promote registered child-run files into a stable Chat-facing contract.
+
+    Child Skill artifacts are indexed against the child run before the Default
+    Agent writes its final message.  The parent run keeps that terminal result
+    inside ``trace.terminal_result``; without this projection the frontend has
+    no durable signal that the final Chat turn produced session files.
+    """
+    trace = result.get("trace")
+    if not isinstance(trace, dict):
+        return []
+    terminal = trace.get("terminal_result")
+    if not isinstance(terminal, dict):
+        return []
+    if (
+        str(terminal.get("terminal_reason") or "") != "child_skill_success"
+        or str(terminal.get("status") or "") != "success"
+    ):
+        return []
+
+    child_run_id = str(terminal.get("child_run_id") or "").strip()
+    raw_artifacts = terminal.get("artifacts")
+    artifacts = [item for item in raw_artifacts if isinstance(item, dict)] if isinstance(raw_artifacts, list) else []
+    artifact_by_name: dict[str, dict] = {}
+    for artifact in artifacts:
+        path = _effective_default_agent_artifact_path(artifact)
+        name = Path(path).name if path else str(artifact.get("name") or "").strip()
+        if name:
+            artifact_by_name[name] = artifact
+
+    raw_metas = terminal.get("artifact_metas")
+    metas = [item for item in raw_metas if isinstance(item, dict)] if isinstance(raw_metas, list) else []
+    projected: list[dict] = []
+    seen_ids: set[str] = set()
+    for meta in metas:
+        artifact_id = str(meta.get("artifact_id") or "").strip()
+        if (
+            not artifact_id
+            or artifact_id in seen_ids
+            or str(meta.get("source_type") or "") != "job_run"
+        ):
+            continue
+        title = str(meta.get("title") or "").strip() or "生成文件"
+        artifact = artifact_by_name.get(Path(title).name)
+        path = _effective_default_agent_artifact_path(artifact or {})
+        entry = {
+            "artifact_id": artifact_id,
+            "title": title,
+            "source_run_id": child_run_id,
+        }
+        if path:
+            entry["source_artifact_path"] = path
+        size_bytes = (artifact or {}).get("size_bytes")
+        if isinstance(size_bytes, (int, float)):
+            entry["size_bytes"] = int(size_bytes)
+        projected.append(entry)
+        seen_ids.add(artifact_id)
+    return projected
+
+
 def infer_default_agent_answer_surface(
     *,
     user_message: str,
@@ -3194,6 +3254,10 @@ async def _handle_default_agent_turn(
                 inline_artifact["summary"] = user_visible_output[:50000]
         tool_result_data["skill_name"] = "助手"
         actual_run_id = str(result.get("run_id") or run_id_override or "")
+        session_files = extract_default_agent_session_files(result)
+        if session_files:
+            tool_result_data["session_files"] = session_files
+            tool_result_data["session_files_auto_open"] = True
 
         rich_sidecar_split: dict | None = None
         try:

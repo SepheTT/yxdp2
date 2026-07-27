@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -22,6 +23,16 @@ _DEFAULT_LIST_LIMIT = 20
 _MAX_LIST_LIMIT = 50
 _MAX_INPUT_CHARS = 24_000
 _MAX_CHILD_ERROR_CHARS = 500
+_DISCOVERY_GENERIC_ACTION_TERMS = {
+    "生成",
+    "制作",
+    "创建",
+    "执行",
+    "处理",
+}
+_ASCII_CJK_BOUNDARY = re.compile(
+    r"(?<=[A-Za-z0-9])(?=[\u3400-\u9fff])|(?<=[\u3400-\u9fff])(?=[A-Za-z0-9])"
+)
 
 # Default Agent capability discovery has one effective ceiling. Anything wider
 # stays "truncated/discovery incomplete" and costs one narrower retry instead of
@@ -56,6 +67,33 @@ def _limit(value: Any) -> int:
     except (TypeError, ValueError):
         raw = _DEFAULT_LIST_LIMIT
     return max(1, min(_MAX_LIST_LIMIT, raw))
+
+
+def _normalize_discovery_query(value: Any) -> str:
+    """Keep capability nouns when the model joins them to generic CJK verbs.
+
+    The public capability search splits on whitespace. Model queries such as
+    ``PPT生成`` therefore became one literal token and matched only a Skill
+    whose description happened to contain that exact phrase, hiding the other
+    PPT capabilities. Split ASCII/CJK boundaries and drop generic action terms
+    when a more specific capability term is present.
+    """
+
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    separated = _ASCII_CJK_BOUNDARY.sub(" ", raw)
+    tokens = [
+        token
+        for token in re.split(r"[\s,，;；|/]+", separated)
+        if token
+    ]
+    focused = [
+        token
+        for token in tokens
+        if token.lower() not in _DISCOVERY_GENERIC_ACTION_TERMS
+    ]
+    return " ".join(focused or tokens)
 
 
 def _runtime_file_ids_from_audit_context(run_ctx: Any) -> list[str]:
@@ -572,7 +610,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 projection = list_capability_library(
                     dispatch_ctx.host_conn,
                     subject={"user_id": run_ctx.user_id, "role": run_ctx.effective_role},
-                    query=keyword,
+                    query=_normalize_discovery_query(keyword),
                     page=1,
                     page_size=limit,
                 )

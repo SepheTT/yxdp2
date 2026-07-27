@@ -347,6 +347,67 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertEqual(event["content_type"], "markdown")
         self.assertNotIn("content", event)
 
+    def test_extracts_registered_child_files_for_chat_session_panel(self):
+        from app.api.v1.chat import extract_default_agent_session_files
+
+        result = {
+            "trace": {
+                "terminal_result": {
+                    "terminal_reason": "child_skill_success",
+                    "status": "success",
+                    "child_run_id": "child-run-1",
+                    "artifacts": [{
+                        "name": "宇宙的意义.pptx",
+                        "path": "宇宙的意义.pptx",
+                        "size_bytes": 208604,
+                    }],
+                    "artifact_metas": [{
+                        "artifact_id": "art-pptx-1",
+                        "title": "宇宙的意义.pptx",
+                        "content_type": "code",
+                        "source_type": "job_run",
+                    }],
+                },
+            },
+        }
+
+        self.assertEqual(extract_default_agent_session_files(result), [{
+            "artifact_id": "art-pptx-1",
+            "title": "宇宙的意义.pptx",
+            "source_run_id": "child-run-1",
+            "source_artifact_path": "宇宙的意义.pptx",
+            "size_bytes": 208604,
+        }])
+
+    def test_child_files_are_not_projected_without_successful_registration(self):
+        from app.api.v1.chat import extract_default_agent_session_files
+
+        failed = {
+            "trace": {
+                "terminal_result": {
+                    "terminal_reason": "child_skill_failed",
+                    "status": "failed",
+                    "child_run_id": "child-run-1",
+                    "artifacts": [{"name": "partial.pptx"}],
+                    "artifact_metas": [{"artifact_id": "art-partial", "source_type": "job_run"}],
+                },
+            },
+        }
+        unregistered = {
+            "trace": {
+                "terminal_result": {
+                    "terminal_reason": "child_skill_success",
+                    "status": "success",
+                    "child_run_id": "child-run-2",
+                    "artifacts": [{"name": "missing.pptx"}],
+                    "artifact_metas": [],
+                },
+            },
+        }
+
+        self.assertEqual(extract_default_agent_session_files(failed), [])
+        self.assertEqual(extract_default_agent_session_files(unregistered), [])
+
     def test_default_agent_prompt_requires_spreadsheet_continuation_validation(self):
         from app.services import default_agent_chat_service as default_agent
 

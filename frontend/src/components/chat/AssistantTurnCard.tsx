@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   FolderPlus,
+  FolderOpen,
   Loader2,
   PanelRightOpen,
   XCircle,
@@ -56,6 +57,7 @@ type AssistantTurnCardProps = {
     visibleUserMessage: string,
   ) => void;
   chatArtifactsEnabled?: boolean;
+  onOpenSessionFiles?: () => void;
 };
 
 function statusLabel(status: AssistantTurnView["status"], view: AssistantTurnView): string {
@@ -179,11 +181,13 @@ function TurnActionButton({
   action,
   artifactPanelState,
   onOpenArtifact,
+  onOpenSessionFiles,
   compactFileAction = false,
 }: {
   action: TurnAction;
   artifactPanelState: ArtifactPanelState;
   onOpenArtifact?: (data: ArtifactPanelData) => void;
+  onOpenSessionFiles?: () => void;
   compactFileAction?: boolean;
 }) {
   if (action.kind === "open_panel") {
@@ -193,6 +197,20 @@ function TurnActionButton({
     return <DownloadAction action={action} compactLabel={compactFileAction} />;
   }
   if (action.kind === "save") return <SaveAction action={action} />;
+  if (action.kind === "open_session_files") {
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-7 rounded-md px-2 text-xs text-muted-foreground hover:bg-background/70 hover:text-foreground"
+        disabled={!onOpenSessionFiles}
+        onClick={onOpenSessionFiles}
+      >
+        <FolderOpen className="size-3.5" />
+        {action.label}
+      </Button>
+    );
+  }
   return <CopyAction action={action} />;
 }
 
@@ -263,11 +281,13 @@ function ResultList({
   view,
   artifactPanelState,
   onOpenArtifact,
+  onOpenSessionFiles,
   chatArtifactsEnabled,
 }: {
   view: AssistantTurnView;
   artifactPanelState: ArtifactPanelState;
   onOpenArtifact?: (data: ArtifactPanelData) => void;
+  onOpenSessionFiles?: () => void;
   chatArtifactsEnabled: boolean;
 }) {
   const units = view.resultUnits;
@@ -280,11 +300,13 @@ function ResultList({
             action={action}
             artifactPanelState={artifactPanelState}
             onOpenArtifact={onOpenArtifact}
+            onOpenSessionFiles={onOpenSessionFiles}
           />
         ))}
       </div>
     );
   }
+  const globalActions = view.actions.filter((action) => action.kind === "open_session_files");
 
   return (
     <div className="space-y-1.5" data-testid="assistant-turn-result-list">
@@ -323,6 +345,7 @@ function ResultList({
                   action={action}
                   artifactPanelState={artifactPanelState}
                   onOpenArtifact={onOpenArtifact}
+                  onOpenSessionFiles={onOpenSessionFiles}
                   compactFileAction
                 />
               ))}
@@ -330,6 +353,19 @@ function ResultList({
           </div>
         );
       })}
+      {globalActions.length > 0 ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {globalActions.map((action) => (
+            <TurnActionButton
+              key={action.key}
+              action={action}
+              artifactPanelState={artifactPanelState}
+              onOpenArtifact={onOpenArtifact}
+              onOpenSessionFiles={onOpenSessionFiles}
+            />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -380,6 +416,7 @@ export function AssistantTurnCard({
   view,
   artifactPanelState,
   onOpenArtifact,
+  onOpenSessionFiles,
   timestamp,
   selection,
   chatStatus = "ready",
@@ -470,6 +507,7 @@ export function AssistantTurnCard({
             view={view}
             artifactPanelState={artifactPanelState}
             onOpenArtifact={onOpenArtifact}
+            onOpenSessionFiles={onOpenSessionFiles}
             chatArtifactsEnabled={chatArtifactsEnabled}
           />
         ) : null}
