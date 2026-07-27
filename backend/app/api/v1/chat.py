@@ -126,6 +126,7 @@ from app.services.chat_service import (
     build_session_ui_messages,
     create_session,
     delete_session,
+    delete_visible_sessions,
     get_session,
     get_session_messages_core,
     list_sessions,
@@ -1624,6 +1625,13 @@ def api_emit_artifact_metric(
 def api_list_sessions(limit: int = 50, offset: int = 0, user_id: str = Depends(get_user_id)):
     with get_conn() as conn:
         return list_sessions(conn, user_id=user_id, limit=limit, offset=offset)
+
+
+@router.delete("/sessions")
+def api_delete_sessions(user_id: str = Depends(get_user_id)):
+    with get_conn() as conn:
+        deleted_count = delete_visible_sessions(conn, user_id=user_id)
+    return {"deleted_count": deleted_count}
 
 
 @router.get("/sessions/{session_id}")

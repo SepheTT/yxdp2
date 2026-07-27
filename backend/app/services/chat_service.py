@@ -9,6 +9,11 @@ from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_i
 
 logger = logging.getLogger(__name__)
 
+_VISIBLE_SESSION_TYPE_FILTER = (
+    "AND (cs.session_type IS NULL "
+    "OR cs.session_type IN ('chat', 'scheduled_notify', 'pinned_skill'))"
+)
+
 
 def _default_skill_status_sql(session_alias: str = "cs") -> str:
     """Shared CASE expression for default_skill_status.
@@ -133,12 +138,11 @@ def list_sessions(
     offset: int = 0,
 ) -> dict[str, Any]:
     # Include pinned_skill sessions now that they share the /chat URL with regular chats.
-    type_filter = "AND (cs.session_type IS NULL OR cs.session_type IN ('chat', 'scheduled_notify', 'pinned_skill'))"
     total_row = fetch_one(
         conn,
         f"""
         SELECT COUNT(*) AS cnt FROM chat_sessions cs
-        WHERE cs.user_id = %s AND cs.status IN ('active', 'idle') {type_filter}
+        WHERE cs.user_id = %s AND cs.status IN ('active', 'idle') {_VISIBLE_SESSION_TYPE_FILTER}
         """,
         (user_id,),
     )
@@ -153,7 +157,7 @@ def list_sessions(
                {_default_skill_status_sql("cs")} AS default_skill_status
         FROM chat_sessions cs
         LEFT JOIN skills s ON s.skill_id = cs.default_skill_id
-        WHERE cs.user_id = %s AND cs.status IN ('active', 'idle') {type_filter}
+        WHERE cs.user_id = %s AND cs.status IN ('active', 'idle') {_VISIBLE_SESSION_TYPE_FILTER}
         ORDER BY cs.updated_at DESC
         LIMIT %s OFFSET %s
         """,
@@ -359,6 +363,22 @@ def delete_session(conn, session_id: str) -> None:
     execute(conn, "DELETE FROM chat_messages WHERE session_id = %s", (session_id,))
     execute(conn, "DELETE FROM chat_sessions WHERE session_id = %s", (session_id,))
     conn.commit()
+
+
+def delete_visible_sessions(conn, user_id: str) -> int:
+    deleted = fetch_all(
+        conn,
+        f"""
+        DELETE FROM chat_sessions AS cs
+        WHERE cs.user_id = %s
+          AND cs.status IN ('active', 'idle')
+          {_VISIBLE_SESSION_TYPE_FILTER}
+        RETURNING cs.session_id
+        """,
+        (user_id,),
+    )
+    conn.commit()
+    return len(deleted)
 
 
 def append_message(

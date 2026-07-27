@@ -73,6 +73,7 @@ async function main() {
   const records = {
     newCount: 0,
     loadMoreCount: 0,
+    clearAllCount: 0,
     deleteIds: [] as string[],
     renameIds: [] as string[],
     navigations: 0,
@@ -109,6 +110,7 @@ async function main() {
           editingSessionId={editingId}
           editingTitle={editingTitle}
           savingRenameId={null}
+          clearingAll={false}
           onNew={() => {
             records.newCount += 1;
           }}
@@ -139,6 +141,9 @@ async function main() {
             event.preventDefault();
             event.stopPropagation();
             records.deleteIds.push(sessionId);
+          }}
+          onRequestClearAll={() => {
+            records.clearAllCount += 1;
           }}
         />
       </div>
@@ -194,6 +199,12 @@ async function main() {
   fireEvent.click(view.getByRole("button", { name: "加载更多" }));
   assert.equal(records.loadMoreCount, 1);
 
+  fireEvent.keyDown(view.getByRole("button", { name: "最近任务操作" }), {
+    key: "Enter",
+  });
+  fireEvent.click(await view.findByRole("menuitem", { name: "清空最近任务" }));
+  assert.equal(records.clearAllCount, 1);
+
   fireEvent.click(view.getByRole("link", { name: /药物咨询/ }));
   assert.equal(records.navigations, 1);
   cleanup();
@@ -201,6 +212,10 @@ async function main() {
   const embeddedView = render(<Harness embedded />);
   const embeddedSearch = embeddedView.getByRole("searchbox", { name: "搜索任务" });
   assert.match(embeddedSearch.className, /bg-transparent/);
+  assert.match(
+    embeddedView.getByRole("button", { name: "加载更多" }).className,
+    /hover:!text-sidebar-accent-foreground/,
+  );
   assert.equal(embeddedView.queryByText("⌘K"), null);
   cleanup();
 
@@ -212,6 +227,8 @@ async function main() {
   assert.match(source, /<Sheet open=\{mobileOpen\} onOpenChange=\{setMobileOpen\}>/);
   assert.match(source, /onNavigate: \(\) => setMobileOpen\(false\)/);
   assert.match(source, /w-\[236px\]/);
+  assert.match(source, /<AlertDialogTitle>清空所有最近任务？<\/AlertDialogTitle>/);
+  assert.match(source, /clearChatSessions\(\)/);
 
   console.log("ChatSessionSidebarNav tests passed");
 }

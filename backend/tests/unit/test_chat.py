@@ -1836,6 +1836,25 @@ class TestChatServiceUnit(unittest.TestCase):
         self.assertIn("chat_messages", calls[0][0][0])
         self.assertIn("chat_sessions", calls[1][0][0])
 
+    def test_delete_visible_sessions_is_user_scoped_and_returns_count(self):
+        from app.services.chat_service import delete_visible_sessions
+
+        conn = self._make_mock_conn()
+        conn.execute.return_value.fetchall.return_value = [
+            {"session_id": "sid1"},
+            {"session_id": "sid2"},
+        ]
+
+        deleted_count = delete_visible_sessions(conn, user_id="user1")
+
+        self.assertEqual(deleted_count, 2)
+        query, params = conn.execute.call_args.args
+        self.assertIn("DELETE FROM chat_sessions AS cs", query)
+        self.assertIn("cs.user_id = %s", query)
+        self.assertIn("cs.status IN ('active', 'idle')", query)
+        self.assertEqual(params, ("user1",))
+        conn.commit.assert_called_once()
+
 
 class TestReasoningSplitStripping(unittest.TestCase):
     """Test that _THINK_RE + delta logic correctly strips <think> blocks."""
