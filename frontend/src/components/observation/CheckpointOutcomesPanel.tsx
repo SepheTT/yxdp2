@@ -201,7 +201,7 @@ function OutcomeRow({ outcome: o, llmEvents }: { outcome: CheckpointOutcome; llm
             {o.missing_required_inputs.length > 0 && (() => {
               const { sections, others } = parseMissingRequiredInputs(o.missing_required_inputs);
               return (
-                <div className="space-y-0.5 text-orange-600">
+                <div className="space-y-0.5 text-warning-fg">
                   {sections.length > 0 && (
                     <div>
                       ⚠️ 缺少必看病历类别：{sections.map(formatMissingSectionLabel).join("、")}

@@ -80,7 +80,7 @@ export function CurrentDerivedDocumentView({
               {section.items.length} 条 · 第 {section.page_numbers.join(", ") || "-"} 页
             </p>
           </div>
-          <div className="divide-y">
+          <div className="divide-y divide-faint">
             {section.items.map((item) => {
               const open = expanded === item.item_id;
               return (
@@ -131,7 +131,7 @@ export function CurrentDerivedDocumentView({
                         return (
                           <div
                             key={`${item.item_id}:${index}`}
-                            className="border-l-2 border-foreground/20 pl-4"
+                            className="border-l-2 border-border pl-4"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs text-muted-foreground">

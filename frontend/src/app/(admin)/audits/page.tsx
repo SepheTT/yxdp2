@@ -679,7 +679,7 @@ function GeneralTaskAuditDetail({
       ) : null}
 
       {detail.error ? (
-        <div className="rounded-xl border border-danger-border/70 bg-danger-bg/50 px-4 py-4 text-sm text-danger-fg">
+        <div className="rounded-xl border border-danger-border bg-danger-bg px-4 py-4 text-sm text-danger-fg">
           <div className="text-xs font-medium">错误信息</div>
           <pre className="mt-2 whitespace-pre-wrap text-xs leading-6">{detail.error}</pre>
         </div>
@@ -981,27 +981,27 @@ export default function AuditsPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理" }, { label: "运行审计" }]} />
       <Main className="space-y-6">
-        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
-          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+        <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
+          <div className="bg-card px-4 py-3">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h1 className="text-[23px] font-semibold tracking-tight text-foreground">运行审计</h1>
               </div>
 
               <div className="grid gap-1.5 sm:grid-cols-2 xl:min-w-[608px] xl:grid-cols-4">
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-background/80 px-2 py-1 shadow-sm">
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-background/80 px-2 py-1 shadow-sm">
                   <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">技能分析</div>
                   <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Evidence</div>
                 </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-background/80 px-2 py-1 shadow-sm">
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-background/80 px-2 py-1 shadow-sm">
                   <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">通用任务</div>
                   <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Trace</div>
                 </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-success-border/60 bg-success-bg/60 px-2 py-1 shadow-sm">
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-success-border bg-success-bg px-2 py-1 shadow-sm">
                   <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">MCP 调用</div>
                   <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Tools</div>
                 </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-info-border/60 bg-info-bg/60 px-2 py-1 shadow-sm">
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-info-border bg-info-bg px-2 py-1 shadow-sm">
                   <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">原文访问</div>
                   <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Docs</div>
                 </div>

@@ -16,6 +16,18 @@ export function Toaster({ ...props }: ToasterProps) {
           '--normal-bg': 'var(--popover)',
           '--normal-text': 'var(--popover-foreground)',
           '--normal-border': 'var(--border)',
+          '--success-bg': 'var(--success-bg)',
+          '--success-text': 'var(--success-fg)',
+          '--success-border': 'var(--success-border)',
+          '--warning-bg': 'var(--warning-bg)',
+          '--warning-text': 'var(--warning-fg)',
+          '--warning-border': 'var(--warning-border)',
+          '--error-bg': 'var(--danger-bg)',
+          '--error-text': 'var(--danger-fg)',
+          '--error-border': 'var(--danger-border)',
+          '--info-bg': 'var(--info-bg)',
+          '--info-text': 'var(--info-fg)',
+          '--info-border': 'var(--info-border)',
         } as React.CSSProperties
       }
       {...props}

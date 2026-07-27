@@ -473,19 +473,19 @@ export default function ExternalApisPage(): JSX.Element {
             }
           >
             <div className="grid gap-1.5 px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
                 <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">候选版本</div>
                 <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{items.length}</div>
               </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
                 <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">可开放</div>
                 <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{readyCount}</div>
               </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
                 <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">需配置</div>
                 <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{setupCount}</div>
               </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
                 <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">已阻断</div>
                 <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{blockedCount}</div>
               </div>
@@ -746,7 +746,7 @@ export default function ExternalApisPage(): JSX.Element {
                   </Table>
                 )}
               </div>
-              <div className="rounded-md border border-border-faint bg-card p-4">
+              <div className="rounded-md border border-faint bg-card p-4">
                 <h3 className="text-sm font-semibold text-foreground">开放配置编辑</h3>
                 {selectedExposure ? (
                   <div className="mt-4 space-y-3">
@@ -769,7 +769,7 @@ export default function ExternalApisPage(): JSX.Element {
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-3 rounded-md border border-border-faint bg-secondary/40 p-3">
+                    <div className="space-y-3 rounded-md border border-faint bg-secondary/40 p-3">
                       <div>
                         <Label>文件限制</Label>
                         <p className="mt-1 text-xs text-muted-foreground">
@@ -804,7 +804,7 @@ export default function ExternalApisPage(): JSX.Element {
                           />
                         </label>
                       </div>
-                      <details className="rounded-md border border-border-faint bg-background px-3 py-2">
+                      <details className="rounded-md border border-faint bg-background px-3 py-2">
                         <summary className="cursor-pointer text-xs font-medium text-foreground">高级 JSON</summary>
                         <Textarea id="exposure-file-policy" className="mt-2" rows={5} value={exposureFilePolicyJson} onChange={(event) => setExposureFilePolicyJson(event.target.value)} />
                       </details>
@@ -973,7 +973,7 @@ export default function ExternalApisPage(): JSX.Element {
                   </Table>
                 )}
               </div>
-              <div className="rounded-md border border-border-faint bg-card p-4">
+              <div className="rounded-md border border-faint bg-card p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-foreground">调用详情</h3>
                   {runActionLoading ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
@@ -987,7 +987,7 @@ export default function ExternalApisPage(): JSX.Element {
                 </div>
                 {selectedRun ? (
                   <div className="mt-4 space-y-4">
-                    <div className="rounded-md border border-border-faint bg-background p-3">
+                    <div className="rounded-md border border-faint bg-background p-3">
                       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">运行摘要</h4>
                       <div className="mt-2 grid gap-2 text-xs">
                         <div className="break-all"><span className="text-muted-foreground">调用记录 ID: </span>{selectedRun.run.external_run_id}</div>
@@ -999,7 +999,7 @@ export default function ExternalApisPage(): JSX.Element {
                       </div>
                     </div>
 
-                    <div className="rounded-md border border-border-faint bg-background p-3">
+                    <div className="rounded-md border border-faint bg-background p-3">
                       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">请求摘要</h4>
                       {selectedRun.request_summary ? (
                         <div className="mt-2 grid gap-2 text-xs">
@@ -1016,7 +1016,7 @@ export default function ExternalApisPage(): JSX.Element {
                       )}
                     </div>
 
-                    <div className="rounded-md border border-border-faint bg-background p-3">
+                    <div className="rounded-md border border-faint bg-background p-3">
                       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">内部运行</h4>
                       {selectedRun.internal ? (
                         <div className="mt-2 space-y-2 text-xs">
@@ -1033,19 +1033,19 @@ export default function ExternalApisPage(): JSX.Element {
                       )}
                     </div>
 
-                    <div className="rounded-md border border-border-faint bg-background p-3">
+                    <div className="rounded-md border border-faint bg-background p-3">
                       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">结果</h4>
                       <div className="mt-2">
                         <ExternalRunResultView result={selectedRun.result} />
                       </div>
                     </div>
 
-                    <div className="rounded-md border border-border-faint bg-background p-3">
+                    <div className="rounded-md border border-faint bg-background p-3">
                       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">产物</h4>
                       {selectedRun.artifacts.length ? (
                         <div className="mt-2 space-y-2">
                           {selectedRun.artifacts.map((artifact, index) => (
-                            <div key={`${artifact.artifact_id || index}`} className="rounded border border-border-faint bg-muted p-2 text-xs">
+                            <div key={`${artifact.artifact_id || index}`} className="rounded border border-faint bg-muted p-2 text-xs">
                               <div className="font-medium text-foreground">{artifact.original_name || artifact.artifact_id || `产物-${index + 1}`}</div>
                               <div className="mt-1 text-muted-foreground">
                                 {artifact.content_type || "-"} · {artifact.size_bytes ?? "-"} bytes

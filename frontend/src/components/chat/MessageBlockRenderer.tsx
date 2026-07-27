@@ -15,7 +15,7 @@ type MessageBlockRendererProps = {
 };
 
 function StreamingCursor() {
-  return <span className="inline-block h-[1em] w-[2px] animate-blink bg-foreground/70 ml-0.5 align-middle" />;
+  return <span className="inline-block h-[1em] w-[2px] animate-blink bg-foreground ml-0.5 align-middle" />;
 }
 
 export function MessageBlockRenderer({

@@ -35,7 +35,7 @@ function statusIcon(status: AgentActivityStatus) {
 function badgeClass(status: AgentActivityStatus): string {
   if (status === "success") return "border-success-border bg-success-bg text-success-fg";
   if (status === "failed") return "border-warning-border bg-warning-bg text-warning-fg";
-  if (status === "cancelled") return "border-muted-foreground/30 bg-surface-subtle text-muted-foreground";
+  if (status === "cancelled") return "border-faint bg-surface-subtle text-muted-foreground";
   return "border-info-border bg-info-bg text-info-fg";
 }
 
@@ -151,7 +151,7 @@ export function AgentActivityCard({
       ) : null}
 
       {view.notices.length > 0 ? (
-        <div className="mx-3 mb-2 rounded-[14px] bg-warning-bg/70 px-3 py-2">
+        <div className="mx-3 mb-2 rounded-[14px] bg-warning-bg px-3 py-2">
           <div className="space-y-1">
             {view.notices.map((notice) => (
               <div key={notice.seq} className="flex items-start gap-2 text-xs text-warning-fg">
@@ -179,10 +179,10 @@ export function AgentActivityCard({
             <div className="mx-3 mb-3 space-y-1.5 rounded-[14px] bg-background/55 px-3 py-2">
               {view.steps.map((step, index) => (
                 <div key={step.seq} className="flex min-w-0 gap-2 text-[11px] text-muted-foreground">
-                  <span className="shrink-0 text-muted-foreground/70">{index + 1}.</span>
+                  <span className="shrink-0 text-muted-foreground">{index + 1}.</span>
                   <span className="min-w-0 flex-1 break-words">
                     {step.title}
-                    {step.summary ? <span className="text-muted-foreground/80"> · {step.summary}</span> : null}
+                    {step.summary ? <span className="text-muted-foreground"> · {step.summary}</span> : null}
                   </span>
                 </div>
               ))}
@@ -204,7 +204,7 @@ export function AgentActivityCard({
           <CollapsibleTrigger className="flex items-center gap-2 rounded-full px-1 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(24,183,200,0.24)]">
             <CheckCircle2 className="size-3.5 text-success-fg" />
             <span>已完成</span>
-            <span className="text-muted-foreground/55">·</span>
+            <span className="text-muted-foreground">·</span>
             <span>{compactOpen ? "收起执行过程" : "查看执行过程"}</span>
             {compactOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
           </CollapsibleTrigger>

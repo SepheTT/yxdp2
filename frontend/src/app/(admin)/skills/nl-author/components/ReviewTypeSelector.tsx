@@ -99,7 +99,7 @@ export default function ReviewTypeSelector({
       </div>
 
       {(needsConfirmation || undetermined || dirty) ? (
-        <Alert className={needsConfirmation || undetermined ? "border-amber-200 bg-amber-50" : "border-blue-200 bg-blue-50"}>
+        <Alert className={needsConfirmation || undetermined ? "border-warning-border bg-warning-bg" : "border-info-border bg-info-bg"}>
           {needsConfirmation || undetermined ? (
             <AlertCircle className="h-4 w-4" />
           ) : (
@@ -133,7 +133,7 @@ export default function ReviewTypeSelector({
       ) : null}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_240px]">
-        <div className="rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] p-4">
+        <div className="rounded-2xl border border-border bg-surface-raised p-4">
           <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
             <Wand2 className="h-3.5 w-3.5 text-primary" />
             当前生效值
@@ -162,7 +162,7 @@ export default function ReviewTypeSelector({
               onChange(value as NlAllowedReviewType);
             }}
           >
-            <SelectTrigger className="h-11 rounded-2xl bg-white">
+            <SelectTrigger className="h-11 rounded-2xl bg-card">
               <SelectValue placeholder="请选择方法类型" />
             </SelectTrigger>
             <SelectContent>
@@ -177,7 +177,7 @@ export default function ReviewTypeSelector({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-white p-4">
+      <div className="rounded-2xl border border-border bg-card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-sm font-medium text-foreground">类型开放视图</div>
@@ -196,7 +196,7 @@ export default function ReviewTypeSelector({
                 key={entry.review_type}
                 className={[
                   "rounded-xl border px-3 py-3",
-                  selected ? "border-[rgba(8,145,178,0.35)] bg-[rgba(8,145,178,0.06)]" : "border-border bg-[rgba(248,250,252,0.72)]",
+                  selected ? "border-info-border bg-info-bg" : "border-border bg-surface-raised",
                 ].join(" ")}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">

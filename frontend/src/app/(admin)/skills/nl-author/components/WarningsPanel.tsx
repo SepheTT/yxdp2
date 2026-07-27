@@ -57,7 +57,7 @@ export default function WarningsPanel({ warnings, publishable }: WarningsPanelPr
   if (!warnings.length) {
     return (
       <div className="px-6 py-6">
-        <Alert className="border-emerald-200 bg-emerald-50">
+        <Alert className="border-success-border bg-success-bg">
           <CircleOff className="h-4 w-4" />
           <AlertTitle>没有额外提醒</AlertTitle>
           <AlertDescription>
@@ -97,10 +97,10 @@ export default function WarningsPanel({ warnings, publishable }: WarningsPanelPr
               key={[warning.code, warning.detail, (warning.missing_items || []).join(",")].join("-")}
               className={[
                 copy.variant === "danger"
-                  ? "border-rose-200 bg-rose-50"
+                  ? "border-danger-border bg-danger-bg"
                   : copy.variant === "warning"
-                    ? "border-amber-200 bg-amber-50"
-                    : "border-blue-200 bg-blue-50",
+                    ? "border-warning-border bg-warning-bg"
+                    : "border-info-border bg-info-bg",
               ].join(" ")}
             >
               {copy.variant === "danger" ? (

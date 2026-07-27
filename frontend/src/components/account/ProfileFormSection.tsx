@@ -147,7 +147,7 @@ export function ProfileFormSection({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-faint pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-faint pt-4">
         <p className="text-sm leading-6 text-muted-foreground">
           只会更新当前用户的显示名和邮箱，不影响权限、部门或用户名。
         </p>

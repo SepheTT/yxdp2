@@ -33,7 +33,7 @@ export function MobilePrimaryNavView({
     <nav
       aria-label="主要导航"
       className={cn(
-        "fixed inset-x-0 bottom-0 z-40 grid h-[calc(64px+env(safe-area-inset-bottom))] border-t border-border-faint bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden",
+        "fixed inset-x-0 bottom-0 z-40 grid h-[calc(64px+env(safe-area-inset-bottom))] border-t border-faint bg-surface-raised pb-[env(safe-area-inset-bottom)] md:hidden",
         chatEnabled ? "grid-cols-4" : "grid-cols-3",
       )}
     >
@@ -47,7 +47,7 @@ export function MobilePrimaryNavView({
             aria-current={active ? "page" : undefined}
             className={cn(
               "m-1 flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-md text-caption text-muted-foreground",
-              active && "bg-primary/10 font-medium text-primary",
+              active && "bg-accent font-medium text-primary",
             )}
           >
             <Icon className="size-5" aria-hidden="true" />

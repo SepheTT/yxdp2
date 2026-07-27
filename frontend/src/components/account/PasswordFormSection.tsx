@@ -133,7 +133,7 @@ export function PasswordFormSection({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-faint pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-faint pt-4">
           <Badge variant={passwordStatus.variant}>{passwordStatus.text}</Badge>
           <Button type="submit" disabled={changingPwd || !passwordReady}>
             {changingPwd ? <Loader2 className="size-4 animate-spin" /> : null}

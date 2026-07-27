@@ -41,7 +41,7 @@ export default function SkillChatEntryPage({
       <>
         <Header fixed />
         <Main>
-          <div className="rounded-[12px] border border-danger/20 bg-danger/5 px-6 py-5 text-sm text-danger-fg">
+          <div className="rounded-[12px] border border-danger-border bg-danger-bg px-6 py-5 text-sm text-danger-fg">
             {loadError}
           </div>
         </Main>

@@ -110,7 +110,7 @@ export function RunStatusStrip({
           </CollapsibleTrigger>
         </div>
         <CollapsibleContent>
-          <div className="border-t border-border-faint px-4 py-3">
+          <div className="border-t border-faint px-4 py-3">
             <RunProgressList events={runProgress.events} />
           </div>
         </CollapsibleContent>

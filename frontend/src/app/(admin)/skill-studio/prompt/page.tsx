@@ -247,7 +247,7 @@ export default function PromptNewPage() {
         ]}
       />
       <Main fixed className="gap-6">
-        <section className="shrink-0 rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
+        <section className="shrink-0 rounded-[12px] border border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -273,7 +273,7 @@ export default function PromptNewPage() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+              <div className="rounded-lg border border-faint bg-background px-4 py-4 shadow-sm">
                 <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   技能名称
                 </div>
@@ -284,7 +284,7 @@ export default function PromptNewPage() {
                   顶部工具栏可直接改名。
                 </div>
               </div>
-              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+              <div className="rounded-lg border border-faint bg-background px-4 py-4 shadow-sm">
                 <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   输入字段
                 </div>
@@ -295,7 +295,7 @@ export default function PromptNewPage() {
                   表单预览会同步读取当前 schema。
                 </div>
               </div>
-              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+              <div className="rounded-lg border border-faint bg-background px-4 py-4 shadow-sm">
                 <Label htmlFor="new-skill-scope" className="text-badge font-medium tracking-wide text-muted-foreground">
                   技能范围
                 </Label>
@@ -314,7 +314,7 @@ export default function PromptNewPage() {
                   控制运行入口是通用任务还是病例分析。
                 </div>
               </div>
-              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+              <div className="rounded-lg border border-faint bg-background px-4 py-4 shadow-sm">
                 <Label htmlFor="new-capability-type" className="text-badge font-medium tracking-wide text-muted-foreground">
                   能力类型
                 </Label>
@@ -339,7 +339,7 @@ export default function PromptNewPage() {
           </div>
         </section>
 
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-border-faint bg-card shadow-sm">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-faint bg-card shadow-sm">
           <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-card px-4 py-3">
             <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={requestLeavePage}>
               <ArrowLeft className="h-4 w-4" />
@@ -365,7 +365,7 @@ export default function PromptNewPage() {
             </Badge>
 
             <div className="ml-auto flex items-center gap-2">
-              {error ? <span className="text-badge text-red-500">{error}</span> : null}
+              {error ? <span className="text-badge text-danger">{error}</span> : null}
               <Button
                 size="sm"
                 onClick={handleCreate}

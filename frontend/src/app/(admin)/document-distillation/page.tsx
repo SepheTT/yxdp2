@@ -88,11 +88,11 @@ export default function DocumentDistillationPage() {
   return <>
     <Header fixed><div className="flex min-w-0 items-center gap-3"><FileSearch className="size-5 text-muted-foreground" /><h1 className="truncate text-base font-semibold">文档知识</h1></div></Header>
     <Main className="gap-0 px-0 py-0">
-      <section className="flex flex-wrap items-center gap-3 border-b px-5 py-4">
+      <section className="flex flex-wrap items-center gap-3 border-b px-5 py-4 border-faint">
         <div className="mr-auto"><h2 className="text-lg font-semibold">文档知识</h2><p className="mt-1 text-sm text-muted-foreground">上传后即可检索和问答；需要时再按目标整理信息。</p></div>
         <DocumentDistillationIntakeDialog documents={documents} onCreated={(result) => router.push(buildDocumentWorkbenchDocumentUrl(result.document_id, WORKSPACE_SOURCE))} />
       </section>
-      <div className="flex flex-wrap gap-1 border-b px-5 py-2" role="tablist" aria-label="待办筛选">
+      <div className="flex flex-wrap gap-1 border-b px-5 py-2 border-faint" role="tablist" aria-label="待办筛选">
         {DOCUMENT_WORKSPACE_LIST_FILTERS.map(([value, label]) => <Button key={value} role="tab" aria-selected={filter === value} variant={filter === value ? "secondary" : "ghost"} size="sm" data-testid={`document-workspace-filter-${value}`} onClick={() => setFilter(value)}>{label} {filterCounts[value]}</Button>)}
       </div>
       {error ? <div className="border-b border-danger-border bg-danger-bg px-5 py-3 text-sm text-danger-fg">{error}</div> : null}

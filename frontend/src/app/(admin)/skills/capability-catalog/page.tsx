@@ -253,11 +253,11 @@ export default function CapabilityCatalogGovernancePage() {
                           <div>证据行为：<span className="font-mono">{entry.evidence_behavior}</span></div>
                           <div>{entry.weak_model_notes}</div>
                           {entry.validation_issues?.length ? (
-                            <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-amber-800">
+                            <div className="rounded-md border border-warning-border bg-warning-bg px-2 py-1 text-warning-fg">
                               {entry.validation_issues.join("；")}
                             </div>
                           ) : (
-                            <div className="flex items-center gap-1 text-emerald-700">
+                            <div className="flex items-center gap-1 text-success-fg">
                               <ShieldCheck className="size-3.5" />
                               目录校验通过
                             </div>

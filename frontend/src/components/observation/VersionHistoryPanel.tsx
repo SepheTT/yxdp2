@@ -94,14 +94,14 @@ export function VersionHistoryPanel({ skillId }: Props) {
               className={`flex items-center gap-2 rounded px-2 py-1.5 text-xs ${isA || isB ? "bg-muted" : "hover:bg-muted/50"}`}
             >
               <button
-                className={`h-4 w-4 rounded-sm border text-[10px] flex items-center justify-center ${isA ? "bg-blue-500 text-white border-blue-500" : "border-muted-foreground/30"}`}
+                className={`h-4 w-4 rounded-sm border text-[10px] flex items-center justify-center ${isA ? "bg-info text-white border-info" : "border-faint"}`}
                 onClick={() => setSelectedA(isA ? null : s.version_id)}
                 title="选为对比基准 (A)"
               >
                 {isA ? "A" : ""}
               </button>
               <button
-                className={`h-4 w-4 rounded-sm border text-[10px] flex items-center justify-center ${isB ? "bg-green-500 text-white border-green-500" : "border-muted-foreground/30"}`}
+                className={`h-4 w-4 rounded-sm border text-[10px] flex items-center justify-center ${isB ? "bg-success text-white border-success" : "border-faint"}`}
                 onClick={() => setSelectedB(isB ? null : s.version_id)}
                 title="选为对比目标 (B)"
               >

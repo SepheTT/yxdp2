@@ -85,7 +85,7 @@ function StatusRow({
   note?: string;
 }): JSX.Element {
   return (
-    <div className="flex min-h-[44px] items-start justify-between gap-3 rounded-md border border-border-faint bg-background px-3 py-2">
+    <div className="flex min-h-[44px] items-start justify-between gap-3 rounded-md border border-faint bg-background px-3 py-2">
       <div className="min-w-0">
         <div className="text-sm font-medium text-foreground">{label}</div>
         {note ? (
@@ -112,7 +112,7 @@ export function SkillOverviewPanel({
     <section
       data-testid="skill-overview-panel"
       className={cn(
-        "rounded-lg border border-border-faint bg-secondary/30 p-4 shadow-sm",
+        "rounded-lg border border-faint bg-secondary/30 p-4 shadow-sm",
         className,
       )}
     >
@@ -136,7 +136,7 @@ export function SkillOverviewPanel({
             </p>
           ) : null}
         </div>
-        <div className="rounded-md border border-border-faint bg-background px-3 py-2 md:max-w-[220px]">
+        <div className="rounded-md border border-faint bg-background px-3 py-2 md:max-w-[220px]">
           <div className="text-[11px] font-medium text-muted-foreground">
             结果展示
           </div>
@@ -194,7 +194,7 @@ export function SkillOverviewPanel({
       </div>
 
       {overview.technicalSummary?.length ? (
-        <details className="mt-4 rounded-md border border-border-faint bg-background px-3 py-2">
+        <details className="mt-4 rounded-md border border-faint bg-background px-3 py-2">
           <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
             高级诊断
           </summary>

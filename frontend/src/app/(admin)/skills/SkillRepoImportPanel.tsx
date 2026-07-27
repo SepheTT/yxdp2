@@ -338,7 +338,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
               )}
 
               {lastImportResult ? (
-                <Alert className="border-success-border bg-success-bg/60 text-foreground">
+                <Alert className="border-success-border bg-success-bg text-foreground">
                   <Info className="h-4 w-4" />
                   <AlertDescription className="space-y-2">
                     <div className="font-medium">
@@ -474,7 +474,7 @@ function SkillCard({
           )}
         </div>
         <div className="text-muted-foreground text-xs mt-0.5">{entry.skill_path}</div>
-        <div className="text-muted-foreground/60 text-xs mt-0.5">
+        <div className="text-muted-foreground text-xs mt-0.5">
           {entry.is_bundle ? "Bundle" : "单文件"} · {entry.file_count} file
           {entry.file_count > 1 ? "s" : ""}
           {bundleTags.length > 0 && ` · ${bundleTags.join(" · ")}`}

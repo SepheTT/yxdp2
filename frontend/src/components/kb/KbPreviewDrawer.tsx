@@ -98,7 +98,7 @@ table{border-collapse:collapse;width:100%} td,th{border:1px solid #ddd;padding:4
       ref={iframeRef}
       sandbox=""
       srcDoc={srcdoc}
-      className="w-full rounded border border-border-faint"
+      className="w-full rounded border border-faint"
       style={{ height: "200px", overflow: "auto" }}
       title="HTML chunk preview"
       onError={() => setError(true)}
@@ -120,7 +120,7 @@ function StatusBanner({ data }: { data: KbChunksResponse }) {
         </div>
       )}
       {parse_status === "pending" && (
-        <div className="flex items-center gap-2 rounded-lg border border-border-faint bg-secondary px-3 py-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 rounded-lg border border-faint bg-secondary px-3 py-2 text-xs text-muted-foreground">
           <FileText className="h-3.5 w-3.5" />
           等待解析
         </div>
@@ -143,7 +143,7 @@ function StatusBanner({ data }: { data: KbChunksResponse }) {
         </div>
       )}
       {parse_status === "success" && index_status !== "success" && (
-        <div className="flex items-center gap-2 rounded-lg border border-border-faint bg-secondary px-3 py-2 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 rounded-lg border border-faint bg-secondary px-3 py-2 text-xs text-muted-foreground">
           索引未完成，不影响预览
         </div>
       )}
@@ -316,7 +316,7 @@ function KbPreviewDrawerInner({ docId }: { docId: string }) {
               return (
                 <div key={`${chunk.chunk_order}-${idx}`}>
                   {showPageSep && <PageSeparator pageNo={chunk.page_no!} />}
-                  <div className="rounded-lg border border-border-faint bg-card p-3">
+                  <div className="rounded-lg border border-faint bg-card p-3">
                     <ChunkRenderer chunk={chunk} />
                   </div>
                 </div>

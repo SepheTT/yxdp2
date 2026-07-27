@@ -468,7 +468,7 @@ export function DocumentContentReview({
 
   return (
     <div className="min-h-[560px]">
-      <div className="sticky top-0 z-10 border-b bg-background/95 px-5 py-3 backdrop-blur">
+      <div className="sticky top-0 z-10 border-b border-faint bg-surface-raised px-5 py-3">
         <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_170px_170px]">
           <div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" /><Input className="pl-9" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索知识陈述、适用对象或页码" /></div>
           <Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="pending">未审核</SelectItem><SelectItem value="all">全部审核状态</SelectItem><SelectItem value="accept">已通过</SelectItem><SelectItem value="revise">稍后处理</SelectItem><SelectItem value="reject">不采用</SelectItem></SelectContent></Select>
@@ -498,7 +498,7 @@ export function DocumentContentReview({
               </button>
               <div className="flex flex-wrap gap-3 text-xs text-muted-foreground"><span>{group.items.length} 条</span><span>未审核 {pendingCount}</span><span>已通过 {acceptedCount}</span>{group.pageNumbers.length ? <span>第 {group.pageNumbers.join(", ")} 页</span> : null}</div>
             </div>
-            {open ? <div className="divide-y">
+            {open ? <div className="divide-y divide-faint">
               {group.items.map((item) => {
                 const action = decisionById.get(item.item_id) || "pending";
                 const detail = details[item.item_id];
@@ -532,7 +532,7 @@ export function DocumentContentReview({
                   {expandedItemId === item.item_id ? <div className="border-t bg-background px-8 py-4">
                     {!detail ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />加载完整证据</div> : <div className="space-y-5">
                       <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="text-xs font-medium text-muted-foreground">候选知识</div><p className="mt-1 text-sm leading-6">{detail.claim_text}</p>{formatRecordValues(detail.condition_expression) ? <p className="mt-2 text-xs text-muted-foreground">适用条件：{formatRecordValues(detail.condition_expression)}</p> : null}</div>{tableId && onOpenTable ? <Button size="sm" variant="outline" onClick={() => onOpenTable(tableId, item.item_id)}><Table2 className="size-4" />查看表格原文</Button> : null}</div>
-                      {detail.source_refs.map((ref, index) => <div key={index} className="border-l-2 border-foreground/20 pl-4"><div className="mb-1 text-xs text-muted-foreground">原文依据 {index + 1} · 第 {String(ref.page_no || "-")} 页</div>{formatHeaderPaths(ref) ? <p className="mb-2 text-xs text-muted-foreground">表头路径：{formatHeaderPaths(ref)}</p> : null}<p className="max-h-72 overflow-auto whitespace-pre-wrap text-sm leading-6">{String(ref.quote_text || "")}</p></div>)}
+                      {detail.source_refs.map((ref, index) => <div key={index} className="border-l-2 border-border pl-4"><div className="mb-1 text-xs text-muted-foreground">原文依据 {index + 1} · 第 {String(ref.page_no || "-")} 页</div>{formatHeaderPaths(ref) ? <p className="mb-2 text-xs text-muted-foreground">表头路径：{formatHeaderPaths(ref)}</p> : null}<p className="max-h-72 overflow-auto whitespace-pre-wrap text-sm leading-6">{String(ref.quote_text || "")}</p></div>)}
                       {editingItemId === item.item_id ? <div className="space-y-3 rounded-md border p-3">
                         <div className="text-xs font-medium text-muted-foreground">修改陈述</div>
                         <Textarea value={editedStatement} onChange={(event) => setEditedStatement(event.target.value)} rows={4} />
@@ -549,7 +549,7 @@ export function DocumentContentReview({
         {groups.length === 0 ? <div className="px-5 py-14 text-center text-sm text-muted-foreground">没有符合当前筛选条件的候选知识。</div> : null}
       </div>
 
-      <div className="sticky bottom-0 z-10 border-t bg-background/95 px-5 py-3 backdrop-blur">
+      <div className="sticky bottom-0 z-10 border-t border-faint bg-surface-raised px-5 py-3">
         {selected.length ? <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="batch-review-bar">
           <span className="mr-2 text-sm font-medium">已选 {selected.length} 条</span>
           <Button size="sm" variant="secondary" disabled={Boolean(busy)} onClick={() => void applyDecision(selected, "revise", "batch")}>稍后处理</Button>

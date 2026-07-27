@@ -37,7 +37,7 @@ export default function ArtifactJsonEditor({
   };
 
   return (
-    <div className="space-y-3 rounded-md border border-border-faint bg-secondary/40 p-3">
+    <div className="space-y-3 rounded-md border border-faint bg-secondary/40 p-3">
       <Textarea
         value={text}
         onChange={(event) => setText(event.target.value)}

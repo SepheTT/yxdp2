@@ -1399,7 +1399,7 @@ export default function WeightedScoringEditorPanel({
           </div>
           <Textarea rows={12} value={batchCasesText} className="font-mono text-xs" onChange={(event) => setBatchCasesText(event.target.value)} />
           {parsedBatchCases.error ? <p className="text-xs text-destructive">{parsedBatchCases.error}</p> : null}
-          <p className={`text-xs ${regressionGatePassed ? "text-emerald-700" : regressionGateRequired ? "text-destructive" : "text-muted-foreground"}`}>
+          <p className={`text-xs ${regressionGatePassed ? "text-success-fg" : regressionGateRequired ? "text-destructive" : "text-muted-foreground"}`}>
             {regressionGateMessage}
           </p>
           {regressionSuites.length ? (
@@ -1510,15 +1510,15 @@ export default function WeightedScoringEditorPanel({
                 <div className="text-muted-foreground">总数</div>
                 <div className="mt-1 text-base font-semibold">{batchResult.total}</div>
               </div>
-              <div className="rounded-md bg-success-bg/60 p-2 text-xs">
+              <div className="rounded-md bg-success-bg p-2 text-xs">
                 <div className="text-muted-foreground">通过</div>
                 <div className="mt-1 text-base font-semibold">{batchResult.passed}</div>
               </div>
-              <div className="rounded-md bg-danger-bg/60 p-2 text-xs">
+              <div className="rounded-md bg-danger-bg p-2 text-xs">
                 <div className="text-muted-foreground">失败</div>
                 <div className="mt-1 text-base font-semibold">{batchResult.failed}</div>
               </div>
-              <div className="rounded-md bg-warning-bg/60 p-2 text-xs">
+              <div className="rounded-md bg-warning-bg p-2 text-xs">
                 <div className="text-muted-foreground">跳过</div>
                 <div className="mt-1 text-base font-semibold">{batchResult.skipped ?? 0}</div>
               </div>

@@ -63,23 +63,23 @@ function CategoryBadge({ category }: { category: string }) {
 }
 
 function SummaryBanner({ report }: { report: RuntimeDiagnosticReport }) {
-  let tone = "border-slate-200 bg-slate-50 text-slate-700";
+  let tone = "border-faint bg-surface-raised text-muted-foreground";
   let icon = <CircleHelp className="mt-0.5 size-5 shrink-0" />;
   let title = "诊断结果";
   if (report.run_family === "not_found") {
-    tone = "border-amber-200 bg-amber-50 text-amber-800";
+    tone = "border-warning-border bg-warning-bg text-warning-fg";
     icon = <AlertTriangle className="mt-0.5 size-5 shrink-0" />;
     title = "没有找到该 run id";
   } else if (report.diagnosis.category === "in_progress") {
-    tone = "border-amber-200 bg-amber-50 text-amber-800";
+    tone = "border-warning-border bg-warning-bg text-warning-fg";
     icon = <Clock className="mt-0.5 size-5 shrink-0" />;
     title = "运行仍在进行";
   } else if (report.ok) {
-    tone = "border-emerald-200 bg-emerald-50 text-emerald-800";
+    tone = "border-success-border bg-success-bg text-success-fg";
     icon = <CheckCircle2 className="mt-0.5 size-5 shrink-0" />;
     title = "未发现运行阻断";
   } else {
-    tone = "border-rose-200 bg-rose-50 text-rose-800";
+    tone = "border-danger-border bg-danger-bg text-danger-fg";
     icon = <XCircle className="mt-0.5 size-5 shrink-0" />;
     title = "发现运行阻断";
   }
@@ -114,7 +114,7 @@ function KeyValue({ label, value }: { label: string; value: unknown }) {
 
 function ActionList({ title, items, tone }: { title: string; items: string[]; tone: "danger" | "warning" | "default" }) {
   if (!items.length) return null;
-  const color = tone === "danger" ? "text-rose-700" : tone === "warning" ? "text-amber-700" : "text-muted-foreground";
+  const color = tone === "danger" ? "text-danger-fg" : tone === "warning" ? "text-warning-fg" : "text-muted-foreground";
   return (
     <PageSectionCard title={title} contentClassName="px-6 py-5">
       <ul className={`list-disc space-y-1 pl-5 text-sm ${color}`}>
@@ -355,7 +355,7 @@ export default function RuntimeDiagnosticsPage() {
               </Button>
             </form>
             {error ? (
-              <div className="mt-3 flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+              <div className="mt-3 flex items-start gap-2 rounded-md border border-danger-border bg-danger-bg p-3 text-sm text-danger-fg">
                 <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                 <span>{error}</span>
               </div>
@@ -363,7 +363,7 @@ export default function RuntimeDiagnosticsPage() {
           </PageSectionCard>
 
           {!report && !loading ? (
-            <div className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4 text-slate-700">
+            <div className="flex items-start gap-3 rounded-lg border border-faint bg-surface-raised p-4 text-muted-foreground">
               <Clock className="mt-0.5 size-5 shrink-0" />
               <div>
                 <div className="font-medium">尚未查询</div>

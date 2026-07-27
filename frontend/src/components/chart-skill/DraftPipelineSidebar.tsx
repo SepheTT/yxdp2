@@ -57,7 +57,7 @@ export function DraftPipelineSidebar({
     typeof chartCatalog?.rule_count === "number" ? chartCatalog.rule_count : version.rule_count;
 
   return (
-    <aside className="w-72 shrink-0 border-l bg-secondary overflow-y-auto">
+    <aside className="w-72 shrink-0 border-l border-faint bg-secondary overflow-y-auto">
       <div className="p-4 space-y-4">
         {/* Version summary */}
         <Card>
@@ -123,10 +123,10 @@ export function DraftPipelineSidebar({
                   <span
                     className={
                       value === "stored"
-                        ? "text-green-600"
+                        ? "text-success-fg"
                         : value === "preset"
-                          ? "text-blue-600"
-                          : "text-amber-600"
+                          ? "text-info-fg"
+                          : "text-warning-fg"
                     }
                   >
                     {value === "stored" ? "已保存" : value === "preset" ? "预设" : "缺失"}
@@ -152,8 +152,8 @@ export function DraftPipelineSidebar({
               <span
                 className={
                   kbBindingCount > 0
-                    ? "text-green-600"
-                    : "text-amber-600"
+                    ? "text-success-fg"
+                    : "text-warning-fg"
                 }
               >
                 {kbBindingCount} 篇

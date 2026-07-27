@@ -45,7 +45,7 @@ export function SnapshotDiffSheet({ open, onOpenChange, diff }: Props) {
                 <div className="space-y-1">
                   {rsDiff.units_added.map((uid) => (
                     <div key={uid} className="flex items-center gap-2">
-                      <Badge variant="default" className="text-[10px] px-1 py-0 bg-green-600">+ unit</Badge>
+                      <Badge variant="default" className="text-[10px] px-1 py-0 bg-success">+ unit</Badge>
                       <span className="font-mono">{uid}</span>
                     </div>
                   ))}
@@ -93,7 +93,7 @@ export function SnapshotDiffSheet({ open, onOpenChange, diff }: Props) {
               <div className="font-medium text-foreground">文件变化</div>
               {diff.added_files.map((f) => (
                 <div key={f} className="flex items-center gap-2">
-                  <Badge variant="default" className="text-[10px] px-1 py-0 bg-green-600">+</Badge>
+                  <Badge variant="default" className="text-[10px] px-1 py-0 bg-success">+</Badge>
                   <span className="font-mono">{f}</span>
                 </div>
               ))}

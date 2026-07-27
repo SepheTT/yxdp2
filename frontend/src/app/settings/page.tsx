@@ -145,19 +145,19 @@ export default function SettingsPage(): JSX.Element {
                       />
 
                       <div className="grid gap-3 md:grid-cols-3">
-                        <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                        <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
                           <div className="text-badge text-muted-foreground">部门</div>
                           <div className="mt-1 text-sm font-medium text-foreground">
                             {profile.department || "未设置"}
                           </div>
                         </div>
-                        <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                        <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
                           <div className="text-badge text-muted-foreground">账号创建时间</div>
                           <div className="mt-1 text-sm font-medium text-foreground">
                             {formatDateTime(profile.created_at)}
                           </div>
                         </div>
-                        <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                        <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
                           <div className="text-badge text-muted-foreground">当前展示身份</div>
                           <div className="mt-1 text-sm font-medium text-foreground">
                             {profile.display_name || profile.username || "-"}
@@ -181,13 +181,13 @@ export default function SettingsPage(): JSX.Element {
 
             <div className="space-y-4">
               <Card className="gap-0">
-                <CardHeader className="border-b border-border-faint">
+                <CardHeader className="border-b border-faint">
                   <CardTitle>账户概览</CardTitle>
                   <CardDescription>右侧显示当前账户的核心状态，方便在保存前快速核对。</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 px-6 py-4">
-                  <div className="flex items-center gap-3 rounded-lg border border-border-faint bg-secondary px-4 py-3">
-                    <div className="flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                  <div className="flex items-center gap-3 rounded-lg border border-faint bg-secondary px-4 py-3">
+                    <div className="flex size-10 items-center justify-center rounded-2xl bg-accent text-primary">
                       <UserRound className="size-4.5" />
                     </div>
                     <div className="min-w-0">
@@ -230,22 +230,22 @@ export default function SettingsPage(): JSX.Element {
               </Card>
 
               <Card className="gap-0">
-                <CardHeader className="border-b border-border-faint">
+                <CardHeader className="border-b border-faint">
                   <CardTitle>关于系统</CardTitle>
                   <CardDescription>这里汇总账号身份、角色信息和常用说明。</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 px-6 py-4">
-                  <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                  <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
                     <div className="text-badge text-muted-foreground">系统</div>
                     <div className="mt-1 text-sm font-medium text-foreground">{branding.app_name}</div>
                   </div>
-                  <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                  <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
                     <div className="text-badge text-muted-foreground">描述</div>
                     <div className="mt-1 text-sm leading-6 text-foreground">
                       {branding.app_subtitle || "AI 技能编排、知识增强、任务协同一体化平台"}
                     </div>
                   </div>
-                  <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                  <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
                     <div className="text-badge text-muted-foreground">当前用户</div>
                     <div className="mt-1 text-sm font-medium text-foreground">
                       {profile?.display_name || authUser?.display_name || authUser?.username || "-"}

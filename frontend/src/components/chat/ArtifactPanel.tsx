@@ -517,7 +517,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             <div className="mt-1 space-y-0.5">
               <p className="text-xs text-muted-foreground" data-testid="artifact-live-status">临时预览 · {liveStatusLabel}</p>
               {data.liveArtifactPath ? (
-                <p className="truncate text-xs text-muted-foreground/80">{data.liveArtifactPath}</p>
+                <p className="truncate text-xs text-muted-foreground">{data.liveArtifactPath}</p>
               ) : null}
             </div>
           )}
@@ -613,7 +613,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
       <ArtifactContent className="p-0 flex-1 flex flex-col overflow-hidden">
         {liveReadOnly && !displayCode ? (
           <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 p-8 text-center">
-            <div className="rounded-sm border border-border-faint bg-surface-subtle px-3 py-1.5 text-xs text-muted-foreground">
+            <div className="rounded-sm border border-faint bg-surface-subtle px-3 py-1.5 text-xs text-muted-foreground">
               {liveStatusLabel}
             </div>
             <div className="space-y-1">
@@ -627,7 +627,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             </p>
           </div>
         ) : isStoredLoading && !!displayCode && (
-          <div className="border-b border-border-faint bg-secondary px-4 py-2 text-xs text-muted-foreground">
+          <div className="border-b border-faint bg-secondary px-4 py-2 text-xs text-muted-foreground">
             正在重新加载 artifact 内容...
           </div>
         )}

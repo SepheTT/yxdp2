@@ -923,7 +923,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
         </TabsList>
 
         <TabsContent value="status" className="mt-4 space-y-4">
-          <div className="rounded-lg border border-border-faint bg-background p-4">
+          <div className="rounded-lg border border-faint bg-background p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">开放 API 状态</h3>
@@ -941,11 +941,11 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
               </div>
             ) : null}
             <div className="mt-4 grid gap-3 md:grid-cols-2">
-              <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+              <div className="rounded-md border border-faint bg-card px-3 py-3">
                 <div className="text-xs text-muted-foreground">推荐接口</div>
                   <div className="mt-1 text-sm font-medium">{interfaceLabel(readiness?.interface?.label)}</div>
               </div>
-              <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+              <div className="rounded-md border border-faint bg-card px-3 py-3">
                 <div className="text-xs text-muted-foreground">固定版本</div>
                 <div className="mt-1 break-all text-sm font-medium">
                   {selectedVersionLabel}
@@ -953,11 +953,11 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 </div>
                 <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{selectedVersionId || "-"}</div>
               </div>
-              <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+              <div className="rounded-md border border-faint bg-card px-3 py-3">
                 <div className="text-xs text-muted-foreground">输入摘要</div>
                 <div className="mt-1 text-sm">{filePolicySummary(readiness)}</div>
               </div>
-              <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+              <div className="rounded-md border border-faint bg-card px-3 py-3">
                 <div className="text-xs text-muted-foreground">取消保障</div>
                 <div className="mt-1 space-y-1 text-sm">
                   <div>已受理阶段：{guaranteeLabel(readiness?.cancel_guarantee?.accepted)}</div>
@@ -972,7 +972,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
           </div>
 
           {exposure || readiness?.existing_exposure ? (
-            <div className="rounded-lg border border-border-faint bg-background p-4">
+            <div className="rounded-lg border border-faint bg-background p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">已开放配置</h3>
@@ -985,13 +985,13 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 </Badge>
               </div>
               <div className="mt-3 grid gap-3 md:grid-cols-2">
-                <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+                <div className="rounded-md border border-faint bg-card px-3 py-3">
                   <div className="text-xs text-muted-foreground">外部技能 ID</div>
                   <div className="mt-1 break-all font-mono text-sm">
                     {exposure?.external_skill_id || readiness?.existing_exposure?.external_skill_id || "-"}
                   </div>
                 </div>
-                <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+                <div className="rounded-md border border-faint bg-card px-3 py-3">
                   <div className="text-xs text-muted-foreground">当前调用方 key 前缀</div>
                   <div className="mt-1 break-all font-mono text-sm">
                     {exposure?.active_key_prefix || readiness?.existing_exposure?.active_key_prefix || "-"}
@@ -1037,7 +1037,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
             </div>
           ) : null}
 
-          <div className="rounded-lg border border-border-faint bg-background p-4">
+          <div className="rounded-lg border border-faint bg-background p-4">
             <h3 className="text-sm font-semibold text-foreground">待处理项</h3>
             <div className="mt-3 space-y-2">
               {loading ? (
@@ -1056,7 +1056,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                       ) : null}
                       {blocker.code === "EXTERNAL_PROFILE_NOT_MATERIALIZED" ? (
                         <div className="mt-2 space-y-2">
-                          <div className="text-danger-fg/80">
+                          <div className="text-danger-fg">
                             点击后会为当前已发布版本生成开放契约；完成后即可在本弹窗里选择知识库并创建开放配置。
                           </div>
                           <Button
@@ -1106,7 +1106,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
         </TabsContent>
 
         <TabsContent value="runs" className="mt-4 space-y-4">
-          <div className="rounded-lg border border-border-faint bg-background p-4">
+          <div className="rounded-lg border border-faint bg-background p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-semibold text-foreground">最近外部调用</h3>
@@ -1136,8 +1136,8 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                           key={run.external_run_id}
                           className={`rounded-md border p-3 ${
                             selected
-                              ? "border-primary bg-primary/5"
-                              : "border-border-faint bg-card"
+                              ? "border-primary bg-accent"
+                              : "border-faint bg-card"
                           }`}
                         >
                           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1165,13 +1165,13 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     })}
                   </div>
                 ) : (
-                  <div className="rounded-md border border-border-faint bg-muted p-4 text-sm text-muted-foreground">
+                  <div className="rounded-md border border-faint bg-muted p-4 text-sm text-muted-foreground">
                     {recentRunsLoading ? "正在加载最近外部调用..." : "暂无最近外部调用。"}
                   </div>
                 )}
               </div>
 
-              <div className="min-w-0 rounded-md border border-border-faint bg-background p-3">
+              <div className="min-w-0 rounded-md border border-faint bg-background p-3">
                 {recentRunInspection ? (
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1202,7 +1202,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     </div>
                   </div>
                 ) : (
-                  <div className="flex min-h-[220px] items-center justify-center rounded-md border border-dashed border-border-faint bg-muted/40 p-6 text-center text-sm text-muted-foreground">
+                  <div className="flex min-h-[220px] items-center justify-center rounded-md border border-dashed border-faint bg-muted/40 p-6 text-center text-sm text-muted-foreground">
                     选择左侧任一 run 的 Inspect，在这里查看该次外部调用的安全投影结果。
                   </div>
                 )}
@@ -1213,7 +1213,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
 
         <TabsContent value="wizard" className="mt-4 space-y-4">
           <div className="grid gap-4 lg:grid-cols-2">
-            <div className="space-y-3 rounded-lg border border-border-faint bg-background p-4">
+            <div className="space-y-3 rounded-lg border border-faint bg-background p-4">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-info-fg" />
                 <h3 className="text-sm font-semibold text-foreground">创建开放配置</h3>
@@ -1227,7 +1227,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 <Input id="external-skill-id" value={externalSkillId} onChange={(event) => setExternalSkillId(event.target.value)} />
               </div>
               {readiness?.suggested_file_policy ? (
-                <div className="grid gap-3 rounded-md border border-border-faint bg-card p-3 md:grid-cols-3">
+                <div className="grid gap-3 rounded-md border border-faint bg-card p-3 md:grid-cols-3">
                   <div className="space-y-2">
                     <Label className="text-xs" htmlFor="external-policy-max-files">最多文件数</Label>
                     <Input
@@ -1274,7 +1274,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 </div>
               ) : null}
               {showClinicalKbSetup ? (
-                <div className="space-y-2 rounded-md border border-border-faint bg-card p-3">
+                <div className="space-y-2 rounded-md border border-faint bg-card p-3">
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <Label className="text-xs">开放 API 可用知识库文档</Label>
@@ -1286,7 +1286,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     <Badge variant="outline">{selectedKbDocIds.length}/{kbDocOptions.length}</Badge>
                   </div>
                   {kbDocOptions.length ? (
-                    <div className="max-h-56 space-y-2 overflow-auto rounded-md border border-border-faint bg-background p-2">
+                    <div className="max-h-56 space-y-2 overflow-auto rounded-md border border-faint bg-background p-2">
                       {kbDocOptions.map((doc) => (
                         <label
                           key={doc.doc_id}
@@ -1354,7 +1354,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
               ) : null}
             </div>
 
-            <div className="space-y-3 rounded-lg border border-border-faint bg-background p-4">
+            <div className="space-y-3 rounded-lg border border-faint bg-background p-4">
               <h3 className="text-sm font-semibold text-foreground">生成的 curl 示例</h3>
               <pre className="max-h-[260px] overflow-auto rounded-md bg-muted p-3 text-xs leading-5">
                 {curlExample}
@@ -1362,11 +1362,11 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
             </div>
           </div>
 
-          <div className="rounded-lg border border-border-faint bg-background p-4">
+          <div className="rounded-lg border border-faint bg-background p-4">
             <div className="grid gap-4 lg:grid-cols-[1fr_0.8fr]">
               <div className="space-y-3">
                 {adapterKind === "case_review_pdf" ? (
-                  <div className="space-y-3 rounded-md border border-border-faint bg-card p-3">
+                  <div className="space-y-3 rounded-md border border-faint bg-card p-3">
                     <div className="space-y-2">
                       <Label className="text-xs" htmlFor="external-case-name">病例名称</Label>
                       <Input id="external-case-name" value={caseName} onChange={(event) => setCaseName(event.target.value)} />
@@ -1474,7 +1474,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     ) : null}
                   </div>
                 ) : (
-                  <div className="rounded-md border border-border-faint bg-muted px-3 py-2 text-xs text-muted-foreground">
+                  <div className="rounded-md border border-faint bg-muted px-3 py-2 text-xs text-muted-foreground">
                     当前适配器不接收外部文件；请求体必须通过 JSON 传入。
                   </div>
                 )}
@@ -1531,7 +1531,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                       {JSON.stringify(runResult, null, 2)}
                     </pre>
                     {externalRunId ? (
-                      <div className="space-y-2 rounded-md border border-border-faint bg-card p-3 text-xs">
+                      <div className="space-y-2 rounded-md border border-faint bg-card p-3 text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <div>
                             <div className="font-semibold text-foreground">管理员 run 检查</div>
@@ -1547,7 +1547,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                             {JSON.stringify(runInspection, null, 2)}
                           </pre>
                         ) : null}
-                        <div className="grid gap-2 border-t border-border-faint pt-2">
+                        <div className="grid gap-2 border-t border-faint pt-2">
                           <Label className="text-xs" htmlFor="external-run-fail-reason">失败原因</Label>
                           <Textarea
                             id="external-run-fail-reason"

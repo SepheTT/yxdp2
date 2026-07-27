@@ -218,9 +218,9 @@ export default function SourceBinder({
                 "rounded-2xl border px-4 py-4 text-left transition-colors",
                 active
                   ? option.type === "clinical_experience"
-                    ? "border-rose-300 bg-rose-50"
-                    : "border-[rgba(8,145,178,0.3)] bg-[rgba(8,145,178,0.05)]"
-                  : "border-border bg-white hover:border-[rgba(8,145,178,0.22)] hover:bg-[rgba(8,145,178,0.03)]",
+                    ? "border-danger-border bg-danger-bg"
+                    : "border-info-border bg-info-bg"
+                  : "border-border bg-card hover:border-info-border hover:bg-info-bg",
               ].join(" ")}
             >
               <div className="mb-2 flex items-center justify-between">
@@ -234,7 +234,7 @@ export default function SourceBinder({
       </div>
 
       {value.type === "clinical_experience" ? (
-        <Alert className="border-rose-200 bg-rose-50 text-rose-900">
+        <Alert className="border-danger-border bg-danger-bg text-danger-fg">
           <ShieldAlert className="h-4 w-4" />
           <AlertTitle>经验性草稿仅保留在草稿路径</AlertTitle>
           <AlertDescription>
@@ -243,7 +243,7 @@ export default function SourceBinder({
           </AlertDescription>
         </Alert>
       ) : (
-        <div className="space-y-4 rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] p-4">
+        <div className="space-y-4 rounded-2xl border border-border bg-surface-raised p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-sm font-medium text-foreground">已选来源类型：{sourceTypeLabel(value.type)}</div>
@@ -311,8 +311,8 @@ export default function SourceBinder({
                       className={[
                         "flex gap-3 rounded-2xl border p-4 transition-colors",
                         selected
-                          ? "border-[rgba(8,145,178,0.3)] bg-[rgba(8,145,178,0.05)]"
-                          : "border-border bg-white",
+                          ? "border-info-border bg-info-bg"
+                          : "border-border bg-card",
                         !ready && "opacity-70",
                       ].join(" ")}
                     >
@@ -336,7 +336,7 @@ export default function SourceBinder({
                           <span className="rounded-full bg-secondary px-2 py-1">索引状态：{doc.index_status}</span>
                         </div>
                         {!ready ? (
-                          <div className="text-xs text-amber-700">
+                          <div className="text-xs text-warning-fg">
                             解析尚未完成，完成后才能作为正式来源进入预览。
                           </div>
                         ) : null}

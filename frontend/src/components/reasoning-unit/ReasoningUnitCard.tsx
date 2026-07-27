@@ -50,13 +50,13 @@ export function ReasoningUnitCard({
   const intentCount = unit.evidence_plan.intents.length;
 
   return (
-    <Card className={`${blockerCount > 0 ? "border-destructive/50" : ""}`} id={`unit-${unit.unit_id}`}>
+    <Card className={`${blockerCount > 0 ? "border-danger-border" : ""}`} id={`unit-${unit.unit_id}`}>
       {/* Card header */}
       <div
         className="flex items-center gap-2 px-3 py-2.5 cursor-pointer hover:bg-secondary"
         onClick={onToggle}
       >
-        <GripVertical className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
+        <GripVertical className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
         {expanded ? (
           <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
         ) : (
@@ -90,7 +90,7 @@ export function ReasoningUnitCard({
 
       {/* Expanded content — 5 tabs */}
       {expanded && (
-        <div className="border-t">
+        <div className="border-t border-faint">
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="w-full justify-start rounded-none border-b bg-transparent px-3 h-8">
               <TabsTrigger value="task" className="text-xs h-7">任务</TabsTrigger>

@@ -123,7 +123,7 @@ export default function AgentExposurePage() {
 
             <div className="space-y-3">
               {(result?.items ?? []).map((item) => (
-                <article key={item.skill_id} className="rounded-md border border-border-faint bg-card p-4">
+                <article key={item.skill_id} className="rounded-md border border-faint bg-card p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">

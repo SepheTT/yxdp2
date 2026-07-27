@@ -287,7 +287,7 @@ export default function SkillPackageDetailPage(): JSX.Element {
 	                <PageSectionCard
 	                  title="Package 文件"
 	                  description="只读浏览随包携带的源文件、编译产物、依赖声明、样例和签署记录。"
-	                  className="border-border-faint"
+	                  className="border-faint"
 	                  action={
 	                    <Button
 	                      type="button"
@@ -307,7 +307,7 @@ export default function SkillPackageDetailPage(): JSX.Element {
 	                >
 	                  <div className="px-6 py-6">
 	                    {filesError ? (
-	                      <div className="rounded-md bg-destructive/10 px-3 py-3 text-sm text-destructive">
+	                      <div className="rounded-md bg-danger-bg px-3 py-3 text-sm text-destructive">
 	                        {filesError}
 	                      </div>
 	                    ) : filesLoading && packageFiles.length === 0 ? (
@@ -357,7 +357,7 @@ export default function SkillPackageDetailPage(): JSX.Element {
                   <PageSectionCard
                     title="Materialize 结果"
                     description="Package Studio 的最近一次生成结果。"
-                    className="border-border-faint"
+                    className="border-faint"
                   >
                     <div className="grid gap-4 px-6 py-6 md:grid-cols-2 xl:grid-cols-4">
                       {kv("Skill", lastMaterializeResult.skill_name || lastMaterializeResult.skill_id)}
@@ -376,7 +376,7 @@ export default function SkillPackageDetailPage(): JSX.Element {
                 <PageSectionCard
                   title="Manifest"
                   description="当前 package 的标准化 manifest。"
-                  className="border-border-faint"
+                  className="border-faint"
                 >
                   <div className="px-6 py-6">
                     <pre className="overflow-x-auto rounded-xl bg-secondary p-4 text-xs leading-6 text-foreground">
@@ -388,7 +388,7 @@ export default function SkillPackageDetailPage(): JSX.Element {
                 <PageSectionCard
                   title="File Manifest"
                   description="导入阶段识别到的文件清单。"
-                  className="border-border-faint"
+                  className="border-faint"
                 >
                   <div className="px-6 py-6">
                     <pre className="overflow-x-auto rounded-xl bg-secondary p-4 text-xs leading-6 text-foreground">
@@ -400,7 +400,7 @@ export default function SkillPackageDetailPage(): JSX.Element {
                 <PageSectionCard
                   title="Compatibility Report"
                   description="导入兼容性检查的原始输出。"
-                  className="border-border-faint"
+                  className="border-faint"
                 >
                   <div className="px-6 py-6">
                     <pre className="overflow-x-auto rounded-xl bg-secondary p-4 text-xs leading-6 text-foreground">

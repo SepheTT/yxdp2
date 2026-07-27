@@ -199,7 +199,7 @@ export default function FileBindingPicker({
                       <div className="flex shrink-0 items-center gap-1.5">
                         <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">蒸馏版本</Badge>
                         {doc.version_label ? <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{doc.version_label}</Badge> : null}
-                        {alreadyBound ? <Badge variant="outline" className="border-green-300 px-1.5 py-0 text-[10px] text-green-600">已绑定</Badge> : null}
+                        {alreadyBound ? <Badge variant="outline" className="border-success-border px-1.5 py-0 text-[10px] text-success-fg">已绑定</Badge> : null}
                       </div>
                     </div>
                   </button>;
@@ -240,19 +240,19 @@ export default function FileBindingPicker({
                           </Badge>
                         )}
                         {alreadyBound && (
-                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-green-600 border-green-300">
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-success-fg border-success-border">
                             已绑定
                           </Badge>
                         )}
                         {notReady && !alreadyBound && (
-                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-amber-600 border-amber-300">
+                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-warning-fg border-warning-border">
                             {bindingRole === "sample" ? "文件未就绪" : "未就绪"}
                           </Badge>
                         )}
                       </div>
                     </div>
                     {notReady && !alreadyBound && (
-                      <p className="text-[11px] text-amber-500 mt-0.5">
+                      <p className="text-[11px] text-warning mt-0.5">
                         {bindingRole === "sample"
                           ? "文件未就绪，处理完成后可绑定"
                           : "文件正在处理中，完成索引后可绑定"}
@@ -268,7 +268,7 @@ export default function FileBindingPicker({
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between pt-2 border-t border-border-faint text-xs text-muted-foreground">
+          <div className="flex items-center justify-between pt-2 border-t border-faint text-xs text-muted-foreground">
             <span>
               共 {total} 个文件，第 {page}/{totalPages} 页
             </span>

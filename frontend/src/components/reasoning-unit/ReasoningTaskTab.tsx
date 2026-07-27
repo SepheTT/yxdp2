@@ -28,7 +28,7 @@ export function ReasoningTaskTab({ unit, onChange }: Props) {
           <Label className="text-xs">系统默认模板</Label>
           <Badge variant="secondary" className="text-[10px]">只读</Badge>
         </div>
-        <div className="rounded-md border bg-secondary px-3 py-2 text-xs text-muted-foreground leading-relaxed">
+        <div className="rounded-md border border-faint bg-secondary px-3 py-2 text-xs text-muted-foreground leading-relaxed">
           {unit.system_template || defaultTemplate}
         </div>
       </div>

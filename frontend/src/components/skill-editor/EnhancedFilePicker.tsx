@@ -251,7 +251,7 @@ export default function EnhancedFilePicker({
   // ── Index status badge ──
   function renderStatus(file: LibraryFile) {
     if (file.is_searchable) {
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-green-50 text-green-700 border-green-200">已索引</Badge>;
+      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-success-bg text-success-fg border-success-border">已索引</Badge>;
     }
     if (file.index_status === "pending" || file.index_status === "running") {
       return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-warning-bg text-warning-fg border-warning-border">处理中</Badge>;
@@ -331,7 +331,7 @@ export default function EnhancedFilePicker({
           {/* Right: file list */}
           <div className="flex-1 flex flex-col min-w-0">
             {/* Toolbar */}
-            <div className="flex flex-wrap gap-2 px-3 py-2 border-b border-border-faint">
+            <div className="flex flex-wrap gap-2 px-3 py-2 border-b border-faint">
               {([
                 ["all", "全部"],
                 ["my_files", "我的文件"],
@@ -348,7 +348,7 @@ export default function EnhancedFilePicker({
                 </Button>
               ))}
             </div>
-            <div className="flex items-center gap-2 px-3 py-2 border-b border-border-faint">
+            <div className="flex items-center gap-2 px-3 py-2 border-b border-faint">
               <div className="relative flex-1">
                 <Search className="absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
                 <input
@@ -397,7 +397,7 @@ export default function EnhancedFilePicker({
                   {searchText ? "未找到匹配文件" : "暂无可用文件"}
                 </p>
               ) : (
-                <div className="divide-y divide-border-faint">
+                <div className="divide-y divide-faint">
                   {files.map((file, idx) => {
                     const isExcluded = excludeFileIds.has(file.file_id);
                     const isSelected = selectedFiles.has(file.file_id);
@@ -412,11 +412,11 @@ export default function EnhancedFilePicker({
                           isExcluded
                             ? "opacity-40 cursor-not-allowed"
                             : isSelected
-                              ? "bg-info-bg/50"
+                              ? "bg-info-bg"
                               : canSelect
                                 ? "hover:bg-secondary cursor-pointer"
                                 : "opacity-50 cursor-not-allowed"
-                        } ${isFocused ? "ring-1 ring-inset ring-blue-400" : ""}`}
+                        } ${isFocused ? "ring-1 ring-inset ring-info" : ""}`}
                         disabled={!canSelect}
                         onClick={() => toggleFile(file)}
                       >
@@ -450,7 +450,7 @@ export default function EnhancedFilePicker({
                           )}
                           {renderStatus(file)}
                           {isExcluded && (
-                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-green-600 border-green-300">已附加</Badge>
+                            <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-success-fg border-success-border">已附加</Badge>
                           )}
                           {isSelected && (
                             <select
@@ -472,7 +472,7 @@ export default function EnhancedFilePicker({
                         </div>
                       </button>
                       {notReady && isSelected && (
-                        <p className="text-[11px] text-amber-600 px-3 pb-1 -mt-1">
+                        <p className="text-[11px] text-warning-fg px-3 pb-1 -mt-1">
                           文件尚未完成索引，作为参考依据时可能无法检索
                         </p>
                       )}
@@ -485,7 +485,7 @@ export default function EnhancedFilePicker({
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="flex items-center justify-between px-3 py-1.5 border-t border-border-faint text-xs text-muted-foreground">
+              <div className="flex items-center justify-between px-3 py-1.5 border-t border-faint text-xs text-muted-foreground">
                 <span>共 {total} 个文件，第 {page}/{totalPages} 页</span>
                 <div className="flex gap-1">
                   <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>

@@ -286,9 +286,9 @@ function inspectAuthoringDraft(
 }
 
 function carryForwardBorderClass(state: string): string {
-  if (["继承当前版本", "默认/继承", "保持清空"].includes(state)) return "border-l-4 border-l-muted-foreground/30";
-  if (["覆盖当前版本", "新增覆盖", "覆盖 null"].includes(state)) return "border-l-4 border-l-blue-500";
-  if (state === "显式清空") return "border-l-4 border-l-amber-500";
+  if (["继承当前版本", "默认/继承", "保持清空"].includes(state)) return "border-l-4 border-l-faint";
+  if (["覆盖当前版本", "新增覆盖", "覆盖 null"].includes(state)) return "border-l-4 border-l-info";
+  if (state === "显式清空") return "border-l-4 border-l-warning";
   if (state === "与当前版本一致") return "border-l-4 border-l-success";
   return "";
 }
@@ -767,7 +767,7 @@ function StructuredItemListEditor({ items, onChange, fieldDefs, itemLabel, testI
       {items.map((item, index) => {
         const isExpanded = expandedIndex === index;
         return (
-          <div key={index} className="rounded-lg border border-border-faint bg-secondary" data-testid={`structured-list-item-${index}`}>
+          <div key={index} className="rounded-lg border border-faint bg-secondary" data-testid={`structured-list-item-${index}`}>
             <div
               className="flex cursor-pointer items-center gap-2 px-3 py-2"
               onClick={() => setExpandedIndex(isExpanded ? null : index)}
@@ -796,7 +796,7 @@ function StructuredItemListEditor({ items, onChange, fieldDefs, itemLabel, testI
               </div>
             </div>
             {isExpanded && (
-              <div className="space-y-2 border-t border-border-faint px-3 py-2">
+              <div className="space-y-2 border-t border-faint px-3 py-2">
                 {fieldDefs.map((fd) => {
                   const rawVal = item[fd.key];
                   const strVal = typeof rawVal === "string" ? rawVal : (rawVal != null ? String(rawVal) : "");
@@ -834,7 +834,7 @@ function StructuredItemListEditor({ items, onChange, fieldDefs, itemLabel, testI
         );
       })}
       {deletedInheritedIds.length > 0 && (
-        <div className="mt-1 rounded-lg border border-dashed border-destructive/30 bg-destructive/5 px-3 py-2">
+        <div className="mt-1 rounded-lg border border-dashed border-danger-border bg-danger-bg px-3 py-2">
           <span className="text-[10px] text-destructive">本次保存将删除: {deletedInheritedIds.join(", ")}</span>
         </div>
       )}
@@ -1157,7 +1157,7 @@ export function PlatformAuthoringPanel({
           {summaryItems.map((item, index) => (
             <div
               key={item.label}
-              className="rounded-xl border border-border-faint bg-secondary px-3 py-3"
+              className="rounded-xl border border-faint bg-secondary px-3 py-3"
             >
               <div className="text-xs font-medium text-muted-foreground">{item.label}</div>
               <div className="mt-1 text-sm font-medium text-foreground">{item.value}</div>
@@ -1204,7 +1204,7 @@ export function PlatformAuthoringPanel({
             {validationCards.map((item) => (
               <div
                 key={item.label}
-                className="rounded-xl border border-border-faint bg-secondary px-3 py-3"
+                className="rounded-xl border border-faint bg-secondary px-3 py-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-sm font-medium text-foreground">{item.label}</div>
@@ -1315,7 +1315,7 @@ export function PlatformAuthoringPanel({
             {carryForwardCards.map((item) => (
               <div
                 key={item.label}
-                className={`rounded-xl border border-border-faint bg-secondary px-3 py-3 ${carryForwardBorderClass(item.state)}`}
+                className={`rounded-xl border border-faint bg-secondary px-3 py-3 ${carryForwardBorderClass(item.state)}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-sm font-medium text-foreground">{item.label}</div>
@@ -1589,7 +1589,7 @@ export function PlatformAuthoringPanel({
             <CardTitle className="text-sm">结果契约预览</CardTitle>
           </CardHeader>
           <CardContent>
-            <pre className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-border-faint bg-secondary p-3 font-mono text-xs leading-6 text-foreground">
+            <pre className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-faint bg-secondary p-3 font-mono text-xs leading-6 text-foreground">
               {factsContractPreview}
             </pre>
           </CardContent>
@@ -1600,14 +1600,14 @@ export function PlatformAuthoringPanel({
             <CardTitle className="text-sm">报告模板预览</CardTitle>
           </CardHeader>
           <CardContent>
-            <pre className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-border-faint bg-secondary p-3 font-mono text-xs leading-6 text-foreground">
+            <pre className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-faint bg-secondary p-3 font-mono text-xs leading-6 text-foreground">
               {reportTemplatePreview}
             </pre>
           </CardContent>
         </Card>
       </div>
 
-      <Card className="border-dashed border-info-border bg-info-bg/30">
+      <Card className="border-dashed border-info-border bg-info-bg">
         <CardHeader className="py-3">
           <CardTitle className="text-sm">保存前检查</CardTitle>
         </CardHeader>

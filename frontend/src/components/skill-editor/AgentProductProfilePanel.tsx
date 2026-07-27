@@ -189,7 +189,7 @@ export function AgentProductProfilePanel({ skillId }: { skillId: string }) {
             </div>
           ) : null}
 
-          <div className="flex flex-wrap justify-end gap-2 border-t border-border-faint pt-4">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-faint pt-4">
             {profile.agent_enabled ? (
               <Button variant="outline" disabled={saving} onClick={() => void persist(profileForSave(profile, false), "产品展示已停用") }><PowerOff className="size-4" />停用展示</Button>
             ) : null}

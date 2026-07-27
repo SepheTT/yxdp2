@@ -1,0 +1,316 @@
+[
+  {
+    "family": "1 首页与对话",
+    "page": "home",
+    "url": "/",
+    "finalUrl": "http://127.0.0.1:3200/",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "欢迎回来，系统管理员",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "1 首页与对话",
+    "page": "chat-new",
+    "url": "/chat",
+    "finalUrl": "http://127.0.0.1:3200/chat",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "开始一个新任务",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": null,
+      "headerBackdrop": null,
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "1 首页与对话",
+    "page": "chat-new",
+    "url": "/chat",
+    "finalUrl": "http://127.0.0.1:3200/chat",
+    "viewport": "mobile-390x844",
+    "metrics": {
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "title": "开始一个新任务",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": null,
+      "headerBackdrop": null,
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "1 首页与对话",
+    "page": "chat-session",
+    "url": "/chat/2df460c2-5350-4b57-8408-5a5610be8d39",
+    "finalUrl": "http://127.0.0.1:3200/chat/2df460c2-5350-4b57-8408-5a5610be8d39",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "宇宙的意义是什么",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": null,
+      "headerBackdrop": null,
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "1 首页与对话",
+    "page": "chat-session",
+    "url": "/chat/2df460c2-5350-4b57-8408-5a5610be8d39",
+    "finalUrl": "http://127.0.0.1:3200/chat/2df460c2-5350-4b57-8408-5a5610be8d39",
+    "viewport": "mobile-390x844",
+    "metrics": {
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "title": "宇宙的意义是什么",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": null,
+      "headerBackdrop": null,
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "2 能力浏览",
+    "page": "my-skills",
+    "url": "/my-skills",
+    "finalUrl": "http://127.0.0.1:3200/my-skills",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "我的能力",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "2 能力浏览",
+    "page": "market",
+    "url": "/market",
+    "finalUrl": "http://127.0.0.1:3200/market",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "能力广场",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "2 能力浏览",
+    "page": "agents-compat",
+    "url": "/agents",
+    "finalUrl": "http://127.0.0.1:3200/my-skills?presentation=agent",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "我的能力",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": [
+      "warning: Skipping auto-scroll behavior due to `position: sticky` or `position: fixed` on element: JSHandle@node"
+    ]
+  },
+  {
+    "family": "3 知识与文档",
+    "page": "library",
+    "url": "/library",
+    "finalUrl": "http://127.0.0.1:3200/library",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "资料库",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "3 知识与文档",
+    "page": "library",
+    "url": "/library",
+    "finalUrl": "http://127.0.0.1:3200/library",
+    "viewport": "mobile-390x844",
+    "metrics": {
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "title": "资料库",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "4 任务与运行",
+    "page": "scheduled-tasks",
+    "url": "/scheduled-tasks",
+    "finalUrl": "http://127.0.0.1:3200/scheduled-tasks",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "定时任务中心",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [
+        "DIV.rounded-xl border px-3 py-3 shadow-sm backdrop-blur border-success-bor",
+        "DIV.rounded-xl border px-3 py-3 shadow-sm backdrop-blur border-border-fain",
+        "DIV.rounded-xl border px-3 py-3 shadow-sm backdrop-blur border-border-fain",
+        "DIV.rounded-xl border px-3 py-3 shadow-sm backdrop-blur border-danger-bord"
+      ],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "4 任务与运行",
+    "page": "skill-runs",
+    "url": "/skill-runs",
+    "finalUrl": "http://127.0.0.1:3200/skill-runs",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "4 任务与运行",
+    "page": "skill-run-detail",
+    "url": "/skill-runs/f2196d40-7f03-4851-af06-4e6ac57f79c5",
+    "finalUrl": "http://127.0.0.1:3200/skill-runs/f2196d40-7f03-4851-af06-4e6ac57f79c5",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "normal-case",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "5 能力运行",
+    "page": "skill-detail",
+    "url": "/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
+    "finalUrl": "http://127.0.0.1:3200/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "这个能力暂时不可在这里查看",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": null,
+      "headerBackdrop": null,
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "5 能力运行",
+    "page": "skill-run-launch",
+    "url": "/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/run",
+    "finalUrl": "http://127.0.0.1:3200/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/run",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "PPI点评",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": []
+  },
+  {
+    "family": "5 能力运行",
+    "page": "skill-chat",
+    "url": "/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/chat",
+    "finalUrl": "http://127.0.0.1:3200/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/chat",
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "title": "",
+      "bodyBg": "rgb(238, 244, 251)",
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "gradients": [],
+      "blurred": [],
+      "wideElements": []
+    },
+    "issues": [
+      "error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)",
+      "error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    ]
+  }
+]

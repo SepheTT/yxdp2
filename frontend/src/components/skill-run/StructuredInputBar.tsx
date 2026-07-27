@@ -23,7 +23,7 @@ export function StructuredInputBar({ fields, values, onChange }: StructuredInput
   if (fields.length === 0) return null;
 
   return (
-    <div className="border-b border-border-faint bg-secondary">
+    <div className="border-b border-faint bg-secondary">
       <button
         type="button"
         className="flex w-full items-center gap-2 px-4 py-2 text-badge text-muted-foreground hover:bg-secondary transition-colors"

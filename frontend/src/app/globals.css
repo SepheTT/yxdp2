@@ -117,10 +117,10 @@
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
   --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
 
-  /* Shadow — cool blue material depth */
-  --shadow-sm: 0 1px 2px rgba(15, 42, 80, 0.06), 0 0 0 1px rgba(255, 255, 255, 0.55) inset;
-  --shadow: 0 10px 28px rgba(15, 42, 80, 0.08);
-  --shadow-lg: 0 18px 48px rgba(15, 42, 80, 0.14);
+  /* Shadow — cool blue material depth, low elevation by default */
+  --shadow-sm: 0 1px 2px rgba(15, 42, 80, 0.045);
+  --shadow: 0 6px 18px rgba(15, 42, 80, 0.06);
+  --shadow-lg: 0 14px 36px rgba(15, 42, 80, 0.10);
 
   /* Font */
   --font-sans: var(--font-space-grotesk), -apple-system, BlinkMacSystemFont,

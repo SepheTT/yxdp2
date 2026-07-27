@@ -1132,7 +1132,7 @@ export default function DecisionTreeEditorPanel({
           </p>
         </section>
         {hasValidationErrors ? (
-          <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <div className="rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs text-destructive">
             有 {Object.keys(validationErrors).length} 处字段未通过校验，请修正后再保存。
           </div>
         ) : null}
@@ -1475,7 +1475,7 @@ export default function DecisionTreeEditorPanel({
                 ? parsedBatchCases.error
                 : `${parsedBatchCases.cases.length} 个病例，最多 20 个；每例 parsed_text 最多 20000 字符。`}
             </span>
-            <span className={regressionGatePassed ? "text-emerald-700" : regressionGateRequired ? "text-destructive" : ""}>
+            <span className={regressionGatePassed ? "text-success-fg" : regressionGateRequired ? "text-destructive" : ""}>
               {regressionGateMessage}
             </span>
           </div>
@@ -1590,7 +1590,7 @@ export default function DecisionTreeEditorPanel({
                 </div>
                 <div className="rounded-md bg-muted/50 p-2 text-xs">
                   <div className="text-muted-foreground">通过</div>
-                  <div className="mt-1 text-base font-semibold text-emerald-700">{batchResult.passed}</div>
+                  <div className="mt-1 text-base font-semibold text-success-fg">{batchResult.passed}</div>
                 </div>
                 <div className="rounded-md bg-muted/50 p-2 text-xs">
                   <div className="text-muted-foreground">失败</div>
@@ -1610,7 +1610,7 @@ export default function DecisionTreeEditorPanel({
                         {item.status === "skipped" ? (
                           <Badge variant="outline">SKIP</Badge>
                         ) : item.passed ? (
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-success-fg" />
                         ) : (
                           <XCircle className="h-4 w-4 shrink-0 text-destructive" />
                         )}

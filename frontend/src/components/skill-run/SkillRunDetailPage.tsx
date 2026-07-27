@@ -208,7 +208,7 @@ function ChartQc0603RecognitionPanel({ runId, onRefresh }: { runId: string; onRe
 
   return (
     <Card className="gap-0">
-      <CardHeader className="border-b border-border-faint pb-4">
+      <CardHeader className="border-b border-faint pb-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <CardTitle className="text-base">病历拆解结果</CardTitle>
@@ -250,19 +250,19 @@ function ChartQc0603RecognitionPanel({ runId, onRefresh }: { runId: string; onRe
           ) : (
             <>
               <div className="grid gap-3 md:grid-cols-4">
-                <div className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+                <div className="rounded-[8px] border border-faint bg-secondary px-4 py-3">
                   <div className="text-xs text-muted-foreground">地图状态</div>
                   <div className="mt-1 text-sm font-medium">{displayValue(recognition?.map_record.status)}</div>
                 </div>
-                <div className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+                <div className="rounded-[8px] border border-faint bg-secondary px-4 py-3">
                   <div className="text-xs text-muted-foreground">地图来源</div>
                   <div className="mt-1 text-sm font-medium">{displayValue(map.source)}</div>
                 </div>
-                <div className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+                <div className="rounded-[8px] border border-faint bg-secondary px-4 py-3">
                   <div className="text-xs text-muted-foreground">更新时间</div>
                   <div className="mt-1 text-sm font-medium">{formatDateTime(recognition?.map_record.updated_at)}</div>
                 </div>
-                <div className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+                <div className="rounded-[8px] border border-faint bg-secondary px-4 py-3">
                   <div className="text-xs text-muted-foreground">事实层</div>
                   <div className="mt-1 text-sm font-medium">{factCount} 条</div>
                 </div>
@@ -276,7 +276,7 @@ function ChartQc0603RecognitionPanel({ runId, onRefresh }: { runId: string; onRe
                       type="button"
                       onClick={() => setActiveTab(item.key)}
                       className={`flex w-full items-center justify-between rounded-[8px] border px-3 py-2 text-left text-sm transition ${
-                        activeTab === item.key ? "border-primary bg-primary/5 text-primary" : "border-border-faint bg-background hover:bg-secondary"
+                        activeTab === item.key ? "border-primary bg-accent text-primary" : "border-faint bg-background hover:bg-secondary"
                       }`}
                     >
                       <span className="flex items-center gap-2">
@@ -287,7 +287,7 @@ function ChartQc0603RecognitionPanel({ runId, onRefresh }: { runId: string; onRe
                     </button>
                   ))}
                 </div>
-                <div className="min-w-0 rounded-[8px] border border-border-faint bg-background">
+                <div className="min-w-0 rounded-[8px] border border-faint bg-background">
                   {activeTab === "ocr" ? (
                     <OcrPagesPane pages={pages} loading={pagesLoading} page={page} maxPage={maxPage} onPageChange={setPage} />
                   ) : activeTab === "normalization" ? (
@@ -338,12 +338,12 @@ function OcrPagesPane({
         </div>
       </div>
       {items.length === 0 ? (
-        <div className="rounded-[8px] border border-dashed border-border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无 OCR 页文本。</div>
+        <div className="rounded-[8px] border border-dashed border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无 OCR 页文本。</div>
       ) : (
         <div className="space-y-3">
           {items.map((item) => (
-            <div key={item.pdf_page_id || `${item.source_file_id}-${item.page_number}`} className="rounded-[8px] border border-border-faint">
-              <div className="flex flex-wrap items-center gap-2 border-b border-border-faint px-3 py-2">
+            <div key={item.pdf_page_id || `${item.source_file_id}-${item.page_number}`} className="rounded-[8px] border border-faint">
+              <div className="flex flex-wrap items-center gap-2 border-b border-faint px-3 py-2">
                 <Badge variant="outline">P{item.page_number ?? "-"}</Badge>
                 <span className="text-sm font-medium">{item.display_name || item.source_file_id || "-"}</span>
                 <Badge variant="secondary">{item.text_source || "unknown"}</Badge>
@@ -371,7 +371,7 @@ function NormalizationPane({ normalizationDebug }: { normalizationDebug: Record<
           <div className="text-sm font-medium">标题规范化</div>
           <p className="mt-1 text-xs text-muted-foreground">当前地图未保存标题规范化调试信息。重新生成病历地图后会展示。</p>
         </div>
-        <div className="rounded-[8px] border border-dashed border-border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无标题规范化结果。</div>
+        <div className="rounded-[8px] border border-dashed border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无标题规范化结果。</div>
       </div>
     );
   }
@@ -383,19 +383,19 @@ function NormalizationPane({ normalizationDebug }: { normalizationDebug: Record<
         <p className="mt-1 text-xs text-muted-foreground">对比 OCR 原始行、去 HTML 后的标题行，以及后端生成的文书候选。</p>
       </div>
       <div className="grid gap-3 md:grid-cols-4">
-        <div className="rounded-[8px] border border-border-faint bg-secondary px-3 py-2">
+        <div className="rounded-[8px] border border-faint bg-secondary px-3 py-2">
           <div className="text-xs text-muted-foreground">页数</div>
           <div className="mt-1 text-sm font-medium">{displayValue(counts.pages ?? pages.length)}</div>
         </div>
-        <div className="rounded-[8px] border border-border-faint bg-secondary px-3 py-2">
+        <div className="rounded-[8px] border border-faint bg-secondary px-3 py-2">
           <div className="text-xs text-muted-foreground">候选</div>
           <div className="mt-1 text-sm font-medium">{displayValue(counts.candidate_hints ?? candidates.length)}</div>
         </div>
-        <div className="rounded-[8px] border border-border-faint bg-secondary px-3 py-2">
+        <div className="rounded-[8px] border border-faint bg-secondary px-3 py-2">
           <div className="text-xs text-muted-foreground">强命中</div>
           <div className="mt-1 text-sm font-medium">{displayValue(counts.strong_hints)}</div>
         </div>
-        <div className="rounded-[8px] border border-border-faint bg-secondary px-3 py-2">
+        <div className="rounded-[8px] border border-faint bg-secondary px-3 py-2">
           <div className="text-xs text-muted-foreground">弱/拒绝</div>
           <div className="mt-1 text-sm font-medium">{displayValue(counts.weak_hints ?? weakHints.length)}</div>
         </div>
@@ -406,7 +406,7 @@ function NormalizationPane({ normalizationDebug }: { normalizationDebug: Record<
           <div className="text-sm font-medium">文书候选命中</div>
           <div className="space-y-2">
             {candidates.slice(0, 60).map((hint, index) => (
-              <div key={`${displayValue(hint.line_id)}-${displayValue(hint.doc_type)}-${index}`} className="rounded-[8px] border border-border-faint bg-secondary px-3 py-2">
+              <div key={`${displayValue(hint.line_id)}-${displayValue(hint.doc_type)}-${index}`} className="rounded-[8px] border border-faint bg-secondary px-3 py-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={displayValue(hint.strength) === "strong" ? "success" : displayValue(hint.strength) === "medium" ? "info" : "warning"}>{displayValue(hint.strength)}</Badge>
                   <Badge variant="outline">{displayValue(hint.doc_type)}</Badge>
@@ -430,9 +430,9 @@ function NormalizationPane({ normalizationDebug }: { normalizationDebug: Record<
           {pages.slice(0, 12).map((pageItem, index) => {
             const rawHeadLines = asRecordArray(pageItem.raw_head_lines);
             return (
-              <div key={`${displayValue(pageItem.page)}-${index}`} className="rounded-[8px] border border-border-faint">
-                <div className="border-b border-border-faint px-3 py-2 text-sm font-medium">P{displayValue(pageItem.page)}</div>
-                <div className="divide-y divide-border-faint">
+              <div key={`${displayValue(pageItem.page)}-${index}`} className="rounded-[8px] border border-faint">
+                <div className="border-b border-faint px-3 py-2 text-sm font-medium">P{displayValue(pageItem.page)}</div>
+                <div className="divide-y divide-faint">
                   {rawHeadLines.slice(0, 12).map((line, lineIndex) => (
                     <div key={`${displayValue(line.line_id)}-${lineIndex}`} className="grid gap-2 px-3 py-2 text-xs lg:grid-cols-[120px_minmax(0,1fr)_minmax(0,1fr)]">
                       <div className="text-muted-foreground">{displayValue(line.line_id)} · rank {displayValue(line.title_rank)}</div>
@@ -467,11 +467,11 @@ function DocumentsPane({ documents, inventory }: { documents: Array<Record<strin
         </div>
       ) : null}
       {documents.length === 0 ? (
-        <div className="rounded-[8px] border border-dashed border-border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无文书地图。</div>
+        <div className="rounded-[8px] border border-dashed border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无文书地图。</div>
       ) : (
         <div className="space-y-3">
           {documents.map((doc, index) => (
-            <div key={displayValue(doc.doc_id) || `doc-${index}`} className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+            <div key={displayValue(doc.doc_id) || `doc-${index}`} className="rounded-[8px] border border-faint bg-secondary px-4 py-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{displayValue(doc.doc_id) || `doc_${index + 1}`}</Badge>
                 <span className="text-sm font-semibold">{displayValue(doc.doc_type || doc.label || doc.section_type)}</span>
@@ -480,7 +480,7 @@ function DocumentsPane({ documents, inventory }: { documents: Array<Record<strin
               </div>
               <div className="mt-2 text-sm">{displayValue(doc.title || doc.instance_name)}</div>
               {doc.evidence_quote ? <p className="mt-2 text-xs leading-5 text-muted-foreground">quote：{displayValue(doc.evidence_quote)}</p> : null}
-              {doc.uncertain_reason ? <p className="mt-2 text-xs leading-5 text-amber-700">不稳原因：{displayValue(doc.uncertain_reason)}</p> : null}
+              {doc.uncertain_reason ? <p className="mt-2 text-xs leading-5 text-warning-fg">不稳原因：{displayValue(doc.uncertain_reason)}</p> : null}
               {doc.text_preview ? <pre className="mt-3 max-h-44 overflow-auto whitespace-pre-wrap rounded-[8px] bg-background p-3 text-xs leading-6">{displayValue(doc.text_preview)}</pre> : null}
             </div>
           ))}
@@ -497,7 +497,7 @@ function FactGroup({ title, items }: { title: string; items: Array<Record<string
       <div className="text-sm font-medium">{title}</div>
       <div className="space-y-2">
         {items.map((fact, index) => (
-          <div key={`${displayValue(fact.fact_key || fact.key || fact.event_type)}-${index}`} className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+          <div key={`${displayValue(fact.fact_key || fact.key || fact.event_type)}-${index}`} className="rounded-[8px] border border-faint bg-secondary px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline">{displayValue(fact.fact_key || fact.key || fact.event_type || fact.type)}</Badge>
               {fact.validation_status || fact.status ? <Badge variant={displayValue(fact.validation_status || fact.status) === "validated" ? "success" : "warning"}>{displayValue(fact.validation_status || fact.status)}</Badge> : null}
@@ -505,7 +505,7 @@ function FactGroup({ title, items }: { title: string; items: Array<Record<string
             </div>
             <div className="mt-2 text-sm">{displayValue(fact.value ?? fact.fact_value ?? fact.time ?? fact.summary)}</div>
             {fact.quote || fact.evidence_quote ? <p className="mt-2 text-xs leading-5 text-muted-foreground">quote：{displayValue(fact.quote || fact.evidence_quote)}</p> : null}
-            {fact.uncertain_reason ? <p className="mt-2 text-xs leading-5 text-amber-700">不稳原因：{displayValue(fact.uncertain_reason)}</p> : null}
+            {fact.uncertain_reason ? <p className="mt-2 text-xs leading-5 text-warning-fg">不稳原因：{displayValue(fact.uncertain_reason)}</p> : null}
           </div>
         ))}
       </div>
@@ -534,8 +534,8 @@ function FactsPane({
         <p className="mt-1 text-xs text-muted-foreground">显示 0603 后置事实层；这些事实用于减少逐项质控模型判断。</p>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
-        <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded-[8px] border border-border-faint bg-secondary p-3 text-xs leading-6">case_features{"\n"}{JSON.stringify(caseFeatures, null, 2)}</pre>
-        <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded-[8px] border border-border-faint bg-secondary p-3 text-xs leading-6">possible_case_features{"\n"}{JSON.stringify(possibleCaseFeatures, null, 2)}</pre>
+        <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded-[8px] border border-faint bg-secondary p-3 text-xs leading-6">case_features{"\n"}{JSON.stringify(caseFeatures, null, 2)}</pre>
+        <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded-[8px] border border-faint bg-secondary p-3 text-xs leading-6">possible_case_features{"\n"}{JSON.stringify(possibleCaseFeatures, null, 2)}</pre>
       </div>
       {hasFacts ? (
         <>
@@ -544,7 +544,7 @@ function FactsPane({
           <FactGroup title="timeline" items={timeline} />
         </>
       ) : (
-        <div className="rounded-[8px] border border-dashed border-border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无病历事实。</div>
+        <div className="rounded-[8px] border border-dashed border-faint px-4 py-8 text-center text-sm text-muted-foreground">暂无病历事实。</div>
       )}
     </div>
   );
@@ -614,7 +614,7 @@ function ChartQc0603SkillRunDetailView({
                     {events.map((event) => {
                       const eventStatusMeta = getSkillRunEventStatusMeta(event.status);
                       return (
-                        <div key={event.event_id} className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+                        <div key={event.event_id} className="rounded-[8px] border border-faint bg-secondary px-4 py-3">
                           <div className="flex flex-wrap items-center gap-2">
                             <Badge variant={eventStatusMeta.badge}>{eventStatusMeta.label}</Badge>
                             <span className="text-sm font-medium">{event.label || event.event_type}</span>
@@ -702,21 +702,21 @@ function GeneralSkillRunDetailView({
             </CardHeader>
             <CardContent className="space-y-6">
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-sm">
                   <div className="text-xs text-muted-foreground">运行类型</div>
                   <div className="mt-2 text-foreground">
                     {detail.runner_scope === "case" ? "病例工作流" : "通用运行"}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-sm">
                   <div className="text-xs text-muted-foreground">创建时间</div>
                   <div className="mt-2 text-foreground">{formatDateTime(detail.created_at)}</div>
                 </div>
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-sm">
                   <div className="text-xs text-muted-foreground">结束时间</div>
                   <div className="mt-2 text-foreground">{formatDateTime(detail.ended_at)}</div>
                 </div>
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-sm">
                   <div className="text-xs text-muted-foreground">耗时</div>
                   <div className="mt-2 text-foreground">{formatDuration(detail.duration_ms)}</div>
                 </div>
@@ -758,7 +758,7 @@ function GeneralSkillRunDetailView({
                     {artifacts.map((artifact, index) => (
                       <div
                         key={`artifact-${index}`}
-                        className="rounded-2xl border border-border-faint bg-secondary px-4 py-3 text-sm"
+                        className="rounded-2xl border border-faint bg-secondary px-4 py-3 text-sm"
                       >
                         <div className="font-medium text-foreground">
                           {String(artifact.name || artifact.filename || `产物 ${index + 1}`)}
@@ -781,7 +781,7 @@ function GeneralSkillRunDetailView({
                   {hasStructuredOutput ? (
                     <StructuredResultPreview value={output} />
                   ) : (
-                    <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-xs leading-6 text-muted-foreground">
+                    <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-faint bg-secondary px-4 py-4 text-xs leading-6 text-muted-foreground">
                       {userFacingRuntimeText(output)}
                     </pre>
                   )}
@@ -800,7 +800,7 @@ function GeneralSkillRunDetailView({
               ) : null}
 
               {traceSummary && traceSummary.total_llm_calls != null ? (
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-sm">
                   <div className="font-medium text-foreground">处理过程概览</div>
                   <p className="mt-2 text-muted-foreground">
                     系统记录了 {Array.isArray(traceSummary.steps) ? traceSummary.steps.length : 0} 个处理步骤。
@@ -827,7 +827,7 @@ function GeneralSkillRunDetailView({
                       return (
                       <div
                         key={event.event_id}
-                        className="rounded-2xl border border-border-faint bg-secondary px-4 py-3"
+                        className="rounded-2xl border border-faint bg-secondary px-4 py-3"
                       >
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge variant={eventStatusMeta.badge}>
@@ -846,7 +846,7 @@ function GeneralSkillRunDetailView({
                     })}
                   </div>
                 ) : (
-                  <div className="rounded-2xl border border-dashed border-border-faint px-4 py-6 text-sm text-muted-foreground">
+                  <div className="rounded-2xl border border-dashed border-faint px-4 py-6 text-sm text-muted-foreground">
                     暂无运行事件。
                   </div>
                 )}

@@ -43,7 +43,7 @@ export function PlatformContextSection({ context }: Props) {
               const sectionNames = (info as Record<string, unknown>).section_names as Array<{section_type?: string; instance_name?: string}> | undefined;
               const notIdentified = (info as Record<string, unknown>).not_identified as string[] | undefined;
               return (
-                <div key={reviewType} className="rounded-md border px-3 py-2 text-xs space-y-1.5 mb-1.5">
+                <div key={reviewType} className="rounded-md border border-faint px-3 py-2 text-xs space-y-1.5 mb-1.5">
                   {schema?.schema_name && (
                     <div className="font-medium">
                       {schema.schema_name}
@@ -168,7 +168,7 @@ export function PlatformContextSection({ context }: Props) {
                 {Object.entries(exts).map(([extId, info]) => {
                   const fields = (info as Record<string, unknown>).fields as Record<string, string> | undefined;
                   return (
-                    <div key={extId} className="rounded-md border px-2 py-1.5 text-xs">
+                    <div key={extId} className="rounded-md border border-faint px-2 py-1.5 text-xs">
                       <div className="font-medium">{extId.replace(/_v\d+$/, "")} ({info.field_count ?? 0} 字段)</div>
                       {fields && Object.keys(fields).length > 0 && (
                         <div className="mt-1 space-y-0.5 text-muted-foreground">

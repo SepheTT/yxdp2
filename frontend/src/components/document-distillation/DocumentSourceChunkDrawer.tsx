@@ -180,7 +180,7 @@ function DocumentSourceChunkDrawerInner({
           ? page.items.map((chunk) => (
               <div
                 key={chunk.chunk_id}
-                className="rounded-lg border border-border-faint bg-card p-3"
+                className="rounded-lg border border-faint bg-card p-3"
                 data-testid="document-source-chunk-item"
               >
                 <div className="mb-1.5 flex items-center gap-2 text-[10px] text-muted-foreground">

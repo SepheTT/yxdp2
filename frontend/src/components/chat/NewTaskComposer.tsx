@@ -272,7 +272,7 @@ export function NewTaskComposer() {
       <div className="flex h-full min-h-0 flex-col bg-background">
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto px-5 py-10">
           <div className="w-full max-w-2xl text-center">
-            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-border-faint bg-surface-subtle text-primary shadow-sm">
+            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-faint bg-surface-subtle text-primary shadow-sm">
               <ClipboardList className="size-7" aria-hidden="true" />
             </div>
             <h1 className="mt-5 text-2xl font-semibold tracking-tight text-foreground">
@@ -282,7 +282,7 @@ export function NewTaskComposer() {
               输入你要完成的事情，或先添加文件和参考资料。发送后任务才会出现在左侧列表。
             </p>
             {phase !== "idle" ? (
-              <div className="mx-auto mt-5 flex max-w-md items-center justify-center gap-2 rounded-xl border border-border-faint bg-surface px-4 py-3 text-sm text-muted-foreground">
+              <div className="mx-auto mt-5 flex max-w-md items-center justify-center gap-2 rounded-xl border border-faint bg-surface px-4 py-3 text-sm text-muted-foreground">
                 {phase === "creating" || phase === "navigating" ? (
                   <Loader2 className="size-4 animate-spin text-primary" aria-hidden="true" />
                 ) : null}

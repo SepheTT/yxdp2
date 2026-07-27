@@ -58,10 +58,10 @@ function MetricCard({
   return (
     <div
       className={[
-        "rounded-lg border px-4 py-4 shadow-sm backdrop-blur",
+        "rounded-lg border px-4 py-4 shadow-sm",
         tone === "success"
           ? "border-success-border bg-success-bg"
-          : "border-border-faint bg-card",
+          : "border-faint bg-card",
       ].join(" ")}
     >
       <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
@@ -315,7 +315,7 @@ export default function ReleasesPage(): JSX.Element {
 
         <div className="grid gap-6 xl:grid-cols-2">
           <Card className="gap-0 overflow-hidden">
-            <CardHeader className="border-b border-border-faint bg-secondary">
+            <CardHeader className="border-b border-faint bg-secondary">
               <CardTitle className="flex items-center gap-2">
                 <Rocket className="h-4 w-4" />
                 发布版本
@@ -382,7 +382,7 @@ export default function ReleasesPage(): JSX.Element {
           </Card>
 
           <Card className="gap-0 overflow-hidden">
-            <CardHeader className="border-b border-border-faint bg-secondary">
+            <CardHeader className="border-b border-faint bg-secondary">
               <CardTitle className="flex items-center gap-2">
                 <ArchiveRestore className="h-4 w-4" />
                 回滚版本

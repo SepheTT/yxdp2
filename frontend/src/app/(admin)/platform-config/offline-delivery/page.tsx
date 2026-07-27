@@ -159,14 +159,14 @@ function ReportCard({ kind, entry }: { kind: string; entry: OfflineReportEntry |
             <div>
               {age}
               {isStale(entry.created_at ?? entry.mtime) ? (
-                <span className="ml-2 text-amber-600">（超过 24 小时，可能已过期）</span>
+                <span className="ml-2 text-warning-fg">（超过 24 小时，可能已过期）</span>
               ) : null}
             </div>
           ) : null}
           <div>
             阻断 {entry.blockers.length} 项 · 警告 {entry.warnings.length} 项
           </div>
-          {entry.reason ? <div className="text-amber-700">{entry.reason}</div> : null}
+          {entry.reason ? <div className="text-warning-fg">{entry.reason}</div> : null}
           <RawJsonDetails entry={entry} />
         </div>
       ) : (
@@ -180,7 +180,7 @@ function SummaryBanner({ data }: { data: OfflineDeliveryStatus }) {
   const { summary } = data;
   const age = formatAge(summary.last_verified_at);
   const stale = isStale(summary.last_verified_at);
-  let tone = "border-slate-200 bg-slate-50 text-slate-700";
+  let tone = "border-faint bg-surface-raised text-muted-foreground";
   let icon = <CircleHelp className="size-5" />;
   let title = "验证状态未知";
   let detail = "尚无可读的部署验证（verify）回执。";
@@ -189,12 +189,12 @@ function SummaryBanner({ data }: { data: OfflineDeliveryStatus }) {
     title = "尚未发现交付回执";
     detail = "offline-reports 目录不存在或为空，请先在医院侧执行安装/验证脚本。";
   } else if (summary.ok === true) {
-    tone = "border-emerald-200 bg-emerald-50 text-emerald-800";
+    tone = "border-success-border bg-success-bg text-success-fg";
     icon = <CheckCircle2 className="size-5" />;
     title = "最近一次部署验证通过";
     detail = summary.last_verified_at ? `验证时间：${summary.last_verified_at}` : "";
   } else if (summary.ok === false) {
-    tone = "border-rose-200 bg-rose-50 text-rose-800";
+    tone = "border-danger-border bg-danger-bg text-danger-fg";
     icon = <XCircle className="size-5" />;
     title = "最近一次部署验证未通过";
     detail = summary.last_verified_at ? `验证时间：${summary.last_verified_at}` : "";
@@ -234,7 +234,7 @@ function ManifestCard({ entry }: { entry: OfflineReportEntry | null }) {
       {!entry ? (
         <p className="text-sm text-muted-foreground">未找到交付清单（DEPLOYMENT_MANIFEST.json）。</p>
       ) : entry.status !== "ok" ? (
-        <p className="text-sm text-amber-700">交付清单不可用：{entry.reason}</p>
+        <p className="text-sm text-warning-fg">交付清单不可用：{entry.reason}</p>
       ) : (
         <>
           <MetaRow label="清单生成时间" value={asString(report?.created_at)} />
@@ -293,7 +293,7 @@ function VerifyDetailCard({ entry }: { entry: OfflineReportEntry | null }) {
                   <p className="break-words text-xs text-muted-foreground">{check.detail}</p>
                 ) : null}
                 {check.next_action ? (
-                  <p className="break-words text-xs text-amber-700">建议：{check.next_action}</p>
+                  <p className="break-words text-xs text-warning-fg">建议：{check.next_action}</p>
                 ) : null}
               </div>
             </li>
@@ -346,7 +346,7 @@ function BusinessRegressionCard({ entry }: { entry: OfflineReportEntry | null })
         <div className="space-y-2">
           <div className="flex items-center gap-2">
             <EntryStatusBadge entry={entry} />
-            <span className="text-sm text-amber-700">{entry.reason}</span>
+            <span className="text-sm text-warning-fg">{entry.reason}</span>
           </div>
           <RawJsonDetails entry={entry} />
         </div>
@@ -434,7 +434,7 @@ function BusinessRegressionCard({ entry }: { entry: OfflineReportEntry | null })
                           <CheckStatusBadge status={asString(skill.status) ?? "unknown"} />
                         </div>
                         {asString(skill.failure_category) ? (
-                          <div className="mt-1 text-xs text-amber-700">
+                          <div className="mt-1 text-xs text-warning-fg">
                             分类：{asString(skill.failure_category)}
                           </div>
                         ) : null}
@@ -461,9 +461,9 @@ function StringList({
 }) {
   const toneClass =
     tone === "danger"
-      ? "text-rose-700"
+      ? "text-danger-fg"
       : tone === "warning"
-        ? "text-amber-700"
+        ? "text-warning-fg"
         : "text-foreground";
   return (
     <ul className={`list-disc space-y-1 pl-5 text-sm ${toneClass}`}>
@@ -539,7 +539,7 @@ export default function OfflineDeliveryStatusPage() {
               <Skeleton className="h-48 w-full" />
             </div>
           ) : error ? (
-            <div className="flex items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-rose-800">
+            <div className="flex items-start gap-3 rounded-lg border border-danger-border bg-danger-bg p-4 text-danger-fg">
               <AlertTriangle className="mt-0.5 size-5 shrink-0" />
               <div>
                 <p className="font-medium">加载失败</p>

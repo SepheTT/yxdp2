@@ -34,7 +34,7 @@ function SelectTrigger({
       data-slot='select-trigger'
       data-size={size}
       className={cn(
-        "flex h-[40px] w-full items-center justify-between gap-2 rounded-sm border border-input bg-surface-raised px-[12px] py-[6px] text-body text-foreground shadow-sm whitespace-nowrap placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-[rgba(24,183,200,0.25)] focus:border-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+        "flex h-[40px] w-full items-center justify-between gap-2 rounded-sm border border-input bg-surface-raised px-[12px] py-[6px] text-body text-foreground shadow-sm whitespace-nowrap placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-[rgba(43,184,206,0.28)] focus:border-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
         className
       )}
       {...props}

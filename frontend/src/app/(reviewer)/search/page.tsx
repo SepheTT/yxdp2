@@ -54,7 +54,7 @@ function ResultSection({
             {Array.from({ length: 3 }).map((_, index) => (
               <div
                 key={`${title}-skeleton-${index}`}
-                className="rounded-[10px] border border-border-faint p-3"
+                className="rounded-[10px] border border-faint p-3"
               >
                 <Skeleton className="h-4 w-1/3" />
                 <Skeleton className="mt-2 h-3 w-4/5" />
@@ -194,7 +194,7 @@ export default function SearchPage() {
                     <Link
                       key={entry.id}
                       href={entry.route}
-                      className="flex items-start gap-3 rounded-[10px] border border-border-faint px-3 py-3 transition-colors hover:bg-secondary"
+                      className="flex items-start gap-3 rounded-[10px] border border-faint px-3 py-3 transition-colors hover:bg-secondary"
                     >
                       <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-secondary text-muted-foreground">
                         <LayoutGrid className="size-4" />
@@ -226,7 +226,7 @@ export default function SearchPage() {
                     <Link
                       key={session.session_id}
                       href={`/chat/${session.session_id}`}
-                      className="flex items-start gap-3 rounded-[10px] border border-border-faint px-3 py-3 transition-colors hover:bg-secondary"
+                      className="flex items-start gap-3 rounded-[10px] border border-faint px-3 py-3 transition-colors hover:bg-secondary"
                     >
                       <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-secondary text-muted-foreground">
                         <MessageSquare className="size-4" />
@@ -260,7 +260,7 @@ export default function SearchPage() {
                     <Link
                       key={file.file_id}
                       href={getFileHref(file)}
-                      className="flex items-start gap-3 rounded-[10px] border border-border-faint px-3 py-3 transition-colors hover:bg-secondary"
+                      className="flex items-start gap-3 rounded-[10px] border border-faint px-3 py-3 transition-colors hover:bg-secondary"
                     >
                       <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-secondary text-muted-foreground">
                         <FolderOpen className="size-4" />
@@ -295,7 +295,7 @@ export default function SearchPage() {
                     <Link
                       key={capability.skill_id}
                       href={getCapabilityHref(capability)}
-                      className="flex items-start gap-3 rounded-[10px] border border-border-faint px-3 py-3 transition-colors hover:bg-secondary"
+                      className="flex items-start gap-3 rounded-[10px] border border-faint px-3 py-3 transition-colors hover:bg-secondary"
                     >
                       <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-secondary text-muted-foreground">
                         {capability.presentation === "agent" ? <Bot className="size-4" /> : <Wrench className="size-4" />}

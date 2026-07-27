@@ -841,7 +841,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           ) : null}
 
           <div className="h-full min-h-0 overflow-hidden">
-            <div className="relative h-full overflow-hidden rounded-[12px] border border-border-faint bg-card shadow-sm">
+            <div className="relative h-full overflow-hidden rounded-[12px] border border-faint bg-card shadow-sm">
               {selectedCanvasNodeId ? (
                 <div className="absolute right-4 top-4 z-10">
                   <Button variant="ghost" size="sm" onClick={() => setSelectedCanvasNodeId(null)}>
@@ -856,7 +856,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                 tabIndex={-1}
               >
                 {unsupportedReason ? (
-                  <div className="flex h-full min-h-[320px] flex-col justify-center gap-4 overflow-y-auto rounded-[12px] border border-dashed border-warning-border bg-warning-bg/40 px-6 py-6 text-sm leading-6 text-warning-fg">
+                  <div className="flex h-full min-h-[320px] flex-col justify-center gap-4 overflow-y-auto rounded-[12px] border border-dashed border-warning-border bg-warning-bg px-6 py-6 text-sm leading-6 text-warning-fg">
                     <div className="space-y-2 text-left">
                       <p className="font-medium text-foreground">原始 DSL 模式</p>
                       <p>当前版本的 DSL 超出了当前画布支持范围，但你仍然可以直接编辑底层 JSON 并继续保存。</p>
@@ -864,7 +864,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                     {/* Live diagnostics card */}
                     {rawWorkflowDiagnostics ? (
                       <div
-                        className="rounded-lg border border-border-faint bg-background px-4 py-3 text-xs text-foreground"
+                        className="rounded-lg border border-faint bg-background px-4 py-3 text-xs text-foreground"
                         data-testid="workflow-raw-dsl-diagnostics"
                       >
                         <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -904,14 +904,14 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                     {/* Node/edge count in editing state even when JSON is invalid */}
                     {!rawWorkflowDiagnostics && !rawWorkflowValidationError ? (
                       <div
-                        className="rounded-lg border border-border-faint bg-background px-4 py-3 text-xs text-muted-foreground"
+                        className="rounded-lg border border-faint bg-background px-4 py-3 text-xs text-muted-foreground"
                         data-testid="workflow-raw-dsl-diagnostics"
                       >
                         输入有效 JSON 后将显示结构诊断。
                       </div>
                     ) : null}
                     <Textarea
-                      className="min-h-[280px] resize-none border-warning-border/60 bg-background font-mono text-xs text-foreground"
+                      className="min-h-[280px] resize-none border-warning-border bg-background font-mono text-xs text-foreground"
                       value={rawWorkflowPreview}
                       onChange={(event) => {
                         setRawWorkflowPreview(event.target.value);
@@ -945,15 +945,15 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                       ) : null}
                     </div>
                     {rawWorkflowValidationError ? (
-                      <div className="rounded-lg border border-danger-border/70 bg-danger-bg/40 px-4 py-3 text-xs text-danger-fg">
+                      <div className="rounded-lg border border-danger-border bg-danger-bg px-4 py-3 text-xs text-danger-fg">
                         {rawWorkflowValidationError}
                       </div>
                     ) : rawValidationShown && rawWorkflowDiagnostics ? (
                       <div className={cn(
                         "rounded-lg px-4 py-3 text-xs",
                         rawWorkflowDiagnostics.blockers.length > 0
-                          ? "border border-warning-border/70 bg-warning-bg/40 text-warning-fg"
-                          : "border border-success-border/70 bg-success-bg/40 text-success-fg",
+                          ? "border border-warning-border bg-warning-bg text-warning-fg"
+                          : "border border-success-border bg-success-bg text-success-fg",
                       )}>
                         {rawWorkflowDiagnostics.blockers.length > 0
                           ? `DSL 结构有效，但不满足画布模式要求: ${rawWorkflowDiagnostics.blockers.join("；")}`
@@ -961,7 +961,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                         }
                       </div>
                     ) : !rawWorkflowValidationError ? (
-                      <div className="rounded-lg border border-success-border/70 bg-success-bg/40 px-4 py-3 text-xs text-success-fg">
+                      <div className="rounded-lg border border-success-border bg-success-bg px-4 py-3 text-xs text-success-fg">
                         当前原始 DSL 已通过基础结构校验，可以继续保存。
                       </div>
                     ) : null}
@@ -969,7 +969,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
                 ) : (
                   <>
                     {!isEditMode && totalSkillSteps === 0 && !conditionDraft ? (
-                      <div className="mb-4 rounded-[12px] border border-dashed border-border-faint bg-secondary px-5 py-4 text-sm text-muted-foreground">
+                      <div className="mb-4 rounded-[12px] border border-dashed border-faint bg-secondary px-5 py-4 text-sm text-muted-foreground">
                         <p>从左侧拖入子技能开始编排，或直接点击画布里的“添加主流程步骤”。</p>
                         <p className="mt-2">首次保存前只保留必要控件；选中节点后右侧快捷编辑会自动出现。</p>
                       </div>

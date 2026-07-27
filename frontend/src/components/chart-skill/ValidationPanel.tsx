@@ -21,8 +21,8 @@ export function ValidationPanel({ validation }: Props) {
       <div className="flex items-center gap-1.5">
         {validation.ready ? (
           <>
-            <CheckCircle2 className="h-4 w-4 text-green-500" />
-            <span className="text-sm font-medium text-green-700">
+            <CheckCircle2 className="h-4 w-4 text-success" />
+            <span className="text-sm font-medium text-success-fg">
               可以发布
             </span>
           </>
@@ -55,7 +55,7 @@ export function ValidationPanel({ validation }: Props) {
           {validation.warnings.map((item, idx) => (
             <div
               key={`w-${idx}`}
-              className="flex items-start gap-1.5 text-xs text-amber-600"
+              className="flex items-start gap-1.5 text-xs text-warning-fg"
             >
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
               <span>{item.message}</span>

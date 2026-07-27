@@ -40,7 +40,7 @@ export function RunContractPanel({ value, skillScope, onChange, saving }: Props)
       <p className="text-xs text-muted-foreground mb-3">
         控制 Skill 运行页面展示哪些输入区域
       </p>
-      <div className="divide-y divide-border rounded-md border px-3">
+      <div className="divide-y divide-border rounded-md border px-3 border-faint">
         {/* needs_case: 只读展示（由 scope 锁定） */}
         {uiConfig.needs_case.visible && (
           <div className="flex items-center justify-between py-2">

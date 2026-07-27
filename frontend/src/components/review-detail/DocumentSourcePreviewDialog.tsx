@@ -191,7 +191,7 @@ export function DocumentSourcePreviewDialog({
         className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(820px,88vh)] sm:w-[96vw] sm:!max-w-[1100px]"
       >
         <div className="flex min-h-0 flex-1 flex-col">
-          <DialogHeader className="shrink-0 border-b border-border-faint px-6 py-4">
+          <DialogHeader className="shrink-0 border-b border-faint px-6 py-4">
             <DialogTitle className="flex items-center gap-2">
               <FileText className="size-4 text-muted-foreground" />
               <span className="truncate">{meta?.original_name || docTitle || "原文预览"}</span>
@@ -201,7 +201,7 @@ export function DocumentSourcePreviewDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex shrink-0 flex-col gap-3 border-b border-border-faint px-6 py-3">
+          <div className="flex shrink-0 flex-col gap-3 border-b border-faint px-6 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={sourceKind === "kb" ? "info" : "success"}>
                 {sourceKind === "table_cell" ? "表格单元格" : sourceKind === "case" ? "病例原文" : "知识文档原文"}
@@ -316,38 +316,38 @@ export function DocumentSourcePreviewDialog({
             ) : null}
 
             {state === "ready" && meta?.preview_supported === "table_cell" ? (
-              <ScrollArea className="h-full rounded-lg border border-border-faint bg-secondary/30">
+              <ScrollArea className="h-full rounded-lg border border-faint bg-secondary/30">
                 <div className="space-y-4 p-4">
                   <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-md border border-border-faint bg-background px-3 py-2">
+                    <div className="rounded-md border border-faint bg-background px-3 py-2">
                       <div className="text-xs text-muted-foreground">Sheet</div>
                       <div className="mt-1 font-medium">{meta.cell?.sheet_name || "-"}</div>
                     </div>
-                    <div className="rounded-md border border-border-faint bg-background px-3 py-2">
+                    <div className="rounded-md border border-faint bg-background px-3 py-2">
                       <div className="text-xs text-muted-foreground">Cell</div>
                       <div className="mt-1 font-medium">{meta.cell?.cell_coord || "-"}</div>
                     </div>
-                    <div className="rounded-md border border-border-faint bg-background px-3 py-2">
+                    <div className="rounded-md border border-faint bg-background px-3 py-2">
                       <div className="text-xs text-muted-foreground">Column</div>
                       <div className="mt-1 font-medium">{meta.cell?.col_name || meta.cell?.col_letter || "-"}</div>
                     </div>
-                    <div className="rounded-md border border-border-faint bg-background px-3 py-2">
+                    <div className="rounded-md border border-faint bg-background px-3 py-2">
                       <div className="text-xs text-muted-foreground">Value</div>
                       <div className="mt-1 break-words font-medium">{meta.cell?.raw_value || "-"}</div>
                     </div>
                   </div>
-                  <div className="overflow-auto rounded-md border border-border-faint bg-background">
+                  <div className="overflow-auto rounded-md border border-faint bg-background">
                     <table className="min-w-full border-collapse text-xs">
                       <tbody>
                         {(meta.preview_window?.rows || []).map((row) => (
                           <tr key={String(row.row_idx ?? "")}>
-                            <th className="sticky left-0 border-r border-border-faint bg-secondary px-2 py-1 text-right font-medium text-muted-foreground">
+                            <th className="sticky left-0 border-r border-faint bg-secondary px-2 py-1 text-right font-medium text-muted-foreground">
                               {row.row_idx ?? ""}
                             </th>
                             {(row.cells || []).map((cell) => (
                               <td
                                 key={String(cell.coord ?? "")}
-                                className={`max-w-[220px] border-r border-t border-border-faint px-2 py-1 align-top ${cell.is_target ? "bg-warning-bg font-semibold text-foreground" : "text-muted-foreground"}`}
+                                className={`max-w-[220px] border-r border-t border-faint px-2 py-1 align-top ${cell.is_target ? "bg-warning-bg font-semibold text-foreground" : "text-muted-foreground"}`}
                               >
                                 <div className="text-[10px] text-muted-foreground">{cell.coord}</div>
                                 <div className="break-words">{cell.value || ""}</div>
@@ -379,7 +379,7 @@ export function DocumentSourcePreviewDialog({
             ) : null}
 
             {state === "ready" && meta?.preview_supported === "pdf" ? (
-              <ScrollArea className="h-full rounded-lg border border-border-faint bg-secondary/30">
+              <ScrollArea className="h-full rounded-lg border border-faint bg-secondary/30">
                 <div className="flex justify-center px-3 py-4">
                   <PdfPageViewer
                     key={`${sourceKind ?? "source"}-${sourceId ?? "id"}-${meta?.etag ?? "preview"}`}

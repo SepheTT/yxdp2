@@ -278,21 +278,27 @@ test("presentation, relation, search and category filters are URL-backed", async
   await page.goto("/my-skills?presentation=skill&relation=shared&q=%E5%85%B1%E4%BA%AB&category=general");
   await expect(page.getByText("共享问答技能", { exact: true })).toBeVisible();
   await expect(page.getByText("处方质控智能体", { exact: true })).toHaveCount(0);
-  await page.getByLabel("按展示类型筛选").click();
-  await page.getByRole("option", { name: "智能体" }).click();
+  // The duplicated 「按展示类型筛选」 Select was removed; the 全部 / 智能体 / 技能
+  // buttons are now the only 展示类型 entry and write the same presentation query.
+  await page.getByRole("button", { name: "智能体：1 个能力" }).click();
   await expect(page).toHaveURL(/presentation=agent/);
 });
 
 test("summary filters expose their selected state and a direct return to all capabilities", async ({ page }) => {
   await mockProduct(page);
   await page.goto("/my-skills?presentation=skill&relation=shared");
-  await expect(page.getByRole("button", { name: "已共享：1 个能力" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "技能：2 个能力" })).toHaveAttribute("aria-pressed", "true");
+  // 已共享 is no longer a standalone summary button: it lives in the relation
+  // Select, which must still show both the selected value and its facets count.
+  await expect(page.getByLabel("按关系筛选")).toContainText("已共享");
+  await expect(page.getByLabel("按关系筛选")).toContainText("1");
   await expect(page.getByRole("status", { name: "当前能力筛选" })).toContainText("技能");
   await expect(page.getByRole("status", { name: "当前能力筛选" })).toContainText("已共享");
   await page.screenshot({ path: resolve(screenshotDir, "my-skills-filtered-1280.png"), fullPage: true });
   await page.getByRole("button", { name: "清除筛选，查看全部能力" }).click();
   await expect(page).toHaveURL(/\/my-skills$/);
   await expect(page.getByRole("button", { name: "全部：3 个能力" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("按关系筛选")).toContainText("全部关系");
   await expect(page.getByRole("status", { name: "当前能力筛选" })).toHaveCount(0);
 });
 
@@ -348,24 +354,40 @@ test("Agent catalog flag off keeps ordinary Skills discoverable and launchable",
   await page.goto("/my-skills?presentation=skill");
   await expect(page.getByText("共享问答技能", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "开始使用" }).first()).toHaveAttribute("href", /\/skills\//);
-  await expect(page.getByRole("link", { name: "智能体" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "技能" })).toBeVisible();
+  // The sidebar no longer exposes 智能体 / 技能 as separate nav links. The real
+  // 展示类型 entry is the type button row on /my-skills, which must keep the
+  // Skill selection and its facets count while agent_catalog_v1 is off.
+  await expect(page.getByRole("button", { name: "技能：2 个能力" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "智能体：1 个能力" })).toBeVisible();
+  await expect(page.getByText("处方质控智能体", { exact: true })).toHaveCount(0);
 });
 
 test("admin management center exposes all governance domains", async ({ page }) => {
   await mockProduct(page, { role: "admin" });
   await page.goto("/my-skills");
-  await page.getByRole("button", { name: "管理中心" }).click();
-  for (const label of ["管理首页", "人员与权限", "能力治理与发布", "知识与规则", "平台与集成", "运维与审计"]) {
-    await expect(page.getByRole("link", { name: label })).toBeVisible();
+  // 管理中心 is a sidebar navigation link now, not a popover button; it leads to
+  // the /platform-config directory that owns the governance domains.
+  await page.getByRole("link", { name: "管理中心" }).click();
+  await expect(page).toHaveURL(/\/platform-config$/);
+  for (const label of ["人员与权限", "平台与集成", "运维与审计", "业务治理"]) {
+    await expect(page.getByRole("region", { name: label })).toBeVisible();
+  }
+  // 能力治理 / 知识治理 keep their own workspaces but stay reachable from here.
+  for (const label of ["能力治理", "知识治理"]) {
+    await expect(page.getByRole("link", { name: new RegExp(`^${label}`) })).toBeVisible();
   }
 });
 
 test("chat-first profile keeps the dedicated Chat shell without a writing entry", async ({ page }) => {
   await mockProduct(page, { role: "member", accessProfile: "chat_first" });
   await page.goto("/my-skills");
-  await expect(page).toHaveURL(/\/chat\//);
-  await expect(page.getByRole("heading", { name: "新对话" })).toBeVisible();
+  // chat_first lands on the Chat shell: /chat itself is the legitimate target,
+  // and /chat/<sessionId> stays acceptable when a session is resumed.
+  await expect(page).toHaveURL(/\/chat(\/|$)/);
+  // Chat shell landing heading: /chat no longer eagerly opens a session, so the
+  // shell's own new-task heading is the current stable anchor.
+  await expect(page.getByRole("heading", { name: "开始一个新任务" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "任务导航" })).toBeVisible();
   await expect(page.getByRole("link", { name: /AI 写作/ })).toHaveCount(0);
 });
 
@@ -391,9 +413,10 @@ test("keyboard reaches the capability filters and primary action", async ({ page
   await page.goto("/my-skills");
   await expect(page.getByText("共享问答技能", { exact: true })).toBeVisible();
   await page.getByLabel("搜索能力").focus();
-  await page.keyboard.press("Tab");
-  await expect(page.getByLabel("按展示类型筛选")).toBeFocused();
+  // Real tab order after the duplicated 展示类型 Select was removed.
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("按关系筛选")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByLabel("按分类筛选")).toBeFocused();
   await expect(page.getByRole("link", { name: "开始使用" }).first()).toBeVisible();
 });

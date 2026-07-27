@@ -33,7 +33,7 @@ export function PilotStatusBanner({
   return (
     <div
       className={cn(
-        "rounded-[10px] border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-800",
+        "rounded-[10px] border border-warning-border bg-warning-bg px-3 py-2 text-sm text-warning-fg",
         className,
       )}
     >

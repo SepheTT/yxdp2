@@ -64,7 +64,7 @@ export default function LegacySkillEditEntryPage() {
   return (
     <div className="flex min-h-[50vh] items-center justify-center px-6">
       <div className="max-w-sm text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-primary">
           <Loader2 className="h-6 w-6 animate-spin" />
         </div>
         <h1 className="mt-5 text-base font-semibold text-foreground">正在进入能力编辑器</h1>

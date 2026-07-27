@@ -5,12 +5,20 @@ import { Fragment, type FormEvent, useCallback, useEffect, useMemo, useState } f
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Archive,
-  Bot,
+  BarChart3,
+  BookOpen,
+  Boxes,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
+  Eye,
+  HeartPulse,
+  Lock,
   MoreHorizontal,
   PackageX,
   Pencil,
+  PenLine,
+  Pill,
   Play,
   RotateCcw,
   Search,
@@ -18,7 +26,9 @@ import {
   Sparkles,
   Store,
   Trash2,
+  Workflow,
   Wrench,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -43,15 +53,13 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import {
   CATEGORY_OPTIONS,
+  // Still load-bearing after the duplicated Select was removed: the 当前筛选
+  // status badge resolves the active presentation's label from this list.
   PRESENTATION_OPTIONS,
   RELATION_OPTIONS,
   capabilityCategoryLabel,
   capabilityCurrentHref,
-  capabilityInputSummary,
-  capabilityOutputSummary,
-  capabilityRelationLabels,
   capabilityUnavailableLabel,
-  capabilityUseMode,
   parseCapabilityPage,
   parseCapabilityPresentation,
   parseCapabilityRelation,
@@ -74,7 +82,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -175,6 +183,29 @@ export function CapabilityManagementToolsMenu({
   );
 }
 
+// Deterministic 类别 → 图标 + 语义色 mapping. The key is the existing
+// `display.category` field only (same value set as CATEGORY_OPTIONS); names are
+// never inspected and no new data field, dependency or business branch is added.
+// Colours reuse the existing semantic tokens and stay small-area per Plan §2.2.
+const CATEGORY_VISUALS: Record<string, { Icon: LucideIcon; className: string }> = {
+  medication_review: { Icon: Pill, className: "border-border bg-accent text-primary" },
+  drug: { Icon: Pill, className: "border-border bg-accent text-primary" },
+  clinical_quality: { Icon: ClipboardCheck, className: "border-success-border bg-success-bg text-success-fg" },
+  disease: { Icon: HeartPulse, className: "border-danger-border bg-danger-bg text-danger-fg" },
+  knowledge_assistance: { Icon: BookOpen, className: "border-info-border bg-info-bg text-info-fg" },
+  content_creation: { Icon: PenLine, className: "border-purple-border bg-purple-bg text-purple-fg" },
+  data_analysis: { Icon: BarChart3, className: "border-warning-border bg-warning-bg text-warning-fg" },
+  workflow_automation: { Icon: Workflow, className: "border-purple-border bg-purple-bg text-purple-fg" },
+  general_productivity: { Icon: Sparkles, className: "border-info-border bg-info-bg text-info-fg" },
+  general: { Icon: Wrench, className: "border-border bg-accent text-primary" },
+  other: { Icon: Boxes, className: "border-border bg-surface-subtle text-muted-foreground" },
+};
+const UNCATEGORIZED_VISUAL = { Icon: Boxes, className: "border-border bg-surface-subtle text-muted-foreground" };
+
+function capabilityCategoryVisual(category?: string | null) {
+  return (category ? CATEGORY_VISUALS[category] : undefined) ?? UNCATEGORIZED_VISUAL;
+}
+
 function CapabilityCard({
   item,
   returnTo,
@@ -188,7 +219,6 @@ function CapabilityCard({
   onShare: (item: CapabilityLibraryItem) => void;
   onLifecycle: (action: LifecycleAction, item: CapabilityLibraryItem) => void;
 }) {
-  const relationLabels = capabilityRelationLabels(item);
   const launchHref = getSkillPrimaryRunHref(
     item.skill_id,
     item.preferred_entry_shell as PreferredEntryShell | null,
@@ -203,87 +233,74 @@ function CapabilityCard({
     || item.lifecycle.can_delete
     || item.lifecycle.can_uninstall
     || item.lifecycle.status === "archived";
+  const { Icon: CategoryIcon, className: categoryClassName } = capabilityCategoryVisual(item.display.category);
 
   return (
-    <Card className="flex min-h-[292px] flex-col overflow-hidden rounded-md border-border bg-surface shadow-sm transition-colors hover:border-border-loud hover:bg-surface-raised">
-      <CardHeader className="space-y-3 pb-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary">
-            {item.presentation === "agent" ? <Bot className="size-5" aria-hidden="true" /> : <Wrench className="size-5" aria-hidden="true" />}
-          </div>
-          <Badge variant={item.presentation === "agent" ? "info" : "secondary"}>
-            {item.presentation === "agent" ? "智能体" : "技能"}
-          </Badge>
+    <Card className="flex min-h-[144px] flex-col gap-3 overflow-hidden rounded-md border-border bg-surface p-4 shadow-sm transition-colors hover:border-loud hover:bg-surface-raised">
+      <div className="flex items-start gap-3">
+        <div className={`flex size-9 shrink-0 items-center justify-center rounded-md border ${categoryClassName}`}>
+          <CategoryIcon className="size-5" aria-hidden="true" />
+          {/* The icon carries the category, not the 展示形态; keep 智能体 / 技能
+              readable for assistive technology instead of an aria-hidden glyph. */}
+          <span className="sr-only">{item.presentation === "agent" ? "智能体" : "技能"}</span>
         </div>
-        <div className="space-y-1.5">
-          <h2 className="line-clamp-2 text-card-title">{item.display.name}</h2>
-          <p className="line-clamp-3 min-h-[60px] text-caption leading-5 text-muted-foreground">
-            {item.display.description || "暂无说明"}
-          </p>
+        <h2 className="line-clamp-2 min-w-0 flex-1 pt-0.5 text-card-title">{item.display.name}</h2>
+        {/* 32px light-bordered icon buttons on the existing raised surface, no
+            elevated shadow; href / handler / accessible name are unchanged. */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {item.availability.can_launch ? (
+            <Button asChild variant="outline" size="icon" className="size-[32px] rounded-sm text-primary shadow-none hover:border-primary hover:bg-accent hover:text-primary" aria-label="开始使用" title="开始使用">
+              <Link href={launchHref} onClick={storeScroll}><Play className="size-4" aria-hidden="true" /></Link>
+            </Button>
+          ) : (
+            <span className="flex items-center gap-1 rounded-sm bg-surface-subtle px-2 py-1 text-caption text-muted-foreground">
+              <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+              {capabilityUnavailableLabel(item.availability.reason)}
+            </span>
+          )}
+          {detailHref ? (
+            <Button asChild variant="outline" size="icon" className="size-[32px] rounded-sm shadow-none" aria-label="查看详情" title="查看详情">
+              <Link href={detailHref} onClick={storeScroll}><Eye className="size-4" aria-hidden="true" /></Link>
+            </Button>
+          ) : null}
+          {hasMenu ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" className="size-[32px] rounded-sm shadow-none" aria-label={`管理 ${item.display.name}`}><MoreHorizontal className="size-4" aria-hidden="true" /></Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {item.lifecycle.can_edit ? (
+                  <DropdownMenuItem asChild>
+                    <Link href={`/skills/${item.skill_id}/edit?returnTo=${encodeURIComponent(returnTo)}`} onClick={storeScroll}>
+                      <Pencil className="mr-2 size-4" />编辑
+                    </Link>
+                  </DropdownMenuItem>
+                ) : null}
+                {item.lifecycle.can_share ? (
+                  <DropdownMenuItem onSelect={() => onShare(item)}><Share2 className="mr-2 size-4" />{item.relations.shared ? "取消分享" : "分享"}</DropdownMenuItem>
+                ) : null}
+                {item.lifecycle.status === "archived" ? (
+                  <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("restore", item), 0)}><RotateCcw className="mr-2 size-4" />恢复</DropdownMenuItem>
+                ) : null}
+                {item.lifecycle.can_archive ? (
+                  <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("archive", item), 0)}><Archive className="mr-2 size-4" />归档</DropdownMenuItem>
+                ) : null}
+                {item.lifecycle.can_uninstall ? (
+                  <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("uninstall", item), 0)}><PackageX className="mr-2 size-4" />卸载</DropdownMenuItem>
+                ) : null}
+                {item.lifecycle.can_delete ? (
+                  <DropdownMenuItem className="text-danger-fg" onSelect={() => setTimeout(() => onLifecycle("delete", item), 0)}><Trash2 className="mr-2 size-4" />删除</DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </div>
-      </CardHeader>
-      <CardContent className="flex-1 space-y-3 pt-0">
-        <div className="flex flex-wrap gap-1.5">
-          <Badge variant="outline">{capabilityCategoryLabel(item.display.category)}</Badge>
-          <Badge variant="outline">{capabilityUseMode(item)}</Badge>
-          {relationLabels.map((label) => <Badge key={label} variant="secondary">{label}</Badge>)}
-        </div>
-        <dl className="grid gap-2 text-caption">
-          <div className="grid grid-cols-[44px_minmax(0,1fr)] gap-2">
-            <dt className="text-muted-foreground">输入</dt>
-            <dd className="line-clamp-2 text-foreground">{capabilityInputSummary(item)}</dd>
-          </div>
-          <div className="grid grid-cols-[44px_minmax(0,1fr)] gap-2">
-            <dt className="text-muted-foreground">产出</dt>
-            <dd className="line-clamp-2 text-foreground">{capabilityOutputSummary(item)}</dd>
-          </div>
-        </dl>
-      </CardContent>
-      <CardFooter className="flex flex-wrap gap-2 border-t border-border-faint bg-surface-raised/50 px-4 py-3">
-        {item.availability.can_launch ? (
-          <Button asChild className="min-w-0 flex-1">
-            <Link href={launchHref} onClick={storeScroll}><Play className="size-4" />开始使用</Link>
-          </Button>
-        ) : (
-          <div className="flex h-9 min-w-0 flex-1 items-center justify-center rounded-md border border-border bg-surface px-3 text-caption text-muted-foreground">
-            {capabilityUnavailableLabel(item.availability.reason)}
-          </div>
-        )}
-        {detailHref ? (
-          <Button asChild variant="outline"><Link href={detailHref} onClick={storeScroll}>查看详情</Link></Button>
-        ) : null}
-        {hasMenu ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" aria-label={`管理 ${item.display.name}`}><MoreHorizontal className="size-4" /></Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {item.lifecycle.can_edit ? (
-                <DropdownMenuItem asChild>
-                  <Link href={`/skills/${item.skill_id}/edit?returnTo=${encodeURIComponent(returnTo)}`} onClick={storeScroll}>
-                    <Pencil className="mr-2 size-4" />编辑
-                  </Link>
-                </DropdownMenuItem>
-              ) : null}
-              {item.lifecycle.can_share ? (
-                <DropdownMenuItem onSelect={() => onShare(item)}><Share2 className="mr-2 size-4" />{item.relations.shared ? "取消分享" : "分享"}</DropdownMenuItem>
-              ) : null}
-              {item.lifecycle.status === "archived" ? (
-                <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("restore", item), 0)}><RotateCcw className="mr-2 size-4" />恢复</DropdownMenuItem>
-              ) : null}
-              {item.lifecycle.can_archive ? (
-                <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("archive", item), 0)}><Archive className="mr-2 size-4" />归档</DropdownMenuItem>
-              ) : null}
-              {item.lifecycle.can_uninstall ? (
-                <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("uninstall", item), 0)}><PackageX className="mr-2 size-4" />卸载</DropdownMenuItem>
-              ) : null}
-              {item.lifecycle.can_delete ? (
-                <DropdownMenuItem className="text-danger-fg" onSelect={() => setTimeout(() => onLifecycle("delete", item), 0)}><Trash2 className="mr-2 size-4" />删除</DropdownMenuItem>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-      </CardFooter>
+      </div>
+      {/* Two-line description at the 14px body centre, starting at the card's
+          own left padding so it aligns with the icon's left edge. */}
+      <p className="line-clamp-2 text-body text-muted-foreground">
+        {item.display.description || "暂无说明"}
+      </p>
     </Card>
   );
 }
@@ -318,7 +335,7 @@ function LifecycleConfirmDialog({
                   <p>确认{label.verb}「<span className="font-semibold text-foreground">{op.skillName}</span>」吗？</p>
                   {op.loadingImpact ? <p>正在加载真实影响面…</p> : null}
                   {impact ? (
-                    <div className="rounded-md border border-border-faint bg-surface-subtle p-2 text-xs">
+                    <div className="rounded-md border border-faint bg-surface-subtle p-2 text-xs">
                       历史运行 {impact.historical_run_count}，active install {impact.active_install_count}，定时任务 {impact.scheduled_task_count}，市场记录 {impact.listing_count}。
                       {blockedDelete ? <div className="mt-1 text-danger-fg">删除受阻：{impact.delete_block_reasons.join("、") || "存在依赖"}</div> : null}
                       {blockedArchive ? <div className="mt-1 text-warning-fg">当前不允许归档。</div> : null}
@@ -508,30 +525,36 @@ export function CapabilityLibraryPage() {
     category ? capabilityCategoryLabel(category) : null,
     query ? `搜索“${query}”` : null,
   ].filter((label): label is string => Boolean(label));
-  const summaryItems: Array<{
+  // 展示类型 is the only summary control left on the page. It replaces the
+  // duplicated presentation Select that used to sit in the filter row, and so
+  // it carries exactly that Select's semantics: it writes `presentation` and
+  // nothing else. Relation stays an independent axis in its own Select.
+  const presentationItems: Array<{
     label: string;
     value: number;
-    updates: Record<string, string>;
+    target: CapabilityPresentation;
     active: boolean;
   }> = [
-    { label: "全部", value: result?.facets.all ?? 0, updates: { presentation: "all", relation: "all" }, active: presentation === "all" && relation === "all" },
-    { label: "智能体", value: result?.facets.agent ?? 0, updates: { presentation: "agent", relation: "all" }, active: presentation === "agent" && relation === "all" },
-    { label: "技能", value: result?.facets.skill ?? 0, updates: { presentation: "skill", relation: "all" }, active: presentation === "skill" && relation === "all" },
-    { label: "我创建的", value: result?.facets.created ?? 0, updates: { relation: "created" }, active: relation === "created" },
-    { label: "已安装", value: result?.facets.installed ?? 0, updates: { relation: "installed" }, active: relation === "installed" },
-    { label: "全院可用", value: result?.facets.system ?? 0, updates: { relation: "system" }, active: relation === "system" },
-    { label: "已共享", value: result?.facets.shared ?? 0, updates: { relation: "shared" }, active: relation === "shared" },
+    { label: "全部", value: result?.facets.all ?? 0, target: "all", active: presentation === "all" },
+    { label: "智能体", value: result?.facets.agent ?? 0, target: "agent", active: presentation === "agent" },
+    { label: "技能", value: result?.facets.skill ?? 0, target: "skill", active: presentation === "skill" },
   ];
+  // 我创建的 / 已安装 / 全院可用 / 已共享 moved into the relation Select; the
+  // facets counts move with them so no filter value or count is lost.
+  const relationCounts: Record<CapabilityRelation, number> = {
+    all: result?.facets.all ?? 0,
+    created: result?.facets.created ?? 0,
+    installed: result?.facets.installed ?? 0,
+    system: result?.facets.system ?? 0,
+    shared: result?.facets.shared ?? 0,
+  };
 
   return (
     <>
       <Header fixed breadcrumbs={[{ label: "首页", href: "/" }, { label: title }]} />
       <Main className="space-y-5">
         <section className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-          <div>
-            <h1 className="text-page-title">{title}</h1>
-            <p className="mt-1 max-w-2xl text-body text-muted-foreground">统一查看智能体和技能；展示形态不改变底层 Skill 授权、运行和产物链路。</p>
-          </div>
+          <h1 className="text-page-title">{title}</h1>
           <div className="flex flex-wrap gap-2">
             <CapabilityManagementToolsMenu role={user?.role} productRegistryEnabled={flags.product_registry_v1} />
             {canCreate && flags.skill_market ? <Button asChild variant="outline"><Link href="/market"><Store className="size-4" />能力广场</Link></Button> : null}
@@ -541,35 +564,39 @@ export function CapabilityLibraryPage() {
           </div>
         </section>
 
-        <section aria-label="能力摘要" className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-7">
-          {summaryItems.map(({ label, value, updates, active }) => (
+        <section aria-label="能力摘要" className="flex flex-wrap items-center gap-x-6 border-b border-faint">
+          {presentationItems.map(({ label, value, target, active }) => (
             <button
               key={label}
               type="button"
               aria-label={`${label}：${value} 个能力`}
               aria-pressed={active}
-              onClick={() => updateQuery({ ...updates, page: 1 })}
-              className={`rounded-md border px-3 py-2 text-left shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${active ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/30" : "border-border bg-surface hover:bg-surface-hover"}`}
+              onClick={() => updateQuery({ presentation: target, page: 1 })}
+              className={`-mb-px flex items-center gap-2 border-b-2 px-1 pb-2.5 pt-1 text-body-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${active ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
             >
-              <span className={`block text-caption ${active ? "font-medium text-primary" : "text-muted-foreground"}`}>{label}</span>
-              <span className="text-lg font-semibold text-foreground">{value}</span>
+              <span>{label}</span>
+              <span className={`text-caption tabular-nums ${active ? "text-primary" : "text-text-tertiary"}`}>{value}</span>
             </button>
           ))}
         </section>
 
-        <section aria-label="能力筛选" className="rounded-md border border-border bg-surface p-3 shadow-sm">
-          <form onSubmit={applySearch} className="grid gap-3 xl:grid-cols-[minmax(220px,1fr)_160px_170px_180px_auto]">
+        <section aria-label="能力筛选">
+          <form onSubmit={applySearch} className="grid gap-3 xl:grid-cols-[minmax(220px,1fr)_180px_190px_auto]">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input aria-label="搜索能力" value={queryInput} onChange={(event) => setQueryInput(event.target.value)} className="pl-9" placeholder="搜索名称、说明、场景或标签" />
             </div>
-            <Select value={presentation} onValueChange={(value) => updateQuery({ presentation: value as CapabilityPresentation, page: 1 })}>
-              <SelectTrigger aria-label="按展示类型筛选"><SelectValue /></SelectTrigger>
-              <SelectContent>{PRESENTATION_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
-            </Select>
             <Select value={relation} onValueChange={(value) => updateQuery({ relation: value as CapabilityRelation, page: 1 })}>
               <SelectTrigger aria-label="按关系筛选"><SelectValue /></SelectTrigger>
-              <SelectContent>{RELATION_OPTIONS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+              <SelectContent>
+                {RELATION_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                    <span className="mx-1.5 text-text-tertiary" aria-hidden="true">·</span>
+                    {relationCounts[option.value]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
             </Select>
             <Select value={category || "all"} onValueChange={(value) => updateQuery({ category: value, page: 1 })}>
               <SelectTrigger aria-label="按分类筛选"><SelectValue /></SelectTrigger>
@@ -578,12 +605,12 @@ export function CapabilityLibraryPage() {
             <Button type="submit">搜索</Button>
           </form>
           {hasFilters ? (
-            <div role="status" aria-label="当前能力筛选" className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border-faint pt-3">
+            <div role="status" aria-label="当前能力筛选" className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-faint pt-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-caption font-medium text-foreground">当前筛选</span>
                 {activeFilterLabels.map((label) => <Badge key={label} variant="secondary">{label}</Badge>)}
               </div>
-              <Button type="button" size="sm" variant="outline" onClick={clearFilters}>清除筛选，查看全部能力</Button>
+              <Button type="button" size="sm" variant="outline" onClick={clearFilters} aria-label="清除筛选，查看全部能力">清除筛选</Button>
             </div>
           ) : null}
         </section>
@@ -593,11 +620,11 @@ export function CapabilityLibraryPage() {
         ) : error ? (
           <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center justify-between gap-3"><span>能力列表加载失败：{error}</span><Button size="sm" variant="outline" onClick={() => setReloadKey((value) => value + 1)}>重新加载</Button></AlertDescription></Alert>
         ) : loading ? (
-          <section aria-label="正在加载能力" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-[292px] rounded-md" />)}</section>
+          <section aria-label="正在加载能力" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 8 }).map((_, index) => <Skeleton key={index} className="h-[144px] rounded-md" />)}</section>
         ) : result && result.items.length > 0 ? (
           <>
             <div className="flex items-center justify-between text-caption text-muted-foreground"><span>共 {result.total} 个能力</span><span>第 {result.page} / {totalPages} 页</span></div>
-            <section aria-label="能力列表" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <section aria-label="能力列表" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
               {result.items.map((item) => <CapabilityCard key={item.skill_id} item={item} returnTo={returnTo} storeScroll={storeScroll} onShare={(value) => void handleShare(value)} onLifecycle={requestLifecycle} />)}
             </section>
             {totalPages > 1 ? (

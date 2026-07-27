@@ -429,7 +429,7 @@ export default function SkillStudioPage() {
       <Header breadcrumbs={[{ label: "创作中心" }]} />
       <Main className="flex-none space-y-6 overflow-visible">
         <section className="overflow-hidden rounded-md border border-border bg-surface shadow-sm">
-          <div className="border-b border-border-faint bg-surface-raised px-[20px] py-[16px]">
+          <div className="border-b border-faint bg-surface-raised px-[20px] py-[16px]">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h1 className="text-page-title text-foreground">创作中心</h1>

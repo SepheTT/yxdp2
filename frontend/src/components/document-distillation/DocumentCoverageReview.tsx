@@ -455,7 +455,7 @@ export function DocumentCoverageReview({
           <p className="mt-1 text-xs text-muted-foreground">{standaloneUnits.length} 项非表格内容符合当前筛选。</p>
         </div>
         {standaloneUnits.length ? (
-          <div className="divide-y">
+          <div className="divide-y divide-faint">
             {standaloneUnits.map((unit) => {
               const action = unitActions[unit.coverage_unit_id];
               const blocking = BLOCKING_STATUSES.has(unit.coverage_status);

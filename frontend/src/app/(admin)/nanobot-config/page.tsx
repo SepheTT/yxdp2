@@ -139,8 +139,8 @@ export default function NanobotConfigPage(): JSX.Element {
             IM 助手配置保存后会影响助手容器的运行配置。请确认当前操作已获授权。
           </AlertDescription>
         </Alert>
-        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
-          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+        <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
+          <div className="bg-card px-4 py-3">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h1 className="text-[23px] font-semibold tracking-tight text-foreground">IM 助手配置</h1>
@@ -150,15 +150,15 @@ export default function NanobotConfigPage(): JSX.Element {
               </div>
 
               <div className="grid gap-1.5 sm:grid-cols-3 xl:min-w-[456px]">
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-background/80 px-2 py-1 shadow-sm">
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-background/80 px-2 py-1 shadow-sm">
                   <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">容器状态</div>
                   <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{status?.running ? "正常" : "待启动"}</div>
                 </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-background/80 px-2 py-1 shadow-sm">
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-background/80 px-2 py-1 shadow-sm">
                   <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">环境变量</div>
                   <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{envData.length}</div>
                 </div>
-                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-success-border/60 bg-success-bg/60 px-2 py-1 shadow-sm">
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-success-border bg-success-bg px-2 py-1 shadow-sm">
                   <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">配置方式</div>
                   <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">文本直改</div>
                 </div>
@@ -168,7 +168,7 @@ export default function NanobotConfigPage(): JSX.Element {
         </section>
 
         <Card className="gap-0 overflow-hidden">
-          <CardHeader className="flex-row items-center justify-between border-b border-border-faint bg-secondary">
+          <CardHeader className="flex-row items-center justify-between border-b border-faint bg-secondary">
             <CardTitle className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4" />
               容器状态
@@ -195,7 +195,7 @@ export default function NanobotConfigPage(): JSX.Element {
         </Card>
 
         <Card className="gap-0 overflow-hidden">
-          <CardHeader className="border-b border-border-faint bg-secondary">
+          <CardHeader className="border-b border-faint bg-secondary">
             <CardTitle>环境变量</CardTitle>
           </CardHeader>
           <CardContent className="pt-6">
@@ -285,7 +285,7 @@ export default function NanobotConfigPage(): JSX.Element {
         </Card>
 
         <Card className="gap-0 overflow-hidden">
-          <CardHeader className="flex-row items-center justify-between border-b border-border-faint bg-secondary">
+          <CardHeader className="flex-row items-center justify-between border-b border-faint bg-secondary">
             <CardTitle className="flex items-center gap-2">
               <Bot className="h-4 w-4" />
               Agent 配置 (agents/main.md)
@@ -308,7 +308,7 @@ export default function NanobotConfigPage(): JSX.Element {
 
         {config?.mcp_servers_yaml ? (
           <Card className="gap-0 overflow-hidden">
-            <CardHeader className="border-b border-border-faint bg-secondary">
+            <CardHeader className="border-b border-faint bg-secondary">
               <CardTitle>MCP 服务配置 (只读)</CardTitle>
             </CardHeader>
             <CardContent className="pt-6">

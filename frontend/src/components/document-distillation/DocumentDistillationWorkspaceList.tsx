@@ -78,15 +78,15 @@ export function DocumentDistillationWorkspaceList({
 
   return (
     <div className="min-w-0">
-      <div className="flex items-center justify-between border-b px-5 py-3">
+      <div className="flex items-center justify-between border-b px-5 py-3 border-faint">
         <div><h2 className="text-sm font-semibold">文档与当前状态</h2><p className="mt-1 text-xs text-muted-foreground">上传后先用于原文检索；需要时再创建定向整理。</p></div>
         <Button variant="ghost" size="icon" title="刷新" onClick={onRefresh}><RefreshCw className="size-4" /></Button>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[860px] text-sm">
-          <thead className="border-b bg-surface-subtle text-left text-xs text-muted-foreground"><tr><th className="px-5 py-2 font-medium">文档</th><th className="px-3 py-2 font-medium">原文状态</th><th className="px-3 py-2 font-medium">整理目标</th><th className="px-3 py-2 font-medium">定向整理</th><th className="px-3 py-2 font-medium">当前整理结果</th><th className="px-3 py-2 font-medium">现在要做</th><th className="px-3 py-2 font-medium">更新时间</th><th className="w-12 px-3 py-2" /></tr></thead>
+          <thead className="border-b bg-surface-subtle text-left text-xs text-muted-foreground border-faint"><tr><th className="px-5 py-2 font-medium">文档</th><th className="px-3 py-2 font-medium">原文状态</th><th className="px-3 py-2 font-medium">整理目标</th><th className="px-3 py-2 font-medium">定向整理</th><th className="px-3 py-2 font-medium">当前整理结果</th><th className="px-3 py-2 font-medium">现在要做</th><th className="px-3 py-2 font-medium">更新时间</th><th className="w-12 px-3 py-2" /></tr></thead>
           <tbody>
-            {documents.map((item) => <tr key={item.document_id} className="border-b hover:bg-surface-subtle/60">
+            {documents.map((item) => <tr key={item.document_id} className="border-b hover:bg-surface-subtle/60 border-faint">
               <td className="px-5 py-3"><Link href={buildDocumentWorkbenchDocumentUrl(item.document_id, WORKSPACE_SOURCE)} className="flex items-center gap-2 font-medium hover:underline"><FileText className="size-4 text-muted-foreground" />{item.title}</Link><div className="mt-1 text-xs text-muted-foreground">{documentDistillationSourceAuthorityLabel(item.source_authority)}</div></td>
               <td className="px-3 py-3"><Badge variant={item.source_status === "ready" ? "success" : item.source_status === "processing" ? "secondary" : "warning"}>{item.source_status === "ready" ? "可问答" : item.source_status === "processing" ? "解析中" : item.chat_status === "ready" ? "旧原文可用，新版本失败" : "处理失败"}</Badge></td>
               {/* The objective the user typed, straight from the run — no new
@@ -102,9 +102,9 @@ export function DocumentDistillationWorkspaceList({
           </tbody>
         </table>
       </div>
-      {unregisteredRuns.length ? <div className="border-t">
+      {unregisteredRuns.length ? <div className="border-t border-faint">
         <div className="flex items-center gap-2 px-5 py-3"><AlertTriangle className="size-4 text-warning-fg" /><h3 className="text-sm font-medium">待整理文档</h3><span className="text-xs text-muted-foreground">历史任务登记后可继续核对；无法证明原文完整性的任务需要按当前流程重新处理。</span></div>
-        {unregisteredRuns.map((run) => <div key={run.run_id} className="flex flex-wrap items-center gap-3 border-t px-5 py-3 text-sm"><span className="font-medium">{run.source_title}</span><Badge variant={run.needs_attention ? "warning" : "secondary"}>{run.needs_attention ? "需要检查" : documentDistillationStageLabel(run.stage)}</Badge><span className="text-xs text-muted-foreground">{documentDistillationSourceAuthorityLabel(run.source_authority)}</span><Button className="ml-auto" variant="outline" size="sm" onClick={() => void register(run.run_id)}>登记文档</Button></div>)}
+        {unregisteredRuns.map((run) => <div key={run.run_id} className="flex flex-wrap items-center gap-3 border-t px-5 py-3 text-sm border-faint"><span className="font-medium">{run.source_title}</span><Badge variant={run.needs_attention ? "warning" : "secondary"}>{run.needs_attention ? "需要检查" : documentDistillationStageLabel(run.stage)}</Badge><span className="text-xs text-muted-foreground">{documentDistillationSourceAuthorityLabel(run.source_authority)}</span><Button className="ml-auto" variant="outline" size="sm" onClick={() => void register(run.run_id)}>登记文档</Button></div>)}
       </div> : null}
     </div>
   );

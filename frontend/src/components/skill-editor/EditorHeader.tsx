@@ -138,7 +138,7 @@ export default function EditorHeader({
   const evalHref = buildEvalWorkbenchHref(skill.skill_id, studioReturnHref, editorHref);
 
   return (
-    <div className="flex items-center gap-3 px-4 h-12 border-b border-border-faint bg-white sticky top-0 z-10">
+    <div className="flex items-center gap-3 px-4 h-12 border-b border-faint bg-white sticky top-0 z-10">
       <SidebarTrigger className="h-8 w-8 md:hidden shrink-0" />
 
       {/* Back button */}

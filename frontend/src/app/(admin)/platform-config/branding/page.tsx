@@ -267,7 +267,7 @@ export default function BrandingConfigPage() {
             <PageSectionCard
               title="图片与显示方式"
               description="每个图片位都可使用上传图片、系统默认或完全隐藏。切换显示方式不会删除已上传文件。"
-              contentClassName="divide-y divide-border-faint px-6"
+              contentClassName="divide-y divide-faint px-6"
             >
               <BrandImageEditor
                 id="institution-logo"

@@ -297,7 +297,7 @@ export function ChartRulePreviewButton({
           data-testid="chart-rule-preview-dialog"
           className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(760px,86vh)] sm:w-[92vw] sm:!max-w-[1100px]"
         >
-          <DialogHeader className="shrink-0 border-b border-border-faint px-6 py-4 pr-12">
+          <DialogHeader className="shrink-0 border-b border-faint px-6 py-4 pr-12">
             <DialogTitle className="truncate">{skillName || "规则清单"}</DialogTitle>
             <DialogDescription>
               直接查看这条病历质控 skill 的规则依据、全局复核逻辑和分段检查项。
@@ -315,7 +315,7 @@ export function ChartRulePreviewButton({
             </div>
           ) : (
             <Tabs defaultValue="basis" className="flex min-h-0 flex-1 flex-col gap-0">
-              <div className="shrink-0 border-b border-border-faint px-6 py-3">
+              <div className="shrink-0 border-b border-faint px-6 py-3">
                 <TabsList>
                   <TabsTrigger value="basis">规则依据</TabsTrigger>
                   <TabsTrigger value="checklists">规则清单</TabsTrigger>
@@ -358,12 +358,12 @@ export function ChartRulePreviewButton({
                           </div>
                         ) : null}
                         {preview.catalogHash ? (
-                          <div className="rounded-sm bg-secondary px-3 py-2 font-mono text-[12px] text-[#64748B] break-all">
+                          <div className="rounded-sm bg-secondary px-3 py-2 font-mono text-[12px] text-muted-foreground break-all">
                             catalog_hash: {preview.catalogHash}
                           </div>
                         ) : null}
                         {preview.sourcePath ? (
-                          <div className="rounded-sm bg-secondary px-3 py-2 font-mono text-[12px] text-[#64748B] break-all">
+                          <div className="rounded-sm bg-secondary px-3 py-2 font-mono text-[12px] text-muted-foreground break-all">
                             {preview.sourcePath}
                           </div>
                         ) : null}

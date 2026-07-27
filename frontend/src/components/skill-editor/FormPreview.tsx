@@ -146,7 +146,7 @@ export default function FormPreview({
       {Array.from(groups.entries()).map(([groupName, groupFields]) => (
         <div key={groupName || "__default"}>
           {groupName && (
-            <h4 className="text-sm font-medium text-foreground mb-2 border-b border-border-faint pb-1">
+            <h4 className="text-sm font-medium text-foreground mb-2 border-b border-faint pb-1">
               {groupName}
             </h4>
           )}

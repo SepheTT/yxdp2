@@ -56,7 +56,7 @@ function EvidenceDetails({ finding }: { finding: Record<string, unknown> }): JSX
           const locationText = evidenceLocationText(item);
           const quoteText = evidenceQuoteText(item);
           return (
-            <div key={evidenceIndex} className="rounded border border-border-faint bg-muted p-2 text-xs">
+            <div key={evidenceIndex} className="rounded border border-faint bg-muted p-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{sourceLabel}</Badge>
                 {sourceTitle ? <span className="min-w-0 break-words font-medium text-foreground">{sourceTitle}</span> : null}
@@ -81,7 +81,7 @@ export function RecordFindingsResultView({ result }: Props): JSX.Element {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-md border border-border-faint bg-card p-3">
+      <div className="rounded-md border border-faint bg-card p-3">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{displayText(result.result_schema_version)}</Badge>
           {result.status ? <Badge variant="secondary">{displayText(result.status)}</Badge> : null}
@@ -89,7 +89,7 @@ export function RecordFindingsResultView({ result }: Props): JSX.Element {
         {counts.length ? (
           <div className="mt-3 flex flex-wrap gap-2">
             {counts.map(([key, value]) => (
-              <div key={key} className="rounded border border-border-faint bg-background px-2 py-1 text-xs">
+              <div key={key} className="rounded border border-faint bg-background px-2 py-1 text-xs">
                 <span className="text-muted-foreground">{key}</span>
                 <span className="ml-2 font-semibold text-foreground">{displayText(value)}</span>
               </div>
@@ -108,7 +108,7 @@ export function RecordFindingsResultView({ result }: Props): JSX.Element {
           {records.map((record, recordIndex) => {
             const findings = recordFindingsForRecord(record);
             return (
-              <div key={`${recordTitle(record, recordIndex)}:${recordIndex}`} className="rounded-md border border-border-faint bg-background p-3">
+              <div key={`${recordTitle(record, recordIndex)}:${recordIndex}`} className="rounded-md border border-faint bg-background p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="font-medium text-foreground">{recordTitle(record, recordIndex)}</div>
                   {record.status ? <Badge variant="secondary">{displayText(record.status)}</Badge> : null}
@@ -124,7 +124,7 @@ export function RecordFindingsResultView({ result }: Props): JSX.Element {
                 {findings.length ? (
                   <div className="mt-3 space-y-2">
                     {findings.map((finding, findingIndex) => (
-                      <div key={`${findingTitle(finding, findingIndex)}:${findingIndex}`} className="rounded border border-border-faint bg-card p-3">
+                      <div key={`${findingTitle(finding, findingIndex)}:${findingIndex}`} className="rounded border border-faint bg-card p-3">
                         <div className="flex items-start gap-2">
                           <AlertCircle className="mt-0.5 size-4 shrink-0 text-warning-fg" />
                           <div className="min-w-0 flex-1">
@@ -151,14 +151,14 @@ export function RecordFindingsResultView({ result }: Props): JSX.Element {
                     ))}
                   </div>
                 ) : (
-                  <div className="mt-3 rounded border border-border-faint bg-muted p-3 text-xs text-muted-foreground">该处方未返回问题。</div>
+                  <div className="mt-3 rounded border border-faint bg-muted p-3 text-xs text-muted-foreground">该处方未返回问题。</div>
                 )}
               </div>
             );
           })}
         </div>
       ) : (
-        <div className="rounded-md border border-border-faint bg-muted p-4 text-sm text-muted-foreground">
+        <div className="rounded-md border border-faint bg-muted p-4 text-sm text-muted-foreground">
           没有 records。
         </div>
       )}

@@ -216,7 +216,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                   className={`flex min-w-0 max-w-[260px] items-center gap-2 rounded-xl border px-2.5 py-2 text-xs ${
                     attachedFile.error
                       ? "border-danger-border bg-danger-bg text-danger-fg"
-                      : "border-border-faint bg-surface-subtle text-foreground"
+                      : "border-faint bg-surface-subtle text-foreground"
                   }`}
                 >
                   {attachedFile.error ? (
@@ -374,7 +374,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     )}
 
                     {activeSkills.length > 0 && (
-                      <div className={models.length > 0 ? "mt-2 border-t border-border-faint pt-2" : ""}>
+                      <div className={models.length > 0 ? "mt-2 border-t border-faint pt-2" : ""}>
                         <div className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                           插入能力提示
                         </div>

@@ -1,0 +1,431 @@
+{
+  "home": {
+    "url": "/",
+    "finalUrl": "http://127.0.0.1:3200/",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "chat": {
+    "url": "/chat",
+    "finalUrl": "http://127.0.0.1:3200/chat",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "chat-session": {
+    "url": "/chat/2df460c2-5350-4b57-8408-5a5610be8d39",
+    "finalUrl": "http://127.0.0.1:3200/chat/2df460c2-5350-4b57-8408-5a5610be8d39",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      },
+      {
+        "tag": "BLOCKQUOTE",
+        "cls": "",
+        "side": "Left"
+      },
+      {
+        "tag": "BLOCKQUOTE",
+        "cls": "",
+        "side": "Left"
+      },
+      {
+        "tag": "BLOCKQUOTE",
+        "cls": "",
+        "side": "Left"
+      },
+      {
+        "tag": "TR",
+        "cls": "",
+        "side": "Bottom"
+      },
+      {
+        "tag": "BLOCKQUOTE",
+        "cls": "",
+        "side": "Left"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "my-skills": {
+    "url": "/my-skills",
+    "finalUrl": "http://127.0.0.1:3200/my-skills",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "market": {
+    "url": "/market",
+    "finalUrl": "http://127.0.0.1:3200/market",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "agents": {
+    "url": "/agents",
+    "finalUrl": "http://127.0.0.1:3200/my-skills?presentation=agent",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": [
+      "warning: Skipping auto-scroll behavior due to `position: sticky` or `position: fixed` on element: JSHandle@node"
+    ]
+  },
+  "agents-detail": {
+    "url": "/agents/18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
+    "finalUrl": "http://127.0.0.1:3200/agents/18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": [
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ]
+  },
+  "library": {
+    "url": "/library",
+    "finalUrl": "http://127.0.0.1:3200/library",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "scheduled-tasks": {
+    "url": "/scheduled-tasks",
+    "finalUrl": "http://127.0.0.1:3200/scheduled-tasks",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "scheduled-task-detail": {
+    "url": "/scheduled-tasks/none-available",
+    "finalUrl": "http://127.0.0.1:3200/scheduled-tasks/none-available",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": [
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ]
+  },
+  "skill-runs": {
+    "url": "/skill-runs",
+    "finalUrl": "http://127.0.0.1:3200/skill-runs",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "skill-run-detail": {
+    "url": "/skill-runs/run-cb8857da84764e549f8777b7d294bf77",
+    "finalUrl": "http://127.0.0.1:3200/skill-runs/run-cb8857da84764e549f8777b7d294bf77",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "skill-legacy": {
+    "url": "/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
+    "finalUrl": "http://127.0.0.1:3200/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "skill-case": {
+    "url": "/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/case",
+    "finalUrl": "http://127.0.0.1:3200/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/case",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "skill-chat": {
+    "url": "/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/chat",
+    "finalUrl": "http://127.0.0.1:3200/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/chat",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": [
+      "error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)",
+      "error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    ]
+  },
+  "skill-run": {
+    "url": "/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/run",
+    "finalUrl": "http://127.0.0.1:3200/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/run",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": []
+  },
+  "skill-workspace": {
+    "url": "/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/workspace",
+    "finalUrl": "http://127.0.0.1:3200/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/chat",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": [
+      "warning: Skipping auto-scroll behavior due to `position: sticky` or `position: fixed` on element: JSHandle@node",
+      "error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)",
+      "error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"
+    ]
+  },
+  "skill-run-compat": {
+    "url": "/skill-run/18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
+    "finalUrl": "http://127.0.0.1:3200/skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/run",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": [
+      "warning: Skipping auto-scroll behavior due to `position: sticky` or `position: fixed` on element: JSHandle@node"
+    ]
+  },
+  "eval-iteration": {
+    "url": "/skill-studio/eval/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/iterations/none-available",
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/eval/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/iterations/none-available",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": [
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ]
+  },
+  "skill-package-detail": {
+    "url": "/skill-packages/none-available",
+    "finalUrl": "http://127.0.0.1:3200/skill-packages/none-available",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-da",
+        "side": "Right"
+      }
+    ],
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "sw": 1440,
+      "iw": 1440
+    },
+    "console": [
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ]
+  }
+}

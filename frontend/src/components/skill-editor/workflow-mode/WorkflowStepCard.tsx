@@ -201,10 +201,10 @@ export function WorkflowStepCard({
   const directReferenceSummary = formatReferenceConsumerPreview(directReferenceConsumers);
   const outputKeyReferenceSummary = formatReferenceConsumerPreview(outputKeyConsumers);
   const cardClassName = hasErrors
-    ? "border-danger-border/70 bg-card shadow-sm"
+    ? "border-danger-border bg-card shadow-sm"
     : hasWarnings
-      ? "border-warning-border/70 bg-card shadow-sm"
-      : "border-border-faint bg-card shadow-sm";
+      ? "border-warning-border bg-card shadow-sm"
+      : "border-faint bg-card shadow-sm";
 
   const defaultOverflowItems: WorkflowCardActionItem[] = [
     { key: "reset", label: "清空配置", onClick: onReset },
@@ -221,11 +221,11 @@ export function WorkflowStepCard({
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="h-5 rounded-md border-border-faint px-2 text-[10px] text-muted-foreground">
+              <Badge variant="outline" className="h-5 rounded-md border-faint px-2 text-[10px] text-muted-foreground">
                 {label}
               </Badge>
               {step.outputKey.trim() ? (
-                <Badge variant="outline" className="h-5 rounded-md border-border-faint px-2 text-[10px] text-muted-foreground">
+                <Badge variant="outline" className="h-5 rounded-md border-faint px-2 text-[10px] text-muted-foreground">
                   结果 {step.outputKey.trim()}
                 </Badge>
               ) : null}
@@ -249,7 +249,7 @@ export function WorkflowStepCard({
                 {skillOption?.clinical_intent ? (
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border-faint bg-secondary/80 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-secondary">
+                      <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-md border border-faint bg-secondary/80 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-secondary">
                         <Info className="h-3 w-3" />
                         用途
                       </button>
@@ -263,7 +263,7 @@ export function WorkflowStepCard({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1 rounded-lg border border-border-faint bg-secondary/70 p-0.5">
+          <div className="flex shrink-0 items-center gap-1 rounded-lg border border-faint bg-secondary/70 p-0.5">
             {detailLevel === "quick" && onOpenFullDetail ? (
               <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={onOpenFullDetail}>
                 完整编辑
@@ -366,7 +366,7 @@ export function WorkflowStepCard({
             后续步骤可以用 <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{"{{vars.case_summary}}"}</code> 引用这一步的结果。
           </p>
         {step.outputKey.trim() && outputKeyConsumers.length > 0 ? (
-            <div className="rounded-lg border border-info-border bg-info-bg/20 px-3 py-2 text-xs leading-5 text-info-fg">
+            <div className="rounded-lg border border-info-border bg-info-bg px-3 py-2 text-xs leading-5 text-info-fg">
               结果标识 <code className="rounded bg-background px-1 py-0.5 text-[11px]">{step.outputKey.trim()}</code>
               {" "}已被 {outputKeyConsumers.length} 处引用：{outputKeyReferenceSummary}
             </div>
@@ -412,7 +412,7 @@ export function WorkflowStepCard({
               onInsert={(token) => onUpdate({ inputTemplate: appendTemplateToken(step.inputTemplate, token) })}
             />
             {advancedReferenceCount > 0 ? (
-              <div className="rounded-lg border border-info-border bg-info-bg/20 px-3 py-2 text-xs leading-5 text-info-fg">
+              <div className="rounded-lg border border-info-border bg-info-bg px-3 py-2 text-xs leading-5 text-info-fg">
                 当前模板使用了 {advancedReferenceCount} 个上游结果或字段。
               </div>
             ) : null}
@@ -422,7 +422,7 @@ export function WorkflowStepCard({
         {step.inputMode === "template" && detailLevel === "quick" ? (
           <div className="space-y-2">
             <label className="text-xs font-medium text-muted-foreground">模板摘要</label>
-            <div className="rounded-xl border border-border-faint bg-secondary px-3 py-2">
+            <div className="rounded-xl border border-faint bg-secondary px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline">{getInputModeLabel(step.inputMode)}</Badge>
                 {advancedReferenceCount > 0 ? (
@@ -437,13 +437,13 @@ export function WorkflowStepCard({
         ) : null}
 
         {directReferenceConsumers.length > 0 ? (
-          <div className="rounded-lg border border-info-border bg-info-bg/20 px-3 py-2 text-xs leading-5 text-info-fg">
+          <div className="rounded-lg border border-info-border bg-info-bg px-3 py-2 text-xs leading-5 text-info-fg">
             后续 {directReferenceConsumers.length} 步依赖当前结果：{directReferenceSummary}
           </div>
         ) : null}
 
         {hasErrors ? (
-          <div className="rounded-lg border border-danger-border bg-danger-bg/80 px-3 py-2 text-xs leading-5 text-danger-fg">
+          <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs leading-5 text-danger-fg">
             {errors.map((message) => (
               <p key={message}>{message}</p>
             ))}
@@ -451,7 +451,7 @@ export function WorkflowStepCard({
         ) : null}
 
         {hasWarnings ? (
-          <div className="rounded-lg border border-warning-border bg-warning-bg/80 px-3 py-2 text-xs leading-5 text-warning-fg">
+          <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
             {warnings.map((message) => (
               <p key={message}>{message}</p>
             ))}

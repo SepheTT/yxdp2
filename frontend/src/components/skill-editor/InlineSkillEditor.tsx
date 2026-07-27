@@ -383,7 +383,7 @@ export default function InlineSkillEditor({
           <div className="flex items-center gap-2 shrink-0 ml-2">
             <Button
               size="sm"
-              className="h-7 bg-warning text-white hover:bg-warning/90"
+              className="h-7 bg-warning text-white hover:bg-warning-fg"
               onClick={handleAcceptRefresh}
             >
               加载最新

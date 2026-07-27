@@ -885,10 +885,10 @@ function buildVisualSignature(graph: PositionedGraph): string {
 }
 
 const toneClasses: Record<DisplayCanvasNodeData["tone"], string> = {
-  start: "border-emerald-200 bg-[linear-gradient(180deg,rgba(236,253,245,0.92),rgba(255,255,255,0.98))] text-foreground",
-  skill: "border-border-faint bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.96))] text-foreground",
-  condition: "border-sky-200 bg-[linear-gradient(180deg,rgba(239,246,255,0.94),rgba(255,255,255,0.98))] text-foreground",
-  end: "border-amber-200 bg-[linear-gradient(180deg,rgba(255,251,235,0.94),rgba(255,255,255,0.98))] text-foreground",
+  start: "border-success-border bg-success-bg text-foreground",
+  skill: "border-faint bg-card text-foreground",
+  condition: "border-info-border bg-info-bg text-foreground",
+  end: "border-warning-border bg-warning-bg text-foreground",
 };
 
 const FlowNodeCard = memo(function FlowNodeCard({
@@ -913,15 +913,15 @@ const FlowNodeCard = memo(function FlowNodeCard({
         toneClasses[data.tone],
         data.emphasis === "muted" ? "opacity-40 saturate-75" : "hover:-translate-y-0.5 hover:shadow-md",
         selected && feedbackSummary
-          ? "ring-2 ring-amber-500/55 shadow-md"
+          ? "ring-2 ring-warning shadow-md"
           : selected
-            ? "ring-2 ring-primary/45 shadow-md"
+            ? "ring-2 ring-primary shadow-md"
             : data.runtime?.status === "running"
-              ? "ring-2 ring-info/40 shadow-md"
+              ? "ring-2 ring-info shadow-md"
               : data.runtime?.status === "success"
-                ? "ring-2 ring-success/30"
+                ? "ring-2 ring-success"
                 : (data.runtime?.status === "failed" || data.runtime?.status === "error")
-                  ? "ring-2 ring-danger/35"
+                  ? "ring-2 ring-danger"
                   : "ring-0",
       )}
     >
@@ -977,7 +977,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
         </div>
 
         <div className="flex items-start gap-2">
-          <div className="mt-0.5 shrink-0 rounded-md border border-border-faint bg-background/70 p-1 text-muted-foreground">
+          <div className="mt-0.5 shrink-0 rounded-md border border-faint bg-background/70 p-1 text-muted-foreground">
             {data.tone === "start" ? <Play className="h-3.5 w-3.5 text-success-fg" /> : null}
             {data.tone === "skill" ? <Boxes className="h-3.5 w-3.5 text-muted-foreground" /> : null}
             {data.tone === "condition" ? <GitBranch className="h-3.5 w-3.5 text-info-fg" /> : null}
@@ -1010,7 +1010,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
             </span>
           ) : null}
           {data.runtime.current ? (
-            <span className="rounded-md border border-info-border bg-info-bg/70 px-2 py-0.5 text-[10px] font-medium text-info-fg">
+            <span className="rounded-md border border-info-border bg-info-bg px-2 py-0.5 text-[10px] font-medium text-info-fg">
               当前焦点
             </span>
           ) : null}
@@ -1035,7 +1035,7 @@ const FlowNodeCard = memo(function FlowNodeCard({
           <button
             type="button"
             aria-label={data.label ? `${data.label} 后插入步骤` : "后插入步骤"}
-            className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-border-faint bg-background/80 text-muted-foreground transition-colors hover:border-info/70 hover:bg-info-bg/25 hover:text-info-fg"
+            className="flex h-6 w-6 items-center justify-center rounded-full border border-dashed border-faint bg-background/80 text-muted-foreground transition-colors hover:border-info-border hover:bg-info-bg hover:text-info-fg"
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -1066,9 +1066,9 @@ const FlowActionNode = memo(function FlowActionNode({
     <div
       className={cn(
         "flex items-center justify-center rounded-full border border-dashed transition-all duration-150",
-        dragOver ? "h-9 w-9 border-2 border-info/60 bg-info-bg/40 shadow-md scale-105" : "h-7 w-7",
-        data.emphasis === "muted" ? "border-border-faint bg-background/80 opacity-35 saturate-50" : "border-border-faint bg-background/90 shadow-sm hover:border-info/40 hover:bg-info-bg/15 hover:shadow",
-        !dragOver && canDropCatalogSkill ? "border-info-border/60" : "",
+        dragOver ? "h-9 w-9 border-2 border-info-border bg-info-bg shadow-md scale-105" : "h-7 w-7",
+        data.emphasis === "muted" ? "border-faint bg-background/80 opacity-35 saturate-50" : "border-faint bg-background/90 shadow-sm hover:border-info-border hover:bg-info-bg hover:shadow",
+        !dragOver && canDropCatalogSkill ? "border-info-border" : "",
       )}
       onDragOver={(event) => {
         if (!canDropCatalogSkill) return;
@@ -1293,16 +1293,12 @@ export function WorkflowCanvas({
         ...edge,
         animated: isActive,
         style: {
-          stroke: isActive
-            ? "hsl(var(--info))"
-            : isDimmed
-              ? "rgba(82, 82, 91, 0.72)"
-              : "rgba(82, 82, 91, 0.58)",
+          stroke: isActive ? "var(--info)" : "var(--border-loud)",
           strokeWidth: isActive ? 2.5 : isDimmed ? 1.8 : 1.5,
           opacity: isDimmed ? 0.68 : 1,
         },
         labelStyle: {
-          fill: isActive ? "hsl(var(--info-fg))" : "rgba(82, 82, 91, 0.78)",
+          fill: isActive ? "var(--info-fg)" : "var(--text-secondary)",
           fontWeight: isActive ? 700 : 500,
         },
       };
@@ -1437,7 +1433,7 @@ export function WorkflowCanvas({
 
   return (
     <div className="flex h-full flex-col gap-3" tabIndex={0} onKeyDown={handleCanvasKeyDown}>
-      <div className="shrink-0 flex flex-wrap items-center gap-1.5 rounded-lg border border-border-faint bg-secondary/55 px-3 py-2">
+      <div className="shrink-0 flex flex-wrap items-center gap-1.5 rounded-lg border border-faint bg-secondary/55 px-3 py-2">
         <Badge variant="success" className="h-5 rounded-md px-2 text-[10px]">开始</Badge>
         <Badge variant="secondary" className="h-5 rounded-md px-2 text-[10px]">子技能</Badge>
         <Badge variant="info" className="h-5 rounded-md px-2 text-[10px]">条件</Badge>
@@ -1466,7 +1462,7 @@ export function WorkflowCanvas({
           </Button>
         </div>
       </div>
-      <div className="shrink-0 flex flex-wrap items-center gap-2 rounded-lg border border-border-faint bg-secondary/40 px-3 py-2">
+      <div className="shrink-0 flex flex-wrap items-center gap-2 rounded-lg border border-faint bg-secondary/40 px-3 py-2">
         <span className="text-xs font-medium text-muted-foreground">路径聚焦</span>
         {focusControls.map((control) => (
           <Button
@@ -1490,7 +1486,7 @@ export function WorkflowCanvas({
         </span>
       </div>
       {focusPathLanes.length > 0 ? (
-        <div className="space-y-1.5 rounded-lg border border-border-faint bg-background/90 px-3 py-2.5">
+        <div className="space-y-1.5 rounded-lg border border-faint bg-background/90 px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-medium text-muted-foreground">当前焦点路径</span>
             <span className="text-xs text-muted-foreground">点击任意节点可直接切换检查器目标</span>
@@ -1523,7 +1519,7 @@ export function WorkflowCanvas({
           ))}
         </div>
       ) : null}
-      <div className="min-h-0 flex-1 overflow-hidden rounded-[12px] border border-border-faint bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.98))]">
+      <div className="min-h-0 flex-1 overflow-hidden rounded-[12px] border border-faint bg-card">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -1568,7 +1564,7 @@ export function WorkflowCanvas({
           <MiniMap
             pannable
             zoomable
-            className="!rounded-lg !border !border-border-faint !bg-background/95 !shadow-sm"
+            className="!rounded-lg !border !border-faint !bg-background/95 !shadow-sm"
             nodeColor={(node) => {
               if (node.type === "start") return "var(--success)";
               if (node.type === "condition") return "var(--info)";
@@ -1576,7 +1572,7 @@ export function WorkflowCanvas({
               return "var(--foreground)";
             }}
           />
-          <Controls className="!rounded-lg !border !border-border-faint !bg-background/95 !shadow-sm" showInteractive={false} />
+          <Controls className="!rounded-lg !border !border-faint !bg-background/95 !shadow-sm" showInteractive={false} />
           <Background gap={20} size={1} color="rgba(148,163,184,0.14)" />
         </ReactFlow>
       </div>

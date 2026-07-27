@@ -97,7 +97,7 @@ export function SkillConfigPanel({
             `general` scope 不使用 `required_case_views`。
           </p>
         ) : (
-          <div className="space-y-2 rounded-md border px-3 py-3">
+          <div className="space-y-2 rounded-md border px-3 py-3 border-faint">
             {REQUIRED_CASE_VIEW_OPTIONS.map((view) => {
               const id = `required-case-view-${view}`;
               return (
@@ -127,7 +127,7 @@ export function SkillConfigPanel({
             声明这个能力运行时依赖哪些资源类型，不等同于运行页一定要手选。
           </p>
         </div>
-        <div className="space-y-2 rounded-md border px-3 py-3">
+        <div className="space-y-2 rounded-md border px-3 py-3 border-faint">
           {REQUIRED_ASSET_OPTIONS.map((asset) => {
             const id = `required-asset-${asset}`;
             return (
@@ -169,7 +169,7 @@ export function SkillConfigPanel({
           />
         </div>
 
-        <div className="space-y-4 rounded-md border px-3 py-3">
+        <div className="space-y-4 rounded-md border px-3 py-3 border-faint">
           {!derivedViews.enabled ? (
             <p className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
               当前总开关已关闭，下面的派生视图配置会保留但不会在运行时生效。

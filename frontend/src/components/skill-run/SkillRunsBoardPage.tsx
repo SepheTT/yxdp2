@@ -439,7 +439,7 @@ export function SkillRunsBoardPage(): JSX.Element {
       </Header>
       <Main>
         <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
-          <nav aria-label="任务分类" className="flex flex-wrap items-center gap-2 rounded-md border border-border-faint bg-card p-2">
+          <nav aria-label="任务分类" className="flex flex-wrap items-center gap-2 rounded-md border border-faint bg-card p-2">
             <Button size="sm" aria-current="page">运行记录</Button>
             {schedulerEnabled ? <Button variant="ghost" size="sm" asChild><Link href="/scheduled-tasks">计划执行</Link></Button> : null}
             <span className="ml-auto px-2 text-caption-light text-muted-foreground">运行记录展示实际执行；计划执行继续使用现有计划任务页面。</span>
@@ -562,7 +562,7 @@ export function SkillRunsBoardPage(): JSX.Element {
               </div>
             ) : (
               <>
-                <div className="border-b border-border-faint px-[20px] py-[12px]">
+                <div className="border-b border-faint px-[20px] py-[12px]">
                   <div className="flex flex-wrap items-center gap-2 text-caption-light text-muted-foreground">
                     <span>当前页 {visibleItems.length} 条</span>
                     {sortKey ? (
@@ -787,7 +787,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                   </Table>
                 </div>
 
-                <div className="border-t border-border-faint px-[12px]">
+                <div className="border-t border-faint px-[12px]">
                   <DataTablePagination
                     page={query.page ?? 1}
                     pageSize={query.page_size ?? 10}

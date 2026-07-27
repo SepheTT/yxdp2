@@ -715,7 +715,7 @@ export default function FileDetailPanel({
                   <AlertDialogFooter>
                     <AlertDialogCancel>取消</AlertDialogCancel>
                     <AlertDialogAction
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                      className="bg-destructive text-destructive-foreground hover:bg-danger-fg"
                       onClick={() => void handleDelete()}
                     >
                       删除

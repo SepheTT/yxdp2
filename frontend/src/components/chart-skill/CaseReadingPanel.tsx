@@ -303,7 +303,7 @@ export function CaseReadingPanel({ authoring, resolvedSources, onSectionSchemaCh
                   {/* Checklist category */}
                   {section.checklist_category && (
                     <div className="text-xs text-muted-foreground">
-                      <CheckCircle2 className="inline h-3 w-3 text-green-500 mr-1" />
+                      <CheckCircle2 className="inline h-3 w-3 text-success mr-1" />
                       关联检查表：{section.checklist_category}
                     </div>
                   )}

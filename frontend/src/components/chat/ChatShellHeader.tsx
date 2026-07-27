@@ -36,7 +36,7 @@ export function ChatShellHeader() {
   const [accountDialogOpen, setAccountDialogOpen] = useState(false);
 
   return (
-    <header className="border-b border-border-faint bg-background/90 backdrop-blur-md">
+    <header className="border-b border-faint bg-surface-raised">
       <div className="flex h-14 items-center gap-3 px-4 md:px-5">
         <div className="pl-12 md:pl-0" aria-hidden="true" />
 
