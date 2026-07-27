@@ -207,6 +207,49 @@ test("short default agent chat_inline text renders once without a derived summar
   assert(!view.summary);
 });
 
+test("registered child file keeps chat text and adds a session-files action", () => {
+  const output = "子技能已完成，文件已生成。";
+  const message: MessageLike = {
+    id: "m-child-file",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "tool-child-file",
+          toolName: "default_agent",
+          state: "result",
+          result: toolResult({
+            output,
+            output_format: "text",
+            answer_surface: "chat_inline",
+            artifacts: [],
+            artifact_metas: [],
+            answer_projection: undefined,
+            session_files: [{
+              artifact_id: "art-pptx-1",
+              title: "宇宙的意义.pptx",
+              source_run_id: "child-run-1",
+            }],
+            session_files_auto_open: true,
+          }),
+        },
+      },
+      { type: "text", text: output },
+    ],
+  };
+
+  const view = derive(message);
+
+  assert(view.kind === "text_result");
+  assert(view.bodies.length === 1);
+  assert(view.bodies[0].content === output);
+  assert(view.actions.length === 1);
+  assert(view.actions[0].kind === "open_session_files");
+  assert(view.actions[0].label === "会话文件");
+  assert(view.sessionFilesAutoOpenKey === "session-files:art-pptx-1");
+});
+
 test("short structured chat_inline markdown does not add a stripped list summary", () => {
   const output = [
     "你好！😊 沙箱一切正常，随时可以为你效劳。",
@@ -984,6 +1027,119 @@ test("a recovered protocol incident keeps the turn successful and shows one neut
   assert(
     view.activityDetails.some((item) => item.key === "tool-1:protocol-recovered" && item.title === "已自动恢复"),
     "expected the neutral recovered detail",
+  );
+});
+
+test("an exact failed tool retry that later succeeds does not mark the final result partial", () => {
+  const commandArgs = { command: "python3 /work/generate_ppt.py", cwd: "/work" };
+  const { message, progress } = protocolIncidentMessage({
+    id: "m-execution-recovered",
+    traceSteps: [
+      { tool: "execute_command", result_preview: "{\"ok\": false}" },
+      { tool: "write_file", result_preview: "{\"ok\": true}" },
+      { tool: "execute_command", result_preview: "{\"ok\": true}" },
+    ],
+    warnings: [],
+    events: [
+      {
+        seq: 1,
+        event_type: "tool_call_started",
+        status: "running",
+        label: "execute_command",
+        payload: { tool: "execute_command", args: commandArgs },
+      },
+      {
+        seq: 2,
+        event_type: "tool_call_failed",
+        status: "error",
+        label: "execute_command",
+        payload: { tool: "execute_command", ok: false, display_summary: "generate_ppt.py" },
+      },
+      {
+        seq: 3,
+        event_type: "tool_call_started",
+        status: "running",
+        label: "execute_command",
+        payload: { tool: "execute_command", args: commandArgs },
+      },
+      {
+        seq: 4,
+        event_type: "tool_call_finished",
+        status: "done",
+        label: "execute_command",
+        payload: { tool: "execute_command", ok: true, display_summary: "generate_ppt.py" },
+      },
+      {
+        seq: 5,
+        event_type: "completed",
+        status: "done",
+        label: "执行完成",
+      },
+    ],
+  });
+  const view = derive(message, { progress });
+
+  assert(view.status === "success", `unexpected status: ${view.status}`);
+  assert(view.warnings.length === 0, `unexpected warnings: ${JSON.stringify(view.warnings)}`);
+  assert(
+    view.activityDetails.some(
+      (item) => item.key === "tool-1:execution-recovered"
+        && item.title === "已自动恢复"
+        && item.summary === "失败步骤重试后已成功",
+    ),
+    "expected a neutral execution recovery detail",
+  );
+});
+
+test("a later success with different tool arguments does not hide the earlier failure", () => {
+  const { message, progress } = protocolIncidentMessage({
+    id: "m-execution-not-recovered",
+    traceSteps: [],
+    warnings: [],
+    events: [
+      {
+        seq: 1,
+        event_type: "tool_call_started",
+        status: "running",
+        label: "execute_command",
+        payload: {
+          tool: "execute_command",
+          args: { command: "python3 /work/first.py", cwd: "/work" },
+        },
+      },
+      {
+        seq: 2,
+        event_type: "tool_call_failed",
+        status: "error",
+        label: "execute_command",
+        payload: { tool: "execute_command", ok: false, display_summary: "first.py" },
+      },
+      {
+        seq: 3,
+        event_type: "tool_call_started",
+        status: "running",
+        label: "execute_command",
+        payload: {
+          tool: "execute_command",
+          args: { command: "python3 /work/second.py", cwd: "/work" },
+        },
+      },
+      {
+        seq: 4,
+        event_type: "tool_call_finished",
+        status: "done",
+        label: "execute_command",
+        payload: { tool: "execute_command", ok: true, display_summary: "second.py" },
+      },
+    ],
+  });
+  const view = derive(message, { progress });
+
+  assert(view.status === "partial_success", `unexpected status: ${view.status}`);
+  assert(view.warnings.length > 0, "the different failed invocation must remain visible");
+  assert(
+    !view.activityDetails.some((item) => item.key === "tool-1:execution-recovered"),
+    "different arguments must not be paired as a recovery",
   );
 });
 

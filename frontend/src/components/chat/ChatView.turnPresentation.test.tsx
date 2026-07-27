@@ -35,7 +35,7 @@ Object.defineProperty(globalThis, "fetch", {
 });
 
 async function main() {
-  const { cleanup, render } = await import("@testing-library/react");
+  const { cleanup, render, waitFor } = await import("@testing-library/react");
   const { MessageBubble } = await import("./ChatView");
 
   const baseProps = {
@@ -195,6 +195,68 @@ async function main() {
   assert.equal(selection.container.querySelectorAll("[data-assistant-primary-surface]").length, 1);
   assert.equal(selection.container.querySelectorAll("[data-testid='assistant-turn-capability-selection']").length, 1);
   assert.equal((selection.container.textContent?.match(/请选择一个能力继续/g) || []).length, 1);
+  cleanup();
+
+  let sessionFilesOpened = 0;
+  const generatedFileMessage = {
+    id: "message-generated-file",
+    role: "assistant" as const,
+    content: "文件已生成。",
+    parts: [
+      {
+        type: "tool-invocation" as const,
+        toolInvocation: {
+          toolCallId: "tool-generated-file",
+          toolName: "default_agent",
+          args: {},
+          state: "result" as const,
+          result: JSON.stringify({
+            run_id: "parent-run",
+            output: "文件已生成。",
+            output_format: "text",
+            answer_surface: "chat_inline",
+            session_files: [{
+              artifact_id: "art-pptx-1",
+              title: "宇宙的意义.pptx",
+              source_run_id: "child-run",
+            }],
+            session_files_auto_open: true,
+          }),
+        },
+      },
+      { type: "text" as const, text: "文件已生成。" },
+    ],
+  };
+  const generated = render(
+    <MessageBubble
+      {...baseProps}
+      message={generatedFileMessage}
+      chatStatus="ready"
+      isLatestAssistantMessage
+      isInitialHistoryMessage={false}
+      hydratedRef={{ current: true }}
+      autoOpenedSessionFilesRef={{ current: new Set<string>() }}
+      onOpenSessionFiles={() => { sessionFilesOpened += 1; }}
+    />,
+  );
+  assert.ok(generated.getByRole("button", { name: "会话文件" }));
+  await waitFor(() => assert.equal(sessionFilesOpened, 1));
+  cleanup();
+
+  render(
+    <MessageBubble
+      {...baseProps}
+      message={generatedFileMessage}
+      chatStatus="ready"
+      isLatestAssistantMessage
+      isInitialHistoryMessage
+      hydratedRef={{ current: true }}
+      autoOpenedSessionFilesRef={{ current: new Set<string>() }}
+      onOpenSessionFiles={() => { sessionFilesOpened += 1; }}
+    />,
+  );
+  await new Promise((resolve) => window.setTimeout(resolve, 0));
+  assert.equal(sessionFilesOpened, 1);
   cleanup();
 
   console.log("ChatView turn presentation tests passed");

@@ -1488,18 +1488,24 @@ def _build_orchestration_tools_prompt(tool_schemas: list[dict] | None) -> str:
         "除宿主提供的结构化目标外，执行型请求必须先完成 list_skills，并等待结果进入下一轮消息。\n"
         "- run_skill 只接受精确 skill_id；名称不是调用依据。多候选或需要确认时，"
         "request_skill_selection 只能提交已交付候选的子集。\n"
+        "- list_skills 已交付非空候选时，不得改用 write_file、execute_command 等原生执行工具；"
+        "必须通过 run_skill 或 request_skill_selection 完成能力决策。只有完整发现结果为空时才可原生执行。\n"
         "- 子 Skill 会作为独立 general_run 执行，并保留自己的权限、证据门禁、launch contract 和产物规则；"
         "不要把子 Skill 的结果伪装成你自己直接验证过的事实。\n"
         "- run_skill 有很小的次数预算；相同 Skill 的重复调用也会消耗预算。\n"
     )
 
 
-def _capability_decision_retry_tool_schemas(runtime_tool_set: RuntimeToolSet) -> list[dict[str, Any]]:
+def _capability_decision_retry_tool_schemas(
+    runtime_tool_set: RuntimeToolSet,
+    decision_state: Any,
+) -> list[dict[str, Any]]:
     """Expose only tools that can commit the delivered capability decision."""
     allowed_names = {REQUEST_SKILL_SELECTION_TOOL_NAME, RUN_SKILL_TOOL_NAME}
-    for name, spec in runtime_tool_set.spec_table.items():
-        if spec.side_effect and spec.realm is not Realm.RUN_STATE:
-            allowed_names.add(name)
+    if not decision_state.delivered_candidates:
+        for name, spec in runtime_tool_set.spec_table.items():
+            if spec.side_effect and spec.realm is not Realm.RUN_STATE:
+                allowed_names.add(name)
     return [
         schema
         for schema in runtime_tool_set.schemas
@@ -1527,7 +1533,7 @@ def _capability_decision_retry_prompt(decision_state: Any) -> str:
         "唯一适配且 can_auto_select=true 时调用 run_skill；"
         "多个适配候选时调用 request_skill_selection(reason=\"ambiguous\")；"
         "需要用户确认时调用 request_skill_selection(reason=\"confirmation_required\")；"
-        "没有适配候选时调用合适的原生执行工具。"
+        "只要候选非空就不得调用原生执行工具；只有没有候选时才调用合适的原生执行工具。"
     )
 
 
@@ -3687,7 +3693,10 @@ def run_tool_runtime_agent(
                     and decision_state.phase == "delivered"
                     and not decision_state.decision_path_committed
                 ):
-                    round_tool_schemas = _capability_decision_retry_tool_schemas(runtime_tool_set)
+                    round_tool_schemas = _capability_decision_retry_tool_schemas(
+                        runtime_tool_set,
+                        decision_state,
+                    )
                 emit(
                     "llm_round_started",
                     "running",

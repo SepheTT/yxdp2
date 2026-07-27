@@ -14,6 +14,7 @@ import {
   isHiddenPinnedRunSkillPart,
   isStoredHtmlArtifact,
   parseRunSkillResult,
+  sessionFilesFromRunSkillResult,
   type RunSkillResultPayload,
 } from "./run-skill-artifacts";
 import type { ArtifactMeta } from "./api";
@@ -55,6 +56,57 @@ test("parseRunSkillResult parses JSON strings", () => {
   const parsed = parseRunSkillResult('{"skill_name":"demo","output":"# hi","output_format":"markdown"}');
   assert(parsed?.skill_name === "demo");
   assert(parsed?.output_format === "markdown");
+});
+
+test("sessionFilesFromRunSkillResult reads the stable child-file contract", () => {
+  const files = sessionFilesFromRunSkillResult({
+    session_files: [{
+      artifact_id: "art-pptx-1",
+      title: "宇宙的意义.pptx",
+      source_run_id: "child-run-1",
+      source_artifact_path: "宇宙的意义.pptx",
+      size_bytes: 208604,
+    }],
+  });
+  assertDeepEqual(files, [{
+    artifactId: "art-pptx-1",
+    title: "宇宙的意义.pptx",
+    sourceRunId: "child-run-1",
+    sourceArtifactPath: "宇宙的意义.pptx",
+    sizeBytes: 208604,
+  }]);
+});
+
+test("sessionFilesFromRunSkillResult supports persisted legacy terminal traces", () => {
+  const files = sessionFilesFromRunSkillResult({
+    trace: {
+      terminal_result: {
+        terminal_reason: "child_skill_success",
+        status: "success",
+        child_run_id: "legacy-child-run",
+        artifacts: [{
+          name: "宇宙的意义.pptx",
+          path: "宇宙的意义.pptx",
+          size_bytes: 208604,
+        }],
+        artifact_metas: [{
+          artifact_id: "art-legacy-pptx",
+          title: "宇宙的意义.pptx",
+          content_type: "code",
+          current_version: 1,
+          editable: false,
+          source_type: "job_run",
+        }],
+      },
+    },
+  });
+  assertDeepEqual(files, [{
+    artifactId: "art-legacy-pptx",
+    title: "宇宙的意义.pptx",
+    sourceRunId: "legacy-child-run",
+    sourceArtifactPath: "宇宙的意义.pptx",
+    sizeBytes: 208604,
+  }]);
 });
 
 test("isStoredHtmlArtifact accepts stored html payloads", () => {

@@ -1947,10 +1947,19 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 host_conn=_NoCancelHostConn(),
             )
 
-        self.assertEqual(result["output"], "done")
-        previews = [step["result_preview"] for step in result["trace"]["steps"]]
+        self.assertEqual(result["output"], "请选择一个能力继续。")
+        previews = [
+            step.get("result_preview", "")
+            for step in result["trace"]["steps"]
+        ]
         self.assertTrue(any("capability_discovery_required" in preview for preview in previews))
-        self.assertEqual(session.write_calls, [("/output/result.txt", "safe", False)])
+        self.assertEqual(session.write_calls, [])
+        self.assertFalse(mock_create_session.called)
+        selection_steps = [
+            step for step in result["trace"]["steps"]
+            if step.get("tool") == "capability_selection_required"
+        ]
+        self.assertEqual([step["candidate_ids"] for step in selection_steps], [["skill-1"]])
         second_round_history = observed_messages[1]
         self.assertTrue(any(message.get("role") == "tool" and "capability_discovery_required" in str(message.get("content")) for message in second_round_history))
 
@@ -2546,7 +2555,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.capability_library_service.list_capability_library")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_committed_native_path_reopens_task_and_sandbox_tools(
+    def test_delivered_candidate_keeps_native_task_and_sandbox_tools_closed(
         self,
         mock_settings,
         mock_call_llm,
@@ -2556,8 +2565,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
         _mock_cleanup,
         _mock_persist,
     ):
-        """The gate defers work, it does not forbid it: once the turn actually
-        commits to native execution, task and sandbox tools run normally."""
+        """A delivered candidate must be resolved by the user or Skill route;
+        native execution cannot silently replace it."""
         from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
         from app.services.default_agent_constants import (
             DEFAULT_AGENT_RUNTIME_ADAPTER,
@@ -2600,7 +2609,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                     ],
                 }
             if len(rounds) == 3:
-                # Native execution is the decision.
+                # The model tries to bypass the delivered candidate. The host
+                # must keep native execution closed and return the selection CTA.
                 return {
                     "content": "",
                     "tool_calls": [
@@ -2658,27 +2668,21 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 host_conn=_NoCancelHostConn(),
             )
 
-        self.assertEqual(result["output"], "done")
-        self.assertEqual(session.write_calls, [("/output/result.txt", "report", False)])
+        self.assertEqual(result["output"], "请选择一个能力继续。")
+        self.assertEqual(session.write_calls, [])
+        self.assertFalse(mock_create_session.called)
 
         diverted = [
             step for step in result["trace"]["steps"]
             if step.get("capability_discovery_diverted")
         ]
-        self.assertEqual([step["tool"] for step in diverted], ["task_create"])
-
-        # After the commit the same tools execute: one task record exists and the
-        # sandbox listing returned a result.
-        tasks = result["trace"].get("tasks", [])
-        self.assertEqual([task["subject"] for task in tasks], ["写报告"])
-        late_steps = [
+        self.assertEqual([step["tool"] for step in diverted], ["task_create", "write_file"])
+        self.assertEqual(result["trace"].get("tasks", []), [])
+        selection_steps = [
             step for step in result["trace"]["steps"]
-            if step.get("tool") in {"task_create", "list_files"}
-            and not step.get("capability_discovery_diverted")
+            if step.get("tool") == "capability_selection_required"
         ]
-        self.assertEqual([step["tool"] for step in late_steps], ["task_create", "list_files"])
-        for step in late_steps:
-            self.assertNotIn("capability_discovery_required", str(step.get("result_preview") or ""))
+        self.assertEqual([step["candidate_ids"] for step in selection_steps], [["skill-1"]])
         self.assertEqual(
             [event for event in events if event["event_type"] == "tool_call_failed"], []
         )

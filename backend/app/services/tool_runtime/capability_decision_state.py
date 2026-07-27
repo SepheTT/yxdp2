@@ -142,6 +142,33 @@ class CapabilityDecisionState:
         if self.enabled and self.phase == "delivered":
             self.decision_path_committed = True
 
+    def native_path_guard_payload(self) -> dict[str, Any] | None:
+        """Keep native execution closed while a delivered capability is available.
+
+        A non-empty discovery result belongs to the user's capability decision:
+        the model may execute an eligible unique candidate or ask the user to
+        choose, but it may not silently replace those candidates with an
+        implementation of its own. Native execution is available only after a
+        complete discovery proves that there is no capability to choose.
+        """
+        if not self.enabled:
+            return None
+        blocked = self.discovery_guard_payload()
+        if blocked is not None:
+            return blocked
+        if self.phase == "delivered" and self.delivered_candidates:
+            return {
+                "ok": False,
+                "code": "capability_discovery_required",
+                "error": (
+                    "Discovery delivered available capabilities. Resolve them with "
+                    "run_skill or request_skill_selection before native execution."
+                ),
+                "display_title": "需要先确认使用的能力",
+                "display_summary": "已有可用能力，请先选择后继续",
+            }
+        return None
+
     def execution_path_resolved(self) -> bool:
         """Whether this turn no longer owes the user a capability decision.
 
@@ -180,10 +207,10 @@ class CapabilityDecisionState:
             "error": (
                 "Discovery is delivered but this turn has no execution path yet. "
                 "Commit one first: run_skill or request_skill_selection for a delivered "
-                "candidate, or start native execution with a file-producing tool."
+                "candidate."
             ),
             "display_title": "需要先确定执行方式",
-            "display_summary": "请先选择一个能力，或直接开始生成文件",
+            "display_summary": "请先选择一个能力",
         }
 
     def terminalize(self, reason: str) -> None:
