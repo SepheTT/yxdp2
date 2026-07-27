@@ -192,7 +192,7 @@ export function ChatSessionListContent({
 
       <div className="flex items-center justify-between px-3 pb-1 pl-4 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
         <span>最近任务</span>
-        <DropdownMenu>
+        <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
@@ -212,11 +212,11 @@ export function ChatSessionListContent({
               )}
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-36">
+          <DropdownMenuContent align="end" className="w-44">
             <DropdownMenuItem
               onSelect={onRequestClearAll}
               disabled={rawTotal === 0 || clearingAll}
-              className="text-red-600 focus:bg-red-50 focus:text-red-600"
+              className="whitespace-nowrap text-red-600 focus:bg-red-50 focus:text-red-600"
             >
               <Trash2 aria-hidden="true" />
               清空最近任务
@@ -268,9 +268,14 @@ export function ChatSessionListContent({
             const isEditing = editingSessionId === session.session_id;
             const isSaving = savingRenameId === session.session_id;
             const rowClassName = cn(
-              "group relative block rounded-xl px-3 py-2 no-underline transition-colors hover:bg-surface-subtle",
+              "group relative block rounded-xl px-3 py-2 no-underline transition-colors",
+              embedded ? "hover:!bg-sidebar-accent" : "hover:bg-surface-subtle",
               isActive
-                ? "bg-surface-subtle before:absolute before:inset-y-2 before:left-1 before:w-0.5 before:rounded-full before:bg-primary"
+                ? cn(
+                    embedded ? "bg-sidebar-accent" : "bg-surface-subtle",
+                    "before:absolute before:inset-y-2 before:left-1 before:w-0.5 before:rounded-full",
+                    embedded ? "before:bg-sidebar-primary" : "before:bg-primary",
+                  )
                 : "bg-transparent",
             );
 
@@ -300,14 +305,22 @@ export function ChatSessionListContent({
                     </div>
                   ) : (
                     <div
-                      className="line-clamp-1 text-[13px] font-medium leading-5 text-foreground"
+                      className={cn(
+                        "line-clamp-1 text-[13px] font-medium leading-5",
+                        embedded ? "text-sidebar-accent-foreground" : "text-foreground",
+                      )}
                       onDoubleClick={(event) => onStartRename(event, session)}
                     >
                       {session.title}
                     </div>
                   )}
                   {!isEditing ? (
-                    <div className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                    <div
+                      className={cn(
+                        "mt-0.5 flex items-center gap-1 text-[10px]",
+                        embedded ? "text-sidebar-foreground" : "text-muted-foreground",
+                      )}
+                    >
                       <Clock3 className="size-3" aria-hidden="true" />
                       {formatSessionTime(session.last_message_at || session.updated_at)}
                     </div>
