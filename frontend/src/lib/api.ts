@@ -6622,6 +6622,15 @@ export async function deleteChatSession(sessionId: string): Promise<void> {
   if (!resp.ok) throw new Error("Failed to delete session");
 }
 
+export async function clearChatSessions(): Promise<{ deleted_count: number }> {
+  const resp = await fetch(`${API_BASE}/chat/sessions`, {
+    method: "DELETE",
+    headers: userHeaders(),
+  });
+  if (!resp.ok) throw new Error("Failed to clear sessions");
+  return resp.json();
+}
+
 /** Adapter: backend ApiChatMessage → AI SDK v4 Message (createdAt string → Date) */
 export function toInitialMessages(
   apiMessages: ApiChatMessage[]

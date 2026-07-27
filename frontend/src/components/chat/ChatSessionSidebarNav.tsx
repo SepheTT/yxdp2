@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  clearChatSessions,
   deleteChatSession,
   getFeatureFlagsResult,
   listChatSessions,
@@ -37,6 +38,16 @@ import {
 } from "@/components/chat/chat-session-list";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -85,6 +96,7 @@ type ChatSessionListContentProps = {
   editingSessionId: string | null;
   editingTitle: string;
   savingRenameId: string | null;
+  clearingAll: boolean;
   embedded?: boolean;
   onNew: () => void;
   onSearchChange: (value: string) => void;
@@ -95,6 +107,7 @@ type ChatSessionListContentProps = {
   onCancelRename: (event?: React.MouseEvent | React.KeyboardEvent) => void;
   onRename: (sessionId: string) => void;
   onDelete: (event: React.MouseEvent, sessionId: string) => void;
+  onRequestClearAll: () => void;
 };
 
 export function ChatSessionListContent({
@@ -110,6 +123,7 @@ export function ChatSessionListContent({
   editingSessionId,
   editingTitle,
   savingRenameId,
+  clearingAll,
   embedded = false,
   onNew,
   onSearchChange,
@@ -120,6 +134,7 @@ export function ChatSessionListContent({
   onCancelRename,
   onRename,
   onDelete,
+  onRequestClearAll,
 }: ChatSessionListContentProps) {
   const searchLimited = isChatSessionSearchLimited(searchQuery, rawTotal);
 
@@ -175,8 +190,39 @@ export function ChatSessionListContent({
         </div>
       </div>
 
-      <div className="flex items-center px-4 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        最近任务
+      <div className="flex items-center justify-between px-3 pb-1 pl-4 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span>最近任务</span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={cn(
+                "size-7 rounded-full",
+                embedded &&
+                  "text-sidebar-foreground hover:!bg-sidebar-accent hover:!text-sidebar-accent-foreground",
+              )}
+              aria-label="最近任务操作"
+            >
+              {clearingAll ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <MoreHorizontal className="size-3.5" aria-hidden="true" />
+              )}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-36">
+            <DropdownMenuItem
+              onSelect={onRequestClearAll}
+              disabled={rawTotal === 0 || clearingAll}
+              className="text-red-600 focus:bg-red-50 focus:text-red-600"
+            >
+              <Trash2 aria-hidden="true" />
+              清空最近任务
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       <ScrollArea className="min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-viewport]>div]:!w-full">
@@ -368,7 +414,11 @@ export function ChatSessionListContent({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="w-full rounded-lg text-xs text-muted-foreground"
+                className={cn(
+                  "w-full rounded-lg text-xs text-muted-foreground",
+                  embedded &&
+                    "text-sidebar-foreground hover:!bg-sidebar-accent hover:!text-sidebar-accent-foreground",
+                )}
                 onClick={onLoadMore}
                 disabled={loadingMore}
               >
@@ -416,6 +466,8 @@ export function ChatSessionSidebarNav({
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
   const [savingRenameId, setSavingRenameId] = useState<string | null>(null);
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
 
   const taskSessions = useMemo(
     () => visibleTaskSessions(loadedSessions, showOnlyPersistedTasks),
@@ -574,6 +626,40 @@ export function ChatSessionSidebarNav({
     [editingTitle, loadedSessions],
   );
 
+  const handleClearAll = useCallback(async () => {
+    if (clearingAll) return;
+    try {
+      setClearingAll(true);
+      const result = await clearChatSessions();
+      setLoadedSessions([]);
+      setRawTotal(0);
+      loadedLimitRef.current = CHAT_SESSION_PAGE_SIZE;
+      setSearchQuery("");
+      setEditingSessionId(null);
+      setEditingTitle("");
+      setClearDialogOpen(false);
+      setMobileOpen(false);
+      toast.success(
+        result.deleted_count > 0
+          ? `已清空 ${result.deleted_count} 个最近任务`
+          : "最近任务已清空",
+      );
+      if (activeSessionId || /^\/chat\/[^/]+/.test(pathname)) {
+        router.push(activeSessionFallbackHref);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "清空最近任务失败");
+    } finally {
+      setClearingAll(false);
+    }
+  }, [
+    activeSessionFallbackHref,
+    activeSessionId,
+    clearingAll,
+    pathname,
+    router,
+  ]);
+
   if (enabled !== true) return null;
 
   const contentProps: ChatSessionListContentProps = {
@@ -589,6 +675,7 @@ export function ChatSessionSidebarNav({
     editingSessionId,
     editingTitle,
     savingRenameId,
+    clearingAll,
     embedded,
     onNew: handleNew,
     onSearchChange: setSearchQuery,
@@ -599,10 +686,52 @@ export function ChatSessionSidebarNav({
     onCancelRename: handleCancelRename,
     onRename: (sessionId) => void handleRename(sessionId),
     onDelete: (event, sessionId) => void handleDelete(event, sessionId),
+    onRequestClearAll: () => setClearDialogOpen(true),
   };
 
+  const clearAllDialog = (
+    <AlertDialog
+      open={clearDialogOpen}
+      onOpenChange={(open) => {
+        if (!clearingAll) setClearDialogOpen(open);
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>清空所有最近任务？</AlertDialogTitle>
+          <AlertDialogDescription>
+            将永久删除当前账号的全部最近任务及其会话内容。此操作无法撤销。
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={clearingAll}>取消</AlertDialogCancel>
+          <AlertDialogAction
+            className="bg-red-600 text-white hover:bg-red-700"
+            disabled={clearingAll}
+            onClick={(event) => {
+              event.preventDefault();
+              void handleClearAll();
+            }}
+          >
+            {clearingAll ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Trash2 className="size-4" aria-hidden="true" />
+            )}
+            确认清空
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+
   if (embedded) {
-    return <ChatSessionListContent {...contentProps} />;
+    return (
+      <>
+        <ChatSessionListContent {...contentProps} />
+        {clearAllDialog}
+      </>
+    );
   }
 
   return (
@@ -639,6 +768,7 @@ export function ChatSessionSidebarNav({
           <ChatSessionListContent {...contentProps} />
         </SheetContent>
       </Sheet>
+      {clearAllDialog}
     </>
   );
 }
