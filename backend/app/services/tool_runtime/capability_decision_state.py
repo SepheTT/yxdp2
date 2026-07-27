@@ -142,6 +142,50 @@ class CapabilityDecisionState:
         if self.enabled and self.phase == "delivered":
             self.decision_path_committed = True
 
+    def execution_path_resolved(self) -> bool:
+        """Whether this turn no longer owes the user a capability decision.
+
+        Delivering discovery is not a decision: it only puts the candidates in
+        front of the model while the user may still have to choose one. The path
+        is settled when the turn commits to native execution, when the user
+        already bound the turn to one capability, or when discovery delivered an
+        empty set — with nothing to choose, native is the only path left.
+        """
+        if not self.enabled:
+            return True
+        if self.decision_path_committed or self.requested_target() is not None:
+            return True
+        return self.phase == "delivered" and not self.delivered_candidates
+
+    def execution_path_guard_payload(self) -> dict[str, Any] | None:
+        """Guard for tools that presuppose an execution path but never pick one.
+
+        Task records and sandbox sessions are observable work: they persist run
+        state and boot a container before anyone has decided how this turn runs.
+        Discovery delivery does not lift that, otherwise the user is asked to
+        choose a capability only after tasks were already written. The block
+        reuses ``capability_discovery_required`` so the host keeps treating it as
+        one bounded control transfer instead of a tool failure.
+        """
+        if not self.enabled:
+            return None
+        blocked = self.discovery_guard_payload()
+        if blocked is not None:
+            return blocked
+        if self.execution_path_resolved():
+            return None
+        return {
+            "ok": False,
+            "code": "capability_discovery_required",
+            "error": (
+                "Discovery is delivered but this turn has no execution path yet. "
+                "Commit one first: run_skill or request_skill_selection for a delivered "
+                "candidate, or start native execution with a file-producing tool."
+            ),
+            "display_title": "需要先确定执行方式",
+            "display_summary": "请先选择一个能力，或直接开始生成文件",
+        }
+
     def terminalize(self, reason: str) -> None:
         if not self.enabled:
             return

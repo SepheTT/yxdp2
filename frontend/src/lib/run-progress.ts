@@ -18,6 +18,145 @@ export type RunProgressState = {
 
 export type RunProgressByToolCall = Record<string, RunProgressState>;
 
+/** Phase copy shown while the model is between tool calls. */
+export const RUN_PHASE_THINKING_COPY = "正在思考…";
+
+/**
+ * Legacy persisted events labelled the internal LLM round ("第 3 轮",
+ * "第 3 轮思考中"). Chat now shows a run phase instead, so those labels are
+ * rewritten on read; the round itself still lives in payload.round/iteration.
+ */
+const ROUND_COUNTER_COPY = /^第\s*\d+\s*轮(?:思考中)?$/;
+
+export function isRoundCounterCopy(value: unknown): boolean {
+  return typeof value === "string" && ROUND_COUNTER_COPY.test(value.trim());
+}
+
+export type ProtocolIncidentKind = "error" | "recovered" | "exhausted";
+export type ProtocolIncidentOutcome = "recovered" | "unrecovered";
+
+export type ProtocolIncidentMarker = {
+  incidentId: string;
+  kind: ProtocolIncidentKind;
+};
+
+export type ProtocolIncidentLedger = {
+  outcomeById: Record<string, ProtocolIncidentOutcome>;
+  /** True once at least one incident carried an id (legacy runs carry none). */
+  identified: boolean;
+  /**
+   * True when a protocol record was recognised by kind but carried no id, so it
+   * cannot be paired with a recovery. Such a record counts as unrecovered.
+   */
+  hasUnidentifiedProtocol: boolean;
+  hasUnrecovered: boolean;
+  allRecovered: boolean;
+};
+
+const PROTOCOL_INCIDENT_KINDS: Record<string, ProtocolIncidentKind> = {
+  tool_call_protocol_error: "error",
+  protocol_error: "error",
+  tool_call_protocol_retry: "error",
+  tool_call_protocol_recovered: "recovered",
+  tool_call_protocol_exhausted: "exhausted",
+};
+
+function incidentIdOf(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function protocolKindOf(kindKey: unknown): ProtocolIncidentKind | undefined {
+  return typeof kindKey === "string" ? PROTOCOL_INCIDENT_KINDS[kindKey.trim()] : undefined;
+}
+
+function marker(kindKey: unknown, incidentIdValue: unknown): ProtocolIncidentMarker | null {
+  const kind = protocolKindOf(kindKey);
+  const incidentId = incidentIdOf(incidentIdValue);
+  if (!kind || !incidentId) return null;
+  return { incidentId, kind };
+}
+
+/** A protocol record recognised by kind but carrying no reconcilable id. */
+function isUnidentifiedProtocol(kindKey: unknown, incidentIdValue: unknown): boolean {
+  return Boolean(protocolKindOf(kindKey)) && !incidentIdOf(incidentIdValue);
+}
+
+function eventIncidentId(event: RunProgressEvent): unknown {
+  const payload = event.payload && typeof event.payload === "object" ? event.payload : {};
+  return (payload as Record<string, unknown>).protocol_incident_id;
+}
+
+export function protocolIncidentMarkerFromEvent(event: RunProgressEvent): ProtocolIncidentMarker | null {
+  return marker(event.event_type, eventIncidentId(event));
+}
+
+export function protocolIncidentMarkerFromTraceStep(
+  step: Record<string, unknown>,
+): ProtocolIncidentMarker | null {
+  return marker(step.tool, step.protocol_incident_id);
+}
+
+/**
+ * Reconcile protocol-error recovery cycles by their backend-issued id.
+ *
+ * A cycle is recovered only when a `tool_call_protocol_recovered` record with
+ * the same id exists; `exhausted`, or an error with no recovery, stays
+ * unrecovered. A protocol record with no id at all (historical runs) cannot be
+ * paired with anything, so it is tracked separately as unrecovered — it must not
+ * be silenced by an unrelated recovered incident in the same run.
+ */
+export function buildProtocolIncidentLedger(sources: {
+  events?: RunProgressEvent[];
+  traceSteps?: Record<string, unknown>[];
+}): ProtocolIncidentLedger {
+  const kinds: [unknown, unknown][] = [
+    ...(sources.events ?? []).map(
+      (event): [unknown, unknown] => [event.event_type, eventIncidentId(event)],
+    ),
+    ...(sources.traceSteps ?? []).map(
+      (step): [unknown, unknown] => [step.tool, step.protocol_incident_id],
+    ),
+  ];
+
+  const kindsById: Record<string, ProtocolIncidentKind[]> = {};
+  let hasUnidentifiedProtocol = false;
+  for (const [kindKey, incidentIdValue] of kinds) {
+    const item = marker(kindKey, incidentIdValue);
+    if (!item) {
+      hasUnidentifiedProtocol = hasUnidentifiedProtocol || isUnidentifiedProtocol(kindKey, incidentIdValue);
+      continue;
+    }
+    kindsById[item.incidentId] = [...(kindsById[item.incidentId] ?? []), item.kind];
+  }
+  const outcomeById: Record<string, ProtocolIncidentOutcome> = {};
+  for (const [incidentId, incidentKinds] of Object.entries(kindsById)) {
+    // Exhausted always wins: a cycle that ran out of retries is not recovered.
+    outcomeById[incidentId] = incidentKinds.includes("recovered") && !incidentKinds.includes("exhausted")
+      ? "recovered"
+      : "unrecovered";
+  }
+
+  const outcomes = Object.values(outcomeById);
+  return {
+    outcomeById,
+    identified: outcomes.length > 0,
+    hasUnidentifiedProtocol,
+    hasUnrecovered: hasUnidentifiedProtocol || outcomes.some((outcome) => outcome === "unrecovered"),
+    allRecovered:
+      !hasUnidentifiedProtocol
+      && outcomes.length > 0
+      && outcomes.every((outcome) => outcome === "recovered"),
+  };
+}
+
+export function isRecoveredProtocolMarker(
+  found: ProtocolIncidentMarker | null,
+  ledger: ProtocolIncidentLedger,
+): boolean {
+  if (!found) return false;
+  return ledger.outcomeById[found.incidentId] === "recovered";
+}
+
 export function getLatestRunProgressEvent(
   runProgress?: RunProgressState | null,
 ): RunProgressEvent | null {

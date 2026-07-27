@@ -1,4 +1,13 @@
-import type { RunProgressEvent, RunProgressState } from "@/lib/run-progress";
+import {
+  buildProtocolIncidentLedger,
+  isRecoveredProtocolMarker,
+  isRoundCounterCopy,
+  protocolIncidentMarkerFromEvent,
+  RUN_PHASE_THINKING_COPY,
+  type ProtocolIncidentLedger,
+  type RunProgressEvent,
+  type RunProgressState,
+} from "@/lib/run-progress";
 
 export type AgentActivityStatus = "running" | "success" | "failed" | "cancelled";
 
@@ -121,14 +130,25 @@ function payloadOf(event: RunProgressEvent): Record<string, unknown> {
   return asRecord(event.payload);
 }
 
+/**
+ * Rewrite internal round-counter copy — including events persisted before the
+ * backend switched to phase copy — into the user-facing run phase.
+ */
+function phaseCopy(value: string): string {
+  return isRoundCounterCopy(value) ? RUN_PHASE_THINKING_COPY : value;
+}
+
 function displayTitle(event: RunProgressEvent): string {
   const payload = payloadOf(event);
-  return userCopy(payload.display_title) || userCopy(event.label) || fallbackTitle(event);
+  return phaseCopy(userCopy(payload.display_title))
+    || phaseCopy(userCopy(event.label))
+    || fallbackTitle(event);
 }
 
 function displaySummary(event: RunProgressEvent): string {
   const payload = payloadOf(event);
-  return userCopy(payload.display_summary) || userCopy(event.detail);
+  const summary = userCopy(payload.display_summary) || userCopy(event.detail);
+  return isRoundCounterCopy(summary) ? "" : summary;
 }
 
 function fallbackTitle(event: RunProgressEvent): string {
@@ -325,13 +345,19 @@ function buildSkillCalls(events: RunProgressEvent[]): AgentActivitySkillCall[] {
   return Array.from(byKey.values()).sort((left, right) => left.seq - right.seq);
 }
 
-function buildNotices(events: RunProgressEvent[], discovery?: AgentActivityDiscovery): AgentActivityNotice[] {
+function buildNotices(
+  events: RunProgressEvent[],
+  incidents: ProtocolIncidentLedger,
+  discovery?: AgentActivityDiscovery,
+): AgentActivityNotice[] {
   const notices: AgentActivityNotice[] = [];
   const limitedSeq = discovery?.state === "limited" ? discovery.seq : -1;
 
   for (const event of events) {
     if (!["error", "failed", "blocked", "cancelled"].includes(cleanString(event.status))) continue;
     if (event.seq === limitedSeq) continue;
+    // A recovered protocol incident is history, not a current problem.
+    if (isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), incidents)) continue;
     const text = userCopy(event.detail) || displaySummary(event) || displayTitle(event);
     if (!text) continue;
     notices.push({
@@ -404,7 +430,8 @@ export function buildAgentActivityView(
       || (options.isComplete ? "success" : undefined)
       || events[events.length - 1]?.status,
   );
-  const notices = status === "success" ? [] : buildNotices(events, discovery);
+  const incidents = buildProtocolIncidentLedger({ events });
+  const notices = status === "success" ? [] : buildNotices(events, incidents, discovery);
   const compact = status === "success" && tasks.length === 0 && !discovery && !selection && skillCalls.length === 0 && notices.length === 0;
   const title = status === "running"
     ? "正在处理你的请求"

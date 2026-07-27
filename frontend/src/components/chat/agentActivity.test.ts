@@ -448,5 +448,95 @@ test("entry shell terminal projects a direct navigation CTA", () => {
   assert(view.selection?.candidates[0]?.preferredEntryShell === "case_workspace", "unexpected entry shell route");
 });
 
+test("legacy llm_round_started label is rewritten to the run phase without a round number", () => {
+  // Persisted before the backend switched to phase copy: label and
+  // display_summary both carried the internal round counter.
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "llm_round_started",
+      status: "running",
+      label: "第 3 轮",
+      payload: { round: 3, display_title: "正在规划下一步", display_summary: "第 3 轮" },
+    }),
+  ]));
+
+  const step = view.steps.find((item) => item.seq === 1);
+  assert(Boolean(step), "expected a step for the legacy round event");
+  assert(step!.summary === undefined, `round counter leaked into summary: ${step!.summary}`);
+  assert(!JSON.stringify(view).includes("第 3 轮"), "round counter leaked into the view");
+});
+
+test("legacy llm_round_started with only round-counter copy falls back to 正在思考…", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "llm_round_started",
+      status: "running",
+      label: "第 2 轮",
+      payload: { round: 2, display_title: "第 2 轮", display_summary: "第 2 轮" },
+    }),
+  ]));
+
+  const step = view.steps.find((item) => item.seq === 1);
+  assert(step?.title === "正在思考…", `unexpected title: ${step?.title}`);
+  assert(!JSON.stringify(view).includes("第 2 轮"), "round counter leaked into the view");
+});
+
+test("legacy llm_wait label is rewritten to the run phase without a round number", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "llm_wait",
+      status: "running",
+      label: "第 4 轮思考中",
+      detail: "已执行 2 步代码，等待模型响应",
+      payload: { iteration: 4 },
+    }),
+  ]));
+
+  const step = view.steps.find((item) => item.seq === 1);
+  assert(step?.title === "正在思考…", `unexpected title: ${step?.title}`);
+  assert(step?.summary === "已执行 2 步代码，等待模型响应", `unexpected summary: ${step?.summary}`);
+  assert(!JSON.stringify(view).includes("第 4 轮"), "round counter leaked into the view");
+});
+
+test("a recovered protocol incident is not reported as a notice", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "tool_call_protocol_error",
+      status: "error",
+      detail: "模型返回的工具参数不完整，正在安全恢复",
+      payload: { protocol_incident_id: "pi-1" },
+    }),
+    event({
+      seq: 2,
+      event_type: "tool_call_protocol_recovered",
+      status: "done",
+      payload: { protocol_incident_id: "pi-1" },
+    }),
+    event({ seq: 3, event_type: "failed", status: "failed", detail: "别的失败" }),
+  ], "failed"));
+
+  assert(view.notices.length === 1, `expected only the unrelated failure, got ${view.notices.length}`);
+  assert(view.notices[0].text === "别的失败", `unexpected notice: ${view.notices[0].text}`);
+});
+
+test("a legacy protocol error without an id is still reported as a notice", () => {
+  const view = buildAgentActivityView(progress([
+    event({
+      seq: 1,
+      event_type: "tool_call_protocol_error",
+      status: "error",
+      detail: "模型返回的工具参数不完整，正在安全恢复",
+    }),
+    event({ seq: 2, event_type: "tool_call_protocol_recovered", status: "done" }),
+  ], "failed"));
+
+  assert(view.notices.length === 1, `expected the legacy error to survive, got ${view.notices.length}`);
+  assert(view.notices[0].text.includes("工具参数不完整"), `unexpected notice: ${view.notices[0].text}`);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
