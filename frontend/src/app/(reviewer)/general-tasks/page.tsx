@@ -56,10 +56,10 @@ function MetricCard({
   return (
     <div
       className={[
-        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        "rounded-2xl border px-4 py-4 shadow-sm",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
-          : "border-border-faint bg-background/80",
+          ? "border-success-border bg-success-bg"
+          : "border-faint bg-card",
       ].join(" ")}
     >
       <div className="text-badge tracking-wide text-muted-foreground">{label}</div>
@@ -218,7 +218,7 @@ export default function GeneralTasksPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "通用任务" }]} />
       <Main className="space-y-6">
-        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-faint bg-card px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">通用任务</Badge>
@@ -307,23 +307,23 @@ export default function GeneralTasksPage(): JSX.Element {
               </div>
 
               <div className="grid gap-4 md:grid-cols-4">
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-caption-light">
                   <div className="text-badge text-muted-foreground">状态</div>
                   <div className="mt-2 font-medium text-foreground">{taskStatusMeta.label}</div>
                 </div>
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-caption-light">
                   <div className="text-badge text-muted-foreground">耗时</div>
                   <div className="mt-2 font-medium text-foreground">
                     {formatDuration(taskDetail.duration_ms)}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-caption-light">
                   <div className="text-badge text-muted-foreground">完成时间</div>
                   <div className="mt-2 font-medium text-foreground">
                     {formatDateTime(taskDetail.ended_at)}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-caption-light">
                   <div className="text-badge text-muted-foreground">产物数</div>
                   <div className="mt-2 font-medium text-foreground">
                     {taskDetail.artifacts.length}
@@ -334,7 +334,7 @@ export default function GeneralTasksPage(): JSX.Element {
               {taskDetail.warnings.length > 0 ? (
                 <div>
                   <div className="text-caption font-medium text-foreground">警告</div>
-                  <ul className="mt-2 space-y-2 rounded-2xl border border-warning-border/60 bg-warning-bg/50 px-4 py-4 text-caption-light text-warning-fg">
+                  <ul className="mt-2 space-y-2 rounded-2xl border border-warning-border bg-warning-bg px-4 py-4 text-caption-light text-warning-fg">
                     {taskDetail.warnings.map((warning, index) => (
                       <li key={index}>{warning}</li>
                     ))}
@@ -354,7 +354,7 @@ export default function GeneralTasksPage(): JSX.Element {
               {taskDetail.artifacts.length > 0 ? (
                 <div>
                   <div className="text-caption font-medium text-foreground">产出文件</div>
-                  <ul className="mt-2 space-y-2 rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light text-foreground">
+                  <ul className="mt-2 space-y-2 rounded-2xl border border-faint bg-secondary px-4 py-4 text-caption-light text-foreground">
                     {taskDetail.artifacts.map((artifact, index) => (
                       <li key={index}>
                         {artifact.name}{" "}
@@ -372,7 +372,7 @@ export default function GeneralTasksPage(): JSX.Element {
                   <div className="text-caption font-medium text-foreground">
                     错误{taskDetail.error_stage ? ` (${taskDetail.error_stage})` : ""}
                   </div>
-                  <pre className="mt-2 whitespace-pre-wrap rounded-2xl bg-destructive/10 px-4 py-4 text-caption-light text-danger-fg">
+                  <pre className="mt-2 whitespace-pre-wrap rounded-2xl bg-danger-bg px-4 py-4 text-caption-light text-danger-fg">
                     {taskDetail.error}
                   </pre>
                 </div>

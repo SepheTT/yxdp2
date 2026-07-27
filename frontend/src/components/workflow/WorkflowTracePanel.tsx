@@ -159,14 +159,14 @@ function WorkflowTraceDetail({ trace }: { trace: WorkflowTraceItem[] }) {
               ) : null}
 
               {outputPreview ? (
-                <div className="mt-3 rounded-xl border border-border-faint bg-secondary px-3 py-3">
+                <div className="mt-3 rounded-xl border border-faint bg-secondary px-3 py-3">
                   <div className="text-xs font-medium text-muted-foreground">输出预览</div>
                   <pre className="mt-2 whitespace-pre-wrap text-xs leading-5 text-foreground">{outputPreview}</pre>
                 </div>
               ) : null}
 
               {errorPreview ? (
-                <div className="mt-3 rounded-xl border border-danger-border/60 bg-danger-bg/50 px-3 py-3">
+                <div className="mt-3 rounded-xl border border-danger-border bg-danger-bg px-3 py-3">
                   <div className="text-xs font-medium text-danger-fg">错误信息</div>
                   <pre className="mt-2 whitespace-pre-wrap text-xs leading-5 text-danger-fg">{errorPreview}</pre>
                 </div>

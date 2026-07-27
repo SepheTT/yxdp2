@@ -41,7 +41,7 @@ export function SkillRunBar({
 
   return (
     <>
-      <div className="flex items-center gap-3 border-b border-border-faint bg-white px-4 py-2.5">
+      <div className="flex items-center gap-3 border-b border-faint bg-white px-4 py-2.5">
         {/* Back button */}
         <Button
           variant="ghost"

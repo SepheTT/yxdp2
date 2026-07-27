@@ -493,7 +493,7 @@ export default function ProductTypeSelector({
   }
 
   const legacyParameterControls = (
-    <div className="grid gap-3 rounded-md border border-border-faint bg-secondary/40 p-3 sm:grid-cols-2">
+    <div className="grid gap-3 rounded-md border border-faint bg-secondary/40 p-3 sm:grid-cols-2">
       <div className="space-y-1.5">
         <Label htmlFor="artifact-specialty-focus" className="text-xs">遗留专科/场景侧重</Label>
         <Select value={specialtyFocus} onValueChange={setSpecialtyFocus}>
@@ -529,14 +529,14 @@ export default function ProductTypeSelector({
     if (!option.productId) return null;
     if (displayMode === "admin_declutter") {
       return (
-        <div className="space-y-1 rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+        <div className="space-y-1 rounded-md border border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
           <div>输入：{(option.acceptsFileTypes || []).join(", ") || "按方法配置"}</div>
           <div>创建前会先预览结构和需要确认的字段。</div>
         </div>
       );
     }
     return (
-      <div className="space-y-1 rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+      <div className="space-y-1 rounded-md border border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
         <div>product: {option.productId}</div>
         <div>runtime: {option.runtimeAdapter || "-"}</div>
         <div>input: {(option.acceptsFileTypes || []).join(", ") || "-"}</div>
@@ -587,7 +587,7 @@ export default function ProductTypeSelector({
                 }
                 className={cn(
                   "gap-0",
-                  isPreferred ? "border-info-border bg-info-bg/40" : "",
+                  isPreferred ? "border-info-border bg-info-bg" : "",
                 )}
               >
                 <CardHeader className="pb-2">
@@ -615,7 +615,7 @@ export default function ProductTypeSelector({
                             <div>missing: {planPreview.missing_capabilities.join(" / ")}</div>
                           ) : null}
                           {previewConfirmationQuestions.length > 0 ? (
-                            <div className="mt-1 border-t border-info-border/70 pt-1">
+                            <div className="mt-1 border-t border-info-border pt-1">
                               <div className="font-medium">创建前确认</div>
                               <div className="mt-1 space-y-2">
                                 {previewConfirmationQuestions.map((item) => {
@@ -681,12 +681,12 @@ export default function ProductTypeSelector({
                     </div>
                   ) : null}
                   {option.archetype === "decision_tree" ? (
-                    <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+                    <div className="rounded-md border border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
                       条件：机械通气、凝血异常、出血史、休克/ICU、激素；输出：命中明细、风险聚合、建议动作。
                     </div>
                   ) : null}
                   {option.archetype === "weighted_scoring" ? (
-                    <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+                    <div className="rounded-md border border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
                       指标：一致性评价、指南推荐、安全性、供应稳定性、降价幅度；输出：总分、等级、明细依据。
                     </div>
                   ) : null}
@@ -786,7 +786,7 @@ export default function ProductTypeSelector({
         <Collapsible
           open={legacyOpen}
           onOpenChange={setLegacyOpen}
-          className="rounded-md border border-dashed border-border-faint bg-secondary/20"
+          className="rounded-md border border-dashed border-faint bg-secondary/20"
         >
           <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left">
             <div>
@@ -800,7 +800,7 @@ export default function ProductTypeSelector({
               aria-hidden="true"
             />
           </CollapsibleTrigger>
-          <CollapsibleContent className="space-y-3 border-t border-border-faint px-3 py-3">
+          <CollapsibleContent className="space-y-3 border-t border-faint px-3 py-3">
             {legacyParameterControls}
             {selectorSections.legacyGroups.map((group) => renderOptionGroup(group))}
           </CollapsibleContent>

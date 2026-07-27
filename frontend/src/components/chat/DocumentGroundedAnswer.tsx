@@ -83,7 +83,7 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
       className={cn(
         "mt-3 border-l-2 px-3 py-2.5 text-left",
         kind === "approved"
-          ? "border-primary/50 bg-surface-subtle"
+          ? "border-primary bg-surface-subtle"
           : "border-border bg-surface-subtle",
       )}
       data-testid={kind === "approved" ? "approved-source-evidence" : "raw-source-locator"}
@@ -96,7 +96,7 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
         {locator ? <span className="text-muted-foreground">· {locator}</span> : null}
       </div>
       {visibleText ? (
-        <blockquote className="mt-2 whitespace-pre-wrap text-[13px] leading-6 text-foreground/85">
+        <blockquote className="mt-2 whitespace-pre-wrap text-[13px] leading-6 text-foreground">
           “{visibleText}”
         </blockquote>
       ) : null}
@@ -122,11 +122,11 @@ function SourceCard({ sessionId, messageId, kind, source, allowFullSource = true
         </button> : null}
       </div>
       {detail ? (
-        <div className="mt-3 border-t border-border-faint pt-3">
+        <div className="mt-3 border-t border-faint pt-3">
           <div className="mb-1 text-[11px] font-medium text-muted-foreground">
             {detail.complete_block_available ? "完整来源段落" : "已验证引用原文"}
           </div>
-          <div className="max-h-72 overflow-y-auto whitespace-pre-wrap pr-2 text-[13px] leading-6 text-foreground/85">
+          <div className="max-h-72 overflow-y-auto whitespace-pre-wrap pr-2 text-[13px] leading-6 text-foreground">
             {detail.source_text}
           </div>
         </div>
@@ -369,7 +369,7 @@ export function DocumentGroundedAnswerCard({
 
   return (
     <div className="min-w-0 text-left" data-testid="document-grounded-answer">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border-faint pb-2">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-faint pb-2">
         <span className={cn("text-sm font-semibold", headerTone)}>{heading}</span>
         {modern && answer.evidence_tier === "source_document" ? (
           <span className="text-xs text-muted-foreground">尚未整理为已审核知识</span>
@@ -386,7 +386,7 @@ export function DocumentGroundedAnswerCard({
           ) : answer.answer_status === "needs_clarification" && answer.clarifying_question ? (
             <p className="text-[15px] leading-7 text-foreground">{answer.clarifying_question}</p>
           ) : answer.answer_status === "evidence_conflict" ? (
-            <p className="text-sm leading-7 text-foreground/85">检索到的直接依据存在冲突，当前不能合并为一个可靠结论。</p>
+            <p className="text-sm leading-7 text-foreground">检索到的直接依据存在冲突，当前不能合并为一个可靠结论。</p>
           ) : (
             <p className="text-sm leading-7 text-muted-foreground">
               {answer.answer_status === "not_found_in_selected_documents" ? "所选文档" : "当前文档"}
@@ -397,7 +397,7 @@ export function DocumentGroundedAnswerCard({
             <p className="mt-2 text-sm leading-6 text-muted-foreground">尚不能确定：{answer.missing_information}</p>
           ) : null}
           {answer.knowledge_citations.length || answer.raw_block_matches.length ? (
-            <details className="mt-4 border-t border-border-faint pt-3">
+            <details className="mt-4 border-t border-faint pt-3">
               <summary className="cursor-pointer text-sm font-medium text-primary">查看依据</summary>
               <div className="mt-2">
                 {answer.knowledge_citations.flatMap((citation) => citation.source_refs).map((source, index) => (
@@ -455,12 +455,12 @@ export function DocumentGroundedAnswerCard({
       {multiApproved ? (
         <div className="mt-3 space-y-6" data-testid="multi-document-answer-groups">
           {answer.multi_source_notice ? (
-            <div className="border-l-2 border-warning-border bg-warning-bg/50 px-3 py-2 text-sm leading-6 text-warning-fg">
+            <div className="border-l-2 border-warning-border bg-warning-bg px-3 py-2 text-sm leading-6 text-warning-fg">
               {answer.multi_source_notice}
             </div>
           ) : null}
           {(answer.document_groups || []).map((group) => (
-            <section key={`${group.document_id || group.document_title}-${group.version_id || group.version_number}`} className="border-t border-border-faint pt-4 first:border-t-0 first:pt-0">
+            <section key={`${group.document_id || group.document_title}-${group.version_id || group.version_number}`} className="border-t border-faint pt-4 first:border-t-0 first:pt-0">
               <div className="mb-3 flex flex-wrap items-baseline gap-2">
                 <h3 className="text-sm font-semibold text-foreground">{group.document_title || "未命名文档"}</h3>
                 <span className="text-xs text-muted-foreground">版本 v{group.version_number || "-"}</span>
@@ -492,7 +492,7 @@ export function DocumentGroundedAnswerCard({
 
       {gap ? (
         <div className="mt-3">
-          <p className="text-sm leading-7 text-foreground/85">
+          <p className="text-sm leading-7 text-foreground">
             已审核知识中没有找到足以回答该问题的内容，但原文存在可能相关段落。以下内容仅用于定位，需审核后才能成为正式答案。
           </p>
           {answer.raw_block_matches.map((source, index) => (

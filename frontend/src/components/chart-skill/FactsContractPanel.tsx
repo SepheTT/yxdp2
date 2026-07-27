@@ -239,7 +239,7 @@ export function FactsContractPanel({ authoring, resolvedSources, onFactsContract
                       暂无检查项，点击下方按钮添加
                     </div>
                   ) : (
-                    <div className="divide-y">
+                    <div className="divide-y divide-faint">
                       {Array.from(groups.entries()).map(([groupName, groupItems]) => (
                         <div key={groupName}>
                           <div className="px-3 py-1.5 text-[11px] font-medium text-muted-foreground bg-secondary">
@@ -329,7 +329,7 @@ export function FactsContractPanel({ authoring, resolvedSources, onFactsContract
                                       <Badge variant="outline" className="text-[10px] h-4 shrink-0">{item.severity}</Badge>
                                     )}
                                     {item.rule_ref && (
-                                      <span className="text-[10px] text-muted-foreground/60 shrink-0 italic">{item.rule_ref}</span>
+                                      <span className="text-[10px] text-muted-foreground shrink-0 italic">{item.rule_ref}</span>
                                     )}
                                     <Pencil className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 shrink-0" />
                                   </div>

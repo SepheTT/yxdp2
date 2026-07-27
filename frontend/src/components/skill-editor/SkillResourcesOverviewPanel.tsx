@@ -491,11 +491,11 @@ function ResourcesGroupDialog({
             {renderedGroup.message || reason || meta.description} 共 {renderedGroup.count} 项。
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-auto rounded-md border border-border-faint">
+        <div className="min-h-0 flex-1 overflow-auto rounded-md border border-faint">
           {renderedGroup.items.length === 0 ? (
             <div className="px-4 py-6 text-sm text-muted-foreground">该分组暂无可展示资源。</div>
           ) : (
-            <div className="divide-y divide-border-faint">
+            <div className="divide-y divide-faint">
               {renderedGroup.items.map((item, index) => (
                 <ResourceItemRow
                   key={String(item.resource_id || `${renderedGroup.kind}-${index}`)}
@@ -537,8 +537,8 @@ function GroupRows({
   const reason = reasonLabel(group.reason_code);
 
   return (
-    <section className="rounded-md border border-border-faint bg-background">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-faint px-4 py-3">
+    <section className="rounded-md border border-faint bg-background">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-faint px-4 py-3">
         <div className="flex min-w-0 gap-3">
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-secondary">
             <Icon className="h-4 w-4 text-muted-foreground" />
@@ -580,7 +580,7 @@ function GroupRows({
           该分组暂无可展示资源。
         </div>
       ) : (
-        <div className="divide-y divide-border-faint">
+        <div className="divide-y divide-faint">
           {shownItems.map((item, index) => (
             <ResourceItemRow
               key={String(item.resource_id || `${group.kind}-${index}`)}
@@ -710,7 +710,7 @@ export function SkillResourcesOverviewPanel({
   );
 
   return (
-    <Card className={cn("gap-0 border-border-faint shadow-sm", className)}>
+    <Card className={cn("gap-0 border-faint shadow-sm", className)}>
       <CardHeader className="py-3">
         <div className="flex min-w-0 items-start gap-2">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-info-fg" />
@@ -840,7 +840,7 @@ export function SkillResourcesOverviewPanel({
                         ["状态", valueText(ruleAssetPreview.status)],
                         ["规则集", valueText(ruleAssetPreview.collection_name)],
                       ].map(([label, value]) => (
-                        <div key={label} className="rounded-md border border-border-faint bg-background px-3 py-2">
+                        <div key={label} className="rounded-md border border-faint bg-background px-3 py-2">
                           <div className="text-muted-foreground">{label}</div>
                           <div className="mt-1 break-words font-medium text-foreground">{value}</div>
                         </div>

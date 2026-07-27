@@ -343,7 +343,7 @@ export function InputAssetsPanel({ skillId, kbBindings, onBindingsChanged }: Pro
                               doc.already_bound ? "opacity-60 bg-secondary" : ""
                             }`}>
                             {doc.already_bound ? (
-                              <Check className="h-3.5 w-3.5 text-green-500 shrink-0" />
+                              <Check className="h-3.5 w-3.5 text-success shrink-0" />
                             ) : (
                               <Checkbox
                                 checked={checkedDocIds.has(doc.doc_id)}
@@ -353,7 +353,7 @@ export function InputAssetsPanel({ skillId, kbBindings, onBindingsChanged }: Pro
                             <span className="flex-1 truncate text-xs">{extractFilename(doc.doc_title)}</span>
                             <Badge variant="outline" className="text-[10px] shrink-0">{docTypeLabel(doc.doc_type)}</Badge>
                             {doc.already_bound && (
-                              <span className="text-[10px] text-green-600 shrink-0">已绑定</span>
+                              <span className="text-[10px] text-success-fg shrink-0">已绑定</span>
                             )}
                           </div>
                         ))}

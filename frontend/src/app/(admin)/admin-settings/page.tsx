@@ -513,7 +513,7 @@ export default function AdminSettingsPage() {
 
       <Main>
         <div className="space-y-5">
-          <section className="rounded-md border bg-surface px-5 py-4">
+          <section className="rounded-md border bg-surface px-5 py-4 border-faint">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="min-w-0">
                 <h2 className="text-base font-semibold">配置中心</h2>
@@ -534,7 +534,7 @@ export default function AdminSettingsPage() {
               </div>
             </div>
             <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-md border bg-surface-subtle px-4 py-3">
+              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <BrainCircuit className="size-4" />
                   模型服务
@@ -546,7 +546,7 @@ export default function AdminSettingsPage() {
                   {loading ? "正在读取配置" : `${enabledProviderCount} 个服务商已启用`}
                 </div>
               </div>
-              <div className="rounded-md border bg-surface-subtle px-4 py-3">
+              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <Globe2 className="size-4" />
                   互联网检索
@@ -556,7 +556,7 @@ export default function AdminSettingsPage() {
                   每个能力仍需单独获准访问互联网
                 </div>
               </div>
-              <div className="rounded-md border bg-surface-subtle px-4 py-3">
+              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <FileText className="size-4" />
                   文档解析
@@ -566,7 +566,7 @@ export default function AdminSettingsPage() {
                   {pdfEngineInfo?.ocr_adapter_ready ? "部署 OCR 服务可用" : "部署 OCR 服务未就绪"}
                 </div>
               </div>
-              <div className="rounded-md border bg-surface-subtle px-4 py-3">
+              <div className="rounded-md border bg-surface-subtle px-4 py-3 border-faint">
                 <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
                   <Database className="size-4" />
                   知识库上传
@@ -630,8 +630,8 @@ export default function AdminSettingsPage() {
               <div
                 className={`rounded-md border px-3 py-2 text-xs ${
                   modelRegistryMode === "true"
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                    : "border-amber-200 bg-amber-50 text-amber-800"
+                    ? "border-success-border bg-success-bg text-success-fg"
+                    : "border-warning-border bg-warning-bg text-warning-fg"
                 }`}
               >
                 {modelRegistryMode === "true"
@@ -651,7 +651,7 @@ export default function AdminSettingsPage() {
                       className={`min-h-[76px] rounded-md border px-4 py-3 text-left transition-colors ${
                         isRuntimeActive
                           ? "border-[rgba(14,165,183,0.28)] bg-[rgba(14,165,183,0.06)]"
-                          : "border-border bg-surface hover:border-border-loud hover:bg-surface-subtle"
+                          : "border-border bg-surface hover:border-loud hover:bg-surface-subtle"
                       }`}
                     >
                       <div className="flex h-full items-start justify-between gap-3">
@@ -714,7 +714,7 @@ export default function AdminSettingsPage() {
                 </div>
               </div>
 
-              <p className="border-t pt-3 text-xs text-muted-foreground">
+              <p className="border-t pt-3 text-xs text-muted-foreground border-faint">
                 切换后同进程生效，跨进程最多 30 秒生效。模型服务接管时，全局选择会覆盖系统任务路由；历史会话的单独模型选择不作为接管模式下的优先承诺。
               </p>
             </div>
@@ -759,7 +759,7 @@ export default function AdminSettingsPage() {
               </div>
 
               {webSearchSettings.status === "env_disabled" ? (
-                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+                <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
                   Tavily 已启用，但部署级互联网工具总开关尚未打开。保存配置不会绕过该总开关。
                 </div>
               ) : (
@@ -798,7 +798,7 @@ export default function AdminSettingsPage() {
                 </label>
               </div>
 
-              <div className="flex flex-col gap-3 border-t pt-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-col gap-3 border-t pt-4 lg:flex-row lg:items-center lg:justify-between border-faint">
                 <label className="flex items-start gap-3 text-sm">
                   <input
                     type="checkbox"
@@ -819,7 +819,7 @@ export default function AdminSettingsPage() {
                 </Button>
               </div>
 
-              <div className="grid gap-3 border-t pt-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="grid gap-3 border-t border-faint pt-4 lg:grid-cols-[minmax(0,1fr)_auto]">
                 <label className="space-y-1.5">
                   <span className="text-xs font-medium text-muted-foreground">测试查询</span>
                   <Input
@@ -843,7 +843,7 @@ export default function AdminSettingsPage() {
               </div>
 
               {webSearchTest ? (
-                <div className="rounded-md border bg-surface px-4 py-3 text-sm">
+                <div className="rounded-md border bg-surface px-4 py-3 text-sm border-faint">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={webSearchTest.ok ? "success" : "warning"}>
                       {webSearchTest.ok ? "测试通过" : "测试未通过"}
@@ -922,7 +922,7 @@ export default function AdminSettingsPage() {
                       className={`min-h-[72px] rounded-md border px-3 py-3 text-left transition-colors ${
                         selected
                           ? "border-[rgba(14,165,183,0.28)] bg-[rgba(14,165,183,0.06)]"
-                          : "border-border bg-surface hover:border-border-loud hover:bg-surface-subtle"
+                          : "border-border bg-surface hover:border-loud hover:bg-surface-subtle"
                       } disabled:cursor-not-allowed disabled:opacity-55`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -943,7 +943,7 @@ export default function AdminSettingsPage() {
                 })}
               </div>
 
-              <div className="flex flex-col gap-3 border-t pt-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-col gap-3 border-t pt-4 lg:flex-row lg:items-center lg:justify-between border-faint">
                 <div className="min-w-0 text-xs leading-5 text-muted-foreground">
                   当前入口仍沿用 50MB 上传限制和业务解析批次限制；切换 OCR 服务需要调整部署配置，不在页面内运行时切换。
                 </div>
@@ -960,7 +960,7 @@ export default function AdminSettingsPage() {
               </div>
 
               {pdfEngineHealth ? (
-                <div className="space-y-3 border-t pt-4">
+                <div className="space-y-3 border-t pt-4 border-faint">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={pdfEngineHealth.decision.ready_for_force_vlm_ocr ? "success" : "danger"}>
                       {pdfEngineHealth.decision.ready_for_force_vlm_ocr ? "可用于强制 OCR" : "未就绪"}
@@ -996,7 +996,7 @@ export default function AdminSettingsPage() {
           {!registry ? (
             <p className="text-sm text-muted-foreground">模型服务尚未加载或尚未初始化。</p>
           ) : (
-            <div className="divide-y">
+            <div className="divide-y divide-faint">
               <div className="space-y-4 px-5 py-4">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <Badge variant={registry.phase0_runtime_check_passed ? "success" : "destructive"}>
@@ -1089,7 +1089,7 @@ export default function AdminSettingsPage() {
 
                 <div className="space-y-2">
                   {registry.providers.map((provider) => (
-                    <div key={provider.provider_id} className="grid gap-3 rounded-md border bg-surface px-4 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+                    <div key={provider.provider_id} className="grid gap-3 rounded-md border border-faint bg-surface px-4 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate text-sm font-medium">{provider.display_name || provider.provider_name}</span>
@@ -1194,7 +1194,7 @@ export default function AdminSettingsPage() {
 
                 <div className="space-y-2">
                   {registry.models.map((model) => (
-                    <div key={model.model_id} className="grid gap-3 rounded-md border bg-surface px-4 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+                    <div key={model.model_id} className="grid gap-3 rounded-md border border-faint bg-surface px-4 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate text-sm font-medium">{model.display_name || model.model_name}</span>
@@ -1271,7 +1271,7 @@ export default function AdminSettingsPage() {
               </div>
 
               {modelRegistryMode !== "true" ? (
-                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800">
+                <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
                   当前运行并未完全交给模型服务接管。这里保存的任务路由会保留配置，但真实运行可能仍由旧的默认模型负责。
                 </div>
               ) : (
@@ -1311,7 +1311,7 @@ export default function AdminSettingsPage() {
               </div>
 
               {registry.task_routing.length ? (
-                <div className="space-y-2 border-t pt-4">
+                <div className="space-y-2 border-t pt-4 border-faint">
                   <div className="text-xs font-medium text-muted-foreground">已保存的任务路由</div>
                   <div className="grid gap-2">
                     {registry.task_routing.map((route) => {
@@ -1319,7 +1319,7 @@ export default function AdminSettingsPage() {
                       return (
                         <div
                           key={`${route.task_name}-${route.capability}`}
-                          className="grid gap-2 rounded-md border bg-surface px-4 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(160px,0.6fr)] md:items-center"
+                          className="grid gap-2 rounded-md border border-faint bg-surface px-4 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(160px,0.6fr)] md:items-center"
                         >
                           <div className="min-w-0">
                             <div className="truncate font-medium">{route.task_name}</div>
@@ -1337,7 +1337,7 @@ export default function AdminSettingsPage() {
                   </div>
                 </div>
               ) : (
-                <div className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
+                <div className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground border-faint">
                   暂无单独任务路由，系统会使用默认模型。
                 </div>
               )}
@@ -1384,7 +1384,7 @@ export default function AdminSettingsPage() {
                     className={`min-h-[82px] rounded-md border px-4 py-3 text-left transition-colors ${
                       isActive
                         ? "border-[rgba(14,165,183,0.28)] bg-[rgba(14,165,183,0.06)]"
-                        : "border-border bg-surface hover:border-border-loud hover:bg-surface-subtle"
+                        : "border-border bg-surface hover:border-loud hover:bg-surface-subtle"
                     }`}
                   >
                     <div className="flex h-full items-start justify-between gap-3">
@@ -1408,7 +1408,7 @@ export default function AdminSettingsPage() {
                 );
               })}
             </div>
-            <p className="border-t pt-3 text-xs text-muted-foreground">
+            <p className="border-t pt-3 text-xs text-muted-foreground border-faint">
               切换后仅影响新提交的上传申请。已有待审批申请按提交时的模式继续处理。
             </p>
           </div>

@@ -80,7 +80,7 @@ function hasSelection(selections: DocumentRepairEvidenceSelection[], candidate: 
 
 function SourceText({ text, page, locator }: { text: string; page?: number | null; locator?: string | null }) {
   return (
-    <div className="border-l-2 border-foreground/20 pl-3">
+    <div className="border-l-2 border-border pl-3">
       <div className="mb-1 text-xs text-muted-foreground">{page ? `第 ${page} 页` : "原文"}{locator ? ` · ${locator}` : ""}</div>
       <p className="whitespace-pre-wrap text-sm leading-6 text-foreground">{text}</p>
     </div>
@@ -355,7 +355,7 @@ export function DocumentRepairWorkspace({
                 ) : null}
 
                 {context.case.triage_action && context.case.triage_action !== "knowledge_repair" ? (
-                  <div className="border-l-2 border-foreground/20 pl-3 text-sm leading-6">
+                  <div className="border-l-2 border-border pl-3 text-sm leading-6">
                     {context.case.triage_action === "redistill" ? "已标记为需要重新蒸馏；本工作区不会自动启动新运行。" : context.case.triage_action === "retrieval_followup" ? "已归为检索或回答表现问题；知识内容不会被修改。" : "反馈已关闭，知识内容未被修改。"}
                   </div>
                 ) : null}

@@ -74,7 +74,7 @@ function StatusBadge({ status }: { status: string | boolean | null | undefined }
 function SummaryBanner({ data }: { data: ExternalApiReadinessStatus }) {
   const age = formatAge(data.summary.last_readiness_at || data.summary.last_smoke_at);
   const stale = isStale(data.summary.last_readiness_at || data.summary.last_smoke_at);
-  let tone = "border-slate-200 bg-slate-50 text-slate-700";
+  let tone = "border-faint bg-surface-raised text-muted-foreground";
   let icon = <CircleHelp className="size-5" />;
   let title = "API 可调用状态未知";
   let detail = "尚无 readiness 回执，或当前环境无法实时计算。";
@@ -83,12 +83,12 @@ function SummaryBanner({ data }: { data: ExternalApiReadinessStatus }) {
     title = "尚未发现外部 API 回执";
     detail = "请先在院内侧生成 readiness 回执；smoke 可作为人工验收动作执行。";
   } else if (data.summary.ok === true) {
-    tone = "border-emerald-200 bg-emerald-50 text-emerald-800";
+    tone = "border-success-border bg-success-bg text-success-fg";
     icon = <CheckCircle2 className="size-5" />;
     title = "Required API 暴露状态通过";
     detail = data.summary.latest_smoke_ok === true ? "最近一次 smoke 也通过。" : "尚未看到通过的 smoke 回执。";
   } else if (data.summary.ok === false) {
-    tone = "border-rose-200 bg-rose-50 text-rose-800";
+    tone = "border-danger-border bg-danger-bg text-danger-fg";
     icon = <XCircle className="size-5" />;
     title = "Required API 暴露存在阻断";
     detail = "请先处理 blockers，再让调用方进行真实联调。";
@@ -140,14 +140,14 @@ function ReportLine({ title, entry }: { title: string; entry: OfflineReportEntry
             <div>
               {age}
               {isStale(entry.created_at ?? entry.mtime) ? (
-                <span className="ml-2 text-amber-600">（超过 24 小时）</span>
+                <span className="ml-2 text-warning-fg">（超过 24 小时）</span>
               ) : null}
             </div>
           ) : null}
           <div>
             阻断 {entry.blockers.length} 项 · 警告 {entry.warnings.length} 项
           </div>
-          {entry.reason ? <div className="text-amber-700">{entry.reason}</div> : null}
+          {entry.reason ? <div className="text-warning-fg">{entry.reason}</div> : null}
           <RawJsonDetails entry={entry} />
         </div>
       ) : (
@@ -201,7 +201,7 @@ function ReadinessTable({ items }: { items: ExternalApiReadinessItem[] }) {
               <td className="px-3 py-3 align-top">
                 <StatusBadge status={item.status} />
                 {(item.blockers || []).length > 0 ? (
-                  <div className="mt-2 space-y-1 text-xs text-rose-700">
+                  <div className="mt-2 space-y-1 text-xs text-danger-fg">
                     {(item.blockers || []).slice(0, 2).map((blocker) => (
                       <div key={blocker}>{blocker}</div>
                     ))}
@@ -232,7 +232,7 @@ function ReadinessTable({ items }: { items: ExternalApiReadinessItem[] }) {
 
 function ActionList({ title, items, tone }: { title: string; items: string[]; tone: "danger" | "warning" | "default" }) {
   if (!items.length) return null;
-  const color = tone === "danger" ? "text-rose-700" : tone === "warning" ? "text-amber-700" : "text-muted-foreground";
+  const color = tone === "danger" ? "text-danger-fg" : tone === "warning" ? "text-warning-fg" : "text-muted-foreground";
   return (
     <PageSectionCard title={title} contentClassName="px-6 py-5">
       <ul className={`list-disc space-y-1 pl-5 text-sm ${color}`}>
@@ -308,7 +308,7 @@ export default function ExternalApiReadinessPage() {
             <Skeleton className="h-72 w-full" />
           </div>
         ) : error ? (
-          <div className="flex items-start gap-3 rounded-lg border border-rose-200 bg-rose-50 p-4 text-rose-800">
+          <div className="flex items-start gap-3 rounded-lg border border-danger-border bg-danger-bg p-4 text-danger-fg">
             <AlertTriangle className="mt-0.5 size-5 shrink-0" />
             <div>
               <div className="font-medium">读取 API 可调用状态失败</div>

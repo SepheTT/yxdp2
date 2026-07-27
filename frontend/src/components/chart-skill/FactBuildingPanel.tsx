@@ -74,7 +74,7 @@ export function FactBuildingPanel({ enabledExtensions, onToggle }: Props) {
                 </p>
               </div>
               {enabled && (
-                <Check className="h-4 w-4 text-green-500 mt-0.5 shrink-0" />
+                <Check className="h-4 w-4 text-success mt-0.5 shrink-0" />
               )}
             </div>
           );

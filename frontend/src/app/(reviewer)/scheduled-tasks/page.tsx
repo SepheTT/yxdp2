@@ -170,12 +170,12 @@ function SummaryCard({
   return (
     <div
       className={[
-        "rounded-xl border px-3 py-3 shadow-sm backdrop-blur",
+        "rounded-xl border px-3 py-3 shadow-sm",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
+          ? "border-success-border bg-success-bg"
           : tone === "danger"
-            ? "border-danger-border/60 bg-danger-bg/60"
-            : "border-border-faint bg-background/80",
+            ? "border-danger-border bg-danger-bg"
+            : "border-faint bg-background/80",
       ].join(" ")}
     >
       <div className="flex items-start justify-between gap-3">
@@ -274,7 +274,7 @@ export default function ScheduledTasksPage() {
           </Button>
         </Header>
         <Main className="space-y-6">
-          <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-5 py-4 shadow-sm">
+          <section className="rounded-2xl border border-faint px-5 py-4 shadow-sm">
             <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
               <div className="space-y-3">
                 <div className="h-8 w-44 rounded bg-muted" />
@@ -286,7 +286,7 @@ export default function ScheduledTasksPage() {
               </div>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {Array.from({ length: 4 }).map((_, index) => (
-                  <div key={index} className="h-20 rounded-xl border border-border-faint bg-background/80" />
+                  <div key={index} className="h-20 rounded-xl border border-faint bg-background/80" />
                 ))}
               </div>
             </div>
@@ -352,7 +352,7 @@ export default function ScheduledTasksPage() {
         </Button>
       </Header>
       <Main className="space-y-6">
-        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-5 py-4 shadow-sm">
+        <section className="rounded-2xl border border-faint px-5 py-4 shadow-sm">
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
             <div className="space-y-3">
               <h1 className="text-section-heading text-foreground">
@@ -652,7 +652,7 @@ export default function ScheduledTasksPage() {
               </div>
 
               {total > 0 ? (
-                <div className="border-t border-border-faint px-6 py-4">
+                <div className="border-t border-faint px-6 py-4">
                   <DataTablePagination
                     page={page + 1}
                     pageSize={pageSize}

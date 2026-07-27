@@ -31,18 +31,20 @@ export function useToast() {
 
 let _nextId = 0;
 
+// Visual parity with ui/sonner.tsx only: same semantic tokens, same radius.
+// The two toast systems stay separate implementations on purpose.
 const BORDER_COLORS: Record<ToastType, string> = {
-    success: "border-l-emerald-500",
-    error: "border-l-red-500",
-    info: "border-l-sky-500",
-    warning: "border-l-amber-500",
+    success: "border-l-success",
+    error: "border-l-danger",
+    info: "border-l-info",
+    warning: "border-l-warning",
 };
 
 const ICONS: Record<ToastType, React.ReactNode> = {
-    success: <CheckCircle2 className="size-4 text-emerald-600 shrink-0" />,
-    error: <XCircle className="size-4 text-red-600 shrink-0" />,
-    info: <Info className="size-4 text-sky-600 shrink-0" />,
-    warning: <AlertTriangle className="size-4 text-amber-600 shrink-0" />,
+    success: <CheckCircle2 className="size-4 text-success-fg shrink-0" />,
+    error: <XCircle className="size-4 text-danger-fg shrink-0" />,
+    info: <Info className="size-4 text-info-fg shrink-0" />,
+    warning: <AlertTriangle className="size-4 text-warning-fg shrink-0" />,
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -70,7 +72,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 {toasts.map((t) => (
                     <div
                         key={t.id}
-                        className={`flex items-center gap-3 px-5 py-3 bg-card border border-border border-l-[3px] ${BORDER_COLORS[t.type]} rounded-lg shadow-lg text-sm animate-fade-in-up max-w-[400px]`}
+                        className={`flex items-center gap-3 px-4 py-3 bg-popover border border-border border-l-[3px] ${BORDER_COLORS[t.type]} rounded-sm shadow-lg text-body animate-fade-in-up max-w-[400px]`}
                     >
                         {ICONS[t.type]}
                         <span>{t.message}</span>

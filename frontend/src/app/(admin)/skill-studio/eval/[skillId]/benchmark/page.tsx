@@ -33,10 +33,10 @@ function BenchmarkStatCard({
       className={[
         "rounded-lg border px-4 py-4 shadow-sm",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
+          ? "border-success-border bg-success-bg"
           : tone === "info"
-            ? "border-info/30 bg-info/5"
-            : "border-border-faint bg-background",
+            ? "border-info-border bg-info-bg"
+            : "border-faint bg-background",
       ].join(" ")}
     >
       <div className="text-badge font-medium tracking-wide text-muted-foreground">
@@ -107,12 +107,12 @@ export default function BenchmarkPage() {
           ]}
         />
         <Main className="space-y-6">
-          <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
+          <section className="rounded-[12px] border border-faint bg-white px-6 py-6 shadow-sm">
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-9 w-9 rounded-full border border-border-faint bg-background"
+                className="h-9 w-9 rounded-full border border-faint bg-background"
                 onClick={() => router.push(evalWorkbenchHref)}
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -184,14 +184,14 @@ export default function BenchmarkPage() {
         ]}
       />
       <Main className="space-y-6">
-        <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
+        <section className="rounded-[12px] border border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 rounded-full border border-border-faint bg-background"
+                  className="h-9 w-9 rounded-full border border-faint bg-background"
                   onClick={() => router.push(evalWorkbenchHref)}
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -213,7 +213,7 @@ export default function BenchmarkPage() {
               </div>
             </div>
 
-            <div className="rounded-lg border border-border-faint bg-background p-4 shadow-sm">
+            <div className="rounded-lg border border-faint bg-background p-4 shadow-sm">
               <div className="space-y-2">
                 <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   最新一轮
@@ -271,7 +271,7 @@ export default function BenchmarkPage() {
             {trend.map((t) => (
               <div
                 key={t.iteration_number}
-                className="rounded-lg border border-border-faint bg-background px-4 py-4 text-center shadow-sm"
+                className="rounded-lg border border-faint bg-background px-4 py-4 text-center shadow-sm"
               >
                 <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   迭代 #{t.iteration_number}
@@ -298,7 +298,7 @@ export default function BenchmarkPage() {
                 description="当前 benchmark 还没返回按用例拆分的数据。完成更多轮次后再来查看。"
               />
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-border-faint">
+              <div className="overflow-x-auto rounded-lg border border-faint">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-secondary text-left text-muted-foreground">
@@ -315,7 +315,7 @@ export default function BenchmarkPage() {
                   </thead>
                   <tbody>
                     {benchmark.case_breakdown.map((cb) => (
-                      <tr key={cb.case_id} className="border-t border-border-faint">
+                      <tr key={cb.case_id} className="border-t border-faint">
                         <td className="max-w-[240px] truncate py-3 pl-4 pr-4 font-medium text-foreground">
                           {cb.case_name}
                         </td>

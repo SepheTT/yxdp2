@@ -50,12 +50,12 @@ import { toast } from "sonner";
 function StatusIcon({ status }: { status: string }) {
   switch (status) {
     case "ready":
-      return <CheckCircle2 className="h-4 w-4 text-emerald-600" />;
+      return <CheckCircle2 className="h-4 w-4 text-success-fg" />;
     case "failed":
-      return <XCircle className="h-4 w-4 text-red-600" />;
+      return <XCircle className="h-4 w-4 text-danger-fg" />;
     case "building":
     case "queued":
-      return <Loader2 className="h-4 w-4 animate-spin text-amber-600" />;
+      return <Loader2 className="h-4 w-4 animate-spin text-warning-fg" />;
     default:
       return <Clock className="h-4 w-4 text-muted-foreground" />;
   }
@@ -405,14 +405,14 @@ export default function SandboxSettingsPage() {
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border border-border-faint bg-card px-4 py-4 shadow-sm">
+                <div className="rounded-lg border border-faint bg-card px-4 py-4 shadow-sm">
                   <div className="text-xs font-medium tracking-wide text-muted-foreground">当前镜像</div>
                   <div className="mt-2 text-sm font-semibold tracking-tight text-foreground break-all">
                     {state.active?.image_tag || "skill-runtime:latest"}
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">正在被调度器使用的镜像标签。</div>
                 </div>
-                <div className="rounded-lg border border-border-faint bg-card px-4 py-4 shadow-sm">
+                <div className="rounded-lg border border-faint bg-card px-4 py-4 shadow-sm">
                   <div className="text-xs font-medium tracking-wide text-muted-foreground">构建状态</div>
                   <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
                     {isBuildActive ? statusLabel(state.current_job?.status || "building") : "空闲"}
@@ -458,7 +458,7 @@ export default function SandboxSettingsPage() {
                   </code>
                   {state.active ? (
                     <Badge variant="outline" className="gap-1">
-                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                      <CheckCircle2 className="h-3 w-3 text-success-fg" />
                       就绪
                     </Badge>
                   ) : (

@@ -65,7 +65,7 @@ export function DocumentSetPickerDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg p-0">
-        <DialogHeader className="border-b border-border-faint px-5 py-4 text-left">
+        <DialogHeader className="border-b border-faint px-5 py-4 text-left">
           <DialogTitle className="flex items-center gap-2 text-base">
             <Files className="size-4 text-primary" />
             选择已审核文档
@@ -82,11 +82,11 @@ export function DocumentSetPickerDialog({
               placeholder="搜索文档"
             />
           </label>
-          <div className="mt-3 max-h-72 overflow-y-auto border-y border-border-faint">
+          <div className="mt-3 max-h-72 overflow-y-auto border-y border-faint">
             {filtered.map((document) => {
               const checked = selected.includes(document.document_id);
               return (
-                <label key={document.document_id} className="flex cursor-pointer items-start gap-3 border-b border-border-faint px-2 py-3 last:border-b-0 hover:bg-surface-subtle">
+                <label key={document.document_id} className="flex cursor-pointer items-start gap-3 border-b border-faint px-2 py-3 last:border-b-0 hover:bg-surface-subtle">
                   <Checkbox
                     checked={checked}
                     onCheckedChange={(value) => toggle(document.document_id, value === true)}
@@ -103,7 +103,7 @@ export function DocumentSetPickerDialog({
           </div>
           {error ? <p className="mt-2 text-sm text-danger-fg">{error}</p> : null}
         </div>
-        <div className="flex items-center justify-between border-t border-border-faint px-5 py-3">
+        <div className="flex items-center justify-between border-t border-faint px-5 py-3">
           <span className="text-xs text-muted-foreground">已选择 {selected.length}/5</span>
           <div className="flex items-center gap-2">
             <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)} disabled={busy}>取消</Button>

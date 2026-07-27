@@ -319,14 +319,14 @@ export function StorageIntegrityManagerDialog({
                 </div>
 
                 {latestStrictIncompatible > 0 ? (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900">
+                  <div className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
                     最近一次扫描仍有 <strong>{latestStrictIncompatible}</strong> 条 strict 不兼容记录。
                     切换到 strict 前，请先修复 storage_key，或使用上方“归档 strict 不兼容”清理历史残留。
                   </div>
                 ) : null}
 
                 {maintenanceInProgress ? (
-                  <div className="rounded-lg border border-sky-200 bg-sky-50/80 px-4 py-3 text-sm text-sky-900">
+                  <div className="rounded-lg border border-info-border bg-info-bg px-4 py-3 text-sm text-info-fg">
                     当前有存储维护任务正在运行。扫描、归档和 cleanup 会互斥，请等待当前任务结束后再操作。
                   </div>
                 ) : null}

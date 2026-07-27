@@ -1,0 +1,55 @@
+{
+  "focusRing": {
+    "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 0px, rgba(43, 184, 206, 0.28) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+    "outline": "rgba(0, 0, 0, 0) solid 2px",
+    "borderColor": "rgb(43, 184, 206)"
+  },
+  "disabled": [
+    {
+      "tag": "BUTTON",
+      "opacity": "0.5",
+      "color": "rgb(90, 107, 130)",
+      "bg": "rgb(244, 248, 254)",
+      "cursor": "default"
+    }
+  ],
+  "selected": [
+    {
+      "tag": "BUTTON",
+      "txt": "提示词",
+      "bg": "rgb(255, 255, 255)",
+      "color": "rgb(15, 28, 46)",
+      "borderBottom": "rgb(229, 231, 235) 0px"
+    },
+    {
+      "tag": "DIV",
+      "txt": "临床意图住院药历生成 v2（流程图正",
+      "bg": "rgba(0, 0, 0, 0)",
+      "color": "rgb(15, 28, 46)",
+      "borderBottom": "rgb(229, 231, 235) 0px"
+    }
+  ],
+  "dropdown": {
+    "bg": "rgb(255, 255, 255)",
+    "border": "rgba(148, 170, 200, 0.55)",
+    "shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(15, 42, 80, 0.1) 0px 14px 36px 0px",
+    "radius": "8px"
+  },
+  "fonts": {
+    "/skill-studio/prompt": {
+      "__spaceGrotesk_22a018": 113
+    },
+    "/kb": {
+      "__spaceGrotesk_22a018": 262
+    },
+    "/platform-config": {
+      "__spaceGrotesk_22a018": 112
+    },
+    "/skill-runs": {
+      "__spaceGrotesk_22a018": 269
+    },
+    "/document-distillation": {
+      "__spaceGrotesk_22a018": 123
+    }
+  }
+}

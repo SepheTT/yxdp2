@@ -127,7 +127,7 @@ function FindingsPreview({ detail }: { detail: ReviewDetail | null }) {
           body: item.reasoning_path || item.recommendation || "已生成结果",
           risk: item.risk_level,
         }))).map((item) => (
-          <div key={item.key} className="rounded-2xl border border-border bg-white p-4">
+          <div key={item.key} className="rounded-2xl border border-border bg-card p-4">
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <div className="text-sm font-medium text-foreground">{item.title}</div>
               {item.risk ? (
@@ -156,7 +156,7 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
   const categories = budget?.categories ?? [];
 
   return (
-    <div className="rounded-2xl border border-border bg-white p-4">
+    <div className="rounded-2xl border border-border bg-card p-4">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
           <div className="text-sm font-medium text-foreground">试跑判定</div>
@@ -194,7 +194,7 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
       </div>
 
       {budget ? (
-        <div className="mt-4 rounded-xl border border-border bg-[rgba(248,250,252,0.8)] p-3">
+        <div className="mt-4 rounded-xl border border-border bg-surface-raised p-3">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-medium text-foreground">模型调用预算观察</div>
             <Badge variant="outline">重试放大：{budget.retry_inflation}</Badge>
@@ -206,7 +206,7 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
                 <div
                   key={category.category}
                   className={`rounded-lg border px-3 py-2 ${
-                    category.budget_exceeded ? "border-amber-300 bg-amber-50" : "border-border bg-white"
+                    category.budget_exceeded ? "border-warning-border bg-warning-bg" : "border-border bg-card"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -220,7 +220,7 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
                     Token：{category.total_tokens}，重试：{category.retry_inflation}
                   </div>
                   {category.exceeded_limits.length ? (
-                    <div className="mt-1 space-y-1 text-xs text-amber-700">
+                    <div className="mt-1 space-y-1 text-xs text-warning-fg">
                       {category.exceeded_limits.map((limit) => (
                         <div key={limit.code}>
                           已超过：{budgetMetricLabel(limit.metric)} {limit.actual} / 门禁 {limit.limit}
@@ -242,7 +242,7 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
       ) : null}
 
       {assertion.hybrid_gate_assertion ? (
-        <div className="mt-4 rounded-xl border border-border bg-[rgba(248,250,252,0.8)] p-3">
+        <div className="mt-4 rounded-xl border border-border bg-surface-raised p-3">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-medium text-foreground">复合方法试跑检查</div>
             <Badge variant={assertion.hybrid_gate_assertion.status === "succeeded" ? "success" : "warning"}>
@@ -254,7 +254,7 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
               <div
                 key={check.code}
                 className={`rounded-lg border px-3 py-2 ${
-                  check.status === "succeeded" ? "border-border bg-white" : "border-amber-300 bg-amber-50"
+                  check.status === "succeeded" ? "border-border bg-card" : "border-warning-border bg-warning-bg"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -268,7 +268,7 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
             ))}
           </div>
           {assertion.hybrid_gate_assertion.missing_artifact_labels.length ? (
-            <div className="mt-2 text-sm text-amber-700">
+            <div className="mt-2 text-sm text-warning-fg">
               缺少输出物：{assertion.hybrid_gate_assertion.missing_artifact_labels.join("、")}
             </div>
           ) : null}
@@ -346,7 +346,7 @@ export default function DryRunPanel({
       </div>
 
       {!readyFixtures.length ? (
-        <Alert className="border-amber-200 bg-amber-50">
+        <Alert className="border-warning-border bg-warning-bg">
           <ShieldAlert className="h-4 w-4" />
           <AlertTitle>当前还没有可执行样例病例</AlertTitle>
           <AlertDescription>
@@ -357,7 +357,7 @@ export default function DryRunPanel({
 
       <div className="grid gap-3 xl:grid-cols-2">
         {fixturesLoading ? (
-          <div className="col-span-full rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] px-4 py-12 text-center text-sm text-muted-foreground">
+          <div className="col-span-full rounded-2xl border border-border bg-surface-raised px-4 py-12 text-center text-sm text-muted-foreground">
             <Loader2 className="mx-auto mb-3 h-4 w-4 animate-spin" />
             正在加载样例病例...
           </div>
@@ -374,8 +374,8 @@ export default function DryRunPanel({
                 className={[
                   "rounded-2xl border px-4 py-4 text-left transition-colors",
                   selected
-                    ? "border-[rgba(8,145,178,0.3)] bg-[rgba(8,145,178,0.05)]"
-                    : "border-border bg-white",
+                    ? "border-info-border bg-info-bg"
+                    : "border-border bg-card",
                   disabled && "cursor-not-allowed opacity-70",
                 ].join(" ")}
               >
@@ -452,7 +452,7 @@ export default function DryRunPanel({
               ? "warning"
               : "info";
           return (
-            <div className="space-y-3 rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] p-4">
+            <div className="space-y-3 rounded-2xl border border-border bg-surface-raised p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={statusBadgeVariant}>状态：{runStatusLabel(effectiveStatus)}</Badge>
                 <Badge variant="outline">{dryrunResult.findings_count} 条结果</Badge>
@@ -498,7 +498,7 @@ export default function DryRunPanel({
         })()
       ) : null}
 
-      <div className="rounded-2xl border border-border bg-white p-5">
+      <div className="rounded-2xl border border-border bg-card p-5">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-sm font-medium text-foreground">发布设置</div>
@@ -523,14 +523,14 @@ export default function DryRunPanel({
             <Textarea
               value={releaseNote}
               onChange={(event) => onReleaseNoteChange(event.target.value)}
-              className="min-h-[92px] rounded-2xl bg-[rgba(248,250,252,0.72)]"
+              className="min-h-[92px] rounded-2xl bg-surface-raised"
               placeholder="本次方法版本的说明，可选"
             />
           </div>
         </div>
 
         {showApprovalTokenInput ? (
-          <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
+          <div className="mt-4 rounded-2xl border border-warning-border bg-warning-bg p-4">
             <div className="mb-2 text-sm font-medium text-foreground">需要发布授权令牌</div>
             <p className="mb-3 text-sm leading-6 text-muted-foreground">
               当前方法处于受限状态。请在原页面粘贴授权令牌后重试，不需要跳去单独告警页。
@@ -562,7 +562,7 @@ export default function DryRunPanel({
         ) : null}
 
         {publishOutcome ? (
-          <Alert className="mt-4 border-emerald-200 bg-emerald-50">
+          <Alert className="mt-4 border-success-border bg-success-bg">
             <Sparkles className="h-4 w-4" />
             <AlertTitle>
               {publishOutcome.status === "published" ? "已发布到生产路径" : "已保留为草稿"}

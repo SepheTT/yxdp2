@@ -255,12 +255,12 @@ export default function DuplicateFileManagerDialog({
                                 </Badge>
                               ) : null}
                               {file.is_searchable ? (
-                                <Badge variant="outline" className="h-5 border-green-200 bg-green-50 px-1.5 py-0 text-[10px] text-green-700">
+                                <Badge variant="outline" className="h-5 border-success-border bg-success-bg px-1.5 py-0 text-[10px] text-success-fg">
                                   可检索
                                 </Badge>
                               ) : null}
                               {file.stored_file_exists === false ? (
-                                <Badge variant="outline" className="h-5 border-amber-200 bg-amber-50 px-1.5 py-0 text-[10px] text-amber-700">
+                                <Badge variant="outline" className="h-5 border-warning-border bg-warning-bg px-1.5 py-0 text-[10px] text-warning-fg">
                                   本地文件缺失
                                 </Badge>
                               ) : null}
@@ -284,7 +284,7 @@ export default function DuplicateFileManagerDialog({
                                 索引 {file.index_status}
                               </Badge>
                             ) : null}
-                            <span className="font-mono text-[11px] text-muted-foreground/80">
+                            <span className="font-mono text-[11px] text-muted-foreground">
                               {file.file_id.slice(0, 8)}
                             </span>
                           </div>

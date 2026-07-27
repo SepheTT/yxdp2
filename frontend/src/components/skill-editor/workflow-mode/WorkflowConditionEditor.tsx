@@ -57,11 +57,11 @@ export function WorkflowConditionEditor({
   onRequestRemoveCondition,
 }: WorkflowConditionEditorProps) {
   return (
-    <div className="space-y-3 rounded-lg border border-info-border/60 bg-card px-3 py-3 shadow-sm">
+    <div className="space-y-3 rounded-lg border border-info-border bg-card px-3 py-3 shadow-sm">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="outline" className="h-5 rounded-md border-border-faint px-2 text-[10px] text-muted-foreground">
+            <Badge variant="outline" className="h-5 rounded-md border-faint px-2 text-[10px] text-muted-foreground">
               条件
             </Badge>
             <Badge variant="info" className="h-5 rounded-md px-2 text-[10px]">
@@ -78,7 +78,7 @@ export function WorkflowConditionEditor({
             根据上一节点结果决定进入是分支还是否分支。
           </p>
         </div>
-        <div className="ml-auto flex items-center gap-1 rounded-lg border border-border-faint bg-secondary/70 p-0.5">
+        <div className="ml-auto flex items-center gap-1 rounded-lg border border-faint bg-secondary/70 p-0.5">
           <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => onSelectCanvasNode(steps[steps.length - 1]?.nodeId ?? "start_1")} title="上一节点">
             <ArrowUp className="h-3.5 w-3.5" />
           </Button>
@@ -150,7 +150,7 @@ export function WorkflowConditionEditor({
       </div>
 
       {conditionIssues.length > 0 ? (
-        <div className="rounded-lg border border-danger-border bg-danger-bg/80 px-3 py-2 text-xs text-danger-fg">
+        <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">
           {conditionIssues.map((message) => (
             <p key={message}>{message}</p>
           ))}

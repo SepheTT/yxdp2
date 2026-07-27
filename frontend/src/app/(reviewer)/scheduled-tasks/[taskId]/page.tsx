@@ -133,11 +133,11 @@ function StatCard({
   return (
     <div
       className={[
-        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        "rounded-2xl border px-4 py-4 shadow-sm",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
+          ? "border-success-border bg-success-bg"
           : tone === "danger"
-            ? "border-danger-border/60 bg-danger-bg/60"
+            ? "border-danger-border bg-danger-bg"
             : "border-border bg-background/80",
       ].join(" ")}
     >
@@ -281,7 +281,7 @@ export default function ScheduledTaskDetailPage() {
           { label: "任务详情" },
         ]} />
         <Main className="space-y-6">
-          <section className="rounded-lg border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <section className="rounded-lg border border-faint px-6 py-6 shadow-sm">
             <div className="h-6 w-28 rounded bg-muted" />
             <div className="mt-4 h-12 w-full max-w-xl rounded bg-muted" />
             <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -350,7 +350,7 @@ export default function ScheduledTaskDetailPage() {
         { label: task.task_name },
       ]} />
       <Main className="space-y-6">
-        <section className="rounded-lg border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-lg border border-faint px-6 py-6 shadow-sm">
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="space-y-3">
@@ -549,7 +549,7 @@ export default function ScheduledTaskDetailPage() {
                               ) : null}
 
                               {detail?.error ? (
-                                <div className="rounded-xl border border-danger-border/70 bg-danger-bg/50 px-4 py-4 text-sm text-danger-fg">
+                                <div className="rounded-xl border border-danger-border bg-danger-bg px-4 py-4 text-sm text-danger-fg">
                                   <p>{detail.error}</p>
                                   {detail.errorStage ? (
                                     <p className="mt-2 text-xs text-muted-foreground">失败阶段: {detail.errorStage}</p>
@@ -661,7 +661,7 @@ export default function ScheduledTaskDetailPage() {
                   ) : null}
                 </div>
                 {configErr ? (
-                  <div className="rounded-2xl border border-danger-border/70 bg-danger-bg/50 px-4 py-4">
+                  <div className="rounded-2xl border border-danger-border bg-danger-bg px-4 py-4">
                     <div className="flex items-center gap-2 font-medium text-danger-fg">
                       <ShieldAlert className="h-4 w-4" />
                       {configErr.badge}

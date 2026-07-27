@@ -76,7 +76,7 @@ export function RunReportTableBatch({
   ];
 
   return (
-    <div className="space-y-4 rounded-[12px] border border-border-faint bg-background px-4 py-4">
+    <div className="space-y-4 rounded-[12px] border border-faint bg-background px-4 py-4">
       <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <div className="text-base font-semibold">
@@ -94,7 +94,7 @@ export function RunReportTableBatch({
 
       <div className="grid gap-3 md:grid-cols-3">
         {metricRows.map(([label, value]) => (
-          <div key={String(label)} className="rounded-[10px] border border-border-faint bg-secondary px-3 py-3">
+          <div key={String(label)} className="rounded-[10px] border border-faint bg-secondary px-3 py-3">
             <div className="text-xs text-muted-foreground">{label}</div>
             <div className="mt-1 text-lg font-semibold">{String(value)}</div>
           </div>
@@ -106,7 +106,7 @@ export function RunReportTableBatch({
           <Label>解析层指标</Label>
           <div className="grid gap-2 md:grid-cols-2">
             {Object.entries(parseRates).map(([key, value]) => (
-              <div key={key} className="flex items-center justify-between rounded-[10px] border border-border-faint px-3 py-2 text-sm">
+              <div key={key} className="flex items-center justify-between rounded-[10px] border border-faint px-3 py-2 text-sm">
                 <span className="text-muted-foreground">{key}</span>
                 <span className="font-medium">{numberValue(value).toFixed(0)}%</span>
               </div>
@@ -121,7 +121,7 @@ export function RunReportTableBatch({
           <span className="text-xs text-muted-foreground">{patients.length} 组</span>
         </div>
         {patients.length === 0 ? (
-          <div className="rounded-[10px] border border-border-faint px-3 py-3 text-sm text-muted-foreground">
+          <div className="rounded-[10px] border border-faint px-3 py-3 text-sm text-muted-foreground">
             暂无患者分组。
           </div>
         ) : (
@@ -143,7 +143,7 @@ export function RunReportTableBatch({
             return (
               <details
                 key={String(patient.patient_id || patientIndex)}
-                className="rounded-[10px] border border-border-faint bg-white px-3 py-3"
+                className="rounded-[10px] border border-faint bg-white px-3 py-3"
               >
                 <summary className="cursor-pointer list-none">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -167,7 +167,7 @@ export function RunReportTableBatch({
                           return (
                             <div
                               key={String(prescription.prescription_id || index)}
-                              className="rounded-[10px] border border-border-faint bg-secondary px-3 py-2 text-sm"
+                              className="rounded-[10px] border border-faint bg-secondary px-3 py-2 text-sm"
                             >
                               <div className="flex flex-wrap items-center gap-2">
                                 <Badge variant="outline">row {String(prescription.source_row_idx || "-")}</Badge>
@@ -187,11 +187,11 @@ export function RunReportTableBatch({
                   ) : null}
 
                   <div className="grid gap-3 md:grid-cols-2">
-                    <div className="rounded-[10px] border border-border-faint px-3 py-3">
+                    <div className="rounded-[10px] border border-faint px-3 py-3">
                       <div className="text-xs font-medium text-muted-foreground">适应证标签</div>
                       <div className="mt-2">{listLabel(asStringArray(indicationDim.indication_tags), "暂无标签")}</div>
                     </div>
-                    <div className="rounded-[10px] border border-border-faint px-3 py-3">
+                    <div className="rounded-[10px] border border-faint px-3 py-3">
                       <div className="text-xs font-medium text-muted-foreground">药物分类</div>
                       <div className="mt-2 flex flex-wrap gap-2">
                         {drugClasses.length === 0 ? (
@@ -217,7 +217,7 @@ export function RunReportTableBatch({
                             return (
                               <div
                                 key={String(hit.finding_id || `${label}-${hitIndex}`)}
-                                className="rounded-[10px] border border-border-faint bg-secondary px-3 py-3 text-sm"
+                                className="rounded-[10px] border border-faint bg-secondary px-3 py-3 text-sm"
                               >
                                 <div className="font-medium">{String(hit.display_text || hit.rule_id || "规则命中")}</div>
                                 <div className="mt-1 text-xs text-muted-foreground">

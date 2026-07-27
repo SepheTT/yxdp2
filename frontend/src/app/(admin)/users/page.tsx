@@ -90,10 +90,10 @@ function MetricCard({
     <div
       title={hint}
       className={[
-        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm backdrop-blur",
+        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
-          : "border-border-faint bg-background/80",
+          ? "border-success-border bg-success-bg"
+          : "border-faint bg-card",
       ].join(" ")}
     >
       <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">{label}</div>
@@ -299,8 +299,8 @@ export default function UsersPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理" }, { label: "用户管理" }]} />
       <Main className="space-y-6">
-        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
-          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+        <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
+          <div className="bg-card px-4 py-3">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h1 className="text-[23px] font-semibold tracking-tight text-foreground">用户管理</h1>
@@ -325,7 +325,7 @@ export default function UsersPage(): JSX.Element {
             </Button>
           )}
         >
-          <div className="flex flex-wrap gap-3 border-b border-border-faint px-6 py-4">
+          <div className="flex flex-wrap gap-3 border-b border-faint px-6 py-4">
             <div className="relative min-w-[220px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -460,7 +460,7 @@ export default function UsersPage(): JSX.Element {
               </div>
 
               {totalPages > 1 ? (
-                <div className="flex items-center justify-end gap-2 border-t border-border-faint px-6 py-4">
+                <div className="flex items-center justify-end gap-2 border-t border-faint px-6 py-4">
                   <Button
                     variant="outline"
                     size="sm"
@@ -624,7 +624,7 @@ export default function UsersPage(): JSX.Element {
                   }
                 />
               </div>
-              <div className="space-y-3 rounded-md border border-border-faint p-3">
+              <div className="space-y-3 rounded-md border border-faint p-3">
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <Label htmlFor="create-clinical-reviewer">临床审核职责</Label>
@@ -776,7 +776,7 @@ export default function UsersPage(): JSX.Element {
                   }
                 />
               </div>
-              <div className="space-y-3 rounded-md border border-border-faint p-3">
+              <div className="space-y-3 rounded-md border border-faint p-3">
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <Label htmlFor="edit-clinical-reviewer">临床审核职责</Label>

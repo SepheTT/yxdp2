@@ -578,7 +578,7 @@ export default function NLAuthoringPage() {
       </Header>
 
       <Main className="space-y-6">
-        <div className="overflow-hidden rounded-[28px] border border-[rgba(8,145,178,0.15)] bg-[linear-gradient(135deg,rgba(8,145,178,0.12),rgba(255,255,255,0.92)_42%,rgba(14,165,233,0.06))] p-6 shadow-sm">
+        <div className="overflow-hidden rounded-lg border border-faint bg-card p-6 shadow-sm">
           <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
             <div className="max-w-3xl space-y-3">
               <div className="flex flex-wrap gap-2">
@@ -594,14 +594,14 @@ export default function NLAuthoringPage() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 backdrop-blur">
+              <div className="rounded-md border border-faint bg-surface-raised px-4 py-3">
                 <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
                   <Wand2 className="h-3.5 w-3.5 text-primary" />
                   草稿
                 </div>
                 <div className="text-sm font-medium text-foreground">{previewResponse?.draft_id ? "已生成" : "未开始"}</div>
               </div>
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 backdrop-blur">
+              <div className="rounded-md border border-faint bg-surface-raised px-4 py-3">
                 <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
                   <FlaskConical className="h-3.5 w-3.5 text-primary" />
                   试跑
@@ -610,7 +610,7 @@ export default function NLAuthoringPage() {
                   {approvedAt ? "已确认通过" : (RUN_STATUS_COPY[dryrunDetail?.status ?? dryrunResult?.status ?? ""] ?? "未执行")}
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 backdrop-blur">
+              <div className="rounded-md border border-faint bg-surface-raised px-4 py-3">
                 <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
                   <Sparkles className="h-3.5 w-3.5 text-primary" />
                   发布
@@ -621,15 +621,15 @@ export default function NLAuthoringPage() {
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span className="rounded-full bg-white/80 px-3 py-1">写描述</span>
+            <span className="rounded-full bg-secondary px-3 py-1">写描述</span>
             <ArrowRight className="h-3.5 w-3.5" />
-            <span className="rounded-full bg-white/80 px-3 py-1">绑来源</span>
+            <span className="rounded-full bg-secondary px-3 py-1">绑来源</span>
             <ArrowRight className="h-3.5 w-3.5" />
-            <span className="rounded-full bg-white/80 px-3 py-1">看预览</span>
+            <span className="rounded-full bg-secondary px-3 py-1">看预览</span>
             <ArrowRight className="h-3.5 w-3.5" />
-            <span className="rounded-full bg-white/80 px-3 py-1">试跑</span>
+            <span className="rounded-full bg-secondary px-3 py-1">试跑</span>
             <ArrowRight className="h-3.5 w-3.5" />
-            <span className="rounded-full bg-white/80 px-3 py-1">确认 / 发布</span>
+            <span className="rounded-full bg-secondary px-3 py-1">确认 / 发布</span>
           </div>
         </div>
 
@@ -786,8 +786,8 @@ export default function NLAuthoringPage() {
                 description="生成预览后，这里会逐步展开方法类型确认、就绪度、试跑和发布。"
               >
                 <div className="px-6 py-12">
-                  <div className="rounded-[28px] border border-dashed border-[rgba(8,145,178,0.22)] bg-[linear-gradient(180deg,rgba(248,250,252,0.9),rgba(255,255,255,0.96))] px-6 py-10 text-center">
-                    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[rgba(8,145,178,0.08)]">
+                  <div className="rounded-lg border border-dashed border-faint bg-surface-raised px-6 py-10 text-center">
+                    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-md bg-accent">
                       <BookOpenCheck className="h-6 w-6 text-primary" />
                     </div>
                     <h2 className="text-lg font-medium text-foreground">等待第一次预览</h2>

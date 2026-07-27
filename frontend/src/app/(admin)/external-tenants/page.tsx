@@ -105,7 +105,7 @@ function DetailMetric({
   children: ReactNode;
 }): JSX.Element {
   return (
-    <div className="rounded-md border border-border-faint bg-secondary/40 px-3 py-2">
+    <div className="rounded-md border border-faint bg-secondary/40 px-3 py-2">
       <div className="text-badge text-muted-foreground">{label}</div>
       <div className="mt-1 min-h-[22px] text-sm">{children}</div>
     </div>
@@ -302,19 +302,19 @@ export default function ExternalTenantsPage(): JSX.Element {
             }
           >
             <div className="grid gap-1.5 px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
                 <div className="text-[9px] font-medium tracking-wide text-muted-foreground">调用方</div>
                 <div className="text-sm font-semibold">{tenantCount}</div>
               </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
                 <div className="text-[9px] font-medium tracking-wide text-muted-foreground">已启用</div>
                 <div className="text-sm font-semibold">{activeCount}</div>
               </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
                 <div className="text-[9px] font-medium tracking-wide text-muted-foreground">开放 API</div>
                 <div className="text-sm font-semibold">{exposureCount}</div>
               </div>
-              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-faint bg-card px-2 py-1 shadow-sm">
                 <div className="text-[9px] font-medium tracking-wide text-muted-foreground">30 天调用</div>
                 <div className="text-sm font-semibold">{runCount}</div>
               </div>

@@ -77,7 +77,7 @@ export function WorkflowDraftStatusPanel({
             ) : null}
           </>
         ) : (
-          <div className="rounded-lg border border-border-faint bg-secondary px-3 py-3 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-faint bg-secondary px-3 py-3 text-sm text-muted-foreground">
             第一次保存会自动创建技能和初始流程版本，然后跳转到完整的版本编辑页。
           </div>
         )}

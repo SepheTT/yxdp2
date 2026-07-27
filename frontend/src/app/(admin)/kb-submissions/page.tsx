@@ -175,7 +175,7 @@ export default function KbSubmissionsPage(): JSX.Element {
                             <span className="font-medium">{item.doc_title}</span>
                           </div>
                           {item.approval_status === "pending" ? (
-                            <span className="text-xs text-amber-600">原始文件已上传，尚未入库为知识库文档</span>
+                            <span className="text-xs text-warning-fg">原始文件已上传，尚未入库为知识库文档</span>
                           ) : null}
                         </TableCell>
                         <TableCell>{TIER_LABEL[item.requested_kb_tier] ?? item.requested_kb_tier}</TableCell>
@@ -191,10 +191,10 @@ export default function KbSubmissionsPage(): JSX.Element {
                           {item.approval_status === "pending" && item.submitter_user_id !== user?.user_id ? (
                             <div className="flex gap-1">
                               <Button variant="ghost" size="sm" onClick={() => void handleApprove(item.request_id)} title="通过">
-                                <Check className="h-4 w-4 text-green-600" />
+                                <Check className="h-4 w-4 text-success-fg" />
                               </Button>
                               <Button variant="ghost" size="sm" onClick={() => openReject(item.request_id)} title="拒绝">
-                                <X className="h-4 w-4 text-red-600" />
+                                <X className="h-4 w-4 text-danger-fg" />
                               </Button>
                             </div>
                           ) : item.approval_status === "pending" ? (
@@ -212,7 +212,7 @@ export default function KbSubmissionsPage(): JSX.Element {
               </div>
 
               {totalPages > 1 ? (
-                <div className="flex items-center justify-end gap-2 border-t border-border-faint px-6 py-4">
+                <div className="flex items-center justify-end gap-2 border-t border-faint px-6 py-4">
                   <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
                     上一页
                   </Button>

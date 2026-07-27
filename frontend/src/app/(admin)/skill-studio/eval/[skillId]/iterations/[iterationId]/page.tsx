@@ -53,10 +53,10 @@ function IterationStatCard({
       className={[
         "rounded-lg border px-4 py-4 shadow-sm",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
+          ? "border-success-border bg-success-bg"
           : tone === "danger"
-            ? "border-danger-border/60 bg-danger-bg/60"
-            : "border-border-faint bg-background",
+            ? "border-danger-border bg-danger-bg"
+            : "border-faint bg-background",
       ].join(" ")}
     >
       <div className="text-badge font-medium tracking-wide text-muted-foreground">
@@ -254,14 +254,14 @@ export default function IterationDetailPage() {
         ]}
       />
       <Main className="space-y-6">
-        <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
+        <section className="rounded-[12px] border border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.1fr_0.9fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 rounded-full border border-border-faint bg-background"
+                  className="h-9 w-9 rounded-full border border-faint bg-background"
                   onClick={() => router.push(evalWorkbenchHref)}
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -284,7 +284,7 @@ export default function IterationDetailPage() {
               </div>
             </div>
 
-            <div className="rounded-lg border border-border-faint bg-background p-4 shadow-sm">
+            <div className="rounded-lg border border-faint bg-background p-4 shadow-sm">
               <div className="space-y-3">
                 <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   评审动作

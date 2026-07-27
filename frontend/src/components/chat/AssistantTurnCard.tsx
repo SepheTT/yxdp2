@@ -198,7 +198,7 @@ function TurnActionButton({
 
 function TurnBodyBlock({ body, showTitle }: { body: TurnBody; showTitle: boolean }) {
   return (
-    <div className={cn(showTitle && "rounded-xl border border-border-faint bg-background/55 px-3 py-3")}>
+    <div className={cn(showTitle && "rounded-xl border border-faint bg-background/55 px-3 py-3")}>
       {showTitle ? (
         <div className="mb-2 flex min-w-0 items-center gap-2 text-xs font-medium text-muted-foreground">
           <FileText className="size-3.5 shrink-0" />
@@ -419,7 +419,7 @@ export function AssistantTurnCard({
     <section
       className={cn(
         "mt-2 min-w-0 text-left",
-        isFailure && "rounded-2xl border border-danger-border bg-danger-bg/55 px-4 py-3",
+        isFailure && "rounded-2xl border border-danger-border bg-danger-bg px-4 py-3",
       )}
       data-assistant-turn-card="true"
       data-assistant-primary-surface="true"
@@ -508,28 +508,28 @@ export function AssistantTurnCard({
             <div className="mt-2 space-y-1.5 rounded-xl bg-surface-subtle/70 px-3 py-2">
               {view.warningDetails.map((item, index) => (
                 <div key={item.key} className="flex min-w-0 gap-2 text-[11px] leading-5 text-warning-fg">
-                  <span className="shrink-0 text-warning-fg/70">{index + 1}.</span>
+                  <span className="shrink-0 text-warning-fg">{index + 1}.</span>
                   <span className="min-w-0 flex-1 break-words">
                     {item.title}
-                    {item.text ? <span className="text-warning-fg/80"> · {item.text}</span> : null}
-                    {item.source ? <span className="text-warning-fg/75"> · {item.source}</span> : null}
+                    {item.text ? <span className="text-warning-fg"> · {item.text}</span> : null}
+                    {item.source ? <span className="text-warning-fg"> · {item.source}</span> : null}
                     {item.rawUrl && !item.text.includes(item.rawUrl) ? (
-                      <span className="text-warning-fg/75"> · {item.rawUrl}</span>
+                      <span className="text-warning-fg"> · {item.rawUrl}</span>
                     ) : null}
                   </span>
                 </div>
               ))}
               {view.activityDetails.map((item, index) => (
                 <div key={item.key} className="flex min-w-0 gap-2 text-[11px] leading-5 text-muted-foreground">
-                  <span className="shrink-0 text-muted-foreground/70">{view.warningDetails.length + index + 1}.</span>
+                  <span className="shrink-0 text-muted-foreground">{view.warningDetails.length + index + 1}.</span>
                   <span className="min-w-0 flex-1 break-words">
                     {item.title}
-                    {item.summary ? <span className="text-muted-foreground/80"> · {item.summary}</span> : null}
+                    {item.summary ? <span className="text-muted-foreground"> · {item.summary}</span> : null}
                   </span>
                 </div>
               ))}
               {timestamp ? (
-                <div className="pt-1 text-[11px] text-muted-foreground/70">{timestamp}</div>
+                <div className="pt-1 text-[11px] text-muted-foreground">{timestamp}</div>
               ) : null}
             </div>
           </CollapsibleContent>

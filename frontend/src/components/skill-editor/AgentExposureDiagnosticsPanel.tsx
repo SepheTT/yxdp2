@@ -58,7 +58,7 @@ export function AgentExposureDiagnosticsPanel({ skillId, isAdmin }: { skillId: s
             {item.reason_codes.length > 0 ? (
               <div className="space-y-2">
                 {diagnosticReasonRows(item).map((reason, index) => (
-                  <div key={reason.code} className="rounded-md border border-border-faint bg-secondary p-3">
+                  <div key={reason.code} className="rounded-md border border-faint bg-secondary p-3">
                     <div className="flex items-center justify-between gap-2"><code className="text-caption">{reason.code}</code>{index === 0 ? <Badge variant="warning">主原因</Badge> : null}</div>
                     <p className="mt-1 text-caption-light text-muted-foreground">{reason.remediation}</p>
                   </div>

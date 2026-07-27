@@ -59,7 +59,7 @@ export function TableArtifactRenderer({ entry }: RichArtifactRendererProps) {
                   key={column.key}
                   data-column-type={column.type || "text"}
                   className={[
-                    "sticky top-0 z-10 bg-muted/85 px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground shadow-[0_1px_0_rgba(148,163,184,0.18)] backdrop-blur",
+                    "sticky top-0 z-10 bg-secondary px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground shadow-[0_1px_0_rgba(148,163,184,0.18)]",
                     numericColumns.has(column.key) ? "text-right tabular-nums" : "",
                   ].filter(Boolean).join(" ")}
                 >
@@ -75,7 +75,7 @@ export function TableArtifactRenderer({ entry }: RichArtifactRendererProps) {
                   <td
                     key={column.key}
                     className={[
-                      "border-b border-border-faint/55 px-3 py-2.5 align-top leading-5 group-last:border-b-0",
+                      "border-b border-faint px-3 py-2.5 align-top leading-5 group-last:border-b-0",
                       numericColumns.has(column.key) ? "text-right font-medium tabular-nums" : "min-w-[9rem]",
                     ].filter(Boolean).join(" ")}
                   >
@@ -156,7 +156,7 @@ export function DocumentArtifactRenderer({ entry, sourceContent }: RichArtifactR
                         {block.rows.map((row, rowIndex) => (
                           <tr key={rowIndex} className="odd:bg-background even:bg-muted/20">
                             {block.headers.map((header, cellIndex) => (
-                              <td key={`${header}-${cellIndex}`} className="border-b border-border-faint/55 px-3 py-2 align-top text-muted-foreground">
+                              <td key={`${header}-${cellIndex}`} className="border-b border-faint px-3 py-2 align-top text-muted-foreground">
                                 {row[cellIndex] || ""}
                               </td>
                             ))}

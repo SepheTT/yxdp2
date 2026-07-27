@@ -32,7 +32,7 @@ const PLACEHOLDER = [
 export default function NLInputPanel({ value, onChange, disabled }: NLInputPanelProps) {
   return (
     <div className="space-y-4 px-6 py-6">
-      <div className="rounded-2xl border border-[rgba(8,145,178,0.12)] bg-[linear-gradient(135deg,rgba(8,145,178,0.08),rgba(14,165,233,0.02))] p-5">
+      <div className="rounded-md border border-faint bg-surface-raised p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-2">
             <div className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -56,8 +56,8 @@ export default function NLInputPanel({ value, onChange, disabled }: NLInputPanel
           <div
             key={item}
             className={cn(
-              "rounded-xl border border-border bg-[rgba(248,250,252,0.86)] p-3",
-              index === 0 && "border-[rgba(8,145,178,0.22)] bg-[rgba(8,145,178,0.05)]",
+              "rounded-md border border-faint bg-surface-raised p-3",
+              index === 0 && "border-info-border bg-info-bg",
             )}
           >
             <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
@@ -82,7 +82,7 @@ export default function NLInputPanel({ value, onChange, disabled }: NLInputPanel
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder={PLACEHOLDER}
-          className="min-h-[320px] rounded-2xl bg-white px-4 py-4 text-sm leading-7 shadow-none"
+          className="min-h-[320px] rounded-2xl bg-card px-4 py-4 text-sm leading-7 shadow-none"
           disabled={disabled}
         />
       </div>

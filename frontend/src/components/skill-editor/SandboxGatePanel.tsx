@@ -198,7 +198,7 @@ export function SandboxGatePanel({
         {runResult && (
           <div className="space-y-2">
             {runResult.hard_blockers.length > 0 && (
-              <div className="rounded-lg border border-danger-border bg-danger-bg/30 p-3" data-testid="sandbox-blockers">
+              <div className="rounded-lg border border-danger-border bg-danger-bg p-3" data-testid="sandbox-blockers">
                 <div className="text-xs font-medium text-danger-fg mb-1">阻塞项：</div>
                 <ul className="list-disc pl-4 text-xs text-danger-fg space-y-0.5">
                   {runResult.hard_blockers.map((blocker, i) => (
@@ -208,7 +208,7 @@ export function SandboxGatePanel({
               </div>
             )}
             {runResult.warnings.length > 0 && (
-              <div className="rounded-lg border border-warning-border bg-warning-bg/30 p-3" data-testid="sandbox-warnings">
+              <div className="rounded-lg border border-warning-border bg-warning-bg p-3" data-testid="sandbox-warnings">
                 <div className="text-xs font-medium text-warning-fg mb-1">警告：</div>
                 <ul className="list-disc pl-4 text-xs text-warning-fg space-y-0.5">
                   {runResult.warnings.map((warning, i) => (

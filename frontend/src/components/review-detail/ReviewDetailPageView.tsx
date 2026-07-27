@@ -540,7 +540,7 @@ function SummaryMetric({
   helper?: string;
 }) {
   return (
-    <div className="rounded-lg border border-border-faint bg-card px-4 py-3">
+    <div className="rounded-lg border border-faint bg-card px-4 py-3">
       <div className="text-badge text-muted-foreground">{label}</div>
       <div className="mt-1 text-sm font-medium text-foreground">{value}</div>
       {helper ? <div className="mt-1 text-badge text-muted-foreground">{helper}</div> : null}
@@ -554,7 +554,7 @@ function MetaGrid({ items }: { items: Array<{ label: string; value: string }> })
       {items.map((item) => (
         <div
           key={item.label}
-          className="rounded-lg border border-border-faint bg-secondary px-4 py-3"
+          className="rounded-lg border border-faint bg-secondary px-4 py-3"
         >
           <div className="text-badge text-muted-foreground">{item.label}</div>
           <div className="mt-1 text-sm leading-6 text-foreground">{item.value}</div>
@@ -654,7 +654,7 @@ function TableBatchRowsTable({
 }) {
   if (rows.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-8 text-center text-sm text-muted-foreground">
+      <div className="rounded-lg border border-dashed border-faint bg-secondary px-6 py-8 text-center text-sm text-muted-foreground">
         无记录
       </div>
     );
@@ -678,7 +678,7 @@ function TableBatchRowsTable({
             key={`${serialNo}::${prescriptionNo}::${index}`}
             className={cn(
               "rounded-lg border bg-card px-4 py-4 shadow-sm",
-              isHit ? "border-warning-border/80" : "border-border-faint",
+              isHit ? "border-warning-border" : "border-faint",
             )}
           >
             <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
@@ -686,13 +686,13 @@ function TableBatchRowsTable({
                 <span className="rounded-md bg-secondary px-2.5 py-1 text-xs font-semibold text-foreground">
                   序号 {serialNo}
                 </span>
-                <span className="rounded-md border border-border-faint px-2.5 py-1 text-xs text-muted-foreground">
+                <span className="rounded-md border border-faint px-2.5 py-1 text-xs text-muted-foreground">
                   处方号 {prescriptionNo}
                 </span>
-                <span className="rounded-md border border-border-faint px-2.5 py-1 text-xs text-muted-foreground">
+                <span className="rounded-md border border-faint px-2.5 py-1 text-xs text-muted-foreground">
                   患者ID {patientId}
                 </span>
-                <span className="rounded-md border border-border-faint px-2.5 py-1 text-xs text-muted-foreground">
+                <span className="rounded-md border border-faint px-2.5 py-1 text-xs text-muted-foreground">
                   科室 {department}
                 </span>
               </div>
@@ -720,8 +720,8 @@ function TableBatchRowsTable({
               className={cn(
                 "mt-3 rounded-md border px-3 py-3",
                 isHit
-                  ? "border-warning-border bg-warning-bg/40"
-                  : "border-border-faint bg-secondary/70",
+                  ? "border-warning-border bg-warning-bg"
+                  : "border-faint bg-secondary/70",
               )}
             >
               <div className="text-badge font-medium text-foreground">
@@ -768,7 +768,7 @@ function TableBatchBusinessReport({ report }: { report: Record<string, unknown> 
 
   return (
     <Card className="gap-0" data-testid="table-batch-business-report">
-      <CardHeader className="border-b border-border-faint">
+      <CardHeader className="border-b border-faint">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-2">
             <CardTitle className="text-base">PPI 表格处方点评报告</CardTitle>
@@ -824,7 +824,7 @@ function TableBatchBusinessReport({ report }: { report: Record<string, unknown> 
         {reasonRows.length > 0 ? (
           <section className="space-y-3">
             <h3 className="text-sm font-semibold text-foreground">主要命中原因分析</h3>
-            <div className="overflow-x-auto rounded-lg border border-border-faint">
+            <div className="overflow-x-auto rounded-lg border border-faint">
               <Table className="min-w-[760px]">
                 <TableHeader>
                   <TableRow>
@@ -852,7 +852,7 @@ function TableBatchBusinessReport({ report }: { report: Record<string, unknown> 
         {managementActions.length > 0 ? (
           <section className="space-y-3">
             <h3 className="text-sm font-semibold text-foreground">药师复核与管理动作</h3>
-            <div className="rounded-lg border border-border-faint bg-secondary px-4 py-4">
+            <div className="rounded-lg border border-faint bg-secondary px-4 py-4">
               <ol className="space-y-2 text-sm leading-6 text-muted-foreground">
                 {managementActions.map((item, index) => (
                   <li key={`${item}::${index}`} className="flex gap-2">
@@ -914,7 +914,7 @@ function CaseSkillRunPanel({
 }) {
   return (
     <Card className="gap-0">
-      <CardHeader className="border-b border-border-faint">
+      <CardHeader className="border-b border-faint">
         <div className="flex items-start justify-between gap-3">
           <div>
             <CardTitle>技能运行</CardTitle>
@@ -935,7 +935,7 @@ function CaseSkillRunPanel({
         ) : null}
 
         {!error && runs.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-faint bg-secondary px-4 py-6 text-center text-sm text-muted-foreground">
             暂无技能运行记录
           </div>
         ) : null}
@@ -945,7 +945,7 @@ function CaseSkillRunPanel({
           return (
             <div
               key={run.case_skill_run_id}
-              className="rounded-lg border border-border-faint bg-card px-4 py-3"
+              className="rounded-lg border border-faint bg-card px-4 py-3"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 space-y-1">
@@ -984,7 +984,7 @@ function CaseSkillRunPanel({
               </div>
 
               {run.error_text ? (
-                <div className="mt-3 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs leading-5 text-destructive">
+                <div className="mt-3 rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs leading-5 text-destructive">
                   {run.error_text}
                 </div>
               ) : null}
@@ -1033,7 +1033,7 @@ function EvidenceTableBlock({
     <>
       <div className="space-y-3 md:hidden">
         {evidence.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border-faint bg-secondary/30 px-4 py-6 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-faint bg-secondary/30 px-4 py-6 text-center text-sm text-muted-foreground">
             无证据
           </div>
         ) : (
@@ -1045,7 +1045,7 @@ function EvidenceTableBlock({
             const action = evidenceActionCopy(ev);
 
             return (
-              <div key={ev.evidence_id} className="rounded-lg border border-border-faint bg-card px-4 py-4">
+              <div key={ev.evidence_id} className="rounded-lg border border-faint bg-card px-4 py-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-2">
                     <Badge variant={evidenceSourceBadgeVariant(sourceKind)}>
@@ -1064,7 +1064,7 @@ function EvidenceTableBlock({
                   <Badge variant="outline">分数 {formatScore(ev.retrieval_score)}</Badge>
                 </div>
 
-                <div className="mt-3 rounded-lg border border-border-faint bg-secondary/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
+                <div className="mt-3 rounded-lg border border-faint bg-secondary/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
                   {normalizeQuote(ev.quote_text) || "-"}
                 </div>
 
@@ -1105,7 +1105,7 @@ function EvidenceTableBlock({
                   {action.disabled ? (
                     <div
                       data-testid={`review-evidence-action-disabled-${ev.evidence_id}`}
-                      className="rounded-md border border-dashed border-border-faint bg-secondary/30 px-3 py-2 text-xs leading-5 text-muted-foreground"
+                      className="rounded-md border border-dashed border-faint bg-secondary/30 px-3 py-2 text-xs leading-5 text-muted-foreground"
                     >
                       {action.helper}
                     </div>
@@ -1119,7 +1119,7 @@ function EvidenceTableBlock({
         )}
       </div>
 
-      <div className="hidden overflow-x-auto rounded-lg border border-border-faint md:block">
+      <div className="hidden overflow-x-auto rounded-lg border border-faint md:block">
         <Table className="text-xs">
           <TableHeader>
             <TableRow>
@@ -1255,7 +1255,7 @@ function DetailBulletList({
   items: string[];
 }) {
   return (
-    <div className="rounded-lg border border-border-faint bg-card px-4 py-3">
+    <div className="rounded-lg border border-faint bg-card px-4 py-3">
       <div className="text-sm font-medium text-foreground">{title}</div>
       <div className="mt-2 space-y-2 text-sm leading-6 text-muted-foreground">
         {items.length > 0 ? (
@@ -1280,7 +1280,7 @@ function DoctorReportIssueCard({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="overflow-hidden rounded-lg border border-border-faint bg-card">
+      <div className="overflow-hidden rounded-lg border border-faint bg-card">
         <CollapsibleTrigger
           className="w-full"
           aria-label={`${open ? "收起" : "展开"}问题项 ${index + 1}${item.problem ? `：${item.problem}` : ""}`}
@@ -1461,13 +1461,13 @@ function ReviewArtifactsPanel({
 
   return (
     <Card className="gap-0">
-      <CardHeader className="border-b border-border-faint">
+      <CardHeader className="border-b border-faint">
         <CardTitle>交付物</CardTitle>
         <CardDescription>药历、点评报告、重整清单等 artifact 会在这里汇总。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 px-6 py-4">
         {artifacts.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-center text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-faint bg-secondary px-4 py-6 text-center text-sm text-muted-foreground">
             暂无交付物
           </div>
         ) : (
@@ -1476,7 +1476,7 @@ function ReviewArtifactsPanel({
             const isBusy = busyArtifactId === artifact.artifact_id;
             const isEditing = editingArtifactId === artifact.artifact_id;
             return (
-              <div key={artifact.artifact_id} className="space-y-3 rounded-lg border border-border-faint bg-card px-4 py-3">
+              <div key={artifact.artifact_id} className="space-y-3 rounded-lg border border-faint bg-card px-4 py-3">
                 <div className="flex items-start gap-3">
                   <div className="mt-0.5 rounded-md bg-secondary p-2 text-muted-foreground">
                     <FileText className="h-4 w-4" />
@@ -1579,7 +1579,7 @@ function StructuredFindingCard({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="overflow-hidden rounded-lg border border-border-faint bg-card">
+      <div className="overflow-hidden rounded-lg border border-faint bg-card">
         <CollapsibleTrigger
           className="w-full"
           aria-label={`${open ? "收起" : "展开"}结论 ${index + 1}${finding.medication_name ? `：${finding.medication_name}` : ""}`}
@@ -1608,7 +1608,7 @@ function StructuredFindingCard({
                   </Badge>
                 ) : null}
                 {finding.degraded_from ? (
-                  <Badge variant="outline" className="text-[10px] text-amber-600">
+                  <Badge variant="outline" className="text-[10px] text-warning-fg">
                     原判定：{formatFindingTypeLabel(finding.degraded_from)}
                   </Badge>
                 ) : null}
@@ -2135,7 +2135,7 @@ export function ReviewDetailPageView({
                   <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
                 <div className="space-y-6">
                   <Card className="gap-0">
-                    <CardHeader className="border-b border-border-faint">
+                    <CardHeader className="border-b border-faint">
                       <CardTitle>任务概览</CardTitle>
                       <CardDescription>汇总案例、模型、技能版本、知识库快照和运行时间等关键信息。</CardDescription>
                     </CardHeader>
@@ -2154,7 +2154,7 @@ export function ReviewDetailPageView({
                     if (!Array.isArray(unitOutcomesRaw) || unitOutcomesRaw.length === 0) return null;
                     return (
                       <Card className="gap-0">
-                        <CardHeader className="border-b border-border-faint">
+                        <CardHeader className="border-b border-faint">
                           <CardTitle className="text-base">执行明细</CardTitle>
                           <CardDescription>每个检查点的判断结果，包括 pass/na 等非 finding 项</CardDescription>
                         </CardHeader>
@@ -2172,7 +2172,7 @@ export function ReviewDetailPageView({
                   {/* v7: Platform document outputs (summary/education) */}
                   {detail.platform_document_outputs && detail.platform_document_outputs.length > 0 && (
                     <Card className="gap-0">
-                      <CardHeader className="border-b border-border-faint">
+                      <CardHeader className="border-b border-faint">
                         <CardTitle className="text-base">文档输出</CardTitle>
                         <CardDescription>
                           审查过程中生成的总结和宣教文档
@@ -2257,7 +2257,7 @@ export function ReviewDetailPageView({
 
                   {detail.doctor_report && !llmRuntimeFailure ? (
                     <Card className="gap-0">
-                      <CardHeader className="border-b border-border-faint">
+                      <CardHeader className="border-b border-faint">
                         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                           <div className="space-y-2">
                             <CardTitle className="text-base">完整分析报告</CardTitle>
@@ -2290,7 +2290,7 @@ export function ReviewDetailPageView({
                         </div>
 
                         {issueItems.length === 0 ? (
-                          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-10 text-center text-muted-foreground">
+                          <div className="rounded-lg border border-dashed border-faint bg-secondary px-6 py-10 text-center text-muted-foreground">
                             未识别到明确不合理项
                           </div>
                         ) : (
@@ -2312,7 +2312,7 @@ export function ReviewDetailPageView({
                         </div>
 
                         {otherDoctorItems.length === 0 ? (
-                          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-8 text-center text-muted-foreground">
+                          <div className="rounded-lg border border-dashed border-faint bg-secondary px-6 py-8 text-center text-muted-foreground">
                             无
                           </div>
                         ) : (
@@ -2331,7 +2331,7 @@ export function ReviewDetailPageView({
                                   <span className="whitespace-nowrap text-xs text-muted-foreground">以下检查点因病历信息不足，暂无法给出确定性结论</span>
                                   <Separator className="flex-1" />
                                 </div>
-                                <div className="rounded-lg border border-border-faint divide-y">
+                                <div className="rounded-lg border border-faint divide-y">
                                   {otherDoctorItems.filter(item => ["insufficient", "insufficient_info"].includes(item.finding_type)).map((item, idx) => (
                                     <div key={item.finding_id || `doctor-insuf-${idx}`} className="px-4 py-2.5">
                                       <div className="flex items-center gap-2">
@@ -2350,7 +2350,7 @@ export function ReviewDetailPageView({
                   ) : null}
 
                   <Card className="gap-0">
-                    <CardHeader className="border-b border-border-faint">
+                    <CardHeader className="border-b border-faint">
                       <CardTitle className="text-base">结构化 Findings</CardTitle>
                       <CardDescription>
                         默认折叠为摘要行，展开后查看触发条件、推理链路、建议与证据表。
@@ -2364,7 +2364,7 @@ export function ReviewDetailPageView({
                           <AlertDescription>请先完成知识库文献绑定并确保文献索引成功，再重新发起分析。</AlertDescription>
                         </Alert>
                       ) : findings.length === 0 ? (
-                        <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-10 text-center text-muted-foreground">
+                        <div className="rounded-lg border border-dashed border-faint bg-secondary px-6 py-10 text-center text-muted-foreground">
                           无 findings
                         </div>
                       ) : (
@@ -2395,7 +2395,7 @@ export function ReviewDetailPageView({
                   <ReviewArtifactsPanel artifacts={reviewArtifacts} onChanged={() => void load({ silent: true })} />
 
                   <Card className="gap-0">
-                    <CardHeader className="border-b border-border-faint">
+                    <CardHeader className="border-b border-faint">
                       <CardTitle>运行快照</CardTitle>
                       <CardDescription>右侧汇总本次运行的核心数量与导出状态。</CardDescription>
                     </CardHeader>
@@ -2410,7 +2410,7 @@ export function ReviewDetailPageView({
                   </Card>
 
                   <Card className="gap-0">
-                    <CardHeader className="border-b border-border-faint">
+                    <CardHeader className="border-b border-faint">
                       <CardTitle>证据与来源</CardTitle>
                       <CardDescription>帮助快速判断本次输出是否具备足够证据支撑。</CardDescription>
                     </CardHeader>

@@ -86,7 +86,7 @@ function HeroMetricCard({
         "flex min-h-[38px] items-center justify-between gap-2 rounded-sm border px-2 py-1 shadow-sm",
         tone === "success"
           ? "border-success-border bg-success-bg"
-          : "border-border-faint bg-surface",
+          : "border-faint bg-surface",
       ].join(" ")}
     >
       <div className="min-w-0 text-badge text-muted-foreground">{label}</div>
@@ -113,7 +113,7 @@ function ListingCard({
   const outputLine = capabilityOutputLine(item);
 
   return (
-    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-md border border-border bg-surface shadow-sm transition-colors hover:border-border-loud hover:bg-surface-raised">
+    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-md border border-border bg-surface shadow-sm transition-colors hover:border-loud hover:bg-surface-raised">
       <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-2.5">
@@ -187,7 +187,7 @@ function InstalledCard({
   const outputLine = capabilityOutputLine(item);
 
   return (
-    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-md border border-border bg-surface shadow-sm transition-colors hover:border-border-loud hover:bg-surface-raised">
+    <Card className="group h-full min-h-[168px] gap-0 overflow-hidden rounded-md border border-border bg-surface shadow-sm transition-colors hover:border-loud hover:bg-surface-raised">
       <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-2.5">
@@ -365,7 +365,7 @@ export default function MarketPage(): JSX.Element {
       <Header breadcrumbs={[{ label: "能力广场" }]} />
       <Main className="space-y-6">
         <section className="overflow-hidden rounded-md border border-border bg-surface shadow-sm">
-          <div className="border-b border-border-faint bg-surface-raised px-[20px] py-[16px]">
+          <div className="border-b border-faint bg-surface-raised px-[20px] py-[16px]">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h1 className="text-page-title text-foreground">能力广场</h1>
@@ -389,7 +389,7 @@ export default function MarketPage(): JSX.Element {
 
               <TabsContent value="browse" className="space-y-5">
                 <ListToolbar
-                  className="rounded-md border border-border-faint bg-surface-raised px-4 py-4"
+                  className="rounded-md border border-faint bg-surface-raised px-4 py-4"
                   actions={(
                     <Button variant="outline" disabled={loading} onClick={() => void loadListings({ skipIfUnchanged: true })}>
                       {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
@@ -420,7 +420,7 @@ export default function MarketPage(): JSX.Element {
                 {loading ? (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {Array.from({ length: 6 }).map((_, index) => (
-                      <div key={index} className="h-36 rounded-md border border-border-faint bg-surface-subtle" />
+                      <div key={index} className="h-36 rounded-md border border-faint bg-surface-subtle" />
                     ))}
                   </div>
                 ) : listings.length > 0 ? (

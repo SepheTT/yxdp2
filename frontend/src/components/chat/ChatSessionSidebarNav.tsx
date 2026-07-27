@@ -126,7 +126,7 @@ export function ChatSessionListContent({
   return (
     <div className={cn(
       "flex h-full min-h-0 flex-col",
-      embedded && "text-sidebar-foreground [&_.border-border]:border-sidebar-border [&_.border-border-faint]:border-sidebar-border [&_.bg-background]:bg-sidebar-accent [&_.bg-surface-raised]:bg-sidebar-accent [&_.bg-surface-subtle]:bg-sidebar-accent [&_.text-foreground]:text-sidebar-accent-foreground [&_.text-muted-foreground]:text-sidebar-foreground/70",
+      embedded && "text-sidebar-foreground [&_.border-border]:border-sidebar-border [&_.border-faint]:border-sidebar-border [&_.bg-background]:bg-sidebar-accent [&_.bg-surface-raised]:bg-sidebar-accent [&_.bg-surface-subtle]:bg-sidebar-accent [&_.text-foreground]:text-sidebar-accent-foreground [&_.text-muted-foreground]:text-sidebar-foreground",
     )}>
       <div className={cn(
         "space-y-2.5 px-3 pb-2 pt-3",
@@ -151,7 +151,7 @@ export function ChatSessionListContent({
             <Search
               className={cn(
                 "absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground",
-                embedded && "text-sidebar-foreground/55",
+                embedded && "text-sidebar-foreground",
               )}
               aria-hidden="true"
             />
@@ -609,7 +609,7 @@ export function ChatSessionSidebarNav({
     <>
       <aside
         aria-label="任务导航"
-        className="hidden w-[236px] min-w-[236px] flex-col border-r border-border-faint bg-surface-subtle md:flex"
+        className="hidden w-[236px] min-w-[236px] flex-col border-r border-faint bg-surface-subtle md:flex"
       >
         <ChatSessionListContent {...contentProps} />
       </aside>

@@ -389,7 +389,7 @@ export default function SkillResourcePanel({
             {data.message || "bundle 路径失效，脚本和资源文件无法从磁盘读取。"}
           </div>
           {data.bundle_root_path ? (
-            <div className="mt-0.5 break-all text-warning-fg/80">{data.bundle_root_path}</div>
+            <div className="mt-0.5 break-all text-warning-fg">{data.bundle_root_path}</div>
           ) : null}
         </div>
       </div>
@@ -609,7 +609,7 @@ export default function SkillResourcePanel({
           </div>
         ) : (
           <div className="space-y-3 py-2">
-            <div className="rounded-xl border border-border-faint bg-secondary px-3 py-3 text-xs leading-5 text-muted-foreground">
+            <div className="rounded-xl border border-faint bg-secondary px-3 py-3 text-xs leading-5 text-muted-foreground">
               这些数据表会在运行时作为 `data_source` 提供给当前 Skill。病例与通用运行路径都会消费 Skill 已绑定的数据表；当前编辑器仍以查看和确认导入结果为主。
             </div>
             <div className="space-y-1">

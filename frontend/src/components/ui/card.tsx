@@ -19,7 +19,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot='card-header'
       className={cn(
-        '@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-1.5 border-b border-border-faint bg-surface-raised px-[20px] pt-[16px] pb-[12px] has-data-[slot=card-action]:grid-cols-[1fr_auto]',
+        '@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-1.5 border-b border-faint bg-surface-raised px-[20px] pt-[16px] pb-[12px] has-data-[slot=card-action]:grid-cols-[1fr_auto]',
         className
       )}
       {...props}

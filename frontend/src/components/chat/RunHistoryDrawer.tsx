@@ -182,9 +182,9 @@ export function RunHistoryDrawer({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-y-0 right-0 z-40 w-[360px] border-l border-border-faint bg-white shadow-xl flex flex-col">
+    <div className="fixed inset-y-0 right-0 z-40 w-[360px] border-l border-faint bg-white shadow-xl flex flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-border-faint px-4 py-3">
+      <div className="flex items-center justify-between border-b border-faint px-4 py-3">
         <h2 className="text-sm font-semibold">执行记录</h2>
         <Button variant="ghost" size="sm" className="h-7 w-7 p-0" onClick={onClose}>
           <X className="h-4 w-4" />
@@ -205,7 +205,7 @@ export function RunHistoryDrawer({
             暂无执行记录
           </div>
         ) : (
-          <div className="divide-y divide-border-faint">
+          <div className="divide-y divide-faint">
             {data.runs.map((run) => (
               <RunItem
                 key={run.run_id}
@@ -225,7 +225,7 @@ export function RunHistoryDrawer({
 
         {/* Truncation notice */}
         {data?.truncated && (
-          <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground bg-secondary border-t border-border-faint">
+          <div className="flex items-center gap-2 px-4 py-3 text-xs text-muted-foreground bg-secondary border-t border-faint">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             仅展示最近历史，更早的记录未加载
           </div>
@@ -393,7 +393,7 @@ function RunItem({
                 </Button>
               )}
               {!art.downloadable && (
-                <span className="text-muted-foreground/50 text-[10px]">不可用</span>
+                <span className="text-muted-foreground text-[10px]">不可用</span>
               )}
             </div>
           ))}

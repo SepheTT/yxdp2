@@ -78,7 +78,7 @@ export function WorkflowRunOverlayPanel({
         ) : null}
 
         {selectedRunOverlaySummary || selectedRunOverlayDetail ? (
-          <div className="space-y-2 rounded-lg border border-info-border bg-info-bg/30 px-3 py-3">
+          <div className="space-y-2 rounded-lg border border-info-border bg-info-bg px-3 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <Badge variant="info">当前回放</Badge>
@@ -106,13 +106,13 @@ export function WorkflowRunOverlayPanel({
             ) : selectedRunOverlayDetail?.workflow_trace?.length ? (
               <WorkflowTracePanel trace={selectedRunOverlayDetail.workflow_trace} mode="summary" />
             ) : (
-              <div className="rounded-lg border border-border-faint bg-background px-3 py-3 text-sm text-muted-foreground">
+              <div className="rounded-lg border border-faint bg-background px-3 py-3 text-sm text-muted-foreground">
                 这次运行暂时还没有可展示到画布上的执行记录；如果是刚发起的运行，等待一会儿后会自动刷新。
               </div>
             )}
           </div>
         ) : (
-          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-faint bg-secondary px-4 py-6 text-sm text-muted-foreground">
             还没有选中要查看的运行记录。可以从下面最近运行里选一条，把执行状态同步到画布节点上。
           </div>
         )}
@@ -125,7 +125,7 @@ export function WorkflowRunOverlayPanel({
         ) : null}
 
         {!recentRunsLoading && recentWorkflowRuns.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-sm text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-faint bg-secondary px-4 py-6 text-sm text-muted-foreground">
             这个流程还没有历史运行。发布并跑过一次后，就可以把运行轨迹覆盖到画布上。
           </div>
         ) : null}
@@ -144,8 +144,8 @@ export function WorkflowRunOverlayPanel({
                   className={cn(
                     "flex w-full items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
                     selectedRunOverlayId === run.run_id
-                      ? "border-info-border bg-info-bg/30"
-                      : "border-border-faint bg-background hover:bg-secondary",
+                      ? "border-info-border bg-info-bg"
+                      : "border-faint bg-background hover:bg-secondary",
                   )}
                   onClick={() => onSelectRun(run.run_id)}
                 >
@@ -159,7 +159,7 @@ export function WorkflowRunOverlayPanel({
                         {formatWorkflowRunTimestamp(run.created_at)}
                       </span>
                     </div>
-                    <div className="font-mono text-[11px] text-foreground/80">#{run.run_id.slice(0, 8)}</div>
+                    <div className="font-mono text-[11px] text-foreground">#{run.run_id.slice(0, 8)}</div>
                     {run.error_text ? (
                       <p className="line-clamp-2 text-xs text-danger-fg">{run.error_text}</p>
                     ) : (

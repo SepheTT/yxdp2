@@ -47,7 +47,7 @@ export function WorkflowPropertyPanel({
           </Tooltip>
 
           <div className="mt-3 flex flex-1 flex-col items-center gap-2.5 text-muted-foreground">
-            <div className="rounded-lg border border-border-faint bg-secondary p-1.5">
+            <div className="rounded-lg border border-faint bg-secondary p-1.5">
               <SlidersHorizontal className="h-3.5 w-3.5" />
             </div>
             <span className="[writing-mode:vertical-rl] text-[11px] font-medium tracking-[0.25em]">
@@ -63,10 +63,10 @@ export function WorkflowPropertyPanel({
 
   return (
     <div className="flex min-h-full flex-col gap-3 pr-0.5">
-      <Card className="shrink-0 overflow-hidden border border-border-faint bg-card shadow-sm">
+      <Card className="shrink-0 overflow-hidden border border-faint bg-card shadow-sm">
         <CardContent className="flex flex-wrap items-center gap-2.5 px-3 py-2.5">
           <div className="flex min-w-0 flex-1 items-start gap-2.5">
-            <div className="rounded-lg border border-border-faint bg-secondary p-1.5 text-muted-foreground">
+            <div className="rounded-lg border border-faint bg-secondary p-1.5 text-muted-foreground">
               <SlidersHorizontal className="h-3.5 w-3.5" />
             </div>
             <div className="min-w-0">

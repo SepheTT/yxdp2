@@ -74,7 +74,7 @@ export function ChartQc0603ResultPanel({ result, compact = false }: ChartQc0603R
           ["na", "不适用"],
           ["review_needed", "需复核"],
         ].map(([key, label]) => (
-          <div key={key} className="rounded-[8px] border border-border-faint bg-secondary px-4 py-3">
+          <div key={key} className="rounded-[8px] border border-faint bg-secondary px-4 py-3">
             <div className="text-xs text-muted-foreground">{label}</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{countValue(counts, key)}</div>
           </div>
@@ -82,21 +82,21 @@ export function ChartQc0603ResultPanel({ result, compact = false }: ChartQc0603R
       </div>
 
       <div className="grid gap-3 md:grid-cols-3">
-        <div className="rounded-[8px] border border-border-faint bg-background px-4 py-3 text-sm">
+        <div className="rounded-[8px] border border-faint bg-background px-4 py-3 text-sm">
           <div className="text-xs text-muted-foreground">病历地图文书</div>
           <div className="mt-1 font-medium">{countValue(mapCounts, "documents")} 份</div>
         </div>
-        <div className="rounded-[8px] border border-border-faint bg-background px-4 py-3 text-sm">
+        <div className="rounded-[8px] border border-faint bg-background px-4 py-3 text-sm">
           <div className="text-xs text-muted-foreground">已识别文书类</div>
           <div className="mt-1 font-medium">{countValue(mapCounts, "inventory_present")} 类</div>
         </div>
-        <div className="rounded-[8px] border border-border-faint bg-background px-4 py-3 text-sm">
+        <div className="rounded-[8px] border border-faint bg-background px-4 py-3 text-sm">
           <div className="text-xs text-muted-foreground">识别不稳</div>
           <div className="mt-1 font-medium">{countValue(mapCounts, "inventory_uncertain")} 类</div>
         </div>
       </div>
       {mapSource || Object.keys(performance).length > 0 ? (
-        <div className="rounded-[8px] border border-border-faint bg-background px-4 py-3 text-xs leading-5 text-muted-foreground">
+        <div className="rounded-[8px] border border-faint bg-background px-4 py-3 text-xs leading-5 text-muted-foreground">
           地图来源：
           {mapSource === "llm"
             ? "LLM-first"
@@ -122,7 +122,7 @@ export function ChartQc0603ResultPanel({ result, compact = false }: ChartQc0603R
               const status = asString(item.status);
               const problems = asRecordArray(item.problem_items);
               return (
-                <div key={asString(item.code)} className="rounded-[8px] border border-border-faint bg-background px-4 py-3">
+                <div key={asString(item.code)} className="rounded-[8px] border border-faint bg-background px-4 py-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">

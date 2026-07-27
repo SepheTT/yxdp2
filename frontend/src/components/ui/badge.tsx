@@ -11,7 +11,7 @@ const badgeVariants = cva(
         default:
           'border-[rgba(14,165,183,0.20)] bg-accent text-[#0B8798]',
         secondary:
-          'border-[rgba(107,114,128,0.18)] bg-[rgba(107,114,128,0.08)] text-[#5B6570]',
+          'border-faint bg-surface-subtle text-muted-foreground',
         destructive:
           'border-danger-border bg-danger-bg text-danger-fg',
         outline:

@@ -32,7 +32,7 @@ export default function SkillRunsMaintenanceStatusPage(): JSX.Element {
       />
       <Main>
         <div className="mx-auto max-w-3xl space-y-6">
-          <Card className="rounded-[12px] border-border-faint">
+          <Card className="rounded-[12px] border-faint">
             <CardHeader>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={status?.create_accept === false ? "warning" : "success"}>
@@ -56,7 +56,7 @@ export default function SkillRunsMaintenanceStatusPage(): JSX.Element {
                         : ` 新建运行暂时关闭，预计 ${retryWindowLabel(status.retry_after_seconds)} 可恢复。`}
                     </AlertDescription>
                   </Alert>
-                  <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-4 text-sm text-muted-foreground">
+                  <div className="rounded-[12px] border border-faint bg-secondary px-4 py-4 text-sm text-muted-foreground">
                     <div>影响范围：从技能详情、对话和病例入口发起的新运行。</div>
                     <div className="mt-2">不受影响：已有运行详情查看、历史报告访问、技能配置浏览。</div>
                   </div>

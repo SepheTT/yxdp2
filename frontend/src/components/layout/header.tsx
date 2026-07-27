@@ -51,7 +51,7 @@ export function Header({ className, fixed = true, breadcrumbs, children, ...prop
   return (
     <header
       className={cn(
-        'flex h-[60px] shrink-0 items-center gap-2 border-b border-border-faint bg-[rgba(247,251,255,0.85)] backdrop-blur-xl transition-[width,height] ease-linear dark:bg-[rgba(48,55,65,0.84)]',
+        'flex h-[60px] shrink-0 items-center gap-2 border-b border-faint bg-surface-raised transition-[width,height] ease-linear',
         fixed && 'sticky top-0 z-50',
         className
       )}
@@ -63,7 +63,7 @@ export function Header({ className, fixed = true, breadcrumbs, children, ...prop
           <nav className='flex items-center gap-1.5 text-caption'>
             {breadcrumbs.map((item, i) => (
               <span key={i} className='flex items-center gap-1.5'>
-                {i > 0 && <span className='text-muted-foreground/50'>/</span>}
+                {i > 0 && <span className='text-muted-foreground'>/</span>}
                 {item.href ? (
                   <a href={item.href} className='text-muted-foreground hover:text-foreground transition-colors'>
                     {item.label}
@@ -99,7 +99,7 @@ export function Header({ className, fixed = true, breadcrumbs, children, ...prop
           >
             <Search className='size-4' />
             <span className='hidden sm:inline'>搜索</span>
-            <span className='hidden md:inline text-[11px] text-muted-foreground/80'>{shortcutLabel}</span>
+            <span className='hidden md:inline text-[11px] text-muted-foreground'>{shortcutLabel}</span>
           </Button>
           {children}
         </div>

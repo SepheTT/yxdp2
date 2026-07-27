@@ -140,10 +140,10 @@ function ReadinessWarningItem({ warning }: { warning: SkillNormalizerReadinessWa
     <Alert
       className={[
         copy.variant === "danger"
-          ? "border-rose-200 bg-rose-50"
+          ? "border-danger-border bg-danger-bg"
           : copy.variant === "warning"
-            ? "border-amber-200 bg-amber-50"
-            : "border-blue-200 bg-blue-50",
+            ? "border-warning-border bg-warning-bg"
+            : "border-info-border bg-info-bg",
       ].join(" ")}
     >
       {copy.variant === "danger" ? (
@@ -197,7 +197,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
       </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
-        <div className="rounded-2xl border border-border bg-white p-4">
+        <div className="rounded-2xl border border-border bg-card p-4">
           <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase text-muted-foreground">
             <CircleDot className="h-3.5 w-3.5 text-primary" />
             方法类型
@@ -210,7 +210,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
           </p>
         </div>
 
-        <div className="rounded-2xl border border-border bg-white p-4">
+        <div className="rounded-2xl border border-border bg-card p-4">
           <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase text-muted-foreground">
             <Route className="h-3.5 w-3.5 text-primary" />
             领域路径
@@ -224,7 +224,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] p-4">
+      <div className="rounded-2xl border border-border bg-surface-raised p-4">
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-sm font-medium text-foreground">发布门禁</div>
@@ -237,15 +237,15 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
           </Badge>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-border bg-white px-3 py-3">
+          <div className="rounded-xl border border-border bg-card px-3 py-3">
             <div className="text-xs text-muted-foreground">当前阻断原因</div>
             <div className="mt-1 text-sm font-medium text-foreground">{blockedReason}</div>
           </div>
-          <div className="rounded-xl border border-border bg-white px-3 py-3">
+          <div className="rounded-xl border border-border bg-card px-3 py-3">
             <div className="text-xs text-muted-foreground">下一步</div>
             <div className="mt-1 text-sm font-medium text-foreground">{effectiveNextActionLabel}</div>
           </div>
-          <div className="rounded-xl border border-border bg-white px-3 py-3">
+          <div className="rounded-xl border border-border bg-card px-3 py-3">
             <div className="text-xs text-muted-foreground">事实契约</div>
             <div className="mt-1 text-sm font-medium text-foreground">{readiness.facts_contract_label || "未配置"}</div>
           </div>
@@ -253,7 +253,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
       </div>
 
       {readiness.hybrid_contract ? (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+        <div className="rounded-2xl border border-warning-border bg-warning-bg p-4">
           <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
             <div>
               <div className="text-sm font-medium text-foreground">复合运行包</div>
@@ -264,7 +264,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
             <Badge variant="warning">契约已定义</Badge>
           </div>
           {readiness.hybrid_gate_readiness ? (
-            <div className="mb-3 rounded-xl border border-amber-200 bg-white px-3 py-3">
+            <div className="mb-3 rounded-xl border border-warning-border bg-card px-3 py-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div className="text-xs font-medium text-muted-foreground">门禁准备度</div>
@@ -277,7 +277,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
               {hybridGateChecks.length ? (
                 <div className="mt-3 grid gap-2 md:grid-cols-3">
                   {hybridGateChecks.map((check) => (
-                    <div key={check.label} className="rounded-lg bg-[rgba(248,250,252,0.9)] px-3 py-2">
+                    <div key={check.label} className="rounded-lg bg-surface-raised px-3 py-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs font-medium text-foreground">{check.label}</div>
                         <Badge variant={check.status === "contract_defined" ? "success" : "warning"}>
@@ -292,7 +292,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
             </div>
           ) : null}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            <div className="rounded-xl border border-amber-200 bg-white px-3 py-3">
+            <div className="rounded-xl border border-warning-border bg-card px-3 py-3">
               <div className="text-xs font-medium text-muted-foreground">脚本扫描</div>
               <div className="mt-2 space-y-2">
                 {readiness.hybrid_contract.scripts.map((script) => (
@@ -306,7 +306,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
                 ))}
               </div>
             </div>
-            <div className="rounded-xl border border-amber-200 bg-white px-3 py-3">
+            <div className="rounded-xl border border-warning-border bg-card px-3 py-3">
               <div className="text-xs font-medium text-muted-foreground">依据依赖</div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {readiness.hybrid_contract.references.map((reference) => (
@@ -316,7 +316,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
                 ))}
               </div>
             </div>
-            <div className="rounded-xl border border-amber-200 bg-white px-3 py-3">
+            <div className="rounded-xl border border-warning-border bg-card px-3 py-3">
               <div className="text-xs font-medium text-muted-foreground">输出物</div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {readiness.hybrid_contract.artifact_schema.outputs.map((output) => (
@@ -332,7 +332,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
       ) : null}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
-        <div className="rounded-2xl border border-border bg-white p-4">
+        <div className="rounded-2xl border border-border bg-card p-4">
           <div className="mb-3 flex items-center gap-2 text-sm font-medium text-foreground">
             <ShieldCheck className="h-4 w-4 text-primary" />
             能力链
@@ -341,7 +341,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
             {readiness.capability_chain.map((group) => {
               const labels = capabilityLabels(group.capability_ids, capabilityCatalog);
               return (
-                <div key={group.group_id} className="rounded-xl bg-[rgba(248,250,252,0.88)] px-3 py-3">
+                <div key={group.group_id} className="rounded-xl bg-surface-raised px-3 py-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="text-sm font-medium text-foreground">{group.group_label}</div>
@@ -367,7 +367,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
           </div>
         </div>
 
-        <div className="space-y-3 rounded-2xl border border-border bg-white p-4">
+        <div className="space-y-3 rounded-2xl border border-border bg-card p-4">
           <div>
             <div className="text-sm font-medium text-foreground">证据策略</div>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">{readiness.evidence_policy_summary}</p>
@@ -401,7 +401,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
           ))}
         </div>
       ) : (
-        <Alert className="border-emerald-200 bg-emerald-50">
+        <Alert className="border-success-border bg-success-bg">
           <CheckCircle2 className="h-4 w-4" />
           <AlertTitle>就绪度没有额外提醒</AlertTitle>
           <AlertDescription>当前方法类型、事实契约和能力链已经能进入对应门禁流程。</AlertDescription>

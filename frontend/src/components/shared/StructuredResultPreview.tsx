@@ -87,11 +87,11 @@ export function StructuredResultPreview({
   const fieldNames = Object.keys(recordValue(value));
 
   return (
-    <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+    <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-sm">
       {summaryItems.length > 0 ? (
         <div className="grid gap-3 md:grid-cols-2">
           {summaryItems.map((item) => (
-            <div key={item.key} className="rounded-xl border border-border-faint bg-background px-3 py-3">
+            <div key={item.key} className="rounded-xl border border-faint bg-background px-3 py-3">
               <div className="text-xs text-muted-foreground">{item.label}</div>
               <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
                 {item.value}

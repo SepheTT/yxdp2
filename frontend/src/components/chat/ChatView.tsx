@@ -361,8 +361,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       if (el) {
         el.scrollIntoView({ behavior: "smooth", block: "center" });
         // Brief highlight
-        el.classList.add("ring-2", "ring-primary/50");
-        setTimeout(() => el.classList.remove("ring-2", "ring-primary/50"), 2000);
+        el.classList.add("ring-2", "ring-primary");
+        setTimeout(() => el.classList.remove("ring-2", "ring-primary"), 2000);
       }
     },
   }), [openArtifact, closeArtifact, closeFiles]);
@@ -1057,7 +1057,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             artifactOpen && isLargeScreen ? "w-[46%]" : "w-full"
           }`}
         >
-          <div className="border-b border-border-faint bg-surface px-4 py-2.5 md:px-6">
+          <div className="border-b border-faint bg-surface px-4 py-2.5 md:px-6">
             <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
               <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground md:text-base">
                 {session.title || "新对话"}
@@ -1113,7 +1113,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             <div className="mx-auto max-w-3xl">
               {messages.length === 0 ? (
                 <div className="rounded-md border border-dashed border-border bg-surface px-6 py-12 text-center shadow-sm">
-                  <div className="mx-auto flex size-14 items-center justify-center rounded-sm border border-border-faint bg-surface-subtle text-primary">
+                  <div className="mx-auto flex size-14 items-center justify-center rounded-sm border border-faint bg-surface-subtle text-primary">
                     <MessageSquare className="size-7" />
                   </div>
                   <div className="mt-5 space-y-2">
@@ -1130,7 +1130,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     ].map((example) => (
                       <div
                         key={example}
-                        className="rounded-sm border border-border-faint bg-surface-raised px-3 py-2 text-xs leading-5 text-muted-foreground"
+                        className="rounded-sm border border-faint bg-surface-raised px-3 py-2 text-xs leading-5 text-muted-foreground"
                       >
                         {example}
                       </div>
@@ -1226,7 +1226,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           </div>
 
           {readOnly ? (
-            <div className="border-t border-border-faint bg-surface-raised px-4 py-3 text-center text-sm text-muted-foreground">
+            <div className="border-t border-faint bg-surface-raised px-4 py-3 text-center text-sm text-muted-foreground">
               {readOnlyNotice || "当前为只读模式"}
             </div>
           ) : (
@@ -1298,7 +1298,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         </div>
 
         {artifactOpen && isLargeScreen && effectiveArtifactData && (
-          <div className="w-[54%] overflow-hidden border-l border-border-faint bg-surface">
+          <div className="w-[54%] overflow-hidden border-l border-faint bg-surface">
             <ArtifactPanel data={effectiveArtifactData} onClose={closeArtifactFromUser} />
           </div>
         )}
@@ -1312,7 +1312,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         )}
 
         {filesPanelOpen && !artifactOpen && isLargeScreen && (
-          <div className="w-[30%] min-w-[280px] overflow-hidden border-l border-border-faint bg-surface">
+          <div className="w-[30%] min-w-[280px] overflow-hidden border-l border-faint bg-surface">
             <SessionFilesPanel
               sessionId={sessionId}
               onClose={() => setFilesPanelOpen(false)}
@@ -1361,7 +1361,7 @@ function GeneratedFileDownloadStrip({ entries }: { entries: GeneratedFileDownloa
   if (entries.length === 0) return null;
 
   return (
-    <div className="mt-3 flex flex-col gap-2 border-t border-border-faint pt-3">
+    <div className="mt-3 flex flex-col gap-2 border-t border-faint pt-3">
       {entries.map((entry) => (
         <GeneratedFileDownloadEntryStrip key={entry.toolCallId} entry={entry} />
       ))}
@@ -1379,7 +1379,7 @@ function GeneratedFileDownloadEntryStrip({ entry }: { entry: GeneratedFileDownlo
       {entry.cancelled ? (
         <Badge
           variant="outline"
-          className="h-6 shrink-0 border-muted-foreground/30 px-2 text-[11px] text-muted-foreground"
+          className="h-6 shrink-0 border-faint px-2 text-[11px] text-muted-foreground"
           title="该结果在用户取消执行后返回;底层工具继续运行至完成,结果仍被保留"
         >
           已取消后返回
@@ -1827,7 +1827,7 @@ export const MessageBubble = React.memo(function MessageBubble({
 
       {isUser || !turnCardNode ? (
         <div
-          className={cn("mt-1 text-[11px] leading-none text-muted-foreground/70", isUser ? "text-right" : "text-left")}
+          className={cn("mt-1 text-[11px] leading-none text-muted-foreground", isUser ? "text-right" : "text-left")}
           title={messageTimeTitle}
         >
           {messageTimeLabel}
@@ -2126,7 +2126,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           <Button
             variant="link"
             size="sm"
-            className="h-auto p-0 text-xs text-primary hover:text-primary/80"
+            className="h-auto p-0 text-xs text-primary hover:text-primary"
             onClick={() => onOpenArtifact(defaultAgentPanelData)}
           >
             在面板中打开
@@ -2194,7 +2194,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           {isPostCancelRemnant ? (
             <Badge
               variant="outline"
-              className="text-[10px] h-4 px-1 border-muted-foreground/30 text-muted-foreground"
+              className="text-[10px] h-4 px-1 border-faint text-muted-foreground"
               title="该结果在用户取消执行后返回;底层工具继续运行至完成,结果仍被保留"
             >
               已取消后返回
@@ -2205,11 +2205,11 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
               {parsedResult?.skill_name}
             </Badge>
           ) : lastProgress ? (
-            <span className="truncate text-muted-foreground/80">
+            <span className="truncate text-muted-foreground">
               {lastProgress.label || lastProgress.event_type}
             </span>
           ) : inv.args && Object.keys(inv.args).length > 0 ? (
-            <span className="truncate text-muted-foreground/80">
+            <span className="truncate text-muted-foreground">
               {Object.entries(inv.args)
                 .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
                 .join(", ")
@@ -2278,7 +2278,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
               <Button
                 variant="link"
                 size="sm"
-                className="h-auto p-0 text-xs text-primary hover:text-primary/80"
+                className="h-auto p-0 text-xs text-primary hover:text-primary"
                 onClick={() => onOpenArtifact(panelData)}
               >
                 在面板中打开

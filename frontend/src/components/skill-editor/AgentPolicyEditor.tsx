@@ -71,7 +71,7 @@ export function AgentPolicyEditor({
   }
 
   return (
-    <div className="space-y-3 rounded-md border border-border-faint bg-secondary/40 p-3">
+    <div className="space-y-3 rounded-md border border-faint bg-secondary/40 p-3">
       <div>
         <div className="text-xs font-medium text-foreground">Agent Policy</div>
         <p className="mt-1 text-xs text-muted-foreground">
@@ -105,7 +105,7 @@ export function AgentPolicyEditor({
             onChange={(event) => updateNumber("timeout_seconds", event.target.value)}
           />
         </label>
-        <div className="space-y-1 rounded-md border border-border-faint bg-background px-3 py-2">
+        <div className="space-y-1 rounded-md border border-faint bg-background px-3 py-2">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-medium text-muted-foreground">允许脚本执行</span>
             <Switch
@@ -117,7 +117,7 @@ export function AgentPolicyEditor({
             控制智能体是否可以在沙箱中执行脚本。
           </p>
         </div>
-        <div className="space-y-1 rounded-md border border-border-faint bg-background px-3 py-2">
+        <div className="space-y-1 rounded-md border border-faint bg-background px-3 py-2">
           <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-medium text-muted-foreground">允许访问互联网</span>
             <Switch
@@ -132,7 +132,7 @@ export function AgentPolicyEditor({
           </p>
         </div>
         {showTaskToolsControl ? (
-          <div className="space-y-1 rounded-md border border-border-faint bg-background px-3 py-2 md:col-span-2">
+          <div className="space-y-1 rounded-md border border-faint bg-background px-3 py-2 md:col-span-2">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-medium text-muted-foreground">显示任务进度</span>
               <Switch
@@ -155,7 +155,7 @@ export function AgentPolicyEditor({
           onChange={(event) => updatePaths(event.target.value)}
         />
       </label>
-      <details className="rounded-md border border-border-faint bg-background px-3 py-2">
+      <details className="rounded-md border border-faint bg-background px-3 py-2">
         <summary className="cursor-pointer text-xs font-medium text-foreground">
           高级 JSON{!canEditNetworkPolicy ? "（管理员可编辑）" : ""}
         </summary>

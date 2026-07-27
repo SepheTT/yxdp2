@@ -118,7 +118,7 @@ export function WorkflowNodeEditPanel({
   return (
     <div
       className={cn(
-        "absolute right-0 top-0 bottom-0 z-20 w-[360px] border-l border-border-faint bg-card shadow-md transition-transform duration-200",
+        "absolute right-0 top-0 bottom-0 z-20 w-[360px] border-l border-faint bg-card shadow-md transition-transform duration-200",
         open ? "translate-x-0" : "translate-x-full",
       )}
       data-testid="workflow-node-edit-panel"
@@ -133,7 +133,7 @@ export function WorkflowNodeEditPanel({
       }}
     >
       <div className="flex h-full flex-col">
-        <div className="flex shrink-0 items-center justify-between border-b border-border-faint px-3 py-2.5">
+        <div className="flex shrink-0 items-center justify-between border-b border-faint px-3 py-2.5">
           <span className="text-[13px] font-medium text-foreground">
             {selectedCanvasTarget?.kind === "main-step" ? `步骤 ${selectedCanvasTarget.index + 1}` : null}
             {selectedCanvasTarget?.kind === "branch-step" ? `${selectedCanvasTarget.branch === "yes" ? "是分支" : "否分支"} ${selectedCanvasTarget.index + 1}` : null}
@@ -224,14 +224,14 @@ export function WorkflowNodeEditPanel({
           ) : null}
 
           {selectedCanvasTarget?.kind === "start" ? (
-            <div className="rounded-xl border border-border-faint bg-secondary px-3 py-3 text-[13px] text-muted-foreground">
+            <div className="rounded-xl border border-faint bg-secondary px-3 py-3 text-[13px] text-muted-foreground">
               <p className="font-medium text-foreground">开始节点</p>
               <p className="mt-2">代表流程的原始输入。主流程从这里开始。</p>
             </div>
           ) : null}
 
           {selectedCanvasTarget?.kind === "end" ? (
-            <div className="rounded-xl border border-border-faint bg-secondary px-3 py-3 text-[13px] text-muted-foreground">
+            <div className="rounded-xl border border-faint bg-secondary px-3 py-3 text-[13px] text-muted-foreground">
               <p className="font-medium text-foreground">结束节点</p>
               <p className="mt-2">当前流程的出口。</p>
             </div>

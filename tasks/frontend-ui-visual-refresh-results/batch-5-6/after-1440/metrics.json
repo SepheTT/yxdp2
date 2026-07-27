@@ -1,0 +1,1814 @@
+{
+  "studio": {
+    "url": "/skill-studio",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 9,
+      "rgba(148, 170, 200, 0.55)": 154,
+      "rgba(14, 165, 183, 0.22)": 4,
+      "rgb(211, 224, 238)": 28,
+      "rgba(239, 68, 68, 0.22)": 36,
+      "rgba(20, 184, 166, 0.22)": 80,
+      "rgba(59, 130, 246, 0.2)": 40
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 256
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio"
+  },
+  "studio-ai-create": {
+    "url": "/skill-studio/ai-create",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 17,
+      "rgba(148, 170, 200, 0.55)": 8,
+      "rgb(211, 224, 238)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 90
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/ai-create"
+  },
+  "studio-prompt": {
+    "url": "/skill-studio/prompt",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 39,
+      "rgba(148, 170, 200, 0.55)": 38,
+      "rgb(211, 224, 238)": 12,
+      "rgba(0, 0, 0, 0)": 4,
+      "rgba(245, 158, 11, 0.24)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 113
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/prompt"
+  },
+  "studio-prompt-detail": {
+    "url": "/skill-studio/prompt/0213e73e-5fe4-4e48-b7df-e74a3846d37a",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 118,
+      "rgba(148, 170, 200, 0.55)": 117,
+      "rgba(239, 68, 68, 0.22)": 8,
+      "rgba(20, 184, 166, 0.22)": 16,
+      "rgba(0, 0, 0, 0)": 24,
+      "rgba(14, 165, 183, 0.2)": 4,
+      "rgb(211, 224, 238)": 88
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 214,
+      "__GeistMono_97c177": 1,
+      "\"JetBrains Mono\"": 1
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/prompt/0213e73e-5fe4-4e48-b7df-e74a3846d37a"
+  },
+  "studio-flow": {
+    "url": "/skill-studio/flow",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 892,
+      "rgba(148, 170, 200, 0.55)": 424,
+      "rgb(211, 224, 238)": 24,
+      "rgba(59, 130, 246, 0.2)": 400,
+      "rgba(20, 184, 166, 0.22)": 12,
+      "rgba(245, 158, 11, 0.24)": 12,
+      "rgb(238, 238, 238)": 2
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 628
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/flow"
+  },
+  "studio-flow-detail": {
+    "url": "/skill-studio/flow/7f9aef1d-8dfb-49c8-89e0-2b0c74b9ca32",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 958,
+      "rgba(148, 170, 200, 0.55)": 444,
+      "rgb(211, 224, 238)": 24,
+      "rgba(59, 130, 246, 0.2)": 400,
+      "rgba(20, 184, 166, 0.22)": 32,
+      "rgba(245, 158, 11, 0.24)": 12,
+      "rgb(238, 238, 238)": 2
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 656,
+      "__GeistMono_97c177": 1
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/flow/7f9aef1d-8dfb-49c8-89e0-2b0c74b9ca32"
+  },
+  "studio-chart": {
+    "url": "/skill-studio/chart",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 2178,
+      "rgba(148, 170, 200, 0.55)": 7996,
+      "rgba(14, 165, 183, 0.2)": 1140
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 4738
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/chart"
+  },
+  "studio-chart-detail": {
+    "url": "/skill-studio/chart/6be6d766-3256-4128-9749-39808aaddf08",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 134,
+      "rgba(148, 170, 200, 0.55)": 652,
+      "rgba(14, 165, 183, 0.2)": 144,
+      "rgb(211, 224, 238)": 8,
+      "rgba(20, 184, 166, 0.22)": 56,
+      "rgba(245, 158, 11, 0.24)": 16,
+      "rgb(27, 95, 224)": 12
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 529,
+      "__GeistMono_97c177": 23
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/chart/6be6d766-3256-4128-9749-39808aaddf08"
+  },
+  "studio-eval": {
+    "url": "/skill-studio/eval/18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 27,
+      "rgba(148, 170, 200, 0.55)": 36,
+      "rgb(211, 224, 238)": 4,
+      "rgba(59, 130, 246, 0.2)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 105
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/eval/18fe115b-9344-43f2-8d6a-63cbbbdb7c09"
+  },
+  "studio-eval-benchmark": {
+    "url": "/skill-studio/eval/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/benchmark",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 10,
+      "rgba(148, 170, 200, 0.55)": 20
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 92
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/eval/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/benchmark"
+  },
+  "kb": {
+    "url": "/kb",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 116,
+      "rgba(148, 170, 200, 0.55)": 168,
+      "rgba(20, 184, 166, 0.22)": 84,
+      "rgba(239, 68, 68, 0.22)": 4,
+      "rgb(211, 224, 238)": 20,
+      "rgba(59, 130, 246, 0.2)": 60
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 262
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/kb"
+  },
+  "kb-submissions": {
+    "url": "/kb-submissions",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 2,
+      "rgba(148, 170, 200, 0.55)": 8,
+      "rgb(211, 224, 238)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 82
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/kb-submissions"
+  },
+  "rule-assets": {
+    "url": "/rule-assets",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 33,
+      "rgba(148, 170, 200, 0.55)": 44,
+      "rgba(20, 184, 166, 0.22)": 36,
+      "rgba(245, 158, 11, 0.24)": 4,
+      "rgba(239, 68, 68, 0.22)": 4,
+      "rgba(59, 130, 246, 0.2)": 4,
+      "rgb(211, 224, 238)": 32,
+      "rgba(14, 165, 183, 0.22)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 187,
+      "__GeistMono_97c177": 8
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/rule-assets"
+  },
+  "doc-distillation": {
+    "url": "/document-distillation",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 21,
+      "rgba(148, 170, 200, 0.55)": 4,
+      "rgba(20, 184, 166, 0.22)": 8,
+      "rgba(245, 158, 11, 0.24)": 12
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 123
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/document-distillation"
+  },
+  "doc-distillation-detail": {
+    "url": "/document-distillation/documents/doc_f0fbed99b708f90681006c7df1ae5a2d",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 80,
+      "rgba(148, 170, 200, 0.55)": 100,
+      "rgba(20, 184, 166, 0.22)": 4,
+      "rgb(15, 28, 46)": 1,
+      "rgba(0, 0, 0, 0)": 1,
+      "rgb(211, 224, 238)": 8
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 155
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/document-distillation/documents/doc_f0fbed99b708f90681006c7df1ae5a2d"
+  },
+  "admin-market": {
+    "url": "/admin-market",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 105,
+      "rgba(148, 170, 200, 0.55)": 260,
+      "rgba(20, 184, 166, 0.22)": 60,
+      "rgba(14, 165, 183, 0.2)": 12,
+      "rgb(211, 224, 238)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 238
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/admin-market"
+  },
+  "admin-settings": {
+    "url": "/admin-settings",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 54,
+      "rgba(148, 170, 200, 0.55)": 92,
+      "rgba(20, 184, 166, 0.22)": 44,
+      "rgba(14, 165, 183, 0.28)": 4,
+      "rgb(211, 224, 238)": 40
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 150
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/admin-settings"
+  },
+  "audits": {
+    "url": "/audits",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 44,
+      "rgba(148, 170, 200, 0.55)": 20,
+      "rgba(20, 184, 166, 0.22)": 112,
+      "rgba(59, 130, 246, 0.2)": 4,
+      "rgb(211, 224, 238)": 16,
+      "rgba(239, 68, 68, 0.22)": 12
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 326,
+      "__GeistMono_97c177": 30
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/audits"
+  },
+  "departments": {
+    "url": "/departments",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 5,
+      "rgba(148, 170, 200, 0.55)": 8,
+      "rgba(20, 184, 166, 0.22)": 12
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 92
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/departments"
+  },
+  "external-apis": {
+    "url": "/external-apis",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 525,
+      "rgba(148, 170, 200, 0.55)": 436,
+      "rgb(211, 224, 238)": 20,
+      "rgba(20, 184, 166, 0.22)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 917
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/external-apis"
+  },
+  "external-tenants": {
+    "url": "/external-tenants",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 25,
+      "rgba(148, 170, 200, 0.55)": 24,
+      "rgb(211, 224, 238)": 8,
+      "rgba(20, 184, 166, 0.22)": 16
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 132,
+      "__GeistMono_97c177": 16
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/external-tenants"
+  },
+  "nanobot-config": {
+    "url": "/nanobot-config",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 31,
+      "rgba(148, 170, 200, 0.55)": 32,
+      "rgba(245, 158, 11, 0.24)": 4,
+      "rgba(20, 184, 166, 0.22)": 4,
+      "rgba(239, 68, 68, 0.22)": 4,
+      "rgb(211, 224, 238)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 112,
+      "__GeistMono_97c177": 2
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/nanobot-config"
+  },
+  "platform-config": {
+    "url": "/platform-config",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 1,
+      "rgba(148, 170, 200, 0.55)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 112
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/platform-config"
+  },
+  "platform-config-api-readiness": {
+    "url": "/platform-config/api-readiness",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 16,
+      "rgba(148, 170, 200, 0.55)": 28
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 96
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/platform-config/api-readiness"
+  },
+  "platform-config-branding": {
+    "url": "/platform-config/branding",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 5,
+      "rgba(148, 170, 200, 0.55)": 36,
+      "rgb(211, 224, 238)": 52
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 116,
+      "ui-serif": 1
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/platform-config/branding"
+  },
+  "platform-config-offline-delivery": {
+    "url": "/platform-config/offline-delivery",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 6,
+      "rgba(148, 170, 200, 0.55)": 12
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 86
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/platform-config/offline-delivery"
+  },
+  "platform-config-runtime-diagnostics": {
+    "url": "/platform-config/runtime-diagnostics",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 6,
+      "rgba(148, 170, 200, 0.55)": 8,
+      "rgb(211, 224, 238)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 84
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/platform-config/runtime-diagnostics"
+  },
+  "releases": {
+    "url": "/releases",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 25,
+      "rgba(148, 170, 200, 0.55)": 28,
+      "rgba(20, 184, 166, 0.22)": 12,
+      "rgb(211, 224, 238)": 28,
+      "rgba(0, 0, 0, 0)": 4,
+      "rgb(255, 224, 225)": 8
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 2077,
+      "ui-sans-serif": 2
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [
+      "warning: Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "error: Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "warning: Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from uncontrolled to controlled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti",
+      "warning: Select is changing from controlled to uncontrolled. Components should not switch from controlled to uncontrolled (or vice versa). Decide between using a controlled or uncontrolled value for the lifeti"
+    ],
+    "finalUrl": "http://127.0.0.1:3200/releases"
+  },
+  "sandbox": {
+    "url": "/sandbox",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 19,
+      "rgba(148, 170, 200, 0.55)": 28,
+      "rgba(20, 184, 166, 0.22)": 4,
+      "rgba(59, 130, 246, 0.2)": 4,
+      "rgb(211, 224, 238)": 16
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 1089
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/sandbox"
+  },
+  "sandbox-settings": {
+    "url": "/sandbox-settings",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 29,
+      "rgba(148, 170, 200, 0.55)": 54,
+      "rgba(245, 158, 11, 0.24)": 4,
+      "rgba(20, 184, 166, 0.22)": 8,
+      "rgb(211, 224, 238)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 119,
+      "__GeistMono_97c177": 16
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/sandbox-settings"
+  },
+  "skill-assets": {
+    "url": "/skill-assets",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 604,
+      "rgba(148, 170, 200, 0.55)": 2416,
+      "rgb(211, 224, 238)": 16
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 2476
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-assets"
+  },
+  "skill-packages": {
+    "url": "/skill-packages",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 71,
+      "rgba(148, 170, 200, 0.55)": 140,
+      "rgb(211, 224, 238)": 16
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 226,
+      "__GeistMono_97c177": 20
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-packages"
+  },
+  "skill-platform-capabilities": {
+    "url": "/skill-platform/capabilities",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(148, 170, 200, 0.55)": 25,
+      "rgba(163, 183, 210, 0.46)": 31,
+      "rgba(20, 184, 166, 0.22)": 8,
+      "rgba(59, 130, 246, 0.2)": 16,
+      "rgba(245, 158, 11, 0.24)": 12
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 236
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-platform/capabilities"
+  },
+  "skills": {
+    "url": "/skills",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 75,
+      "rgba(148, 170, 200, 0.55)": 182,
+      "rgb(211, 224, 238)": 44,
+      "rgba(20, 184, 166, 0.22)": 84
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 275,
+      "__GeistMono_97c177": 10
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skills"
+  },
+  "skills-agent-exposure": {
+    "url": "/skills/agent-exposure",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 106,
+      "rgba(148, 170, 200, 0.55)": 188,
+      "rgb(211, 224, 238)": 20,
+      "rgba(245, 158, 11, 0.24)": 160
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 201,
+      "__GeistMono_97c177": 40
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skills/agent-exposure"
+  },
+  "skills-capability-catalog": {
+    "url": "/skills/capability-catalog",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 110,
+      "rgba(148, 170, 200, 0.55)": 341,
+      "rgba(226, 232, 240, 0.5)": 1,
+      "rgb(211, 224, 238)": 16,
+      "rgba(20, 184, 166, 0.22)": 92,
+      "rgba(245, 158, 11, 0.24)": 8
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 194,
+      "__GeistMono_97c177": 189
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skills/capability-catalog"
+  },
+  "skills-nl-author": {
+    "url": "/skills/nl-author",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 52,
+      "rgba(148, 170, 200, 0.55)": 56,
+      "rgba(59, 130, 246, 0.2)": 20,
+      "rgb(211, 224, 238)": 24,
+      "rgba(20, 184, 166, 0.22)": 16
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 144
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skills/nl-author"
+  },
+  "skills-type-registry": {
+    "url": "/skills/type-registry",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 144,
+      "rgba(148, 170, 200, 0.55)": 64,
+      "rgba(226, 232, 240, 0.5)": 1,
+      "rgb(211, 224, 238)": 20,
+      "rgba(20, 184, 166, 0.22)": 60,
+      "rgba(59, 130, 246, 0.2)": 28,
+      "rgba(245, 158, 11, 0.24)": 48
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 239,
+      "__GeistMono_97c177": 52
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skills/type-registry"
+  },
+  "users": {
+    "url": "/users",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 67,
+      "rgba(148, 170, 200, 0.55)": 20,
+      "rgba(20, 184, 166, 0.22)": 64,
+      "rgb(211, 224, 238)": 8,
+      "rgba(59, 130, 246, 0.2)": 60
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 233
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/users"
+  },
+  "skill-edit": {
+    "url": "/skills/0213e73e-5fe4-4e48-b7df-e74a3846d37a/edit",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 73,
+      "rgba(148, 170, 200, 0.55)": 160,
+      "rgba(14, 165, 183, 0.2)": 24,
+      "rgb(211, 224, 238)": 20,
+      "rgba(20, 184, 166, 0.22)": 24,
+      "rgba(245, 158, 11, 0.24)": 20,
+      "rgba(239, 68, 68, 0.22)": 12
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 221,
+      "__GeistMono_97c177": 3
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/skill-studio/chart/0213e73e-5fe4-4e48-b7df-e74a3846d37a?returnTo=%2Fskills"
+  },
+  "reviews": {
+    "url": "/reviews",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 31,
+      "rgba(148, 170, 200, 0.55)": 188,
+      "rgb(211, 224, 238)": 24,
+      "rgba(239, 68, 68, 0.22)": 32,
+      "rgba(245, 158, 11, 0.24)": 32,
+      "rgba(20, 184, 166, 0.22)": 96
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 271
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [
+      "warning: Skipping auto-scroll behavior due to `position: sticky` or `position: fixed` on element: JSHandle@node"
+    ],
+    "finalUrl": "http://127.0.0.1:3200/skill-runs"
+  },
+  "reviews-detail": {
+    "url": "/reviews/run-cb8857da84764e549f8777b7d294bf77",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 55,
+      "rgba(148, 170, 200, 0.55)": 56,
+      "rgba(20, 184, 166, 0.22)": 8,
+      "rgba(59, 130, 246, 0.2)": 4,
+      "rgb(211, 224, 238)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 119
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [
+      "warning: Skipping auto-scroll behavior due to `position: sticky` or `position: fixed` on element: JSHandle@node"
+    ],
+    "finalUrl": "http://127.0.0.1:3200/skill-runs/run-cb8857da84764e549f8777b7d294bf77?tab=case-processing&processingTab=pages"
+  },
+  "reviews-batch": {
+    "url": "/reviews/batch",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 31,
+      "rgba(148, 170, 200, 0.55)": 188,
+      "rgb(211, 224, 238)": 24,
+      "rgba(239, 68, 68, 0.22)": 32,
+      "rgba(245, 158, 11, 0.24)": 32,
+      "rgba(20, 184, 166, 0.22)": 96
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 271
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [
+      "warning: Skipping auto-scroll behavior due to `position: sticky` or `position: fixed` on element: JSHandle@node"
+    ],
+    "finalUrl": "http://127.0.0.1:3200/skill-runs"
+  },
+  "reviews-new": {
+    "url": "/reviews/new",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 2,
+      "rgba(148, 170, 200, 0.55)": 404,
+      "rgb(27, 95, 224)": 1,
+      "rgba(0, 0, 0, 0)": 2,
+      "rgb(211, 224, 238)": 12
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 183
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [
+      "warning: Skipping auto-scroll behavior due to `position: sticky` or `position: fixed` on element: JSHandle@node"
+    ],
+    "finalUrl": "http://127.0.0.1:3200/my-skills"
+  },
+  "login": {
+    "url": "/login",
+    "warm": [],
+    "borderColors": {
+      "rgb(216, 227, 240)": 1,
+      "rgb(203, 217, 234)": 8
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 19,
+      "ui-serif": 1
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/login"
+  },
+  "search": {
+    "url": "/search",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 1,
+      "rgba(148, 170, 200, 0.55)": 36,
+      "rgb(43, 184, 206)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 88
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/search"
+  },
+  "settings": {
+    "url": "/settings",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 43,
+      "rgba(148, 170, 200, 0.55)": 40,
+      "rgba(59, 130, 246, 0.2)": 4,
+      "rgba(239, 68, 68, 0.22)": 12,
+      "rgb(211, 224, 238)": 24
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 131
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/settings"
+  },
+  "general-tasks": {
+    "url": "/general-tasks",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 23,
+      "rgba(148, 170, 200, 0.55)": 20,
+      "rgb(211, 224, 238)": 8
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 101
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/general-tasks"
+  },
+  "status-maintenance": {
+    "url": "/status/skill-runs-maintenance",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 10,
+      "rgba(148, 170, 200, 0.55)": 20,
+      "rgba(20, 184, 166, 0.22)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 91
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [],
+    "finalUrl": "http://127.0.0.1:3200/status/skill-runs-maintenance"
+  },
+  "writing": {
+    "url": "/writing",
+    "warm": [
+      {
+        "tag": "DIV",
+        "cls": "fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-linear md:flex start-0 group-data-[collapsible=offc",
+        "side": "Right",
+        "w": 200,
+        "h": 1024
+      }
+    ],
+    "borderColors": {
+      "rgb(229, 231, 235)": 1,
+      "rgba(224, 169, 72, 0.34)": 4,
+      "rgba(150, 180, 216, 0.18)": 8,
+      "rgba(163, 183, 210, 0.46)": 11,
+      "rgba(148, 170, 200, 0.55)": 28,
+      "rgba(0, 0, 0, 0)": 2,
+      "rgb(27, 95, 224)": 1,
+      "rgb(211, 224, 238)": 12
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 116
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 1440,
+      "innerWidth": 1440
+    },
+    "console": [
+      "warning: Skipping auto-scroll behavior due to `position: sticky` or `position: fixed` on element: JSHandle@node"
+    ],
+    "finalUrl": "http://127.0.0.1:3200/my-skills?presentation=skill&q=%E5%86%99%E4%BD%9C"
+  },
+  "studio-prompt-detail@390": {
+    "url": "/skill-studio/prompt/0213e73e-5fe4-4e48-b7df-e74a3846d37a",
+    "warm": [],
+    "borderColors": {
+      "rgba(163, 183, 210, 0.46)": 118,
+      "rgba(148, 170, 200, 0.55)": 117,
+      "rgba(239, 68, 68, 0.22)": 8,
+      "rgba(20, 184, 166, 0.22)": 16,
+      "rgba(0, 0, 0, 0)": 24,
+      "rgba(14, 165, 183, 0.2)": 4,
+      "rgb(211, 224, 238)": 88
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 151,
+      "__GeistMono_97c177": 1,
+      "\"JetBrains Mono\"": 1
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "innerWidth": 390
+    },
+    "console": []
+  },
+  "doc-distillation-detail@390": {
+    "url": "/document-distillation/documents/doc_f0fbed99b708f90681006c7df1ae5a2d",
+    "warm": [],
+    "borderColors": {
+      "rgba(163, 183, 210, 0.46)": 80,
+      "rgba(148, 170, 200, 0.55)": 100,
+      "rgba(20, 184, 166, 0.22)": 4,
+      "rgb(15, 28, 46)": 1,
+      "rgba(0, 0, 0, 0)": 1,
+      "rgb(211, 224, 238)": 8
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 91
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "innerWidth": 390
+    },
+    "console": []
+  },
+  "platform-config@390": {
+    "url": "/platform-config",
+    "warm": [],
+    "borderColors": {
+      "rgba(163, 183, 210, 0.46)": 1,
+      "rgba(148, 170, 200, 0.55)": 4
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 48
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "innerWidth": 390
+    },
+    "console": []
+  },
+  "reviews@390": {
+    "url": "/reviews",
+    "warm": [],
+    "borderColors": {
+      "rgba(163, 183, 210, 0.46)": 31,
+      "rgba(148, 170, 200, 0.55)": 188,
+      "rgb(211, 224, 238)": 24,
+      "rgba(239, 68, 68, 0.22)": 32,
+      "rgba(245, 158, 11, 0.24)": 32,
+      "rgba(20, 184, 166, 0.22)": 96
+    },
+    "fonts": {
+      "__spaceGrotesk_22a018": 207
+    },
+    "gradients": [],
+    "blurred": [],
+    "bigShadow": [],
+    "overflow": {
+      "scrollWidth": 390,
+      "innerWidth": 390
+    },
+    "console": [
+      "warning: Skipping auto-scroll behavior due to `position: sticky` or `position: fixed` on element: JSHandle@node"
+    ]
+  }
+}

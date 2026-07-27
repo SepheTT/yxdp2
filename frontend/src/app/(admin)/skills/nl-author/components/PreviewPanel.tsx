@@ -24,10 +24,10 @@ function PreviewList({
       className={[
         "rounded-2xl border p-4",
         tone === "danger"
-          ? "border-rose-200 bg-rose-50/80"
+          ? "border-danger-border bg-danger-bg"
           : tone === "warning"
-            ? "border-amber-200 bg-amber-50/80"
-            : "border-border bg-white",
+            ? "border-warning-border bg-warning-bg"
+            : "border-border bg-card",
       ].join(" ")}
     >
       <div className="mb-3 text-sm font-medium text-foreground">{title}</div>
@@ -35,7 +35,7 @@ function PreviewList({
         {items.length ? (
           items.map((item) => (
             <li key={item} className="flex gap-2 text-sm leading-6 text-foreground">
-              <span className="mt-2 h-1.5 w-1.5 rounded-full bg-primary/60" />
+              <span className="mt-2 h-1.5 w-1.5 rounded-full bg-primary" />
               <span>{item}</span>
             </li>
           ))
@@ -66,7 +66,7 @@ export default function PreviewPanel({ preview, publishable }: PreviewPanelProps
       </div>
 
       {redMarkers.length ? (
-        <Alert className="border-rose-200 bg-rose-50">
+        <Alert className="border-danger-border bg-danger-bg">
           <ShieldAlert className="h-4 w-4" />
           <AlertTitle>存在红标降级提醒</AlertTitle>
           <AlertDescription>
@@ -76,7 +76,7 @@ export default function PreviewPanel({ preview, publishable }: PreviewPanelProps
       ) : null}
 
       {!redMarkers.length && yellowMarkers.length ? (
-        <Alert className="border-amber-200 bg-amber-50">
+        <Alert className="border-warning-border bg-warning-bg">
           <AlertTriangle className="h-4 w-4" />
           <AlertTitle>存在黄色提醒</AlertTitle>
           <AlertDescription>
@@ -86,7 +86,7 @@ export default function PreviewPanel({ preview, publishable }: PreviewPanelProps
       ) : null}
 
       {publishable && !redMarkers.length && !yellowMarkers.length ? (
-        <Alert className="border-emerald-200 bg-emerald-50">
+        <Alert className="border-success-border bg-success-bg">
           <CheckCircle2 className="h-4 w-4" />
           <AlertTitle>预览结构已闭合</AlertTitle>
           <AlertDescription>
@@ -103,7 +103,7 @@ export default function PreviewPanel({ preview, publishable }: PreviewPanelProps
           tone={redMarkers.length ? "danger" : yellowMarkers.length ? "warning" : "default"}
         />
         <PreviewList title="需要关注的病历章节" items={preview.required_sections} />
-        <div className="space-y-4 rounded-2xl border border-border bg-white p-4">
+        <div className="space-y-4 rounded-2xl border border-border bg-card p-4">
           <div>
             <div className="mb-2 text-sm font-medium text-foreground">输出样式</div>
             <p className="text-sm leading-6 text-foreground">{preview.output_format}</p>
@@ -123,10 +123,10 @@ export default function PreviewPanel({ preview, publishable }: PreviewPanelProps
               className={[
                 "rounded-2xl border px-4 py-3 text-sm",
                 marker.severity === "red"
-                  ? "border-rose-200 bg-rose-50 text-rose-900"
+                  ? "border-danger-border bg-danger-bg text-danger-fg"
                   : marker.severity === "yellow"
-                    ? "border-amber-200 bg-amber-50 text-amber-900"
-                    : "border-border bg-[rgba(248,250,252,0.8)] text-foreground",
+                    ? "border-warning-border bg-warning-bg text-warning-fg"
+                    : "border-border bg-surface-raised text-foreground",
               ].join(" ")}
             >
               <div className="mb-1 flex items-center gap-2">

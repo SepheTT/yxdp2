@@ -32,7 +32,7 @@ export const ReferencedFileChips = React.memo(function ReferencedFileChips({
       {files.map((f) => {
         const isMissing = f.storage_status === "missing";
         const badgeClass = isMissing
-          ? "border-destructive bg-destructive/10 text-destructive"
+          ? "border-destructive bg-danger-bg text-destructive"
           : f.is_searchable
             ? "border-success-border bg-success-bg text-success-fg"
             : "border-warning-border bg-warning-bg text-warning-fg";

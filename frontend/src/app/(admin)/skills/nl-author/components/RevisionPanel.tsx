@@ -25,7 +25,7 @@ function PreviewSnapshot({
   preview: SkillNormalizerPreview | null;
 }) {
   return (
-    <div className="rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] p-4">
+    <div className="rounded-2xl border border-border bg-surface-raised p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="text-sm font-medium text-foreground">{title}</div>
         <Badge variant="outline">{preview ? "已生成" : "暂无"}</Badge>
@@ -68,7 +68,7 @@ export default function RevisionPanel({
       </div>
 
       {reviewTypeDirty ? (
-        <Alert className="border-amber-200 bg-amber-50">
+        <Alert className="border-warning-border bg-warning-bg">
           <GitCompareArrows className="h-4 w-4" />
           <AlertTitle>方法类型选择已变更</AlertTitle>
           <AlertDescription>
@@ -80,7 +80,7 @@ export default function RevisionPanel({
       <Textarea
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="min-h-[220px] rounded-2xl bg-white px-4 py-4 text-sm leading-7"
+        className="min-h-[220px] rounded-2xl bg-card px-4 py-4 text-sm leading-7"
         placeholder="在这里继续优化你的方法描述..."
       />
 

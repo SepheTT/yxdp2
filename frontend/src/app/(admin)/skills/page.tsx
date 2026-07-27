@@ -322,7 +322,7 @@ export default function SkillsPage(): JSX.Element {
             description="支持 URL、仓库和本地包三种导入路径，导入后统一进入能力包管理。"
           >
             <div className="grid grid-cols-1 gap-0 px-6 py-6 xl:grid-cols-[1fr_auto_1fr_auto_1fr]">
-              <div id="import-url" className="rounded-md border border-border-faint bg-secondary p-4">
+              <div id="import-url" className="rounded-md border border-faint bg-secondary p-4">
                 <h4 className="mb-2 text-caption font-medium text-foreground">从 URL 导入</h4>
                 <form onSubmit={onImportUrl} className="flex flex-col gap-2 sm:flex-row">
                   <Input
@@ -341,7 +341,7 @@ export default function SkillsPage(): JSX.Element {
                   支持 ClawHub、GitHub、Gitee 等公开仓库中的 `SKILL.md` 地址。
                 </p>
                 {lastUrlImportResult ? (
-                  <Alert className="mt-3 border-success-border bg-success-bg/60 text-foreground">
+                  <Alert className="mt-3 border-success-border bg-success-bg text-foreground">
                     <AlertDescription className="space-y-2">
                       <div className="font-medium">
                         {lastUrlImportResult.mode === "repo"
@@ -401,7 +401,7 @@ export default function SkillsPage(): JSX.Element {
               </div>
               <div className="my-4 border-t border-border md:hidden" />
 
-              <div id="import-repo" className="rounded-md border border-border-faint bg-secondary p-4">
+              <div id="import-repo" className="rounded-md border border-faint bg-secondary p-4">
                 <h4 className="mb-2 text-caption font-medium text-foreground">从仓库导入</h4>
                 <p className="mb-3 text-badge leading-relaxed text-muted-foreground">
                   浏览已配置的 GitHub 仓库，选择能力并按运行兼容性导入。
@@ -421,7 +421,7 @@ export default function SkillsPage(): JSX.Element {
               </div>
               <div className="my-4 border-t border-border md:hidden" />
 
-              <div id="import-local" className="rounded-md border border-border-faint bg-secondary p-4">
+              <div id="import-local" className="rounded-md border border-faint bg-secondary p-4">
                 <h4 className="mb-2 text-caption font-medium text-foreground">本地能力包导入</h4>
                 <p className="mb-3 text-badge leading-relaxed text-muted-foreground">
                   支持单文件、ZIP 包和浏览器目录上传。导入后进入能力包详情，再决定是否生成可发布能力。
@@ -467,7 +467,7 @@ export default function SkillsPage(): JSX.Element {
                   </Button>
                 </div>
                 {lastLocalImportResult ? (
-                  <Alert className="mt-3 border-success-border bg-success-bg/60 text-foreground">
+                  <Alert className="mt-3 border-success-border bg-success-bg text-foreground">
                     <AlertDescription className="space-y-2">
                       <div className="font-medium">
                         最近一次本地导入：{lastLocalImportResult.package.package_id}
@@ -648,7 +648,7 @@ export default function SkillsPage(): JSX.Element {
 
             {!loading && loadError ? (
               <div className="px-6 py-6">
-                <Alert className="border-warning-border bg-warning-bg/60">
+                <Alert className="border-warning-border bg-warning-bg">
                   <AlertDescription>
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div>
@@ -812,7 +812,7 @@ export default function SkillsPage(): JSX.Element {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="text-orange-600 hover:text-orange-700"
+                                className="text-warning-fg hover:text-warning-fg"
                                 onClick={async () => {
                                   if (!confirm(`确定要下线【${record.skill_name}】？\n下线后普通用户将无法使用此能力。`)) return;
                                   try {
@@ -831,7 +831,7 @@ export default function SkillsPage(): JSX.Element {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="text-green-600 hover:text-green-700"
+                                className="text-success-fg hover:text-success-fg"
                                 onClick={async () => {
                                   try {
                                     await restoreSkill(record.skill_id);
@@ -849,7 +849,7 @@ export default function SkillsPage(): JSX.Element {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="text-red-600 hover:text-red-700"
+                                className="text-danger-fg hover:text-danger-fg"
                                 onClick={async () => {
                                   try {
                                     const impact = await getSkillLifecycleImpact(record.skill_id);
@@ -888,7 +888,7 @@ export default function SkillsPage(): JSX.Element {
                   </TableBody>
                 </Table>
 
-                <div className="border-t border-border-faint px-3">
+                <div className="border-t border-faint px-3">
                   <DataTablePagination
                     page={currentPage}
                     pageSize={pageSize}

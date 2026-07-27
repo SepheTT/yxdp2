@@ -261,14 +261,14 @@ export function ChartSkillWorkbench({ skillId, backHref }: Props) {
           <p className="text-xs text-muted-foreground">
             {authoring.skill_code} &middot; {authoring.version.version_label}
             {authoring.version.is_published && (
-              <span className="ml-1.5 inline-flex items-center rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-700">
+              <span className="ml-1.5 inline-flex items-center rounded-full bg-success-bg px-1.5 py-0.5 text-[10px] font-medium text-success-fg">
                 已发布
               </span>
             )}
           </p>
         </div>
         {dirty && (
-          <span className="text-xs text-amber-600">● 未保存</span>
+          <span className="text-xs text-warning-fg">● 未保存</span>
         )}
         <Button
           size="sm"

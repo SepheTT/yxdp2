@@ -115,7 +115,7 @@ export default function SandboxPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "沙箱测试" }]} />
       <Main className="space-y-6">
-        <section className="rounded-lg border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-lg border border-faint bg-card px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Sandbox</Badge>
@@ -143,7 +143,7 @@ export default function SandboxPage(): JSX.Element {
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{versions.length}</div>
                 <div className="mt-1 text-xs text-muted-foreground">切换技能后会同步刷新版本。</div>
               </div>
-              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+              <div className="rounded-2xl border border-success-border bg-success-bg px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">门禁建议</div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">先跑后发</div>
                 <div className="mt-1 text-xs text-muted-foreground">最新沙箱运行通过更利于发布。</div>

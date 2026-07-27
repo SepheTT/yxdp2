@@ -238,7 +238,7 @@ function PromptEditorRaw({ value, onChange, variables }: PromptEditorProps) {
             >
               {`{{${v.key}}}`}
               {v.label && (
-                <span className="ml-1 text-muted-foreground/70 font-normal">
+                <span className="ml-1 text-muted-foreground font-normal">
                   {v.label}
                 </span>
               )}

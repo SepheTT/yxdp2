@@ -124,14 +124,14 @@ export function SkillChatShellPage({ skillId }: { skillId: string }) {
         ]}
       />
       <Main className="gap-5">
-        <div className="relative flex min-h-[calc(100vh-8rem)] overflow-hidden rounded-[12px] border border-border-faint bg-background">
+        <div className="relative flex min-h-[calc(100vh-8rem)] overflow-hidden rounded-[12px] border border-faint bg-background">
           <ChatSessionSidebarNav
             activeSessionId={session.session_id}
             activeSessionFallbackHref={`/skills/${skillId}/chat`}
           />
           <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-auto p-5">
             <SkillRunsMaintenanceNotice status={maintenanceStatus} />
-            <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6">
+            <section className="rounded-[12px] border border-faint bg-white px-6 py-6">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
@@ -172,7 +172,7 @@ export function SkillChatShellPage({ skillId }: { skillId: string }) {
               ) : null}
             </section>
 
-            <div className="min-h-0 overflow-hidden rounded-[12px] border border-border-faint bg-card">
+            <div className="min-h-0 overflow-hidden rounded-[12px] border border-faint bg-card">
               <ChatView
                 ref={chatViewRef}
                 key={session.session_id}

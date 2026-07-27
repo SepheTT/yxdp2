@@ -88,7 +88,7 @@ export function PdfPageViewer({
           ref={iframeRef}
           title={title}
           src={viewerUrl}
-          className="h-[520px] w-full rounded-md border border-border-faint bg-white"
+          className="h-[520px] w-full rounded-md border border-faint bg-white"
           style={{ maxWidth: `${pageWidth}px` }}
           onLoad={() => onDocumentLoadSuccess(null)}
         />

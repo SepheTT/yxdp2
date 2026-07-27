@@ -135,7 +135,7 @@ export function DefaultAgentResultCard({
                 <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-[11px] leading-5 text-muted-foreground">
                   {result.metadata.map((item, index) => (
                     <span key={`${item}-${index}`} className="inline-flex items-center gap-1">
-                      {index > 0 ? <span className="text-muted-foreground/45">·</span> : null}
+                      {index > 0 ? <span className="text-muted-foreground">·</span> : null}
                       {item}
                     </span>
                   ))}

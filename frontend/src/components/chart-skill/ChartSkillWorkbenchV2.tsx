@@ -256,19 +256,19 @@ function PackageBackedTableBatchPanel({
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <div className="rounded-lg border bg-background px-3 py-2 text-xs">
+          <div className="rounded-lg border bg-background px-3 py-2 text-xs border-faint">
             <div className="text-muted-foreground">点评维度</div>
             <div className="mt-1 text-lg font-semibold">{dimensions.length}</div>
           </div>
-          <div className="rounded-lg border bg-background px-3 py-2 text-xs">
+          <div className="rounded-lg border bg-background px-3 py-2 text-xs border-faint">
             <div className="text-muted-foreground">规则数量</div>
             <div className="mt-1 text-lg font-semibold">{rules.length}</div>
           </div>
-          <div className="rounded-lg border bg-background px-3 py-2 text-xs">
+          <div className="rounded-lg border bg-background px-3 py-2 text-xs border-faint">
             <div className="text-muted-foreground">参考文献</div>
             <div className="mt-1 text-lg font-semibold">{authoring.kb_bindings.length}</div>
           </div>
-          <div className="rounded-lg border bg-background px-3 py-2 text-xs">
+          <div className="rounded-lg border bg-background px-3 py-2 text-xs border-faint">
             <div className="text-muted-foreground">资源文件</div>
             <div className="mt-1 text-lg font-semibold">{packageFiles.length}</div>
           </div>
@@ -280,7 +280,7 @@ function PackageBackedTableBatchPanel({
               <div className="mb-2 text-sm font-medium">点评维度与规则</div>
               <div className="grid gap-2">
                 {dimensions.map((dimension) => (
-                  <div key={dimension} className="rounded-lg border bg-background px-3 py-2">
+                  <div key={dimension} className="rounded-lg border bg-background px-3 py-2 border-faint">
                     <div className="flex items-center justify-between gap-2">
                       <div className="font-medium">{ppiRuleDimensionLabel(dimension)}</div>
                       <Badge variant="outline">{rulesByDimension[dimension].length} 条规则</Badge>
@@ -314,7 +314,7 @@ function PackageBackedTableBatchPanel({
           </div>
 
           <div className="space-y-3">
-            <div className="rounded-lg border bg-background px-3 py-3 text-xs">
+            <div className="rounded-lg border bg-background px-3 py-3 text-xs border-faint">
               <div className="mb-2 text-sm font-medium">{isTableBatchMode ? "表格解析" : "输入适配"}</div>
               <div className="space-y-1.5">
                 {isTableBatchMode ? (
@@ -332,7 +332,7 @@ function PackageBackedTableBatchPanel({
                 )}
               </div>
             </div>
-            <div className="rounded-lg border bg-background px-3 py-3 text-xs">
+            <div className="rounded-lg border bg-background px-3 py-3 text-xs border-faint">
               <div className="mb-2 text-sm font-medium">参考文献</div>
               <div className={authoring.kb_bindings.length > 0 ? "text-success-fg" : "text-warning-fg"}>
                 已绑定 {authoring.kb_bindings.length} 篇
@@ -343,7 +343,7 @@ function PackageBackedTableBatchPanel({
                 ))}
               </div>
             </div>
-            <div className="rounded-lg border bg-background px-3 py-3 text-xs">
+            <div className="rounded-lg border bg-background px-3 py-3 text-xs border-faint">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="text-sm font-medium">随包资源文件</div>
                 <Button
@@ -365,7 +365,7 @@ function PackageBackedTableBatchPanel({
                 这里展示当前技能随包携带的规则、词典、编译产物和签署模板。
               </div>
               {packageFilesError ? (
-                <div className="rounded-md bg-destructive/10 px-2 py-2 text-destructive">{packageFilesError}</div>
+                <div className="rounded-md bg-danger-bg px-2 py-2 text-destructive">{packageFilesError}</div>
               ) : packageFilesLoading && packageFiles.length === 0 ? (
                 <div className="flex items-center gap-2 py-3 text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -386,7 +386,7 @@ function PackageBackedTableBatchPanel({
                           <button
                             key={file.path}
                             type="button"
-                            className="flex w-full items-start gap-2 rounded-md border px-2 py-2 text-left hover:bg-secondary"
+                            className="flex w-full items-start gap-2 rounded-md border px-2 py-2 text-left hover:bg-secondary border-faint"
                             onClick={() => void openPackageFile(file)}
                           >
                             <FileText className="mt-0.5 h-3.5 w-3.5 flex-none text-muted-foreground" />
@@ -404,7 +404,7 @@ function PackageBackedTableBatchPanel({
               )}
             </div>
             {isTableBatchMode ? (
-              <div className="rounded-lg border bg-background px-3 py-3 text-xs">
+              <div className="rounded-lg border bg-background px-3 py-3 text-xs border-faint">
                 <div className="mb-2 text-sm font-medium">发布试跑</div>
                 <div className="space-y-2">
                   <div className="text-muted-foreground">
@@ -468,23 +468,23 @@ function PackageBackedTableBatchPanel({
           ) : dryRunReport ? (
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                <div className="rounded-lg border px-3 py-2">
+                <div className="rounded-lg border px-3 py-2 border-faint">
                   <div className="text-xs text-muted-foreground">审核序号数</div>
                   <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.reviewed_patient_count)}</div>
                 </div>
-                <div className="rounded-lg border px-3 py-2">
+                <div className="rounded-lg border px-3 py-2 border-faint">
                   <div className="text-xs text-muted-foreground">处方/药品行</div>
                   <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.reviewed_prescription_count)}</div>
                 </div>
-                <div className="rounded-lg border px-3 py-2">
+                <div className="rounded-lg border px-3 py-2 border-faint">
                   <div className="text-xs text-muted-foreground">命中处方数</div>
                   <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.rule_hit_prescription_count)}</div>
                 </div>
-                <div className="rounded-lg border px-3 py-2">
+                <div className="rounded-lg border px-3 py-2 border-faint">
                   <div className="text-xs text-muted-foreground">命中序号数</div>
                   <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.rule_hit_patient_count)}</div>
                 </div>
-                <div className="rounded-lg border px-3 py-2">
+                <div className="rounded-lg border px-3 py-2 border-faint">
                   <div className="text-xs text-muted-foreground">命中率</div>
                   <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.rule_hit_rate_percent)}%</div>
                 </div>
@@ -492,7 +492,7 @@ function PackageBackedTableBatchPanel({
 
               <div>
                 <div className="mb-2 text-sm font-medium">处方筛查明细表</div>
-                <div className="overflow-x-auto rounded-lg border">
+                <div className="overflow-x-auto rounded-lg border border-faint">
                   <table className="w-full min-w-[1120px] text-left text-xs">
                     <thead className="bg-secondary text-muted-foreground">
                       <tr>
@@ -508,7 +508,7 @@ function PackageBackedTableBatchPanel({
                     </thead>
                     <tbody>
                       {screeningRows.slice(0, 20).map((row, index) => (
-                        <tr key={`${textValue(row.serial_no)}-${index}`} className="border-t align-top">
+                        <tr key={`${textValue(row.serial_no)}-${index}`} className="border-t align-top border-faint">
                           <td className="px-2 py-2">{textValue(row.serial_no)}</td>
                           <td className="px-2 py-2">{textValue(row.prescription_no)}</td>
                           <td className="px-2 py-2">{textValue(row.patient_id)}</td>
@@ -529,7 +529,7 @@ function PackageBackedTableBatchPanel({
 
               <div>
                 <div className="mb-2 text-sm font-medium">规则命中处方明细表</div>
-                <div className="overflow-x-auto rounded-lg border">
+                <div className="overflow-x-auto rounded-lg border border-faint">
                   <table className="w-full min-w-[1040px] text-left text-xs">
                     <thead className="bg-secondary text-muted-foreground">
                       <tr>
@@ -544,7 +544,7 @@ function PackageBackedTableBatchPanel({
                     </thead>
                     <tbody>
                       {hitRows.slice(0, 20).map((row, index) => (
-                        <tr key={`${textValue(row.serial_no)}-${index}`} className="border-t align-top">
+                        <tr key={`${textValue(row.serial_no)}-${index}`} className="border-t align-top border-faint">
                           <td className="px-2 py-2">{textValue(row.serial_no)}</td>
                           <td className="px-2 py-2">{textValue(row.prescription_no)}</td>
                           <td className="px-2 py-2">{textValue(row.patient_id)}</td>
@@ -955,7 +955,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   return (
     <div className="flex h-full flex-col">
       {/* ── Top bar ── */}
-      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3 border-faint">
         <Button variant="ghost" size="sm" onClick={() => router.push(backHref || "/skill-studio")}>
           <ArrowLeft className="mr-1 h-4 w-4" />返回
         </Button>
@@ -964,13 +964,13 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           <p className="break-all text-xs text-muted-foreground">
             {authoring.skill_code} &middot; {authoring.version.version_label}
             {authoring.version.is_published && (
-              <span className="ml-1.5 inline-flex items-center rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-700">
+              <span className="ml-1.5 inline-flex items-center rounded-full bg-success-bg px-1.5 py-0.5 text-[10px] font-medium text-success-fg">
                 已发布
               </span>
             )}
           </p>
         </div>
-        {dirty && <span className="text-xs text-amber-600">● 未保存</span>}
+        {dirty && <span className="text-xs text-warning-fg">● 未保存</span>}
         <ChartRulePreviewButton skillId={skillId} skillName={authoring.skill_name} />
         <ImportCheckpointsButton skillId={skillId} dirty={dirty} onImported={() => { void loadAuthoring(); }} />
         <Dialog open={externalApiOpen} onOpenChange={setExternalApiOpen}>
@@ -981,7 +981,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
             </Button>
           </DialogTrigger>
           <DialogContent className="flex h-[100dvh] w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[min(90vh,900px)] sm:w-[92vw] sm:max-w-[1180px] sm:rounded-lg">
-            <DialogHeader className="border-b border-border-faint px-4 py-4 text-left sm:px-6">
+            <DialogHeader className="border-b border-faint px-4 py-4 text-left sm:px-6">
               <DialogTitle>开放 API</DialogTitle>
               <DialogDescription>
                 配置并测试当前已发布版本的开放 API，系统会按技能类型生成对应的输入示例与调用契约。
@@ -1009,7 +1009,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         >
           {publishing && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
           {authoring.version.is_published ? "已发布" : "发布"}
-          {publishReadiness ? <AlertTriangle className="ml-1 h-3 w-3 text-amber-500" /> : null}
+          {publishReadiness ? <AlertTriangle className="ml-1 h-3 w-3 text-warning" /> : null}
         </Button>
       </div>
 
@@ -1525,7 +1525,7 @@ function ImportCheckpointsButton({ skillId, dirty, onImported }: { skillId: stri
             {preview.warnings.length > 0 && (
               <div className="space-y-1">
                 {preview.warnings.map((w, i) => (
-                  <p key={i} className="text-xs text-amber-600">⚠ {w}</p>
+                  <p key={i} className="text-xs text-warning-fg">⚠ {w}</p>
                 ))}
               </div>
             )}

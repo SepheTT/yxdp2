@@ -108,7 +108,7 @@ export function WorkflowNodePanel({
           </Tooltip>
 
           <div className="mt-3 flex flex-1 flex-col items-center gap-2.5 text-muted-foreground">
-            <div className="rounded-lg border border-border-faint bg-secondary p-1.5">
+            <div className="rounded-lg border border-faint bg-secondary p-1.5">
               <Boxes className="h-3.5 w-3.5" />
             </div>
             <span className="[writing-mode:vertical-rl] text-[11px] font-medium tracking-[0.25em]">
@@ -168,7 +168,7 @@ export function WorkflowNodePanel({
           </div>
 
           {catalogScope === "user" ? (
-            <div className="space-y-2.5 rounded-lg border border-border-faint bg-secondary/60 p-2.5">
+            <div className="space-y-2.5 rounded-lg border border-faint bg-secondary/60 p-2.5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="space-y-1">
                   <p className="text-[11px] font-medium text-muted-foreground">目录筛选</p>
@@ -260,7 +260,7 @@ export function WorkflowNodePanel({
           ) : null}
 
           {!catalogLoading && filteredCatalog.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-8 text-center text-sm text-muted-foreground">
+            <div className="rounded-lg border border-dashed border-faint bg-secondary px-4 py-8 text-center text-sm text-muted-foreground">
               当前范围内没有可编排的子技能。
             </div>
           ) : null}
@@ -276,7 +276,7 @@ export function WorkflowNodePanel({
                       onDragStart={(event) => beginCatalogDrag(event, item)}
                       onDragEnd={endCatalogDrag}
                     >
-                      <Card className="w-full cursor-grab gap-0 overflow-hidden rounded-xl border-border-faint bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.96))] py-0 transition-colors hover:border-info/35 hover:shadow-sm active:cursor-grabbing">
+                      <Card className="w-full cursor-grab gap-0 overflow-hidden rounded-xl border-faint bg-card py-0 transition-colors hover:border-info-border hover:shadow-sm active:cursor-grabbing">
                         <CardHeader className="gap-1.5 border-b-0 px-3 pb-1.5 pt-2.5">
                           <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -287,11 +287,11 @@ export function WorkflowNodePanel({
                                 {item.visibility_scope === "system" ? "系统目录" : "个人目录"}
                               </Badge>
                               {usedSkillCounts[item.skill_id] ? (
-                                <Badge variant="outline" className="h-5 rounded-md border-border-faint px-2 text-[10px] text-muted-foreground">
+                                <Badge variant="outline" className="h-5 rounded-md border-faint px-2 text-[10px] text-muted-foreground">
                                   已用 {usedSkillCounts[item.skill_id]} 次
                                 </Badge>
                               ) : (
-                                <Badge variant="outline" className="h-5 rounded-md border-border-faint px-2 text-[10px] text-muted-foreground">
+                                <Badge variant="outline" className="h-5 rounded-md border-faint px-2 text-[10px] text-muted-foreground">
                                   未使用
                                 </Badge>
                               )}
@@ -335,7 +335,7 @@ export function WorkflowNodePanel({
                         <Badge variant={item.visibility_scope === "system" ? "info" : "secondary"} className="h-5 rounded-md px-2 text-[10px]">
                           {item.visibility_scope === "system" ? "系统目录" : "个人目录"}
                         </Badge>
-                        <Badge variant="outline" className="h-5 rounded-md border-border-faint px-2 text-[10px] text-muted-foreground">
+                        <Badge variant="outline" className="h-5 rounded-md border-faint px-2 text-[10px] text-muted-foreground">
                           {usedSkillCounts[item.skill_id]
                             ? `已使用 ${usedSkillCounts[item.skill_id]} 次`
                             : "当前流程未使用"}

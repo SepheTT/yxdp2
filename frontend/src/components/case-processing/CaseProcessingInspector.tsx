@@ -157,7 +157,7 @@ function noEvidenceCopy(finding: EvidenceFinding): { title: string; description:
 
 function SummaryTile({ label, value, status }: { label: string; value: string; status?: string | null }) {
   return (
-    <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+    <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">{label}</span>
         {status ? <Badge variant={statusBadge(status)}>{statusLabel(status)}</Badge> : null}
@@ -169,7 +169,7 @@ function SummaryTile({ label, value, status }: { label: string; value: string; s
 
 function EmptyState({ title, description }: { title: string; description?: string }) {
   return (
-    <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-10 text-center">
+    <div className="rounded-lg border border-dashed border-faint bg-secondary px-6 py-10 text-center">
       <div className="font-medium text-foreground">{title}</div>
       {description ? <p className="mt-2 text-sm text-muted-foreground">{description}</p> : null}
     </div>
@@ -288,7 +288,7 @@ export function CaseProcessingInspector({ runId, onRefresh }: CaseProcessingInsp
   return (
     <div className="space-y-5">
       <Card className="gap-0">
-        <CardHeader className="border-b border-border-faint">
+        <CardHeader className="border-b border-faint">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-2">
               <CardTitle className="flex items-center gap-2 text-base">
@@ -427,7 +427,7 @@ function ParsedPagesTab({
 
   return (
     <Card className="gap-0">
-      <CardHeader className="border-b border-border-faint">
+      <CardHeader className="border-b border-faint">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <CardTitle className="text-base">页面解析</CardTitle>
@@ -465,8 +465,8 @@ function ParsedPagesTab({
           <>
             <div className="space-y-3">
               {data.items.map((item) => (
-                <div key={item.pdf_page_id || `${item.source_file_id}-${item.page_number}`} className="rounded-lg border border-border-faint">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-faint px-4 py-3">
+                <div key={item.pdf_page_id || `${item.source_file_id}-${item.page_number}`} className="rounded-lg border border-faint">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-faint px-4 py-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="outline">第 {item.page_number ?? "-"} 页</Badge>
                       <span className="text-sm font-medium">{item.display_name || item.source_file_id || "-"}</span>
@@ -476,7 +476,7 @@ function ParsedPagesTab({
                   </div>
                   {compare ? (
                     <div className="grid gap-0 md:grid-cols-2">
-                      <pre className="max-h-80 overflow-auto whitespace-pre-wrap border-b border-border-faint bg-secondary p-4 text-xs leading-6 md:border-b-0 md:border-r">raw_text{"\n\n"}{item.raw_text || ""}</pre>
+                      <pre className="max-h-80 overflow-auto whitespace-pre-wrap border-b border-faint bg-secondary p-4 text-xs leading-6 md:border-b-0 md:border-r">raw_text{"\n\n"}{item.raw_text || ""}</pre>
                       <pre className="max-h-80 overflow-auto whitespace-pre-wrap bg-secondary p-4 text-xs leading-6">ocr_text{"\n\n"}{item.ocr_text || ""}</pre>
                     </div>
                   ) : (
@@ -541,7 +541,7 @@ function DocumentSectionsTab({
 
   return (
     <Card className="gap-0">
-      <CardHeader className="border-b border-border-faint">
+      <CardHeader className="border-b border-faint">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <CardTitle className="text-base">文书分段</CardTitle>
@@ -611,8 +611,8 @@ function DocumentSectionsTab({
           <>
             <div className="space-y-3">
               {data.items.map((item) => (
-                <div key={item.index} className="rounded-lg border border-border-faint">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-faint px-4 py-3">
+                <div key={item.index} className="rounded-lg border border-faint">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-faint px-4 py-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="outline">{item.section_type || "unknown"}</Badge>
                       <span className="text-sm font-medium">{item.instance_name || `section ${item.index + 1}`}</span>
@@ -658,7 +658,7 @@ function StructuredFactsTab({ runId, summary }: { runId: string; summary: CasePr
 
   return (
     <Card className="gap-0">
-      <CardHeader className="border-b border-border-faint">
+      <CardHeader className="border-b border-faint">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <CardTitle className="text-base">该病例当前结构化事实</CardTitle>
@@ -689,7 +689,7 @@ function StructuredFactsTab({ runId, summary }: { runId: string; summary: CasePr
           <div className="space-y-4">
             {data.pharmacy_core_summary ? (
               <Card className="gap-0">
-                <CardHeader className="border-b border-border-faint py-3">
+                <CardHeader className="border-b border-faint py-3">
                   <CardTitle className="text-sm">药学 L1 v0 摘要</CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
@@ -699,7 +699,7 @@ function StructuredFactsTab({ runId, summary }: { runId: string; summary: CasePr
             ) : null}
             <div className="grid gap-4 lg:grid-cols-2">
               <Card className="gap-0">
-                <CardHeader className="border-b border-border-faint py-3">
+                <CardHeader className="border-b border-faint py-3">
                   <CardTitle className="text-sm">患者事实</CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
@@ -707,7 +707,7 @@ function StructuredFactsTab({ runId, summary }: { runId: string; summary: CasePr
                 </CardContent>
               </Card>
               <Card className="gap-0">
-                <CardHeader className="border-b border-border-faint py-3">
+                <CardHeader className="border-b border-faint py-3">
                   <CardTitle className="text-sm">临床事实</CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
@@ -775,7 +775,7 @@ function EvidenceTraceTab({
 
   return (
     <Card className="gap-0">
-      <CardHeader className="border-b border-border-faint">
+      <CardHeader className="border-b border-faint">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <CardTitle className="text-base">证据与质控输出</CardTitle>
@@ -802,8 +802,8 @@ function EvidenceTraceTab({
           <>
             <div className="space-y-3">
               {data.items.map((finding) => (
-                <div key={finding.finding_id} className="rounded-lg border border-border-faint">
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-faint px-4 py-3">
+                <div key={finding.finding_id} className="rounded-lg border border-faint">
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-faint px-4 py-3">
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={finding.blocked ? "destructive" : "outline"}>{finding.finding_type || "finding"}</Badge>
@@ -828,8 +828,8 @@ function EvidenceTraceTab({
                         key={ev.evidence_id}
                         id={`evidence-${ev.evidence_id}`}
                         className={cn(
-                          "rounded-lg border border-border-faint bg-secondary p-3",
-                          ev.evidence_id === evidenceAnchor && "border-primary bg-background ring-2 ring-primary/30",
+                          "rounded-lg border border-faint bg-secondary p-3",
+                          ev.evidence_id === evidenceAnchor && "border-primary bg-background ring-2 ring-primary",
                         )}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">

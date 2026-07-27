@@ -97,7 +97,7 @@ export default function AgentDetailPage() {
         </div>
         <section className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="flex min-w-0 gap-4">
-            <div className="flex size-12 shrink-0 items-center justify-center rounded-md border border-primary/20 bg-primary/10 text-primary"><Bot className="size-6" /></div>
+            <div className="flex size-12 shrink-0 items-center justify-center rounded-md border border-border bg-accent text-primary"><Bot className="size-6" /></div>
             <div className="min-w-0">
               <h1 className="text-page-title">{profile.display_name}</h1>
               <p className="mt-2 max-w-3xl text-body leading-6 text-muted-foreground">{profile.short_description}</p>

@@ -105,7 +105,7 @@ export default function ChartSkillListPage() {
           </div>
         ) : skills.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center text-center">
-            <FileText className="h-10 w-10 text-muted-foreground/50 mb-3" />
+            <FileText className="h-10 w-10 text-muted-foreground mb-3" />
             <p className="text-caption-light text-muted-foreground">
               还没有可维护的病历类技能；普通用药点评请从“新建临床方法”开始
             </p>

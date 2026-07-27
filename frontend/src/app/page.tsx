@@ -157,11 +157,11 @@ export default function HomePage() {
         <PageSectionCard
           title="常用入口"
           description={`${ROLE_LABEL[role]}当前可达的能力、任务、知识与管理入口。`}
-          contentClassName="divide-y divide-border-faint"
+          contentClassName="divide-y divide-faint"
         >
           {visibleQuickLinks.map((item) => (
             <Link key={item.href} href={item.href} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-hover">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border-faint bg-surface-subtle text-muted-foreground">{(() => { const Icon = QUICK_LINK_ICONS[item.icon]; return <Icon className="size-4" />; })()}</div>
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-sm border border-faint bg-surface-subtle text-muted-foreground">{(() => { const Icon = QUICK_LINK_ICONS[item.icon]; return <Icon className="size-4" />; })()}</div>
               <div className="min-w-0 flex-1"><div className="text-body-medium text-foreground">{item.title}</div><div className="truncate text-caption-light text-muted-foreground">{item.desc}</div></div>
               <span className="text-muted-foreground" aria-hidden="true">→</span>
             </Link>
@@ -207,7 +207,7 @@ export default function HomePage() {
               />
             </div>
           ) : (
-            <div className="divide-y divide-border-faint">
+            <div className="divide-y divide-faint">
               {recentItems.map((item) => {
                 const statusMeta = getSkillRunStatusMeta(item.status);
                 const displayTitle = getSkillRunDisplayTitle(item);

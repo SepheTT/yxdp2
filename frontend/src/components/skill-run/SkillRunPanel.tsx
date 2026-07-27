@@ -113,16 +113,16 @@ export default function SkillRunPanel({
       </div>
 
       {/* Output area */}
-      <div className="rounded-[12px] border border-border-faint overflow-hidden flex-1 min-h-0">
+      <div className="rounded-[12px] border border-faint overflow-hidden flex-1 min-h-0">
         {/* Tab bar for preview/source toggle */}
         {!running && hasOutput && !displayError && isRichMarkdown && (
-          <div className="flex items-center gap-1 px-3 py-1.5 bg-secondary border-b border-border-faint" role="tablist">
+          <div className="flex items-center gap-1 px-3 py-1.5 bg-secondary border-b border-faint" role="tablist">
             <button
               role="tab"
               aria-selected={showRendered}
               className={`text-badge px-3 py-1 rounded-md font-medium transition-colors ${
                 showRendered
-                  ? "bg-card text-foreground shadow-sm border border-border-faint"
+                  ? "bg-card text-foreground shadow-sm border border-faint"
                   : "text-muted-foreground hover:text-foreground"
               }`}
               onClick={() => setShowRendered(true)}
@@ -134,7 +134,7 @@ export default function SkillRunPanel({
               aria-selected={!showRendered}
               className={`text-badge px-3 py-1 rounded-md font-medium transition-colors ${
                 !showRendered
-                  ? "bg-card text-foreground shadow-sm border border-border-faint"
+                  ? "bg-card text-foreground shadow-sm border border-faint"
                   : "text-muted-foreground hover:text-foreground"
               }`}
               onClick={() => setShowRendered(false)}

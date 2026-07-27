@@ -58,7 +58,7 @@ export function DocumentTargetedProgressBanner({
         </button>
       </div>
       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-border-faint">
-        <div className="h-full rounded-full bg-foreground/60" style={{ width: `${percent}%` }} />
+        <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
       </div>
       {expanded ? (
         <div className="mt-2 text-xs text-muted-foreground" data-testid="targeted-progress-detail">

@@ -22,7 +22,7 @@ export function WorkflowFullDetailDrawer({
         data-testid="workflow-full-detail-drawer"
       >
         <div className="flex h-full flex-col">
-          <SheetHeader className="shrink-0 border-b border-border-faint px-6 py-5">
+          <SheetHeader className="shrink-0 border-b border-faint px-6 py-5">
             <SheetTitle>完整编辑</SheetTitle>
             <SheetDescription>
               这里保留完整编排、模板编辑、变量引用插入和分支结构维护，避免右侧快捷编辑承载过重。

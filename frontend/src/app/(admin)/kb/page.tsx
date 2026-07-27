@@ -78,12 +78,12 @@ function MetricCard({
     <div
       title={hint}
       className={[
-        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm backdrop-blur",
+        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
+          ? "border-success-border bg-success-bg"
           : tone === "danger"
-            ? "border-danger-border/60 bg-danger-bg/60"
-            : "border-border-faint bg-background/80",
+            ? "border-danger-border bg-danger-bg"
+            : "border-faint bg-card",
       ].join(" ")}
     >
       <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">{label}</div>
@@ -255,8 +255,8 @@ export default function KbPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "知识库" }]} />
       <Main className="space-y-6">
-        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
-          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+        <section className="overflow-hidden rounded-2xl border border-faint shadow-sm">
+          <div className="bg-card px-4 py-3">
             <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <h1 className="text-[23px] font-semibold tracking-tight text-foreground">知识库文档中心</h1>
@@ -374,7 +374,7 @@ export default function KbPage(): JSX.Element {
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-dashed border-border-faint bg-secondary px-5 py-5">
+                <div className="rounded-2xl border border-dashed border-faint bg-secondary px-5 py-5">
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                     <div className="space-y-2">
                       <div className="flex items-center gap-2 text-caption font-medium text-foreground">
@@ -435,7 +435,7 @@ export default function KbPage(): JSX.Element {
                       OCR {engineInfo.vlm_ocr_enabled ? "enabled" : "disabled"}
                     </Badge>
                   </div>
-                  <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light leading-6 text-muted-foreground">
+                  <div className="rounded-2xl border border-faint bg-secondary px-4 py-4 text-caption-light leading-6 text-muted-foreground">
                     Fast 只读取 PDF 文本层；选择性 OCR 只将低文本页发送给当前 provider；强制全页 OCR 会把每一页都发送给当前 provider。已有文档若要切换策略，仍需在文档表里手动触发重解析。
                   </div>
                   <Button variant="outline" size="sm" asChild>
@@ -457,7 +457,7 @@ export default function KbPage(): JSX.Element {
               description="上传前后关注这些要点，可以让知识文档更快进入可用状态。"
             >
               <div className="space-y-4 px-6 py-5">
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4">
                   <div className="flex items-center gap-2 text-caption font-medium text-foreground">
                     <FileSearch className="h-4 w-4 text-muted-foreground" />
                     建议先观察解析状态
@@ -466,7 +466,7 @@ export default function KbPage(): JSX.Element {
                     解析和索引都成功后，文档才更适合用于检索和绑定。失败文档可以在下方直接加入重解析或重建索引队列。
                   </p>
                 </div>
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4">
+                <div className="rounded-2xl border border-faint bg-secondary px-4 py-4">
                   <div className="flex items-center gap-2 text-caption font-medium text-foreground">
                     <ShieldAlert className="h-4 w-4 text-muted-foreground" />
                     绑定 Skill 前先确认版本
@@ -660,7 +660,7 @@ export default function KbPage(): JSX.Element {
                 </TooltipProvider>
               </div>
 
-              <div className="border-t border-border-faint px-6 py-4">
+              <div className="border-t border-faint px-6 py-4">
                 <DataTablePagination
                   page={docPage}
                   pageSize={docPageSize}

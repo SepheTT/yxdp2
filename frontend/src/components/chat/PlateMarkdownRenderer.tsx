@@ -68,7 +68,7 @@ export function PlateMarkdownRenderer({
             prose-th:break-words prose-td:border prose-td:border-border prose-td:px-3 prose-td:py-1.5 prose-td:text-sm prose-td:break-words
             prose-code:bg-muted prose-code:rounded prose-code:px-1 prose-code:py-0.5 prose-code:text-sm prose-code:font-mono prose-code:break-words
             prose-pre:bg-muted prose-pre:rounded-md prose-pre:p-4 prose-pre:whitespace-pre-wrap prose-pre:break-words
-            prose-blockquote:border-l-4 prose-blockquote:border-muted-foreground/30 prose-blockquote:pl-4 prose-blockquote:italic
+            prose-blockquote:border-l-4 prose-blockquote:border-faint prose-blockquote:pl-4 prose-blockquote:italic
             prose-li:text-foreground"
           style={{ minHeight: readOnly ? undefined : 200 }}
         />

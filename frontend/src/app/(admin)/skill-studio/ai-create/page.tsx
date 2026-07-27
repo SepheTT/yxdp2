@@ -895,10 +895,10 @@ function AICreatePageInner() {
           { label: "AI 对话创建" },
         ]}
       />
-      <section className="min-h-0 flex-1 overflow-hidden rounded-[12px] border border-border-faint bg-card shadow-sm">
+      <section className="min-h-0 flex-1 overflow-hidden rounded-[12px] border border-faint bg-card shadow-sm">
         <div className="flex h-full min-h-0 overflow-hidden">
           <div className="flex h-full min-w-[360px] w-[45%] flex-col">
-            <div className="flex items-center gap-3 border-b border-border-faint bg-card px-4 py-3">
+            <div className="flex items-center gap-3 border-b border-faint bg-card px-4 py-3">
               <Button variant="ghost" size="icon" className="h-8 w-8" onClick={requestLeavePage}>
                 <ArrowLeft className="h-4 w-4" />
               </Button>
@@ -923,7 +923,7 @@ function AICreatePageInner() {
             >
               {messages.length === 0 && (
                 <div className="mx-auto mt-10 max-w-2xl space-y-5">
-                  <div className="rounded-[12px] border border-border-faint bg-secondary/40 px-5 py-5 text-sm">
+                  <div className="rounded-[12px] border border-faint bg-secondary/40 px-5 py-5 text-sm">
                     <div className="space-y-2">
                       <Badge variant="outline" className="text-[10px]">对话创建</Badge>
                       <h2 className="text-base font-semibold text-foreground">描述你想创建的 Skill</h2>
@@ -946,7 +946,7 @@ function AICreatePageInner() {
                     <Collapsible
                       open={structuredSelectorOpen}
                       onOpenChange={setStructuredSelectorOpen}
-                      className="rounded-[12px] border border-dashed border-border-faint bg-card"
+                      className="rounded-[12px] border border-dashed border-faint bg-card"
                     >
                       <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left">
                         <div className="space-y-1">
@@ -960,7 +960,7 @@ function AICreatePageInner() {
                           aria-hidden="true"
                         />
                       </CollapsibleTrigger>
-                      <CollapsibleContent className="space-y-4 border-t border-border-faint px-4 py-4">
+                      <CollapsibleContent className="space-y-4 border-t border-faint px-4 py-4">
                         <ProductTypeSelector
                           creating={Boolean(creatingBlueprintKind)}
                           draftText={input}
@@ -1033,9 +1033,9 @@ function AICreatePageInner() {
               </div>
             ) : null}
 
-            <div className="space-y-2 border-t border-border-faint bg-card p-4">
+            <div className="space-y-2 border-t border-faint bg-card p-4">
               {isAdmin && !skillId && messages.length > 0 ? (
-                <div className="flex items-center justify-between gap-3 rounded-md border border-border-faint bg-secondary/40 px-3 py-2 text-xs">
+                <div className="flex items-center justify-between gap-3 rounded-md border border-faint bg-secondary/40 px-3 py-2 text-xs">
                   <span className="text-muted-foreground">
                     已有对话草稿，可以直接固化成住院药历 skill。
                   </span>
@@ -1141,7 +1141,7 @@ function AICreatePageInner() {
             />
           </div>
 
-          <div className="flex-1 overflow-hidden border-l border-border-faint">
+          <div className="flex-1 overflow-hidden border-l border-faint">
             {hasEditor ? (
               <InlineSkillEditor
                 skillId={skillId}
@@ -1322,7 +1322,7 @@ function ToolResultCard({
   return (
     <div className="mt-2 space-y-2">
       <Collapsible open={open} onOpenChange={setOpen}>
-        <div className="rounded-md border border-border-faint bg-card overflow-hidden">
+        <div className="rounded-md border border-faint bg-card overflow-hidden">
           <CollapsibleTrigger className="w-full flex items-center gap-2 px-3 py-2 text-badge text-muted-foreground hover:bg-secondary transition-colors">
             {isComplete ? (
               <span className={isSuccess ? "text-success-fg" : "text-danger-fg"}>

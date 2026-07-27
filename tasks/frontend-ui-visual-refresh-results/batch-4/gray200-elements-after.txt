@@ -1,0 +1,20 @@
+# 严格口径：颜色与真实绘制的边宽配对；只列 >=8px 的元素。生成于 Batch 4 改造后。
+===== /
+  x1 <DIV> 200x1024  fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-l
+===== /market
+  x1 <DIV> 200x1024  fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-l
+===== /library
+  x1 <DIV> 200x1024  fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-l
+===== /scheduled-tasks
+  x1 <DIV> 200x1024  fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-l
+===== /skill-runs
+  x1 <DIV> 200x1024  fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-l
+===== /skill-runs/f2196d40-7f03-4851-af06-4e6ac57f79c5
+  x1 <DIV> 200x1024  fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-l
+===== /skills/18fe115b-9344-43f2-8d6a-63cbbbdb7c09/run
+  x1 <DIV> 200x1024  fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-l
+===== /my-skills
+  x1 <DIV> 200x1024  fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-l
+===== /chat/2df460c2-5350-4b57-8408-5a5610be8d39
+  x5 <BLOCKQUOTE> 627x21
+  x1 <DIV> 200x1024  fixed inset-y-0 z-10 hidden h-svh w-[var(--sidebar-width)] transition-[inset-inline,width] duration-200 ease-l

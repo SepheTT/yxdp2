@@ -35,7 +35,7 @@ function StructuredFieldsBlock({ data }: { data: unknown }) {
   return (
     <dl className="grid gap-2 sm:grid-cols-2">
       {entries.map(([key, value]) => (
-        <div key={key} className="rounded-md border border-border-faint bg-secondary/50 px-3 py-2">
+        <div key={key} className="rounded-md border border-faint bg-secondary/50 px-3 py-2">
           <dt className="text-badge text-muted-foreground">{label(key)}</dt>
           <dd className="mt-1 text-sm leading-6 text-foreground">{text(value)}</dd>
         </div>
@@ -55,7 +55,7 @@ function TableBlock({ data }: { data: unknown }) {
   }
   if (!rows.length || !keys.length) return <p className="text-sm text-muted-foreground">暂无表格数据。</p>;
   return (
-    <div className="overflow-x-auto rounded-md border border-border-faint">
+    <div className="overflow-x-auto rounded-md border border-faint">
       <Table>
         <TableHeader>
           <TableRow>
@@ -136,7 +136,7 @@ function warningBannerText(code: string): string {
 function SectionBlock({ section }: { section: SectionRecord }) {
   const type = String(section.block_type || "narrative");
   return (
-    <section className="space-y-3 rounded-md border border-border-faint bg-card px-4 py-3">
+    <section className="space-y-3 rounded-md border border-faint bg-card px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <h4 className="text-sm font-semibold text-foreground">{section.title || section.section_id || "未命名章节"}</h4>
         <Badge variant="outline">{type}</Badge>
@@ -164,7 +164,7 @@ export default function ArtifactRenderer({ artifact }: { artifact: CaseReviewArt
     : [];
   if (!sections.length) {
     return (
-      <div className="rounded-md border border-border-faint bg-secondary px-4 py-3 text-sm text-muted-foreground">
+      <div className="rounded-md border border-faint bg-secondary px-4 py-3 text-sm text-muted-foreground">
         暂无可渲染章节。
       </div>
     );

@@ -128,7 +128,7 @@ export function KbEvidenceChunkPreviewDialog({
           className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(720px,85vh)] sm:w-[92vw] sm:!max-w-[900px]"
         >
           <div className="flex min-h-0 flex-1 flex-col">
-            <DialogHeader className="shrink-0 border-b border-border-faint px-6 py-4">
+            <DialogHeader className="shrink-0 border-b border-faint px-6 py-4">
               <DialogTitle className="flex items-center gap-2">
                 <BookText className="size-4 text-muted-foreground" />
                 <span className="truncate">{title}</span>
@@ -136,7 +136,7 @@ export function KbEvidenceChunkPreviewDialog({
               <DialogDescription>查看本次 review 真正引用到的持久化知识库片段。</DialogDescription>
             </DialogHeader>
 
-            <div className="flex shrink-0 flex-col gap-3 border-b border-border-faint px-6 py-3">
+            <div className="flex shrink-0 flex-col gap-3 border-b border-faint px-6 py-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="info">知识库证据</Badge>
                 <span className="text-xs text-muted-foreground">{previewMetaLine(preview)}</span>
@@ -206,25 +206,25 @@ export function KbEvidenceChunkPreviewDialog({
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                    <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
                       <div className="text-badge text-muted-foreground">来源</div>
                       <div className="mt-1 text-sm text-foreground">知识库文档</div>
                     </div>
-                    <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                    <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
                       <div className="text-badge text-muted-foreground">版本</div>
                       <div className="mt-1 text-sm text-foreground">{preview.doc_version || "-"}</div>
                     </div>
-                    <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                    <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
                       <div className="text-badge text-muted-foreground">页码</div>
                       <div className="mt-1 text-sm text-foreground">{preview.page_no ?? "-"}</div>
                     </div>
-                    <div className="rounded-lg border border-border-faint bg-secondary px-4 py-3">
+                    <div className="rounded-lg border border-faint bg-secondary px-4 py-3">
                       <div className="text-badge text-muted-foreground">段落</div>
                       <div className="mt-1 text-sm text-foreground">{preview.paragraph_id || "-"}</div>
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
+                  <div className="rounded-lg border border-faint bg-card px-4 py-4">
                     <div className="flex items-center gap-2">
                       <div className="text-sm font-medium text-foreground">本条 evidence 的引用文本</div>
                       <Badge variant="secondary">quote</Badge>
@@ -241,7 +241,7 @@ export function KbEvidenceChunkPreviewDialog({
                       <div className="text-sm font-medium text-foreground">持久化 chunk 内容</div>
                       <Badge variant="outline">chunk</Badge>
                     </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border-faint bg-secondary/20">
+                    <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-faint bg-secondary/20">
                       <div className="px-4 py-4 text-sm leading-7 text-foreground whitespace-pre-wrap break-words">
                         {preview.chunk_text}
                       </div>

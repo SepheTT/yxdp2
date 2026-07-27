@@ -23,6 +23,14 @@ assert.match(component, /本人 install entitlement 立即消失/);
 assert.match(component, /aria-pressed=\{active\}/);
 assert.match(component, /当前筛选/);
 assert.match(component, /清除筛选，查看全部能力/);
+// 全部 / 智能体 / 技能 is the only 展示类型 entry; the duplicated Select is gone
+// but the presentation query parameter and its updateQuery branch stay.
+assert.doesNotMatch(component, /按展示类型筛选/);
+assert.match(component, /updateQuery\(\{ presentation: target, page: 1 \}\)/);
+// The four relation summary buttons moved into the relation Select, which must
+// keep both the RELATION_OPTIONS values and their facets counts.
+assert.match(component, /relationCounts\[option\.value\]/);
+assert.match(component, /aria-label="按关系筛选"/);
 // Owner wiring only: role, flag and DOM behaviour of the tools menu belong to
 // CapabilityLibraryPage.actions.dom.test.tsx.
 assert.match(component, /<CapabilityManagementToolsMenu role=\{user\?\.role\} productRegistryEnabled=\{flags\.product_registry_v1\} \/>/);

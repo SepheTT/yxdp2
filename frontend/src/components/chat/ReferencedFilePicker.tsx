@@ -186,7 +186,7 @@ export function ReferencedFilePicker({
       return (
         <Badge
           variant="outline"
-          className="border-destructive bg-destructive/10 px-1.5 py-0 text-[10px] text-destructive"
+          className="border-destructive bg-danger-bg px-1.5 py-0 text-[10px] text-destructive"
           title="该文件的本地原件已丢失，引用后后端会拒绝执行"
         >
           已丢失
@@ -369,7 +369,7 @@ export function ReferencedFilePicker({
                           disabled
                             ? "cursor-not-allowed bg-muted/40 opacity-60"
                             : isSelected
-                              ? "bg-info-bg/40 hover:bg-info-bg/50"
+                              ? "bg-info-bg hover:bg-info-bg"
                               : "hover:bg-muted/40"
                         }`}
                       >

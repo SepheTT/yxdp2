@@ -288,7 +288,7 @@ export default function TypeRegistryGovernancePage() {
                           <div>能力：<span className="font-mono">{entry.capability_type}</span></div>
                           <div>事实契约：<span className="font-mono">{rawValue(entry.facts_contract_id)}</span></div>
                           {entry.hybrid_gate_readiness ? (
-                            <div className="flex items-center gap-1 text-amber-700">
+                            <div className="flex items-center gap-1 text-warning-fg">
                               <ShieldCheck className="size-3.5" />
                               {entry.hybrid_gate_readiness.status_label}
                             </div>

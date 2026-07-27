@@ -72,7 +72,7 @@ export function ReasoningUnitList({ schema, issues, onSchemaChange }: Props) {
   return (
     <div className="space-y-3">
       {units.length === 0 ? (
-        <div className="rounded-lg border-2 border-dashed border-border-faint py-8 text-center">
+        <div className="rounded-lg border-2 border-dashed border-faint py-8 text-center">
           <p className="text-sm text-muted-foreground mb-3">尚未添加审查单元</p>
           <p className="text-xs text-muted-foreground mb-4">每个审查单元代表一个独立的审查主题，如"抗栓治疗审查"或"出院用药小结"</p>
         </div>

@@ -74,10 +74,10 @@ function EvalStatCard({
       className={[
         "rounded-lg border px-4 py-4 shadow-sm",
         tone === "success"
-          ? "border-success-border/60 bg-success-bg/60"
+          ? "border-success-border bg-success-bg"
           : tone === "info"
-            ? "border-info/30 bg-info/5"
-            : "border-border-faint bg-background",
+            ? "border-info-border bg-info-bg"
+            : "border-faint bg-background",
       ].join(" ")}
     >
       <div className="text-badge font-medium tracking-wide text-muted-foreground">
@@ -294,14 +294,14 @@ export default function EvalConfigPage() {
         ]}
       />
       <Main className="space-y-6">
-        <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
+        <section className="rounded-[12px] border border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 rounded-full border border-border-faint bg-background"
+                  className="h-9 w-9 rounded-full border border-faint bg-background"
                   onClick={() => router.push(editorHref)}
                 >
                   <ArrowLeft className="h-4 w-4" />
@@ -331,7 +331,7 @@ export default function EvalConfigPage() {
               </div>
             </div>
 
-            <div className="rounded-lg border border-border-faint bg-background p-4 shadow-sm">
+            <div className="rounded-lg border border-faint bg-background p-4 shadow-sm">
               <div className="space-y-3">
                 <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   当前评测版本
@@ -438,7 +438,7 @@ export default function EvalConfigPage() {
                 {cases.map((c, idx) => (
                   <div
                     key={c.case_id}
-                    className="rounded-lg border border-border-faint bg-background p-4 shadow-sm"
+                    className="rounded-lg border border-faint bg-background p-4 shadow-sm"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1">
@@ -515,7 +515,7 @@ export default function EvalConfigPage() {
                   return (
                     <div
                       key={it.iteration_id}
-                      className="grid gap-3 rounded-lg border border-border-faint bg-background px-4 py-3 shadow-sm md:grid-cols-[72px_1fr_110px_110px_88px] md:items-center"
+                      className="grid gap-3 rounded-lg border border-faint bg-background px-4 py-3 shadow-sm md:grid-cols-[72px_1fr_110px_110px_88px] md:items-center"
                     >
                       <div className="text-sm font-mono text-foreground">
                         #{it.iteration_number}

@@ -143,7 +143,7 @@ export default function ScriptPanel({ skillId }: ScriptPanelProps) {
           </div>
         ) : scripts.length === 0 ? (
           <div className="text-center py-6">
-            <Upload className="h-8 w-8 text-muted-foreground/50 mx-auto mb-2" />
+            <Upload className="h-8 w-8 text-muted-foreground mx-auto mb-2" />
             <p className="text-xs text-muted-foreground">暂无脚本，点击上方按钮上传</p>
           </div>
         ) : (
@@ -151,7 +151,7 @@ export default function ScriptPanel({ skillId }: ScriptPanelProps) {
             {scripts.map((script) => (
               <div
                 key={script.filename}
-                className="flex items-center gap-2 px-2.5 py-2 rounded-md border border-border-faint hover:bg-secondary transition-colors group"
+                className="flex items-center gap-2 px-2.5 py-2 rounded-md border border-faint hover:bg-secondary transition-colors group"
               >
                 <span className="text-sm font-medium truncate flex-1">
                   {script.filename}

@@ -41,7 +41,7 @@ export function PublishReadinessChecklistPanel({
   const params = Object.entries(readiness.params || {}).filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== "");
 
   return (
-    <Card className={cn("gap-0 border-danger-border/70 bg-danger-bg/40 shadow-sm", className)}>
+    <Card className={cn("gap-0 border-danger-border bg-danger-bg shadow-sm", className)}>
       <CardHeader className="py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-2">
@@ -69,14 +69,14 @@ export function PublishReadinessChecklistPanel({
         </div>
       </CardHeader>
       <CardContent className="grid gap-3 py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="rounded-md border border-danger-border/50 bg-background/80 px-3 py-3">
+        <div className="rounded-md border border-danger-border bg-background/80 px-3 py-3">
           <div className="flex items-center gap-2 text-xs font-medium text-foreground">
             <Info className="h-3.5 w-3.5 text-danger-fg" />
             缺什么
           </div>
           <p className="mt-2 text-sm leading-6 text-foreground">{readiness.message_zh}</p>
         </div>
-        <div className="rounded-md border border-warning-border/60 bg-background/80 px-3 py-3">
+        <div className="rounded-md border border-warning-border bg-background/80 px-3 py-3">
           <div className="flex items-center gap-2 text-xs font-medium text-foreground">
             <Wrench className="h-3.5 w-3.5 text-warning-fg" />
             怎么修
@@ -84,7 +84,7 @@ export function PublishReadinessChecklistPanel({
           <p className="mt-2 text-sm leading-6 text-foreground">{readiness.fix_hint_zh || "请联系管理员处理此发布阻塞。"}</p>
         </div>
         {params.length > 0 ? (
-          <div className="md:col-span-2 rounded-md border border-border-faint bg-background/80 px-3 py-2">
+          <div className="md:col-span-2 rounded-md border border-faint bg-background/80 px-3 py-2">
             <div className="mb-1 text-xs font-medium text-muted-foreground">参数</div>
             <div className="flex flex-wrap gap-1.5">
               {params.map(([key, value]) => (

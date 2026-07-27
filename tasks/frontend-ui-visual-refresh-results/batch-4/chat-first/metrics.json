@@ -1,0 +1,32 @@
+[
+  {
+    "viewport": "desktop-1440x1024",
+    "metrics": {
+      "hasHeader": true,
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "headerBorder": "rgba(163, 183, 210, 0.46)",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "hasGlobalSidebar": false,
+      "taskNav": true,
+      "composer": true
+    },
+    "issues": []
+  },
+  {
+    "viewport": "mobile-390x844",
+    "metrics": {
+      "hasHeader": true,
+      "headerBg": "rgb(244, 248, 254)",
+      "headerBackdrop": "none",
+      "headerBorder": "rgba(163, 183, 210, 0.46)",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "hasGlobalSidebar": false,
+      "taskNav": true,
+      "composer": true
+    },
+    "issues": []
+  }
+]

@@ -547,7 +547,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const draftSemanticStatus = useMemo(() => {
     const status = (label: string, value: StructuredDraftObject) => {
       if (value === undefined) return { label, status: "继承", icon: "\u2192", colorClass: "text-muted-foreground" };
-      if (value === null) return { label, status: "清空", icon: "\u2715", colorClass: "text-amber-500" };
+      if (value === null) return { label, status: "清空", icon: "\u2715", colorClass: "text-warning" };
       return { label, status: "覆盖", icon: "\u270E", colorClass: "text-info-fg" };
     };
     return [
@@ -690,7 +690,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         ]}
       />
       <Main fixed className="gap-6">
-        <section className="shrink-0 rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
+        <section className="shrink-0 rounded-[12px] border border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -727,7 +727,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+              <div className="rounded-lg border border-faint bg-background px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">
                   输入字段
                 </div>
@@ -738,7 +738,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   表单预览会同步读取当前 schema。
                 </div>
               </div>
-              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+              <div className="rounded-lg border border-faint bg-background px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">
                   测试模式
                 </div>
@@ -750,7 +750,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   右侧面板可以直接试跑当前草稿。
                 </div>
               </div>
-              <div className="rounded-lg border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+              <div className="rounded-lg border border-success-border bg-success-bg px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">
                   发布状态
                 </div>
@@ -766,7 +766,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           </div>
         </section>
 
-        <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-border-faint bg-card shadow-sm">
+        <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-faint bg-card shadow-sm">
           <EditorHeader
             skill={skill}
             versions={versions}
@@ -794,7 +794,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             saveLabel={usesDedicatedArchetypeEditor ? "专用保存" : undefined}
           />
           {publishReadiness ? (
-            <div className="border-b border-border-faint bg-background px-4 py-3">
+            <div className="border-b border-faint bg-background px-4 py-3">
               <PublishReadinessChecklistPanel
                 readiness={publishReadiness}
                 onDismiss={() => setPublishReadiness(null)}
@@ -858,7 +858,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                           {platformDraftSummary.map((item) => (
                             <div
                               key={item.label}
-                              className="rounded-xl border border-border-faint bg-secondary px-3 py-3"
+                              className="rounded-xl border border-faint bg-secondary px-3 py-3"
                             >
                               <div className="text-xs font-medium text-muted-foreground">
                                 {item.label}

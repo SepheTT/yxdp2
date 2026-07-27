@@ -142,7 +142,7 @@ export function WorkflowToolbar({
   const compactMeta = [selectedPackageSource, selectedPackageRef].filter(Boolean).join(" · ");
 
   return (
-    <div className="shrink-0 overflow-hidden rounded-[12px] border border-border-faint bg-white shadow-sm">
+    <div className="shrink-0 overflow-hidden rounded-[12px] border border-faint bg-white shadow-sm">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 xl:flex-nowrap">
         <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label="返回创作中心" onClick={onBackClick}>
           <ArrowLeft className="h-4 w-4" />

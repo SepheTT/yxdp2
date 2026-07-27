@@ -35,10 +35,10 @@ function formatEventTime(value?: string | null): string {
 function statusIcon(item: ExecutionTimelineItem | null, runStatus?: string | null) {
   const status = String(item?.status || runStatus || "").toLowerCase();
   if (["failed", "error", "blocked", "cancelled"].includes(status)) {
-    return <AlertTriangle className="size-4 text-rose-600" />;
+    return <AlertTriangle className="size-4 text-danger-fg" />;
   }
   if (["success", "done", "completed"].includes(status) || item?.eventType === "completed") {
-    return <CheckCircle2 className="size-4 text-emerald-600" />;
+    return <CheckCircle2 className="size-4 text-success-fg" />;
   }
   if (item) {
     return <Loader2 className="size-4 animate-spin text-primary" />;
@@ -87,7 +87,7 @@ function categoryLabel(category: ExecutionTimelineCategory): string {
 function TimelineRow({ item }: { item: ExecutionTimelineItem }) {
   const time = formatEventTime(item.time);
   return (
-    <div className="flex gap-3 rounded-[10px] border border-border-faint bg-background px-3 py-3">
+    <div className="flex gap-3 rounded-[10px] border border-faint bg-background px-3 py-3">
       <div className="mt-0.5 flex size-7 items-center justify-center rounded-full bg-secondary text-muted-foreground">
         {categoryIcon(item.category)}
       </div>
@@ -132,7 +132,7 @@ export function RunExecutionTimelinePanel({
 
   return (
     <div
-      className={cn("space-y-4 rounded-[12px] border border-border-faint bg-secondary px-4 py-4", className)}
+      className={cn("space-y-4 rounded-[12px] border border-faint bg-secondary px-4 py-4", className)}
       data-testid="run-execution-timeline-panel"
     >
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
@@ -148,7 +148,7 @@ export function RunExecutionTimelinePanel({
         </div>
       </div>
 
-      <div className="flex gap-3 rounded-[12px] border border-border-faint bg-background px-4 py-4">
+      <div className="flex gap-3 rounded-[12px] border border-faint bg-background px-4 py-4">
         <div className="mt-0.5 flex size-8 items-center justify-center rounded-full bg-secondary">
           {statusIcon(currentItem, runStatus)}
         </div>
@@ -167,7 +167,7 @@ export function RunExecutionTimelinePanel({
           ))}
         </div>
       ) : (
-        <div className="rounded-[12px] border border-dashed border-border-faint bg-background px-4 py-6 text-sm text-muted-foreground">
+        <div className="rounded-[12px] border border-dashed border-faint bg-background px-4 py-6 text-sm text-muted-foreground">
           暂无执行事件；如果任务仍在运行，可以点击“刷新”或等待自动更新。
         </div>
       )}
