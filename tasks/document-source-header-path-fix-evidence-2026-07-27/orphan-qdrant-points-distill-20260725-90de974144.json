@@ -1,0 +1,2439 @@
+{
+  "run_id": "distill-20260725-90de974144",
+  "collection": "pharmacy_review_chunks",
+  "count": 128,
+  "points": [
+    {
+      "id": 14046975473553656,
+      "payload": {
+        "chunk_id": "docsrc_98e12a8f2fa6fc6f39affe38e704c4102ada38d0",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_7b5b8c0b3b30f818e8a30ec9:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药物相互作用"
+      }
+    },
+    {
+      "id": 23050281892737423,
+      "payload": {
+        "chunk_id": "docsrc_ad1f347562f900a3e7099cf7157ca4d7069c2c43",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_012cb8b0c8ea22230960c798:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "尚不明确"
+      }
+    },
+    {
+      "id": 48563681676900827,
+      "payload": {
+        "chunk_id": "docsrc_cda7a64b10b4f5eed0a65fcd0303b423a6c936c2",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_38f5767087affc4383062e93:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "对基础胃酸和所有刺激物所致的胃酸分泌均有明显的抑制作用，其抑制作用明显优于H2受体阻滞剂。一次口服30mg，可维持作用24小时。对胃蛋白酶有轻中度抑制作用。可使血清胃泌素的分泌增加。对幽门螺杆菌(Hp)有抑制作用。单用本品虽然对Hp无根除作用，但与抗生素联合应用可明显提高Hp的根除率。"
+      }
+    },
+    {
+      "id": 65409768425333301,
+      "payload": {
+        "chunk_id": "docsrc_49ca8261c93682f9f0c2221379a73ec9464de815",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_fbaf016ae1a1d162495888ea:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 禁忌"
+      }
+    },
+    {
+      "id": 67098816404026431,
+      "payload": {
+        "chunk_id": "docsrc_d0c3867791db64d6792bc7b9983aa29f0d913289",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_0ecf9d9aead2b606cd4577d1:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 注意事项"
+      }
+    },
+    {
+      "id": 71276037825511881,
+      "payload": {
+        "chunk_id": "docsrc_a196c592befe27a6467a0c8ac09a5f26853b5258",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_2acec119368b870e78ec9610:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.过敏症：偶有皮疹、瘙痒等症状，如出现上述症状时请停止用药。 2.肝脏：偶有GOT、GPT、ALP、LDH、γ-GTP上升等现象，所以须细心观察，如有异常现象就应采取停药等适当的处置。 3.血液：偶有贫血、白细胞减少，嗜酸球增多等症状，血小板减少之症状极少发生。 4.消化系：偶有便秘，腹泻，口渴，腹胀等症状。 5.精神神经系：偶有头痛、嗜睡等症状。失眠，头晕等症状极少发生。 6.其他：偶有发热，总胆固醇上升，尿酸上升等症状。"
+      }
+    },
+    {
+      "id": 94405180914351230,
+      "payload": {
+        "chunk_id": "docsrc_4a2142dacabcd0aae722140065574a909895c755",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_aa4e4d6c94c61d54448bf396:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "尚不明确"
+      }
+    },
+    {
+      "id": 99519334929939900,
+      "payload": {
+        "chunk_id": "docsrc_85d267094e8e6429a12098a735ddc879692781c1",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_bc797d106991cb442a03f3f4:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 适应症"
+      }
+    },
+    {
+      "id": 109707030933998628,
+      "payload": {
+        "chunk_id": "docsrc_2674743e17c26187d163f8d06c89362267f0a782",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_f62b411576927eef336a7772:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 适应症"
+      }
+    },
+    {
+      "id": 120290731516949604,
+      "payload": {
+        "chunk_id": "docsrc_1399d20d61c499e3075f4396862a823d9df82a69",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_da433001900252174a00e859:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "本品主要成份为兰索拉唑。"
+      }
+    },
+    {
+      "id": 120400818901502469,
+      "payload": {
+        "chunk_id": "docsrc_ff7625285e116e40baf6724595e453922cf58e52",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_19c8cf1cd2bedca7cf99f6aa:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.本品为苯并咪唑类化合物，口服吸收后转移至胃粘膜，在酸性条件下转化为活性代谢体，该活化体特异性地抑制胃黏膜壁细胞H+/K+-ATP酶系统而阻断胃酸分泌的最后步骤。 2.本品以剂量依赖性方式抑制基础胃酸分泌以及刺激状态下的胃酸分泌。 3.本品对胆碱和组胺H2受体无拮抗作用。"
+      }
+    },
+    {
+      "id": 129067661357793610,
+      "payload": {
+        "chunk_id": "docsrc_e97549a1b90e3275e3088d44e9d5d62061b8fa32",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_62115884389676e4f8f75d50:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 不良反应"
+      }
+    },
+    {
+      "id": 137760523548320163,
+      "payload": {
+        "chunk_id": "docsrc_92f8826892455958d07ec3c004cf47e2804afecd",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_af2da7c8b431d8b33ea8c217:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "# 兰索拉唑"
+      }
+    },
+    {
+      "id": 140718058768208476,
+      "payload": {
+        "chunk_id": "docsrc_1116a3d3db66f024b069b633f351221ff83fe936",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_23732eda79b95002459f26a0:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "会延迟安定（diazepam）及苯妥英钠（phenytoin）的代谢与排泄，资料已被发表于类似药物奥美拉唑的报告中。"
+      }
+    },
+    {
+      "id": 143561857491483931,
+      "payload": {
+        "chunk_id": "docsrc_4b5a56afaf6de51abd39d68ff4b3cec85062e740",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_e4692e79f986ab924523b946:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 用法用量"
+      }
+    },
+    {
+      "id": 156324707608072646,
+      "payload": {
+        "chunk_id": "docsrc_22563a1886f9f2571010f60bc82ce9233cfa9664",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_df5de69582f18dc42b9e4564:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 注意事项"
+      }
+    },
+    {
+      "id": 163404992384386466,
+      "payload": {
+        "chunk_id": "docsrc_892d0e8c8a39758412f287b84f24f5fd2acfdc4f",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_b322d3d3947afe5078c39cd2:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.治疗过程中应注意观察,因长期使用的经验不足,暂不推荐用于维持治疗。│2.本品服用时请不要嚼碎,应整片用水吞服。│3.肝功能障碍者及高龄者须慎用。│4.使用本品有时会掩盖胃癌的症状,所以要在排除胃癌可能性的基础上方可给药。"
+      }
+    },
+    {
+      "id": 169990001402878262,
+      "payload": {
+        "chunk_id": "docsrc_2b29bbfe6613682d93dd2c3ed7755e8f1e4f7fe3",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_01181d55f38d221ade9c439c:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "参见详细说明"
+      }
+    },
+    {
+      "id": 173298192971287172,
+      "payload": {
+        "chunk_id": "docsrc_f01c6007e516bb64c53238d989f2e3cb030930a5",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_c973ba6600497482ef2b14b3:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药代动力学"
+      }
+    },
+    {
+      "id": 175955134863013293,
+      "payload": {
+        "chunk_id": "docsrc_858ce68cd1582e0af8701b58f7a26723b73117fe",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_f758e4c1ad8fdc301193a5ed:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "## #4 兰索拉唑肠溶胶囊（参考规格：30mg*14s / 厂家：天津武田药品有限公司）"
+      }
+    },
+    {
+      "id": 207339760870427999,
+      "payload": {
+        "chunk_id": "docsrc_27664c0491fdd681fabb81cbbf37a2c3944740c3",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_a762181f3d38e864d4a63236:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 用法用量"
+      }
+    },
+    {
+      "id": 212141428510276781,
+      "payload": {
+        "chunk_id": "docsrc_8726e11bbf1b5bbdef3cac865f2a5ae31c1e728e",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_4a0e4afbc61153811adf9401:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "一般而言，老年患者的胃酸分泌能力和其他生理机能均会降低，故用药期间请注意观察。"
+      }
+    },
+    {
+      "id": 227866666326547086,
+      "payload": {
+        "chunk_id": "docsrc_be06a028f854c53b74bdb2184514a314f41468d2",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_7f04a5a4e5df54c91b4ae57c:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "本品适用于胃溃疡?十二指肠溃疡?反 流性食管炎?卓-艾综合征（Zollinger-Ellison综合征）。"
+      }
+    },
+    {
+      "id": 228258957253276720,
+      "payload": {
+        "chunk_id": "docsrc_9f4d0102c0d1c23482c30fa91857ea25b6800883",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_f83236b09fc34a8036efdb4c:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "本品适用于胃溃疡?十二指肠溃疡?反 流性食管炎?卓-艾综合征（Zollinger-Ellison综合征）。"
+      }
+    },
+    {
+      "id": 231963703010819244,
+      "payload": {
+        "chunk_id": "docsrc_e9c9c97d3e3d7fea1c887d780b3e936c33f5bf52",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_3683047801fd983f0eda5f96:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药理作用"
+      }
+    },
+    {
+      "id": 233300537467156318,
+      "payload": {
+        "chunk_id": "docsrc_5b7c1f835b6e94931c2765f4afd4035c73894f21",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_7804393d5969d34e3eb165d1:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "一般而言，老年患者的胃酸分泌能力和其他生理机能均会降低，故用药期间请注意观察。"
+      }
+    },
+    {
+      "id": 235446791277603108,
+      "payload": {
+        "chunk_id": "docsrc_c75c9db23a7f4088f9eef2c133f90f27d1fd8bb9",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_8fdd7e530474acfe193fafd0:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 禁忌"
+      }
+    },
+    {
+      "id": 240110792179300496,
+      "payload": {
+        "chunk_id": "docsrc_4457149269ee5e7b5c80fc446f768dfefbe2d428",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_95c88ff280a37c63b5c5ab8c:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1 本药转移到胃粘膜壁细胞的酸分泌细管后，在酸性条件下，转变为活性体结构，此种活性物与质子泵（（Ｈ＋＋Ｋ＋）－ＡＴＰａｓｅ）的ＳＨ基结合，从而抑制该酶的活性，故能抑制胃酸的分泌。1．（Ｈ＋＋Ｋ＋）－ＡＴＰａｓｅ活性抑制作用兰索拉唑可抑制狗胃粘膜内微粒体的（Ｈ＋＋Ｋ＋）－ＡＴＰａｓｅ活性（体外实验）；│2 壁细胞酸生成抑制作用兰索拉唑对狗胃粘膜离体壁细胞由组胺、乙酰胆碱及胃泌素的刺激所产生的酸分泌，皆具有抑制作用（体外实验）；│3 胃酸分泌抑制作用：│(1) 对胃泌素刺激引起的酸分泌：于健康成人，1天1次兰索拉唑30ｍｇ口服给药，连续7天，可明显地抑制由胃泌素引起的酸分泌，且此作用能持续24小时；│(2) 对胰岛素刺激引起的酸分泌：于健康成人，1天1次兰索拉唑30ｍｇ口服给药，连续7天，可明显地抑制由胰岛素引起的酸分泌；│(3) 对夜间的酸分泌：于健康成人，1天1次兰索拉唑30ｍｇ口服给药，连续7天，具有明显地抑制夜间胃酸分泌的作用；│(4 ) 对24小时的酸分泌：于健康成人24小时胃液采样试验，以1天1次兰索拉唑30ｍｇ口服给药连续7天，24小时的胃酸分泌明显地受到抑制；│(5) 24小时胃内ｐＨ值的监测：对健康成人以及十二指肠溃疡患者，以1天1次兰索拉唑30ｍｇ口服给药连续7天，24小时的胃酸分泌皆明显地受到抑制；│(6) 24小时下部食道ｐＨ值的监测：于反流性食管炎患者，以1天1次兰索拉唑30ｍｇ口服给药连续7天～9天，对胃食管反流现象，有明显地抑制作用；│(7) 对大白鼠及胃ｐｏｕｃｈ狗的胃酸分泌：本药对于大白鼠的基础酸分泌和因组胺、胃泌素、氨基甲酰基胆碱、2－脱氧－Ｄ－葡萄糖或水浸应激试验（ｗａｔｅｒｉｍｍｅｒｓｉｏｎｓｔｒｅｓｓ）所引起的酸分泌均能明显且持续地抑制（在十二指肠内）。对胃ｐｏｕｃｈ狗因各种刺激所引起的酸分泌，本药亦有明显且持续地抑制作用，在反复给药期间，均能显示稳定的酸分泌抑制作用（经口给药）。│4 慢性溃疡的治愈促进作用于大白鼠的实验，兰索拉唑能明显地促进由醋酸引起的慢性胃及十二指肠溃疡的愈合（经口给药）；│5 溃疡形成的抑制作用于大白鼠的实验，对因水浸应激试验、阿司匹林或乙醇引起的胃溃疡，及因ｍｅｐｉｒｉｓｏｌ或半胱胺引起的十二指肠溃疡，和反流性食管炎皆有明显的抑制作用（经口或十二指肠内给药）。"
+      }
+    },
+    {
+      "id": 253983591413113690,
+      "payload": {
+        "chunk_id": "docsrc_2685c0ec0453bb182cf33bd22d7506640f2c705c",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_15664c8c7e3085c419be43dd:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 老年用药"
+      }
+    },
+    {
+      "id": 260472126682775035,
+      "payload": {
+        "chunk_id": "docsrc_2a6b7d4c50f8ddcd21ec96b5e2460bbc0f8dc0e9",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_d043a9ae757cc7d4675c8314:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.过敏症：偶有皮疹、瘙痒等症状，如出现 上述症状时请停止用药。│2.血液系统：偶有贫血、白细胞减少，嗜酸球增多等症状，血小板减少之症状极少发生。│3.消化系统：偶有便秘，腹泻，口渴，腹胀等症状。偶有ALT、AST、ALP、LDH、γ-GTP上升等现象,所以须细心观察，如有异常现象应采取停药等适当的处置。│4.精神神经系统：偶有头痛、嗜睡等症状。失眠，头晕等症状极少发生。│5.其它：偶有发热，总胆固醇上升，尿酸上升等症状。"
+      }
+    },
+    {
+      "id": 264199731151012413,
+      "payload": {
+        "chunk_id": "docsrc_c731f6c9c65078e129d339692d10b84b16b92c79",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_f0424c4c2834c687029316bf:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 儿童用药"
+      }
+    },
+    {
+      "id": 264970755849364399,
+      "payload": {
+        "chunk_id": "docsrc_270cd243af91f4f8f3c4e74faabfc0bd3d84b111",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_2dcb03e204a5c6037d685b5c:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药理作用"
+      }
+    },
+    {
+      "id": 265133172040747946,
+      "payload": {
+        "chunk_id": "docsrc_2b6fa5ee5dd81b612a9111662af76bd7afb41031",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_426bd38a542a041dfe77108d:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.有报告在动物试验中，胎仔的药物血浆浓度高于母体的血浆浓度，所以对于孕妇或有怀孕可能的妇女，只有在判断治疗的益处超过危险性的情况下方可使用。│2.动物试验显示兰索拉唑会分布于乳汁中，故哺乳期妇女最好避免用药，必须应用时应避免哺乳。"
+      }
+    },
+    {
+      "id": 265357720711007648,
+      "payload": {
+        "chunk_id": "docsrc_63b34dc5f8622b1e7c7be78cf6daa73e614cfc35",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_9e427932c510d90a2c4a09aa:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 主要成分"
+      }
+    },
+    {
+      "id": 266585324983756986,
+      "payload": {
+        "chunk_id": "docsrc_d586472ab21b7a06f6ece992918f7cee98a24fce",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_aaf3b46aa910d3d5d30b7fa5:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "24个月"
+      }
+    },
+    {
+      "id": 276300566042533040,
+      "payload": {
+        "chunk_id": "docsrc_c2ea644ebcec48376799eb1e275f17a4c8b944cd",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_54b5f611caa5157ec1a79826:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "## #3 兰索拉唑肠溶片（参考规格：15mg / 厂家：山东罗欣药业集团股份有限公司）"
+      }
+    },
+    {
+      "id": 281720795151435593,
+      "payload": {
+        "chunk_id": "docsrc_83f391d2d3c780a30151fdfff533b3681817760d",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_8f4856f75fc266666fc21f77:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.对本品过敏者禁用。│2.8岁以下儿童禁用。 │3.孕妇及哺乳期妇女禁用。"
+      }
+    },
+    {
+      "id": 303265425204913407,
+      "payload": {
+        "chunk_id": "docsrc_3e110b107a442748c038ea1fe45a44b8eab6f966",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_7b20c8a2a861691e8b1b77ea:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 儿童用药"
+      }
+    },
+    {
+      "id": 317666830136779450,
+      "payload": {
+        "chunk_id": "docsrc_2b693faa834a6adc464d2ec38dc428e2b1e27ea2",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_98b4132c2462ee1ae551a6bb:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.血中浓度│兰索拉唑的生物利用度具有个体差异性。于空腹或餐后对健康成人(6例)经口给予1次30mg的药量时，血中主要检测到药物原形，其代谢物亦可测得。空腹服药的Tmax为2.2・0.4h，Cmax1038?323ng/ml，T1/2为1.44・0.94h，AUC为3890・2484 ng・h/ml。餐后服药的Tmax为3.5・0.8h，Cmax为679?359ng/ml，T1/2为1.60・0.90h，AUC为 3319・2651ng・h/ml。尿中未能检出兰索拉唑的原形，只检出其代谢物，至服用后24小时为止，其尿中排泄率为13.1～14.3%。此外，对健康成人(6例)，晨间空腹时，经口给予兰索拉唑30mg1天1次，连续7天，由血中浓度的变化及尿中排泄率来观察，体内无蓄积性。"
+      }
+    },
+    {
+      "id": 325424948943993573,
+      "payload": {
+        "chunk_id": "docsrc_86ed7573ff841901e2bab7840233dbf2155981b1",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_5f34d5cc26146378598b7167:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 有效期"
+      }
+    },
+    {
+      "id": 344206793834228088,
+      "payload": {
+        "chunk_id": "docsrc_f4e5c5907f4a282d262a06f858ab612ec1486867",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_e49bc64a5222d2c07c5f9b5d:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 孕妇及哺乳期妇女用药"
+      }
+    },
+    {
+      "id": 345655609517493673,
+      "payload": {
+        "chunk_id": "docsrc_6bf24d01e20d41b1124774321f76f17564c6b6a4",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_e2e9410c360e105b51231703:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药物相互作用"
+      }
+    },
+    {
+      "id": 346958072240371808,
+      "payload": {
+        "chunk_id": "docsrc_6d128e7ef9ad325b9c705d999a5e0786b7ea2457",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_1e0d0444c9ffc358249ffbdc:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 孕妇及哺乳期妇女用药"
+      }
+    },
+    {
+      "id": 354523868417701277,
+      "payload": {
+        "chunk_id": "docsrc_c6cdf6cb6c28f6bd464261fa3573842ad0afa42c",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_b620f70061bbb5a71be1967a:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "本品不是设计用于吞咽或咀嚼，而是置舌上有水或无水让其崩解成颗粒后吞下。片剂完全崩解不超过1分钟。"
+      }
+    },
+    {
+      "id": 376342346930180484,
+      "payload": {
+        "chunk_id": "docsrc_89c7f3dbbe4461c0077ba07495acaa4e5cc6e399",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_dc55b224e9528af34892c799:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 不良反应"
+      }
+    },
+    {
+      "id": 386598740649777301,
+      "payload": {
+        "chunk_id": "docsrc_b70bb2426d8dd8f883e3d823faf78f2875934843",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_24478d0e6827622e941ee904:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 禁忌"
+      }
+    },
+    {
+      "id": 399251118769577399,
+      "payload": {
+        "chunk_id": "docsrc_452a24ca6d0363bc6179de156d2a12aa03c4872d",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_ed4b30ff8fdd736120b31a2d:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 注意事项"
+      }
+    },
+    {
+      "id": 408107846437770625,
+      "payload": {
+        "chunk_id": "docsrc_7c77d3c4deb0b047dab10ba68ac746e13ddad10b",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_13620ddaf71649b412694c2b:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.过敏症：偶有皮疹、瘙痒等症状，如出现 上述症状时请停止用药。 2.血液系统：偶有贫血、白细胞减少，嗜酸球增多等症状，血小板减少之症状极少发生。 3.消化系统：偶有便秘，腹泻，口渴，腹胀等症状。偶有ALT、AST、ALP、LDH、γ-GTP上升等现象,所以须细心观察，如有异常现象应采取停药等适当的处置。 4.精神神经系统：偶有头痛、嗜睡等症状。失眠，头晕等症状极少发生。 5.其它：偶有发热，总胆固醇上升，尿酸上升等症状。"
+      }
+    },
+    {
+      "id": 412007684693198085,
+      "payload": {
+        "chunk_id": "docsrc_98cf33424226284b05484423521b9315627d59d9",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_56db66d77195165035cd3cb1:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.治疗过程中应注意观察,因长期使用的经验不足,暂不推荐用于维持治疗。 2.本品服用时请不要嚼碎,应整片用水吞服。 3.肝功能障碍者及高龄者须慎用。 4.使用本品有时会掩盖胃癌的症状,所以要在排除胃癌可能性的基础上方可给药。"
+      }
+    },
+    {
+      "id": 431242324830657108,
+      "payload": {
+        "chunk_id": "docsrc_592a4e67dab84854e66173fde851b8941e720870",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_b98f7c0c58235551c6ff3faf:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "胃溃疡、十二指肠溃疡、反流性食道炎、Zollinger-Ellison症候群、吻合口部溃疡。"
+      }
+    },
+    {
+      "id": 465232041963687914,
+      "payload": {
+        "chunk_id": "docsrc_a655a4c9cc6280144a2306ef4c6a097abdd68f47",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_91c4099f5541f4693fe0fa15:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "2年"
+      }
+    },
+    {
+      "id": 476551762962905830,
+      "payload": {
+        "chunk_id": "docsrc_e28115e693a7aff3e67ee9a180d1930c864db36e",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_c67c5f63d8d6271938a3fdb5:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.有报告在动物试验中，胎仔的药物血浆浓度高于母体的血浆浓度，所以对于孕妇或有怀孕可能的妇女，只有在判断治疗的益处超过危险性的情况下方可使用。 2.动物试验显示兰索拉唑会分布于乳汁中，故哺乳期妇女最好避免用药，必须应用时应避免哺乳。"
+      }
+    },
+    {
+      "id": 478274418054761222,
+      "payload": {
+        "chunk_id": "docsrc_dc8314fd0c0324682aab89059f77da4c378669e2",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_b92ff5d7d40fd055021a1194:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 贮藏"
+      }
+    },
+    {
+      "id": 509971057226278904,
+      "payload": {
+        "chunk_id": "docsrc_2604c5add5ca0ee60d1915727085049df71a3479",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_72e26aa03af4da54075b8049:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "遮光，密封，在凉暗干燥处保存。"
+      }
+    },
+    {
+      "id": 511992118269303403,
+      "payload": {
+        "chunk_id": "docsrc_fb98aef4cfeb9de0896956d3d035d14f7316e37c",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_62f835631bf6d0faf3e9b0b8:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 适应症"
+      }
+    },
+    {
+      "id": 515743696072676112,
+      "payload": {
+        "chunk_id": "docsrc_2bef8a2035b7e40d6a2defc898a054ec1c304f48",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_0a6c389a95838063299a55c3:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "对本品过敏者禁用。"
+      }
+    },
+    {
+      "id": 543879532902647295,
+      "payload": {
+        "chunk_id": "docsrc_f9c0eba6993b0e49153fd2a5b058d096b897beab",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_f3ed18fb56f693ad2145fc99:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 有效期"
+      }
+    },
+    {
+      "id": 561788178415769856,
+      "payload": {
+        "chunk_id": "docsrc_75cb7cc4f9a07eabdd243073b123c5b2763b4abd",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_36198223f4699133573352d7:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "本品适用于胃溃疡、十二指肠溃疡、反流性食道炎、卓-艾综合征（Zollinger-Ellison症候群）、吻合口部溃疡。"
+      }
+    },
+    {
+      "id": 574861404466019437,
+      "payload": {
+        "chunk_id": "docsrc_5c19073c3454dcd22f048054e35cd72f7ff6d1d4",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_27db1f7d8bae96677f7022bd:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "## #5 兰索拉唑胶囊（参考规格：30mg*7粒 / 厂家：湖北华世通潜龙药业有限公司）"
+      }
+    },
+    {
+      "id": 578801510816936845,
+      "payload": {
+        "chunk_id": "docsrc_6da15e4738832cc805826008f3f9f72e668a491c",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_72ac8ef7a5f0bf2aa26b2ee4:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "通常成人口服兰索拉唑片,每日一次,一次1片（30mg）.十二指肠溃疡,需连续服用4～6周;胃溃疡?反流性食管炎?卓-艾综合征,需连续服用6～8周;或遵医嘱."
+      }
+    },
+    {
+      "id": 584171765413516118,
+      "payload": {
+        "chunk_id": "docsrc_31095e6d2175a836143fd249a47d4be3377bd526",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_d4072ae6812a5f769f73084d:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 贮藏"
+      }
+    },
+    {
+      "id": 585173720774667019,
+      "payload": {
+        "chunk_id": "docsrc_e69d65caa18666d20497d390b8e0c668d554f944",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_07beb09bc53376b6e874912b:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1. 下列患者慎重用药:│(1) 曾发生过药物过敏症的患者。│(2) 肝功能障碍的患者(导致药物代谢?排泄时间延长)。│(3) 老年患者(见【老年患者用药】)。│2. 重要的注意事项。│(1) 在治疗过程中?应充分观察?按其症状使用治疗上所需最小剂量。│(2) 对于胃溃疡?十二指肠溃疡和吻合口溃疡?由于缺乏足够的长期使用经验?建议不要使用本品进行维持治疗。│(3) 维持治疗仅限于反复发作和复发性反流性食道炎?如果经30mg/日或15mg/日治疗的患者症状长期缓解?减量或停药不会造成复发?应减量至15mg/日或停药。维持治疗期间建议定期内窥镜检查随诊。│3. 其它注意事项。│(1) 有报道在类似药物的使用过程中可能会出现视觉障碍(奥美拉唑)。│(2) 动物实验研究52周强制喂饲大鼠兰索拉唑?剂量为50mg/kg/日(约为临床用量的1ｏ0倍)?一例大鼠发生睾丸良性间质细胞瘤。另一项研究24个月强制喂饲大鼠15mg/kg/日以上的兰索拉唑?睾丸良性间质细胞瘤发生率增高?5mg/kg/日以上喂饲大鼠?可能出现胃类癌。此外?以兰索拉唑15mg/kg/日以上喂饲雌性大鼠和50mg/kg/日以上喂饲雄性大鼠?大鼠视网膜萎缩发生率升高。但睾丸间质细胞瘤和视网膜萎缩在小鼠致瘤研究和犬?猴的毒性试验中均未发现?因此上述病变认为可能是大鼠所特有。│(3) 因本药会掩盖胃癌的症状?所以须先排除胃癌?方可给药。│(4) 对长期使用本品的安全性尚未确立(缺乏长期用药的经验)。│4?药物交付时:PTP包装的药物应从PTP薄板中取出后服用(有报到因误服PTP薄板坚硬的锐角刺入食道粘膜?进而发生穿孔?并发纵隔炎等严重的合并症)。"
+      }
+    },
+    {
+      "id": 589821094129226103,
+      "payload": {
+        "chunk_id": "docsrc_2fc25a1b4f8ab3c05f8d0f5c133e3d112a969e8d",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_6ddcab40589fbddd77a1c6bc:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "36个月"
+      }
+    },
+    {
+      "id": 592730263679874963,
+      "payload": {
+        "chunk_id": "docsrc_aee82ea6a5d474f05d14fc772420efe008fd61ed",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_7997945836e5fd1f9e56475c:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 有效期"
+      }
+    },
+    {
+      "id": 601127103214071412,
+      "payload": {
+        "chunk_id": "docsrc_1b7616bfe75ae79d02050637e5d169752a56e5fa",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_44fcd9a381165301482c4220:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 有效期"
+      }
+    },
+    {
+      "id": 605930253887140462,
+      "payload": {
+        "chunk_id": "docsrc_dee3e05f3b13910f6386b8ae947cd60032f1b2c9",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_35de945500fa24518763e9cf:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 孕妇及哺乳期妇女用药"
+      }
+    },
+    {
+      "id": 615100255785025322,
+      "payload": {
+        "chunk_id": "docsrc_c9301ae882103e68cd0feb9d9c253abee5fdbe00",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_613477a99ec639e452e0769d:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "尚不明确"
+      }
+    },
+    {
+      "id": 645328646899127300,
+      "payload": {
+        "chunk_id": "docsrc_e3c78bf757ba383041165978c2143110d8150def",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_84e6c9156f3c36a9695b1448:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "对儿童用药的安全性尚未确立 (小儿的临床经验极少)。"
+      }
+    },
+    {
+      "id": 653506196799433044,
+      "payload": {
+        "chunk_id": "docsrc_f9d324bc126116e4e2e7ae8d1a31533ca03557ec",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_44fbb1be4fe5fed600b4270c:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 注意事项"
+      }
+    },
+    {
+      "id": 658631625099626102,
+      "payload": {
+        "chunk_id": "docsrc_0d62149813d098b4f0a9a94e0c5be75b44dfcd67",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_753349405745a18a50e015cb:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.对本品过敏者禁用。 2.8岁以下儿童禁用。 3.孕妇及哺乳期妇女禁用。"
+      }
+    },
+    {
+      "id": 659812589417964891,
+      "payload": {
+        "chunk_id": "docsrc_f17ab446385faf2de3b856e438be68833acbb229",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_c8dc4bcb5592f3b78e8587ae:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 不良反应"
+      }
+    },
+    {
+      "id": 660446592185375350,
+      "payload": {
+        "chunk_id": "docsrc_05f3e59e152504ebe0e89c88434373f7a62b4d3f",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_2bae4ede343ad4b9000f2498:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 老年用药"
+      }
+    },
+    {
+      "id": 665801590944080139,
+      "payload": {
+        "chunk_id": "docsrc_8e8d7d9a57f80ab1f99f15bb4417b24873bcdfcf",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_0578ce88360b0c37027505d9:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "本品主要成份为兰索拉唑。"
+      }
+    },
+    {
+      "id": 678529630883082883,
+      "payload": {
+        "chunk_id": "docsrc_af8e94dc81dedd40e793d743f5220d88f61b61af",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_3ac6fda1b3fef9e24fe89248:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "遮光，密封，在凉暗干燥处保存。"
+      }
+    },
+    {
+      "id": 686876874696977477,
+      "payload": {
+        "chunk_id": "docsrc_091775175f6f70a530e76dcae1c41fc1c6b1ce47",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_61a197aa187e15bb49c70c32:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "密封保存。"
+      }
+    },
+    {
+      "id": 688167551416433422,
+      "payload": {
+        "chunk_id": "docsrc_658368f509520918615151f99b37f5a2b953dcfd",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_34f187ac3241a1db652d4664:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药代动力学"
+      }
+    },
+    {
+      "id": 689994570313983587,
+      "payload": {
+        "chunk_id": "docsrc_10b043f8aec311bfa9d33e83f8ac81c388b6ba3f",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_0b775c7d4fe955fa934e721b:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 注意事项"
+      }
+    },
+    {
+      "id": 708814691845649367,
+      "payload": {
+        "chunk_id": "docsrc_b501f0d2c1f2cbfef10f9e4da0a62e9366b0fe93",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_e62efdf19d038b5d0cb08900:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "通常成人口服兰索拉唑片,每日一次,一次1片（30mg）.十二指肠溃疡,需连续服用4～6周;胃溃疡?反流性食管炎?卓-艾综合征,需连续服用6～8周;或遵医嘱."
+      }
+    },
+    {
+      "id": 721587351990066661,
+      "payload": {
+        "chunk_id": "docsrc_b2d8b9c73a049c3aa95508e8c64174d757fada25",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_4e249923736a1e9e7d4e4704:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "共 7 个通用名（每个通用名取最完整的一份说明书）"
+      }
+    },
+    {
+      "id": 728248235668864888,
+      "payload": {
+        "chunk_id": "docsrc_3f8b8d94898d989a0460b2dc0e91a2e1db6afd8a",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_a4e72f79e63afcd9bc3d46ed:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 用法用量"
+      }
+    },
+    {
+      "id": 749159245415861013,
+      "payload": {
+        "chunk_id": "docsrc_b6d0fdf48c1aaa32e5b6d75b805a961f72ca5a72",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_7f1bd30b83f2e5098b659a09:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "对儿童用药的安全性尚未确立(由于在小儿的临床经验极少)。"
+      }
+    },
+    {
+      "id": 767613845881689367,
+      "payload": {
+        "chunk_id": "docsrc_14f7dafe3bd6daf1d53b467971472b56bfcd6219",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_01c0423e44bd1c1b74bd72be:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 老年用药"
+      }
+    },
+    {
+      "id": 777425131777766933,
+      "payload": {
+        "chunk_id": "docsrc_6e8dd1452b2f58bc97f5196873c38e85cd7d5402",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_6fba143172b4dd4b19391f75:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 孕妇及哺乳期妇女用药"
+      }
+    },
+    {
+      "id": 781816053871242280,
+      "payload": {
+        "chunk_id": "docsrc_487d1d4d8858c46341e8f517cbfd9c6b986f96c0",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_621f2524245049ff49e4c8e8:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药代动力学"
+      }
+    },
+    {
+      "id": 801626881690492280,
+      "payload": {
+        "chunk_id": "docsrc_195a3c040af35c8aab313938ed676270a21064c5",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_dc3f6199e3fff8d6f8cf35fc:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "兰索拉唑吸收迅速，平均达峰浓度时间约在服药后1.7小时。1次口服兰索拉唑15～60mg，达峰浓度和药-时曲线下面积（AUC）均与剂量成正比。兰索拉唑多剂服药后在体内不积蓄、不改变药代动力学。相对生物利用度逾80%。在健康人体内，平均血浆T1/2为1.5（±1.0）小时。兰索拉唑与血浆蛋白结合率达97%。血浆蛋白结合在0.05～5.0μg/ml浓度范围内是恒速的。兰索拉唑由肝脏广泛代谢。在血浆可定量测定出2种代谢物（兰索拉唑的羟基亚磺酰和砜衍生物）。这些代谢物几乎无抗分泌活性。兰索拉唑被认为在壁细胞小管内转成抑制（H+，K+）-ATP酶分泌酸的活性成分，而不存在于全身性血液循环。兰索拉唑的血浆消除T1/2并不反映其抑制胃酸分泌的持续时间。因而，兰索拉唑血浆消除T1/2不到2小时，而抑酸作用持续24小时以上。兰索拉唑单剂口服后，以原型在尿中排泄。在一研究中，单剂口服14C-兰索拉唑，约口服的1/3放射物在尿中分泌，2/3在粪便中发现。此意味着兰索拉唑代谢物有2个明显不同的代谢途径。"
+      }
+    },
+    {
+      "id": 804112010904652054,
+      "payload": {
+        "chunk_id": "docsrc_4ae0796d52354028641d12f5aece3062849942c2",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_4354ea77de1aa8ce7ead786e:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 用法用量"
+      }
+    },
+    {
+      "id": 810704954216062686,
+      "payload": {
+        "chunk_id": "docsrc_ddd2a976d46029e367c08d5000c50670ad8e5ec6",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_409dddc5dfe47a416937ca62:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药理作用"
+      }
+    },
+    {
+      "id": 811699782743225189,
+      "payload": {
+        "chunk_id": "docsrc_5304dd0b966c67366620895056dbd5e5401886a2",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_fbaeed272bcc40ebedee159a:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 不良反应"
+      }
+    },
+    {
+      "id": 820737729177488970,
+      "payload": {
+        "chunk_id": "docsrc_1b043227952f1f8517e318cd457ee6e6a4f5a3c9",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_fef4ca6390f4449f748e5dbd:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 适应症"
+      }
+    },
+    {
+      "id": 821848120636080153,
+      "payload": {
+        "chunk_id": "docsrc_62e9bd30a6e5ef1db0907b4574dd8b46a42e806c",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_86b278202f515fe0130ed625:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "对儿童用药的安全性尚未确立 (小儿的临床经验极少)。"
+      }
+    },
+    {
+      "id": 830606131236757712,
+      "payload": {
+        "chunk_id": "docsrc_b23ab3090ff8c9b545c530b4526c75074d443d5c",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_9049a1e5a3c678e7aa645b2b:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 禁忌"
+      }
+    },
+    {
+      "id": 831248278608099984,
+      "payload": {
+        "chunk_id": "docsrc_770fb6087bd20d457390b79fc3c479e2fa51383c",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_a57e64e35aa181f5e6c4feda:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 用法用量"
+      }
+    },
+    {
+      "id": 847147291879464419,
+      "payload": {
+        "chunk_id": "docsrc_a2409ab48e8addd46e57d84a0f587de575794788",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_d40a447553af91be34b17236:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药代动力学"
+      }
+    },
+    {
+      "id": 847164665874021915,
+      "payload": {
+        "chunk_id": "docsrc_ef9ece33a374a89ffc70362b3d7d6054f60d8d24",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_2108c6fa361703ede0b2ab68:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "兰索拉唑会延迟地西泮（diazepam）及苯妥英钠（phenytoin）的代谢与排泄;使对乙酰氨基酚的血药浓度峰值升高，达峰时间缩短。"
+      }
+    },
+    {
+      "id": 861821061714121208,
+      "payload": {
+        "chunk_id": "docsrc_030a3032f249592a86255d3bbdecda33b46639ae",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_aa6940bfb8322d4b250a1c18:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 贮藏"
+      }
+    },
+    {
+      "id": 877426581229231520,
+      "payload": {
+        "chunk_id": "docsrc_8023b35ee84900cc6c5c31ce10bfd89defb324af",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_3f8d846d6c90f09bd1c51e17:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "密封，在干燥处保存。"
+      }
+    },
+    {
+      "id": 879164817209556490,
+      "payload": {
+        "chunk_id": "docsrc_34652d40c0113db91f2abf5d734434a67ad7360e",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_348a78735a3c2424f4934369:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 禁忌"
+      }
+    },
+    {
+      "id": 901082117292291318,
+      "payload": {
+        "chunk_id": "docsrc_eb934852aa4913f0d04a948e0505f754d124d055",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_3fc91d2224bb504563d54081:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 贮藏"
+      }
+    },
+    {
+      "id": 927150948299347148,
+      "payload": {
+        "chunk_id": "docsrc_0b4888d64470ca4d02461e4d187cb5ab9a5355df",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_408b8af9aff9d4c71cbed42d:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.本品口服后1小时左右可在血中检出，达峰时间为3.6小时，吸收相半衰期为1.3小时，消除相半衰期为2.1小时。│2.该药从小肠吸收经门脉而广泛分布于以胃壁和小肠壁为中心的各组织中。│3.该药主要在肝脏被代谢，大多经胆汁于粪中排泄。原型药及其代谢物在体内无蓄积。"
+      }
+    },
+    {
+      "id": 931042677987568688,
+      "payload": {
+        "chunk_id": "docsrc_97f5a26dbc95c373422651eb651c6353727b2674",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_1275bc4032fd9a57f8c7161b:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "兰索拉唑会延迟地西泮（diazepam）及苯妥英钠（phenytoin）的代谢与排泄;使对乙酰氨基酚的血药浓度峰值升高，达峰时间缩短。"
+      }
+    },
+    {
+      "id": 946852851581661423,
+      "payload": {
+        "chunk_id": "docsrc_456759e170dabc642f707e2a5a0252780a1a9080",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_d84bb6dd34c0e344d22c620f:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药物相互作用"
+      }
+    },
+    {
+      "id": 972381927245705612,
+      "payload": {
+        "chunk_id": "docsrc_4a7fea05c698472dfef2a42330e8863dc03f375d",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_251bb187656780bec6595e8c:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "本品主要成份为兰索拉唑。"
+      }
+    },
+    {
+      "id": 974735141632234169,
+      "payload": {
+        "chunk_id": "docsrc_e007ec4ba2390bd8a36396e7333f9579d94aa52c",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_d29ea5d18d94978e59fe605e:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.过敏症：偶有皮疹、瘙痒等症状，如出现上述症状时请停止用药。│2.肝脏：偶有GOT、GPT、AL-P、LDH、γ-GTP上升等现象，所以须细心观察，如有异常现象应采取停药等适应的处置。│3.血液：偶有贫血、白细胞减少，嗜酸球增多等症状，血小板减少之症状极少发生。│4.消化器：偶有便秘，腹泻，口渴，腹胀等症状。│5.精神神经系：偶尔头痛、嗜睡等症状。失眠，头晕等症状极少发生。│6.其他：偶有发热，总胆固醇上升，尿酸上升等症状。"
+      }
+    },
+    {
+      "id": 975199070612731360,
+      "payload": {
+        "chunk_id": "docsrc_d34b0abd8a7858360daf29acd152a88b1cbd0108",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_cffe1a2efbc74daa849d462e:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "用于治疗胃溃疡，十二指肠溃疡，吻合口溃疡，反流性食管炎和卓-艾综合征等。"
+      }
+    },
+    {
+      "id": 977586224141634686,
+      "payload": {
+        "chunk_id": "docsrc_d1bcc99bb966fdcb679ae428f41b1e9246c99c1f",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_611c17b3cba75d4f094d59ad:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.本品口服后1小时左右可在血中检出，达峰时间为3.6小时，吸收相半衰期为1.3小时，消除相半衰期为2.1小时。 2.该药从小肠吸收经门脉而广泛分布于以胃壁和小肠壁为中心的各组织中。 3.该药主要在肝脏被代谢，大多经胆汁于粪中排泄。原型药及其代谢物在体内无蓄积。"
+      }
+    },
+    {
+      "id": 986322632796876226,
+      "payload": {
+        "chunk_id": "docsrc_fffd6af47359854b9082bb662ccbcbb56031b632",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_6f84f94f2a42c0c2f838a061:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 儿童用药"
+      }
+    },
+    {
+      "id": 1004332857778490978,
+      "payload": {
+        "chunk_id": "docsrc_015e9c9600440ca0c7e5dc01f6a52b2b9766963d",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_fa1e2da28c8774de918ec18d:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.本品为苯并咪唑类化合物，口服吸收后转移至胃粘膜，在酸性条件下转化为活性代谢体，该活化体特异性地抑制胃黏膜壁细胞H+/K+-ATP酶系统而阻断胃酸分泌的最后步骤。│2.本品以剂量依赖性方式抑制基础胃酸分泌以及刺激状态下的胃酸分泌。│3.本品对胆碱和组胺H2受体无拮抗作用。"
+      }
+    },
+    {
+      "id": 1015313803232592634,
+      "payload": {
+        "chunk_id": "docsrc_4143bf679aa4992e07c8be0a49ded668f8e8796e",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_51eff426b25eb844eaaca9f0:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "参见详细说明"
+      }
+    },
+    {
+      "id": 1027435411944946611,
+      "payload": {
+        "chunk_id": "docsrc_bcf314ef5f63c0ead831cf45c3c57693ab1e437b",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_fea552a970504aa9a78a294a:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "参见详细说明"
+      }
+    },
+    {
+      "id": 1049826669251340875,
+      "payload": {
+        "chunk_id": "docsrc_8b80d695f7a4e20665b03d60f39ae58e90837524",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_e2bf4748e2ef761d38f0c4f1:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 主要成分"
+      }
+    },
+    {
+      "id": 1077482360777038342,
+      "payload": {
+        "chunk_id": "docsrc_d925d1e87f6626e8b333fda3327b3e994b15ce65",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_de14ea2500fc1ca1b6dab7fe:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药物相互作用"
+      }
+    },
+    {
+      "id": 1079643781617176248,
+      "payload": {
+        "chunk_id": "docsrc_eb684f492c6dcf835c84801835cf2704c7046c9d",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_85c70f0cce399ccc6cc054f6:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 老年用药"
+      }
+    },
+    {
+      "id": 1086563617164685823,
+      "payload": {
+        "chunk_id": "docsrc_0e3bb24dbc02affd2177274725c24c6d196cccdf",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_9006ed355a88aeb613784221:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 适应症"
+      }
+    },
+    {
+      "id": 1096934217807543006,
+      "payload": {
+        "chunk_id": "docsrc_9dbf5c96314c849446c475304fd48f2694261f6d",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_f1bc638158aa0df5c1f4ed08:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "本品禁用于如下患者。│1. 对本制剂成份有过敏史者禁用。│2. 正在服用硫酸阿扎那韦的患者(见【药物相互作用】)。"
+      }
+    },
+    {
+      "id": 1100300367801967662,
+      "payload": {
+        "chunk_id": "docsrc_6309c85d2801678631c7137864ac47c715106bb2",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_8d136bc04f2f88fc1bfabdb3:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "## #2 兰索拉唑片（参考规格：15mg / 厂家：山西好医生药业有限公司）"
+      }
+    },
+    {
+      "id": 1114983795330285011,
+      "payload": {
+        "chunk_id": "docsrc_fb13d263fa20f622feb2aff2fd03cb9fe4618561",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_459fe9bae3261d62b0498c19:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 主要成分"
+      }
+    },
+    {
+      "id": 1117437726473576429,
+      "payload": {
+        "chunk_id": "docsrc_ff6662f34e0f4391994606b8f3f168089695eef6",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_a12f1d3375749696d4a4e712:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药理作用"
+      }
+    },
+    {
+      "id": 1119351025397751703,
+      "payload": {
+        "chunk_id": "docsrc_335f859b933498374de796b06dbae62696b288ae",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_6664cd189c0ad238b50477ab:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 儿童用药"
+      }
+    },
+    {
+      "id": 1123466509592076086,
+      "payload": {
+        "chunk_id": "docsrc_a99302953083f2d183fa4c478978ecb0781e41eb",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_7d0de74d7937dff146fbe824:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1. 已确认兰索拉唑在大白鼠胎仔的血浆浓度比在母鼠中高,又在兔子(经口给药30mg/kg/日)的实验发现胎仔死亡率增加,故对孕妇或有可能怀孕的妇女,需事先判断治疗上的一处超过危险性时,方可用药。│2. 曾有报告指出,在动物实验(大白鼠)中本品会转移到乳汁中。所以本药品不适合用于正在哺乳期中的妇女。如不得已需服药时,应避免哺乳。"
+      }
+    },
+    {
+      "id": 1125517449287334761,
+      "payload": {
+        "chunk_id": "docsrc_010ec03b4a7c0a52539b2a07c1c1d4921d1ba9e1",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_82c9e7b59c1aa2f1ab749aa3:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.十二指肠溃疡，通常成人每日一次，口服兰索拉唑15mg～30mg，连续服用4～6周； 2.胃溃疡、反流性食管炎、卓-艾综合征（Zollinger-Ellison症候群）、吻合口部溃疡，通常成人每日一次，口服兰索拉唑30mg，连续服用6～8周。 3.但用做维持治疗、高龄者、有肝功能障碍、肾功能低下的患者，每日一次，口服兰索拉唑15mg。"
+      }
+    },
+    {
+      "id": 1125609495424907538,
+      "payload": {
+        "chunk_id": "docsrc_aee02c9c6669ad03bd7cd8e5050e898921bae846",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_0909b2adeede1b37d1f39d40:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "## #1 兰索拉唑口崩片（参考规格：15mg / 厂家：Takeda Pharmaceutical Company Limited）"
+      }
+    },
+    {
+      "id": 1126600197059127680,
+      "payload": {
+        "chunk_id": "docsrc_6dda4358822841a02f7467783631315b3e25cff1",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_da0afa376d65a909a6c3151e:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "尚不明确。"
+      }
+    },
+    {
+      "id": 1129612397083846915,
+      "payload": {
+        "chunk_id": "docsrc_299ffae2260e4d345f9660fb5e41628f8d926e27",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_cfa91d30d3400e5c54b8383f:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 药物相互作用"
+      }
+    },
+    {
+      "id": 1131300534188154865,
+      "payload": {
+        "chunk_id": "docsrc_f80b1e279f30ad85beffa9f41536fa126d2c4729",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_e1f55f8c4e41be0121b042d0:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "1.在治疗过程中，应充分观察，按其症状使用治疗上所需最小剂量。 2.下列患者慎重用药 (1)曾发生药物过敏症的患者 (2)肝机能障碍的患者 (3)对老年患者的用药，一般而言，老年患者的胃酸分泌能力和其他生理机能均会降低，故用药期间请注意观察。 3.对孕妇及哺乳妇女的用药 (1)已确认兰索拉唑在大白鼠胎仔的血浆浓度比在母鼠中高。又在兔子（经口给药30mg/kg）的实验发现胎仔死亡率增加，故对孕妇或有可能怀孕的妇女，需事先判断治疗上的益处超过危险性时，方可用药。 (2)曾有报告指出，在动物实验中药品会转移到乳汁中。所以本药品不适合用于正在哺乳中的妇女。如不得已需服药时，应避免哺乳。 4.对小儿的用药:对小儿的安全性尚未被确立（由于在小儿的临床经验极少）。 5.药物相互作用:会延迟安定（diazepam）及苯妥英钠（phenytoin Sodium）的代谢与排泄，资料已被发表于类似药物奥美拉唑的报告中。 6.其他:对大白鼠经口给药52周的实验，50mg/kg/日组（约为临床用量的100倍），发现1例有良性精巢间细胞瘤。于大白鼠经口给药24个月的实验，15mg及50mg/kg/日组中，精巢间细胞瘤发生率会增加，在50mg/kg/日组中发现1例雌大白鼠有胃部类癌（carcinoid）出现。 因本药会掩盖胃癌的症状，所以须先排除胃癌，方可给药。"
+      }
+    },
+    {
+      "id": 1133548154970703512,
+      "payload": {
+        "chunk_id": "docsrc_7da24e57b52bcd06f13199e3ca999df2bb7f5619",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_42102b656424e998a0a7f779:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "一般而言?老年患者的胃酸分泌能力和其他生理机能均会降低?故应慎重使用?如从较低剂量开始。"
+      }
+    },
+    {
+      "id": 1135507352736878936,
+      "payload": {
+        "chunk_id": "docsrc_a672caa187f9da0bb811bfd43ccb028d5028a4e7",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_2aed46cf40d116a38c462baf:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "2年"
+      }
+    },
+    {
+      "id": 1145967581925218649,
+      "payload": {
+        "chunk_id": "docsrc_8ad88292e7ec20f8a7326091699f066d561797aa",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_b251304adecf05fb27a9cd27:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "胃溃疡?十二指肠溃疡?吻合口溃疡?卓-艾综合征。通常成人每日一次?口服兰索拉唑30mg。胃溃疡和吻合口溃疡?连续服用八周?十二指肠溃疡需连续服用六周。 反流性食管炎。通常成人每日一次?口服兰索拉唑3ｏmg．连续服用八周。对反复发作和复发性反流性食管炎的维持治疗?每日一次?口服15mg。如症状缓解不明显可加量至30mg。用法用量注意。对于反流性食管炎的维持治疗?只有在15mg治疗效果不佳或治疗期间复发时才改为30mg口服。 对于维持治疗?高龄者?有肝功能障碍者?肾功能低下的患者?每日一次?口服兰索拉唑15mg。"
+      }
+    },
+    {
+      "id": 1152711835629474633,
+      "payload": {
+        "chunk_id": "docsrc_ae97c85ea50a121f237474489ebe4cdb60dc2e68",
+        "doc_title": "PPI_说明书包_精简版_20260511/兰索拉唑",
+        "doc_version": "distill-20260725-90de974144",
+        "page_no": 1,
+        "paragraph_id": "block:block_5ad6a7516c4f43b90dfe73aa:window:1",
+        "source_scope": "document_source",
+        "run_id": "distill-20260725-90de974144",
+        "doc_id": "doc_e16aa8cc43013d4013893e0941ee9729",
+        "file_id": "bff4300b-5205-4605-9845-767390905cc9",
+        "lifecycle_status": "active",
+        "is_searchable": true,
+        "projection_kind": "document_source_v1",
+        "embedding_identity": "sha256:946bc4ae71a72b8402f8284217875aa6e86d4e2f424c28168f136f372ec29681",
+        "text": "### 不良反应"
+      }
+    }
+  ]
+}
