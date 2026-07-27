@@ -301,41 +301,150 @@ class CapabilityDecisionStateTests(unittest.TestCase):
         self.assertNotIn("artifacts", snapshot)
         self.assertNotIn("artifact_metas", snapshot)
 
+def _echo_catalog(*names: str, called: list[str]) -> dict[str, ToolBuilder]:
+    return {
+        name: ToolBuilder(
+            schema={"type": "function", "function": {"name": name}},
+            build_executor=lambda _run, _dispatch, tool_name=name: lambda _args: (
+                called.append(tool_name) or ToolDispatchResult({"ok": True})
+            ),
+        )
+        for name in names
+    }
+
+
+_STAGE_GUARDED_SPECS = [
+    ToolSpec("write_file", Realm.SANDBOX, "write", True, False),
+    ToolSpec("list_files", Realm.SANDBOX, "read", False, False),
+    ToolSpec("read_file", Realm.SANDBOX, "read", False, False),
+    ToolSpec("task_create", Realm.RUN_STATE, "write", True, False),
+    ToolSpec("task_update", Realm.RUN_STATE, "write", True, False),
+    ToolSpec("task_list", Realm.RUN_STATE, "read", False, False),
+    ToolSpec("task_get", Realm.RUN_STATE, "read", False, False),
+]
+
+_PATH_DEPENDENT_TOOLS = ("list_files", "read_file", "task_create", "task_update")
+
+
 class CapabilityDecisionRegistryTests(unittest.TestCase):
-    def test_protected_side_effect_is_guarded_but_run_state_is_exempt(self) -> None:
+    def test_run_state_writes_and_all_sandbox_tools_wait_for_a_resolved_path(self) -> None:
         called: list[str] = []
-        catalog = {
-            "write_file": ToolBuilder(
-                schema={"type": "function", "function": {"name": "write_file"}},
-                build_executor=lambda _run, _dispatch: lambda _args: (
-                    called.append("write") or ToolDispatchResult({"ok": True})
-                ),
-            ),
-            "task_create": ToolBuilder(
-                schema={"type": "function", "function": {"name": "task_create"}},
-                build_executor=lambda _run, _dispatch: lambda _args: (
-                    called.append("task") or ToolDispatchResult({"ok": True})
-                ),
-            ),
-        }
+        names = tuple(spec.name for spec in _STAGE_GUARDED_SPECS)
         ctx = _dispatch_ctx()
         tool_set = build_runtime_tool_set(
-            [
-                ToolSpec("write_file", Realm.SANDBOX, "write", True, False),
-                ToolSpec("task_create", Realm.RUN_STATE, "write", True, False),
-            ],
-            catalog,
+            list(_STAGE_GUARDED_SPECS),
+            _echo_catalog(*names, called=called),
             run_ctx=_run_ctx(),
             dispatch_ctx=ctx,
         )
 
-        self.assertEqual(tool_set.dispatch("write_file", {}).payload["code"], "capability_discovery_required")
-        self.assertTrue(tool_set.dispatch("task_create", {}).payload["ok"])
+        for blocked in ("write_file", *_PATH_DEPENDENT_TOOLS):
+            self.assertEqual(
+                tool_set.dispatch(blocked, {}).payload["code"],
+                "capability_discovery_required",
+                blocked,
+            )
+        # Read-only run-state queries create no persistent state and stay open.
+        self.assertTrue(tool_set.dispatch("task_list", {}).payload["ok"])
+        self.assertTrue(tool_set.dispatch("task_get", {}).payload["ok"])
+        self.assertEqual(called, ["task_list", "task_get"])
+
         ctx.capability_decision_state.set_current_round(1)
         ctx.capability_decision_state.record_pending([_snapshot("skill-1")])
         ctx.capability_decision_state.deliver_pending_for_round(2)
+
+        # Delivered discovery is not a decision: the user may still have to pick
+        # a capability, so no task record and no sandbox session may exist yet.
+        for still_blocked in _PATH_DEPENDENT_TOOLS:
+            self.assertEqual(
+                tool_set.dispatch(still_blocked, {}).payload["code"],
+                "capability_discovery_required",
+                still_blocked,
+            )
+        self.assertEqual(called, ["task_list", "task_get"])
+
+        # A native side-effect tool is the decision, and it opens the rest.
         self.assertTrue(tool_set.dispatch("write_file", {}).payload["ok"])
-        self.assertEqual(called, ["task", "write"])
+        self.assertTrue(ctx.capability_decision_state.decision_path_committed)
+        for allowed in _PATH_DEPENDENT_TOOLS:
+            self.assertTrue(tool_set.dispatch(allowed, {}).payload["ok"], allowed)
+        self.assertEqual(
+            called,
+            ["task_list", "task_get", "write_file", *_PATH_DEPENDENT_TOOLS],
+        )
+
+    def test_path_dependent_tools_never_commit_the_native_decision_path(self) -> None:
+        called: list[str] = []
+        ctx = _dispatch_ctx()
+        tool_set = build_runtime_tool_set(
+            [
+                ToolSpec("task_create", Realm.RUN_STATE, "write", True, False),
+                ToolSpec("list_files", Realm.SANDBOX, "read", False, False),
+                ToolSpec("write_file", Realm.SANDBOX, "write", True, False),
+            ],
+            _echo_catalog("task_create", "list_files", "write_file", called=called),
+            run_ctx=_run_ctx(),
+            dispatch_ctx=ctx,
+        )
+        ctx.capability_decision_state.set_current_round(1)
+        ctx.capability_decision_state.record_pending([_snapshot("skill-1")])
+        ctx.capability_decision_state.deliver_pending_for_round(2)
+
+        # Blocked, and the block itself must not be mistaken for a decision:
+        # the host recovery fallback stays reachable afterwards.
+        self.assertFalse(tool_set.dispatch("task_create", {}).payload["ok"])
+        self.assertFalse(tool_set.dispatch("list_files", {}).payload["ok"])
+        self.assertFalse(ctx.capability_decision_state.decision_path_committed)
+        self.assertEqual(called, [])
+
+        self.assertTrue(tool_set.dispatch("write_file", {}).payload["ok"])
+        self.assertTrue(ctx.capability_decision_state.decision_path_committed)
+        # Committing the path does not retroactively change what it is: the
+        # once-blocked tools now run without re-committing anything.
+        self.assertTrue(tool_set.dispatch("task_create", {}).payload["ok"])
+        self.assertEqual(called, ["write_file", "task_create"])
+
+    def test_proven_absence_leaves_nothing_to_choose_and_opens_the_native_stage(self) -> None:
+        called: list[str] = []
+        ctx = _dispatch_ctx()
+        tool_set = build_runtime_tool_set(
+            [
+                ToolSpec("task_create", Realm.RUN_STATE, "write", True, False),
+                ToolSpec("list_files", Realm.SANDBOX, "read", False, False),
+            ],
+            _echo_catalog("task_create", "list_files", called=called),
+            run_ctx=_run_ctx(),
+            dispatch_ctx=ctx,
+        )
+        ctx.capability_decision_state.set_current_round(1)
+        # Proof of absence: discovery completed and delivered zero candidates.
+        ctx.capability_decision_state.record_pending([])
+        self.assertTrue(ctx.capability_decision_state.deliver_pending_for_round(2))
+
+        # There is no pending user choice to protect, and native execution is
+        # already unlocked in this state, so staging work is not premature.
+        self.assertTrue(tool_set.dispatch("task_create", {}).payload["ok"])
+        self.assertTrue(tool_set.dispatch("list_files", {}).payload["ok"])
+        self.assertEqual(called, ["task_create", "list_files"])
+        self.assertFalse(ctx.capability_decision_state.decision_path_committed)
+
+    def test_stage_gate_is_inert_when_capability_decision_is_disabled(self) -> None:
+        called: list[str] = []
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.enabled = False
+        tool_set = build_runtime_tool_set(
+            [
+                ToolSpec("task_create", Realm.RUN_STATE, "write", True, False),
+                ToolSpec("list_files", Realm.SANDBOX, "read", False, False),
+            ],
+            _echo_catalog("task_create", "list_files", called=called),
+            run_ctx=_run_ctx(),
+            dispatch_ctx=ctx,
+        )
+
+        self.assertTrue(tool_set.dispatch("task_create", {}).payload["ok"])
+        self.assertTrue(tool_set.dispatch("list_files", {}).payload["ok"])
+        self.assertEqual(called, ["task_create", "list_files"])
 
     def test_requested_target_keeps_native_side_effects_locked_after_discovery(self) -> None:
         called: list[str] = []
@@ -373,6 +482,8 @@ class CapabilityDecisionRegistryTests(unittest.TestCase):
         )
 
         self.assertEqual(tool_set.dispatch("write_file", {}).payload["code"], "requested_skill_target_required")
+        # The user already bound this turn to one capability, so the execution
+        # path is resolved and run-state writes are not premature work.
         self.assertTrue(tool_set.dispatch("task_create", {}).payload["ok"])
         self.assertEqual(called, ["task"])
 

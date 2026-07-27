@@ -75,6 +75,31 @@ _HOST_NETWORK_TOOL_RULES = {
 _ROLE_RANK = {"viewer": 0, "member": 1, "admin": 2}
 
 
+def _native_path_guarded(spec: ToolSpec) -> bool:
+    """Native side-effect tools whose execution commits the decision path."""
+    return spec.side_effect and spec.realm is not Realm.RUN_STATE and spec.name != "run_skill"
+
+
+def _execution_path_guarded(spec: ToolSpec) -> bool:
+    """Tools that presuppose an execution path but can never resolve one.
+
+    ``RUN_STATE`` writes persist task records, and every sandbox tool — reads
+    included — boots a sandbox session through ``require_session``. Both are
+    observable work performed on behalf of a capability decision that has not
+    happened yet, so they stay closed until the turn actually resolves a path.
+    Delivered discovery alone does not open them: it only shows the model the
+    candidates, while the user may still have to choose. They deliberately do
+    not call ``commit_native_path()`` either — creating a task or listing files
+    is not a declaration that the turn will run natively, so the
+    capability-decision retry and host-recovery fallbacks stay reachable.
+    """
+    if _native_path_guarded(spec):
+        return False
+    if spec.realm is Realm.RUN_STATE:
+        return spec.side_effect
+    return spec.realm is Realm.SANDBOX
+
+
 def _run_state_tool_allowed(spec: ToolSpec) -> bool:
     rule = _RUN_STATE_TOOL_RULES.get(spec.name)
     if rule is None:
@@ -173,21 +198,19 @@ class RuntimeToolSet:
         if executor is None:
             return ToolDispatchResult({"ok": False, "error": f"未知工具: {name}"})
         spec = self.spec_table.get(name)
-        if (
-            decision is not None
-            and decision.enabled
-            and spec is not None
-            and spec.side_effect
-            and spec.realm is not Realm.RUN_STATE
-            and spec.name != "run_skill"
-        ):
-            target_blocked = decision.requested_target_guard_payload()
-            if target_blocked is not None:
-                return ToolDispatchResult(target_blocked)
-            blocked = decision.discovery_guard_payload()
-            if blocked is not None:
-                return ToolDispatchResult(blocked)
-            decision.commit_native_path()
+        if decision is not None and decision.enabled and spec is not None:
+            if _native_path_guarded(spec):
+                target_blocked = decision.requested_target_guard_payload()
+                if target_blocked is not None:
+                    return ToolDispatchResult(target_blocked)
+                blocked = decision.discovery_guard_payload()
+                if blocked is not None:
+                    return ToolDispatchResult(blocked)
+                decision.commit_native_path()
+            elif _execution_path_guarded(spec):
+                blocked = decision.execution_path_guard_payload()
+                if blocked is not None:
+                    return ToolDispatchResult(blocked)
         return executor(args)
 
     def observability_args(self, name: str, args: dict) -> dict:

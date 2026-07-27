@@ -3,12 +3,19 @@
  * Run with: npx tsx src/lib/run-progress.test.ts
  */
 import {
+  buildProtocolIncidentLedger,
   getLatestRunProgressEvent,
+  isRecoveredProtocolMarker,
+  isRoundCounterCopy,
   isTerminalRunProgressState,
   isToolInvocationComplete,
   mergeRunProgressByToolCall,
   mergeRunProgressState,
   pickLatestActiveRunProgress,
+  protocolIncidentMarkerFromEvent,
+  protocolIncidentMarkerFromTraceStep,
+  RUN_PHASE_THINKING_COPY,
+  type RunProgressEvent,
 } from "./run-progress";
 
 let passed = 0;
@@ -222,6 +229,106 @@ test("isToolInvocationComplete: no runProgress + no stop signal stays incomplete
     chatStopped: false,
     wasRunning: true,
   }) === false);
+});
+
+function protocolEvent(seq: number, eventType: string, incidentId?: string): RunProgressEvent {
+  return {
+    seq,
+    event_type: eventType,
+    status: eventType === "tool_call_protocol_recovered" ? "done" : "error",
+    label: "协议",
+    payload: incidentId ? { protocol_incident_id: incidentId } : {},
+  };
+}
+
+test("single recovered incident is reconciled by its id", () => {
+  const events = [
+    protocolEvent(1, "tool_call_protocol_error", "pi-1"),
+    protocolEvent(2, "tool_call_protocol_retry", "pi-1"),
+    protocolEvent(3, "tool_call_protocol_recovered", "pi-1"),
+  ];
+  const ledger = buildProtocolIncidentLedger({ events });
+
+  assert(ledger.outcomeById["pi-1"] === "recovered");
+  assert(ledger.identified);
+  assert(!ledger.hasUnidentifiedProtocol);
+  assert(!ledger.hasUnrecovered);
+  assert(ledger.allRecovered);
+  assert(isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(events[0]), ledger));
+});
+
+test("mixed recovered and unrecovered incidents keep the unrecovered one visible", () => {
+  const events = [
+    protocolEvent(1, "tool_call_protocol_error", "pi-1"),
+    protocolEvent(2, "tool_call_protocol_recovered", "pi-1"),
+    protocolEvent(3, "tool_call_protocol_error", "pi-2"),
+    protocolEvent(4, "tool_call_protocol_exhausted", "pi-2"),
+  ];
+  const ledger = buildProtocolIncidentLedger({ events });
+
+  assert(ledger.outcomeById["pi-1"] === "recovered");
+  assert(ledger.outcomeById["pi-2"] === "unrecovered");
+  assert(!ledger.hasUnidentifiedProtocol);
+  assert(ledger.hasUnrecovered);
+  assert(!ledger.allRecovered, "one unrecovered cycle must block allRecovered");
+  assert(isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(events[0]), ledger));
+  assert(!isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(events[2]), ledger));
+});
+
+test("legacy protocol records with no id stay unrecovered", () => {
+  const events = [
+    protocolEvent(1, "tool_call_protocol_error"),
+    protocolEvent(2, "tool_call_protocol_recovered"),
+  ];
+  const ledger = buildProtocolIncidentLedger({ events });
+
+  assert(Object.keys(ledger.outcomeById).length === 0);
+  assert(!ledger.identified);
+  assert(ledger.hasUnidentifiedProtocol);
+  assert(ledger.hasUnrecovered);
+  assert(!ledger.allRecovered);
+  assert(protocolIncidentMarkerFromEvent(events[0]) === null);
+});
+
+test("a recovered incident never silences a legacy no-id protocol error", () => {
+  // The historical run and the identified cycle coexist in one tool call: the
+  // legacy error has no id to pair with, so nothing may be suppressed.
+  const ledger = buildProtocolIncidentLedger({
+    events: [
+      protocolEvent(1, "tool_call_protocol_error", "pi-1"),
+      protocolEvent(2, "tool_call_protocol_recovered", "pi-1"),
+      protocolEvent(3, "tool_call_protocol_error"),
+    ],
+  });
+
+  assert(ledger.identified);
+  assert(ledger.hasUnidentifiedProtocol);
+  assert(ledger.hasUnrecovered);
+  assert(!ledger.allRecovered, "an unidentified protocol marker must block allRecovered");
+});
+
+test("trace steps and events reconcile into the same incident", () => {
+  const traceSteps = [
+    { tool: "protocol_error", protocol_incident_id: "pi-9" },
+    { tool: "web_fetch", status: "failed" },
+  ];
+  const ledger = buildProtocolIncidentLedger({
+    events: [protocolEvent(1, "tool_call_protocol_recovered", "pi-9")],
+    traceSteps,
+  });
+
+  assert(ledger.allRecovered);
+  assert(isRecoveredProtocolMarker(protocolIncidentMarkerFromTraceStep(traceSteps[0]), ledger));
+  assert(protocolIncidentMarkerFromTraceStep(traceSteps[1]) === null);
+});
+
+test("isRoundCounterCopy only matches the internal round counter copy", () => {
+  assert(isRoundCounterCopy("第 3 轮"));
+  assert(isRoundCounterCopy("第 3 轮思考中"));
+  assert(isRoundCounterCopy("第1轮"));
+  assert(!isRoundCounterCopy(RUN_PHASE_THINKING_COPY));
+  assert(!isRoundCounterCopy("第三轮讨论"));
+  assert(!isRoundCounterCopy(undefined));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
