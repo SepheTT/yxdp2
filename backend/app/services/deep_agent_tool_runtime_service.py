@@ -133,6 +133,14 @@ _READ_FILE_MAX_CHARS = 12_000
 _MAX_LIST_ENTRIES = 200
 _MAX_PROTOCOL_ERRORS = 2
 _MAX_RECOVERY_CONTINUATION_RETRIES = 2
+CAPABILITY_DISCOVERY_REQUIRED_CODE = "capability_discovery_required"
+# Discovery that came back over the candidate ceiling, or matched nothing, is a
+# request for one more better-scoped query — not a tool failure. It only stays
+# non-failing while the run still has a discovery call left to spend.
+CAPABILITY_DISCOVERY_REFINABLE_CODES = frozenset(
+    {"capability_discovery_truncated", "capability_discovery_empty"}
+)
+CAPABILITY_DISCOVERY_REFINEMENT_EVENT = "capability_discovery_refinement"
 _TOOL_RUNTIME_DEFAULT_MAX_TOKENS = 4000
 _CONSTRAINED_HTML_MAX_TOKENS = 3000
 _MAX_CONSTRAINED_STALL_ROUNDS = 3
@@ -160,6 +168,28 @@ class ToolRuntimeProtocolExhaustedError(DeepAgentError):
 
     code = "tool_call_protocol_exhausted"
     error_stage = "execution"
+
+
+def _discovery_refinement_pending(tool_payload: dict[str, Any]) -> bool:
+    """True when an incomplete discovery result still has a query left to spend.
+
+    Read from the payload's own ``budget`` snapshot, so the loop reports on the
+    orchestration budget without reaching into or mutating it. Once the budget is
+    spent the same code is a real failure and keeps the failure path.
+    """
+    if tool_payload.get("ok"):
+        return False
+    if str(tool_payload.get("code") or "") not in CAPABILITY_DISCOVERY_REFINABLE_CODES:
+        return False
+    budget = tool_payload.get("budget")
+    if not isinstance(budget, dict):
+        return False
+    try:
+        used = int(budget["list_skills_calls"])
+        allowed = int(budget["max_list_skills_calls"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return used < allowed
 
 
 def _project_terminal_child_result(payload: dict[str, Any] | None) -> dict[str, str]:
@@ -3357,6 +3387,7 @@ def run_tool_runtime_agent(
             default_agent_kb_v2_terminal_projection: dict[str, Any] | None = None
             default_agent_kb_v2_terminal_handled = False
             protocol_recovered_once = False
+            protocol_incident_id: str | None = None
             recovery_continuation_retries = 0
             terminal_finalization_started = False
             capability_decision_retries = 0
@@ -3366,6 +3397,25 @@ def run_tool_runtime_agent(
                 "general_run_id": run_id,
                 "run_id": run_id,
             }
+
+            def _begin_protocol_incident() -> str:
+                """Open (or keep) the current protocol-error recovery cycle.
+
+                Every error/retry/exhausted/recovered record of one cycle carries
+                the same id so the client can reconcile a recovered incident
+                instead of guessing from adjacency or copy.
+                """
+                nonlocal protocol_incident_id
+                if not protocol_incident_id:
+                    protocol_incident_id = f"pi-{uuid.uuid4()}"
+                return protocol_incident_id
+
+            def _close_protocol_incident() -> str:
+                """Close the cycle so the next error opens a distinct incident."""
+                nonlocal protocol_incident_id
+                current = protocol_incident_id or _begin_protocol_incident()
+                protocol_incident_id = None
+                return current
 
             def _cancelled_result() -> dict[str, Any]:
                 if "tool_runtime_cancelled" not in warnings:
@@ -3515,6 +3565,56 @@ def run_tool_runtime_agent(
                     terminal_result_payload = dict(tool_payload)
                 return tool_payload
 
+            def _finish_with_host_recovery_cta(
+                step_index: int,
+                *,
+                unavailable_output: str,
+            ) -> None:
+                """Hand the capability decision back to the user, host-side.
+
+                Shared by the plain-text-after-discovery path and the discovery
+                guard-diversion ceiling so both end on the same terminal
+                semantics: a complete, order-preserving CTA when candidates can
+                still be revalidated, otherwise an explicit retry message.
+                """
+                nonlocal output_text, terminal_result_payload
+                recovery = build_host_recovery_selection(run_tool_context, dispatch_ctx)
+                if recovery is None:
+                    warnings.append("capability_decision_recovery_unavailable")
+                    output_text = unavailable_output
+                    return
+                warnings.append("capability_decision_host_recovery")
+                terminal_result_payload = dict(recovery)
+                selection = recovery["selection"]
+                trace_steps.append(
+                    {
+                        "step": step_index,
+                        "tool": "capability_selection_required",
+                        "status": "awaiting_user_selection",
+                        "decision_source": recovery["decision_source"],
+                        "model_action": False,
+                        "candidate_ids": [
+                            candidate["skill_id"]
+                            for candidate in selection["candidates"]
+                        ],
+                        "timestamp": utc_now_iso(),
+                    }
+                )
+                emit(
+                    "capability_selection_required",
+                    "done",
+                    "请选择能力",
+                    detail="模型未提交结构化能力决策，请由你确认",
+                    payload={
+                        "selection": selection,
+                        "decision_source": recovery["decision_source"],
+                        "model_action": False,
+                        "display_title": recovery["display_title"],
+                        "display_summary": recovery["display_summary"],
+                    },
+                )
+                output_text = "请选择一个能力继续。"
+
             requested_target = dispatch_ctx.capability_decision_state.requested_target()
             if requested_target is not None:
                 _dispatch_synthetic_decision_tool(
@@ -3534,7 +3634,13 @@ def run_tool_runtime_agent(
                     counters.shadow_llm_rounds += 1
                 decision_state = dispatch_ctx.capability_decision_state
                 decision_state.set_current_round(round_idx + 1)
-                decision_state.deliver_pending_for_round(round_idx + 1)
+                if decision_state.deliver_pending_for_round(round_idx + 1):
+                    # A delivered discovery starts the existing structured
+                    # decision retry budget afresh. Premature protected-tool
+                    # calls and post-discovery non-decisions share this one
+                    # bounded host-recovery counter instead of creating a
+                    # second budget.
+                    capability_decision_retries = 0
                 round_tool_schemas = tool_schemas
                 if decision_state.enabled and decision_state.terminal:
                     if (
@@ -3585,11 +3691,13 @@ def run_tool_runtime_agent(
                 emit(
                     "llm_round_started",
                     "running",
-                    f"第 {round_idx + 1} 轮",
+                    # User-facing copy is the run phase, not the internal round
+                    # counter; payload.round stays for trace/audit consumers.
+                    "正在思考…",
                     payload={
                         "round": round_idx + 1,
-                        "display_title": "正在规划下一步",
-                        "display_summary": f"第 {round_idx + 1} 轮",
+                        "display_title": "正在思考…",
+                        "display_summary": "正在规划下一步",
                     },
                 )
                 try:
@@ -3604,7 +3712,11 @@ def run_tool_runtime_agent(
                     response = validate_tool_call_response(response)
                 except ToolCallProtocolError as exc:
                     counters.protocol_errors += 1
-                    error_metadata = exc.audit_metadata()
+                    incident_id = _begin_protocol_incident()
+                    error_metadata = {
+                        **exc.audit_metadata(),
+                        "protocol_incident_id": incident_id,
+                    }
                     warnings.append(f"tool_runtime_protocol_error:{exc.reason_code}")
                     trace_steps.append(
                         {
@@ -3624,11 +3736,13 @@ def run_tool_runtime_agent(
                     if exc.content:
                         messages.append({"role": "assistant", "content": exc.content})
                     if counters.protocol_errors > _MAX_PROTOCOL_ERRORS:
+                        exhausted_id = _close_protocol_incident()
                         trace_steps.append(
                             {
                                 "step": round_idx + 1,
                                 "tool": "tool_call_protocol_exhausted",
                                 "code": ToolRuntimeProtocolExhaustedError.code,
+                                "protocol_incident_id": exhausted_id,
                                 "timestamp": utc_now_iso(),
                             }
                         )
@@ -3637,7 +3751,10 @@ def run_tool_runtime_agent(
                             "error",
                             "工具调用恢复失败",
                             detail="模型连续返回无效工具参数，本次执行已安全停止",
-                            payload={"code": ToolRuntimeProtocolExhaustedError.code},
+                            payload={
+                                "code": ToolRuntimeProtocolExhaustedError.code,
+                                "protocol_incident_id": exhausted_id,
+                            },
                         )
                         raise ToolRuntimeProtocolExhaustedError(
                             "tool_call_protocol_exhausted: 模型连续返回无效工具参数，本次执行已安全停止，可重试或缩小单次生成内容",
@@ -3659,15 +3776,19 @@ def run_tool_runtime_agent(
                             "step": round_idx + 1,
                             "tool": "tool_call_protocol_retry",
                             "retry": counters.protocol_errors,
+                            "protocol_incident_id": incident_id,
                             "timestamp": utc_now_iso(),
                         }
                     )
                     emit(
                         "tool_call_protocol_retry",
                         "running",
-                        "正在重新生成工具调用",
+                        "正在重新尝试…",
                         detail=f"协议恢复 {counters.protocol_errors}/{_MAX_PROTOCOL_ERRORS}",
-                        payload={"retry": counters.protocol_errors},
+                        payload={
+                            "retry": counters.protocol_errors,
+                            "protocol_incident_id": incident_id,
+                        },
                     )
                     continue
                 if _general_run_cancel_requested(host_conn, run_id):
@@ -3691,45 +3812,10 @@ def run_tool_runtime_agent(
                     ):
                         capability_decision_retries += 1
                         if capability_decision_retries > 1:
-                            recovery = build_host_recovery_selection(
-                                run_tool_context,
-                                dispatch_ctx,
+                            _finish_with_host_recovery_cta(
+                                round_idx + 1,
+                                unavailable_output="能力候选已发生变化，请重试。",
                             )
-                            if recovery is None:
-                                warnings.append("capability_decision_recovery_unavailable")
-                                output_text = "能力候选已发生变化，请重试。"
-                                break
-                            warnings.append("capability_decision_host_recovery")
-                            terminal_result_payload = dict(recovery)
-                            selection = recovery["selection"]
-                            trace_steps.append(
-                                {
-                                    "step": round_idx + 1,
-                                    "tool": "capability_selection_required",
-                                    "status": "awaiting_user_selection",
-                                    "decision_source": recovery["decision_source"],
-                                    "model_action": False,
-                                    "candidate_ids": [
-                                        candidate["skill_id"]
-                                        for candidate in selection["candidates"]
-                                    ],
-                                    "timestamp": utc_now_iso(),
-                                }
-                            )
-                            emit(
-                                "capability_selection_required",
-                                "done",
-                                "请选择能力",
-                                detail="模型未提交结构化能力决策，请由你确认",
-                                payload={
-                                    "selection": selection,
-                                    "decision_source": recovery["decision_source"],
-                                    "model_action": False,
-                                    "display_title": recovery["display_title"],
-                                    "display_summary": recovery["display_summary"],
-                                },
-                            )
-                            output_text = "请选择一个能力继续。"
                             break
                         warnings.append("capability_decision_retry")
                         trace_steps.append(
@@ -3764,6 +3850,7 @@ def run_tool_runtime_agent(
                                 "step": round_idx + 1,
                                 "tool": "protocol_error",
                                 "error": "code_block_detected",
+                                "protocol_incident_id": _begin_protocol_incident(),
                                 "timestamp": utc_now_iso(),
                             }
                         )
@@ -3794,12 +3881,14 @@ def run_tool_runtime_agent(
                         continue
                     if counters.protocol_errors:
                         protocol_recovered_once = True
+                        recovered_id = _close_protocol_incident()
                         warnings.append("tool_call_protocol_recovered")
                         trace_steps.append(
                             {
                                 "step": round_idx + 1,
                                 "tool": "tool_call_protocol_recovered",
                                 "retries": counters.protocol_errors,
+                                "protocol_incident_id": recovered_id,
                                 "timestamp": utc_now_iso(),
                             }
                         )
@@ -3808,7 +3897,10 @@ def run_tool_runtime_agent(
                             "done",
                             "工具调用已恢复",
                             detail="模型已返回合法响应",
-                            payload={"retries": counters.protocol_errors},
+                            payload={
+                                "retries": counters.protocol_errors,
+                                "protocol_incident_id": recovered_id,
+                            },
                         )
                     counters.protocol_errors = 0
 
@@ -3999,12 +4091,14 @@ def run_tool_runtime_agent(
                 counters.constrained_stall_rounds = 0
                 if counters.protocol_errors:
                     protocol_recovered_once = True
+                    recovered_id = _close_protocol_incident()
                     warnings.append("tool_call_protocol_recovered")
                     trace_steps.append(
                         {
                             "step": round_idx + 1,
                             "tool": "tool_call_protocol_recovered",
                             "retries": counters.protocol_errors,
+                            "protocol_incident_id": recovered_id,
                             "timestamp": utc_now_iso(),
                         }
                     )
@@ -4013,7 +4107,10 @@ def run_tool_runtime_agent(
                         "done",
                         "工具调用已恢复",
                         detail="模型已返回合法工具参数",
-                        payload={"retries": counters.protocol_errors},
+                        payload={
+                            "retries": counters.protocol_errors,
+                            "protocol_incident_id": recovered_id,
+                        },
                     )
                 counters.protocol_errors = 0
 
@@ -4069,6 +4166,7 @@ def run_tool_runtime_agent(
                     }
                 )
                 blocked_after_bootstrap = False
+                capability_discovery_diverted_this_round = False
 
                 parsed_tool_args = (response.get("parsed_tool_args") or [])[:len(tool_calls)]
 
@@ -4142,16 +4240,35 @@ def run_tool_runtime_agent(
                         tool_name,
                         tool_payload,
                     )
-                    trace_steps.append(
-                        {
-                            "step": counters.tool_calls_executed,
-                            "tool": tool_name,
-                            "args": {k: str(v)[:200] for k, v in observed_tool_args.items()},
-                            "result_preview": result_preview,
-                            "duration_ms": duration_ms,
-                            "timestamp": utc_now_iso(),
-                        }
+                    # A tool requested before capability discovery is delivered is
+                    # a host-side control transfer back into discovery, not a tool
+                    # failure: no failed status is recorded on the step and no
+                    # error progress event is emitted for it.
+                    discovery_diverted = (
+                        not tool_payload.get("ok")
+                        and str(tool_payload.get("code") or "") == CAPABILITY_DISCOVERY_REQUIRED_CODE
                     )
+                    # An incomplete discovery result that still has a query left is
+                    # the same kind of control transfer: the host is asking for a
+                    # narrower/broader keyword, not reporting a broken tool.
+                    discovery_refinable = (
+                        not discovery_diverted
+                        and tool_name == "list_skills"
+                        and _discovery_refinement_pending(tool_payload)
+                    )
+                    trace_step: dict[str, Any] = {
+                        "step": counters.tool_calls_executed,
+                        "tool": tool_name,
+                        "args": {k: str(v)[:200] for k, v in observed_tool_args.items()},
+                        "result_preview": result_preview,
+                        "duration_ms": duration_ms,
+                        "timestamp": utc_now_iso(),
+                    }
+                    if discovery_diverted:
+                        trace_step["capability_discovery_diverted"] = True
+                    if discovery_refinable:
+                        trace_step["capability_discovery_refinement_pending"] = True
+                    trace_steps.append(trace_step)
                     if budget_shadow_enabled:
                         counters.shadow_model_tool_steps_traced += 1
                         counters.record_shadow_tool_result(
@@ -4183,24 +4300,65 @@ def run_tool_runtime_agent(
                                 counters.prewrite_rounds_since_extraction = 0
                                 if not strategy.get("expected_output_path"):
                                     strategy["expected_output_path"] = path
-                    emit(
-                        "tool_call_finished" if tool_payload.get("ok") else "tool_call_failed",
-                        "done" if tool_payload.get("ok") else "error",
-                        tool_name,
-                        detail=(tool_payload.get("error") or "")[:200],
-                        payload={
-                            "tool": tool_name,
-                            "duration_ms": duration_ms,
-                            "ok": bool(tool_payload.get("ok")),
-                            **_tool_runtime_event_display_payload(
-                                runtime_tool_set,
-                                tool_name,
-                                observed_tool_args,
-                                tool_payload,
-                                suffix="完成" if tool_payload.get("ok") else "失败",
-                            ),
-                        },
-                    )
+                    if discovery_diverted:
+                        capability_discovery_diverted_this_round = True
+                        emit(
+                            CAPABILITY_DISCOVERY_REQUIRED_CODE,
+                            "running",
+                            "正在查找合适的能力…",
+                            detail=str(tool_payload.get("display_summary") or "")[:200],
+                            payload={
+                                "tool": tool_name,
+                                "duration_ms": duration_ms,
+                                "ok": False,
+                                "code": CAPABILITY_DISCOVERY_REQUIRED_CODE,
+                                "control_transfer": True,
+                                "display_title": "正在查找合适的能力…",
+                                "display_summary": str(
+                                    tool_payload.get("display_summary")
+                                    or "需要先完成能力发现"
+                                )[:200],
+                            },
+                        )
+                    elif discovery_refinable:
+                        emit(
+                            CAPABILITY_DISCOVERY_REFINEMENT_EVENT,
+                            "running",
+                            "正在继续查找能力…",
+                            detail=str(tool_payload.get("display_summary") or "")[:200],
+                            payload={
+                                "tool": tool_name,
+                                "duration_ms": duration_ms,
+                                "ok": False,
+                                "code": str(tool_payload.get("code") or ""),
+                                "control_transfer": True,
+                                "budget": tool_payload.get("budget") or {},
+                                "display_title": "正在继续查找能力…",
+                                "display_summary": str(
+                                    tool_payload.get("display_summary")
+                                    or "发现结果不完整，正在换一个关键词"
+                                )[:200],
+                            },
+                        )
+                    else:
+                        emit(
+                            "tool_call_finished" if tool_payload.get("ok") else "tool_call_failed",
+                            "done" if tool_payload.get("ok") else "error",
+                            tool_name,
+                            detail=(tool_payload.get("error") or "")[:200],
+                            payload={
+                                "tool": tool_name,
+                                "duration_ms": duration_ms,
+                                "ok": bool(tool_payload.get("ok")),
+                                **_tool_runtime_event_display_payload(
+                                    runtime_tool_set,
+                                    tool_name,
+                                    observed_tool_args,
+                                    tool_payload,
+                                    suffix="完成" if tool_payload.get("ok") else "失败",
+                                ),
+                            },
+                        )
                     if (
                         str(tool_payload.get("terminal_reason") or "")
                         == "default_agent_kb_v2"
@@ -4240,6 +4398,23 @@ def run_tool_runtime_agent(
 
                 if default_agent_kb_v2_terminal_handled:
                     break
+                if capability_discovery_diverted_this_round:
+                    capability_decision_retries += 1
+                    if capability_decision_retries > 1:
+                        warnings.append("capability_discovery_guard_exhausted")
+                        trace_steps.append(
+                            {
+                                "step": round_idx + 1,
+                                "tool": "capability_discovery_guard_exhausted",
+                                "retry": capability_decision_retries,
+                                "timestamp": utc_now_iso(),
+                            }
+                        )
+                        _finish_with_host_recovery_cta(
+                            round_idx + 1,
+                            unavailable_output="未能完成能力发现，请换一种说法再试。",
+                        )
+                        break
                 if blocked_after_bootstrap:
                     expected_output = str(strategy.get("expected_output_path") or "/output/result.html")
                     messages.append(

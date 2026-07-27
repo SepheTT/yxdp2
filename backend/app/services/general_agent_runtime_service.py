@@ -1212,7 +1212,9 @@ def run_deep_agent(
 
                 _emit_progress(
                     event_type="llm_wait",
-                    label=f"第 {iteration} 轮思考中",
+                    # User-facing copy is the run phase; payload.iteration keeps
+                    # the internal counter for trace/audit consumers.
+                    label="正在思考…",
                     detail=f"已执行 {exec_count} 步代码，等待模型响应",
                     payload={
                         "iteration": iteration,

@@ -26,7 +26,17 @@ import type {
   ChatToolBlock,
   MessageLike,
 } from "./messageBlocks";
-import type { RunProgressEvent, RunProgressState } from "./run-progress";
+import {
+  buildProtocolIncidentLedger,
+  isRecoveredProtocolMarker,
+  isRoundCounterCopy,
+  protocolIncidentMarkerFromEvent,
+  protocolIncidentMarkerFromTraceStep,
+  RUN_PHASE_THINKING_COPY,
+  type ProtocolIncidentLedger,
+  type RunProgressEvent,
+  type RunProgressState,
+} from "./run-progress";
 
 export type TurnKind =
   | "plain"
@@ -659,17 +669,22 @@ function traceSteps(parsed: RunSkillResultPayload | null): Record<string, unknow
     : [];
 }
 
+function phaseCopy(value: string): string {
+  return isRoundCounterCopy(value) ? RUN_PHASE_THINKING_COPY : value;
+}
+
 function eventTitle(event: RunProgressEvent): string {
   const payload = asRecord(event.payload);
-  return cleanString(payload.display_title)
-    || cleanString(event.label)
+  return phaseCopy(cleanString(payload.display_title))
+    || phaseCopy(cleanString(event.label))
     || cleanString(event.event_type)
     || "执行步骤";
 }
 
 function eventSummary(event: RunProgressEvent): string {
   const payload = asRecord(event.payload);
-  return cleanString(payload.display_summary) || cleanString(event.detail);
+  const summary = cleanString(payload.display_summary) || cleanString(event.detail);
+  return isRoundCounterCopy(summary) ? "" : summary;
 }
 
 function statusTone(status: string): ActivityDetail["tone"] {
@@ -678,11 +693,17 @@ function statusTone(status: string): ActivityDetail["tone"] {
   return "info";
 }
 
-function progressWarnings(block: ChatToolBlock, toolCallId: string): TurnWarning[] {
+function progressWarnings(
+  block: ChatToolBlock,
+  toolCallId: string,
+  ledger: ProtocolIncidentLedger,
+): TurnWarning[] {
   const events = block.runProgress?.events ?? [];
   return events.flatMap((event) => {
     const status = cleanString(event.status).toLowerCase();
     if (!["error", "failed", "blocked", "cancelled"].includes(status)) return [];
+    // A protocol incident that the backend recovered is not a current failure.
+    if (isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), ledger)) return [];
     const text = eventSummary(event) || eventTitle(event);
     const item = warning(`${toolCallId}:event-warning:${event.seq}`, text, status === "cancelled" ? "warning" : "error", {
       status,
@@ -691,26 +712,36 @@ function progressWarnings(block: ChatToolBlock, toolCallId: string): TurnWarning
   });
 }
 
-function progressDetails(block: ChatToolBlock, toolCallId: string): ActivityDetail[] {
+function progressDetails(
+  block: ChatToolBlock,
+  toolCallId: string,
+  ledger: ProtocolIncidentLedger,
+): ActivityDetail[] {
   const events = block.runProgress?.events ?? [];
   return events.slice(-8).flatMap((event) => {
     const status = cleanString(event.status).toLowerCase();
+    const recovered = isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), ledger);
     const item = detail(
       `${toolCallId}:event:${event.seq}`,
       eventTitle(event),
       eventSummary(event),
       status,
-      statusTone(status),
+      recovered ? "info" : statusTone(status),
     );
     return item ? [item] : [];
   });
 }
 
-function traceWarnings(parsed: RunSkillResultPayload | null, toolCallId: string): TurnWarning[] {
+function traceWarnings(
+  parsed: RunSkillResultPayload | null,
+  toolCallId: string,
+  ledger: ProtocolIncidentLedger,
+): TurnWarning[] {
   return traceSteps(parsed).flatMap((step, index) => {
     const status = cleanString(step.status).toLowerCase();
     const code = cleanString(step.code) || cleanString(step.error_code);
     if (status !== "failed" && status !== "error" && !code) return [];
+    if (isRecoveredProtocolMarker(protocolIncidentMarkerFromTraceStep(step), ledger)) return [];
     const text = cleanString(step.safety_summary)
       || cleanString(step.display_summary)
       || cleanString(step.detail)
@@ -728,7 +759,11 @@ function traceWarnings(parsed: RunSkillResultPayload | null, toolCallId: string)
   });
 }
 
-function traceDetails(parsed: RunSkillResultPayload | null, toolCallId: string): ActivityDetail[] {
+function traceDetails(
+  parsed: RunSkillResultPayload | null,
+  toolCallId: string,
+  ledger: ProtocolIncidentLedger,
+): ActivityDetail[] {
   return traceSteps(parsed).slice(-8).flatMap((step, index) => {
     const status = cleanString(step.status).toLowerCase();
     const tool = cleanString(step.tool) || cleanString(step.name) || `步骤 ${index + 1}`;
@@ -736,24 +771,54 @@ function traceDetails(parsed: RunSkillResultPayload | null, toolCallId: string):
       || cleanString(step.display_summary)
       || cleanString(step.detail)
       || cleanString(step.url);
-    const item = detail(`${toolCallId}:trace:${index}`, tool, summary, status, statusTone(status));
+    const recovered = isRecoveredProtocolMarker(protocolIncidentMarkerFromTraceStep(step), ledger);
+    const item = detail(
+      `${toolCallId}:trace:${index}`,
+      tool,
+      summary,
+      status,
+      recovered ? "info" : statusTone(status),
+    );
     return item ? [item] : [];
   });
 }
 
-function parsedWarnings(parsed: RunSkillResultPayload | null, toolCallId: string): TurnWarning[] {
+/**
+ * String warnings the backend appends for every protocol incident. They carry no
+ * incident id of their own, so they can only be dropped when the ledger proves
+ * every protocol marker in this run was identified and recovered — then the
+ * neutral "已自动恢复" detail replaces them. If any marker is unrecovered, or is a
+ * historical record with no id, the strings stay: they are the only surviving
+ * report of that failure.
+ */
+const PROTOCOL_INCIDENT_WARNING = /^(tool_runtime_protocol_error\b|tool_call_protocol_recovered$)/;
+
+function parsedWarnings(
+  parsed: RunSkillResultPayload | null,
+  toolCallId: string,
+  ledger: ProtocolIncidentLedger,
+): TurnWarning[] {
   const warnings = Array.isArray(parsed?.warnings) ? parsed!.warnings : [];
   return warnings.flatMap((item, index) => {
+    if (ledger.allRecovered && PROTOCOL_INCIDENT_WARNING.test(cleanString(item))) return [];
     const value = warning(`${toolCallId}:warning:${index}`, item);
     return value ? [value] : [];
   });
 }
 
-function runStatusHints(block: ChatToolBlock, parsed: RunSkillResultPayload | null): ToolAnalysis["statusHints"] {
+function runStatusHints(
+  block: ChatToolBlock,
+  parsed: RunSkillResultPayload | null,
+  ledger: ProtocolIncidentLedger,
+): ToolAnalysis["statusHints"] {
   const status = cleanString(block.runProgress?.status).toLowerCase();
-  const events = block.runProgress?.events ?? [];
+  const events = (block.runProgress?.events ?? []).filter(
+    (event) => !isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), ledger),
+  );
   const eventStatuses = events.map((event) => cleanString(event.status).toLowerCase());
-  const trace = traceSteps(parsed);
+  const trace = traceSteps(parsed).filter(
+    (step) => !isRecoveredProtocolMarker(protocolIncidentMarkerFromTraceStep(step), ledger),
+  );
   const traceStatuses = trace.map((step) => cleanString(step.status).toLowerCase());
   return {
     running: isRunningInvocation(block),
@@ -793,18 +858,28 @@ function analyzeTool(
   const runId = cleanString(parsed?.run_id) || cleanString(panelData?.storedArtifact?.runId) || cleanString(preview?.runId);
   const formattedOutput = typeof parsed?.output === "string" ? parsed.output : "";
   const formattedOutputType = getRunSkillOutputDisplayType(parsed);
+  // One ledger per tool call reconciles progress events and persisted trace
+  // steps, so the live stream and a page refresh reach the same verdict.
+  const incidents = buildProtocolIncidentLedger({
+    events: block.runProgress?.events ?? [],
+    traceSteps: traceSteps(parsed),
+  });
   const warnings = uniqueByKey([
-    ...parsedWarnings(parsed, toolCallId),
-    ...traceWarnings(parsed, toolCallId),
-    ...progressWarnings(block, toolCallId),
+    ...parsedWarnings(parsed, toolCallId, incidents),
+    ...traceWarnings(parsed, toolCallId, incidents),
+    ...progressWarnings(block, toolCallId, incidents),
   ]);
+  const recoveredDetail = incidents.allRecovered
+    ? detail(`${toolCallId}:protocol-recovered`, "已自动恢复", "内部重试后已继续执行", "done", "info")
+    : null;
   const details = isDefaultAgentChatInline
     ? []
     : uniqueByKey([
-        ...traceDetails(parsed, toolCallId),
-        ...progressDetails(block, toolCallId),
+        ...traceDetails(parsed, toolCallId, incidents),
+        ...progressDetails(block, toolCallId, incidents),
+        ...(recoveredDetail ? [recoveredDetail] : []),
       ]);
-  const statusHints = runStatusHints(block, parsed);
+  const statusHints = runStatusHints(block, parsed, incidents);
   const hasUsableResult = Boolean(
     panels.length > 0
     || artifacts.length > 0

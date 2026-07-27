@@ -2053,6 +2053,643 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.capability_library_service.list_capability_library")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_truncated_discovery_refines_into_cta_without_error_progress(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_library,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        """Broad query truncated → focused query → CTA is one control flow, not a failure."""
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import (
+            DEFAULT_AGENT_RUNTIME_ADAPTER,
+            DEFAULT_AGENT_SKILL_ID,
+            DEFAULT_AGENT_VERSION_ID,
+        )
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        focused_ids = [f"skill-{index}" for index in range(1, 7)]
+
+        def candidate(skill_id: str) -> dict:
+            return {
+                "skill_id": skill_id,
+                "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
+                "availability": {
+                    "can_launch": True,
+                    "can_auto_select": skill_id == "skill-3",
+                    "reason": None,
+                    "auto_select_reason": None if skill_id == "skill-3" else "not_enabled",
+                },
+                "resolved_version_id": f"version-{skill_id}",
+                "execution_route": "child_run",
+                "preferred_entry_shell": None,
+                "launch_contract": {},
+                "output_object_types": ["file"],
+            }
+
+        focused_items = [candidate(skill_id) for skill_id in focused_ids]
+
+        def library_side_effect(_conn, **kwargs):
+            query = kwargs.get("query")
+            if query == "PPT":
+                # Over the 20-candidate discovery ceiling: incomplete, not broken.
+                return {
+                    "items": [candidate(f"wide-{index}") for index in range(20)],
+                    "total": 25,
+                    "page": 1,
+                    "page_size": 20,
+                }
+            # Focused query, and the order-preserving revalidation projection.
+            return {"items": focused_items, "total": len(focused_items), "page": 1, "page_size": 20}
+
+        mock_library.side_effect = library_side_effect
+        rounds: list[int] = []
+
+        def llm_side_effect(_messages, _tools, **_kwargs):
+            rounds.append(len(rounds) + 1)
+            if len(rounds) == 1:
+                return {"content": "", "tool_calls": [_tool_call("list_skills", {"keyword": "PPT"}, call_id="call-wide")]}
+            if len(rounds) == 2:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("list_skills", {"keyword": "PPT 演示文稿"}, call_id="call-focused"),
+                    ],
+                }
+            if len(rounds) == 3:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("run_skill", {"skill_id": "skill-3", "input_text": "make a deck"}, call_id="call-run"),
+                    ],
+                }
+            raise AssertionError("host CTA must end the turn without another model round")
+
+        mock_call_llm.side_effect = llm_side_effect
+        mock_create_session.side_effect = AssertionError("discovery refinement must not start sandbox")
+        events: list[dict] = []
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-truncated-refinement",
+                system_prompt="system",
+                user_input="帮我做一个 PPT",
+                bound_files=[],
+                agent_policy={"max_steps": 6, "orchestration_tools_enabled": True},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                run_tool_context=RunToolContext.from_run(
+                    run_id="run-default-agent-truncated-refinement",
+                    user_id="member-1",
+                    role="member",
+                ),
+                progress_callback=events.append,
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(len(rounds), 3)
+        self.assertEqual(result["output"], "请选择一个能力继续。")
+
+        cta_indexes = [
+            index for index, event in enumerate(events)
+            if event["event_type"] == "capability_selection_required"
+        ]
+        self.assertEqual(len(cta_indexes), 1)
+        before_cta = events[: cta_indexes[0]]
+
+        # The truncated round is a running control event, never an error.
+        refinement = [
+            event for event in before_cta
+            if event["event_type"] == "capability_discovery_refinement"
+        ]
+        self.assertEqual(len(refinement), 1)
+        self.assertEqual(refinement[0]["status"], "running")
+        self.assertEqual(refinement[0]["payload"]["code"], "capability_discovery_truncated")
+        self.assertTrue(refinement[0]["payload"]["control_transfer"])
+        self.assertEqual(refinement[0]["payload"]["budget"]["list_skills_calls"], 1)
+        self.assertEqual(refinement[0]["payload"]["budget"]["max_list_skills_calls"], 2)
+
+        self.assertEqual([event for event in before_cta if event["status"] == "error"], [])
+        self.assertEqual(
+            [event for event in before_cta if event["event_type"] == "tool_call_failed"], []
+        )
+
+        # No sandbox, task, file, child run or artifact side effect happened.
+        mock_create_session.assert_not_called()
+        forbidden_prefixes = ("sandbox", "task_", "child_skill", "artifact")
+        self.assertEqual(
+            [
+                event["event_type"] for event in events
+                if event["event_type"].startswith(forbidden_prefixes)
+            ],
+            [],
+        )
+        self.assertEqual(result["artifacts"], [])
+
+        truncated_steps = [
+            step for step in result["trace"]["steps"]
+            if step.get("capability_discovery_refinement_pending")
+        ]
+        self.assertEqual(len(truncated_steps), 1)
+        self.assertEqual(truncated_steps[0]["tool"], "list_skills")
+        self.assertNotIn("status", truncated_steps[0])
+
+        selection_events = [
+            event for event in events if event["event_type"] == "capability_selection_required"
+        ]
+        self.assertEqual(
+            [item["skill_id"] for item in selection_events[0]["payload"]["selection"]["candidates"]],
+            focused_ids,
+        )
+
+    def test_discovery_refinement_is_pending_only_while_a_query_remains(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _discovery_refinement_pending
+
+        def payload(code: str, used: int, allowed: int) -> dict:
+            return {
+                "ok": False,
+                "code": code,
+                "budget": {"list_skills_calls": used, "max_list_skills_calls": allowed},
+            }
+
+        for code in ("capability_discovery_truncated", "capability_discovery_empty"):
+            self.assertTrue(_discovery_refinement_pending(payload(code, 1, 2)), code)
+            # Budget spent: the same code is a real failure again.
+            self.assertFalse(_discovery_refinement_pending(payload(code, 2, 2)), code)
+        # A repeat guard or a real query exception is never a refinement request.
+        self.assertFalse(_discovery_refinement_pending(payload("list_skills_repeat_limit", 1, 2)))
+        self.assertFalse(_discovery_refinement_pending({"ok": False, "error": "查询技能失败: RuntimeError"}))
+        self.assertFalse(
+            _discovery_refinement_pending({"ok": True, "code": "capability_discovery_truncated"})
+        )
+        self.assertFalse(_discovery_refinement_pending({"ok": False, "code": "capability_discovery_empty"}))
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.capability_library_service.list_capability_library")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_discovery_guard_defers_task_and_file_tools_without_error_progress(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_library,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        """Staging a task or listing files before discovery is deferred, not failed."""
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import (
+            DEFAULT_AGENT_RUNTIME_ADAPTER,
+            DEFAULT_AGENT_SKILL_ID,
+            DEFAULT_AGENT_VERSION_ID,
+        )
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        mock_library.return_value = {"items": [], "total": 0, "page": 1, "page_size": 20}
+        rounds: list[int] = []
+
+        def llm_side_effect(_messages, _tools, **_kwargs):
+            rounds.append(len(rounds) + 1)
+            if len(rounds) == 1:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("task_create", {"subject": "做一份报告", "description": "先规划"}, call_id="call-task"),
+                        _tool_call("list_files", {"path": "/work"}, call_id="call-list-files"),
+                    ],
+                }
+            return {"content": "我需要先确认可用能力。", "tool_calls": []}
+
+        mock_call_llm.side_effect = llm_side_effect
+        mock_create_session.side_effect = AssertionError("discovery guard must not start sandbox")
+        events: list[dict] = []
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-discovery-guard",
+                system_prompt="system",
+                user_input="帮我做一份报告",
+                bound_files=[],
+                agent_policy={
+                    "max_steps": 6,
+                    "orchestration_tools_enabled": True,
+                    "task_tools_enabled": True,
+                },
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                run_tool_context=RunToolContext.from_run(
+                    run_id="run-default-agent-discovery-guard",
+                    user_id="member-1",
+                    role="member",
+                ),
+                progress_callback=events.append,
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "我需要先确认可用能力。")
+
+        # Neither tool ran: no task record, no sandbox.
+        self.assertEqual(result["trace"].get("tasks", []), [])
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        mock_create_session.assert_not_called()
+
+        guarded_steps = [
+            step for step in result["trace"]["steps"]
+            if step.get("tool") in {"task_create", "list_files"}
+        ]
+        self.assertEqual([step["tool"] for step in guarded_steps], ["task_create", "list_files"])
+        for step in guarded_steps:
+            self.assertTrue(step["capability_discovery_diverted"], step["tool"])
+            self.assertIn("capability_discovery_required", str(step.get("result_preview") or ""))
+            self.assertNotIn("status", step)
+
+        # The guard is a running control event, never a tool failure.
+        guard_events = [
+            event for event in events if event["event_type"] == "capability_discovery_required"
+        ]
+        self.assertEqual([event["status"] for event in guard_events], ["running", "running"])
+        self.assertEqual(
+            [event["payload"]["tool"] for event in guard_events], ["task_create", "list_files"]
+        )
+        self.assertEqual([event for event in events if event["status"] == "error"], [])
+        self.assertEqual(
+            [event for event in events if event["event_type"] == "tool_call_failed"], []
+        )
+        self.assertEqual(
+            [event for event in events if event["event_type"].startswith("agent_task_")], []
+        )
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.capability_library_service.list_capability_library")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_delivered_discovery_still_defers_task_and_sandbox_tools_until_selection(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_library,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        """Reproduces the observed PPT turn: 6 candidates delivered, then the model
+        stages work anyway. Delivery is not a decision, so nothing may execute
+        before the user picks: no task record, no sandbox, no child, no artifact.
+        """
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import (
+            DEFAULT_AGENT_RUNTIME_ADAPTER,
+            DEFAULT_AGENT_SKILL_ID,
+            DEFAULT_AGENT_VERSION_ID,
+        )
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        candidate_ids = [f"ppt-skill-{index}" for index in range(1, 7)]
+
+        def candidate(skill_id: str) -> dict:
+            return {
+                "skill_id": skill_id,
+                "display": {"name": f"PPT {skill_id}", "description": "Candidate"},
+                "availability": {
+                    "can_launch": True,
+                    "can_auto_select": False,
+                    "reason": None,
+                    "auto_select_reason": "not_enabled",
+                },
+                "resolved_version_id": f"version-{skill_id}",
+                "execution_route": "child_run",
+                "preferred_entry_shell": None,
+                "launch_contract": {},
+                "output_object_types": ["file"],
+            }
+
+        items = [candidate(skill_id) for skill_id in candidate_ids]
+        mock_library.return_value = {
+            "items": items,
+            "total": len(items),
+            "page": 1,
+            "page_size": 20,
+        }
+        rounds: list[int] = []
+
+        def llm_side_effect(_messages, _tools, **_kwargs):
+            rounds.append(len(rounds) + 1)
+            if len(rounds) == 1:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("list_skills", {"keyword": "PPT 演示文稿"}, call_id="call-list-skills"),
+                    ],
+                }
+            if len(rounds) == 2:
+                # Discovery is delivered in this round; the model starts working
+                # instead of committing an execution path.
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("task_create", {"subject": "做 PPT", "description": "先规划"}, call_id="call-task-create"),
+                        _tool_call("task_update", {"task_id": "task-1", "status": "in_progress"}, call_id="call-task-update"),
+                        _tool_call("list_files", {"path": "/work"}, call_id="call-list-files"),
+                    ],
+                }
+            if len(rounds) == 3:
+                return {"content": "我先整理一下要点。", "tool_calls": []}
+            raise AssertionError("host CTA must end the turn without another model round")
+
+        mock_call_llm.side_effect = llm_side_effect
+        mock_create_session.side_effect = AssertionError(
+            "no sandbox may start before the user selects a capability"
+        )
+        events: list[dict] = []
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-delivered-guard",
+                system_prompt="system",
+                user_input="把刚才的答案做成 PPT",
+                bound_files=[],
+                agent_policy={
+                    "max_steps": 6,
+                    "orchestration_tools_enabled": True,
+                    "task_tools_enabled": True,
+                },
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                run_tool_context=RunToolContext.from_run(
+                    run_id="run-default-agent-delivered-guard",
+                    user_id="member-1",
+                    role="member",
+                ),
+                progress_callback=events.append,
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(len(rounds), 3)
+        self.assertEqual(result["output"], "请选择一个能力继续。")
+
+        cta_indexes = [
+            index for index, event in enumerate(events)
+            if event["event_type"] == "capability_selection_required"
+        ]
+        self.assertEqual(len(cta_indexes), 1)
+        self.assertEqual(
+            [
+                item["skill_id"]
+                for item in events[cta_indexes[0]]["payload"]["selection"]["candidates"]
+            ],
+            candidate_ids,
+        )
+
+        # Zero task record, zero sandbox, zero child run, zero artifact before
+        # the CTA — the whole point of the completion condition.
+        self.assertEqual(result["trace"].get("tasks", []), [])
+        self.assertIs(result["trace"]["sandbox_started"], False)
+        mock_create_session.assert_not_called()
+        self.assertEqual(result["artifacts"], [])
+        before_cta = events[: cta_indexes[0]]
+        self.assertEqual(
+            [
+                event["event_type"] for event in before_cta
+                if event["event_type"].startswith(("sandbox", "agent_task_", "child_skill", "artifact"))
+            ],
+            [],
+        )
+
+        guarded_steps = [
+            step for step in result["trace"]["steps"]
+            if step.get("tool") in {"task_create", "task_update", "list_files"}
+        ]
+        self.assertEqual(
+            [step["tool"] for step in guarded_steps],
+            ["task_create", "task_update", "list_files"],
+        )
+        for step in guarded_steps:
+            self.assertTrue(step["capability_discovery_diverted"], step["tool"])
+            self.assertIn("capability_discovery_required", str(step.get("result_preview") or ""))
+            self.assertNotIn("status", step)
+
+        # Diversion after delivery is still running/info on the same bounded
+        # capability-decision budget, never a tool failure.
+        guard_events = [
+            event for event in events if event["event_type"] == "capability_discovery_required"
+        ]
+        self.assertEqual([event["status"] for event in guard_events], ["running"] * 3)
+        self.assertEqual(
+            [event["payload"]["tool"] for event in guard_events],
+            ["task_create", "task_update", "list_files"],
+        )
+        self.assertEqual([event for event in events if event["status"] == "error"], [])
+        self.assertEqual(
+            [event for event in events if event["event_type"] == "tool_call_failed"], []
+        )
+        self.assertIn("capability_decision_host_recovery", result["warnings"])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.capability_library_service.list_capability_library")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_committed_native_path_reopens_task_and_sandbox_tools(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_library,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        """The gate defers work, it does not forbid it: once the turn actually
+        commits to native execution, task and sandbox tools run normally."""
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import (
+            DEFAULT_AGENT_RUNTIME_ADAPTER,
+            DEFAULT_AGENT_SKILL_ID,
+            DEFAULT_AGENT_VERSION_ID,
+        )
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        candidate = {
+            "skill_id": "skill-1",
+            "display": {"name": "Capability One", "description": "Create an artifact"},
+            "availability": {
+                "can_launch": True,
+                "can_auto_select": False,
+                "reason": None,
+                "auto_select_reason": "not_enabled",
+            },
+            "resolved_version_id": "version-1",
+            "execution_route": "child_run",
+            "preferred_entry_shell": None,
+            "launch_contract": {},
+            "output_object_types": ["file"],
+        }
+        mock_library.return_value = {"items": [candidate], "total": 1, "page": 1, "page_size": 20}
+        rounds: list[int] = []
+
+        def llm_side_effect(_messages, _tools, **_kwargs):
+            rounds.append(len(rounds) + 1)
+            if len(rounds) == 1:
+                return {
+                    "content": "",
+                    "tool_calls": [_tool_call("list_skills", {"keyword": "报告"}, call_id="call-list")],
+                }
+            if len(rounds) == 2:
+                # Delivered, but nothing decided yet: deferred.
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("task_create", {"subject": "写报告", "description": "规划"}, call_id="call-task-early"),
+                    ],
+                }
+            if len(rounds) == 3:
+                # Native execution is the decision.
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("write_file", {"path": "/output/result.txt", "content": "report"}, call_id="call-write"),
+                    ],
+                }
+            if len(rounds) == 4:
+                return {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("task_create", {"subject": "写报告", "description": "规划"}, call_id="call-task-late"),
+                        _tool_call("list_files", {"path": "/output"}, call_id="call-list-files"),
+                    ],
+                }
+            return {"content": "done", "tool_calls": []}
+
+        mock_call_llm.side_effect = llm_side_effect
+        session = _FakeToolRuntimeSession()
+        mock_create_session.return_value = session
+        events: list[dict] = []
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-native-commit",
+                system_prompt="system",
+                user_input="帮我写一份报告",
+                bound_files=[],
+                agent_policy={
+                    "max_steps": 8,
+                    "orchestration_tools_enabled": True,
+                    "task_tools_enabled": True,
+                },
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                run_tool_context=RunToolContext.from_run(
+                    run_id="run-default-agent-native-commit",
+                    user_id="member-1",
+                    role="member",
+                ),
+                progress_callback=events.append,
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertEqual(session.write_calls, [("/output/result.txt", "report", False)])
+
+        diverted = [
+            step for step in result["trace"]["steps"]
+            if step.get("capability_discovery_diverted")
+        ]
+        self.assertEqual([step["tool"] for step in diverted], ["task_create"])
+
+        # After the commit the same tools execute: one task record exists and the
+        # sandbox listing returned a result.
+        tasks = result["trace"].get("tasks", [])
+        self.assertEqual([task["subject"] for task in tasks], ["写报告"])
+        late_steps = [
+            step for step in result["trace"]["steps"]
+            if step.get("tool") in {"task_create", "list_files"}
+            and not step.get("capability_discovery_diverted")
+        ]
+        self.assertEqual([step["tool"] for step in late_steps], ["task_create", "list_files"])
+        for step in late_steps:
+            self.assertNotIn("capability_discovery_required", str(step.get("result_preview") or ""))
+        self.assertEqual(
+            [event for event in events if event["event_type"] == "tool_call_failed"], []
+        )
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.capability_library_service.list_capability_library")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
     def test_default_agent_implicit_run_skill_on_six_candidates_emits_host_cta_without_child(
         self,
         mock_settings,
@@ -6291,6 +6928,31 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("tool_call_protocol_error", event_types)
         self.assertIn("tool_call_protocol_retry", event_types)
         self.assertIn("tool_call_protocol_recovered", event_types)
+
+        # One recovery cycle: error, retry and recovery are correlated by a single
+        # incident id across both progress events and the persisted trace, so a
+        # client can tell "recovered" from "still broken" without guessing.
+        cycle_types = {
+            "tool_call_protocol_error",
+            "tool_call_protocol_retry",
+            "tool_call_protocol_recovered",
+        }
+        event_ids = {
+            event["event_type"]: str(event["payload"].get("protocol_incident_id") or "")
+            for event in events
+            if event["event_type"] in cycle_types
+        }
+        self.assertEqual(set(event_ids), cycle_types)
+        self.assertEqual(len(set(event_ids.values())), 1)
+        incident_id = next(iter(event_ids.values()))
+        self.assertTrue(incident_id)
+        trace_ids = {
+            step["tool"]: str(step.get("protocol_incident_id") or "")
+            for step in result["trace"]["steps"]
+            if step.get("tool") in cycle_types
+        }
+        self.assertEqual(set(trace_ids), cycle_types)
+        self.assertEqual(set(trace_ids.values()), {incident_id})
         mock_create_session.assert_not_called()
 
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
@@ -6367,6 +7029,30 @@ class TestToolRuntimeRunner(unittest.TestCase):
             self.assertFalse(any(msg.get("tool_calls") for msg in retry_messages))
             self.assertFalse(any(msg.get("role") == "tool" for msg in retry_messages))
         self.assertIn("tool_call_protocol_exhausted", [event["event_type"] for event in events])
+
+        # An exhausted cycle is still one cycle: every error/retry/exhausted record
+        # shares its id, and nothing ever closes it as recovered.
+        cycle_ids = {
+            str(event["payload"].get("protocol_incident_id") or "")
+            for event in events
+            if event["event_type"].startswith("tool_call_protocol_")
+        }
+        self.assertEqual(len(cycle_ids), 1)
+        incident_id = next(iter(cycle_ids))
+        self.assertTrue(incident_id)
+        exhausted_steps = [
+            step for step in ctx.exception.partial_trace["steps"]
+            if step.get("tool") == "tool_call_protocol_exhausted"
+        ]
+        self.assertEqual(len(exhausted_steps), 1)
+        self.assertEqual(exhausted_steps[0]["protocol_incident_id"], incident_id)
+        self.assertEqual(
+            [
+                event["event_type"] for event in events
+                if event["event_type"] == "tool_call_protocol_recovered"
+            ],
+            [],
+        )
         mock_create_session.assert_not_called()
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
@@ -6385,6 +7071,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
         mock_persist,
     ):
         from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        events: list[dict] = []
 
         with tempfile.TemporaryDirectory() as tmpdir:
             staged_root = Path(tmpdir)
@@ -6449,6 +7137,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 bound_files=[],
                 agent_policy={"max_steps": 5},
                 version_meta={"bundle_root_path": "/bundle"},
+                progress_callback=events.append,
             )
 
         self.assertEqual(result["output"], "done")
@@ -6458,6 +7147,32 @@ class TestToolRuntimeRunner(unittest.TestCase):
             ("/work/data.txt", 12000, 1),
             ("/work/data.txt", 12000, 2),
         ])
+
+        # Three independent cycles: the id is stable inside a cycle and a new one
+        # is issued after each recovery, so a later failure cannot be silenced by
+        # an earlier recovery.
+        cycles: list[tuple[str, str]] = []
+        pending: str | None = None
+        for step in result["trace"]["steps"]:
+            incident_id = str(step.get("protocol_incident_id") or "")
+            if step.get("tool") == "protocol_error":
+                self.assertTrue(incident_id)
+                pending = incident_id
+            elif step.get("tool") == "tool_call_protocol_recovered":
+                self.assertIsNotNone(pending)
+                cycles.append((pending or "", incident_id))
+                pending = None
+        self.assertEqual(len(cycles), 3)
+        for error_id, recovered_id in cycles:
+            self.assertEqual(error_id, recovered_id)
+        self.assertEqual(len({error_id for error_id, _ in cycles}), 3)
+
+        recovered_event_ids = [
+            str(event["payload"].get("protocol_incident_id") or "")
+            for event in events
+            if event["event_type"] == "tool_call_protocol_recovered"
+        ]
+        self.assertEqual(recovered_event_ids, [recovered_id for _, recovered_id in cycles])
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")

@@ -906,6 +906,220 @@ test("failed without usable content becomes the failure primary content", () => 
   assert(view.primaryContent.kind === "failure");
 });
 
+function protocolIncidentMessage(options: {
+  id: string;
+  traceSteps: Record<string, unknown>[];
+  warnings: string[];
+  events: RunProgressState["events"];
+  progressStatus?: string;
+}): { message: MessageLike; progress: Record<string, RunProgressState> } {
+  return {
+    message: {
+      id: options.id,
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-invocation",
+          toolInvocation: {
+            toolCallId: "tool-1",
+            toolName: "default_agent",
+            state: "result",
+            result: toolResult({
+              trace: { steps: options.traceSteps },
+              warnings: options.warnings,
+            }),
+          },
+        },
+        { type: "text", text: "已整理完整结果，请在面板中查看。" },
+      ],
+    },
+    progress: {
+      "tool-1": {
+        runId: "run-1",
+        status: options.progressStatus ?? "success",
+        events: options.events,
+      },
+    },
+  };
+}
+
+function protocolEvent(seq: number, eventType: string, incidentId?: string) {
+  return {
+    seq,
+    event_type: eventType,
+    status: eventType === "tool_call_protocol_recovered" ? "done" : "error",
+    label: "协议",
+    detail: eventType === "tool_call_protocol_recovered"
+      ? "模型已返回合法工具参数"
+      : "模型返回的工具参数不完整，正在安全恢复",
+    payload: incidentId ? { protocol_incident_id: incidentId } : {},
+  };
+}
+
+function detailByKey(view: ReturnType<typeof derive>, key: string) {
+  return view.activityDetails.find((item) => item.key === key);
+}
+
+test("a recovered protocol incident keeps the turn successful and shows one neutral detail", () => {
+  const { message, progress } = protocolIncidentMessage({
+    id: "m-protocol-recovered",
+    traceSteps: [
+      { tool: "tool_call_protocol_error", code: "invalid_json_arguments", protocol_incident_id: "pi-1" },
+      { tool: "tool_call_protocol_retry", retry: 1, protocol_incident_id: "pi-1" },
+      { tool: "tool_call_protocol_recovered", retries: 1, protocol_incident_id: "pi-1" },
+      { tool: "write_file", status: "success", display_summary: "已写入结果" },
+    ],
+    warnings: ["tool_runtime_protocol_error:invalid_json_arguments", "tool_call_protocol_recovered"],
+    events: [
+      protocolEvent(1, "tool_call_protocol_error", "pi-1"),
+      protocolEvent(2, "tool_call_protocol_retry", "pi-1"),
+      protocolEvent(3, "tool_call_protocol_recovered", "pi-1"),
+    ],
+  });
+  const view = derive(message, { progress });
+
+  assert(view.status === "success", `unexpected status: ${view.status}`);
+  assert(view.warnings.length === 0, `unexpected warnings: ${JSON.stringify(view.warnings)}`);
+  assert(view.activityDetails.every((item) => item.tone !== "error"), "recovered incident must not be red");
+  assert(
+    view.activityDetails.some((item) => item.key === "tool-1:protocol-recovered" && item.title === "已自动恢复"),
+    "expected the neutral recovered detail",
+  );
+});
+
+test("two protocol incidents keep only the unrecovered one red", () => {
+  const { message, progress } = protocolIncidentMessage({
+    id: "m-protocol-two-incidents",
+    traceSteps: [
+      { tool: "tool_call_protocol_error", code: "invalid_json_arguments", protocol_incident_id: "pi-1" },
+      { tool: "tool_call_protocol_recovered", retries: 1, protocol_incident_id: "pi-1" },
+      { tool: "tool_call_protocol_error", code: "invalid_json_arguments", protocol_incident_id: "pi-2" },
+      { tool: "tool_call_protocol_exhausted", code: "tool_call_protocol_exhausted", protocol_incident_id: "pi-2" },
+    ],
+    warnings: ["tool_runtime_protocol_error:invalid_json_arguments", "tool_call_protocol_recovered"],
+    events: [
+      protocolEvent(1, "tool_call_protocol_error", "pi-1"),
+      protocolEvent(2, "tool_call_protocol_recovered", "pi-1"),
+      protocolEvent(3, "tool_call_protocol_error", "pi-2"),
+      protocolEvent(4, "tool_call_protocol_exhausted", "pi-2"),
+    ],
+  });
+  const view = derive(message, { progress });
+
+  assert(view.status === "partial_success", `unexpected status: ${view.status}`);
+  // First cycle stays neutral; only the second cycle is reported as a failure.
+  const warningKeys = view.warnings.map((item) => item.key);
+  assert(!warningKeys.includes("tool-1:trace-warning:0"), "recovered error step must not warn");
+  assert(!warningKeys.includes("tool-1:trace-warning:1"), "recovered step must not warn");
+  assert(!warningKeys.includes("tool-1:event-warning:1"), "recovered event must not warn");
+  assert(warningKeys.includes("tool-1:trace-warning:2"), "unrecovered error step must warn");
+  assert(warningKeys.includes("tool-1:trace-warning:3"), "exhausted step must warn");
+  assert(warningKeys.includes("tool-1:event-warning:3"), "unrecovered event must warn");
+  assert(warningKeys.includes("tool-1:event-warning:4"), "exhausted event must warn");
+  assert(detailByKey(view, "tool-1:event:1")?.tone === "info", "recovered event must be neutral");
+  assert(detailByKey(view, "tool-1:event:3")?.tone === "error", "unrecovered event must be red");
+  assert(!view.activityDetails.some((item) => item.key === "tool-1:protocol-recovered"), "not all recovered");
+  assert(
+    view.warnings.some((item) => item.text.includes("tool_call_protocol_exhausted")),
+    `expected the unrecovered incident to be reported: ${JSON.stringify(view.warnings)}`,
+  );
+});
+
+test("a legacy protocol incident without an id stays a reported partial success", () => {
+  const { message, progress } = protocolIncidentMessage({
+    id: "m-protocol-legacy",
+    traceSteps: [
+      { tool: "tool_call_protocol_error", code: "invalid_json_arguments" },
+      { tool: "tool_call_protocol_recovered", retries: 1 },
+    ],
+    warnings: ["tool_runtime_protocol_error:invalid_json_arguments", "tool_call_protocol_recovered"],
+    events: [
+      protocolEvent(1, "tool_call_protocol_error"),
+      protocolEvent(2, "tool_call_protocol_recovered"),
+    ],
+  });
+  const view = derive(message, { progress });
+
+  assert(view.status === "partial_success", `unexpected status: ${view.status}`);
+  assert(
+    view.warnings.some((item) => item.text === "tool_runtime_protocol_error:invalid_json_arguments"),
+    `legacy string warning must survive: ${JSON.stringify(view.warnings)}`,
+  );
+  assert(!view.activityDetails.some((item) => item.key === "tool-1:protocol-recovered"), "no id means no recovery claim");
+  const legacyWarningKeys = view.warnings.map((item) => item.key);
+  assert(legacyWarningKeys.includes("tool-1:trace-warning:0"), "legacy error step still warns");
+  assert(legacyWarningKeys.includes("tool-1:event-warning:1"), "legacy error event still warns");
+  assert(detailByKey(view, "tool-1:event:1")?.tone === "error", "legacy error event stays red");
+});
+
+test("a recovered incident and a legacy no-id incident together stay reported", () => {
+  const { message, progress } = protocolIncidentMessage({
+    id: "m-protocol-mixed-legacy",
+    traceSteps: [
+      { tool: "tool_call_protocol_error", code: "invalid_json_arguments", protocol_incident_id: "pi-1" },
+      { tool: "tool_call_protocol_recovered", retries: 1, protocol_incident_id: "pi-1" },
+      // Persisted before ids existed: nothing may pair it with a recovery.
+      { tool: "tool_call_protocol_error", code: "invalid_json_arguments" },
+    ],
+    warnings: ["tool_runtime_protocol_error:invalid_json_arguments", "tool_call_protocol_recovered"],
+    events: [
+      protocolEvent(1, "tool_call_protocol_error", "pi-1"),
+      protocolEvent(2, "tool_call_protocol_recovered", "pi-1"),
+      protocolEvent(3, "tool_call_protocol_error"),
+    ],
+  });
+  const view = derive(message, { progress });
+
+  assert(view.status === "partial_success", `unexpected status: ${view.status}`);
+  assert(
+    view.warnings.some((item) => item.text === "tool_runtime_protocol_error:invalid_json_arguments"),
+    `legacy string warning must not be suppressed: ${JSON.stringify(view.warnings)}`,
+  );
+  const mixedWarningKeys = view.warnings.map((item) => item.key);
+  assert(!mixedWarningKeys.includes("tool-1:trace-warning:0"), "the identified cycle is still recovered");
+  assert(!mixedWarningKeys.includes("tool-1:event-warning:1"), "the identified cycle is still recovered");
+  assert(mixedWarningKeys.includes("tool-1:trace-warning:2"), "the legacy error must still be reported");
+  assert(mixedWarningKeys.includes("tool-1:event-warning:3"), "the legacy event must still be reported");
+  assert(detailByKey(view, "tool-1:event:1")?.tone === "info", "the identified cycle is neutral");
+  assert(detailByKey(view, "tool-1:event:3")?.tone === "error", "the legacy error event stays red");
+});
+
+test("legacy round-counter copy never reaches Chat activity details", () => {
+  const { message, progress } = protocolIncidentMessage({
+    id: "m-round-counter",
+    traceSteps: [{ tool: "write_file", status: "success", display_summary: "已写入结果" }],
+    warnings: [],
+    events: [
+      {
+        seq: 1,
+        event_type: "llm_round_started",
+        status: "running",
+        label: "第 3 轮",
+        payload: { round: 3, display_title: "正在规划下一步", display_summary: "第 3 轮" },
+      },
+      {
+        seq: 2,
+        event_type: "llm_wait",
+        status: "running",
+        label: "第 4 轮思考中",
+        detail: "已执行 2 步代码，等待模型响应",
+        payload: { iteration: 4 },
+      },
+    ],
+  });
+  const view = derive(message, { progress });
+
+  const roundStarted = detailByKey(view, "tool-1:event:1");
+  assert(roundStarted?.title === "正在规划下一步", `unexpected title: ${roundStarted?.title}`);
+  assert(roundStarted?.summary === undefined, `round counter leaked: ${roundStarted?.summary}`);
+  const llmWait = detailByKey(view, "tool-1:event:2");
+  assert(llmWait?.title === "正在思考…", `unexpected title: ${llmWait?.title}`);
+  assert(
+    !JSON.stringify(view.activityDetails).includes("轮"),
+    `round counter leaked into activity details: ${JSON.stringify(view.activityDetails)}`,
+  );
+});
+
 if (failed > 0) {
   console.error(`${failed} failed, ${passed} passed`);
   process.exit(1);
