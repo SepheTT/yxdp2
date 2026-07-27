@@ -6,7 +6,8 @@
 >   - `8aefe68b fix: render table header paths as text in document_source chunks`
 >   - `461e6dc4 test: stop preflight test from writing into the shared retrieval index`
 > 计划沿革：v1~v11（`…-fix-plan-{,v3~v11}-2026-07-27.md`，保留为 review ledger）
-> 复核：Codex closure-only round-9 判 CHANGES REQUIRED（2 P1），已全部关闭，见 §7
+> 复核：Codex closure-only round-9 判 CHANGES REQUIRED（2 P1）→ 已全部关闭（见 §7）→ round-10 判 **APPROVE，分支可合并**。round-10 的三条 P2 均为 Later（L11 / L7 / 见 §5），不阻塞
+> 合并状态：**未合并**，等待用户明确指示
 
 ## 1. 根因
 
@@ -168,6 +169,7 @@ PG 314 / Qdrant 314    Qdrant\PG = 0    PG\Qdrant = 0
 | L7 | receipt 解析失败安全：`json.loads` 结果非 dict 时 `receipt.get` 抛 `AttributeError`；`chunk_count` 非数字时 `int()` 抛 `ValueError` |
 | L8 | 投影层类型边界：`header_path_json` 元素定义 `TypedDict`、收窄 `_header_label` 签名。`_compact(value: Any)` 的 `Any` 是本 bug 入口。参考 Docling `SerializationResult`、Unstructured `element.text` / `metadata.text_as_html` 分离——用类型而非纪律阻止结构对象流入文本口径 |
 | L10 | `SOURCE_PROJECTION_SCHEMA` → v2 + ensure schema gate。本轮不需要（投影已清空重建），仅服务未来投影版本治理 |
+| **L11** | **retry 的「完整 hybrid」未绑定 embedding identity** —— 与本轮已修的 F18 是同一类缺陷的另一面：receipt 的复用条件没有覆盖全部会让投影失效的维度。`upsert_document_source_semantic_chunks` 返回 `embedding_identity`（`vector_qdrant.py:454`），但 `index_document_source_run` 构造 receipt 时丢弃它（`document_source_retrieval_service.py:250-264`），retry 复用判定也不比较它；而语义搜索**按 `embedding_identity` 精确过滤**（`vector_qdrant.py:801`）。故 embedding model/revision/dimension 一旦变更，旧 identity 的向量会被搜索全部排除，retry 却仍可能答 `reused=true` 而永不重建。修法：receipt 落 `embedding_identity`，显式 retry 复用时与当前 `distilled_embedding_identity()` 精确比较，并补一条旧 identity 的反例测试。当前 314 个 payload 均为当前 identity，故不阻塞本次合并 |
 | — | `CLAUDE.md` 记录的测试命令 `python3 -m unittest …` 在当前环境不可运行，应改为 `PYTHONPATH=backend backend/.venv/bin/python -m unittest …` |
 
 ### 明确不做
