@@ -211,7 +211,14 @@ async function main() {
 
   const embeddedView = render(<Harness embedded />);
   const embeddedSearch = embeddedView.getByRole("searchbox", { name: "搜索任务" });
+  const embeddedActiveTask = embeddedView.getByRole("link", { name: /病例复盘/ });
   assert.match(embeddedSearch.className, /bg-transparent/);
+  assert.match(embeddedActiveTask.className, /bg-sidebar-accent/);
+  assert.doesNotMatch(embeddedActiveTask.className, /bg-surface-subtle/);
+  assert.match(
+    embeddedView.getByText("病例复盘").className,
+    /text-sidebar-accent-foreground/,
+  );
   assert.match(
     embeddedView.getByRole("button", { name: "加载更多" }).className,
     /hover:!text-sidebar-accent-foreground/,
@@ -229,6 +236,12 @@ async function main() {
   assert.match(source, /w-\[236px\]/);
   assert.match(source, /<AlertDialogTitle>清空所有最近任务？<\/AlertDialogTitle>/);
   assert.match(source, /clearChatSessions\(\)/);
+  assert.match(source, /<DropdownMenuContent align="end" className="w-44">/);
+  assert.match(source, /className="whitespace-nowrap text-red-600/);
+  assert.match(
+    source,
+    /<span>最近任务<\/span>\s*<DropdownMenu modal=\{false\}>/,
+  );
 
   console.log("ChatSessionSidebarNav tests passed");
 }
