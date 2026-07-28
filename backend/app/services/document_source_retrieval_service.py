@@ -104,6 +104,20 @@ def _source_chunk(
     }
 
 
+def _header_label(header: Any) -> str:
+    """Read one header-path entry as text.
+
+    `assign_table_header_paths` stores each entry as an object carrying the
+    header's own identity (`axis`/`cell_id`/`row_index`/`column_index`) next to
+    its `text`. Only the text belongs in retrieval content; passing the whole
+    object to `_compact` would stringify the dict itself. Plain strings are
+    still accepted so historical rows keep rendering.
+    """
+    if isinstance(header, dict):
+        return _compact(header.get("text"))
+    return _compact(header)
+
+
 def _render_table_row(
     table: dict[str, Any],
     row: dict[str, Any],
@@ -119,9 +133,12 @@ def _render_table_row(
         value = _compact(cell.get("text"))
         if not value:
             continue
-        headers = [_compact(header) for header in cell.get("header_path_json") or [] if _compact(header)]
+        headers = [text for text in map(_header_label, cell.get("header_path_json") or []) if text]
         label = " > ".join(dict.fromkeys(headers))
-        cells.append(f"{label}: {value}" if label and value not in headers else value)
+        # Only a label that repeats the value verbatim is noise ("药物: 药物").
+        # A multi-level path whose last level equals the value still carries the
+        # levels above it, so it stays.
+        cells.append(value if label == value else (f"{label}: {value}" if label else value))
     pieces = []
     if captions:
         pieces.append("表题：" + "；".join(captions))
@@ -491,8 +508,16 @@ def retry_document_source_index(
         or 0
     )
     receipt_identity = {key: str(receipt.get(key) or "") for key in expected}
+    # Explicit retry is the recovery path: it must be able to lift a run out of
+    # a degraded index. Reusing a `lexical_only` receipt here would make that
+    # impossible — the second call would keep answering "already indexed" and
+    # never re-embed. Only a receipt proving a complete hybrid projection may be
+    # reused; `is True` rather than truthiness so a malformed `1`/`"true"` does
+    # not qualify.
     if (
-        receipt.get("retrieval_mode") in {"hybrid", "lexical_only"}
+        receipt.get("retrieval_mode") == "hybrid"
+        and receipt.get("semantic_ready") is True
+        and receipt.get("embedding_status") == "remote_ok"
         and receipt_identity == expected
         and chunk_count > 0
         and int(receipt.get("chunk_count") or 0) == chunk_count

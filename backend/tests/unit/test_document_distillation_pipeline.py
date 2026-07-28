@@ -353,7 +353,19 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
              patch.object(pipeline, "require_local_path", return_value=source_path), \
              patch.object(pipeline, "write_native_table_evidence_packet", return_value=empty_native), \
              patch.object(pipeline, "get_conn", return_value=conn_cm), \
-             patch.object(pipeline.parse_orchestrator, "persist_parse_run") as persist:
+             patch.object(pipeline.parse_orchestrator, "persist_parse_run") as persist, \
+             patch.object(
+                 pipeline.source_retrieval_engine,
+                 "index_document_source_run",
+                 return_value={
+                     "schema_version": pipeline.source_retrieval_engine.SOURCE_PROJECTION_SCHEMA,
+                     "run_id": self.run_dir.name,
+                     "chunk_count": 0,
+                     "retrieval_mode": "lexical_only",
+                     "embedding_status": "empty",
+                     "semantic_ready": False,
+                 },
+             ) as index_source:
             preflight = pipeline.prepare_preflight(self.run_dir)
 
         self.assertTrue((self.run_dir / "raw_ocr_structured_payload.json").exists())
@@ -373,6 +385,13 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         self.assertTrue(preflight["table_structure_proven"])
         persist.assert_called_once()
         fake_conn.commit.assert_called_once()
+        # `index_document_source_run` opens its own PG connection and talks to
+        # Qdrant directly, so the patched `get_conn` above does not contain it.
+        # Left real, this test writes its temp-dir run name into the shared
+        # retrieval index and leaves it there — the suite must not mutate the
+        # very store other checks measure.
+        index_source.assert_called_once()
+        self.assertEqual(self.run_dir.name, index_source.call_args.kwargs["run_id"])
 
     def test_model_input_exposes_reference_id_but_not_internal_block_hash(self):
         manifest = pipeline.load_manifest(self.run_dir)
