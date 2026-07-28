@@ -107,6 +107,7 @@ from app.services.document_source_retrieval_service import (
 from app.services.document_targeted_derivation_service import (
     create_targeted_derivation,
     preview_targeted_scope,
+    reauthorize_targeted_derivation,
     set_targeted_status,
 )
 
@@ -689,6 +690,8 @@ def _map_exception(exc: Exception) -> HTTPException:
         "targeted_candidate_mapping_drift",
         "targeted_source_ref_invalid",
         "targeted_draft_conflict",
+        "targeted_reauthorization_not_allowed",
+        "targeted_reauthorization_not_required",
         "current_version_conflict",
         "table_structure_untrusted",
     }:
@@ -963,6 +966,28 @@ def api_discard_targeted_derivation(
                 run_id,
                 "discarded",
                 expected_document_id=str(document["document_id"]),
+            )
+            conn.commit()
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/targeted-derivations/{run_id}/reauthorize-model")
+def api_reauthorize_targeted_derivation_model(
+    document_id: str,
+    run_id: str,
+    payload: TargetedDerivationMutationRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    try:
+        with get_conn() as conn:
+            result = reauthorize_targeted_derivation(
+                conn,
+                document_id=document_id,
+                run_id=run_id,
+                expected_current_version_id=payload.expected_current_version_id,
+                reauthorized_by=current_user.user_id,
             )
             conn.commit()
         return _ok(result)

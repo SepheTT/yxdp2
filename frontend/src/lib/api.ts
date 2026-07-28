@@ -9456,6 +9456,24 @@ export async function discardTargetedDocumentDerivation(
   });
 }
 
+export async function reauthorizeTargetedDocumentDerivationModel(
+  documentId: string,
+  runId: string,
+  expectedCurrentVersionId: string | null,
+): Promise<{
+  document_id: string;
+  run_id: string;
+  reauthorization_id: string;
+  failed_unit_count: number;
+  preserved_completed_unit_count: number;
+  resolved_model: { model_alias?: string; model_name?: string } | null;
+}> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/targeted-derivations/${encodeURIComponent(runId)}/reauthorize-model`, {
+    method: "POST",
+    body: JSON.stringify({ expected_current_version_id: expectedCurrentVersionId }),
+  });
+}
+
 export async function getCurrentDerivedDocument(
   documentId: string,
 ): Promise<CurrentDerivedDocument> {

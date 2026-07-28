@@ -1586,6 +1586,34 @@ def _targeted_unit_input_hash(
     )
 
 
+def _hydrate_targeted_unit(
+    unit_stub: dict[str, Any],
+    blocks_by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    unit = {
+        **unit_stub,
+        "blocks": [
+            blocks_by_id[value]
+            for value in unit_stub.get("block_ids") or []
+            if value in blocks_by_id
+        ],
+    }
+    all_fragments = [
+        fragment
+        for block_id in unit.get("evidence_block_ids") or []
+        if block_id in blocks_by_id
+        for fragment in scope_engine.build_evidence_fragments(blocks_by_id[block_id])
+    ]
+    selected_fragment_ids = set(unit.get("evidence_fragment_ids") or [])
+    unit["evidence_fragments"] = [
+        fragment
+        for fragment in all_fragments
+        if not selected_fragment_ids
+        or fragment["evidence_span_id"] in selected_fragment_ids
+    ]
+    return unit
+
+
 def _targeted_state_path(run_dir: Path) -> Path:
     return run_dir / "targeted_unit_state.json"
 
@@ -1623,6 +1651,130 @@ def _write_targeted_unit_state(run_dir: Path, payload: dict[str, Any]) -> None:
 
 def _targeted_unit_dir(run_dir: Path, unit_id: str) -> Path:
     return run_dir / "targeted_units" / unit_id.replace("sha256:", "")
+
+
+def reauthorize_failed_targeted_units(
+    run_dir: Path,
+    *,
+    reauthorized_by: str,
+) -> dict[str, Any]:
+    """Bind a failed targeted run to the current exact route without losing valid work.
+
+    The caller has already checked document/source/version freshness.  Completed
+    unit artifacts are retained, while only failed calls are archived and reset
+    so the next attempt cannot replay responses produced by the former model.
+    """
+    with run_lock(run_dir):
+        manifest = load_manifest(run_dir)
+        if manifest.get("run_kind") != "targeted_derivation":
+            raise DocumentDistillationError("targeted_run_required")
+        if manifest.get("targeted_status") != "partially_failed":
+            raise DocumentDistillationError("targeted_reauthorization_not_allowed")
+
+        state = _load_targeted_unit_state(run_dir, manifest)
+        state_units = state.get("units") or {}
+        failed_unit_ids = [
+            unit_id
+            for unit_id, record in state_units.items()
+            if record.get("status") == "failed"
+        ]
+        if not failed_unit_ids:
+            raise DocumentDistillationError("targeted_reauthorization_not_required")
+
+        previous_snapshot = dict(manifest.get("registry_snapshot") or {})
+        snapshots = bind_model_authorization(run_dir)
+        manifest = load_manifest(run_dir)
+        manifest["registry_snapshot"] = snapshots
+        reauthorization_id = f"model-reauthorization-{uuid.uuid4().hex}"
+        history = list(manifest.get("model_reauthorization_history") or [])
+        history.append(
+            {
+                "reauthorization_id": reauthorization_id,
+                "reauthorized_at": utc_now(),
+                "reauthorized_by": reauthorized_by,
+                "from_registry_snapshot": previous_snapshot,
+                "to_registry_snapshot": snapshots,
+                "failed_unit_count": len(failed_unit_ids),
+            }
+        )
+        manifest["model_reauthorization_history"] = history
+        _atomic_write_json(run_dir / "source_manifest.json", manifest)
+
+        structural_packet, _structure_map = load_structure_artifacts(run_dir)
+        scope = json.loads((run_dir / "scope_contract.json").read_text(encoding="utf-8"))
+        unit_manifest = json.loads((run_dir / "unit_manifest.json").read_text(encoding="utf-8"))
+        blocks_by_id = {
+            str(block["block_id"]): block
+            for block in structural_packet.get("blocks") or []
+        }
+
+        for unit_stub in unit_manifest.get("units") or []:
+            unit = _hydrate_targeted_unit(unit_stub, blocks_by_id)
+            unit_id = str(unit["unit_id"])
+            record = state_units.get(unit_id)
+            if not record:
+                raise DocumentDistillationError("targeted_unit_state_stale")
+            record["input_hash"] = _targeted_unit_input_hash(manifest, scope, unit)
+            if unit_id not in failed_unit_ids:
+                continue
+
+            unit_dir = _targeted_unit_dir(run_dir, unit_id)
+            calls_dir = unit_dir / "calls"
+            archived_calls = ""
+            if calls_dir.exists():
+                archive_dir = unit_dir / "prior_model_authorizations" / reauthorization_id
+                archive_dir.mkdir(parents=True, exist_ok=True)
+                destination = archive_dir / "calls"
+                os.replace(calls_dir, destination)
+                archived_calls = str(destination.relative_to(run_dir))
+            previous_attempts = list(record.get("previous_attempts") or [])
+            previous_attempts.append(
+                {
+                    "reauthorization_id": reauthorization_id,
+                    "reason": "model_route_reauthorized",
+                    "error_code": str(record.get("error_code") or ""),
+                    "call_count": int(record.get("call_count") or 0),
+                    "receipt_records": list(record.get("receipt_records") or []),
+                    "archived_calls_path": archived_calls,
+                }
+            )
+            record.update(
+                {
+                    "status": "pending",
+                    "call_count": 0,
+                    "normal_receipt_hash": "",
+                    "repair_receipt_hash": "",
+                    "normal_receipt_path": "",
+                    "repair_receipt_path": "",
+                    "candidate_item_ids": [],
+                    "candidate_items_path": "",
+                    "candidate_items_hash": "",
+                    "receipt_records": [],
+                    "error_code": "",
+                    "previous_attempts": previous_attempts,
+                }
+            )
+
+        state["registry_snapshot_hash"] = canonical_hash(manifest["registry_snapshot"])
+        _write_targeted_unit_state(run_dir, state)
+        write_state(
+            run_dir,
+            stage="coverage_blocked",
+            status="blocked",
+            error_code="",
+            retryable=True,
+        )
+        return {
+            "run_id": run_dir.name,
+            "reauthorization_id": reauthorization_id,
+            "failed_unit_count": len(failed_unit_ids),
+            "preserved_completed_unit_count": sum(
+                1
+                for record in state_units.values()
+                if record.get("status") in {"completed_with_items", "completed_no_relevant_content"}
+            ),
+            "resolved_model": snapshots.get("distiller"),
+        }
 
 
 def _targeted_candidate_dedupe_key(item: dict[str, Any]) -> str:
@@ -1732,27 +1884,7 @@ def _run_targeted_distillation_sync(
     node_units: dict[str, list[dict[str, Any]]] = {}
 
     for unit_index, unit_stub in enumerate(unit_manifest["units"], start=1):
-        unit = {
-            **unit_stub,
-            "blocks": [
-                blocks_by_id[value]
-                for value in unit_stub.get("block_ids") or []
-                if value in blocks_by_id
-            ],
-        }
-        all_fragments = [
-            fragment
-            for block_id in unit.get("evidence_block_ids") or []
-            if block_id in blocks_by_id
-            for fragment in scope_engine.build_evidence_fragments(blocks_by_id[block_id])
-        ]
-        selected_fragment_ids = set(unit.get("evidence_fragment_ids") or [])
-        unit["evidence_fragments"] = [
-            fragment
-            for fragment in all_fragments
-            if not selected_fragment_ids
-            or fragment["evidence_span_id"] in selected_fragment_ids
-        ]
+        unit = _hydrate_targeted_unit(unit_stub, blocks_by_id)
         input_hash = _targeted_unit_input_hash(manifest, scope, unit)
         unit_id = str(unit["unit_id"])
         record = state_units.get(unit_id)

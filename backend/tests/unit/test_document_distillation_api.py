@@ -305,6 +305,41 @@ class DocumentDistillationApiTests(unittest.TestCase):
         )
         conn.commit.assert_not_called()
 
+    def test_targeted_reauthorize_commits_the_explicit_model_consent(self) -> None:
+        conn = MagicMock()
+        conn_ctx = MagicMock()
+        conn_ctx.__enter__.return_value = conn
+        result = {
+            "document_id": "doc-1",
+            "run_id": "targeted-1",
+            "reauthorization_id": "model-reauthorization-1",
+            "failed_unit_count": 2,
+            "preserved_completed_unit_count": 14,
+            "resolved_model": {"model_alias": "qwen3.6-35b"},
+        }
+        with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
+            api,
+            "reauthorize_targeted_derivation",
+            return_value=result,
+        ) as reauthorize:
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/targeted-derivations/targeted-1/reauthorize-model",
+                json={"expected_current_version_id": None},
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(result, response.json()["data"])
+        self.assertEqual(
+            {
+                "document_id": "doc-1",
+                "run_id": "targeted-1",
+                "expected_current_version_id": None,
+                "reauthorized_by": "admin-test",
+            },
+            reauthorize.call_args.kwargs,
+        )
+        conn.commit.assert_called_once()
+
     def test_publish_reviewed_version_rolls_back_preview_and_commits_apply(self) -> None:
         preview_conn = MagicMock()
         apply_conn = MagicMock()

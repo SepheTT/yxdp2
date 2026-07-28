@@ -92,6 +92,7 @@ let startCalls: string[] = [];
 let startEndpoints: string[] = [];
 let startShouldFail = false;
 let createdRunIds: string[] = [];
+let modelReauthorizationCalls: string[] = [];
 
 function envelope(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, data }), {
@@ -328,6 +329,18 @@ Object.defineProperty(globalThis, "fetch", {
       createdRunIds.push(runId);
       return envelope({ run_id: runId, document_id: "doc-1", targeted_status: "prepared" });
     }
+    const reauthorizeMatch = url.pathname.match(/\/documents\/doc-1\/targeted-derivations\/([^/]+)\/reauthorize-model$/);
+    if (reauthorizeMatch && method === "POST") {
+      modelReauthorizationCalls.push(reauthorizeMatch[1]);
+      return envelope({
+        document_id: "doc-1",
+        run_id: reauthorizeMatch[1],
+        reauthorization_id: "model-reauthorization-1",
+        failed_unit_count: 2,
+        preserved_completed_unit_count: 7,
+        resolved_model: { model_alias: "qwen3.6-35b" },
+      });
+    }
     const startMatch = url.pathname.match(/\/document-distillation\/runs\/([^/]+)\/(start|retry)$/);
     if (startMatch && method === "POST") {
       startCalls.push(startMatch[1]);
@@ -476,6 +489,7 @@ function resetPageState() {
   startCalls = [];
   startEndpoints = [];
   createdRunIds = [];
+  modelReauthorizationCalls = [];
   createCalls = 0;
   startShouldFail = false;
   sourceChunkFailure = "none";
@@ -875,6 +889,36 @@ async function run() {
     await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
     // Never navigated to a review page that has nothing in it.
     assert.equal(replacedUrls.some((url) => url.includes("tab=review")), false);
+    cleanup();
+  }
+
+  // ── Page: model-route reauthorization retains completed work before retry ──
+  resetPageState();
+  {
+    const failedRun = derivationRun({
+      stage: "coverage_blocked",
+      status: "blocked",
+      targeted_status: "partially_failed",
+      completed_units: 7,
+      progress_percent: 65,
+    });
+    workspaceDetail = detail({ derivation_run: failedRun, runs: [sourceRun(), failedRun], active_run: failedRun });
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.ok(view.getByTestId("reauthorize-failed-scope")));
+    const queuedRun = derivationRun({
+      stage: "queued",
+      status: "queued",
+      targeted_status: "partially_failed",
+      completed_units: 7,
+      progress_percent: 65,
+    });
+    workspaceDetail = detail({ derivation_run: queuedRun, runs: [sourceRun(), queuedRun], active_run: queuedRun });
+    fireEvent.click(view.getByTestId("reauthorize-failed-scope"));
+
+    await waitFor(() => assert.deepEqual(modelReauthorizationCalls, ["targeted-run-1"]));
+    await waitFor(() => assert.deepEqual(startEndpoints, ["targeted-run-1:retry"]));
+    await waitFor(() => assert.ok(view.getByTestId("document-notice")));
+    assert.ok((view.getByTestId("document-notice").textContent || "").includes("保留 7 个已完成单元"));
     cleanup();
   }
 

@@ -6,7 +6,7 @@ import unittest
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 from pydantic import BaseModel
@@ -1201,3 +1201,32 @@ class TestRunResolverContextCache(unittest.TestCase):
         self.assertIsNone(resolver.get_run_context("review_run:run-0"))
         self.assertIsNotNone(resolver.get_run_context("review_run:run-1"))
         self.assertIsNotNone(resolver.get_run_context("review_run:run-512"))
+
+    def test_pinned_context_refreshes_when_request_version_changes(self):
+        from app.services.llm_registry_service import ProviderResolver
+
+        resolver = ProviderResolver()
+        stale_context = MagicMock(config_version=19)
+        refreshed_context = MagicMock(config_version=20)
+        resolved = object()
+        refreshed_context.resolve_for_task.return_value = resolved
+        resolver.register_run_context("document_distillation:targeted-1", stale_context)
+        conn = object()
+
+        with patch(
+            "app.services.llm_registry_service.preload_run_context",
+            return_value=refreshed_context,
+        ) as preload:
+            actual = resolver.resolve_for_source(
+                conn,
+                task_name="document_distillation_extract",
+                source={
+                    "source_kind": "document_distillation",
+                    "source_id": "targeted-1",
+                    "config_version": 20,
+                },
+            )
+
+        self.assertIs(resolved, actual)
+        preload.assert_called_once_with(conn, config_version=20)
+        self.assertIs(refreshed_context, resolver.get_run_context("document_distillation:targeted-1"))

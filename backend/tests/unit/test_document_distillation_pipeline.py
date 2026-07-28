@@ -535,6 +535,108 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
                     require_authorization=False,
                 )
 
+    def test_reauthorize_failed_targeted_units_preserves_completed_units_and_archives_old_calls(self):
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        old_snapshot = {"config_version": 3, "distiller": {"model_id": "old-model"}, "reviewer": None}
+        manifest.update(
+            {
+                "artifact_mode": pipeline.SCOPE_ARTIFACT_MODE,
+                "run_kind": "targeted_derivation",
+                "targeted_status": "partially_failed",
+                "source_run_id": "source-run-1",
+                "source_document_ir_hash": "sha256:source-ir",
+                "objective_hash": "sha256:objective",
+                "registry_snapshot": old_snapshot,
+            }
+        )
+        pipeline._atomic_write_json(self.run_dir / "source_manifest.json", manifest)
+        packet = json.loads((self.run_dir / "source_packet.json").read_text())
+        pipeline._atomic_write_json(self.run_dir / "structural_packet.json", packet)
+        pipeline._atomic_write_json(
+            self.run_dir / "structure_map.json",
+            {"nodes": [{"structure_node_id": "node-1"}]},
+        )
+        pipeline._atomic_write_json(self.run_dir / "scope_contract.json", {"scope_hash": "sha256:scope"})
+        unit_manifest = {
+            "units": [
+                {
+                    "unit_id": "unit-complete",
+                    "structure_node_id": "node-1",
+                    "block_ids": ["block-1"],
+                    "evidence_block_ids": [],
+                    "evidence_fragment_ids": [],
+                },
+                {
+                    "unit_id": "unit-failed",
+                    "structure_node_id": "node-1",
+                    "block_ids": ["block-1"],
+                    "evidence_block_ids": [],
+                    "evidence_fragment_ids": [],
+                },
+            ]
+        }
+        pipeline._atomic_write_json(self.run_dir / "unit_manifest.json", unit_manifest)
+        blocks = {str(block["block_id"]): block for block in packet["blocks"]}
+        scope = {"scope_hash": "sha256:scope"}
+        state_units = {}
+        for unit_stub, status in zip(unit_manifest["units"], ["completed_with_items", "failed"]):
+            unit = pipeline._hydrate_targeted_unit(unit_stub, blocks)
+            state_units[unit_stub["unit_id"]] = {
+                "unit_id": unit_stub["unit_id"],
+                "structure_node_id": "node-1",
+                "input_hash": pipeline._targeted_unit_input_hash(manifest, scope, unit),
+                "status": status,
+                "call_count": 2 if status == "failed" else 1,
+                "normal_receipt_hash": "sha256:normal",
+                "repair_receipt_hash": "sha256:repair" if status == "failed" else "",
+                "normal_receipt_path": "calls/1/model_receipt.json",
+                "repair_receipt_path": "calls/2/model_receipt.json" if status == "failed" else "",
+                "candidate_item_ids": ["item-1"] if status == "completed_with_items" else [],
+                "candidate_items_path": "targeted_units/unit-complete/candidate_items.json" if status == "completed_with_items" else "",
+                "candidate_items_hash": "sha256:candidate" if status == "completed_with_items" else "",
+                "receipt_records": [{"audit_call_id": f"audit-{unit_stub['unit_id']}"}],
+                "error_code": "model_output_json_invalid" if status == "failed" else "",
+            }
+        state = {
+            "schema_version": "document_targeted_unit_state/v1",
+            "run_id": self.run_dir.name,
+            "source_run_id": "source-run-1",
+            "source_document_ir_hash": "sha256:source-ir",
+            "objective_hash": "sha256:objective",
+            "prompt_hash": manifest["prompt_hash"],
+            "registry_snapshot_hash": pipeline.canonical_hash(old_snapshot),
+            "units": state_units,
+        }
+        pipeline._write_targeted_unit_state(self.run_dir, state)
+        old_calls = pipeline._targeted_unit_dir(self.run_dir, "unit-failed") / "calls"
+        old_calls.mkdir(parents=True)
+        (old_calls / "model_receipt.json").write_text("{}", encoding="utf-8")
+
+        new_snapshot = {"config_version": 4, "distiller": {"model_id": "new-model"}, "reviewer": None}
+        with patch.object(pipeline, "bind_model_authorization", return_value=new_snapshot):
+            result = pipeline.reauthorize_failed_targeted_units(
+                self.run_dir,
+                reauthorized_by="admin-1",
+            )
+
+        refreshed_manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+        refreshed_state = json.loads((self.run_dir / "targeted_unit_state.json").read_text())
+        self.assertEqual(1, result["failed_unit_count"])
+        self.assertEqual(1, result["preserved_completed_unit_count"])
+        self.assertEqual(new_snapshot, refreshed_manifest["registry_snapshot"])
+        self.assertEqual("admin-1", refreshed_manifest["model_reauthorization_history"][-1]["reauthorized_by"])
+        self.assertEqual("completed_with_items", refreshed_state["units"]["unit-complete"]["status"])
+        self.assertEqual(["item-1"], refreshed_state["units"]["unit-complete"]["candidate_item_ids"])
+        self.assertEqual("pending", refreshed_state["units"]["unit-failed"]["status"])
+        self.assertEqual(0, refreshed_state["units"]["unit-failed"]["call_count"])
+        archive = refreshed_state["units"]["unit-failed"]["previous_attempts"][-1]["archived_calls_path"]
+        self.assertTrue((self.run_dir / archive / "model_receipt.json").is_file())
+        self.assertFalse(old_calls.exists())
+        self.assertEqual(
+            pipeline.canonical_hash(new_snapshot),
+            refreshed_state["registry_snapshot_hash"],
+        )
+
     def test_accept_requires_explicit_pdf_spot_check(self):
         self._distill()
         item_id = pipeline.load_multi_unit_artifacts(self.run_dir)["knowledge_items"][0]["item_id"]

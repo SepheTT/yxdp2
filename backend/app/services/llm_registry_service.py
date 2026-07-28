@@ -702,10 +702,15 @@ class ProviderResolver:
             source_id = str(source.get("source_id") or source.get("run_id") or source.get("qc_run_id") or "").strip()
             run_key = f"{source_kind}:{source_id}" if source_id else ""
             context = self.get_run_context(run_key) if run_key else None
-            if context is None:
-                if source.get("config_version") is None:
-                    raise ProviderResolverNotInitialized("clinical_run_config_version_required")
-                context = preload_run_context(conn, config_version=source.get("config_version"))
+            requested_version = source.get("config_version")
+            if requested_version is None:
+                raise ProviderResolverNotInitialized("clinical_run_config_version_required")
+            # A run context is deliberately process-local and can outlive a
+            # model-route reauthorization.  The manifest's version is the
+            # authoritative version for this request, so do not reuse a
+            # context for the same run when it names an older snapshot.
+            if context is None or context.config_version != int(requested_version):
+                context = preload_run_context(conn, config_version=requested_version)
                 if run_key:
                     self.register_run_context(run_key, context)
             return context.resolve_for_task(task_name=task_name, capability=capability)

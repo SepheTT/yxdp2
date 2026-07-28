@@ -26,6 +26,7 @@ from app.services.document_distillation_pipeline import (
     confirm_distillation_scope,
     create_run_manifest,
     load_manifest,
+    reauthorize_failed_targeted_units,
     require_exact_task_route,
     resolve_attempt_targets,
     run_lock,
@@ -539,6 +540,55 @@ def create_targeted_derivation(
         if run_dir.exists():
             shutil.rmtree(run_dir, ignore_errors=True)
         raise
+
+
+def reauthorize_targeted_derivation(
+    conn: Any,
+    *,
+    document_id: str,
+    run_id: str,
+    expected_current_version_id: str | None,
+    reauthorized_by: str,
+) -> dict[str, Any]:
+    """Rebind only a partially failed draft to the current exact model route."""
+    document = get_document(conn, document_id, lock=True)
+    _validate_expected_current(
+        conn,
+        document_id=document_id,
+        expected_current_version_id=expected_current_version_id,
+    )
+    source = resolve_current_source_run(conn, document_id, lock=False)
+    run_dir = _run_dir(run_id)
+    with run_lock(run_dir):
+        manifest = load_manifest(run_dir)
+        governance = manifest.get("document_governance") or {}
+        if (
+            manifest.get("run_kind") != "targeted_derivation"
+            or str(governance.get("document_id") or manifest.get("document_id") or "")
+            != str(document["document_id"])
+        ):
+            raise ValueError("distilled_run_document_mismatch")
+        if manifest.get("targeted_status") != "partially_failed":
+            raise ValueError("targeted_reauthorization_not_allowed")
+        if not manifest.get("model_transmission_authorized"):
+            raise ValueError("model_transmission_not_authorized")
+        if str(manifest.get("expected_current_version_id") or "") != str(expected_current_version_id or ""):
+            raise ValueError("targeted_scope_stale")
+        if any(
+            str(source.get(source_key) or "") != str(manifest.get(manifest_key) or "")
+            for source_key, manifest_key in (
+                ("source_run_id", "source_run_id"),
+                ("parse_run_id", "source_parse_run_id"),
+                ("document_ir_hash", "source_document_ir_hash"),
+            )
+        ):
+            raise ValueError("targeted_source_stale")
+
+    result = reauthorize_failed_targeted_units(
+        run_dir,
+        reauthorized_by=reauthorized_by,
+    )
+    return {"document_id": str(document["document_id"]), **result}
 
 
 def set_targeted_status(

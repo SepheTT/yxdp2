@@ -11,6 +11,7 @@ import {
   getCurrentDerivedDocument,
   getDocumentWorkspace,
   getLibraryFile,
+  reauthorizeTargetedDocumentDerivationModel,
   retryCurrentDocumentSourceIndex,
   startDocumentDistillationRun,
   type DocumentWorkspaceDetail,
@@ -232,6 +233,28 @@ export default function DocumentDistillationDocumentPage() {
     }
   }
 
+  async function reauthorizeAndResumeDraft() {
+    if (!draftRun || draftRun.targeted_status !== "partially_failed") return;
+    setBusyAction("reauthorize-model");
+    setError("");
+    setNotice("");
+    try {
+      const reauthorized = await reauthorizeTargetedDocumentDerivationModel(
+        documentId,
+        draftRun.run_id,
+        detail?.current_version?.version_id || null,
+      );
+      await startDocumentDistillationRun(draftRun.run_id, true);
+      await refresh();
+      const model = reauthorized.resolved_model?.model_alias || reauthorized.resolved_model?.model_name || "当前模型";
+      setNotice(`已重新授权 ${model}，保留 ${reauthorized.preserved_completed_unit_count} 个已完成单元，仅重试 ${reauthorized.failed_unit_count} 个失败单元。`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusyAction("");
+    }
+  }
+
   if (!user || user.role !== "admin") return null;
 
   const sourceFileId = detail?.current_source?.source_file_id || detail?.source_run?.source_file_id || null;
@@ -260,6 +283,7 @@ export default function DocumentDistillationDocumentPage() {
               run a worker is already moving must not still offer 开始整理 or
               只重试失败范围 next to its progress. */}
           {draftRun?.targeted_status === "partially_failed" && !derivationActive ? <Button data-testid="retry-failed-scope" disabled={busyAction === "resume"} onClick={() => void resumeDraft()}>只重试失败范围</Button> : null}
+          {draftRun?.targeted_status === "partially_failed" && !derivationActive ? <Button variant="outline" data-testid="reauthorize-failed-scope" disabled={busyAction === "reauthorize-model"} onClick={() => void reauthorizeAndResumeDraft()}>更换模型后重新授权并重试</Button> : null}
           {draftRun?.targeted_status === "prepared" && !derivationActive ? <Button data-testid="resume-prepared-run" disabled={busyAction === "resume"} onClick={() => void resumeDraft()}>开始整理</Button> : null}
           {draftRun?.review_ready ? <Button onClick={() => openTab("review", { run: draftRun.run_id })}>审核整理结果</Button> : null}
           {!draftRun ? <TargetedDerivationDialog
