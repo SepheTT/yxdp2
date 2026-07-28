@@ -710,7 +710,8 @@ copy_deploy_files() {
   # scripts/lib/ (sourced libraries — find -maxdepth 1 skips them; must copy or deploy scripts fail)
   if [[ -d "$SOURCE_DIR/scripts/lib" ]]; then
     mkdir -p "$DEPLOY_DIR/scripts/lib"
-    cp "$SOURCE_DIR/scripts/lib/"*.sh "$DEPLOY_DIR/scripts/lib/"
+    find "$SOURCE_DIR/scripts/lib" -maxdepth 1 -type f \( -name '*.sh' -o -name '*.py' \) \
+      -exec cp {} "$DEPLOY_DIR/scripts/lib/" \;
   fi
   chmod +x "$DEPLOY_DIR/scripts/"*.sh 2>/dev/null || true
 
