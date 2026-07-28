@@ -113,6 +113,7 @@ export function DocumentContentReview({
   documentId,
   runId,
   currentVersionId,
+  targetExpectedCurrentVersionId,
   isCurrentVersion = false,
   initialItemId,
   onOpenTable,
@@ -122,6 +123,7 @@ export function DocumentContentReview({
   documentId: string;
   runId: string;
   currentVersionId?: string | null;
+  targetExpectedCurrentVersionId?: string | null;
   isCurrentVersion?: boolean;
   initialItemId?: string;
   onOpenTable?: (tableId: string, itemId: string) => void;
@@ -130,6 +132,7 @@ export function DocumentContentReview({
 }) {
   const [items, setItems] = useState<DocumentDistillationReviewItem[]>([]);
   const [progress, setProgress] = useState<DocumentDistillationReviewProgress | null>(null);
+  const [decisionsHash, setDecisionsHash] = useState("");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("pending");
   const [typeFilter, setTypeFilter] = useState("all");
@@ -164,6 +167,7 @@ export function DocumentContentReview({
       coverageError = cause instanceof Error ? cause.message : String(cause);
     }
     setItems(review.items);
+    setDecisionsHash(review.decisions_hash);
     setProgress(nextProgress);
     setStatusFilter((current) => current === "pending" && nextProgress.pending_count === 0 ? "all" : current);
     const nextSourceCoverage = coverageResult?.source_coverage || null;
@@ -209,7 +213,7 @@ export function DocumentContentReview({
                     : status.go_qualified !== true
                       ? "审核决定尚未满足发布条件"
                       : "");
-    return { items: review.items, progress: nextProgress };
+    return { items: review.items, progress: nextProgress, decisionsHash: review.decisions_hash };
   }
 
   useEffect(() => {
@@ -340,14 +344,18 @@ export function DocumentContentReview({
     setNoticeTableId("");
     const previous = targets.map((item) => ({ itemId: item.item_id, decision: decisionRecordById.get(item.item_id) }));
     try {
-      await saveDocumentDistillationContentDecisions(runId, targets.map((item) => ({
-        item_id: item.item_id,
-        action,
-        pdf_spot_check_passed: action === "accept",
-        expected_item_hash: item.candidate_hash,
-        expected_source_refs_hash: item.source_refs_hash,
-        review_note: mode === "batch" ? "document workbench batch decision" : "document workbench decision",
-      })));
+      await saveDocumentDistillationContentDecisions(
+        runId,
+        targets.map((item) => ({
+          item_id: item.item_id,
+          action,
+          pdf_spot_check_passed: action === "accept",
+          expected_item_hash: item.candidate_hash,
+          expected_source_refs_hash: item.source_refs_hash,
+          review_note: mode === "batch" ? "document workbench batch decision" : "document workbench decision",
+        })),
+        decisionsHash,
+      );
       setUndoState({ label: `${mode === "batch" ? "批量" : ""}${ACTION_LABELS[action]} ${targets.length} 条`, previous });
       setSelectedIds([]);
       const next = await load();
@@ -374,16 +382,20 @@ export function DocumentContentReview({
     setBusy(item.item_id);
     setNotice("");
     try {
-      await saveDocumentDistillationContentDecisions(runId, [{
-        item_id: item.item_id,
-        action: "accept",
-        revised_statement_text: editedStatement.trim(),
-        reviewer_attested_source_support: true,
-        pdf_spot_check_passed: true,
-        expected_item_hash: item.candidate_hash,
-        expected_source_refs_hash: item.source_refs_hash,
-        review_note: "edited after source verification",
-      }]);
+      await saveDocumentDistillationContentDecisions(
+        runId,
+        [{
+          item_id: item.item_id,
+          action: "accept",
+          revised_statement_text: editedStatement.trim(),
+          reviewer_attested_source_support: true,
+          pdf_spot_check_passed: true,
+          expected_item_hash: item.candidate_hash,
+          expected_source_refs_hash: item.source_refs_hash,
+          review_note: "edited after source verification",
+        }],
+        decisionsHash,
+      );
       setEditingItemId("");
       setEditedStatement("");
       setEditAttested(false);
@@ -404,6 +416,7 @@ export function DocumentContentReview({
       await saveDocumentDistillationContentDecisions(
         runId,
         undoState.previous.map(({ itemId, decision }) => restoreDecisionPayload(itemId, decision)),
+        decisionsHash,
       );
       setNotice(`已撤销：${undoState.label}`);
       setUndoState(null);
@@ -423,7 +436,7 @@ export function DocumentContentReview({
     try {
       const preview = await publishReviewedDocumentVersion(documentId, runId, {
         apply: false,
-        expected_current_version_id: currentVersionId || null,
+        expected_current_version_id: targetExpectedCurrentVersionId || null,
       });
       const itemCount = Number(preview.imported_item_count || preview.item_count || progress?.accepted_count || 0);
       const regression = preview.coverage_regression as { regression?: boolean; reasons?: string[] } | undefined;
@@ -436,7 +449,7 @@ export function DocumentContentReview({
       if (!window.confirm(`将 ${itemCount} 条保留内容发布为当前整理结果？不采用的候选不会进入问答。${replacementWarning}${regressionWarning}`)) return;
       const result = await publishReviewedDocumentVersion(documentId, runId, {
         apply: true,
-        expected_current_version_id: currentVersionId || null,
+        expected_current_version_id: targetExpectedCurrentVersionId || null,
         expected_scope_hash: typeof preview.scope_hash === "string" ? preview.scope_hash : undefined,
         expected_decisions_hash: typeof preview.decisions_hash === "string" ? preview.decisions_hash : undefined,
         expected_parse_run_id: typeof preview.parse_run_id === "string" ? preview.parse_run_id : sourceCoverage?.parse_run_id,
@@ -465,6 +478,11 @@ export function DocumentContentReview({
 
   const selected = selectedItems();
   const filteredIds = filtered.map((item) => item.item_id);
+  // The one candidate the evidence inspector is showing.
+  const inspected = items.find((item) => item.item_id === expandedItemId) || null;
+  const inspectedDetail = inspected ? details[inspected.item_id] : undefined;
+  const inspectedTableId = inspected?.source_table_ids?.[0] || "";
+  const batchAcceptBlocked = selected.length ? batchAcceptProblem(selected) : null;
 
   return (
     <div className="min-h-[560px]">
@@ -482,7 +500,11 @@ export function DocumentContentReview({
         {isCurrentVersion ? <p className="mt-2 text-xs text-muted-foreground">当前发布版本仅供查看；如需调整知识，请重新解析新版本。</p> : null}
       </div>
 
-      <div>
+      {/* Candidates left, evidence right. One inspector node, not a copy of the
+          row detail: on a narrow screen the grid collapses and the same node
+          simply follows the list in document order. */}
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)] lg:items-start">
+      <div className="min-w-0">
         {groups.map((group) => {
           const open = expandedGroupId === group.groupId;
           const groupIds = group.items.map((item) => item.item_id);
@@ -501,8 +523,6 @@ export function DocumentContentReview({
             {open ? <div className="divide-y divide-faint">
               {group.items.map((item) => {
                 const action = decisionById.get(item.item_id) || "pending";
-                const detail = details[item.item_id];
-                const tableId = item.source_table_ids?.[0] || "";
                 const subject = formatRecordValues(item.subject);
                 const sameTextCount = duplicateTextCounts.get(normalizedStatement(item.statement_text)) || 0;
                 return <article key={item.item_id} id={`review-item-${item.item_id}`} className={expandedItemId === item.item_id ? "bg-surface-subtle/30" : ""}>
@@ -529,18 +549,6 @@ export function DocumentContentReview({
                       <Button aria-label={`不采用：${item.statement_text.slice(0, 32)}`} size="sm" variant={action === "reject" ? "secondary" : "ghost"} disabled={isCurrentVersion || busy === item.item_id} onClick={() => void applyDecision([item], "reject", "single")}><X className="size-4" />不采用</Button>
                     </div>
                   </div>
-                  {expandedItemId === item.item_id ? <div className="border-t bg-background px-8 py-4">
-                    {!detail ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />加载完整证据</div> : <div className="space-y-5">
-                      <div className="flex flex-wrap items-start justify-between gap-3"><div><div className="text-xs font-medium text-muted-foreground">候选知识</div><p className="mt-1 text-sm leading-6">{detail.claim_text}</p>{formatRecordValues(detail.condition_expression) ? <p className="mt-2 text-xs text-muted-foreground">适用条件：{formatRecordValues(detail.condition_expression)}</p> : null}</div>{tableId && onOpenTable ? <Button size="sm" variant="outline" onClick={() => onOpenTable(tableId, item.item_id)}><Table2 className="size-4" />查看表格原文</Button> : null}</div>
-                      {detail.source_refs.map((ref, index) => <div key={index} className="border-l-2 border-border pl-4"><div className="mb-1 text-xs text-muted-foreground">原文依据 {index + 1} · 第 {String(ref.page_no || "-")} 页</div>{formatHeaderPaths(ref) ? <p className="mb-2 text-xs text-muted-foreground">表头路径：{formatHeaderPaths(ref)}</p> : null}<p className="max-h-72 overflow-auto whitespace-pre-wrap text-sm leading-6">{String(ref.quote_text || "")}</p></div>)}
-                      {editingItemId === item.item_id ? <div className="space-y-3 rounded-md border p-3">
-                        <div className="text-xs font-medium text-muted-foreground">修改陈述</div>
-                        <Textarea value={editedStatement} onChange={(event) => setEditedStatement(event.target.value)} rows={4} />
-                        <label className="flex items-start gap-2 text-sm"><Checkbox checked={editAttested} onCheckedChange={(value) => setEditAttested(value === true)} /><span>我已核对原文，修改后的陈述仍由所示原文直接支持。</span></label>
-                        <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setEditingItemId("")}>取消</Button><Button disabled={!editAttested || busy === item.item_id} onClick={() => void saveEditedDecision(item)}>{busy === item.item_id ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}保存并保留</Button></div>
-                      </div> : null}
-                    </div>}
-                  </div> : null}
                 </article>;
               })}
             </div> : null}
@@ -549,17 +557,38 @@ export function DocumentContentReview({
         {groups.length === 0 ? <div className="px-5 py-14 text-center text-sm text-muted-foreground">没有符合当前筛选条件的候选知识。</div> : null}
       </div>
 
+      <aside className="border-t border-faint px-5 py-4 lg:sticky lg:top-28 lg:max-h-[calc(100vh-13rem)] lg:overflow-auto lg:border-l lg:border-t-0" data-testid="review-evidence-inspector">
+        {!inspected ? <p className="text-sm text-muted-foreground">选择左侧任意候选，这里显示它的陈述、适用条件和原文摘录。</p>
+          : !inspectedDetail ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />加载完整证据</div>
+          : <div className="space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><div className="text-xs font-medium text-muted-foreground">候选知识 · 第 {inspected.page_numbers.join(", ") || "-"} 页</div><p className="mt-1 text-sm leading-6">{inspectedDetail.claim_text}</p>{formatRecordValues(inspectedDetail.condition_expression) ? <p className="mt-2 text-xs text-muted-foreground">适用条件：{formatRecordValues(inspectedDetail.condition_expression)}</p> : null}</div>{inspectedTableId && onOpenTable ? <Button size="sm" variant="outline" onClick={() => onOpenTable(inspectedTableId, inspected.item_id)}><Table2 className="size-4" />查看表格原文</Button> : null}</div>
+            {inspectedDetail.source_refs.map((ref, index) => <div key={index} className="border-l-2 border-border pl-4"><div className="mb-1 text-xs text-muted-foreground">原文依据 {index + 1} · 第 {String(ref.page_no || "-")} 页</div>{formatHeaderPaths(ref) ? <p className="mb-2 text-xs text-muted-foreground">表头路径：{formatHeaderPaths(ref)}</p> : null}<p className="max-h-72 overflow-auto whitespace-pre-wrap text-sm leading-6">{String(ref.quote_text || "")}</p></div>)}
+            {editingItemId === inspected.item_id ? <div className="space-y-3 rounded-md border p-3">
+              <div className="text-xs font-medium text-muted-foreground">修改陈述</div>
+              <Textarea value={editedStatement} onChange={(event) => setEditedStatement(event.target.value)} rows={4} />
+              <label className="flex items-start gap-2 text-sm"><Checkbox checked={editAttested} onCheckedChange={(value) => setEditAttested(value === true)} /><span>我已核对原文，修改后的陈述仍由所示原文直接支持。</span></label>
+              <div className="flex justify-end gap-2"><Button variant="ghost" onClick={() => setEditingItemId("")}>取消</Button><Button disabled={!editAttested || busy === inspected.item_id} onClick={() => void saveEditedDecision(inspected)}>{busy === inspected.item_id ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}保存并保留</Button></div>
+            </div> : null}
+          </div>}
+      </aside>
+      </div>
+
       <div className="sticky bottom-0 z-10 border-t border-faint bg-surface-raised px-5 py-3">
         {selected.length ? <div className="mb-3 flex flex-wrap items-center gap-2" data-testid="batch-review-bar">
           <span className="mr-2 text-sm font-medium">已选 {selected.length} 条</span>
+          {/* Only a selection that is entirely source-backed and free of
+              unconfirmed tables may be kept in one action; anything else is
+              disabled with the reason, not silently refused on click. */}
+          <Button size="sm" data-testid="batch-accept" title={batchAcceptBlocked?.message} disabled={Boolean(busy) || isCurrentVersion || Boolean(batchAcceptBlocked)} onClick={() => void applyDecision(selected, "accept", "batch")}><Check className="size-4" />批量保留已选 {selected.length} 条</Button>
           <Button size="sm" variant="secondary" disabled={Boolean(busy)} onClick={() => void applyDecision(selected, "revise", "batch")}>稍后处理</Button>
           <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void applyDecision(selected, "reject", "batch")}><X className="size-4" />不采用</Button>
+          {batchAcceptBlocked ? <span className="text-xs text-muted-foreground" data-testid="batch-accept-blocked">{batchAcceptBlocked.message}</span> : null}
         </div> : null}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="text-sm"><span className="font-medium">已审核 {progress?.decided_count || 0}/{progress?.candidate_count || items.length}</span><span className="ml-3 text-muted-foreground">保留 {progress?.accepted_count || 0}（编辑后 {progress?.edited_accepted_count || 0}） · 稍后处理 {progress?.revise_count || 0} · 不采用 {progress?.rejected_count || 0}</span></div>
+          <div className="text-sm"><span className="font-medium">已审核 {progress?.decided_count || 0}/{progress?.candidate_count || items.length}</span><span className="ml-3 text-muted-foreground">待处理 {progress?.pending_count ?? Math.max(0, items.length - (progress?.decided_count || 0))} · 保留 {progress?.accepted_count || 0}（编辑后 {progress?.edited_accepted_count || 0}） · 稍后处理 {progress?.revise_count || 0} · 不采用 {progress?.rejected_count || 0}</span></div>
           {undoState ? <Button size="sm" variant="ghost" disabled={busy === "undo"} onClick={() => void undoLastDecision()}>{busy === "undo" ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />}撤销最近操作</Button> : null}
           <div className="w-full text-left text-xs text-muted-foreground lg:min-w-0 lg:flex-1 lg:text-right">{canPublish ? "仅审核通过的知识进入新版本" : blockReason}</div>
-          {isCurrentVersion ? <Badge variant="success"><Check className="mr-1 size-3" />当前版本已发布</Badge> : <Button data-testid="review-primary-action" disabled={!canPublish || publishing} onClick={() => void publish()}>{publishing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{`发布 ${progress?.accepted_count || 0} 条保留内容`}</Button>}
+          {isCurrentVersion ? <Badge variant="success"><Check className="mr-1 size-3" />当前版本已发布</Badge> : <Button data-testid="review-primary-action" disabled={!canPublish || publishing} onClick={() => void publish()}>{publishing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}发布当前整理结果</Button>}
         </div>
       </div>
       {notice ? <div className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3 text-sm text-muted-foreground"><span>{notice}</span>{noticeTableId && onOpenTable ? <Button size="sm" variant="outline" onClick={() => onOpenTable(noticeTableId, "")}><Table2 className="size-4" />打开对应原文核对</Button> : null}</div> : null}

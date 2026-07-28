@@ -43,6 +43,18 @@ TARGETED_NON_TERMINAL = {
     "partially_failed",
     "source_stale",
 }
+# Statuses that mean a worker still owns this document's targeted pipeline, so a
+# second target must not be created yet. Deliberately *not* the whole
+# non-terminal set: a `review_pending` target is waiting for a person, and
+# holding the document hostage until that review finishes is what stopped users
+# from queueing the next objective. `TARGETED_NON_TERMINAL` stays the status
+# write allowlist and must keep `review_pending` in it.
+TARGETED_EXECUTION_BLOCKING = {
+    "prepared",
+    "running",
+    "partially_failed",
+    "source_stale",
+}
 TARGETED_TERMINAL = {"published", "discarded", "cancelled"}
 TRUSTED_TABLE_STATUS = {"structured"}
 
@@ -295,7 +307,9 @@ def _active_targeted_draft(
     document_id: str,
     *,
     conn: Any | None = None,
+    statuses: set[str] | None = None,
 ) -> dict[str, Any] | None:
+    blocking = statuses if statuses is not None else TARGETED_NON_TERMINAL
     if not WORKBENCH_ROOT.exists():
         return None
     registered_run_ids = (
@@ -325,18 +339,46 @@ def _active_targeted_draft(
             manifest.get("run_kind") == "targeted_derivation"
             and str(governance.get("document_id") or manifest.get("document_id") or "") == document_id
             and str(manifest.get("run_id") or candidate.name) not in registered_run_ids
-            and status in TARGETED_NON_TERMINAL
+            and status in blocking
         ):
             return manifest
     return None
 
 
-def active_targeted_draft(
+def active_targeted_execution_draft(
     document_id: str,
     *,
     conn: Any | None = None,
 ) -> dict[str, Any] | None:
-    return _active_targeted_draft(document_id, conn=conn)
+    """The one execution/recovery target that blocks creating another one."""
+    return _active_targeted_draft(
+        document_id,
+        conn=conn,
+        statuses=TARGETED_EXECUTION_BLOCKING,
+    )
+
+
+def reviewable_targeted_run(document_id: str, run_id: str) -> dict[str, Any]:
+    """Read one named target's manifest and prove it is this document's to publish.
+
+    Addressed by ``document_id`` + ``run_id`` on purpose. Now that two targets
+    can sit in review at once, "the active draft happens to be this run" is no
+    longer an identity check — a directory scan would answer with whichever
+    draft it reached first, and the other pending target would either be
+    publishable by accident or refused forever.
+    """
+    manifest = load_manifest(_run_dir(run_id))
+    governance = manifest.get("document_governance")
+    governance = governance if isinstance(governance, dict) else {}
+    if (
+        manifest.get("run_kind") != "targeted_derivation"
+        or str(governance.get("document_id") or manifest.get("document_id") or "")
+        != str(document_id)
+    ):
+        raise ValueError("distilled_run_document_mismatch")
+    if str(manifest.get("targeted_status") or "") != "review_pending":
+        raise ValueError("targeted_draft_conflict")
+    return manifest
 
 
 def _validate_expected_current(
@@ -391,7 +433,11 @@ def create_targeted_derivation(
         document_id=document_id,
         expected_current_version_id=expected_current_version_id,
     )
-    active = _active_targeted_draft(document_id, conn=conn)
+    active = _active_targeted_draft(
+        document_id,
+        conn=conn,
+        statuses=TARGETED_EXECUTION_BLOCKING,
+    )
     if active:
         raise ValueError("targeted_draft_already_active")
     exact_route = require_exact_task_route(

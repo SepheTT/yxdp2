@@ -18,6 +18,7 @@ from app.services.document_distillation_lifecycle_service import (
 from app.services.document_distillation_pipeline import (
     SCOPE_ARTIFACT_MODE,
     human_decision_progress,
+    human_decisions_hash,
     load_manifest,
     validate_scope_run,
 )
@@ -26,7 +27,7 @@ from app.services.document_distillation_skill_projection_service import (
     stage_version_projection,
 )
 from app.services.document_parse_orchestrator_service import load_source_coverage_ledger
-from app.services.document_targeted_derivation_service import active_targeted_draft
+from app.services.document_targeted_derivation_service import reviewable_targeted_run
 from app.services.knowledge_item_service import (
     apply_knowledge_item_review_decisions,
     build_approved_source_grounding_candidates,
@@ -41,11 +42,9 @@ def _canonical_hash(value: Any) -> str:
 
 
 def reviewed_decisions_hash(run_dir: Path, manifest: dict[str, Any] | None = None) -> str:
-    manifest = manifest or load_manifest(run_dir)
-    path = workbench.reviewer_decisions_path(run_dir, str(manifest["source_id"]))
-    if not path.is_file():
-        return ""
-    return _canonical_hash(json.loads(path.read_text(encoding="utf-8")))
+    """The publish gate's `expected_decisions_hash` and the review page's
+    snapshot hash are the same fact, so they read from one definition."""
+    return human_decisions_hash(run_dir, manifest)
 
 
 def _coverage_inputs(run_dir: Path) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -413,18 +412,18 @@ def _validate_targeted_publish_gate(
             for ref in refs
         ):
             raise ValueError("targeted_source_ref_invalid")
-    active = active_targeted_draft(document_id, conn=conn)
     registered = fetch_one(
         conn,
         """SELECT lifecycle_status FROM distilled_document_versions
            WHERE document_id=%s AND run_id=%s""",
         (document_id, derivation_run_id),
     )
-    if (
-        (not registered or registered.get("lifecycle_status") != "current")
-        and (not active or str(active.get("run_id") or "") != derivation_run_id)
-    ):
-        raise ValueError("targeted_draft_conflict")
+    if not registered or registered.get("lifecycle_status") != "current":
+        # Not already the current version, so this run has to prove on its own
+        # manifest that it is a `review_pending` target of *this* document. A
+        # cancelled, discarded or still-executing run fails closed here, and a
+        # second pending target is neither blocked by nor confused with it.
+        reviewable_targeted_run(document_id, derivation_run_id)
     coverage_hash = _canonical_hash(
         {
             "source_parse_run_id": source_parse_run_id,

@@ -455,8 +455,8 @@ export type DocumentWorkbenchTab =
 const DOCUMENT_WORKBENCH_TAB_LABELS: Record<DocumentWorkbenchTab, string> = {
   overview: "原文",
   coverage: "原文结构",
-  review: "整理与审核",
-  derived: "整理结果",
+  review: "待审核整理",
+  derived: "当前整理结果",
   feedback: "问题反馈",
   versions: "发布版本",
   legacy: "旧任务",
@@ -470,11 +470,13 @@ export function documentWorkbenchTabLabel(tab: DocumentWorkbenchTab): string {
 
 export function getVisibleDocumentWorkbenchTabs(input: {
   hasReviewableDraft?: boolean;
-  hasCurrentVersion?: boolean;
 }): DocumentWorkbenchTab[] {
   const tabs: DocumentWorkbenchTab[] = ["overview"];
   if (input.hasReviewableDraft) tabs.push("review");
-  if (input.hasCurrentVersion) tabs.push("derived");
+  // The view itself has a deliberate empty state. Hiding this entry whenever
+  // no version exists made “当前整理结果” impossible to find precisely when
+  // an author needs to understand what has (not) been published.
+  tabs.push("derived");
   tabs.push("feedback");
   return tabs;
 }

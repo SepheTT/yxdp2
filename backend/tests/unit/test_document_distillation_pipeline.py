@@ -14,6 +14,7 @@ if str(_BACKEND_DIR) not in sys.path:
 
 from app.llm.registry_runtime import ChatCompletionReceipt, ChatCompletionTarget
 from app.services import document_distillation_pipeline as pipeline
+from app.services import document_distillation_workbench as workbench
 from app.services.llm_registry_service import ResolvedProvider
 
 
@@ -228,7 +229,7 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(aggregate["artifact_kind"], "derived_multi_unit_aggregate")
         self.assertNotIn("raw_output_hash", aggregate)
         item_id = pipeline.load_multi_unit_artifacts(self.run_dir)["knowledge_items"][0]["item_id"]
-        pipeline.save_human_content_decisions(self.run_dir, [{"item_id": item_id, "action": "accept", "pdf_spot_check_passed": True}], reviewer_id="human-1")
+        pipeline.save_human_content_decisions(self.run_dir, [{"item_id": item_id, "action": "accept", "pdf_spot_check_passed": True}], reviewer_id="human-1", expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir))
         with patch.object(pipeline, "_verify_audit", return_value=None):
             quality = pipeline.validate_multi_unit_run(self.run_dir)
         self.assertTrue(quality["go_qualified"])
@@ -409,7 +410,7 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
 
         self._distill()
         item_id = pipeline.load_multi_unit_artifacts(self.run_dir)["knowledge_items"][0]["item_id"]
-        pipeline.save_human_content_decisions(self.run_dir, [{"item_id": item_id, "action": "accept", "pdf_spot_check_passed": True}], reviewer_id="human-1")
+        pipeline.save_human_content_decisions(self.run_dir, [{"item_id": item_id, "action": "accept", "pdf_spot_check_passed": True}], reviewer_id="human-1", expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir))
         collection_id = "test-v3c-multi-unit-rollback"
         with patch.object(pipeline, "_verify_audit", return_value=None), get_conn() as conn:
             report = import_workbench_run_to_knowledge_staging(conn, self.run_dir, collection_id=collection_id)
@@ -645,6 +646,7 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
                 self.run_dir,
                 [{"item_id": item_id, "action": "accept"}],
                 reviewer_id="human-1",
+                expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir),
             )
 
     def test_partial_human_decisions_merge_without_requiring_full_review(self):
@@ -664,6 +666,7 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
             self.run_dir,
             [{"item_id": first, "action": "revise", "review_note": "first pass"}],
             reviewer_id="human-1",
+            expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir),
         )
         progress = pipeline.human_decision_progress(self.run_dir)
         self.assertEqual(progress["decided_count"], 1)
@@ -674,6 +677,7 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
             self.run_dir,
             [{"item_id": first, "action": "accept", "pdf_spot_check_passed": True}],
             reviewer_id="human-2",
+            expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir),
         )
         progress = pipeline.human_decision_progress(self.run_dir)
         self.assertEqual(progress["decided_count"], 1)
@@ -701,6 +705,7 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
                 {"item_id": second_item["item_id"], "action": "reject"},
             ],
             reviewer_id="human-1",
+            expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir),
         )
         complete = pipeline.human_decision_progress(self.run_dir)
         self.assertTrue(complete["complete"])
@@ -710,6 +715,7 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
             self.run_dir,
             [{"item_id": first_item["item_id"], "action": "clear"}],
             reviewer_id="human-2",
+            expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir),
         )
         self.assertFalse(cleared["complete"])
         self.assertEqual(1, cleared["decided_count"])
@@ -725,7 +731,88 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
                 self.run_dir,
                 [{"item_id": "missing-item", "action": "clear"}],
                 reviewer_id="human-1",
+                expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir),
             )
+
+    def test_a_stale_snapshot_or_one_bad_item_leaves_the_decision_file_alone(self):
+        """Neither failure may overwrite the decisions another reviewer saved."""
+        self._distill()
+        aggregate_path = self.run_dir / "aggregate_artifact.json"
+        aggregate = json.loads(aggregate_path.read_text())
+        first_item = aggregate["items"][0]
+        second_item = {**first_item, "item_id": "sha256:second-batch-review-item"}
+        aggregate["items"].append(second_item)
+        aggregate_path.write_text(json.dumps(aggregate), encoding="utf-8")
+        drafts_path = self.run_dir / "knowledge_item_drafts.json"
+        drafts = json.loads(drafts_path.read_text())
+        drafts["items"].append(second_item)
+        drafts_path.write_text(json.dumps(drafts), encoding="utf-8")
+
+        empty_snapshot = pipeline.human_decisions_hash(self.run_dir)
+        self.assertEqual("", empty_snapshot)
+        # Reviewer one decides against the snapshot they were shown.
+        pipeline.save_human_content_decisions(
+            self.run_dir,
+            [{"item_id": first_item["item_id"], "action": "reject", "review_note": "first reviewer"}],
+            reviewer_id="human-1",
+            expected_decisions_hash=empty_snapshot,
+        )
+        after_first = pipeline.human_decisions_hash(self.run_dir)
+        self.assertNotEqual(empty_snapshot, after_first)
+        decisions_path = workbench.reviewer_decisions_path(
+            self.run_dir, pipeline.load_manifest(self.run_dir)["source_id"]
+        )
+        sealed = decisions_path.read_bytes()
+
+        # Reviewer two still holds the pre-first-save snapshot: refused whole.
+        with self.assertRaisesRegex(
+            pipeline.DocumentDistillationError, "human_decisions_snapshot_stale"
+        ):
+            pipeline.save_human_content_decisions(
+                self.run_dir,
+                [
+                    {"item_id": first_item["item_id"], "action": "accept", "pdf_spot_check_passed": True},
+                    {"item_id": second_item["item_id"], "action": "accept", "pdf_spot_check_passed": True},
+                ],
+                reviewer_id="human-2",
+                expected_decisions_hash=empty_snapshot,
+            )
+        self.assertEqual(sealed, decisions_path.read_bytes())
+
+        # Fresh snapshot, but one item in the batch is illegal: also whole-batch.
+        with self.assertRaisesRegex(
+            pipeline.DocumentDistillationError, "pdf_spot_check_required"
+        ):
+            pipeline.save_human_content_decisions(
+                self.run_dir,
+                [
+                    {"item_id": first_item["item_id"], "action": "accept", "pdf_spot_check_passed": True},
+                    {"item_id": second_item["item_id"], "action": "accept"},
+                ],
+                reviewer_id="human-2",
+                expected_decisions_hash=after_first,
+            )
+        self.assertEqual(sealed, decisions_path.read_bytes())
+        progress = pipeline.human_decision_progress(self.run_dir)
+        self.assertEqual(1, progress["decided_count"])
+        self.assertEqual(1, progress["rejected_count"])
+        self.assertEqual(0, progress["accepted_count"])
+
+        # The same batch, all legal, against the current snapshot: accepted, and
+        # the response hands back the snapshot the next save has to send.
+        result = pipeline.save_human_content_decisions(
+            self.run_dir,
+            [
+                {"item_id": first_item["item_id"], "action": "accept", "pdf_spot_check_passed": True},
+                {"item_id": second_item["item_id"], "action": "accept", "pdf_spot_check_passed": True},
+            ],
+            reviewer_id="human-2",
+            expected_decisions_hash=after_first,
+        )
+        self.assertEqual(2, result["accepted_count"])
+        self.assertEqual(
+            pipeline.human_decisions_hash(self.run_dir), result["decisions_hash"]
+        )
 
     def test_multi_unit_revise_is_not_imported_to_staging(self):
         from app.services import knowledge_item_service
@@ -736,6 +823,7 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
             self.run_dir,
             [{"item_id": item_id, "action": "revise"}],
             reviewer_id="human-1",
+            expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir),
         )
         with patch.object(pipeline, "_verify_audit", return_value=None):
             quality = pipeline.validate_multi_unit_run(self.run_dir, write_artifacts=False)
@@ -1554,6 +1642,7 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
             self.run_dir,
             [{"item_id": item_id, "action": "accept", "pdf_spot_check_passed": True}],
             reviewer_id="human",
+            expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir),
         )
         with patch.object(knowledge_item_service, "fetch_all", return_value=[]), patch.object(
             knowledge_item_service, "fetch_one", return_value=None
@@ -1658,6 +1747,7 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
                 {"item_id": rejected_item["item_id"], "action": "reject"},
             ],
             reviewer_id="human",
+            expected_decisions_hash=pipeline.human_decisions_hash(self.run_dir),
         )
         with patch.object(pipeline, "_verify_audit", return_value=None):
             quality = pipeline.validate_scope_run(self.run_dir, write_artifacts=False)

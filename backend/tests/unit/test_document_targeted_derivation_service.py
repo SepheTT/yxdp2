@@ -7,25 +7,42 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.services import document_targeted_derivation_service as targeted
+from app.services.document_distillation_pipeline import (
+    SCOPE_ARTIFACT_MODE,
+    DocumentDistillationError,
+)
+
+
+def _write_target(
+    workbench_root: Path,
+    run_id: str,
+    *,
+    status: str,
+    document_id: str = "doc-1",
+    run_kind: str = "targeted_derivation",
+) -> Path:
+    run_dir = workbench_root / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "source_manifest.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "run_kind": run_kind,
+                "artifact_mode": SCOPE_ARTIFACT_MODE,
+                "targeted_status": status,
+                "document_governance": {"document_id": document_id},
+            }
+        ),
+        encoding="utf-8",
+    )
+    return run_dir
 
 
 class DocumentTargetedDerivationServiceTest(unittest.TestCase):
-    def test_registered_targeted_run_is_not_an_active_draft(self) -> None:
+    def test_registered_targeted_run_is_not_an_execution_draft(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             workbench_root = Path(temporary)
-            run_dir = workbench_root / "target-1"
-            run_dir.mkdir()
-            (run_dir / "source_manifest.json").write_text(
-                json.dumps(
-                    {
-                        "run_id": "target-1",
-                        "run_kind": "targeted_derivation",
-                        "targeted_status": "review_pending",
-                        "document_governance": {"document_id": "doc-1"},
-                    }
-                ),
-                encoding="utf-8",
-            )
+            _write_target(workbench_root, "target-1", status="prepared")
             with patch.object(
                 targeted,
                 "WORKBENCH_ROOT",
@@ -35,12 +52,103 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                 "fetch_all",
                 return_value=[{"run_id": "target-1"}],
             ):
-                active = targeted.active_targeted_draft(
+                active = targeted.active_targeted_execution_draft(
                     "doc-1",
                     conn=object(),
                 )
 
         self.assertIsNone(active)
+
+    def test_review_pending_target_does_not_block_the_next_target(self) -> None:
+        """The frozen boundary: waiting for a person is not owning the pipeline."""
+        with tempfile.TemporaryDirectory() as temporary:
+            workbench_root = Path(temporary)
+            _write_target(workbench_root, "target-1", status="review_pending")
+            with patch.object(targeted, "WORKBENCH_ROOT", workbench_root), patch.object(
+                targeted,
+                "fetch_all",
+                return_value=[],
+            ):
+                self.assertIsNone(
+                    targeted.active_targeted_execution_draft("doc-1", conn=object())
+                )
+                # The same run is still a live non-terminal target for every
+                # other reader; only the creation gate stopped counting it.
+                self.assertEqual(
+                    "target-1",
+                    str(
+                        (
+                            targeted._active_targeted_draft("doc-1", conn=object())
+                            or {}
+                        ).get("run_id")
+                    ),
+                )
+
+    def test_every_execution_status_still_blocks_the_next_target(self) -> None:
+        for status in ("prepared", "running", "partially_failed", "source_stale"):
+            with self.subTest(status=status):
+                with tempfile.TemporaryDirectory() as temporary:
+                    workbench_root = Path(temporary)
+                    _write_target(workbench_root, "target-1", status=status)
+                    with patch.object(
+                        targeted, "WORKBENCH_ROOT", workbench_root
+                    ), patch.object(targeted, "fetch_all", return_value=[]):
+                        active = targeted.active_targeted_execution_draft(
+                            "doc-1",
+                            conn=object(),
+                        )
+                self.assertEqual("target-1", str((active or {}).get("run_id")))
+
+    def test_status_write_allowlist_still_accepts_review_pending(self) -> None:
+        self.assertIn("review_pending", targeted.TARGETED_NON_TERMINAL)
+        self.assertNotIn("review_pending", targeted.TARGETED_EXECUTION_BLOCKING)
+        with tempfile.TemporaryDirectory() as temporary:
+            workbench_root = Path(temporary)
+            _write_target(workbench_root, "target-1", status="running")
+            with patch.object(targeted, "WORKBENCH_ROOT", workbench_root):
+                result = targeted.set_targeted_status(
+                    "target-1",
+                    "review_pending",
+                    expected_document_id="doc-1",
+                )
+                self.assertEqual("review_pending", result["targeted_status"])
+                # And discarding a superseded target needs no version guard.
+                discarded = targeted.set_targeted_status(
+                    "target-1",
+                    "discarded",
+                    expected_document_id="doc-1",
+                )
+        self.assertEqual("discarded", discarded["targeted_status"])
+
+    def test_reviewable_target_is_addressed_by_document_and_run(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            workbench_root = Path(temporary)
+            # Two pending targets coexist; a directory scan would answer with
+            # whichever it reached first, so identity must come from the run id.
+            _write_target(workbench_root, "target-a", status="review_pending")
+            _write_target(workbench_root, "target-b", status="review_pending")
+            _write_target(workbench_root, "target-c", status="discarded")
+            _write_target(workbench_root, "target-d", status="prepared")
+            _write_target(
+                workbench_root, "target-e", status="review_pending", document_id="doc-2"
+            )
+            with patch.object(targeted, "WORKBENCH_ROOT", workbench_root):
+                for run_id in ("target-a", "target-b"):
+                    self.assertEqual(
+                        run_id,
+                        targeted.reviewable_targeted_run("doc-1", run_id)["run_id"],
+                    )
+                # A discarded target and a still-executing one fail closed.
+                for run_id in ("target-c", "target-d"):
+                    with self.assertRaisesRegex(ValueError, "targeted_draft_conflict"):
+                        targeted.reviewable_targeted_run("doc-1", run_id)
+                # Another document's target is never this document's to publish.
+                with self.assertRaisesRegex(
+                    ValueError, "distilled_run_document_mismatch"
+                ):
+                    targeted.reviewable_targeted_run("doc-1", "target-e")
+                with self.assertRaises(DocumentDistillationError):
+                    targeted.reviewable_targeted_run("doc-1", "target-missing")
 
     def test_preview_is_read_only_and_reports_exact_selected_unit_budget(self) -> None:
         packet = {

@@ -120,6 +120,14 @@ def _read_run(run_dir: Path) -> dict[str, Any]:
         )
         or None,
         "objective_text": str(manifest.get("objective_text") or ""),
+        # The current version this target was created against, i.e. its own
+        # publish baseline and parent version. Projected so a caller publishes
+        # the baseline the target was built on instead of whatever the page
+        # happens to show as current now.
+        "expected_current_version_id": str(
+            manifest.get("expected_current_version_id") or ""
+        )
+        or None,
         "stage": str(status.get("stage") or "prepared"),
         "status": str(status.get("status") or "prepared"),
         "next_action": str(status.get("next_action") or "refresh"),

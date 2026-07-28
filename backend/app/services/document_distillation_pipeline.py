@@ -2764,6 +2764,21 @@ def load_human_decisions(run_dir: Path, manifest: dict[str, Any] | None = None) 
     return {**payload, "decisions": [value for value in decisions if isinstance(value, dict)]}
 
 
+def human_decisions_hash(run_dir: Path, manifest: dict[str, Any] | None = None) -> str:
+    """Snapshot identity of the run's reviewer decision file.
+
+    One reviewer's save must not silently overwrite another's. The file itself
+    is the shared state, so its canonical hash is what a client has to send back
+    to prove it decided against the decisions it was shown. ``""`` means "no
+    decision file yet", which is the only value a first reviewer can hold.
+    """
+    manifest = manifest or load_manifest(run_dir)
+    path = workbench.reviewer_decisions_path(run_dir, str(manifest["source_id"]))
+    if not path.is_file():
+        return ""
+    return canonical_hash(json.loads(path.read_text(encoding="utf-8")))
+
+
 def human_decision_progress(run_dir: Path) -> dict[str, Any]:
     manifest = load_manifest(run_dir)
     items = load_multi_unit_artifacts(run_dir)["knowledge_items"]
@@ -2789,9 +2804,21 @@ def human_decision_progress(run_dir: Path) -> dict[str, Any]:
     }
 
 
-def save_human_content_decisions(run_dir: Path, decisions: list[dict[str, Any]], *, reviewer_id: str) -> dict[str, Any]:
+def save_human_content_decisions(
+    run_dir: Path,
+    decisions: list[dict[str, Any]],
+    *,
+    reviewer_id: str,
+    expected_decisions_hash: str,
+) -> dict[str, Any]:
     with run_lock(run_dir):
         manifest = load_manifest(run_dir)
+        # Snapshot first, item validation second, one atomic write last. Reading
+        # the snapshot inside the same lock as the write is the whole point: a
+        # stale batch is refused before anything is built, so neither an expired
+        # snapshot nor one illegal item in the batch can touch the existing file.
+        if str(expected_decisions_hash or "") != human_decisions_hash(run_dir, manifest):
+            raise DocumentDistillationError("human_decisions_snapshot_stale")
         if manifest.get("artifact_mode") == SCOPE_ARTIFACT_MODE:
             coverage_path = run_dir / "coverage_ledger.json"
             coverage = json.loads(coverage_path.read_text(encoding="utf-8")) if coverage_path.exists() else {}
@@ -2882,7 +2909,11 @@ def save_human_content_decisions(run_dir: Path, decisions: list[dict[str, Any]],
         path = workbench.reviewer_decisions_path(run_dir, manifest["source_id"])
         _atomic_write_json(path, payload)
         progress = human_decision_progress(run_dir)
-        return {**progress, "distillation_output_hash": manifest["distillation_output_hash"]}
+        return {
+            **progress,
+            "distillation_output_hash": manifest["distillation_output_hash"],
+            "decisions_hash": human_decisions_hash(run_dir, manifest),
+        }
 
 
 def load_multi_unit_artifacts(run_dir: Path) -> dict[str, Any]:

@@ -717,13 +717,13 @@ async function run() {
     cleanup();
   }
 
-  // ── Page: source-only document shows 原文 + 问题反馈 and nothing else ──
+  // ── Page: source-only document keeps 当前整理结果 discoverable ─────────
   resetPageState();
   {
     workspaceDetail = detail();
     const view = render(<DocumentPage />);
     await waitFor(() => assert.ok(view.getByTestId("document-source-workspace")));
-    assert.deepEqual(tabLabels(view.container), ["原文", "问题反馈"]);
+    assert.deepEqual(tabLabels(view.container), ["原文", "当前整理结果", "问题反馈"]);
     await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
     assert.equal(view.queryByTestId("targeted-progress-banner"), null);
     assert.equal(registeredIntervals.includes(3000), false, "a settled document must not poll");
@@ -936,13 +936,13 @@ async function run() {
     assert.ok(view.getByTestId("document-source-workspace"));
     await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
     assert.equal((view.getByText("问这份文档").closest("button") as HTMLButtonElement).disabled, false);
-    assert.deepEqual(tabLabels(view.container), ["原文", "问题反馈"]);
+    assert.deepEqual(tabLabels(view.container), ["原文", "当前整理结果", "问题反馈"]);
     fireEvent.click(view.getByTestId("targeted-progress-toggle"));
     assert.ok(view.getByText(/提取诊断标准、评估量表、治疗方案与监测要求/));
     cleanup();
   }
 
-  // ── Page: review and published states add exactly their own tab ───────
+  // ── Page: review and published states keep a stable result entry ─────
   resetPageState();
   {
     workspaceDetail = detail({
@@ -954,7 +954,7 @@ async function run() {
       }),
     });
     const view = render(<DocumentPage />);
-    await waitFor(() => assert.deepEqual(tabLabels(view.container), ["原文", "整理与审核", "问题反馈"]));
+    await waitFor(() => assert.deepEqual(tabLabels(view.container), ["原文", "待审核整理", "当前整理结果", "问题反馈"]));
     assert.ok(view.getByText("审核整理结果"));
     cleanup();
   }
@@ -967,7 +967,7 @@ async function run() {
     });
     currentDerived = { document_id: "doc-1", document_title: "妊娠期用药共识", current_version: { version_id: "version-1", version_number: 2, collection_id: "collection-1", published_at: "2026-07-26T00:00:00Z" }, objective: null, source: null, item_count: 3, sections: [] };
     const view = render(<DocumentPage />);
-    await waitFor(() => assert.deepEqual(tabLabels(view.container), ["原文", "整理结果", "问题反馈"]));
+    await waitFor(() => assert.deepEqual(tabLabels(view.container), ["原文", "当前整理结果", "问题反馈"]));
     assert.equal((view.getByTestId("targeted-derivation-trigger").textContent || "").trim(), "重新按目标整理");
     cleanup();
   }
@@ -990,7 +990,7 @@ async function run() {
     assert.equal((view.getByTestId("primary-action").textContent || "").trim(), "确认提炼范围");
     assert.ok(view.getByText("全文有价值内容"), "the legacy scope form is still usable");
     // …while normal navigation stays source-first.
-    assert.deepEqual(tabLabels(view.container), ["原文", "问题反馈"]);
+    assert.deepEqual(tabLabels(view.container), ["原文", "当前整理结果", "问题反馈"]);
     assert.ok(view.getByTestId("open-legacy-tab"), "an actionable legacy run keeps a secondary entry");
     cleanup();
   }

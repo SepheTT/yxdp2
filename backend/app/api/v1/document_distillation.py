@@ -26,6 +26,7 @@ from app.services.document_distillation_pipeline import (
     bind_document_governance,
     enqueue_document_distillation,
     human_decision_progress,
+    human_decisions_hash,
     load_structure_artifacts,
     load_manifest as load_pipeline_manifest,
     prepare_preflight,
@@ -173,6 +174,10 @@ class HumanContentDecision(BaseModel):
 
 
 class HumanContentDecisionsRequest(BaseModel):
+    # Required, and empty-string-valid: "" is the honest snapshot of a run whose
+    # reviewer decision file does not exist yet. Making it optional would let a
+    # client that never read the current decisions overwrite another reviewer's.
+    expected_decisions_hash: str
     decisions: list[HumanContentDecision]
 
 
@@ -325,6 +330,12 @@ class TargetedDerivationMutationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_current_version_id: str | None
+
+
+class DiscardTargetedDerivationRequest(BaseModel):
+    """Discard takes no version guard: it changes no version."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class SourceCoverageUpdate(BaseModel):
@@ -508,6 +519,10 @@ PHASE_B_ERROR_MESSAGES = {
     "distilled_publish_coverage_state_drift": "覆盖状态已变化，请刷新页面后重新预览。",
     "distilled_publish_table_asset_drift": "表格资产已变化，请刷新页面后重新预览。",
     "distilled_publish_version_drift": "已发布版本与当前审核依据不一致，请刷新页面。",
+    "human_decisions_snapshot_stale": "审核决定已被其他审核者更新，请刷新审核页面后重新提交本批。",
+    "targeted_draft_conflict": "该目标当前不在待审核状态，请刷新目标队列后重新选择。",
+    "current_version_conflict": "当前整理结果已经变化，这个目标需要重新整理后才能发布。",
+    "targeted_draft_already_active": "已有一个正在执行或待恢复的目标整理，请先完成或放弃它。",
     "targeted_model_route_required": "尚未配置文档定向整理模型，请先配置 document_distillation_extract 任务路由。",
     "targeted_model_route_drift": "文档定向整理模型路由已经变化，请刷新范围并重新授权。",
     "document_source_run_not_found": "这份文档还没有可用的原文处理结果，请先完成或重试原文解析。",
@@ -946,28 +961,24 @@ def api_create_targeted_derivation(
 def api_discard_targeted_derivation(
     document_id: str,
     run_id: str,
-    payload: TargetedDerivationMutationRequest,
+    payload: DiscardTargetedDerivationRequest,
     _current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
-    del _current_user
+    del _current_user, payload
     try:
         with get_conn() as conn:
-            document = get_document(conn, document_id, lock=True)
-            current = fetch_one(
-                conn,
-                """SELECT version_id FROM distilled_document_versions
-                   WHERE document_id=%s AND lifecycle_status='current' FOR UPDATE""",
-                (document_id,),
-            )
-            current_id = str((current or {}).get("version_id") or "") or None
-            if current_id != payload.expected_current_version_id:
-                raise ValueError("current_version_conflict")
+            # Discarding writes the named target's own manifest and nothing
+            # else — it never touches the document's current version. Requiring
+            # the current version to still equal this target's creation baseline
+            # is what left a target superseded by another publish with no way
+            # out of the queue at all.
+            document = get_document(conn, document_id)
             result = set_targeted_status(
                 run_id,
                 "discarded",
                 expected_document_id=str(document["document_id"]),
             )
-            conn.commit()
+            conn.rollback()
         return _ok(result)
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
@@ -1662,7 +1673,16 @@ def api_document_distillation_review_items(
 ) -> dict[str, Any]:
     del _current_user
     try:
-        return _ok({"run_id": run_id, "items": review_items_summary(_resolve_run_dir(run_id))})
+        run_dir = _resolve_run_dir(run_id)
+        return _ok(
+            {
+                "run_id": run_id,
+                "items": review_items_summary(run_dir),
+                # The snapshot these items were read against; a save must send
+                # it back so a stale batch fails instead of overwriting.
+                "decisions_hash": human_decisions_hash(run_dir),
+            }
+        )
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
 
@@ -1706,7 +1726,12 @@ def api_document_distillation_content_decisions(
         manifest = load_pipeline_manifest(run_dir)
         if manifest.get("artifact_mode") != SCOPE_ARTIFACT_MODE:
             raise DocumentDistillationError("legacy_coverage_unproven")
-        result = save_human_content_decisions(run_dir, decisions, reviewer_id=current_user.user_id)
+        result = save_human_content_decisions(
+            run_dir,
+            decisions,
+            reviewer_id=current_user.user_id,
+            expected_decisions_hash=payload.expected_decisions_hash,
+        )
         quality = validate_scope_run(run_dir) if result.get("complete") else None
         return _ok({"run_id": run_id, **result, "quality": quality})
     except Exception as exc:  # noqa: BLE001

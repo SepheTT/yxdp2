@@ -58,7 +58,9 @@ Object.defineProperty(dom.window, "matchMedia", {
 
 const runId = "product-ux-run";
 const decisionRequests: Array<Array<Record<string, unknown>>> = [];
+const decisionRequestSnapshots: string[] = [];
 let decisions = new Map<string, Record<string, unknown>>();
+let decisionsHash = "sha256:review-snapshot";
 let tableConfirmed = true;
 let confirmCalls = 0;
 Object.defineProperty(dom.window, "confirm", {
@@ -190,7 +192,7 @@ Object.defineProperty(globalThis, "fetch", {
       return envelope({ models: [{ model_id: "model-1", model_alias: "strong-model", display_name: "高质量模型" }] });
     }
     if (url.pathname.endsWith(`/document-distillation/runs/${runId}/review-items`)) {
-      return envelope({ run_id: runId, items: reviewItems });
+      return envelope({ run_id: runId, items: reviewItems, decisions_hash: decisionsHash });
     }
     if (url.pathname.endsWith(`/document-distillation/runs/${runId}/review-progress`)) {
       const values = [...decisions.values()];
@@ -289,13 +291,22 @@ Object.defineProperty(globalThis, "fetch", {
     }
     if (url.pathname.endsWith(`/document-distillation/runs/${runId}/content-decisions`) && init?.method === "PATCH") {
       const body = JSON.parse(String(init.body || "{}"));
+      // The server refuses a batch decided against an older snapshot.
+      if (String(body.expected_decisions_hash) !== decisionsHash) {
+        return new Response(
+          JSON.stringify({ detail: { code: "human_decisions_snapshot_stale", message: "stale" } }),
+          { status: 409, headers: { "Content-Type": "application/json" } },
+        );
+      }
       decisionRequests.push(body.decisions);
+      decisionRequestSnapshots.push(body.expected_decisions_hash);
       for (const decision of body.decisions as Array<Record<string, unknown>>) {
         const itemId = String(decision.item_id);
         if (decision.action === "clear") decisions.delete(itemId);
         else decisions.set(itemId, decision);
       }
-      return envelope({ run_id: runId });
+      decisionsHash = `sha256:decisions-${decisionRequests.length}`;
+      return envelope({ run_id: runId, decisions_hash: decisionsHash });
     }
     throw new Error(`unexpected fetch: ${init?.method || "GET"} ${url.pathname}`);
   },
@@ -505,6 +516,8 @@ async function run() {
 
   decisions = new Map();
   decisionRequests.length = 0;
+  decisionRequestSnapshots.length = 0;
+  decisionsHash = "sha256:review-snapshot";
   tableConfirmed = true;
   confirmCalls = 0;
   const review = render(
@@ -528,16 +541,14 @@ async function run() {
   fireEvent.change(review.getByPlaceholderText("搜索知识陈述、适用对象或页码"), { target: { value: "" } });
 
   fireEvent.click(review.getByLabelText("选择妊娠期用药建议全部候选"));
-  assert.equal(
-    within(review.getByTestId("batch-review-bar")).queryByText("保留"),
-    null,
-    "keeping extracted knowledge requires item-by-item review",
-  );
-  fireEvent.click(within(review.getByTestId("batch-review-bar")).getByText("稍后处理"));
+  assert.ok(within(review.getByTestId("batch-review-bar")).getByText("批量保留已选 2 条"));
+  fireEvent.click(within(review.getByTestId("batch-review-bar")).getByText("批量保留已选 2 条"));
+  await waitFor(() => assert.equal(confirmCalls, 1));
   await waitFor(() => assert.equal(decisionRequests.length, 1));
-  assert.equal(confirmCalls, 0);
+  assert.equal(confirmCalls, 1, "batch accept requires the existing explicit confirmation");
   assert.equal(decisionRequests[0].length, 2);
-  assert.ok(decisionRequests[0].every((value) => value.action === "revise" && value.pdf_spot_check_passed === false));
+  assert.ok(decisionRequests[0].every((value) => value.action === "accept" && value.pdf_spot_check_passed === true));
+  assert.equal(decisionRequestSnapshots[0], "sha256:review-snapshot");
   await waitFor(() => assert.ok(review.getByText("撤销最近操作")));
   fireEvent.click(review.getByText("撤销最近操作"));
   await waitFor(() => assert.equal(decisionRequests.length, 2));

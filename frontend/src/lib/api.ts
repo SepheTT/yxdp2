@@ -9114,6 +9114,9 @@ export type DocumentWorkspaceRun = {
   source_parse_run_id?: string | null;
   source_document_ir_hash?: string | null;
   objective_text?: string;
+  /** The current version this run was created against — its publish baseline
+   *  and parent version, not whatever the page shows as current now. */
+  expected_current_version_id?: string | null;
   stage: string;
   status: string;
   next_action: string;
@@ -9448,11 +9451,10 @@ export async function createTargetedDocumentDerivation(
 export async function discardTargetedDocumentDerivation(
   documentId: string,
   runId: string,
-  expectedCurrentVersionId: string | null,
 ): Promise<{ run_id: string; targeted_status: string }> {
   return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/targeted-derivations/${encodeURIComponent(runId)}/discard`, {
     method: "POST",
-    body: JSON.stringify({ expected_current_version_id: expectedCurrentVersionId }),
+    body: JSON.stringify({}),
   });
 }
 
@@ -9659,8 +9661,16 @@ export async function startDocumentDistillationRun(runId: string, retry = false)
   });
 }
 
-export async function listDocumentDistillationReviewItems(runId: string): Promise<{ run_id: string; items: DocumentDistillationReviewItem[] }> {
-  return requestJson<{ run_id: string; items: DocumentDistillationReviewItem[] }>(documentDistillationPath(runId, "/review-items"));
+export async function listDocumentDistillationReviewItems(runId: string): Promise<{
+  run_id: string;
+  items: DocumentDistillationReviewItem[];
+  decisions_hash: string;
+}> {
+  return requestJson<{
+    run_id: string;
+    items: DocumentDistillationReviewItem[];
+    decisions_hash: string;
+  }>(documentDistillationPath(runId, "/review-items"));
 }
 
 export async function getDocumentDistillationEvidenceDetail(runId: string, itemId: string): Promise<DocumentDistillationEvidenceDetail> {
@@ -9670,10 +9680,11 @@ export async function getDocumentDistillationEvidenceDetail(runId: string, itemI
 export async function saveDocumentDistillationContentDecisions(
   runId: string,
   decisions: Array<Record<string, unknown>>,
+  expectedDecisionsHash: string,
 ): Promise<DocumentDistillationActionResult> {
   return requestJson<DocumentDistillationActionResult>(documentDistillationPath(runId, "/content-decisions"), {
     method: "PATCH",
-    body: JSON.stringify({ decisions }),
+    body: JSON.stringify({ decisions, expected_decisions_hash: expectedDecisionsHash }),
   });
 }
 

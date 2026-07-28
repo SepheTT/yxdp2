@@ -340,6 +340,107 @@ class DocumentDistillationApiTests(unittest.TestCase):
         )
         conn.commit.assert_called_once()
 
+    def test_discard_needs_no_current_version_guard(self) -> None:
+        """A target superseded by another publish must still be able to leave."""
+        conn = MagicMock()
+        conn_ctx = MagicMock()
+        conn_ctx.__enter__.return_value = conn
+        with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
+            api,
+            "get_document",
+            return_value={"document_id": "doc-1"},
+        ), patch.object(
+            api,
+            "set_targeted_status",
+            return_value={"run_id": "targeted-1", "targeted_status": "discarded", "document_id": "doc-1"},
+        ) as discard:
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/targeted-derivations/targeted-1/discard",
+                json={},
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("discarded", response.json()["data"]["targeted_status"])
+        # Only the named run's own manifest is written, still bound to this document.
+        self.assertEqual(("targeted-1", "discarded"), discard.call_args.args)
+        self.assertEqual({"expected_document_id": "doc-1"}, discard.call_args.kwargs)
+        conn.commit.assert_not_called()
+
+    def test_discard_rejects_a_smuggled_version_guard(self) -> None:
+        response = _client().post(
+            "/api/v1/document-distillation/documents/doc-1/targeted-derivations/targeted-1/discard",
+            json={"expected_current_version_id": "version-1"},
+        )
+        self.assertEqual(422, response.status_code, response.text)
+
+    def test_content_decisions_require_an_explicit_decision_snapshot(self) -> None:
+        missing = _client().patch(
+            "/api/v1/document-distillation/runs/run-1/content-decisions",
+            json={"decisions": [{"item_id": "item-1", "action": "accept"}]},
+        )
+        self.assertEqual(422, missing.status_code, missing.text)
+
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            api, "_resolve_run_dir", return_value=Path(temporary)
+        ), patch.object(
+            api,
+            "load_pipeline_manifest",
+            return_value={"artifact_mode": api.SCOPE_ARTIFACT_MODE},
+        ), patch.object(
+            api,
+            "save_human_content_decisions",
+            return_value={"complete": False, "decisions_hash": "sha256:next"},
+        ) as save:
+            response = _client().patch(
+                "/api/v1/document-distillation/runs/run-1/content-decisions",
+                json={
+                    "expected_decisions_hash": "sha256:current",
+                    "decisions": [{"item_id": "item-1", "action": "accept"}],
+                },
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("sha256:next", response.json()["data"]["decisions_hash"])
+        self.assertEqual("sha256:current", save.call_args.kwargs["expected_decisions_hash"])
+
+    def test_review_items_hand_back_the_snapshot_a_save_must_return(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            api, "_resolve_run_dir", return_value=Path(temporary)
+        ), patch.object(api, "review_items_summary", return_value=[]), patch.object(
+            api, "human_decisions_hash", return_value="sha256:current"
+        ):
+            response = _client().get(
+                "/api/v1/document-distillation/runs/run-1/review-items"
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("sha256:current", response.json()["data"]["decisions_hash"])
+
+    def test_current_derived_without_a_published_version_is_an_empty_200(self) -> None:
+        """The 当前整理结果 tab is always enterable, so this must not be an error."""
+        conn = MagicMock()
+        conn_ctx = MagicMock()
+        conn_ctx.__enter__.return_value = conn
+        payload = {
+            "document_id": "doc-1",
+            "document_title": "妊娠期用药共识",
+            "current_version": None,
+            "objective": None,
+            "source": None,
+            "sections": [],
+            "item_count": 0,
+        }
+        with patch.object(api, "get_conn", return_value=conn_ctx), patch.object(
+            api,
+            "get_current_derived_document",
+            return_value=payload,
+        ):
+            response = _client().get(
+                "/api/v1/document-distillation/documents/doc-1/current-derived"
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertIsNone(response.json()["data"]["current_version"])
+        self.assertEqual([], response.json()["data"]["sections"])
+
     def test_publish_reviewed_version_rolls_back_preview_and_commits_apply(self) -> None:
         preview_conn = MagicMock()
         apply_conn = MagicMock()
