@@ -10,6 +10,26 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
+/** Path nodes are objects like { axis, cell_id, text } on the wire; older
+    payloads used bare strings. Anything without readable text is dropped
+    rather than stringified into [object Object]. */
+function headerNodeText(node: unknown): string {
+  if (typeof node === "string" || typeof node === "number") return String(node).trim();
+  if (node && typeof node === "object" && !Array.isArray(node)) {
+    const text = (node as Record<string, unknown>).text;
+    if (typeof text === "string" || typeof text === "number") return String(text).trim();
+  }
+  return "";
+}
+
+function headerPathLabels(raw: unknown): string[] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+  return Object.values(raw as Record<string, unknown>)
+    .filter(Array.isArray)
+    .map((path) => path.map(headerNodeText).filter(Boolean).join(" › "))
+    .filter(Boolean);
+}
+
 export function CurrentDerivedDocumentView({
   documentId,
   onOpenPdf,
@@ -123,11 +143,9 @@ export function CurrentDerivedDocumentView({
                         </div>
                       ) : null}
                       {item.evidence.map((ref, index) => {
-                        const headerPaths = Object.values(
-                          ref.cell_header_paths || {},
-                        )
-                          .filter((path) => path.length)
-                          .map((path) => path.join(" › "));
+                        const headerPaths = headerPathLabels(
+                          ref.cell_header_paths,
+                        );
                         return (
                           <div
                             key={`${item.item_id}:${index}`}

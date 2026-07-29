@@ -110,6 +110,26 @@ const reviewItems = [
   },
 ];
 
+// A second run, wide enough to exercise the 10-per-page candidate table: pages
+// 1..12 give a deterministic order under "smallest page, then item_id".
+const pagingRunId = "product-ux-paging-run";
+const pagingItems = Array.from({ length: 12 }, (_, index) => {
+  const label = String(index + 1).padStart(2, "0");
+  return {
+    item_id: `paging-item-${label}`,
+    item_type: "recommendation",
+    statement_text: `分页候选 ${label}`,
+    subject: {},
+    page_numbers: [index + 1],
+    evidence_count: 1,
+    has_table_source: false,
+    source_table_ids: [] as string[],
+    group_label: "分页",
+    max_execution_class: "support_only",
+    candidate_hash: `sha256:paging-${label}`,
+  };
+});
+
 function envelope(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, data }), {
     status: 200,
@@ -191,6 +211,38 @@ Object.defineProperty(globalThis, "fetch", {
     if (url.pathname.endsWith("/document-distillation/models")) {
       return envelope({ models: [{ model_id: "model-1", model_alias: "strong-model", display_name: "高质量模型" }] });
     }
+    if (url.pathname.endsWith(`/document-distillation/runs/${pagingRunId}/review-items`)) {
+      return envelope({ run_id: pagingRunId, items: pagingItems, decisions_hash: "sha256:paging-snapshot" });
+    }
+    if (url.pathname.endsWith(`/document-distillation/runs/${pagingRunId}/review-progress`)) {
+      return envelope({
+        candidate_count: pagingItems.length,
+        decided_count: 0,
+        accepted_count: 0,
+        revise_count: 0,
+        rejected_count: 0,
+        merge_count: 0,
+        pending_count: pagingItems.length,
+        complete: false,
+        decisions: [],
+      });
+    }
+    if (url.pathname.endsWith(`/document-distillation/runs/${pagingRunId}/status`)) {
+      return envelope({
+        run_id: pagingRunId,
+        stage: "completed",
+        status: "completed",
+        run_kind: "targeted_derivation",
+        progress_percent: 100,
+        next_action: "review_content",
+        blocking_reasons: [],
+        coverage: { review_ready: true },
+        go_qualified: false,
+      });
+    }
+    if (url.pathname.endsWith(`/document-distillation/runs/${pagingRunId}/coverage`)) {
+      return envelope({ run_id: pagingRunId, coverage: null, source_coverage: { ...coverage(), table_summaries: [], units: [] } });
+    }
     if (url.pathname.endsWith(`/document-distillation/runs/${runId}/review-items`)) {
       return envelope({ run_id: runId, items: reviewItems, decisions_hash: decisionsHash });
     }
@@ -266,10 +318,18 @@ Object.defineProperty(globalThis, "fetch", {
               paragraph_id: "paragraph-1",
               source_chunk_id: "chunk-1",
               document_block_id: "block-1",
-              table_id: null,
-              row_id: null,
-              cell_ids: [],
-              cell_header_paths: {},
+              table_id: "table-1",
+              row_id: "row-1",
+              cell_ids: ["cell-1", "cell-2"],
+              // Published payloads carry object path nodes; nodes without
+              // readable text must be dropped, never stringified.
+              cell_header_paths: {
+                "cell-1": [
+                  "分层诊断",
+                  { axis: "row", cell_id: "c-2", text: "诊断标准" },
+                  { axis: "row", cell_id: "c-3" },
+                ],
+              },
             }],
           }],
         }],
@@ -286,7 +346,20 @@ Object.defineProperty(globalThis, "fetch", {
         claim_text: item.statement_text,
         condition_expression: {},
         required_facts: [],
-        source_refs: [{ table_id: item.source_table_ids[0], page_no: item.page_numbers[0], quote_text: `原文：${item.statement_text}` }],
+        source_refs: [{
+          table_id: item.source_table_ids[0],
+          page_no: item.page_numbers[0],
+          quote_text: `原文：${item.statement_text}`,
+          // The API sends header path nodes as objects, with a legacy
+          // string form still in older payloads.
+          cell_header_paths: {
+            "cell-1": [
+              { axis: "column", cell_id: "c-1", column_index: 1, row_index: 0, text: "分层诊断" },
+              { axis: "row", cell_id: "c-2", column_index: 0, row_index: 1, text: "诊断标准" },
+            ],
+            "cell-2": ["用药建议", { axis: "row", cell_id: "c-3" }],
+          },
+        }],
       });
     }
     if (url.pathname.endsWith(`/document-distillation/runs/${runId}/content-decisions`) && init?.method === "PATCH") {
@@ -514,6 +587,7 @@ async function run() {
   assert.match(newRunRow.textContent || "", /待审核\s*7\s*条/, "a newer run must keep its real pending count");
   cleanup();
 
+  // ── 审核工作台：扁平候选表 + 唯一证据检查器 ──
   decisions = new Map();
   decisionRequests.length = 0;
   decisionRequestSnapshots.length = 0;
@@ -521,44 +595,163 @@ async function run() {
   tableConfirmed = true;
   confirmCalls = 0;
   const review = render(
+    <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onOpenTable={() => {}} onChanged={async () => {}} />,
+  );
+  await waitFor(() => assert.ok(review.getByTestId("review-row-item-page-5")));
+
+  // A flat, semantic table replaced the per-page collapsible cards.
+  assert.equal(review.container.querySelector('[data-testid^="review-group-"]'), null, "grouped cards must be gone from the review view");
+  const candidateTable = review.getByTestId("review-candidate-table");
+  assert.equal(candidateTable.tagName, "TABLE");
+  assert.deepEqual(
+    [...candidateTable.querySelectorAll("thead th")].map((cell) => (cell.textContent || "").trim()).filter(Boolean),
+    ["状态", "类型", "候选内容", "依据", "原文位置"],
+  );
+  // Sorted by smallest usable page, then item_id — not by statement text.
+  assert.deepEqual(
+    [...candidateTable.querySelectorAll("tbody tr")].map((row) => row.getAttribute("data-testid")),
+    ["review-row-item-table-1", "review-row-item-table-2", "review-row-item-page-5"],
+  );
+  assert.ok(review.getAllByText("待决定").length >= 1, "待决定 is the default review filter");
+  assert.ok(review.getByText("第 5 页"));
+
+  // Only fields the API really has; no fabricated evidence tiers.
+  const evidencelessRow = review.getByTestId("review-row-item-page-5");
+  assert.ok(within(evidencelessRow).getByText("原文依据 0 条"));
+  assert.equal(within(evidencelessRow).queryByText("表格依据"), null);
+  assert.ok(within(review.getByTestId("review-row-item-table-1")).getByText("表格依据"));
+  for (const forbidden of ["强依据", "中等依据", "弱依据"]) {
+    assert.equal((review.container.textContent || "").includes(forbidden), false, `${forbidden} is not a real backend field`);
+  }
+
+  // One inspector, and its position is not the selection count.
+  const inspector = review.getByTestId("review-evidence-inspector");
+  await waitFor(() => assert.ok(within(inspector).getByText("当前查看 1/3（筛选结果）")));
+  assert.equal(within(inspector).queryByText("撤销最近操作"), null, "undo belongs to the table toolbar only");
+
+  // Header paths read out the node text, never a stringified object.
+  await waitFor(() => assert.ok(within(inspector).getByText("表头路径：分层诊断 › 诊断标准；用药建议")));
+  assert.equal((review.container.textContent || "").includes("[object Object]"), false, "header paths must stay readable");
+  fireEvent.click(review.getByLabelText("下一条候选"));
+  await waitFor(() => assert.ok(within(inspector).getByText("当前查看 2/3（筛选结果）")));
+  fireEvent.click(review.getByLabelText("上一条候选"));
+  await waitFor(() => assert.ok(within(inspector).getByText("当前查看 1/3（筛选结果）")));
+
+  // Header selection covers this page only, and says so.
+  fireEvent.click(review.getByLabelText("选择本页 3 条"));
+  assert.ok(review.getByTestId("review-selection-count").textContent?.includes("已选 3 条"));
+  await waitFor(() => assert.ok(within(inspector).getByText("当前查看 1/3（已选）")));
+
+  // 批量保留 stays blocked while one candidate has no source; 批量排除 does not
+  // borrow that gate, and neither bypasses the decisions snapshot.
+  assert.equal((review.getByTestId("batch-accept") as HTMLButtonElement).disabled, true);
+  assert.match(review.getByTestId("batch-accept-blocked").textContent || "", /1 条候选缺少原文依据/);
+  assert.equal((review.getByTestId("batch-reject") as HTMLButtonElement).disabled, false);
+  fireEvent.click(review.getByTestId("batch-reject"));
+  await waitFor(() => assert.equal(decisionRequests.length, 1));
+  assert.equal(decisionRequests[0].length, 3);
+  assert.ok(decisionRequests[0].every((value) => value.action === "reject"));
+  assert.equal(decisionRequestSnapshots[0], "sha256:review-snapshot");
+  assert.equal(confirmCalls, 0, "批量排除 must not borrow the batch-accept confirmation");
+
+  // Undo lives in the candidate-table toolbar and restores the saved snapshot.
+  await waitFor(() => assert.ok(review.getByTestId("review-undo")));
+  assert.ok(within(review.getByTestId("review-table-toolbar")).getByTestId("review-undo"));
+  fireEvent.click(review.getByTestId("review-undo"));
+  await waitFor(() => assert.equal(decisionRequests.length, 2));
+  assert.deepEqual(decisionRequests[1].map((value) => value.action), ["clear", "clear", "clear"]);
+  assert.equal(decisionRequestSnapshots[1], "sha256:decisions-1");
+
+  // Labels stay unique even when two candidates repeat the same sentence.
+  const keepLabels = ["选择候选：第 1 条 妊娠期应优先采用单药治疗", "选择候选：第 2 条 妊娠期应优先采用单药治疗"];
+  for (const label of keepLabels) assert.equal(review.getAllByLabelText(label).length, 1);
+  await waitFor(() => assert.equal((review.getByLabelText(keepLabels[0]) as HTMLButtonElement).disabled, false));
+  for (const label of keepLabels) fireEvent.click(review.getByLabelText(label));
+  await waitFor(() => assert.ok(review.getByTestId("review-selection-count").textContent?.includes("已选 2 条")));
+  assert.equal((review.getByTestId("batch-accept") as HTMLButtonElement).disabled, false);
+  assert.equal(review.queryByTestId("batch-accept-blocked"), null);
+  fireEvent.click(review.getByTestId("batch-accept"));
+  await waitFor(() => assert.equal(decisionRequests.length, 3));
+  assert.equal(confirmCalls, 1, "batch accept requires the existing explicit confirmation");
+  assert.equal(decisionRequests[2].length, 2);
+  assert.ok(decisionRequests[2].every((value) => value.action === "accept" && value.pdf_spot_check_passed === true));
+
+  // A single decision is taken in the inspector and writes the real action.
+  await waitFor(() => assert.ok(within(inspector).getByText("当前查看 3/3（筛选结果）")));
+  const confirmsBeforeSingle = confirmCalls;
+  fireEvent.click(review.getByLabelText("排除：第 3 条 避免突然停用抗癫痫药"));
+  await waitFor(() => assert.equal(decisionRequests.length, 4));
+  assert.deepEqual(decisionRequests[3].map((value) => value.action), ["reject"]);
+  assert.equal(confirmCalls, confirmsBeforeSingle, "a single decision must not open a browser confirmation");
+
+  // The secondary decisions survive this redesign.
+  assert.ok(within(inspector).getByLabelText(/^编辑后保留：/));
+  assert.ok(within(inspector).getByLabelText(/^稍后处理：/));
+
+  // N = A + R + S and P = M − N, from the server counters.
+  await waitFor(() => assert.match(
+    review.getByTestId("review-progress-summary").textContent || "",
+    /已审核 3\/3.*待处理 0.*保留 2.*排除 1.*稍后处理 0/,
+  ));
+  cleanup();
+
+  // ── 分页、跨页选择与检查器跟随翻页 ──
+  const paging = render(
+    <DocumentContentReview documentId="doc-1" runId={pagingRunId} currentVersionId={null} onChanged={async () => {}} />,
+  );
+  await waitFor(() => assert.ok(paging.getByTestId("review-row-paging-item-01")));
+  const pagingRows = () => [...paging.getByTestId("review-candidate-table").querySelectorAll("tbody tr")]
+    .map((row) => row.getAttribute("data-testid"));
+  assert.equal(pagingRows().length, 10, "the client pages 10 candidates at a time");
+  assert.equal(pagingRows()[0], "review-row-paging-item-01");
+  assert.match(paging.getByTestId("review-table-pager").textContent || "", /第 1\/2 页 · 共 12 条/);
+
+  fireEvent.click(paging.getByLabelText("选择本页 10 条"));
+  await waitFor(() => assert.ok(paging.getByTestId("review-selection-count").textContent?.includes("已选 10 条")));
+  fireEvent.click(paging.getByLabelText("下一页候选"));
+  await waitFor(() => assert.equal(pagingRows().length, 2));
+  assert.deepEqual(pagingRows(), ["review-row-paging-item-11", "review-row-paging-item-12"]);
+  assert.ok(paging.getByTestId("review-selection-count").textContent?.includes("已选 10 条"), "paging must not drop the selection");
+  assert.ok(paging.getByLabelText("选择本页 2 条"), "the header checkbox only ever covers this page");
+  fireEvent.click(paging.getByLabelText("选择候选：第 11 条 分页候选 11"));
+  fireEvent.click(paging.getByLabelText("选择候选：第 12 条 分页候选 12"));
+  await waitFor(() => assert.ok(paging.getByTestId("review-selection-count").textContent?.includes("已选 12 条")));
+  const pagingInspector = paging.getByTestId("review-evidence-inspector");
+  // "已选 12 条" and "当前查看 1/12" are different facts, shown at the same time.
+  assert.ok(within(pagingInspector).getByText("当前查看 1/12（已选）"));
+
+  fireEvent.click(paging.getByText("清空选择"));
+  await waitFor(() => assert.ok(within(pagingInspector).getByText("当前查看 1/12（筛选结果）")));
+  for (let step = 0; step < 10; step += 1) {
+    fireEvent.click(paging.getByLabelText("下一条候选"));
+    await waitFor(() => assert.ok(within(pagingInspector).getByText(`当前查看 ${step + 2}/12（筛选结果）`)));
+  }
+  // The inspector reached a candidate on page 2, so the table followed it.
+  await waitFor(() => assert.match(paging.getByTestId("review-table-pager").textContent || "", /第 2\/2 页/));
+  assert.ok(paging.getByTestId("review-row-paging-item-11").getAttribute("data-inspected"));
+
+  // Filters are the only thing that clears the selection: page 1 again, and the
+  // inspector re-points at the first row of the new result.
+  fireEvent.click(paging.getByLabelText("选择本页 2 条"));
+  await waitFor(() => assert.ok(paging.getByTestId("review-selection-count")));
+  fireEvent.change(paging.getByPlaceholderText("搜索知识陈述、适用对象或页码"), { target: { value: "分页候选 1" } });
+  await waitFor(() => assert.equal(paging.queryByTestId("review-selection-count"), null));
+  assert.match(paging.getByTestId("review-table-pager").textContent || "", /第 1\/1 页 · 共 3 条/);
+  assert.deepEqual(pagingRows(), ["review-row-paging-item-10", "review-row-paging-item-11", "review-row-paging-item-12"]);
+  await waitFor(() => assert.ok(within(pagingInspector).getByText("当前查看 1/3（筛选结果）")));
+  cleanup();
+
+  decisions = new Map([["item-table-1", { item_id: "item-table-1", action: "accept" }]]);
+  tableConfirmed = true;
+  const undecided = render(
     <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onChanged={async () => {}} />,
   );
-  await waitFor(() => assert.ok(review.getByText("妊娠期用药建议")));
-  assert.ok(review.getAllByText("第 5 页").length >= 1);
-  assert.ok(review.getAllByText("同文案，条件可能不同").length >= 2);
-  assert.ok(review.getAllByText("未审核").length >= 1, "pending is the default review filter");
-
-  fireEvent.click(review.getAllByLabelText("选择候选：妊娠期应优先采用单药治疗")[0]);
-  assert.ok(within(review.getByTestId("batch-review-bar")).getByText("已选 1 条"));
-  fireEvent.click(review.getByText("清空选择"));
-  fireEvent.click(review.getByLabelText("选择妊娠期用药建议全部候选"));
-  assert.ok(within(review.getByTestId("batch-review-bar")).getByText("已选 2 条"));
-  fireEvent.click(review.getByText("清空选择"));
-  fireEvent.click(review.getByText("选择当前结果"));
-  assert.ok(within(review.getByTestId("batch-review-bar")).getByText("已选 3 条"));
-  fireEvent.change(review.getByPlaceholderText("搜索知识陈述、适用对象或页码"), { target: { value: "妊娠" } });
-  assert.equal(review.queryByTestId("batch-review-bar"), null, "search changes clear hidden selections");
-  fireEvent.change(review.getByPlaceholderText("搜索知识陈述、适用对象或页码"), { target: { value: "" } });
-
-  fireEvent.click(review.getByLabelText("选择妊娠期用药建议全部候选"));
-  assert.ok(within(review.getByTestId("batch-review-bar")).getByText("批量保留已选 2 条"));
-  fireEvent.click(within(review.getByTestId("batch-review-bar")).getByText("批量保留已选 2 条"));
-  await waitFor(() => assert.equal(confirmCalls, 1));
-  await waitFor(() => assert.equal(decisionRequests.length, 1));
-  assert.equal(confirmCalls, 1, "batch accept requires the existing explicit confirmation");
-  assert.equal(decisionRequests[0].length, 2);
-  assert.ok(decisionRequests[0].every((value) => value.action === "accept" && value.pdf_spot_check_passed === true));
-  assert.equal(decisionRequestSnapshots[0], "sha256:review-snapshot");
-  await waitFor(() => assert.ok(review.getByText("撤销最近操作")));
-  fireEvent.click(review.getByText("撤销最近操作"));
-  await waitFor(() => assert.equal(decisionRequests.length, 2));
-  assert.deepEqual(decisionRequests[1].map((value) => value.action), ["clear", "clear"]);
-
-  const confirmsBeforeSingle = confirmCalls;
-  fireEvent.click(review.getByText("妊娠期用药建议"));
-  fireEvent.click(review.getAllByLabelText(/保留：妊娠期应优先采用单药治疗/)[0]);
-  await waitFor(() => assert.equal(decisionRequests.length, 3));
-  assert.equal(confirmCalls, confirmsBeforeSingle, "single accept must not open a browser confirmation");
+  await waitFor(() => assert.match(
+    undecided.getByTestId("review-progress-summary").textContent || "",
+    /已审核 1\/3.*待处理 2.*保留 1.*排除 0.*稍后处理 0/,
+  ));
+  assert.match(undecided.getByTestId("review-publish-hint").textContent || "", /还有 2 条候选未决定/);
+  assert.equal((undecided.getByTestId("review-primary-action") as HTMLButtonElement).disabled, true);
   cleanup();
 
   decisions = new Map([
@@ -572,6 +765,7 @@ async function run() {
   );
   await waitFor(() => assert.ok(blocked.getByText(/还有 1 张引用表格未确认结构/)));
   assert.equal((blocked.getByTestId("review-primary-action") as HTMLButtonElement).disabled, true);
+  assert.ok(within(blocked.getByTestId("review-row-item-table-1")).getByText("表格待核对"));
   cleanup();
 
   tableConfirmed = true;
@@ -584,18 +778,25 @@ async function run() {
     <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onChanged={async () => {}} />,
   );
   await waitFor(() => assert.ok(reviseBlocked.getByText(/还有 1 条稍后处理项/)));
-  assert.equal((reviseBlocked.getByTestId("review-primary-action") as HTMLButtonElement).disabled, true);
+  const reviseAction = reviseBlocked.getByTestId("review-primary-action") as HTMLButtonElement;
+  assert.equal(reviseAction.disabled, true);
+  assert.match(reviseAction.textContent || "", /发布 2 条保留内容/);
+  assert.match(
+    reviseBlocked.getByTestId("review-progress-summary").textContent || "",
+    /已审核 3\/3.*待处理 0.*保留 2.*排除 0.*稍后处理 1/,
+  );
   cleanup();
 
   const published = render(
     <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId="version-1" isCurrentVersion onChanged={async () => {}} />,
   );
-  await waitFor(() => assert.ok(published.getAllByLabelText(/保留：妊娠期应优先采用单药治疗/).length));
+  await waitFor(() => assert.ok(published.getByLabelText("保留：第 1 条 妊娠期应优先采用单药治疗")));
   assert.ok(published.getByText("当前版本已发布"));
   assert.equal(published.queryByTestId("review-primary-action"), null);
   assert.ok(published.getByText(/当前发布版本仅供查看/));
-  assert.equal((published.getByText("选择当前结果") as HTMLButtonElement).disabled, true);
-  assert.equal((published.getAllByLabelText(/保留：妊娠期应优先采用单药治疗/)[0] as HTMLButtonElement).disabled, true);
+  assert.equal((published.getByLabelText("选择本页 3 条") as HTMLButtonElement).disabled, true);
+  assert.equal((published.getByLabelText("保留：第 1 条 妊娠期应优先采用单药治疗") as HTMLButtonElement).disabled, true);
+  assert.equal((published.getByLabelText("排除：第 1 条 妊娠期应优先采用单药治疗") as HTMLButtonElement).disabled, true);
   cleanup();
 
   const currentDerived = render(
@@ -607,6 +808,11 @@ async function run() {
   assert.equal(currentDerived.queryByText("不采用"), null);
   assert.equal(currentDerived.queryByText("稍后处理"), null);
   assert.equal(currentDerived.queryByText("编辑后保留"), null);
+  fireEvent.click(currentDerived.getByText("妊娠期应优先采用单药治疗"));
+  await waitFor(() =>
+    assert.ok(currentDerived.getByText("表头路径：分层诊断 › 诊断标准")),
+  );
+  assert.ok(!(currentDerived.container.textContent || "").includes("[object Object]"));
   cleanup();
 
   // ── 文档知识列表: one table, structured filters, real background progress ──

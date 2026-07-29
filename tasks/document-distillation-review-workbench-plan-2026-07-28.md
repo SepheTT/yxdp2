@@ -1,120 +1,207 @@
-# 文档整理与审核工作台：最小实施计划
+# 文档按目标整理工作台：视觉与审核语义收敛计划 v2
 
-## 目标与完成条件
+**修订日期：**2026-07-29
+**状态：**READY（2026-07-29：Claude 初审的有效 P1 已修订，并经 closure-only 复审确认）
+**实施基线：**`main@171d8b62`
+**视觉验收源：**`tasks/document-distillation-review-workbench-fidelity-reference-2026-07-29.png`（1672×941）
 
-把已确认的“目标队列 + 候选/原文证据并排 + 清晰审核/发布状态”落入现有文档工作台，解决以下已复现问题：
+## 1. 目标、事实与停止条件
 
-1. 已选择且可追溯的候选没有“批量保留”入口；
-2. 一个目标进入 `review_pending` 后，用户不能再创建下一个目标；
-3. “当前整理结果”在未发布时从普通导航中消失，发布按钮的禁用原因也不够明确。
+### 1.1 要解决的问题
 
-完成条件：同一文档可保留多个**待审核**目标，且一次只能有一个尚未完成的执行/恢复目标；用户可从目标队列切换审核对象或丢弃过期目标；所有安全条件满足时可批量保留；“当前整理结果”始终可进入并在未发布时展示明确空状态；已通过的既有发布、证据和原文问答边界不变。
+`d7aa47af feat: add document review workbench` 已将目标并存、URL 选择、审核决定快照、证据检查和发布 CAS 合入主线；这些行为不是本次重做对象。但是实际页面在 1680×945 下仍是“顶部目标下拉 + 分组候选卡片 + 右侧空检查器”的页面，和已确认效果图中的“左侧目标队列 + 中间候选表格 + 右侧证据检查器 + 固定发布栏”不一致。
 
-## 已核实的因果链
+这不是缓存、分支或本地服务未更新：当前 `main` 已包含 `d7aa47af`。根因是旧计划把目标队列明确规划成“顶部紧凑控件”，并未把效果图、三栏结构、按钮语义和同尺寸视觉对比写成验收条件。
 
-- `DocumentContentReview.tsx` 已有 `batchAcceptProblem()`、批量确认弹窗和 `applyDecision(..., "accept", "batch")`，但 `batch-review-bar` 只渲染“稍后处理 / 不采用”；DOM 测试还显式断言不显示“保留”。
-- `document_targeted_derivation_service.py` 的 `TARGETED_NON_TERMINAL` 包含 `review_pending`；`create_targeted_derivation()` 因 `_active_targeted_draft()` 返回它而抛出 `targeted_draft_already_active`。该集合同时还是状态写入白名单，不能直接删掉 `review_pending`。
-- `document_distillation_publish_service.py` 把 `active_targeted_draft()` 当成被发布运行的身份校验。若 `review_pending` 不再是执行中的活动草稿，必须把这个校验改为针对请求的 `derivation_run_id` 读取并核验；否则允许新目标会反过来让旧目标无法发布。
-- 发布服务已经在一个数据库事务内锁定文档与当前版本，且以 `expected_current_version_id`、来源三元组和 `activate_version(... expected_current_version_id=current_id)` 防止两个目标同时成为当前版本；同一 `run_id` 的已注册分支也有防漂移校验。因此本次不能绕过这些锁或把目标创建时的基线替换成发布时的当前版本。
-- `discard` 端点目前也要求 `expected_current_version_id` 等于当前版本；这会让“因另一目标已发布而过期”的待审核目标无法退出队列。丢弃只写所属目标 manifest，不改当前版本，因此该并发条件不应成为丢弃的前置条件。
-- `save_human_content_decisions()` 在 `run_lock` 内先完成本批条目校验、后单次原子写文件；但请求没有携带“当前审核决定快照”版本，两个审核者仍可依次覆盖同一条决定。
-- `getVisibleDocumentWorkbenchTabs()` 仅在 `hasCurrentVersion` 时加入 `derived`；但 `CurrentDerivedDocumentView` 已能安全渲染“尚未发布整理结果”的空状态。
-- 现有工作区 API 已返回全部 `runs`，其中含 `objective_text`、`targeted_status`、候选/已决计数和 `review_ready`。不需要新增列表 API 或数据库表。
+### 1.2 产品边界
 
-## 冻结的产品与安全决策
+文档上传后的 Document IR、表格结构和原文索引自动完成，文档可直接问答。按目标整理是**可选的派生与人工审核流程**：
 
-1. **并存边界：**保留 `TARGETED_NON_TERMINAL` 作为完整状态写入白名单；新增仅供创建门禁使用的 `TARGETED_EXECUTION_BLOCKING = {prepared, running, partially_failed, source_stale}`。此门禁是**文档级**的：任一执行/恢复目标存在即阻止再次创建；`review_pending` 不再阻止，因此可以与下一个目标共存。相同目标文本/范围不做隐式去重或复用，每次创建都是独立审核记录，用户可明确丢弃不需要的记录。
-2. **发布边界：**“多个待审核目标”不等于多版本并发发布。一次发布只针对 URL 所选 `run_id`，按该运行的 manifest 校验运行种类、文档归属和 `review_pending` 状态，并继续执行现有文档锁、当前版本比较、原文来源、范围、表格、审核决定和证据校验；当前版本仍只有一个。不得移除已有的数据库锁、`operation_id` 或已注册运行的防漂移分支；重复点击最多得到已应用/冲突结果，不能产生第二个版本。
-3. **版本代差边界：**目标创建时记录的 `expected_current_version_id` 是该目标的发布基线，也是其父版本；发布请求必须带回这个值，若事务锁定的 `current_id` 已被 A 改变，B 必须以 `current_version_conflict` 失败关闭，不能把 B 静默挂到 A 后面，也不能静默 rebase/重跑。队列将 B 标示为“当前整理结果已变化，需重新整理”，允许丢弃后重新创建；来源 `run_id/parse_run_id/document_ir_hash` 不一致仍失败关闭。
-4. **审核并发与批量保留边界：**仅全部具有原文依据、且不引用未确认表格的已选条目可以批量保留；保留前保留现有“已逐条核对”确认。前端资格判断只作防呆；保存请求还必须带审核决定快照哈希，服务在同一 `run_lock` 内先比对快照、再逐条校验、最后单次原子写入。快照过期或一批中任何一条不合法时，拒绝整批并保持旧决定文件不变。
-5. **原文/整理边界：**原文切片与原文问答不改动；未发布整理结果只显示为空状态，不能进入问答或与原文切片混淆。
-6. **非目标：**不增加多版本历史、并行 worker 队列、通用任务调度、模型路由改造、检索策略改变或移动端重设计。
+- 原文 / 表格 Document IR 是事实源；
+- 原文检索切片是可重建的检索投影；
+- 目标整理候选和审核后“当前整理结果”是带来源锚点的派生物；
+- 派生物不能替代原文引用，也不能成为原文可问答的前置条件。
 
-## 实施步骤
+本次只收敛审核工作台的桌面信息架构和已存在决定能力的可见表达，不改变上述数据边界、模型路由、索引策略、发布事务或后台执行策略。
 
-### 1. 分离“执行阻塞草稿”与“可发布目标”
+### 1.3 完成条件
 
-涉及：
+在 1672×941 桌面视口、同一份具有两个 `review_pending` 目标和至少一条候选的文档上：
 
-- `backend/app/services/document_targeted_derivation_service.py`
-- `backend/app/services/document_distillation_publish_service.py`
-- `backend/app/services/document_distillation_workspace_service.py`
-- `backend/app/api/v1/document_distillation.py`
-- `frontend/src/lib/api.ts`
-- `backend/tests/unit/test_document_targeted_derivation_service.py`
-- `backend/tests/unit/test_document_targeted_publish_gate.py`
+1. 页面形成稳定三栏：左侧目标队列、中间候选表格、右侧单一证据检查器；顶部不再留下大块空白，也不重复显示“审核整理结果”入口。
+2. 用户能在左栏看到所有待审核目标及其“已审核/总数/待处理”状态，选择目标后 URL 的 `run` 精确切换；`+ 新建整理目标` 保持可见。仅在已有执行/恢复中的目标时禁用该入口并说明原因；`review_pending` 不阻止新建。
+3. 中间表格清楚区分 `待决定`、`已保留`、`已排除`；支持单选/多选、批量保留、批量排除、单条保留、单条排除及撤销最近操作。现有“编辑后保留”“稍后处理”保留在右侧检查器的次级操作中，不能被静默删除。
+4. 右栏始终只检查一个候选，并展示当前序号、候选内容、原文摘录、原文位置、表格核对状态和可点击的原文/表格入口；用户不会把“已选 12 条”和“当前第 1/12 条”混为一谈。审核完成后进入的“当前整理结果”也必须以同一份可读表头路径展示证据，不能把 API 的表头节点对象渲染成 `[object Object]`。
+5. 底部固定栏显示一致的 `已审核 N/M · 待处理 P · 保留 A · 排除 R · 稍后处理 S`，其中 `N = A + R + S`、`P = M − N`；未满足发布条件时按钮禁用且显示具体阻断原因，满足时仍走现有预览、二次确认和发布 CAS。
+6. “当前整理结果”始终是普通导航中的独立入口；未发布时显示准确空状态，发布后仍与原文及其检索切片逻辑区分。
+7. 后端现有的来源锚点、表格核对、审核快照、目标发布基线、文档锁与幂等保护不退化；不产生数据库迁移。
+8. 构建、既有定向回归、补充 DOM 回归、同尺寸浏览器视觉比对和关键交互验证全部通过。
 
-改动：
+## 2. 冻结的产品与安全决策
 
-- 新增 `TARGETED_EXECUTION_BLOCKING`，仅让 `_active_targeted_draft()` 的创建门禁使用它；`TARGETED_NON_TERMINAL` 及 `set_targeted_status()` 的合法状态全集保持不变。
-- 增加/复用一个按 `document_id + run_id` 读取 manifest 的显式路径，供发布门禁使用。它必须校验 `run_kind == targeted_derivation`、治理文档 ID 匹配和 `targeted_status == review_pending`；发布门禁不得再以“当前活动草稿恰好等于本次 run”为前提，也不得依赖工作台目录的遍历顺序。
-- 保持发布函数原有的文档行锁、当前版本 CAS、来源三元组校验、`operation_id` 和已注册运行幂等/防漂移路径。目标 A 发布后，目标 B 带其创建时基线请求发布必须得到 `current_version_conflict`、不创建版本；前端据此将 B 作为过期目标处理，而不是把父版本替为 A。
-- 在 `_read_run()` 和 `DocumentWorkspaceRun` 显式投影 manifest 的 `expected_current_version_id`，使 URL 所选目标能够把**自身创建时**的发布基线传给发布 API；不从页面当前 `detail.current_version_id` 临时替换它。
-- 丢弃改为只校验 `run_id` 的运行种类与文档归属并在 `run_lock` 内写 `discarded`，不要求当前版本仍等于创建基线；它不触及数据库当前版本。这样过期目标有明确退出路径。
-- 覆盖：`review_pending` 后允许第二个创建而状态写入仍接受 `review_pending`；`prepared/running/partially_failed/source_stale` 仍拒绝；两个待审核目标并存时，指定目标可发布、另一个不能被误发布；A 已发布时 B 以旧基线发布失败且不产生第二版本、B 可以丢弃；错误文档、取消/丢弃目标或来源漂移仍失败关闭；重试同一发布请求不会产生第二版本。
+1. **三栏只属于审核页。** `tab=review` 使用工作台布局；原文、当前整理结果、反馈等标签保持自己的阅读布局，避免为了效果图重做整个文档页。
+2. **目标队列是左栏，不是下拉框。** 左栏列 `review_pending` 目标；其中因当前整理版本已变化而过期的目标仍显示为不可审核卡片，以便提供丢弃出口。`prepared/running/partially_failed/source_stale`（任务状态）只以紧凑进度/阻断提示出现，不能被误当作可审核目标。
+3. **执行串行不变。** 同一文档一次只允许一个执行/恢复目标；多个 `review_pending` 目标可以并存。不要为了此 UI 改为 `(版本, 目标)` 并行，也不要新增调度器。
+4. **审核决定的真实语义不变。** UI `保留 → accept`，`排除 → reject`，`稍后处理 → revise`；批量排除复用现有 `reject` 批量写入。每次保存仍必须携带 `expected_decisions_hash`，在服务端锁内校验后原子写入。不得以“打开过证据”作为虚假的阅读证明。
+5. **批量保留门禁不放松。** 仅当选中条目均有可解析原文依据、且没有未确认的引用表格时，才允许批量保留；阻断文案说明具体原因。批量排除不把“来源足够”当成前置条件，但仍经过同一快照冲突保护。
+6. **不伪造来源版本。** 当前 API 提供 `current_source.parse_run_id`、`source_run.updated_at`，但没有可靠的人类 `v3` 序号。本次显示“来源解析批次 / 更新时间”，不能凭空标 `v3`。若未来需要“上传新版本”，必须先定义新的资料库文件版本契约；本次保留现有 `DocumentDistillationIntakeDialog` 行为，并将其标题准确命名为“重新解析当前文件”，不把它包装成上传新文件。
+7. **证据强度不伪造。** 当前候选列表只有 `evidence_count`、表格来源和执行类别，没有经审核的“强/中/弱依据”字段。表格展示“原文依据 N 条”和“表格待核对”等真实状态；不得仅用数量或颜色伪造成临床证据等级。
+8. **派生检索边界不在本次修改。** 已发布整理结果的既有消费保持不变；本次不把派生结果物理混进原文切片，也不改变运行时最终引用回落原文锚点的约束。
+9. **队列、列表顺序、分页与检查器范围是确定的。** 左栏目标按最近更新时间倒序、`run_id` 作为并列稳定键；候选按“最小可用页码、原始候选 ID”稳定排序；搜索/筛选后不改变候选规则。客户端每页显示 10 条；表头全选只作用于当前页，文案必须为“选择本页 N 条”。选择集合非空时，检查器的上/下一条只遍历已选集合，并显示“当前查看 i/N（已选）”；无选择时只遍历当前筛选结果，并显示“当前查看 i/N（筛选结果）”。检查器切换到非当前页候选时，表格自动翻到其所在页并高亮。翻页不会丢失选择；改变搜索/筛选条件才按现有行为清空选择、回到第 1 页并把检查器定位到新的第一条。
+10. **可操作表格必须可访问。** 候选以语义 `table` 或等价的可读网格实现；所有复选框、保留/排除、上一条/下一条和原文入口具备唯一可读标签、可见焦点和键盘操作。状态不能只靠颜色表达。
 
-### 2. 让 URL 选择一个明确的审核目标，并展示队列
+## 3. 实施方案
+
+### 3.1 先冻结页面视图模型和不变量
 
 涉及：
 
 - `frontend/src/app/(admin)/document-distillation/documents/[documentId]/page.tsx`
-- 需要时新增一个只负责呈现的 `frontend/src/components/document-distillation/DocumentTargetQueue.tsx`
 - `frontend/src/lib/document-distillation-workbench.ts`
-- `frontend/src/components/document-distillation/DocumentSourceWorkspace.dom.test.tsx`
+- 需要时新增仅含纯函数的 `frontend/src/lib/document-review-workbench-view-model.ts`
 
-改动：
+实现：
 
-- 从 `detail.runs` 派生全部目标整理运行；`run` 查询参数只在它标识一个 `review_pending` 目标时才选择该目标，缺失、非目标或终态/过期目标时退回最近可审核目标并用 `router.replace` 清除失效选择。该 `reviewTargetRun` 独立于工作台的 `activeRun`；执行中的目标只显示进度，不能被误当成可审核目标。
-- 将“真正运行中的目标”与“当前被查看/审核的目标”分开：仅前者触发轮询和进度横幅，后者决定候选数、审核操作和发布动作。
-- 在审核页顶部以现有紧凑控件样式显示目标队列：目标文本、状态、`已审核/总数`，可切换，并提供“新建目标整理”。`review_pending` 目标存在时仍显示新建入口；执行阻塞目标存在时按服务端规则禁用/解释。若当前版本与某待审核目标创建基线不同，队列显示过期解释，只允许“丢弃并重新整理”，不允许审核/发布该目标。
-- `openTab()`、队列切换与审核/发布回调都携带同一个 `reviewTargetRun.run_id`，不得用 `activeRun` 覆盖 URL 的审核对象。
-- 普通标签固定为 `原文 / 待审核整理 / 当前整理结果 / 问题反馈`。`当前整理结果` 始终可见；先以 API 回归测试确认 `current_version=null` 返回 200 后，再复用 `CurrentDerivedDocumentView` 的空状态。只有没有任何可审核目标时，`待审核整理` 不成为可进入的死页。
-- 使用既有深色侧栏、紧凑字体、低圆角、表格行密度和现有按钮变体；不引入新的全局设计系统。
+- 从现有 `targetedRuns` 投影三个互斥集合：可审核目标、执行/恢复中的目标、过期目标；过期目标是 `review_pending` 与当前版本基线不匹配的派生状态，不与任务状态 `source_stale` 混同。左栏按第 2 节的稳定键排序。继续以 URL 的 `run` 作为唯一审核目标身份；选择左栏目标时保留 `entry`、`library_file_id` 和 `tab=review`。
+- 为左栏定义一致数字：`reviewed = decided_count`，`total = candidate_count`，`pending = max(total - reviewed, 0)`。任何地方均不得出现“11/23 条待处理”这种歧义；显示为“已审核 11/23 · 待处理 12”。
+- 定义审核页的单一 `reviewWorkspace` 状态：包含当前目标、可审核目标列表、执行阻断说明、当前来源解析标识与更新时间。页面、左栏和表格不能各自再用不同的 `activeRun` 回退规则。
+- 保持 `expected_current_version_id`、`run_kind == targeted_derivation`、过期目标只能丢弃/重新整理、发布目标由 URL 所选 `run_id` 决定等后端安全语义不变。
 
-### 3. 将审核区改为候选列表与证据检查器并排
+验收：纯函数/DOM 测试覆盖两个待审核目标、一个执行目标、一个过期目标和无当前整理版本的组合；每一组合都生成唯一的选中 `run` 和正确的新建目标可用性。
+
+### 3.2 用紧凑审核页头替换大块概览区
+
+涉及：
+
+- `frontend/src/app/(admin)/document-distillation/documents/[documentId]/page.tsx`
+- `frontend/src/components/document-distillation/TargetedDerivationDialog.tsx`
+- `frontend/src/components/document-distillation/DocumentDistillationIntakeDialog.tsx`（仅文案/触发器契约需要时）
+
+实现：
+
+- `tab=review` 时只保留文档标题、真实来源解析信息、`问这份文档`、`重新解析当前文件`、待审核/反馈计数和四个标签；取消当前把标题、目标下拉、所有操作按钮堆在同一可换行区的布局。
+- `审核整理结果` 不在审核标签内重复显示；由标签和左栏目标选择承担导航。
+- 将现有 `TargetedDerivationDialog` 的触发器置入左栏标题右侧，文案为 `+ 新建整理目标`。继续使用其自由文本目标、范围预览和原有 API；不新增第二套“临时目标”后端路径。
+- 将原有“重新解析新版本”文案修正为 `重新解析当前文件`。本次不新增上传版本文件的入口或数据模型。
+- 保留原文仍使用旧索引的警告，但让其位于审核页头上方，不挤占三栏工作区高度，也不得被静默隐藏。
+
+验收：在审核标签的 DOM 中，`document-target-queue` 下拉不再出现；`+ 新建整理目标` 可见；审核标签中没有第二个“审核整理结果”按钮；来源字段不显示虚构版本号。
+
+### 3.3 新建左侧目标队列组件
+
+涉及：
+
+- 新增 `frontend/src/components/document-distillation/DocumentTargetQueue.tsx`
+- `frontend/src/app/(admin)/document-distillation/documents/[documentId]/page.tsx`
+- 新增/扩展 DOM 测试
+
+实现：
+
+- 左栏宽度固定在 220–250px 范围，标题“整理目标”，右上角为新建入口；每个目标卡显示目标文本、状态徽标、审核进度、待处理数和过期解释。
+- 卡片整体可选择，当前 URL 目标有明确高亮；选择不会开始或重跑后台工作。
+- `review_pending` 显示“审核中/待审核”而不是“未开始”；执行目标仅在栏底显示“正在整理，完成后进入队列”，不能占用可审核卡位。
+- 过期目标显示“当前整理结果已变化”，仅提供现有丢弃并重新整理路径；不允许发布或偷偷把基线改为最新版本。
+
+验收：两个待审核目标均可见；选择第二个目标后 URL 的 `run` 改为第二个 ID、候选表与发布动作对应第二个 ID；执行目标不会遮蔽已审核目标；过期卡不能审核/发布。
+
+### 3.4 将候选卡片重构为中间表格和右侧检查器
 
 涉及：
 
 - `frontend/src/components/document-distillation/DocumentContentReview.tsx`
-- `frontend/src/components/document-distillation/DocumentDistillationProductUx.dom.test.tsx`
-- `backend/app/services/document_distillation_pipeline.py`
-- `backend/app/api/v1/document_distillation.py`
-- `frontend/src/lib/api.ts`
+- `frontend/src/components/document-distillation/CurrentDerivedDocumentView.tsx`
+- 需要时新增 `DocumentReviewCandidateTable.tsx`、`DocumentReviewEvidenceInspector.tsx`
+- `frontend/src/lib/api.ts`（仅前端类型收窄/复用，不改变 HTTP 契约）
 
-改动：
+实现：
 
-- 保留现有过滤、分组、单条保留/编辑/稍后处理/不采用、撤销和证据加载 API；把展开的证据详情移动为桌面端右侧检查器，窄屏按顺序回落，不复制或改变证据内容。
-- 候选行点击选择检查对象，右侧始终显示该条的陈述、适用条件、原文摘录、页码、表头路径及“查看表格原文”入口。
-- `batch-review-bar` 增加“批量保留已选 N 条”，与单条“保留”一致。调用已有 `batchAcceptProblem()` 和确认流程；安全时写 `accept + pdf_spot_check_passed`，不安全时禁用/解释。
-- `HumanContentDecisionsRequest` 新增必填 `expected_decisions_hash`；审核条目读取与保存响应都返回当前审核决定快照哈希。`save_human_content_decisions()` 在同一 `run_lock` 内比对该哈希后才构建新决定。为它添加一批含非法条目及一个过期快照的回归：两种失败都不写文件、不覆盖另一审核者的决定。
-- 底部状态明确显示 `已审核 N/M`、待处理数和发布阻断原因。按钮文案改为“发布当前整理结果”，禁用时仍保留具体原因；可发布时保留现有预览、二次确认和发布 API。
+- 页面 `page.tsx` 拥有工作台外层：仅在 `2xl`（≥1536px）使用 `grid-cols-[minmax(220px,250px)_minmax(0,1fr)]`，第一栏直接渲染 `DocumentTargetQueue`，第二栏放入 `DocumentContentReview`。`DocumentContentReview` 在 `2xl` 内部使用 `grid-cols-[minmax(0,1.15fr)_minmax(330px,0.8fr)]` 渲染候选表与检查器；不得让一个跨组件的“三栏 grid”依赖未定义的 DOM 所有权。小于 `2xl` 时按“目标 → 候选 → 证据”顺序纵向回落，不新建移动版信息架构。
+- 中间以扁平候选表展示：选择框、状态、类型、候选内容、真实依据摘要、原文位置。保留搜索、状态筛选、类型筛选；将现有按页分组折叠卡片移出主审核视图。使用客户端分页（每页 10 条）仅解决可扫读性，不改变 API、排序身份或审核决定。
+- 表格头在有选择时显示 `已选 N 条`、`批量保留`、`批量排除` 和真实锚点/表格阻断说明。没有选择时不显示批量动作。批量保留继续调用现有 `applyDecision(..., "accept", "batch")`；批量排除调用现有 `reject` 批量路径；保留“稍后处理”但降为次级操作。
+- 候选点击只改变检查器对象；检查器显示“当前查看 i/N”、上/下一条、候选类型、主张、适用条件、原文摘录、页码/段落、表格位置与“查看原文/查看表格原文”。当前选择集合与当前检查对象分开存储。
+- 右栏主操作为 `保留` 与 `排除`；编辑后保留、稍后处理以次级按钮/菜单呈现，保留现有编辑确认和 API 调用。`撤销最近操作` 只出现在候选表工具条（与批量动作同区），对单条与批量操作一致生效，并复用现有 `undoState`，右栏不重复提供。
+- 不增加“强依据/中等依据/弱依据”徽标，直到存在经过定义的后端字段；显示 `原文依据 N 条`、`表格依据`、`表格待核对` 等可证明事实。
+- API 的 `cell_header_paths` 同时存在旧式字符串数组和当前节点对象数组（节点使用可读的 `text` 字段）。审核检查器与审核成功后的“当前整理结果”都必须只使用可读节点文本形成 `A › B` 路径，忽略没有文本的节点；不得对对象执行 `String()`、`join()` 或展示 `[object Object]`。可复用小型纯函数，但不为此重构 API 或数据模型。
+- 实现第 2 节定义的稳定排序、检查器遍历范围和键盘/焦点语义；客户端分页不会改变 API 返回的候选内容、审核 ID 或决定快照。
 
-### 4. 验证
+验收：同一选择集合为 12 条且检查器在第 1 条时，页面同时显示“已选 12 条”和“当前查看 1/12”；批量排除和单条排除真实写入 `reject`；撤销恢复保存前快照；候选中含未确认表格时批量保留禁用并显示原因，批量排除仍可执行。
 
-后端：
+### 3.5 固定审核进度与发布栏
 
-```bash
-PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python -m unittest \
-  backend.tests.unit.test_document_targeted_derivation_service \
-  backend.tests.unit.test_document_targeted_publish_gate \
-  backend.tests.unit.test_document_distillation_api \
-  backend.tests.unit.test_document_distillation_pipeline \
-  backend.tests.unit.test_document_distillation_document_first_services -v
-```
+涉及：
 
-前端：
+- `frontend/src/components/document-distillation/DocumentContentReview.tsx`
+- 现有发布 API 与后端服务仅做回归验证，不改其事务逻辑
+
+实现：
+
+- 保持底部 sticky 栏，统一显示“已审核 N/M · 待处理 P · 保留 A · 排除 R · 稍后处理 S”，并遵循 `N = A + R + S`、`P = M − N`。`revise` 仍计入已审核且明确阻止发布，这是既有 `blockReason` 和发布资格的语义，不新增前端独有门禁。
+- 发布按钮文案使用“发布 A 条保留内容”；未启用时邻近显示实际 `blockReason`，优先说明未决定数量、稍后处理数量、表格核对或来源/发布基线冲突。
+- 按钮启用条件、发布预览、二次确认、`expected_current_version_id`、`expected_decisions_hash`、解析/覆盖范围哈希和服务端 CAS 保持原样。发布成功后才刷新工作区并切换到“当前整理结果”；单条/批量审核后不得自动离开审核页。
+
+验收：11/23 已决定时固定栏显示待处理 12，发布禁用并解释“仍有 12 条未决定”；全部决定且至少一条保留时可预览/发布；过期目标发布仍收到 `current_version_conflict` 并保留可丢弃出口。
+
+## 4. 明确不做
+
+- 不重写 Document IR、表格解析、上传自动索引或资料库入口。
+- 不更改 `TARGETED_EXECUTION_BLOCKING`、worker 并发、模型路由或 MiniMax 禁令。
+- 不增加文档版本号表、文件上传版本流或新的数据库迁移。
+- 不改变原文切片与派生结果的检索策略，不把派生结果静默混入原文事实源。
+- 不删除编辑后保留、稍后处理、撤销、表格核对或任何现有发布安全门禁。
+- 不进行移动端重设计；只保证现有响应式回落不破坏审核行为。
+
+## 5. 验证与验收
+
+### 5.1 静态与单元/DOM 回归
+
+1. 扩展 `DocumentDistillationProductUx.dom.test.tsx`：候选表、检查器序号、批量保留/排除、锚点阻断、单条排除、表格工具条中的撤销、发布提示与发布成功后的标签跳转。
+2. 扩展 `DocumentSourceWorkspace.dom.test.tsx` 或新增页面级 DOM 测试：左侧目标队列、新建目标入口、URL `run` 切换、执行目标禁用、过期目标出口，以及审核标签内现有顶部 `data-testid="document-target-queue"` Select 已移除；不得以跳过或注释断言通过。
+3. 覆盖候选跨页选择、仅全选当前页、检查器跨页时表格跟随翻页、搜索/筛选后选择清空并回到第 1 页、已选/筛选两种检查器导航范围、唯一 `aria-label`、键盘焦点和状态文字；为旧式表头字符串、当前表头节点对象和无文本节点各加入断言，并在“当前整理结果”展开证据时确认不会显示 `[object Object]`。不得以快照文本存在替代交互断言。
+4. 新增或扩展的 DOM 用例必须接入既有串行命令，并执行：
 
 ```bash
 cd frontend
-npx tsx src/components/document-distillation/DocumentDistillationProductUx.dom.test.tsx
-npx tsx src/components/document-distillation/DocumentSourceWorkspace.dom.test.tsx
+npm run test:document-distillation-phase-c
+npm run test:library-document-knowledge
 npm run build
 ```
 
-最后以本地页面验证：创建目标 A，待其进入审核；创建目标 B；切回 A 完成合格审核并发布；确认 B 仍在队列且 URL 不漂移、当前整理结果只显示 A、原文问答不受影响；B 再发布被明确拒绝为基线冲突，随后可丢弃并按 A 重新创建。
+5. 执行既有后端定向回归，至少覆盖目标并存、发布运行身份、旧基线冲突、丢弃过期目标和审核决定快照：
 
-## 可交付物与停止条件
+```bash
+SETTINGS_ENCRYPTION_KEY='MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=' \
+PYTHONPYCACHEPREFIX=/tmp/pycache PYTHONPATH=backend \
+backend/.venv/bin/python -m unittest \
+  backend.tests.unit.test_document_targeted_derivation_service \
+  backend.tests.unit.test_document_targeted_publish_gate \
+  backend.tests.unit.test_document_distillation_api \
+  backend.tests.unit.test_document_distillation_pipeline -v
+```
 
-- 只交付上述后端门禁、页面/审核组件和对应测试。
-- Claude 先对计划做只读审查；所有 P0/P1 关闭后才开发。
-- Claude 开发后，Codex 依据本计划重新核对 diff、测试和本地页面。若出现 P0/P1，继续闭环；无 P0/P1 且验收命令通过即停止。提交、推送和合并不在本次授权内。
+6. `git diff --check` 必须通过。
+
+### 5.2 真实浏览器验收
+
+使用运行中的本地栈，在 1672×941 与参考图同尺寸核对 `tab=review`。浏览器中的写操作只能使用为本次验证创建的无敏感测试文档、两条目标整理运行和本地测试工件；不得对用户正在查看的 `doc_f0fbed…` 或任一真实资料执行审核决定、发布、丢弃或重新解析。测试文档的 ID、运行 ID 与清理结果记录在未提交的本地验证日志中。
+
+1. 页面没有大块空白；左栏目标队列、中间表格、右栏检查器同时可见。
+2. 选择目标 A/B 后，URL、候选数、进度和发布动作都保持同一个目标 ID。
+3. 选择多条候选，批量保留与批量排除真实改变状态；检查器序号独立于选择计数。
+4. 未决定候选存在时发布按钮不可用且提示准确；全部决定后使用预览/二次确认完成一次发布，随后“当前整理结果”显示新结果。
+5. 在 1280px 宽度确认三栏按预期纵向回落，页面仍可选择目标、查看证据与发布；检查浏览器控制台无新增错误。
+
+视觉通过条件不是像素级重绘：必须保留既有导航、字体、按钮和组件语言，但层级、三栏关系、文案语义与参考图一致。参考图中的虚构 `v3`、证据强度和“上传新版本”不得为了像素相似而照抄。
+
+### 5.3 回滚
+
+本次不含数据库或索引写路径改动。若浏览器验证发现审核动作、来源锚点或发布门禁回归，停止发布并整体回退本次前端提交即可；不得用手工修改审核决定文件或当前版本记录修复。
+
+## 6. Claude 闭环交付顺序
+
+1. Claude 以当前工作树和本计划为对象做严格只读评审，输出固定的 `P0/P1/P2 + READY/NOT READY`；不得把旧计划、旧总结或截图当作事实替代代码检查。
+2. Codex 只修计划中的有效 P0/P1，重复 Claude 评审直到 `READY`。此阶段不改生产代码。
+3. Claude 按 `READY` 计划实施；只改计划明确列出的前端文件、测试和必要的前端纯函数。不得以“视觉改造”为由触碰后端发布/索引安全逻辑。
+4. Codex 进行独立 diff 审查：验证布局没有绕过审核快照、来源/表格门禁和发布 CAS；P0/P1 交给 Claude 修复，直到闭环。
+5. Codex 运行第 5 节验证，并以真实浏览器的同尺寸截图与参考图进行最终视觉 QA；只有无 P0/P1、测试和浏览器验证均通过时才报告完成。
+
+提交、推送、合并和部署不属于本计划的开发完成条件，需另行授权。

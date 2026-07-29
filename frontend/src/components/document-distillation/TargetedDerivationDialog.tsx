@@ -26,6 +26,9 @@ export function TargetedDerivationDialog({
   currentVersionId,
   hasCurrentDerived,
   disabled = false,
+  triggerLabel: triggerLabelOverride,
+  triggerVariant,
+  triggerSize,
   onStarted,
   onCreatedButNotStarted,
 }: {
@@ -33,6 +36,10 @@ export function TargetedDerivationDialog({
   currentVersionId: string | null;
   hasCurrentDerived: boolean;
   disabled?: boolean;
+  /** The review page's left column names this entry `+ 新建整理目标`. */
+  triggerLabel?: string;
+  triggerVariant?: "default" | "outline" | "ghost" | "secondary";
+  triggerSize?: "default" | "sm";
   /** Enqueued. Must refresh the workspace in place, never navigate away. */
   onStarted: (runId: string) => Promise<void>;
   /**
@@ -147,13 +154,13 @@ export function TargetedDerivationDialog({
     await onStarted(runId);
   }
 
-  const triggerLabel = hasCurrentDerived ? "重新按目标整理" : "按目标整理";
+  const triggerLabel = triggerLabelOverride || (hasCurrentDerived ? "重新按目标整理" : "按目标整理");
 
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
       <SheetTrigger asChild>
-        <Button disabled={disabled} data-testid="targeted-derivation-trigger">
-          <FileSearch className="size-4" />
+        <Button disabled={disabled} variant={triggerVariant} size={triggerSize} data-testid="targeted-derivation-trigger">
+          {triggerLabelOverride ? null : <FileSearch className="size-4" />}
           {triggerLabel}
         </Button>
       </SheetTrigger>

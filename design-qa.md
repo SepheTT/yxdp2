@@ -247,3 +247,70 @@ final result: passed
 - None required for the selected spacing adjustment.
 
 final result: passed
+
+---
+
+# 文档按目标整理工作台：设计 QA
+
+## 结论
+
+本轮没有遗留可操作的 P0/P1/P2；审核工作台在既有产品 UI 语言内实现了参考图要求的三栏关系、审核操作层级和固定发布信息。
+
+## 比对对象与状态
+
+- 视觉事实源：`tasks/document-distillation-review-workbench-fidelity-reference-2026-07-29.png`
+- 实现截图：`design-qa-implementation-1672x941.png`
+- 全视图并列比对：`design-qa-comparison.png`
+- 证据检查器聚焦并列比对：`design-qa-comparison-inspector.png`
+- 路由状态：`tab=review&run=targeted_3d7be5723e99405ba040e1a80cbb8002`；真实本地文档数据、首条待决定候选、未执行任何审核/发布写操作。
+- CSS 视口：1672×941；另外在 1280×941 检查纵向回落。
+- 源图：1672×941 PNG、72 dpi；实现捕获：1615×941 JPEG、72 dpi。浏览器捕获层在相同 CSS 视口下输出 1615px 宽，故全视图没有把任一面横向拉伸；以相同高度并列、并用聚焦证据栏图核对内容区。两面均以其原始像素密度展示。
+
+## 比对历史
+
+### Pass 1 — blocked
+
+- [P1] 表格表头节点在证据区被字符串化。
+  - 位置：审核工作台的右侧证据检查器；同一 API 形状也会在发布后的“当前整理结果”页出现。
+  - 证据：浏览器初次捕获中可见 `表头路径：[object Object]`。
+  - 影响：来源表格路径不可读，直接损害人工审核中最重要的原文证据核对。
+  - 修复：`DocumentContentReview.tsx` 和 `CurrentDerivedDocumentView.tsx` 只提取路径节点的可读 `text`，兼容旧字符串数组并忽略无文本节点；DOM 回归覆盖两种阅读面。
+
+### Pass 2 — passed
+
+- 复捕获后，右侧证据区展示 `表头路径：证据来源；定义；证据级别`，不再出现 `[object Object]`；控制台错误数为 0。
+- 1280px 下目标队列、候选表和证据检查器都仍存在，并依“目标 → 候选 → 证据”纵向排列；没有重叠或隐藏持久操作。
+
+## 必检保真面
+
+- **字体与排版：** 保留现有应用的字体、字号层级与小号辅助文本，而不是照抄参考图的另一套视觉风格；标题、筛选、表格、检查器和固定栏的层级可扫读。真实文档内容比效果图更长，表格采用截断与换行，没有压到相邻列。
+- **间距与布局节奏：** 1672px 下左侧目标队列、中部扁平候选表、右侧单一证据检查器同时可见，固定进度/发布栏始终可见；聚焦图确认检查器的操作、来源和路径按正确顺序分组。1280px 回落没有形成第二套信息架构。
+- **颜色与视觉 token：** 使用现有深色侧栏、语义 Badge、边框、按钮与状态 token；未照搬参考图中会破坏当前产品语言的蓝色和字体。待决定/已保留/已排除均有文字，状态不只依赖颜色。
+- **图片与资产质量：** 本页无需要复刻的照片、插画或自定义图形资产；图标继续使用项目已有的图标库，没有以 CSS/文本伪造参考图资产。
+- **文案与内容：** 使用后端真实字段：`来源解析批次`、`原文依据 N 条`、`表格待核对`、`发布 A 条保留内容`。未复制参考图里不存在可靠数据契约的 `v3`、证据强度、上传新版本等文案。
+
+## 交互与可访问性核对
+
+- 左侧目标卡以 URL `run` 选择，当前目标有文字与 `aria-current` 标识；新建入口始终可见，执行中的目标只阻止新建，不挤走待审核目标。
+- 候选采用语义 `table`；选择框、单条保留/排除、分页与检查器上下条都有可读标签。
+- 已选数量与检查器当前位置分开显示；表头全选仅选择当前页，筛选变化会清空选择。
+- 未对真实文档执行保留、排除、发布、丢弃或重新解析。
+
+## 验证记录与残余测试缺口
+
+- 通过：`npx tsx src/components/document-distillation/DocumentDistillationProductUx.dom.test.tsx`。
+- Claude closure：补齐“当前整理结果”中旧式字符串与对象式表头节点混排的断言；P0/P1/P2 均为 none，结论 READY。
+- 通过：`npx tsx src/components/document-distillation/DocumentReviewTargetQueue.dom.test.tsx`。
+- 通过：`npm run test:library-document-knowledge`（仅有既存 React ref 警告）。
+- 通过：`npm run build`。
+- 通过：后端定向 117 项（目标并存、发布运行身份、旧基线冲突、决定快照等）。
+- 残余基线缺口：`DocumentSourceWorkspace.dom.test.tsx` 在本 worktree 与未改动的 `main` 都以退出码 137 被系统终止，没有断言输出；因此串行 `test:document-distillation-phase-c` 已依次通过新增及前置用例，但在该既有资源终止处不能跑到末尾。它不由本次变更引起，未在本任务中修改。
+
+## 实施检查单
+
+- [x] 目标队列、候选表、单一证据检查器和固定发布栏落地。
+- [x] 目标 URL、审核快照、表格门禁和发布 CAS 均保持既有调用边界。
+- [x] 两个证据阅读面均可读地展示对象式表头路径。
+- [x] 1672px 与 1280px 浏览器复验，无新增控制台错误。
+
+final result: passed
