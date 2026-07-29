@@ -127,10 +127,17 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 # combination behind would let a reindex replay the stale chunks and
                 # report success, so the document would silently keep serving content
                 # without its tables. Only a full re-parse can produce correct chunks.
+                # is_searchable is deliberately left alone, matching the parse-failure
+                # branch above. It gates chat attachment readiness, not KB retrieval
+                # (that filters on retrieval_chunks.is_searchable, pg_fts.py:332), so
+                # clearing it here would not hide the stale remote rows anyway — it
+                # would only make a document that was serving fine disappear from chat
+                # because a re-parse failed. The previous version stays available until
+                # a successful re-parse replaces it, which is the existing contract for
+                # every other failure on this path.
                 execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
                     index_status = CASE WHEN index_status IN ('queued', 'pending')
                                         THEN 'failed' ELSE index_status END,
-                    is_searchable = FALSE,
                     active_job_id = NULL, last_parse_error_text = %s,
                     status_updated_at = NOW() WHERE doc_id = %s""",
                     (f"分块构建失败（表格结构投影未完成），需重新解析: {str(exc)[:300]}", did))

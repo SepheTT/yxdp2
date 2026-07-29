@@ -443,9 +443,12 @@ class ChunkBuildFailureStateTests(unittest.TestCase):
         final = [s for s, _ in statements if "UPDATE kb_documents" in s][-1]
         self.assertIn("parse_status = 'failed'", final)
         self.assertIn("active_job_id = NULL", final)
-        self.assertIn("is_searchable = FALSE", final)
         # The combination index-only retry keys on must not be produced.
         self.assertNotIn("parse_status = 'success'", final)
+        # is_searchable gates chat readiness, not KB retrieval. Clearing it would
+        # pull a previously working document out of chat because a re-parse failed,
+        # which no other failure branch on this path does.
+        self.assertNotIn("is_searchable", final)
 
     def test_recorded_state_is_rejected_by_index_only_retry(self):
         """Ties the worker's state to the precondition that guards reindex."""
