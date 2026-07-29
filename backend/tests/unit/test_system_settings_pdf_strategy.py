@@ -183,6 +183,41 @@ class TestSystemSettingsPdfStrategy(unittest.TestCase):
             )
         mock_execute.assert_not_called()
 
+    @patch("app.services.document_ingest_contract.unified_ingest_mode", return_value="active")
+    @patch("app.services.knowledge_ocr_policy_service.get_ocr_policy")
+    @patch("app.services.ocr_adapter_status_service.get_ocr_adapter_status")
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    def test_library_mineru_readiness_requires_actual_mineru_and_explicit_policy(
+        self, _mock_router, mock_adapter_status, mock_policy, _mock_mode
+    ):
+        from app.services.system_settings_service import build_library_mineru_readiness_report
+
+        mock_adapter_status.return_value = self._adapter_status(ready=True, provider="vllm")
+        mock_policy.return_value = {"mode": "disabled", "configured": False}
+
+        report = build_library_mineru_readiness_report(MagicMock())
+
+        self.assertFalse(report["ready"])
+        self.assertIn("provider_not_mineru", report["blocking_reasons"])
+        self.assertIn("ocr_policy_not_local_trusted", report["blocking_reasons"])
+
+    @patch("app.services.document_ingest_contract.unified_ingest_mode", return_value="active")
+    @patch("app.services.knowledge_ocr_policy_service.get_ocr_policy")
+    @patch("app.services.ocr_adapter_status_service.get_ocr_adapter_status")
+    @patch("app.parsing.pdf_router._is_router_enabled", return_value=True)
+    def test_library_mineru_readiness_accepts_ready_local_trusted_adapter(
+        self, _mock_router, mock_adapter_status, mock_policy, _mock_mode
+    ):
+        from app.services.system_settings_service import build_library_mineru_readiness_report
+
+        mock_adapter_status.return_value = self._adapter_status(ready=True, provider="mineru_api")
+        mock_policy.return_value = {"mode": "local_trusted", "configured": True}
+
+        report = build_library_mineru_readiness_report(MagicMock())
+
+        self.assertTrue(report["ready"])
+        self.assertEqual(report["blocking_reasons"], [])
+
     def test_seed_default_pdf_strategy_does_not_overwrite_explicit_user_setting(self):
         from app.core.database_pg import _seed_default_pdf_parse_strategy_setting
 

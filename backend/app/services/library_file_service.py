@@ -201,7 +201,7 @@ def list_library_files(
                f.file_size_bytes, f.visibility_scope, f.owner_user_id,
                f.folder_id, f.source_channel, f.lifecycle_status,
                f.created_at,
-               kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status,
+               kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status, kd.parse_strategy,
                kd.is_searchable, kd.graph_status,
                kd.availability_state, kd.ingest_warning_codes_json,
                kd.active_parse_run_id, kd.latest_parse_run_id,
@@ -213,6 +213,7 @@ def list_library_files(
         LIMIT %s OFFSET %s
     """
     rows = refresh_storage_status_for_rows(conn, [dict(row) for row in fetch_all(conn, data_sql, tuple(data_params))])
+    _attach_latest_ingest_request_fields(conn, rows)
 
     items = [_serialize_library_file_row(row, include_probe=False) for row in rows]
 
@@ -222,6 +223,43 @@ def list_library_files(
         "page": page,
         "page_size": page_size,
     }
+
+
+def _attach_latest_ingest_request_fields(conn, rows: list[dict[str, Any]]) -> None:
+    """Batch-lookup each row's most recent ingest request and merge in
+    ``latest_ingest_request_status`` / ``latest_ingest_failure_code``.
+
+    One query for the whole page (no N+1). This is how the API surfaces
+    *why* a `deferred` document is deferred — shadow-mode / OCR-policy
+    activation blocks vs. a real parse failure — without depending on
+    `current_ingest_request_id`, which a terminal (blocked or failed)
+    request has already cleared.
+    """
+    doc_ids = sorted({str(row["doc_id"]) for row in rows if row.get("doc_id")})
+    if not doc_ids:
+        return
+    placeholders = ",".join(["%s"] * len(doc_ids))
+    latest_rows = fetch_all(
+        conn,
+        f"""SELECT DISTINCT ON (source_document_id)
+                   source_document_id, request_status, failure_code
+              FROM document_ingest_requests
+             WHERE source_document_id IN ({placeholders})
+             ORDER BY source_document_id, created_at DESC, request_id DESC""",
+        tuple(doc_ids),
+    )
+    # The query shape guarantees this field in production. Keep the presenter
+    # tolerant of an incomplete compatibility/mock row so a malformed optional
+    # request record cannot prevent the whole file list from rendering.
+    by_doc_id = {
+        str(r["source_document_id"]): r
+        for r in latest_rows
+        if r.get("source_document_id")
+    }
+    for row in rows:
+        latest = by_doc_id.get(str(row.get("doc_id") or ""))
+        row["latest_ingest_request_status"] = (latest or {}).get("request_status")
+        row["latest_ingest_failure_code"] = (latest or {}).get("failure_code")
 
 
 def _probe_stored_file(file_ref: Any) -> tuple[bool, str | None]:
@@ -337,7 +375,14 @@ def _serialize_library_file_row(row: dict[str, Any], *, include_probe: bool = Tr
         "doc_type": row.get("doc_type"),
         "parse_status": row.get("parse_status"),
         "index_status": row.get("index_status"),
+        "parse_strategy": row.get("parse_strategy"),
         "is_searchable": bool(row.get("is_searchable")),
+        # Batch-looked-up by doc_id (see _attach_latest_ingest_request_fields);
+        # absent unless the caller attached it. Lets the UI distinguish
+        # "verified, waiting on activation config" from a real parse failure
+        # without re-deriving it from cleared current_ingest_request_id.
+        "latest_ingest_request_status": row.get("latest_ingest_request_status"),
+        "latest_ingest_failure_code": row.get("latest_ingest_failure_code"),
         # Phase 6: the UI distinguishes ready / warning / deferred from these two
         # fields alone. It must never re-derive them from `index_status`, whose
         # 'success' deliberately still covers `ready_with_warnings` so that every
@@ -605,7 +650,7 @@ def get_file_or_raise(
     vis_sql, vis_params = _visibility_where(conn, user_id=user_id, is_admin=is_admin)
     row = fetch_one(
         conn,
-        f"""SELECT f.*, kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status,
+        f"""SELECT f.*, kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status, kd.parse_strategy,
                    kd.is_searchable, kd.graph_status,
                    kd.availability_state, kd.ingest_warning_codes_json,
                    kd.active_parse_run_id, kd.latest_parse_run_id
@@ -854,18 +899,28 @@ def get_file_references(
 # ─── Reprocess ───────────────────────────────────────────────────────
 
 
+_EXPLICIT_TARGET_PARSE_STRATEGIES = frozenset({"mineru_table_first"})
+
+
 def reprocess_file(
     conn,
     *,
     file_id: str,
     user_id: str,
     is_admin: bool = False,
+    target_parse_strategy: str | None = None,
 ) -> dict[str, Any]:
     """Re-trigger ingest for a file.
 
     Two branches:
     - Existing kb_document: use reparse semantics (enqueue failure → restore old state)
     - No kb_document: create placeholder + enqueue (new upload semantics)
+
+    ``target_parse_strategy`` is the operator-facing "使用 MinerU 精确重建"
+    control (plan step B.5): the only accepted value is
+    ``mineru_table_first``, and only for a library PDF. It is never an
+    automatic upgrade — the default library strategy is already fixed by
+    ``resolve_library_pdf_default_strategy`` at first ingest.
     """
     row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     _check_write_permission(row, user_id=user_id, is_admin=is_admin)
@@ -880,9 +935,20 @@ def reprocess_file(
     if structured_runtime_name:
         raise ValueError(f"STRUCTURED_RUNTIME_FILE_NOT_DOCUMENT:{structured_runtime_name}")
 
+    if target_parse_strategy is not None:
+        if target_parse_strategy not in _EXPLICIT_TARGET_PARSE_STRATEGIES:
+            raise ValueError("UNSUPPORTED_TARGET_PARSE_STRATEGY")
+        is_pdf = Path(str(row.get("original_name") or stored_path or "")).suffix.lower() == ".pdf"
+        if not is_pdf:
+            raise ValueError("TARGET_PARSE_STRATEGY_REQUIRES_PDF")
+        from app.services.system_settings_service import LIBRARY_MINERU_DEFAULT_SOURCE_CHANNELS
+        if row.get("source_channel") not in LIBRARY_MINERU_DEFAULT_SOURCE_CHANNELS:
+            raise ValueError("TARGET_PARSE_STRATEGY_REQUIRES_LIBRARY_PDF")
+
     doc = fetch_one(
         conn,
-        """SELECT doc_id, parse_status, index_status, active_parse_run_id, latest_parse_run_id
+        """SELECT doc_id, parse_status, index_status, parse_strategy,
+                  active_parse_run_id, latest_parse_run_id
              FROM kb_documents WHERE source_file_id = %s""",
         (file_id,),
     )
@@ -914,12 +980,18 @@ def reprocess_file(
             raise ValueError("CONFLICT:文档正在处理中，请稍后重试")
 
         old_parse = doc["parse_status"]
+        old_strategy = doc.get("parse_strategy")
         old_error_row = fetch_one(conn, "SELECT last_parse_error_text FROM kb_documents WHERE doc_id = %s", (doc_id,))
         old_error = (old_error_row or {}).get("last_parse_error_text")
 
-        execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
-            last_parse_error_text = NULL, status_updated_at = NOW()
-            WHERE doc_id = %s""", (doc_id,))
+        if target_parse_strategy is not None:
+            execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
+                parse_strategy = %s, last_parse_error_text = NULL, status_updated_at = NOW()
+                WHERE doc_id = %s""", (target_parse_strategy, doc_id))
+        else:
+            execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
+                last_parse_error_text = NULL, status_updated_at = NOW()
+                WHERE doc_id = %s""", (doc_id,))
         conn.commit()
 
         try:
@@ -932,13 +1004,23 @@ def reprocess_file(
             )
         except IngestRequestConflict as exc:
             conn.rollback()
+            # A conflicting request was created by another worker between the
+            # lock check and our enqueue. Restore the exact visible state we
+            # changed before surfacing the conflict; otherwise a stale
+            # ``pending`` label would falsely imply that *this* action queued
+            # work, and the explicit MinerU choice could leak into it.
+            execute(conn, """UPDATE kb_documents SET parse_status = %s, parse_strategy = %s,
+                last_parse_error_text = %s, active_job_id = NULL, status_updated_at = NOW()
+                WHERE doc_id = %s""", (old_parse, old_strategy, old_error, doc_id))
+            conn.commit()
             raise ValueError("CONFLICT:文档正在处理中，请稍后重试") from exc
         except IngestEnqueueError:
             # Restore the previous parse state: the active version is untouched
             # either way, but the UI must not be left claiming "processing".
-            execute(conn, """UPDATE kb_documents SET parse_status = %s, last_parse_error_text = %s,
-                active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
-                (old_parse, old_error, doc_id))
+            execute(conn, """UPDATE kb_documents SET parse_status = %s, parse_strategy = %s,
+                last_parse_error_text = %s, active_job_id = NULL, status_updated_at = NOW()
+                WHERE doc_id = %s""",
+                (old_parse, old_strategy, old_error, doc_id))
             conn.commit()
             raise
 
@@ -966,7 +1048,9 @@ def reprocess_file(
             "owner_user_id": row["owner_user_id"],
             "source_channel": row.get("source_channel", "library_upload"),
         }
-        doc_meta = create_pending_kb_document(conn, file_record=file_record)
+        doc_meta = create_pending_kb_document(
+            conn, file_record=file_record, parse_strategy_override=target_parse_strategy,
+        )
         doc_id = doc_meta["doc_id"]
 
         from app.services.ingest_service import enqueue_library_ingest

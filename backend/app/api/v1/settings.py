@@ -12,6 +12,7 @@ from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
 from app.services.system_settings_service import (
+    build_library_mineru_readiness_report,
     build_pdf_engine_health_report,
     get_llm_model_info,
     get_pdf_engine_info,
@@ -189,6 +190,21 @@ def check_pdf_parse_engine_health(
 ):
     """Run a sanitized force-VLM-OCR readiness check. Admin only."""
     return ok(build_pdf_engine_health_report(conn, run_live_probe=payload.run_live_probe))
+
+
+@router.get("/library-mineru-readiness")
+def get_library_mineru_readiness(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Whether library PDFs can actually activate MinerU parse runs.
+
+    Distinct from `/pdf-parse-engine/health-check`: that report is about the
+    case-review force_vlm_ocr default. This one requires the OCR provider to
+    actually be MinerU, `knowledge_document_ocr_policy` to be the explicit
+    `local_trusted` decision, and the unified ingest mode to be `active`.
+    """
+    return ok(build_library_mineru_readiness_report(conn))
 
 
 # ─── Knowledge document OCR authorization (D12.2) ────────────────

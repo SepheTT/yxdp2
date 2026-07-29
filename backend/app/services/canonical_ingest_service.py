@@ -738,9 +738,17 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
 
         source_path = _source_path(document)
         is_pdf = source_path.suffix.lower() == ".pdf"
-        from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+        from app.services.system_settings_service import (
+            get_kb_default_pdf_parse_strategy,
+            resolve_library_pdf_default_strategy,
+        )
 
-        default_strategy = get_kb_default_pdf_parse_strategy(conn) if is_pdf else "fast"
+        if is_pdf:
+            default_strategy = resolve_library_pdf_default_strategy(
+                document.get("source_channel")
+            ) or get_kb_default_pdf_parse_strategy(conn)
+        else:
+            default_strategy = "fast"
         resolved = resolve_parse_policy(
             conn,
             requested_strategy=document.get("parse_strategy"),
@@ -1010,19 +1018,30 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
 
 
 def _restore_document_state_after_shadow(conn: Any, *, doc_id: str) -> None:
-    """Shadow mode must leave the document exactly as it found it."""
+    """Verification passed but activation is blocked (shadow mode / OCR policy).
+
+    The new run is no longer "running" — it is verified and waiting on
+    activation config. A document with no prior active version becomes
+    ``deferred`` (verified, waiting to be enabled); a document that already
+    has an active served version keeps its ``ready`` state untouched.
+
+    ``index_status`` is deliberately left alone here: writing
+    ``ingest_deferred`` would make ``resume_deferred_ingest()`` requeue this
+    document automatically on the next worker startup, which this blocked
+    state must not trigger.
+    """
     execute(
         conn,
         """UPDATE kb_documents
-              SET parse_status = CASE
-                    WHEN active_parse_run_id IS NOT NULL OR index_status = 'success' THEN 'success'
-                    ELSE parse_status END,
+              SET parse_status = 'success',
+                  active_job_id = NULL,
                   availability_state = CASE
-                    WHEN index_status = 'success' THEN COALESCE(NULLIF(availability_state,'processing'),'ready')
-                    ELSE availability_state END,
+                    WHEN active_parse_run_id IS NOT NULL
+                      THEN COALESCE(NULLIF(availability_state,'processing'),'ready')
+                    ELSE %s END,
                   status_updated_at = NOW()
             WHERE doc_id = %s""",
-        (doc_id,),
+        (contract.AVAILABILITY_DEFERRED, doc_id),
     )
 
 

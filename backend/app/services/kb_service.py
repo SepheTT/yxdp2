@@ -862,8 +862,13 @@ def create_kb_document_async(
         or ""
     )
     if storage_ref.lower().endswith(".pdf"):
-        from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
-        parse_strategy = get_kb_default_pdf_parse_strategy(conn)
+        from app.services.system_settings_service import (
+            get_kb_default_pdf_parse_strategy,
+            resolve_library_pdf_default_strategy,
+        )
+        parse_strategy = resolve_library_pdf_default_strategy(
+            file_row.get("source_channel")
+        ) or get_kb_default_pdf_parse_strategy(conn)
 
     doc_id = str(uuid.uuid4())
     job_id = _generate_job_id(doc_id, "parse")

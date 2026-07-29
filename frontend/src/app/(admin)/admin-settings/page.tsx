@@ -12,6 +12,8 @@ import {
   type KbUploadApprovalMode,
   type PdfParseEngineInfo,
   type PdfParseEngineHealthReport,
+  type KnowledgeOcrPolicy,
+  type LibraryMineruReadiness,
   type WebSearchSettings,
   type WebSearchTestResult,
   getLlmModelInfo,
@@ -33,6 +35,9 @@ import {
   getPdfParseEngine,
   updatePdfParseEngine,
   checkPdfParseEngineHealth,
+  getKnowledgeOcrPolicy,
+  updateKnowledgeOcrPolicy,
+  getLibraryMineruReadiness,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -77,6 +82,15 @@ const HEALTH_BLOCKER_LABELS: Record<string, string> = {
   live_probe_failed: "实时探测失败",
 };
 
+const LIBRARY_MINERU_BLOCKER_LABELS: Record<string, string> = {
+  router_disabled: "PDF 解析路由未启用",
+  provider_not_mineru: "当前 OCR 服务不是 MinerU",
+  adapter_unreachable: "MinerU 服务不可连接",
+  adapter_not_ready: "MinerU 服务未就绪",
+  ocr_policy_not_local_trusted: "尚未确认院内 MinerU 的资料库处理授权",
+  unified_ingest_mode_not_active: "统一文档入库尚未启用",
+};
+
 const WEB_SEARCH_STATUS_LABELS: Record<WebSearchSettings["status"], string> = {
   not_configured: "未配置",
   disabled: "已配置未启用",
@@ -96,6 +110,8 @@ export default function AdminSettingsPage() {
   const [registry, setRegistry] = useState<LlmRegistryInfo | null>(null);
   const [pdfEngineInfo, setPdfEngineInfo] = useState<PdfParseEngineInfo | null>(null);
   const [pdfEngineHealth, setPdfEngineHealth] = useState<PdfParseEngineHealthReport | null>(null);
+  const [knowledgeOcrPolicy, setKnowledgeOcrPolicy] = useState<KnowledgeOcrPolicy | null>(null);
+  const [libraryMineruReadiness, setLibraryMineruReadiness] = useState<LibraryMineruReadiness | null>(null);
   const [webSearchSettings, setWebSearchSettings] = useState<WebSearchSettings | null>(null);
   const [webSearchTest, setWebSearchTest] = useState<WebSearchTestResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -104,6 +120,7 @@ export default function AdminSettingsPage() {
   const [savingPdfEngine, setSavingPdfEngine] = useState(false);
   const [savingWebSearch, setSavingWebSearch] = useState(false);
   const [checkingPdfEngine, setCheckingPdfEngine] = useState(false);
+  const [savingLibraryOcrPolicy, setSavingLibraryOcrPolicy] = useState(false);
   const [testingWebSearch, setTestingWebSearch] = useState(false);
   const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
   const [providerHealth, setProviderHealth] = useState<Record<string, LlmProviderHealthResult>>({});
@@ -159,16 +176,20 @@ export default function AdminSettingsPage() {
 
   const loadModelInfo = useCallback(async () => {
     try {
-      const [info, registryInfo, pdfInfo, webInfo] = await Promise.all([
+      const [info, registryInfo, pdfInfo, webInfo, policy, mineruReadiness] = await Promise.all([
         getLlmModelInfo(),
         getLlmRegistry().catch(() => null),
         getPdfParseEngine().catch(() => null),
         getWebSearchSettings().catch(() => null),
+        getKnowledgeOcrPolicy().catch(() => null),
+        getLibraryMineruReadiness().catch(() => null),
       ]);
       setModelInfo(info);
       setRegistry(registryInfo);
       setPdfEngineInfo(pdfInfo);
       setWebSearchSettings(webInfo);
+      setKnowledgeOcrPolicy(policy);
+      setLibraryMineruReadiness(mineruReadiness);
       if (webInfo) {
         setWebSearchForm((prev) => ({
           ...prev,
@@ -247,6 +268,28 @@ export default function AdminSettingsPage() {
       toast.error(error instanceof Error ? error.message : "OCR 探测失败");
     } finally {
       setCheckingPdfEngine(false);
+    }
+  }, []);
+
+  const handleTrustLocalMineru = useCallback(async () => {
+    const confirmed = confirm(
+      "确认院内 MinerU 可处理资料库文档？\n\n这会保存资料库 OCR 授权为“院内受信任”，但不会启用统一入库模式，也不会重跑任何历史文档。"
+    );
+    if (!confirmed) return;
+    setSavingLibraryOcrPolicy(true);
+    try {
+      const policy = await updateKnowledgeOcrPolicy("local_trusted");
+      // The settings write commits before its response; fetching after it
+      // gives the operator the actual activation state, including any
+      // deployment-level blocker that this UI is not allowed to change.
+      const readiness = await getLibraryMineruReadiness();
+      setKnowledgeOcrPolicy(policy);
+      setLibraryMineruReadiness(readiness);
+      toast.success("已保存院内 MinerU 的资料库处理授权");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "保存资料库 OCR 授权失败");
+    } finally {
+      setSavingLibraryOcrPolicy(false);
     }
   }, []);
 
@@ -883,8 +926,8 @@ export default function AdminSettingsPage() {
 
             {activeSettingsTab === "documents" ? (
         <PageSectionCard
-          title="PDF 解析引擎"
-          description="配置新上传知识库文档和新建病例分析任务的 PDF 解析策略；真实 OCR 服务来自部署配置。"
+          title="PDF 解析引擎（病例分析 / 沙箱）"
+          description="配置新建病例分析任务与沙箱运行的默认 PDF 解析策略；不影响资料库文档——资料库 PDF 固定使用 MinerU 精确解析（表格优先）。真实 OCR 服务来自部署配置。"
         >
           {loading ? (
             <div className="space-y-3 p-5">
@@ -983,6 +1026,73 @@ export default function AdminSettingsPage() {
                   ) : null}
                 </div>
               ) : null}
+            </div>
+          )}
+        </PageSectionCard>
+            ) : null}
+
+            {activeSettingsTab === "documents" ? (
+        <PageSectionCard
+          title="资料库 MinerU 精确解析"
+          description="资料库 PDF 固定使用 MinerU 精确解析（表格优先）。只有 MinerU、明确的院内授权和统一文档入库均就绪后，新版本才会成为可检索依据。"
+        >
+          {loading ? (
+            <div className="space-y-3 p-5">
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-20 w-full" />
+            </div>
+          ) : !libraryMineruReadiness ? (
+            <p className="px-5 py-4 text-sm text-muted-foreground">无法读取资料库 MinerU 就绪状态</p>
+          ) : (
+            <div className="space-y-4 px-5 py-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={libraryMineruReadiness.ready ? "success" : "warning"}>
+                  {libraryMineruReadiness.ready ? "可激活资料库版本" : "尚不能激活资料库版本"}
+                </Badge>
+                <Badge variant={libraryMineruReadiness.ocr_adapter_ready ? "success" : "secondary"}>
+                  {libraryMineruReadiness.ocr_provider_label || "未知 OCR 服务"}
+                </Badge>
+                <Badge variant={libraryMineruReadiness.ocr_policy_mode === "local_trusted" && libraryMineruReadiness.ocr_policy_configured ? "success" : "warning"}>
+                  {libraryMineruReadiness.ocr_policy_mode === "local_trusted" && libraryMineruReadiness.ocr_policy_configured
+                    ? "院内授权已保存"
+                    : "院内授权未确认"}
+                </Badge>
+                <Badge variant={libraryMineruReadiness.unified_ingest_mode === "active" ? "success" : "warning"}>
+                  统一入库：{libraryMineruReadiness.unified_ingest_mode === "active" ? "已启用" : "影子模式"}
+                </Badge>
+              </div>
+
+              {libraryMineruReadiness.blocking_reasons.length ? (
+                <div className="flex flex-wrap gap-2">
+                  {libraryMineruReadiness.blocking_reasons.map((reason) => (
+                    <Badge key={reason} variant="warning">
+                      {LIBRARY_MINERU_BLOCKER_LABELS[reason] || reason}
+                    </Badge>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  后续上传的资料库 PDF 可以在结构化内容、页覆盖和投影校验全部通过后，成为可检索的当前版本。
+                </p>
+              )}
+
+              <div className="flex flex-col gap-3 border-t border-faint pt-4 lg:flex-row lg:items-center lg:justify-between">
+                <p className="text-xs leading-5 text-muted-foreground">
+                  保存授权只记录“院内 MinerU 可处理资料库文档”的管理员决策；不会切换部署模式，也不会自动重跑历史文件。
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={savingLibraryOcrPolicy || (knowledgeOcrPolicy?.mode === "local_trusted" && knowledgeOcrPolicy.configured)}
+                  onClick={() => void handleTrustLocalMineru()}
+                >
+                  {savingLibraryOcrPolicy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+                  {knowledgeOcrPolicy?.mode === "local_trusted" && knowledgeOcrPolicy.configured
+                    ? "院内授权已保存"
+                    : "确认院内 MinerU 授权"}
+                </Button>
+              </div>
             </div>
           )}
         </PageSectionCard>

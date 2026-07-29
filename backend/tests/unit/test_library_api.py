@@ -34,6 +34,7 @@ if not hasattr(_arq_consts, "health_check_key_suffix"):
     _arq_consts.health_check_key_suffix = "health-check"  # type: ignore[attr-defined]
 
 from app.services.library_file_service import (
+    _attach_latest_ingest_request_fields,
     _visibility_where,
     _check_write_permission,
     _serialize_library_file_row,
@@ -507,6 +508,36 @@ class TestVisibilityWhere(unittest.TestCase):
 
 
 class TestListLibraryFiles(unittest.TestCase):
+    @patch(f"{_FILE_SVC}.fetch_all")
+    def test_latest_ingest_request_fields_are_batch_attached(self, mock_all):
+        rows = [
+            {"file_id": "f1", "doc_id": "d1"},
+            {"file_id": "f2", "doc_id": "d2"},
+            {"file_id": "f3", "doc_id": None},
+        ]
+        mock_all.return_value = [
+            {
+                "source_document_id": "d1",
+                "request_status": "partial",
+                "failure_code": "shadow_mode_no_activation",
+            },
+            {
+                "source_document_id": "d2",
+                "request_status": "success",
+                "failure_code": None,
+            },
+        ]
+
+        _attach_latest_ingest_request_fields(_mock_conn(), rows)
+
+        self.assertEqual(rows[0]["latest_ingest_request_status"], "partial")
+        self.assertEqual(rows[0]["latest_ingest_failure_code"], "shadow_mode_no_activation")
+        self.assertEqual(rows[1]["latest_ingest_request_status"], "success")
+        self.assertIsNone(rows[2]["latest_ingest_failure_code"])
+        query = mock_all.call_args.args[1]
+        self.assertIn("DISTINCT ON (source_document_id)", query)
+        self.assertIn("request_id DESC", query)
+
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")
     def test_default_shows_active_only(self, mock_one, mock_all):
@@ -1608,7 +1639,52 @@ class TestReprocessFile(unittest.TestCase):
             if "parse_status = %s" in str(call.args[1])
         ]
         self.assertTrue(restore_calls, "expected the previous parse state to be restored")
-        self.assertEqual(restore_calls[-1].args[2], ("success", "older error", "d1"))
+        self.assertEqual(restore_calls[-1].args[2], ("success", None, "older error", "d1"))
+
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_mineru_rebuild_rejects_chat_pdf(self, mock_one):
+        mock_one.return_value = {
+            "file_id": "f1", "stored_path": "/path/to/file.pdf",
+            "lifecycle_status": "active", "original_name": "file.pdf",
+            "visibility_scope": "user", "owner_user_id": "u1",
+            "source_channel": "chat_upload",
+        }
+
+        with self.assertRaisesRegex(ValueError, "REQUIRES_LIBRARY_PDF"):
+            reprocess_file(
+                _mock_conn(), file_id="f1", user_id="u1",
+                target_parse_strategy="mineru_table_first",
+            )
+        self.assertEqual(mock_one.call_count, 1)
+
+    @patch("app.services.kb_service.enqueue_canonical_ingest")
+    @patch("app.services.kb_service._check_doc_ingest_lock", return_value=False)
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_mineru_rebuild_uses_explicit_strategy_for_library_pdf(
+        self, mock_one, mock_exec, _mock_lock, mock_enqueue
+    ):
+        mock_enqueue.return_value = {"request_id": "dir_mineru", "status": "queued"}
+        mock_one.side_effect = [
+            {"file_id": "f1", "stored_path": "/path/to/file.pdf",
+             "lifecycle_status": "active", "original_name": "file.pdf",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_channel": "library_upload"},
+            {"doc_id": "d1", "parse_status": "success", "index_status": "success",
+             "parse_strategy": "fast", "active_parse_run_id": "prun_1",
+             "latest_parse_run_id": "prun_1"},
+            {"last_parse_error_text": None},
+        ]
+
+        result = reprocess_file(
+            _mock_conn(), file_id="f1", user_id="u1",
+            target_parse_strategy="mineru_table_first",
+        )
+
+        self.assertEqual(result["ingest_request_id"], "dir_mineru")
+        scheduled_update = mock_exec.call_args_list[0]
+        self.assertIn("parse_strategy = %s", scheduled_update.args[1])
+        self.assertEqual(scheduled_update.args[2], ("mineru_table_first", "d1"))
 
     @patch("app.services.ingest_service.enqueue_library_ingest", return_value="pending")
     @patch(f"{_FILE_SVC}.fetch_one")

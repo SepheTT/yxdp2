@@ -1034,7 +1034,44 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self.mock_save.call_args.kwargs.get("source_channel"), "chat_upload")
-        self.assertEqual(self.mock_pending.call_args.kwargs.get("kb_tier"), "personal")
+        # Chat attachments are a session-only PyMuPDF fast path. They must not
+        # manufacture a KB document or an async ingest job.
+        self.mock_pending.assert_not_called()
+        self.mock_ingest.assert_not_called()
+        self.mock_worker.assert_not_called()
+        attachment = resp.json()["data"]["files"][0]
+        self.assertTrue(attachment["is_ready"])
+        self.assertEqual(attachment["source_kind"], "temporary_chat_pdf")
+        self.assertEqual(attachment["parse_quality"], "text_layer_fast")
+
+    def test_scanned_chat_pdf_returns_terminal_fast_text_unavailable(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        self.mock_extract.return_value = ""
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+        }
+
+        resp = TestClient(app).post(
+            "/library/files/upload",
+            files=[("files", ("scan.pdf", b"content", "application/pdf"))],
+            data={"upload_origin": "chat"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        attachment = resp.json()["data"]["files"][0]
+        self.assertFalse(attachment["is_ready"])
+        self.assertEqual(attachment["parse_status"], "fast_text_unavailable")
+        self.assertEqual(attachment["readiness_reason"], "fast_text_unavailable")
+        self.mock_pending.assert_not_called()
+        self.mock_ingest.assert_not_called()
 
     def test_chat_duplicate_stays_in_skipped_contract(self):
         from fastapi.testclient import TestClient
@@ -1973,6 +2010,49 @@ class TestCreatePendingKbDocument(unittest.TestCase):
         self.assertEqual(result["parse_status"], "pending")
         self.assertEqual(result["index_status"], "pending")
         self.assertFalse(result["is_searchable"])
+        self.assertIn("mineru_table_first", self.execute_calls[0][1])
+
+    def test_all_library_pdf_channels_ignore_global_case_default(self):
+        from app.services.upload_service import create_pending_kb_document
+
+        for source_channel in (
+            "library_upload",
+            "system_kb_upload",
+            "kb_upload",
+            "kb_submission",
+        ):
+            with self.subTest(source_channel=source_channel):
+                self.execute_calls.clear()
+                rec = {
+                    "file_id": f"f-{source_channel}",
+                    "original_name": "test.pdf",
+                    "visibility_scope": "user",
+                    "owner_user_id": "alice",
+                    "source_channel": source_channel,
+                }
+                with patch(
+                    "app.services.system_settings_service.get_kb_default_pdf_parse_strategy",
+                    return_value="fast",
+                ) as global_default:
+                    create_pending_kb_document(MagicMock(), file_record=rec)
+                self.assertIn("mineru_table_first", self.execute_calls[0][1])
+                global_default.assert_not_called()
+
+    def test_non_library_pdf_keeps_global_case_default(self):
+        from app.services.upload_service import create_pending_kb_document
+
+        rec = {
+            "file_id": "f-review", "original_name": "case.pdf",
+            "visibility_scope": "user", "owner_user_id": "alice",
+            "source_channel": "case_review_upload",
+        }
+        with patch(
+            "app.services.system_settings_service.get_kb_default_pdf_parse_strategy",
+            return_value="force_vlm_ocr",
+        ) as global_default:
+            create_pending_kb_document(MagicMock(), file_record=rec)
+        global_default.assert_called_once()
+        self.assertIn("force_vlm_ocr", self.execute_calls[0][1])
 
     def test_doc_type_passthrough(self):
         """doc_type parameter should be passed through to kb_documents."""

@@ -921,7 +921,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             const idx = files.indexOf(af.file);
             const uploadResult = idx >= 0 ? uploadResults[idx] : undefined;
             if (uploadResult?.file_id) {
-              return { ...af, fileId: uploadResult.file_id, uploading: false };
+              return {
+                ...af,
+                fileId: uploadResult.file_id,
+                uploading: false,
+                parseReady: uploadResult.is_ready ?? false,
+                parseProgress: uploadResult.progress,
+                sourceKind: uploadResult.source_kind ?? undefined,
+                parseQuality: uploadResult.parse_quality ?? undefined,
+                readinessReason: uploadResult.readiness_reason ?? undefined,
+              };
             }
             return { ...af, uploading: false, error: uploadResult?.error || "上传失败" };
           })
@@ -956,13 +965,20 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         if (!af.fileId) continue;
         try {
           const status = await getChatFileParseStatus(af.fileId);
+          const isTerminal =
+            status.is_ready ||
+            status.parse_status === "failed" ||
+            status.parse_status === "fast_text_unavailable";
           setAttachedFiles((prev) =>
             prev.map((f) => {
               if (f.fileId !== af.fileId) return f;
               return {
                 ...f,
                 parseProgress: status.progress,
-                parseReady: status.is_ready || status.parse_status === "failed",
+                parseReady: isTerminal,
+                sourceKind: status.source_kind ?? f.sourceKind,
+                parseQuality: status.parse_quality ?? f.parseQuality,
+                readinessReason: status.readiness_reason ?? f.readinessReason,
               };
             })
           );
