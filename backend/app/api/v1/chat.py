@@ -900,7 +900,7 @@ def _get_file_parse_status(conn, file_id: str) -> dict:
     """
     file_row = fetch_one(
         conn,
-        "SELECT original_name, storage_backend, storage_key, stored_path, inline_context FROM files WHERE file_id = %s",
+        "SELECT original_name, storage_backend, storage_key, stored_path, inline_context, source_channel FROM files WHERE file_id = %s",
         (file_id,),
     )
     if not file_row:
@@ -914,6 +914,21 @@ def _get_file_parse_status(conn, file_id: str) -> dict:
     ).lower()
     is_pdf = file_name_hint.endswith(".pdf")
     has_inline = bool((file_row.get("inline_context") or "").strip())
+    is_chat_temp_pdf = is_pdf and file_row.get("source_channel") == "chat_upload"
+
+    if is_chat_temp_pdf:
+        # Chat uploads never get a kb_documents row (temporary attachment path):
+        # readiness depends only on the PyMuPDF inline text layer, not on any
+        # background parse that will never happen.
+        return {
+            "file_id": file_id,
+            "parse_status": "ready" if has_inline else "fast_text_unavailable",
+            "is_ready": has_inline,
+            "progress": 100,
+            "source_kind": "temporary_chat_pdf",
+            "parse_quality": "text_layer_fast" if has_inline else None,
+            "readiness_reason": None if has_inline else "fast_text_unavailable",
+        }
 
     doc = fetch_one(conn,
         """SELECT doc_id, parse_status, index_status, is_searchable, parse_failed_pages
@@ -1043,6 +1058,7 @@ def _fetch_upload_rows(conn, file_ids: List[str], user_id: str) -> dict:
     rows = fetch_all(
         conn,
         f"""SELECT f.file_id, f.original_name, f.storage_backend, f.storage_key, f.stored_path, f.inline_context,
+                   f.source_channel,
                    EXISTS(
                        SELECT 1 FROM kb_documents kd
                        WHERE kd.source_file_id = f.file_id AND kd.is_searchable = TRUE
@@ -1148,7 +1164,21 @@ def _materialize_snapshots(
             or ""
         )
         _is_pdf = Path(file_name).suffix.lower() == ".pdf"
-        if _is_pdf and not row.get("is_searchable"):
+        is_chat_temp_pdf = _is_pdf and row.get("source_channel") == "chat_upload"
+        snapshot_meta: dict = {}
+        if is_chat_temp_pdf:
+            # Chat uploads never create a kb_documents row, so is_searchable
+            # would stay false forever — readiness depends only on the
+            # PyMuPDF inline text layer captured at upload time.
+            inline = (row.get("inline_context") or "").strip()
+            snapshot_meta["source_kind"] = "temporary_chat_pdf"
+            if inline:
+                content = inline
+                snapshot_meta["parse_quality"] = "text_layer_fast"
+            else:
+                content = "[临时附件快速读取不足，无法用于本轮问答；如需精确解析请上传至资料库]"
+                snapshot_meta["readiness_reason"] = "fast_text_unavailable"
+        elif _is_pdf and not row.get("is_searchable"):
             # PDF not yet ready: don't inject partial inline_context
             content = "[PDF 正在后台解析中，暂不可用于问答]"
         elif not row.get("is_searchable") and row.get("inline_context"):
@@ -1166,6 +1196,7 @@ def _materialize_snapshots(
             "filename": row["original_name"],
             "content_truncated": content,
             "origin": origin,
+            **snapshot_meta,
         })
     return result
 
@@ -1178,8 +1209,17 @@ def _build_attachment_block(snapshots: list) -> str:
     for snap in snapshots:
         filename = snap.get("filename", "unknown")
         content = snap.get("content_truncated", "")
+        # A temporary Chat PDF is useful for speed, but it is not a verified
+        # library source. Keep that fact in the exact prompt block the model
+        # receives — metadata on the persisted snapshot alone would not
+        # preserve the evidence boundary at inference time.
+        source_attrs = ""
+        for key in ("source_kind", "parse_quality", "readiness_reason"):
+            value = snap.get(key)
+            if value:
+                source_attrs += f" {key}={json.dumps(str(value), ensure_ascii=False)}"
         blocks.append(
-            f"[ATTACHED_FILE name={json.dumps(filename, ensure_ascii=False)}]\n"
+            f"[ATTACHED_FILE name={json.dumps(filename, ensure_ascii=False)}{source_attrs}]\n"
             f"{_escape_attachment(content)}\n"
             f"[/ATTACHED_FILE]"
         )

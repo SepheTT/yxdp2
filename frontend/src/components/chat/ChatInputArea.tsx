@@ -59,6 +59,11 @@ export type AttachedFile = {
   parseProgress?: number;
   /** Whether KB parsing is complete and high-quality text is ready. */
   parseReady?: boolean;
+  /** Set for chat-uploaded PDFs: they never enter the KB parse pipeline. */
+  sourceKind?: "temporary_chat_pdf" | string;
+  parseQuality?: "text_layer_fast" | string;
+  /** Set when the attachment cannot be used at all (e.g. scanned PDF with no text layer). */
+  readinessReason?: "fast_text_unavailable" | string;
 };
 
 type ChatInputAreaProps = {
@@ -199,15 +204,21 @@ const ChatInputArea = React.memo(function ChatInputArea({
                 attachedFile.fileId &&
                 !attachedFile.parseReady &&
                 !attachedFile.error;
+              const isFastTextUnavailable =
+                attachedFile.readinessReason === "fast_text_unavailable";
               const statusText = attachedFile.error
                 ? attachedFile.error
                 : attachedFile.uploading
                   ? "上传中"
-                  : isParsing
-                    ? `解析中 ${attachedFile.parseProgress ?? 0}%`
-                    : attachedFile.parseReady
-                      ? "已可用"
-                      : "等待发送";
+                  : isFastTextUnavailable
+                    ? "快速读取不足，请上传资料库精确解析"
+                    : isParsing
+                      ? `解析中 ${attachedFile.parseProgress ?? 0}%`
+                      : attachedFile.parseReady
+                        ? attachedFile.sourceKind === "temporary_chat_pdf"
+                          ? "临时附件 · 快速文本提取"
+                          : "已可用"
+                        : "等待发送";
 
               return (
                 <div
@@ -216,13 +227,17 @@ const ChatInputArea = React.memo(function ChatInputArea({
                   className={`flex min-w-0 max-w-[260px] items-center gap-2 rounded-xl border px-2.5 py-2 text-xs ${
                     attachedFile.error
                       ? "border-danger-border bg-danger-bg text-danger-fg"
-                      : "border-faint bg-surface-subtle text-foreground"
+                      : isFastTextUnavailable
+                        ? "border-warning-border bg-warning-bg text-warning-fg"
+                        : "border-faint bg-surface-subtle text-foreground"
                   }`}
                 >
                   {attachedFile.error ? (
                     <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
                   ) : attachedFile.uploading ? (
                     <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
+                  ) : isFastTextUnavailable ? (
+                    <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
                   ) : isParsing ? (
                     <Loader2 className="size-4 shrink-0 animate-spin text-info-fg" aria-hidden="true" />
                   ) : attachedFile.parseReady ? (

@@ -668,7 +668,8 @@ def create_pending_kb_document(
 
     Args:
         parse_strategy_override: If provided, use this strategy instead of the
-            system default. Used by Chat uploads to force full-page OCR for PDFs.
+            system default. Used only by the explicit controlled library
+            reprocess path.
 
     Returns the created row metadata (doc_id + statuses).
     """
@@ -687,8 +688,13 @@ def create_pending_kb_document(
         if parse_strategy_override:
             parse_strategy = parse_strategy_override
         else:
-            from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
-            parse_strategy = get_kb_default_pdf_parse_strategy(conn)
+            from app.services.system_settings_service import (
+                get_kb_default_pdf_parse_strategy,
+                resolve_library_pdf_default_strategy,
+            )
+            parse_strategy = resolve_library_pdf_default_strategy(
+                file_record.get("source_channel")
+            ) or get_kb_default_pdf_parse_strategy(conn)
 
     execute(
         conn,

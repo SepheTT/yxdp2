@@ -165,6 +165,46 @@ class TestChatFileReadHelpers(unittest.TestCase):
         self.assertFalse(result["is_ready"])
         self.assertEqual(result["progress"], 10)
 
+    @patch("app.api.v1.chat.fetch_one")
+    def test_get_file_parse_status_keeps_chat_pdf_on_fast_text_path(self, mock_fetch_one):
+        from app.api.v1.chat import _get_file_parse_status
+
+        mock_fetch_one.return_value = {
+            "original_name": "case.pdf",
+            "storage_backend": "local",
+            "storage_key": "uploads/case.pdf",
+            "stored_path": None,
+            "inline_context": "快速读取文本",
+            "source_channel": "chat_upload",
+        }
+
+        result = _get_file_parse_status(MagicMock(), "f1")
+
+        self.assertTrue(result["is_ready"])
+        self.assertEqual(result["parse_status"], "ready")
+        self.assertEqual(result["source_kind"], "temporary_chat_pdf")
+        self.assertEqual(result["parse_quality"], "text_layer_fast")
+        self.assertEqual(mock_fetch_one.call_count, 1)
+
+    @patch("app.api.v1.chat.fetch_one")
+    def test_get_file_parse_status_marks_scanned_chat_pdf_unavailable(self, mock_fetch_one):
+        from app.api.v1.chat import _get_file_parse_status
+
+        mock_fetch_one.return_value = {
+            "original_name": "scan.pdf",
+            "storage_backend": "local",
+            "storage_key": "uploads/scan.pdf",
+            "stored_path": None,
+            "inline_context": "",
+            "source_channel": "chat_upload",
+        }
+
+        result = _get_file_parse_status(MagicMock(), "f1")
+
+        self.assertFalse(result["is_ready"])
+        self.assertEqual(result["parse_status"], "fast_text_unavailable")
+        self.assertEqual(result["readiness_reason"], "fast_text_unavailable")
+
 
 # ─── Global Budget Tests ──────────────────────────────────────────────
 
@@ -217,6 +257,42 @@ class TestMaterializeSnapshotsBudget(unittest.TestCase):
 
         self.assertEqual(len(result), 1)
         self.assertIn("PDF 正在后台解析中", result[0]["content_truncated"])
+
+    def test_chat_pdf_uses_persisted_fast_text_before_pdf_pending_fallback(self):
+        from app.api.v1.chat import _build_attachment_block, _materialize_snapshots
+
+        file_map = {
+            "f1": {
+                "file_id": "f1", "original_name": "case.pdf",
+                "stored_path": "/uploads/case.pdf", "inline_context": "临时文本",
+                "source_channel": "chat_upload", "is_searchable": False,
+            },
+        }
+
+        snapshots = _materialize_snapshots(["f1"], file_map, origin="upload")
+
+        self.assertEqual(snapshots[0]["content_truncated"], "临时文本")
+        self.assertEqual(snapshots[0]["source_kind"], "temporary_chat_pdf")
+        self.assertEqual(snapshots[0]["parse_quality"], "text_layer_fast")
+        block = _build_attachment_block(snapshots)
+        self.assertIn('source_kind="temporary_chat_pdf"', block)
+        self.assertIn('parse_quality="text_layer_fast"', block)
+        self.assertNotIn("PDF 正在后台解析中", block)
+
+    def test_scanned_chat_pdf_does_not_claim_background_parsing(self):
+        from app.api.v1.chat import _materialize_snapshots
+
+        snapshots = _materialize_snapshots(["f1"], {
+            "f1": {
+                "file_id": "f1", "original_name": "scan.pdf",
+                "stored_path": "/uploads/scan.pdf", "inline_context": "",
+                "source_channel": "chat_upload", "is_searchable": False,
+            },
+        }, origin="upload")
+
+        self.assertEqual(snapshots[0]["readiness_reason"], "fast_text_unavailable")
+        self.assertIn("快速读取不足", snapshots[0]["content_truncated"])
+        self.assertNotIn("正在后台解析", snapshots[0]["content_truncated"])
 
 
 # ─── Dedup Tests ──────────────────────────────────────────────────────

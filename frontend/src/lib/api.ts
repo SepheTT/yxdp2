@@ -2762,6 +2762,11 @@ export type LibraryFileUploadResult = {
   parse_status: string | null;
   index_status: string | null;
   is_searchable: boolean;
+  is_ready?: boolean;
+  progress?: number;
+  source_kind?: "temporary_chat_pdf" | string | null;
+  parse_quality?: "text_layer_fast" | string | null;
+  readiness_reason?: "fast_text_unavailable" | string | null;
   dedup_hit?: boolean;
   existing_file_id?: string;
   restored_from_upload?: boolean;
@@ -2803,6 +2808,11 @@ export type LibraryUploadResponse = {
 export type ChatFileUploadResult = {
   file_id: string | null;
   error?: string;
+  is_ready?: boolean;
+  progress?: number;
+  source_kind?: "temporary_chat_pdf" | string | null;
+  parse_quality?: "text_layer_fast" | string | null;
+  readiness_reason?: "fast_text_unavailable" | string | null;
 };
 
 const CHAT_UPLOAD_SUPPORTED_TYPES = "PDF、Word、Excel、CSV/TSV、TXT/Markdown、JSON/XML/HTML、图片";
@@ -2926,7 +2936,15 @@ export async function uploadChatFiles(files: File[]): Promise<ChatFileUploadResu
       });
       // New upload → file_id from files[]
       if (result.files.length > 0) {
-        results.push({ file_id: result.files[0].file_id });
+        const uploaded = result.files[0];
+        results.push({
+          file_id: uploaded.file_id,
+          is_ready: uploaded.is_ready,
+          progress: uploaded.progress,
+          source_kind: uploaded.source_kind,
+          parse_quality: uploaded.parse_quality,
+          readiness_reason: uploaded.readiness_reason,
+        });
       }
       // Duplicate → reuse existing_file_id from skipped[]
       else if (result.skipped.length > 0 && result.skipped[0].existing_file_id) {
@@ -2948,9 +2966,13 @@ export async function uploadChatFiles(files: File[]): Promise<ChatFileUploadResu
 export async function getChatFileParseStatus(fileId: string): Promise<{
   file_id: string;
   parse_status: string;
-  index_status: string;
+  index_status?: string;
   is_ready: boolean;
   progress: number;
+  /** Set for chat-uploaded PDFs: they never enter the KB parse pipeline. */
+  source_kind?: "temporary_chat_pdf" | string | null;
+  parse_quality?: "text_layer_fast" | string | null;
+  readiness_reason?: "fast_text_unavailable" | string | null;
 }> {
   return requestJson(`/chat/files/${fileId}/parse-status`);
 }
@@ -4936,6 +4958,46 @@ export async function checkPdfParseEngineHealth(
   });
 }
 
+export type KnowledgeOcrPolicy = {
+  mode: "disabled" | "local_trusted" | "external_authorized" | string;
+  configured: boolean;
+  updated_by?: string | null;
+  updated_at?: string | null;
+  valid_modes?: string[];
+  external_transmission_authorized?: boolean;
+  cutover_allowed?: boolean;
+};
+
+export type LibraryMineruReadiness = {
+  ready: boolean;
+  blocking_reasons: string[];
+  router_enabled: boolean;
+  ocr_provider: string | null;
+  ocr_provider_label: string | null;
+  ocr_adapter_ready: boolean;
+  ocr_adapter_reachable: boolean;
+  ocr_policy_mode: string | null;
+  ocr_policy_configured: boolean;
+  unified_ingest_mode: string;
+};
+
+export async function getKnowledgeOcrPolicy(): Promise<KnowledgeOcrPolicy> {
+  return requestJson<KnowledgeOcrPolicy>("/settings/knowledge-ocr-policy");
+}
+
+export async function updateKnowledgeOcrPolicy(
+  mode: KnowledgeOcrPolicy["mode"],
+): Promise<KnowledgeOcrPolicy> {
+  return requestJson<KnowledgeOcrPolicy>("/settings/knowledge-ocr-policy", {
+    method: "PUT",
+    body: JSON.stringify({ mode }),
+  });
+}
+
+export async function getLibraryMineruReadiness(): Promise<LibraryMineruReadiness> {
+  return requestJson<LibraryMineruReadiness>("/settings/library-mineru-readiness");
+}
+
 // ─── LLM Model Settings ─────────────────────────────────────────
 
 export type Qwen36ThinkingMode = "provider_default" | "enabled" | "disabled";
@@ -6762,12 +6824,16 @@ export type LibraryFile = {
   doc_type: string | null;
   parse_status: string | null;
   index_status: string | null;
+  parse_strategy?: string | null;
   is_searchable: boolean;
   availability_state?: DocumentAvailabilityState | null;
   ingest_warning_codes?: string[];
   active_parse_run_id?: string | null;
   latest_parse_run_id?: string | null;
   has_newer_attempt?: boolean;
+  /** Most recent terminal ingest request for this doc, batch-looked-up by doc_id. */
+  latest_ingest_request_status?: string | null;
+  latest_ingest_failure_code?: string | null;
   graph_status: string | null;
   storage_backend?: "local" | "virtual" | "s3" | "oss" | "minio" | string | null;
   storage_key?: string | null;
@@ -7091,7 +7157,10 @@ export async function archiveLibraryDuplicateGroups(
   });
 }
 
-export async function reprocessLibraryFile(fileId: string): Promise<{
+export async function reprocessLibraryFile(
+  fileId: string,
+  options?: { targetParseStrategy?: "mineru_table_first" },
+): Promise<{
   file_id: string;
   doc_id: string;
   index_status: string;
@@ -7101,7 +7170,11 @@ export async function reprocessLibraryFile(fileId: string): Promise<{
   return requestJson(`/library/files/${fileId}/reprocess`, {
     method: "POST",
     headers: libraryHeaders(),
-    body: JSON.stringify({}),
+    body: JSON.stringify(
+      options?.targetParseStrategy
+        ? { target_parse_strategy: options.targetParseStrategy }
+        : {}
+    ),
   });
 }
 

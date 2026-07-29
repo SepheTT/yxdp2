@@ -238,6 +238,7 @@ MINERU_APPLY_TIMEOUT_SECONDS=15
 MINERU_POLL_TIMEOUT_SECONDS=600
 MINERU_DOWNLOAD_TIMEOUT_SECONDS=20
 VLM_OCR_TIMEOUT_SECONDS=700
+DOCUMENT_IR_UNIFIED_INGEST_MODE=active
 ```
 
 默认 OCR 是院内自部署 MinerU `/tasks` 协议，运维只需要补：
@@ -269,6 +270,16 @@ MINERU_API_BASE=https://mineru.net
 MINERU_API_TOKEN=<MinerU token>
 VLM_OCR_RETRY_LOCAL_TIMEOUT=false
 ```
+
+### 6.3 资料库 PDF 的 MinerU 激活前置条件
+
+资料库上传的 PDF 固定使用 MinerU 精确解析（表格优先）；病例分析和沙箱仍使用各自的 PDF 默认策略。要让新资料库版本在验证后成为可检索依据，除了上面的 MinerU adapter 就绪外，还必须同时满足：
+
+1. `DOCUMENT_IR_UNIFIED_INGEST_MODE=active` 已作为部署环境变量显式写入；缺失或 `shadow` 只会验证并暂缓激活。
+2. 管理员在“平台设置 → 文档”中点击“确认院内 MinerU 授权”，保存 `knowledge_document_ocr_policy=local_trusted`。这是对院内处理边界的审计决策，不是密钥配置，也不会自动重跑历史文件。
+3. 页面“资料库 MinerU 精确解析”显示“可激活资料库版本”。若仍有阻断原因，先修复该部署/授权条件，不要手工修改数据库指针或批量重试旧文档。
+
+完成这三项后，用一份无敏感的代表性资料库 PDF 做真实验收，确认 Document IR、表格结构、PG/Qdrant 当前版本和检索结果都来自同一个新 parse run。
 
 可选：如果需要验证调用方原 external API token 是否可用，在 `hospital.env` 里临时填写：
 

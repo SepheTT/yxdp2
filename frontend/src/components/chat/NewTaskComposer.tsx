@@ -119,12 +119,19 @@ export function NewTaskComposer() {
         if (!file.fileId) continue;
         void getChatFileParseStatus(file.fileId)
           .then((status) => {
+            const isTerminal =
+              status.is_ready ||
+              status.parse_status === "failed" ||
+              status.parse_status === "fast_text_unavailable";
             setAttachedFiles((current) => current.map((item) => (
               item.fileId === file.fileId
                 ? {
                     ...item,
                     parseProgress: status.progress,
-                    parseReady: status.is_ready || status.parse_status === "failed",
+                    parseReady: isTerminal,
+                    sourceKind: status.source_kind ?? item.sourceKind,
+                    parseQuality: status.parse_quality ?? item.parseQuality,
+                    readinessReason: status.readiness_reason ?? item.readinessReason,
                   }
                 : item
             )));
@@ -223,7 +230,16 @@ export function NewTaskComposer() {
         const index = files.indexOf(item.file);
         const result = index >= 0 ? results[index] : undefined;
         return result?.file_id
-          ? { ...item, fileId: result.file_id, uploading: false }
+          ? {
+              ...item,
+              fileId: result.file_id,
+              uploading: false,
+              parseReady: result.is_ready ?? false,
+              parseProgress: result.progress,
+              sourceKind: result.source_kind ?? undefined,
+              parseQuality: result.parse_quality ?? undefined,
+              readinessReason: result.readiness_reason ?? undefined,
+            }
           : { ...item, uploading: false, error: result?.error || "上传失败" };
       }));
     } catch {

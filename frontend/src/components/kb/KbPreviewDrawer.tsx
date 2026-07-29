@@ -27,6 +27,13 @@ import {
 } from "@/components/ui/sheet";
 import { classifyChunkContent } from "./classifyChunkContent";
 
+const PARSE_STRATEGY_LABELS: Record<string, string> = {
+  fast: "Fast",
+  vlm_ocr: "选择性 OCR",
+  force_vlm_ocr: "强制全页 OCR",
+  mineru_table_first: "MinerU 精确解析（表格优先）",
+};
+
 // ─── Chunk renderer ──────────────────────────────────────────────────
 
 const IMAGE_PLACEHOLDER_TEXT = "[图片片段，当前未识别出文本]";
@@ -265,7 +272,7 @@ function KbPreviewDrawerInner({ docId }: { docId: string }) {
               </Badge>
               {data.parse_strategy ? (
                 <Badge variant="outline" className="text-[10px]">
-                  {data.parse_strategy}
+                  {PARSE_STRATEGY_LABELS[data.parse_strategy] || data.parse_strategy}
                 </Badge>
               ) : null}
               <Button

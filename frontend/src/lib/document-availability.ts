@@ -41,7 +41,44 @@ export type DocumentIngestLike = {
   active_parse_run_id?: string | null;
   latest_parse_run_id?: string | null;
   has_newer_attempt?: boolean | null;
+  /** Most recent terminal ingest request's failure code, batch-looked-up by doc_id. */
+  latest_ingest_failure_code?: string | null;
+  latest_ingest_request_status?: string | null;
+  parse_strategy?: string | null;
 };
+
+/**
+ * A verified run whose activation is blocked purely by deployment config
+ * (unified ingest mode / OCR policy), not by any parse or verification
+ * failure. Section 3.3 of the dual-ingest plan: these two reasons must read
+ * as "already verified, waiting to be turned on" — never as "processing" and
+ * never as a generic failure.
+ */
+export const ACTIVATION_BLOCKED_FAILURE_CODES = [
+  "shadow_mode_no_activation",
+  "ocr_policy_not_configured",
+] as const;
+
+export function isActivationBlockedDeferred(
+  doc: DocumentIngestLike | null | undefined,
+): boolean {
+  if (resolveAvailabilityState(doc) !== "deferred") return false;
+  const code = String(doc?.latest_ingest_failure_code ?? "").trim();
+  return (ACTIVATION_BLOCKED_FAILURE_CODES as readonly string[]).includes(code);
+}
+
+export function activationBlockedReasonLabel(
+  code: string | null | undefined,
+): string {
+  switch (code) {
+    case "shadow_mode_no_activation":
+      return "已验证，等待启用（统一入库模式为影子模式，需管理员在平台设置中启用）";
+    case "ocr_policy_not_configured":
+      return "已验证，等待启用（需管理员保存 MinerU OCR 授权策略后生效）";
+    default:
+      return "已验证，等待启用";
+  }
+}
 
 const KNOWN_STATES: DocumentAvailabilityState[] = [
   "processing",
@@ -105,6 +142,11 @@ export function availabilityBadge(
     case "ready_with_warnings":
       return { state, label: "可用（有降级）", tone: "warning" };
     case "deferred":
+      if (isActivationBlockedDeferred(doc)) {
+        // Verified and waiting on an operator to flip a config switch — not
+        // "processing" and not a generic pause.
+        return { state, label: "已验证，等待启用", tone: "deferred" };
+      }
       // Never "已索引" and never "处理中": nothing is queued.
       return { state, label: "索引暂缓", tone: "deferred" };
     case "failed":
@@ -132,6 +174,26 @@ export function canQueryDocument(doc: DocumentIngestLike | null | undefined): bo
 export function canReprocessDocument(doc: DocumentIngestLike | null | undefined): boolean {
   const state = resolveAvailabilityState(doc);
   return state !== "deferred" && state !== "processing";
+}
+
+/**
+ * "使用 MinerU 精确重建" is a narrow, explicit exception to the rules above:
+ * it is the only reprocess path allowed on a document that is deferred for
+ * one of the activation-blocked reasons (plan §3.3/C.4), and it never
+ * silently upgrades a PyMuPDF/generic-OCR version — the caller must already
+ * know MinerU readiness (adapter/policy/mode) is satisfied before offering
+ * this control, and the document must actually be a library PDF.
+ */
+export function canRebuildWithMinerU(
+  doc: DocumentIngestLike | null | undefined,
+  opts: { isLibraryPdf: boolean; readinessSatisfied: boolean },
+): boolean {
+  if (!opts.isLibraryPdf || !opts.readinessSatisfied) return false;
+  if (String(doc?.parse_strategy ?? "") === "mineru_table_first") return false;
+  const state = resolveAvailabilityState(doc);
+  if (state === "processing") return false;
+  if (state === "deferred") return isActivationBlockedDeferred(doc);
+  return true;
 }
 
 /** The five buckets the KB admin page counts documents into. */

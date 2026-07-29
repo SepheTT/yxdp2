@@ -35,21 +35,26 @@ import {
   type DocumentKnowledgeFileAction,
 } from "@/lib/document-distillation-workbench";
 import {
+  activationBlockedReasonLabel,
   availabilityBadge,
+  canRebuildWithMinerU,
   canReprocessDocument,
   hasNewerFailedAttempt,
+  isActivationBlockedDeferred,
   warningMessages,
 } from "@/lib/document-availability";
 import type {
   FileReferences,
   LibraryFile,
   LibraryFolder,
+  LibraryMineruReadiness,
 } from "@/lib/api";
 import {
   ApiRequestError,
   deleteLibraryFile,
   downloadLibraryFile,
   getFileReferences,
+  getLibraryMineruReadiness,
   getUserId,
   listLibraryFolders,
   patchLibraryFile,
@@ -71,6 +76,13 @@ type FileDetailPanelProps = {
 
 /** Source formats the document pipeline can parse. */
 const SOURCE_EXTENSIONS = [".pdf", ".docx", ".md", ".txt"];
+
+const PARSE_STRATEGY_LABELS: Record<string, string> = {
+  fast: "快速文本解析",
+  vlm_ocr: "选择性 OCR",
+  force_vlm_ocr: "强制全页 OCR",
+  mineru_table_first: "MinerU 精确解析（表格优先）",
+};
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -108,6 +120,7 @@ export default function FileDetailPanel({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [chunkPreviewOpen, setChunkPreviewOpen] = useState(false);
   const [sourceChunksOpen, setSourceChunksOpen] = useState(false);
+  const [mineruReadiness, setMineruReadiness] = useState<LibraryMineruReadiness | null>(null);
 
   const loadRefs = useCallback(async () => {
     setLoadingRefs(true);
@@ -131,6 +144,22 @@ export default function FileDetailPanel({
     setChunkPreviewOpen(false);
     setSourceChunksOpen(false);
   }, [file.file_id]);
+
+  useEffect(() => {
+    if (user?.role !== "admin") {
+      setMineruReadiness(null);
+      return;
+    }
+    let cancelled = false;
+    void getLibraryMineruReadiness()
+      .then((readiness) => {
+        if (!cancelled) setMineruReadiness(readiness);
+      })
+      .catch(() => {
+        if (!cancelled) setMineruReadiness(null);
+      });
+    return () => { cancelled = true; };
+  }, [file.file_id, user?.role]);
 
   async function loadFolders() {
     try {
@@ -211,6 +240,19 @@ export default function FileDetailPanel({
     }
   }
 
+  async function handleMineruRebuild() {
+    setActionLoading("mineru-rebuild");
+    try {
+      await reprocessLibraryFile(file.file_id, { targetParseStrategy: "mineru_table_first" });
+      toast.success("已创建 MinerU 精确重建任务");
+      onFileChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "MinerU 精确重建失败");
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
   async function handleDownload() {
     setActionLoading("download");
     try {
@@ -261,6 +303,15 @@ export default function FileDetailPanel({
     file.source_channel !== "chat_artifact"
     && (!isDocumentKnowledgeSourceFile || !!file.active_parse_run_id)
     && canReprocessDocument(file);
+  const isLibraryPdf = file.original_name.toLowerCase().endsWith(".pdf")
+    && ["library_upload", "system_kb_upload", "kb_upload", "kb_submission"].includes(file.source_channel || "");
+  const supportsMineruRebuild =
+    user?.role === "admin"
+    && canWriteFile
+    && canRebuildWithMinerU(file, {
+      isLibraryPdf,
+      readinessSatisfied: mineruReadiness?.ready === true,
+    });
   const sourceFileKnownUnavailable = file.stored_file_exists === false || !!file.stored_file_error;
   const sourceFileAvailable = !sourceFileKnownUnavailable;
   const chunkPreviewAvailable = !!file.doc_id;
@@ -391,7 +442,9 @@ export default function FileDetailPanel({
                   </Badge>
                   {availability.state === "deferred" ? (
                     <div className="text-[11px] leading-5 text-muted-foreground">
-                      已接收，索引暂缓；恢复后会自动处理。
+                      {isActivationBlockedDeferred(file)
+                        ? activationBlockedReasonLabel(file.latest_ingest_failure_code)
+                        : "已接收，索引暂缓；恢复后会自动处理。"}
                     </div>
                   ) : null}
                   {ingestWarnings.length > 0 ? (
@@ -409,6 +462,17 @@ export default function FileDetailPanel({
                 </>
               ) : (
                 <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
+              )}
+            </dd>
+
+            <dt className="text-muted-foreground text-badge">资料库解析方式</dt>
+            <dd>
+              {hasLibraryIndex && file.parse_strategy ? (
+                <Badge variant="outline" className="text-badge px-1.5 py-0 h-5">
+                  {PARSE_STRATEGY_LABELS[file.parse_strategy] || file.parse_strategy}
+                </Badge>
+              ) : (
+                <span className="text-caption-light text-muted-foreground">-</span>
               )}
             </dd>
           </>
@@ -734,6 +798,34 @@ export default function FileDetailPanel({
                   <AlertDialogFooter>
                     <AlertDialogCancel>取消</AlertDialogCancel>
                     <AlertDialogAction onClick={() => void handleReprocess()}>确定</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            ) : null}
+
+            {supportsMineruRebuild ? (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    disabled={actionLoading === "mineru-rebuild"}
+                  >
+                    {actionLoading === "mineru-rebuild" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                    使用 MinerU 精确重建
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>使用 MinerU 精确重建资料库索引？</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      将以 MinerU 精确解析（表格优先）创建新的解析版本。只有结构化内容、页覆盖和投影校验全部通过后，才会切换为当前可检索版本；现有可用版本不会被提前替换。
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>取消</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => void handleMineruRebuild()}>确定重建</AlertDialogAction>
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>

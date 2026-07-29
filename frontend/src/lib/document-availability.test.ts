@@ -14,10 +14,13 @@ import assert from "node:assert/strict";
 import {
   availabilityBadge,
   availabilityBucket,
+  activationBlockedReasonLabel,
+  canRebuildWithMinerU,
   canQueryDocument,
   canReprocessDocument,
   countByAvailability,
   hasNewerFailedAttempt,
+  isActivationBlockedDeferred,
   resolveAvailabilityState,
   warningMessages,
 } from "./document-availability";
@@ -81,6 +84,44 @@ function run() {
   assert.equal(canReprocessDocument({ availability_state: "processing" }), false);
   assert.equal(canReprocessDocument({ availability_state: "ready" }), true);
   assert.equal(canReprocessDocument({ availability_state: "failed" }), true);
+
+  // ── verified, waiting for activation ──────────────────────────────
+  const shadowBlocked = {
+    availability_state: "deferred" as const,
+    latest_ingest_failure_code: "shadow_mode_no_activation",
+  };
+  assert.equal(isActivationBlockedDeferred(shadowBlocked), true);
+  assert.equal(availabilityBadge(shadowBlocked).label, "已验证，等待启用");
+  assert.match(
+    activationBlockedReasonLabel(shadowBlocked.latest_ingest_failure_code),
+    /影子模式/,
+  );
+  assert.equal(
+    canRebuildWithMinerU(shadowBlocked, { isLibraryPdf: true, readinessSatisfied: true }),
+    true,
+  );
+  assert.equal(
+    canRebuildWithMinerU(shadowBlocked, { isLibraryPdf: true, readinessSatisfied: false }),
+    false,
+  );
+  assert.equal(
+    canRebuildWithMinerU(shadowBlocked, { isLibraryPdf: false, readinessSatisfied: true }),
+    false,
+  );
+  assert.equal(
+    canRebuildWithMinerU(
+      { availability_state: "deferred", latest_ingest_failure_code: "queue_unavailable" },
+      { isLibraryPdf: true, readinessSatisfied: true },
+    ),
+    false,
+  );
+  assert.equal(
+    canRebuildWithMinerU(
+      { availability_state: "ready", parse_strategy: "mineru_table_first" },
+      { isLibraryPdf: true, readinessSatisfied: true },
+    ),
+    false,
+  );
 
   // ── warnings ────────────────────────────────────────────────────────
   const messages = warningMessages({

@@ -73,6 +73,7 @@ from app.services.library_file_service import (
     patch_library_file,
     reprocess_file,
     refresh_storage_status_for_rows,
+    _attach_latest_ingest_request_fields,
     _serialize_library_file_row,
     soft_delete_file,
 )
@@ -528,9 +529,11 @@ def upload_library_files(
             raise
 
     # Fast path: extract inline context immediately.
-    # Chat PDF uses text_layer_only (pymupdf, <1s) for the immediate preview only;
-    # async ingest below uses the configured OCR strategy for durable parsed text.
+    # Chat PDF uses text_layer_only (PyMuPDF, <1s) for its whole temporary
+    # attachment lifecycle; only non-Chat library files continue to async
+    # canonical ingest below.
     # Commit after each file so results survive even if client disconnects.
+    chat_pdf_fast_status: dict[str, dict[str, Any]] = {}
     for rec in result.uploaded:
         file_name = str(
             rec.get("original_name")
@@ -544,50 +547,64 @@ def upload_library_files(
         if inline_ctx:
             store_inline_context(conn, file_id=rec["file_id"], inline_context=inline_ctx)
             conn.commit()
+        if is_chat_upload and is_pdf:
+            # The request has already finished the only work a temporary Chat
+            # PDF is allowed to do. Return the terminal fast-path result so
+            # the composer can send immediately, rather than waiting for its
+            # first two-second status poll.
+            ready = bool((inline_ctx or "").strip())
+            chat_pdf_fast_status[str(rec["file_id"])] = {
+                "parse_status": "ready" if ready else "fast_text_unavailable",
+                "is_ready": ready,
+                "progress": 100,
+                "source_kind": "temporary_chat_pdf",
+                "parse_quality": "text_layer_fast" if ready else None,
+                "readiness_reason": None if ready else "fast_text_unavailable",
+            }
 
     # Create placeholder kb_documents and enqueue async ingest.
-    # Chat PDFs opt into force_vlm_ocr for the durable parsed document.
+    # Chat uploads stay session-only: no kb_documents row, no ingest queue task,
+    # no durable OCR/MinerU parse — they only ever get the inline text extracted
+    # above. Library PDFs get their MinerU default from create_pending_kb_document
+    # itself (see resolve_library_pdf_default_strategy).
     from app.services.kb_service import IngestEnqueueError
     enqueue_failed: list[dict] = []
     enqueue_failed_file_ids: set[str] = set()
-    for rec in result.uploaded:
-        file_name = str(
-            rec.get("original_name")
-            or rec.get("storage_key")
-            or rec.get("stored_path")
-            or ""
-        )
-        is_pdf = Path(file_name).suffix.lower() == ".pdf"
-        strategy_override = "force_vlm_ocr" if (is_chat_upload and is_pdf) else None
-        doc_meta = create_pending_kb_document(
-            conn, file_record=rec, doc_type=effective_doc_type,
-            version_label=version_label,
-            effective_date=effective_date.isoformat() if effective_date else None,
-            parse_strategy_override=strategy_override,
-            kb_tier=effective_kb_tier,
-            department_id=department_id,
-        )
-        try:
-            enqueue_library_ingest(
-                conn, doc_id=doc_meta["doc_id"],
+    if not is_chat_upload:
+        for rec in result.uploaded:
+            doc_meta = create_pending_kb_document(
+                conn, file_record=rec, doc_type=effective_doc_type,
+                version_label=version_label,
+                effective_date=effective_date.isoformat() if effective_date else None,
+                kb_tier=effective_kb_tier,
+                department_id=department_id,
             )
-        except IngestEnqueueError as exc:
-            original_name = rec.get("original_name", "")
-            failure = {
-                "original_name": original_name,
-                "reason": "queue_unavailable",
-            }
-            if is_kb_upload:
-                failure.update({
-                    "doc_id": exc.doc_id or doc_meta["doc_id"],
-                    "file_name": original_name,
-                    "error": "任务队列不可用",
-                })
-            enqueue_failed.append(failure)
-            enqueue_failed_file_ids.add(rec.get("file_id", ""))
+            try:
+                enqueue_library_ingest(
+                    conn, doc_id=doc_meta["doc_id"],
+                )
+            except IngestEnqueueError as exc:
+                original_name = rec.get("original_name", "")
+                failure = {
+                    "original_name": original_name,
+                    "reason": "queue_unavailable",
+                }
+                if is_kb_upload:
+                    failure.update({
+                        "doc_id": exc.doc_id or doc_meta["doc_id"],
+                        "file_name": original_name,
+                        "error": "任务队列不可用",
+                    })
+                enqueue_failed.append(failure)
+                enqueue_failed_file_ids.add(rec.get("file_id", ""))
 
     response_source_records = result.uploaded + result.deduped
     all_response_files = build_upload_response(conn, response_source_records)
+    if is_chat_upload:
+        for entry in all_response_files:
+            fast_status = chat_pdf_fast_status.get(str(entry.get("file_id") or ""))
+            if fast_status:
+                entry.update(fast_status)
     # Exclude enqueue-failed files from the success list so frontend doesn't
     # show the same file in both success and failure sections
     if enqueue_failed_file_ids:
@@ -609,9 +626,11 @@ def upload_library_files(
     from fastapi.responses import JSONResponse
     from app.schemas.common import fail as fail_response
 
-    # Check worker health and warn if no worker is consuming the queue
+    # Check worker health and warn if no worker is consuming the queue.
+    # Chat uploads never enqueue anything (see above), so this warning would
+    # be misleading for them.
     worker_warning = None
-    if result.uploaded and not enqueue_failed:
+    if result.uploaded and not enqueue_failed and not is_chat_upload:
         from app.services.ingest_service import _is_worker_alive
         if not _is_worker_alive():
             worker_warning = "KB 解析服务未运行，文件已上传但可能无法自动解析。请确认 KB Worker 已启动。"
@@ -968,6 +987,7 @@ def get_file(
     except ValueError:
         raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
     row = refresh_storage_status_for_rows(conn, [row])[0]
+    _attach_latest_ingest_request_fields(conn, [row])
     return ok(_serialize_library_file_row(row, include_probe=False))
 
 
@@ -1191,9 +1211,18 @@ def file_references(
 # ─── File reprocess ──────────────────────────────────────────────────
 
 
+class FileReprocessBody(BaseModel):
+    """``target_parse_strategy`` is the operator-facing "使用 MinerU 精确重建"
+    control. Only ``mineru_table_first`` is accepted, and only for a library
+    PDF — it is never an implicit/automatic upgrade."""
+
+    target_parse_strategy: str | None = None
+
+
 @router.post("/files/{file_id}/reprocess")
 def file_reprocess(
     file_id: str,
+    body: FileReprocessBody = Body(default=FileReprocessBody()),
     conn=Depends(get_db),
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
@@ -1204,7 +1233,10 @@ def file_reprocess(
     from app.schemas.common import fail as fail_response
     before_row = _ensure_system_kb_file_write_enabled(conn, file_id)
     try:
-        result = reprocess_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        result = reprocess_file(
+            conn, file_id=file_id, user_id=user_id, is_admin=is_admin,
+            target_parse_strategy=body.target_parse_strategy,
+        )
     except ValueError as e:
         msg = str(e)
         _audit_system_kb_file_failure(

@@ -188,6 +188,38 @@ async function main() {
   assert.equal((busy.getByRole("button", { name: "添加内容" }) as HTMLButtonElement).disabled, true);
   cleanup();
 
+  const fastPdf = renderComposer({
+    attachedFiles: [{
+      file: new dom.window.File(["pdf"], "临床指南.pdf", { type: "application/pdf" }),
+      batchId: "fast-pdf",
+      uploading: false,
+      fileId: "file-fast",
+      parseReady: true,
+      sourceKind: "temporary_chat_pdf",
+      parseQuality: "text_layer_fast",
+    }],
+  });
+  assert.ok(fastPdf.getByText("临时附件 · 快速文本提取"));
+  assert.equal(
+    (fastPdf.getByRole("button", { name: "发送消息" }) as HTMLButtonElement).disabled,
+    false,
+  );
+  cleanup();
+
+  const scannedPdf = renderComposer({
+    attachedFiles: [{
+      file: new dom.window.File(["scan"], "扫描件.pdf", { type: "application/pdf" }),
+      batchId: "scan-pdf",
+      uploading: false,
+      fileId: "file-scan",
+      parseReady: true,
+      sourceKind: "temporary_chat_pdf",
+      readinessReason: "fast_text_unavailable",
+    }],
+  });
+  assert.ok(scannedPdf.getByText("快速读取不足，请上传资料库精确解析"));
+  cleanup();
+
   console.log("ChatInputArea tests passed");
 }
 

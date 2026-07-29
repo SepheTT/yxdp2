@@ -172,6 +172,30 @@ def get_kb_default_pdf_parse_strategy(conn) -> str:
     return strategy
 
 
+LIBRARY_PDF_PARSE_STRATEGY = "mineru_table_first"
+
+# First-ingest library/KB channels whose PDFs are fixed to table-first MinerU,
+# independent of get_kb_default_pdf_parse_strategy() (which review/case/sandbox
+# callers still read unchanged).
+LIBRARY_MINERU_DEFAULT_SOURCE_CHANNELS = frozenset(
+    {"library_upload", "system_kb_upload", "kb_upload", "kb_submission"}
+)
+
+
+def resolve_library_pdf_default_strategy(source_channel: str | None) -> str | None:
+    """Return the fixed library-only PDF parse strategy for first-ingest library
+    channels (library_upload/system_kb_upload/kb_upload/kb_submission).
+
+    Returns None for any other channel so the caller falls back to
+    ``get_kb_default_pdf_parse_strategy()``. Must never be used for review,
+    sandbox, or case-review PDF defaults.
+    """
+    channel = str(source_channel or "").strip().lower()
+    if channel in LIBRARY_MINERU_DEFAULT_SOURCE_CHANNELS:
+        return LIBRARY_PDF_PARSE_STRATEGY
+    return None
+
+
 def set_kb_default_pdf_parse_strategy(
     conn,
     *,
@@ -455,6 +479,61 @@ def build_pdf_engine_health_report(conn, *, run_live_probe: bool = False) -> dic
             "upload_filename_omitted": True,
             "token_omitted": True,
         },
+    }
+
+
+_LIBRARY_MINERU_PROVIDERS = frozenset({"mineru_api", "mineru_selfhost"})
+
+
+def build_library_mineru_readiness_report(conn) -> dict:
+    """Whether the platform can actually activate a new library PDF.
+
+    Deliberately separate from ``build_pdf_engine_health_report``: that report
+    answers "is the case-review force_vlm_ocr default ready", which is a
+    different adapter question and does not require the provider to be
+    MinerU specifically or the unified ingest mode to be active. A generic
+    VLM/OCR adapter being reachable proves nothing about table structure —
+    library activation additionally requires the OCR provider to actually be
+    MinerU, the OCR policy to be the explicit ``local_trusted`` decision (not
+    just "an admin saved something"), and ``DOCUMENT_IR_UNIFIED_INGEST_MODE``
+    to be ``active``.
+    """
+    from app.parsing.pdf_router import _is_router_enabled
+    from app.services.document_ingest_contract import MODE_ACTIVE, unified_ingest_mode
+    from app.services.knowledge_ocr_policy_service import MODE_LOCAL_TRUSTED, get_ocr_policy
+    from app.services.ocr_adapter_status_service import get_ocr_adapter_status
+
+    router_enabled = _is_router_enabled()
+    adapter_status = get_ocr_adapter_status()
+    policy = get_ocr_policy(conn)
+    mode = unified_ingest_mode()
+    provider = str(adapter_status.get("ocr_provider") or "")
+
+    blocking_reasons: list[str] = []
+    if not router_enabled:
+        blocking_reasons.append("router_disabled")
+    if provider not in _LIBRARY_MINERU_PROVIDERS:
+        blocking_reasons.append("provider_not_mineru")
+    if not adapter_status.get("ocr_adapter_reachable"):
+        blocking_reasons.append("adapter_unreachable")
+    if not adapter_status.get("ocr_adapter_ready"):
+        blocking_reasons.append("adapter_not_ready")
+    if str(policy.get("mode") or "") != MODE_LOCAL_TRUSTED:
+        blocking_reasons.append("ocr_policy_not_local_trusted")
+    if mode != MODE_ACTIVE:
+        blocking_reasons.append("unified_ingest_mode_not_active")
+
+    return {
+        "ready": not blocking_reasons,
+        "blocking_reasons": blocking_reasons,
+        "router_enabled": router_enabled,
+        "ocr_provider": adapter_status.get("ocr_provider"),
+        "ocr_provider_label": adapter_status.get("ocr_provider_label"),
+        "ocr_adapter_ready": bool(adapter_status.get("ocr_adapter_ready")),
+        "ocr_adapter_reachable": bool(adapter_status.get("ocr_adapter_reachable")),
+        "ocr_policy_mode": policy.get("mode"),
+        "ocr_policy_configured": bool(policy.get("configured")),
+        "unified_ingest_mode": mode,
     }
 
 
