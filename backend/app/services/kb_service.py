@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import re
@@ -436,7 +437,18 @@ def _merge_body_and_table_chunks(body: list[dict], tables: list[dict]) -> list[d
     for page_chunks in groups.values():
         page_chunks.sort(key=_table_sort_tuple)
 
-    body_pages = [c.get("page_no") for c in body]
+    # Index the body by page once: last_body_index[p] is where page p's last body
+    # chunk sits. Scanning the body per table page instead would be quadratic, and
+    # picking the *positionally* last smaller page rather than the *numerically*
+    # nearest one misplaces the row whenever body pages are not monotonic
+    # (e.g. b1, b2, b1 — a page-3 table belongs after b2, not after the trailing b1).
+    last_body_index: dict[int, int] = {}
+    for index, chunk in enumerate(body):
+        page = chunk.get("page_no")
+        if isinstance(page, int) and not isinstance(page, bool):
+            last_body_index[page] = index
+    known_pages = sorted(last_body_index)
+
     # anchor[i] = table rows to emit *after* body[i]; `head` goes before body[0].
     anchor: dict[int, list[dict]] = {}
     head: list[dict] = []
@@ -446,13 +458,12 @@ def _merge_body_and_table_chunks(body: list[dict], tables: list[dict]) -> list[d
         if page_no is None:
             tail.extend(page_chunks)
             continue
-        same = [i for i, bp in enumerate(body_pages) if bp == page_no]
-        if same:
-            anchor.setdefault(same[-1], []).extend(page_chunks)
+        if page_no in last_body_index:
+            anchor.setdefault(last_body_index[page_no], []).extend(page_chunks)
             continue
-        earlier = [i for i, bp in enumerate(body_pages) if isinstance(bp, int) and bp < page_no]
-        if earlier:
-            anchor.setdefault(earlier[-1], []).extend(page_chunks)
+        position = bisect.bisect_left(known_pages, page_no) - 1
+        if position >= 0:
+            anchor.setdefault(last_body_index[known_pages[position]], []).extend(page_chunks)
         else:
             # Table precedes the first body page (or the body has no usable pages).
             head.extend(page_chunks)
@@ -529,8 +540,12 @@ def _index_document_chunks(
     # and the table projection needs that column. Trusting a non-empty file_row here
     # is what left the sync path without a SHA.
     resolved_file_row = dict(file_row or {})
-    needed = {"folder_id", "storage_backend", "storage_key", "stored_path", "file_sha256"}
-    if source_fid and not needed.issubset(resolved_file_row.keys()):
+    # Keyed on missing *values*, not missing keys: a caller that selected the row for
+    # another purpose may well carry `file_sha256` as None, and a key-presence check
+    # (or setdefault) would silently accept that and leave the projection without a
+    # sha. folder_id is excluded because None is a legitimate value for it.
+    _has_path = resolved_file_row.get("storage_key") or resolved_file_row.get("stored_path")
+    if source_fid and not (_has_path and resolved_file_row.get("file_sha256")):
         fetched_file_row = fetch_one(
             conn,
             """SELECT folder_id, storage_backend, storage_key, stored_path, file_sha256
@@ -538,7 +553,8 @@ def _index_document_chunks(
             (source_fid,),
         )
         for key, value in (fetched_file_row or {}).items():
-            resolved_file_row.setdefault(key, value)
+            if not resolved_file_row.get(key):
+                resolved_file_row[key] = value
     folder_id = resolved_file_row.get("folder_id")
 
     if resolved_file_row and (resolved_file_row.get("storage_key") or resolved_file_row.get("stored_path")):

@@ -118,13 +118,24 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 # A document whose tables could not be projected must fail loudly.
                 # Falling back to body-only chunks would drop the tables silently,
                 # which is the very defect this projection was added to fix.
-                execute(conn, """UPDATE kb_documents SET parse_status = 'success',
-                    index_status = 'failed', is_searchable = FALSE,
-                    active_job_id = NULL, last_index_error_text = %s,
+                #
+                # It is recorded as a *parse* failure on purpose. The local chunks
+                # were never replaced, so the previous version is still in kb_chunks,
+                # and every index-only path keys on parse_status='success' AND
+                # index_status='failed' — the manual retry (kb_service retry_kb_index),
+                # the batch path, and the automatic startup repair. Leaving that
+                # combination behind would let a reindex replay the stale chunks and
+                # report success, so the document would silently keep serving content
+                # without its tables. Only a full re-parse can produce correct chunks.
+                execute(conn, """UPDATE kb_documents SET parse_status = 'failed',
+                    index_status = CASE WHEN index_status IN ('queued', 'pending')
+                                        THEN 'failed' ELSE index_status END,
+                    is_searchable = FALSE,
+                    active_job_id = NULL, last_parse_error_text = %s,
                     status_updated_at = NOW() WHERE doc_id = %s""",
-                    (f"chunk build failed: {str(exc)[:400]}", did))
+                    (f"分块构建失败（表格结构投影未完成），需重新解析: {str(exc)[:300]}", did))
                 conn.commit()
-                logger.error("KB chunk build failed for doc_id=%s: %s", did, exc)
+                logger.error("KB chunk build failed for doc_id=%s: %s", did, exc, exc_info=True)
                 return {"doc_id": did, "status": "chunk_build_failed"}
 
             if not chunks:

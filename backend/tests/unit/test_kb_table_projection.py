@@ -359,11 +359,128 @@ class MergeOrderTests(unittest.TestCase):
         merged = _merge_body_and_table_chunks(body, [broken])
         self.assertEqual(len(merged), 2)
 
+    def test_non_monotonic_body_anchors_on_nearest_lower_page(self):
+        """b1, b2, b1 + a page-3 table.
+
+        The anchor must be the numerically nearest lower page (b2), not the
+        positionally last chunk that happens to have a lower page (the trailing b1).
+        The helper promises not to reorder the body, so a non-monotonic body is a
+        shape it has to handle rather than assume away.
+        """
+        body = [_body(1, "a", 0), _body(2, "b", 0), _body(1, "c", 1)]
+        merged = _merge_body_and_table_chunks(body, [_table(3, 0, 1)])
+        ids = [c["paragraph_id"] for c in merged]
+        self.assertEqual(ids, ["sem_p1_0", "sem_p2_0", "table:t0:row:r1", "sem_p1_1"])
+
+    def test_repeated_page_anchors_on_its_last_occurrence(self):
+        body = [_body(1, "a", 0), _body(2, "b", 0), _body(1, "c", 1)]
+        merged = _merge_body_and_table_chunks(body, [_table(1, 0, 1)])
+        ids = [c["paragraph_id"] for c in merged]
+        self.assertEqual(ids[-1], "table:t0:row:r1")
+
+    def test_body_with_no_usable_pages_puts_tables_first(self):
+        body = [{"chunk_id": "c", "page_no": None, "paragraph_id": "sem_pX_0", "text": "x"}]
+        merged = _merge_body_and_table_chunks(body, [_table(2, 0, 1)])
+        self.assertEqual(merged[0]["paragraph_id"], "table:t0:row:r1")
+
     def test_body_order_is_never_rewritten(self):
         body = [_body(3, "c"), _body(1, "a"), _body(2, "b")]
         merged = _merge_body_and_table_chunks(body, [_table(1, 0, 1)])
         body_ids = [c["paragraph_id"] for c in merged if str(c["paragraph_id"]).startswith("sem_")]
         self.assertEqual(body_ids, ["sem_p3_0", "sem_p1_0", "sem_p2_0"])
+
+
+class ChunkBuildFailureStateTests(unittest.TestCase):
+    """A failed table projection must not leave a state that index-only retry accepts.
+
+    The local chunks were never replaced, so the previous version is still in
+    kb_chunks. Every index-only path — manual retry, the batch path, and the
+    automatic startup repair — keys on parse_status='success' AND
+    index_status='failed'. Leaving that combination behind would let a reindex
+    replay the stale chunks and report success, and the document would go on
+    serving content with its tables missing.
+    """
+
+    def _run_worker_with_failing_chunk_build(self):
+        import asyncio
+        from unittest.mock import MagicMock
+
+        import app.kb_worker as kw
+
+        statements: list[tuple] = []
+        conn = MagicMock()
+        conn.__enter__ = lambda s: conn
+        conn.__exit__ = lambda s, *a: False
+
+        row = {
+            "doc_id": "d1", "doc_title": "t", "parse_strategy": "force_vlm_ocr",
+            "doc_version": "uploaded", "visibility_scope": "user", "owner_user_id": "u",
+            "source_file_id": "f1", "source_channel": None, "doc_type": "other",
+            "storage_backend": "local", "storage_key": "k", "stored_path": "/tmp/x.pdf",
+            "folder_id": None, "file_sha256": "sha",
+        }
+        parsed = ParseResult(
+            text="x", pages=[{"page_no": 1, "text": "x"}], total_pages=1,
+            ocr_pages=1, parse_status="success",
+        )
+
+        def _execute(_conn, sql, params=()):
+            statements.append((" ".join(str(sql).split()), params))
+
+        with patch.object(kw, "get_conn", return_value=conn), \
+             patch.object(kw, "fetch_one", return_value=row), \
+             patch.object(kw, "execute", side_effect=_execute), \
+             patch.object(kw, "require_local_path", return_value="/tmp/x.pdf"), \
+             patch("app.parsing.kb_pdf_parser.parse_kb_document", return_value=parsed), \
+             patch("app.services.kb_service._build_document_chunks",
+                   side_effect=TableProjectionError("boom")):
+            result = asyncio.run(kw.index_kb_document({}, "d1"))
+        return result, statements
+
+    def test_failure_is_recorded_as_parse_failure_not_index_failure(self):
+        result, statements = self._run_worker_with_failing_chunk_build()
+        self.assertEqual(result["status"], "chunk_build_failed")
+        final = [s for s, _ in statements if "UPDATE kb_documents" in s][-1]
+        self.assertIn("parse_status = 'failed'", final)
+        self.assertIn("active_job_id = NULL", final)
+        self.assertIn("is_searchable = FALSE", final)
+        # The combination index-only retry keys on must not be produced.
+        self.assertNotIn("parse_status = 'success'", final)
+
+    def test_recorded_state_is_rejected_by_index_only_retry(self):
+        """Ties the worker's state to the precondition that guards reindex."""
+        from unittest.mock import MagicMock
+
+        from app.services import kb_service
+
+        conn = MagicMock()
+        row = {
+            "doc_id": "d1", "doc_title": "t", "owner_user_id": "u",
+            "parse_status": "failed", "index_status": "failed",
+        }
+        with patch.object(kb_service, "fetch_one", return_value=row):
+            with self.assertRaises(ValueError):
+                kb_service.reindex_kb_document(
+                    conn, "d1", current_user_id="u", current_user_role="admin"
+                )
+
+    def test_recorded_state_is_not_picked_up_by_batch_reindex(self):
+        """The batch path selects on the same combination; a chunk-build failure
+        must fall outside it too, or the whole fleet gets replayed stale."""
+        from unittest.mock import MagicMock
+
+        from app.services import kb_service
+
+        captured: dict = {}
+
+        def _fetch_all(_conn, sql, params=()):
+            captured["sql"] = " ".join(str(sql).split())
+            return []
+
+        with patch.object(kb_service, "fetch_all", side_effect=_fetch_all):
+            kb_service.batch_enqueue_failed_reindex(MagicMock())
+        self.assertIn("parse_status = 'success'", captured["sql"])
+        self.assertIn("index_status = 'failed'", captured["sql"])
 
 
 class ExternalPayloadIdTests(unittest.TestCase):
