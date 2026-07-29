@@ -52,7 +52,8 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                        COALESCE(d.version_label, 'uploaded') AS doc_version,
                        d.visibility_scope, d.owner_user_id, d.source_file_id,
                        d.source_channel,
-                       d.doc_type, f.storage_backend, f.storage_key, f.stored_path, f.folder_id
+                       d.doc_type, f.storage_backend, f.storage_key, f.stored_path, f.folder_id,
+                       f.file_sha256
                 FROM kb_documents d
                 JOIN files f ON f.file_id = d.source_file_id
                 WHERE d.doc_id = %s
@@ -101,7 +102,31 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 logger.warning("KB parse returned failed for doc_id=%s (strategy=%s)", did, parse_strategy)
                 return {"doc_id": did, "status": "parse_failed"}
 
-            chunks = _build_document_chunks(did, parsed)
+            # Chunk building used to sit outside every try/except. It now also runs the
+            # table projection, which can raise, and an escape here would leave the doc
+            # stuck at parse_status='running' with active_job_id set.
+            try:
+                chunks = _build_document_chunks(
+                    did,
+                    parsed,
+                    file_sha256=str(row.get("file_sha256") or ""),
+                    parse_strategy=parse_strategy,
+                    source_title=str(row.get("doc_title") or ""),
+                    file_id=str(row.get("source_file_id") or ""),
+                )
+            except Exception as exc:
+                # A document whose tables could not be projected must fail loudly.
+                # Falling back to body-only chunks would drop the tables silently,
+                # which is the very defect this projection was added to fix.
+                execute(conn, """UPDATE kb_documents SET parse_status = 'success',
+                    index_status = 'failed', is_searchable = FALSE,
+                    active_job_id = NULL, last_index_error_text = %s,
+                    status_updated_at = NOW() WHERE doc_id = %s""",
+                    (f"chunk build failed: {str(exc)[:400]}", did))
+                conn.commit()
+                logger.error("KB chunk build failed for doc_id=%s: %s", did, exc)
+                return {"doc_id": did, "status": "chunk_build_failed"}
+
             if not chunks:
                 # Fallback placeholder so the doc has at least one chunk
                 chunks = [{
@@ -351,8 +376,12 @@ def _build_external_payload(
     payload = []
     for idx, chunk in enumerate(chunks):
         text = str(chunk.get("text", ""))
-        # Always use doc-scoped IDs to prevent cross-document overwrites
-        chunk_id = f"{doc_id}::kb::{idx}"
+        # Must match what _replace_kb_chunk_rows wrote locally, or a retrieval hit
+        # cannot be resolved back to its kb_chunks row and evidence preview fails
+        # closed. The chunk's own id is already doc-scoped (both the chunker prefix
+        # and the table projection embed doc_id), so the ordinal is only a fallback
+        # for chunks that carry no id at all.
+        chunk_id = str(chunk.get("chunk_id") or f"{doc_id}::kb::{idx}")
         if not text:
             continue
         payload.append({
