@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import re
@@ -288,7 +289,16 @@ def _replace_kb_chunk_rows(
         index_kb_chunks(external_payload)
 
 
-def _build_document_chunks(doc_id: str, parsed: ParseResult) -> list[dict]:
+class TableProjectionError(Exception):
+    """Raised when a document has usable table structure that could not be projected.
+
+    Silently degrading to body-only chunks here would recreate the exact defect this
+    projection exists to fix — the table would vanish with no signal — so the caller
+    must fail the job instead.
+    """
+
+
+def _build_body_chunks(doc_id: str, parsed: ParseResult) -> list[dict]:
     prefix = f"{doc_id}::kb"
 
     # Try semantic chunking first — better boundary detection
@@ -305,6 +315,200 @@ def _build_document_chunks(doc_id: str, parsed: ParseResult) -> list[dict]:
     if chunks:
         return chunks
     return chunk_text(parsed.text, chunk_size=700, overlap=100)
+
+
+def _build_table_chunks(
+    doc_id: str,
+    parsed: ParseResult,
+    *,
+    file_sha256: str,
+    parse_strategy: str | None,
+    source_title: str,
+    file_id: str,
+) -> list[dict]:
+    """Project MinerU table structure into header-bound row chunks.
+
+    The OCR adapter flattens tables into plain text for `pages[].text` (its
+    `_html_to_text` turns `<tr>` into a newline and `<td>` into a space), and keeps
+    the real HTML only in `metadata["structured_content"]`. Body chunking therefore
+    never sees a table — the structure is gone before chunking starts.
+
+    Rather than re-deriving cells here, this reuses the same IR projection Document
+    Source already runs in production: header paths are deduped by `cell_id`, which
+    only the normalizer assigns, so parsing the HTML directly would collapse every
+    multi-level header down to its first level.
+
+    Returns [] when the document legitimately has no table structure. Raises
+    TableProjectionError when structure exists but could not be projected.
+    """
+    metadata = getattr(parsed, "metadata", None) or {}
+    structured = metadata.get("structured_content")
+    if not isinstance(structured, dict):
+        return []
+    if structured.get("schema_version") != "mineru_structured_content/v1":
+        return []
+    if not structured.get("tables"):
+        return []
+
+    try:
+        from app.services.document_distillation_ir_service import build_document_ir
+        from app.services.document_source_retrieval_service import build_document_source_chunks
+
+        manifest = {
+            "source_file_sha256": file_sha256,
+            "parse_strategy": parse_strategy,
+            "source_title": source_title,
+        }
+        document_ir = build_document_ir(manifest=manifest, source_packet={}, parsed=parsed)
+        # Only the table projection is wanted. Leaving blocks in would make
+        # build_document_source_chunks run _sentence_windows over the whole body
+        # just to have every one of those chunks discarded below.
+        table_only_ir = {**document_ir, "blocks": []}
+        projected = build_document_source_chunks(
+            table_only_ir,
+            run_id=doc_id,
+            document_id=doc_id,
+            file_id=file_id,
+        )
+    except Exception as exc:  # noqa: BLE001 - surfaced as a typed failure below
+        raise TableProjectionError(f"table projection failed for {doc_id}: {exc}") from exc
+
+    # Sort keys come from the IR, never from the projection order: the projected list
+    # is ordered by hashed table_id, so a page-2 table can precede a page-1 one.
+    table_order = {
+        str(table.get("table_id") or ""): table.get("order_index")
+        for table in document_ir.get("tables") or []
+    }
+    row_order = {
+        str(row.get("row_id") or ""): row.get("row_index")
+        for row in document_ir.get("table_rows") or []
+    }
+
+    chunks: list[dict] = []
+    for chunk in projected:
+        paragraph_id = str(chunk.get("paragraph_id") or "")
+        if not paragraph_id.startswith("table:"):
+            continue
+        parts = paragraph_id.split(":")
+        table_id = parts[1] if len(parts) > 1 else ""
+        row_id = parts[3] if len(parts) > 3 else ""
+        chunks.append(
+            {
+                "chunk_id": chunk.get("chunk_id"),
+                # Placement uses the row's own page, not the table's: a table spanning
+                # pages carries its first page as `table.page_no`, which would strand
+                # every later row on the wrong page.
+                "page_no": chunk.get("page_no"),
+                "paragraph_id": paragraph_id,
+                "text": chunk.get("text"),
+                "_table_order": _sort_key(table_order.get(table_id)),
+                "_row_index": _sort_key(row_order.get(row_id)),
+            }
+        )
+    if not chunks:
+        raise TableProjectionError(
+            f"{doc_id} has {len(structured.get('tables') or [])} structured tables but produced no row chunks"
+        )
+    return chunks
+
+
+def _sort_key(value: Any) -> int:
+    """Normalize a possibly-missing ordinal so sorting never compares None to int."""
+    return int(value) if isinstance(value, int) and not isinstance(value, bool) else -1
+
+
+def _merge_body_and_table_chunks(body: list[dict], tables: list[dict]) -> list[dict]:
+    """Interleave table rows into the body by page, preserving body order.
+
+    Body order is never rewritten — body `page_no` comes from the semantic chunker's
+    start-character mapping, so a chunk spanning pages is attributed to where it
+    begins. Table `page_no` is the real page index. The two are different measures,
+    so placement is an approximation by design; exact in-page position cannot be
+    recovered from already-flattened body text.
+    """
+    if not tables:
+        return list(body)
+    if not body:
+        return sorted(tables, key=_table_sort_tuple)
+
+    groups: dict[Any, list[dict]] = {}
+    for chunk in tables:
+        groups.setdefault(chunk.get("page_no"), []).append(chunk)
+    for page_chunks in groups.values():
+        page_chunks.sort(key=_table_sort_tuple)
+
+    # Index the body by page once: last_body_index[p] is where page p's last body
+    # chunk sits. Scanning the body per table page instead would be quadratic, and
+    # picking the *positionally* last smaller page rather than the *numerically*
+    # nearest one misplaces the row whenever body pages are not monotonic
+    # (e.g. b1, b2, b1 — a page-3 table belongs after b2, not after the trailing b1).
+    last_body_index: dict[int, int] = {}
+    for index, chunk in enumerate(body):
+        page = chunk.get("page_no")
+        if isinstance(page, int) and not isinstance(page, bool):
+            last_body_index[page] = index
+    known_pages = sorted(last_body_index)
+
+    # anchor[i] = table rows to emit *after* body[i]; `head` goes before body[0].
+    anchor: dict[int, list[dict]] = {}
+    head: list[dict] = []
+    tail: list[dict] = []
+
+    for page_no, page_chunks in sorted(groups.items(), key=lambda kv: (kv[0] is None, kv[0])):
+        if page_no is None:
+            tail.extend(page_chunks)
+            continue
+        if page_no in last_body_index:
+            anchor.setdefault(last_body_index[page_no], []).extend(page_chunks)
+            continue
+        position = bisect.bisect_left(known_pages, page_no) - 1
+        if position >= 0:
+            anchor.setdefault(last_body_index[known_pages[position]], []).extend(page_chunks)
+        else:
+            # Table precedes the first body page (or the body has no usable pages).
+            head.extend(page_chunks)
+
+    merged: list[dict] = list(head)
+    for idx, chunk in enumerate(body):
+        merged.append(chunk)
+        merged.extend(anchor.get(idx, []))
+    merged.extend(tail)
+    return merged
+
+
+def _table_sort_tuple(chunk: dict) -> tuple:
+    return (
+        _sort_key(chunk.get("_table_order")),
+        _sort_key(chunk.get("_row_index")),
+        str(chunk.get("paragraph_id") or ""),
+    )
+
+
+def _build_document_chunks(
+    doc_id: str,
+    parsed: ParseResult,
+    *,
+    file_sha256: str = "",
+    parse_strategy: str | None = None,
+    source_title: str = "",
+    file_id: str = "",
+) -> list[dict]:
+    body = _build_body_chunks(doc_id, parsed)
+    tables = _build_table_chunks(
+        doc_id,
+        parsed,
+        file_sha256=file_sha256,
+        parse_strategy=parse_strategy,
+        source_title=source_title,
+        file_id=file_id,
+    )
+    merged = _merge_body_and_table_chunks(body, tables)
+    # Sort keys are merge-time only; they must not reach the row writer or the
+    # external index payload.
+    for chunk in merged:
+        chunk.pop("_table_order", None)
+        chunk.pop("_row_index", None)
+    return merged
 
 
 def _index_document_chunks(
@@ -330,15 +534,27 @@ def _index_document_chunks(
     vis_scope = str((doc_row or {}).get("visibility_scope") or "user")
     owner_uid = (doc_row or {}).get("owner_user_id")
     source_fid = (doc_row or {}).get("source_file_id")
-    # Resolve file storage metadata if available
+    # Resolve file storage metadata if available.
+    # The fetch is keyed on what is *missing*, not on whether a file_row was passed:
+    # callers hand in rows selected for other purposes (often without file_sha256),
+    # and the table projection needs that column. Trusting a non-empty file_row here
+    # is what left the sync path without a SHA.
     resolved_file_row = dict(file_row or {})
-    if source_fid and not resolved_file_row:
+    # Keyed on missing *values*, not missing keys: a caller that selected the row for
+    # another purpose may well carry `file_sha256` as None, and a key-presence check
+    # (or setdefault) would silently accept that and leave the projection without a
+    # sha. folder_id is excluded because None is a legitimate value for it.
+    _has_path = resolved_file_row.get("storage_key") or resolved_file_row.get("stored_path")
+    if source_fid and not (_has_path and resolved_file_row.get("file_sha256")):
         fetched_file_row = fetch_one(
             conn,
-            "SELECT folder_id, storage_backend, storage_key, stored_path FROM files WHERE file_id = %s",
+            """SELECT folder_id, storage_backend, storage_key, stored_path, file_sha256
+                 FROM files WHERE file_id = %s""",
             (source_fid,),
         )
-        resolved_file_row = dict(fetched_file_row or {})
+        for key, value in (fetched_file_row or {}).items():
+            if not resolved_file_row.get(key):
+                resolved_file_row[key] = value
     folder_id = resolved_file_row.get("folder_id")
 
     if resolved_file_row and (resolved_file_row.get("storage_key") or resolved_file_row.get("stored_path")):
@@ -353,7 +569,14 @@ def _index_document_chunks(
         resolved_path,
         parse_strategy=(doc_row or {}).get("parse_strategy"),
     )
-    chunks = _build_document_chunks(doc_id, result)
+    chunks = _build_document_chunks(
+        doc_id,
+        result,
+        file_sha256=str(resolved_file_row.get("file_sha256") or ""),
+        parse_strategy=(doc_row or {}).get("parse_strategy"),
+        source_title=doc_title,
+        file_id=str(source_fid or ""),
+    )
     if not chunks:
         # Keep the retrieval chain stable even when parsing is unavailable.
         chunks = [
