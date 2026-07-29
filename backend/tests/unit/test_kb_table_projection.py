@@ -445,9 +445,11 @@ class ChunkBuildFailureStateTests(unittest.TestCase):
         self.assertIn("active_job_id = NULL", final)
         # The combination index-only retry keys on must not be produced.
         self.assertNotIn("parse_status = 'success'", final)
-        # is_searchable gates chat readiness, not KB retrieval. Clearing it would
-        # pull a previously working document out of chat because a re-parse failed,
-        # which no other failure branch on this path does.
+        # is_searchable gates chat readiness *and* the readable-doc resolution in
+        # front of KB retrieval, but not the rows already in retrieval_chunks — so
+        # clearing it cannot retire the stale remote copy, it can only pull a
+        # previously working document out of both entry points because a re-parse
+        # failed. No other failure branch on this path touches it.
         self.assertNotIn("is_searchable", final)
 
     def test_recorded_state_is_rejected_by_index_only_retry(self):
