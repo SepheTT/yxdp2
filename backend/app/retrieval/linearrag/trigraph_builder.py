@@ -14,25 +14,64 @@ from app.retrieval.linearrag.drug_normalizer import get_canonical_for_entity
 from app.retrieval.linearrag.medical_ner import extract_entities
 
 
-def build_trigraph_for_document(conn, *, doc_id: str, domain: str = "medical") -> dict[str, int]:
+def build_trigraph_for_document(
+    conn,
+    *,
+    doc_id: str,
+    domain: str = "medical",
+    parse_run_id: str | None = None,
+    projection_write_token: str | None = None,
+) -> dict[str, int]:
     """Build Tri-Graph for a single KB document.
 
     Args:
         domain: 'medical' uses existing medical NER; 'general' uses GeneralNerStrategy.
+        parse_run_id: canonical version this graph projects. When given, both the
+            delete and the read are scoped to that run, so a new version cannot
+            wipe the graph the currently active version is still serving (D14).
+        projection_write_token: lease-epoch token stamped on every graph row.
 
-    Idempotent: deletes old trigraph data for doc_id before inserting.
+    Idempotent within its scope.
     Returns: {"entities": N, "contain_edges": M, "mention_edges": K}
     """
-    # 1. Clear existing data
-    execute(conn, "DELETE FROM trigraph_edges WHERE doc_id = %s", (doc_id,))
-    execute(conn, "DELETE FROM trigraph_entities WHERE doc_id = %s", (doc_id,))
-
-    # 2. Fetch chunks
-    chunks = fetch_all(
-        conn,
-        "SELECT kb_chunk_id, chunk_text, chunk_order FROM kb_chunks WHERE doc_id = %s ORDER BY chunk_order",
-        (doc_id,),
-    )
+    run_key = str(parse_run_id or "").strip()
+    if run_key:
+        # Run-scoped rebuild: only this version's graph rows are replaced.
+        execute(
+            conn,
+            "DELETE FROM trigraph_edges WHERE doc_id = %s AND parse_run_id = %s",
+            (doc_id, run_key),
+        )
+        execute(
+            conn,
+            "DELETE FROM trigraph_entities WHERE doc_id = %s AND parse_run_id = %s",
+            (doc_id, run_key),
+        )
+        chunks = fetch_all(
+            conn,
+            """SELECT kb_chunk_id, chunk_text, chunk_order FROM kb_chunks
+                WHERE doc_id = %s AND parse_run_id = %s ORDER BY chunk_order""",
+            (doc_id, run_key),
+        )
+    else:
+        # Legacy/derived document with no canonical parse run: its graph rows are
+        # the null-run rows, and only those may be replaced.
+        execute(
+            conn,
+            "DELETE FROM trigraph_edges WHERE doc_id = %s AND parse_run_id IS NULL",
+            (doc_id,),
+        )
+        execute(
+            conn,
+            "DELETE FROM trigraph_entities WHERE doc_id = %s AND parse_run_id IS NULL",
+            (doc_id,),
+        )
+        chunks = fetch_all(
+            conn,
+            """SELECT kb_chunk_id, chunk_text, chunk_order FROM kb_chunks
+                WHERE doc_id = %s AND parse_run_id IS NULL ORDER BY chunk_order""",
+            (doc_id,),
+        )
     if not chunks:
         return {"entities": 0, "contain_edges": 0, "mention_edges": 0}
 
@@ -77,9 +116,11 @@ def build_trigraph_for_document(conn, *, doc_id: str, domain: str = "medical") -
         canonical = entity_canonical.get((ent_text, ent_type))
         execute(
             conn,
-            """INSERT INTO trigraph_entities(entity_id, entity_text, entity_type, doc_id, canonical_name, created_at)
-               VALUES (%s, %s, %s, %s, %s, %s)""",
-            (entity_id, ent_text, ent_type, doc_id, canonical, now_iso),
+            """INSERT INTO trigraph_entities(entity_id, entity_text, entity_type, doc_id, canonical_name,
+                 parse_run_id, projection_write_token, created_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+            (entity_id, ent_text, ent_type, doc_id, canonical, run_key or None,
+             str(projection_write_token or "") or None, now_iso),
         )
 
     # 5. Build contain edges: chunk <-> entity
@@ -94,9 +135,11 @@ def build_trigraph_for_document(conn, *, doc_id: str, domain: str = "medical") -
             edge_id = str(uuid.uuid4())
             execute(
                 conn,
-                """INSERT INTO trigraph_edges(edge_id, source_id, entity_id, edge_type, doc_id, weight, created_at)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-                (edge_id, chunk_id, entity_id, "contain", doc_id, 1.0, now_iso),
+                """INSERT INTO trigraph_edges(edge_id, source_id, entity_id, edge_type, doc_id, weight,
+                     parse_run_id, projection_write_token, created_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (edge_id, chunk_id, entity_id, "contain", doc_id, 1.0, run_key or None,
+                 str(projection_write_token or "") or None, now_iso),
             )
             contain_count += 1
 
@@ -124,9 +167,11 @@ def build_trigraph_for_document(conn, *, doc_id: str, domain: str = "medical") -
                 edge_id = str(uuid.uuid4())
                 execute(
                     conn,
-                    """INSERT INTO trigraph_edges(edge_id, source_id, entity_id, edge_type, doc_id, weight, created_at)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-                    (edge_id, sentence_id, entity_id, "mention", doc_id, 1.0, now_iso),
+                    """INSERT INTO trigraph_edges(edge_id, source_id, entity_id, edge_type, doc_id, weight,
+                         parse_run_id, projection_write_token, created_at)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                    (edge_id, sentence_id, entity_id, "mention", doc_id, 1.0, run_key or None,
+                     str(projection_write_token or "") or None, now_iso),
                 )
                 mention_count += 1
 

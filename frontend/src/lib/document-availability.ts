@@ -1,0 +1,163 @@
+/**
+ * One place that turns a document's ingest state into what the UI shows.
+ *
+ * The rules this file exists to hold (Phase 6 of the Document IR convergence):
+ *
+ * 1. Availability comes from `availability_state` + `ingest_warning_codes`, never
+ *    from re-reading `index_status`. `index_status='success'` deliberately still
+ *    covers `ready_with_warnings`, because every existing readiness and recall
+ *    consumer keys on that value — so deriving "ready" from it would erase the
+ *    warning, and writing a display word into it would hide usable documents.
+ * 2. `deferred` is its own bucket. It is not "processing": nothing is queued and
+ *    nothing will happen until an operator resumes ingest. Counting it as
+ *    processing makes a paused deployment look like a stuck one.
+ * 3. The raw `ingest_deferred` value is an internal token and is never rendered.
+ */
+
+export type DocumentAvailabilityState =
+  | "processing"
+  | "ready"
+  | "ready_with_warnings"
+  | "deferred"
+  | "failed";
+
+export const INDEX_STATUS_INGEST_DEFERRED = "ingest_deferred";
+
+/** Warning codes the backend may attach to a served document. */
+export const WARNING_LABELS: Record<string, string> = {
+  ocr_not_authorized: "未授权外部 OCR，表格结构不可用/未验证",
+  table_structure_unverified: "表格结构未验证",
+  graph_failed: "关系图谱构建失败，已回退为普通检索",
+  latest_request_failed: "最新一次处理失败，当前仍使用上一可用版本",
+  coverage_degraded: "正文覆盖不完整",
+};
+
+export type DocumentIngestLike = {
+  availability_state?: DocumentAvailabilityState | string | null;
+  ingest_warning_codes?: string[] | null;
+  index_status?: string | null;
+  parse_status?: string | null;
+  is_searchable?: boolean | null;
+  active_parse_run_id?: string | null;
+  latest_parse_run_id?: string | null;
+  has_newer_attempt?: boolean | null;
+};
+
+const KNOWN_STATES: DocumentAvailabilityState[] = [
+  "processing",
+  "ready",
+  "ready_with_warnings",
+  "deferred",
+  "failed",
+];
+
+/**
+ * Resolve availability, falling back to the pre-convergence fields only for
+ * documents that predate `availability_state`.
+ */
+export function resolveAvailabilityState(
+  doc: DocumentIngestLike | null | undefined,
+): DocumentAvailabilityState {
+  const explicit = String(doc?.availability_state ?? "").trim();
+  if ((KNOWN_STATES as string[]).includes(explicit)) {
+    return explicit as DocumentAvailabilityState;
+  }
+  // Legacy rows: the deferred token is the one `index_status` value that is
+  // unambiguous, so it is honoured before any other inference.
+  const indexStatus = String(doc?.index_status ?? "").trim();
+  if (indexStatus === INDEX_STATUS_INGEST_DEFERRED) return "deferred";
+  if (indexStatus === "failed") return "failed";
+  if (indexStatus === "success" || doc?.is_searchable) return "ready";
+  if (indexStatus === "" && !doc?.parse_status) return "processing";
+  return "processing";
+}
+
+export function warningCodes(doc: DocumentIngestLike | null | undefined): string[] {
+  const codes = doc?.ingest_warning_codes;
+  return Array.isArray(codes) ? codes.filter((code) => Boolean(String(code ?? "").trim())) : [];
+}
+
+export function warningMessages(doc: DocumentIngestLike | null | undefined): string[] {
+  return warningCodes(doc).map((code) => WARNING_LABELS[code] ?? code);
+}
+
+/** True when a newer attempt exists that is not the served version. */
+export function hasNewerFailedAttempt(doc: DocumentIngestLike | null | undefined): boolean {
+  if (doc?.has_newer_attempt != null) return Boolean(doc.has_newer_attempt);
+  const latest = String(doc?.latest_parse_run_id ?? "").trim();
+  const active = String(doc?.active_parse_run_id ?? "").trim();
+  return Boolean(latest && latest !== active);
+}
+
+export type AvailabilityBadge = {
+  state: DocumentAvailabilityState;
+  label: string;
+  tone: "ready" | "warning" | "deferred" | "failed" | "processing";
+};
+
+export function availabilityBadge(
+  doc: DocumentIngestLike | null | undefined,
+): AvailabilityBadge {
+  const state = resolveAvailabilityState(doc);
+  switch (state) {
+    case "ready":
+      return { state, label: "已索引", tone: "ready" };
+    case "ready_with_warnings":
+      return { state, label: "可用（有降级）", tone: "warning" };
+    case "deferred":
+      // Never "已索引" and never "处理中": nothing is queued.
+      return { state, label: "索引暂缓", tone: "deferred" };
+    case "failed":
+      return { state, label: "处理失败", tone: "failed" };
+    default:
+      return { state, label: "处理中", tone: "processing" };
+  }
+}
+
+/**
+ * A document can be asked questions only when a verified projection is actually
+ * being served. `processing` and `deferred` have nothing to answer from, and a
+ * `failed` document has no active version at all.
+ */
+export function canQueryDocument(doc: DocumentIngestLike | null | undefined): boolean {
+  const state = resolveAvailabilityState(doc);
+  return state === "ready" || state === "ready_with_warnings";
+}
+
+/**
+ * Reprocess/rebuild are disabled while deferred: creating a request is exactly
+ * what the paused mode exists to prevent, so offering the button would either
+ * fail or quietly bypass the rollback gate.
+ */
+export function canReprocessDocument(doc: DocumentIngestLike | null | undefined): boolean {
+  const state = resolveAvailabilityState(doc);
+  return state !== "deferred" && state !== "processing";
+}
+
+/** The five buckets the KB admin page counts documents into. */
+export type AvailabilityBucket = "ready" | "warning" | "processing" | "deferred" | "failed";
+
+export function availabilityBucket(
+  doc: DocumentIngestLike | null | undefined,
+): AvailabilityBucket {
+  const state = resolveAvailabilityState(doc);
+  if (state === "ready") return "ready";
+  if (state === "ready_with_warnings") return "warning";
+  if (state === "deferred") return "deferred";
+  if (state === "failed") return "failed";
+  return "processing";
+}
+
+export function countByAvailability(
+  docs: readonly DocumentIngestLike[],
+): Record<AvailabilityBucket, number> {
+  const counts: Record<AvailabilityBucket, number> = {
+    ready: 0,
+    warning: 0,
+    processing: 0,
+    deferred: 0,
+    failed: 0,
+  };
+  for (const doc of docs) counts[availabilityBucket(doc)] += 1;
+  return counts;
+}

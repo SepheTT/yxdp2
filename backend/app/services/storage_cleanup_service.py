@@ -129,6 +129,7 @@ def _target_chunk_count(conn: Any, *, doc_ids: list[str]) -> int:
         return 0
     row = fetch_one(
         conn,
+        # Document deletion: explicitly all-versions (D14 all-versions branch).
         "SELECT COUNT(*) AS cnt FROM kb_chunks WHERE doc_id = ANY(%s)",
         (doc_ids,),
     )
@@ -264,6 +265,8 @@ def apply_legacy_storage_cleanup(
     file_ids = list(report["target_file_ids"])
 
     if doc_ids:
+        # Deleting the document removes every parse version of it: explicit
+        # all-versions delete (D14), never used for a version replacement.
         execute(conn, "DELETE FROM kb_chunks WHERE doc_id = ANY(%s)", (doc_ids,))
         execute(conn, "DELETE FROM kb_documents WHERE doc_id = ANY(%s)", (doc_ids,))
     deleted_file_count = 0

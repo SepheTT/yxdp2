@@ -136,6 +136,10 @@ def _fetch_evidence_for_findings(conn: Any, finding_ids: list[str]) -> dict[str,
         SELECT ev.evidence_id, ev.finding_id, ev.doc_title, ev.doc_version,
                ev.page_no, ev.paragraph_id, ev.quote_text, ev.source_scope,
                ev.source_kind, ev.source_subkind, ev.source_id, ev.source_chunk_id,
+               -- D11: carry the parse version so every downstream preview and
+               -- A/B comparison resolves the version the finding was written
+               -- against instead of whatever is active now.
+               ev.source_parse_run_id,
                ev.chart_document_id, ev.chart_section_id, ev.kb_chunk_id,
                ev.anchor_owner_kind, ev.anchor_owner_id, ev.retrieval_score,
                ev.is_cross_domain, ev.provenance_json, ev.created_at,

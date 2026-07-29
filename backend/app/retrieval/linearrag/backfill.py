@@ -31,22 +31,33 @@ def backfill_all(batch_size: int = 50, force: bool = False, domain: str = "medic
 
     # Find documents needing trigraph build
     with get_conn() as conn:
+        # D14: completeness is judged per *active parse run*, never doc-only —
+        # a document whose graph belongs to a superseded version still needs a
+        # build for the version that is actually being served.
         if force:
             rows = conn.execute(
-                """SELECT doc_id FROM kb_documents
+                """SELECT doc_id, active_parse_run_id FROM kb_documents
                    WHERE index_status = 'success'
                    ORDER BY created_at""",
             ).fetchall()
         else:
             rows = conn.execute(
-                """SELECT d.doc_id
+                """SELECT d.doc_id, d.active_parse_run_id
                    FROM kb_documents d
-                   LEFT JOIN trigraph_entities te ON d.doc_id = te.doc_id
+                   LEFT JOIN trigraph_entities te
+                     ON te.doc_id = d.doc_id
+                    AND ((d.active_parse_run_id IS NOT NULL AND te.parse_run_id = d.active_parse_run_id)
+                         OR (d.active_parse_run_id IS NULL AND te.parse_run_id IS NULL))
                    WHERE d.index_status = 'success'
                      AND te.entity_id IS NULL
                    ORDER BY d.created_at""",
             ).fetchall()
-        doc_ids = [str(row["doc_id"]) for row in rows]
+        targets = [
+            (str(row["doc_id"]), str(row.get("active_parse_run_id") or "") or None)
+            for row in rows
+        ]
+        doc_ids = [doc_id for doc_id, _ in targets]
+        run_by_doc = dict(targets)
 
     total = len(doc_ids)
     success = 0
@@ -58,17 +69,24 @@ def backfill_all(batch_size: int = 50, force: bool = False, domain: str = "medic
         for doc_id in batch:
             try:
                 with get_conn() as conn:
-                    stats = build_trigraph_for_document(conn, doc_id=doc_id, domain=domain)
+                    stats = build_trigraph_for_document(
+                        conn,
+                        doc_id=doc_id,
+                        domain=domain,
+                        parse_run_id=run_by_doc.get(doc_id),
+                    )
                     entity_count = stats.get("entities", 0)
                     # If document yielded zero entities, insert a sentinel row
                     # so this doc won't be re-scanned on subsequent backfill runs.
                     if entity_count == 0:
                         execute(
                             conn,
-                            """INSERT INTO trigraph_entities(entity_id, entity_text, entity_type, doc_id, created_at)
-                               VALUES (%s, %s, %s, %s, now())
+                            """INSERT INTO trigraph_entities(entity_id, entity_text, entity_type, doc_id,
+                                 parse_run_id, created_at)
+                               VALUES (%s, %s, %s, %s, %s, now())
                                ON CONFLICT (entity_id) DO NOTHING""",
-                            (str(uuid.uuid4()), "", BACKFILL_EMPTY_SENTINEL, doc_id),
+                            (str(uuid.uuid4()), "", BACKFILL_EMPTY_SENTINEL, doc_id,
+                             run_by_doc.get(doc_id)),
                         )
                     # Update graph metadata
                     execute(
@@ -101,7 +119,10 @@ def fix_entity_counts() -> dict:
         rows = conn.execute(
             """SELECT d.doc_id, COUNT(te.entity_id) AS cnt
                FROM kb_documents d
-               LEFT JOIN trigraph_entities te ON d.doc_id = te.doc_id AND te.entity_type != %s
+               LEFT JOIN trigraph_entities te
+                 ON te.doc_id = d.doc_id AND te.entity_type != %s
+                AND ((d.active_parse_run_id IS NOT NULL AND te.parse_run_id = d.active_parse_run_id)
+                     OR (d.active_parse_run_id IS NULL AND te.parse_run_id IS NULL))
                WHERE d.graph_status = 'success'
                GROUP BY d.doc_id""",
             (BACKFILL_EMPTY_SENTINEL,),

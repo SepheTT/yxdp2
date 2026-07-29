@@ -207,6 +207,42 @@ def parse_markdown_table_cells(markdown: str) -> list[dict[str, Any]]:
     ]
 
 
+def page_item_order_map(structured_content: dict[str, Any] | None) -> dict[tuple[int, str], int]:
+    """Map every page item to its in-page order (IR v2 `page_order_index`).
+
+    D4 rule 1/2: the anchor is the item's own position inside its page, taken
+    from the parser when it supplies `order_index` and otherwise from the item's
+    position in `pages[].items[]`. Tables read the *same* map, so a table can no
+    longer be ordered by "which table it is in the document".
+    """
+    anchors: dict[tuple[int, str], int] = {}
+    if not isinstance(structured_content, dict):
+        return anchors
+    for page in structured_content.get("pages") or []:
+        if not isinstance(page, dict):
+            continue
+        page_idx = page.get("page_idx")
+        if not isinstance(page_idx, int) or isinstance(page_idx, bool):
+            continue
+        items = page.get("items")
+        if not isinstance(items, list):
+            continue
+        for position, item in enumerate(items, start=1):
+            if not isinstance(item, dict):
+                continue
+            item_id = str(item.get("item_id") or "")
+            if not item_id:
+                continue
+            raw_order = item.get("order_index")
+            order = (
+                int(raw_order)
+                if isinstance(raw_order, int) and not isinstance(raw_order, bool)
+                else position
+            )
+            anchors.setdefault((int(page_idx), item_id), order)
+    return anchors
+
+
 def normalize_mineru_blocks(
     *,
     manifest: dict[str, Any],
@@ -220,6 +256,7 @@ def normalize_mineru_blocks(
     pages = structured_content.get("pages")
     if not isinstance(pages, list):
         return []
+    page_anchors = page_item_order_map(structured_content)
     table_context_by_page: dict[int, set[str]] = {}
     for table in structured_content.get("tables") or []:
         if not isinstance(table, dict) or not isinstance(table.get("page_idx"), int):
@@ -269,12 +306,25 @@ def normalize_mineru_blocks(
                 "page_no": item_page_no,
                 "bbox": bbox,
             }
+            page_order_index = page_anchors.get(
+                (int(effective_page_idx), item_id)
+                if isinstance(effective_page_idx, int) and item_id
+                else (-1, ""),
+                order_index,
+            )
             blocks.append(
                 {
                     "block_id": block_id,
                     "source_block_id": item_id or None,
                     "page_no": item_page_no,
                     "order_index": order_index,
+                    # IR v2 (D4): in-page anchor from the parser, plus the unit
+                    # identity a downstream projection needs to stay stable.
+                    "page_order_index": page_order_index,
+                    "page_order_source": "parser_page_item",
+                    "unit_kind": "block",
+                    "source_item_id": item_id or None,
+                    "bbox": bbox,
                     "block_kind": _mineru_block_kind(item_type),
                     "role_hint": (
                         "header"
@@ -327,6 +377,7 @@ def normalize_mineru_structured_content(
     if structured_content.get("schema_version") != MINERU_STRUCTURED_SCHEMA_VERSION:
         return [], []
     fragments: list[dict[str, Any]] = []
+    page_anchors = page_item_order_map(structured_content)
     for order_index, item in enumerate(structured_content.get("tables") or [], start=1):
         if not isinstance(item, dict):
             continue
@@ -354,6 +405,14 @@ def normalize_mineru_structured_content(
                 "page_no": page_no,
                 "page_idx_source": item.get("page_idx_source") or "unknown",
                 "order_index": int(item.get("order_index") or order_index),
+                # D4 rule 2: the table's in-page position is the page item's own
+                # anchor, never "the Nth table of the document".
+                "page_order_index": page_anchors.get(
+                    (int(page_idx), str(item.get("item_id") or ""))
+                    if isinstance(page_idx, int) and item.get("item_id")
+                    else (-1, ""),
+                    int(item.get("order_index") or order_index),
+                ),
                 "bbox": item.get("bbox"),
                 "caption": caption,
                 "footnote": footnote,
@@ -664,6 +723,15 @@ def _merge_table_fragments(
                 "page_no": fragment.get("page_no"),
                 "page_numbers": [fragment.get("page_no")] if fragment.get("page_no") else [],
                 "order_index": len(tables) + 1,
+                # IR v2: the table's anchor on its first page, plus one anchor per
+                # continued page so a cross-page row sorts inside *its* page.
+                "page_order_index": fragment.get("page_order_index"),
+                "page_order_index_by_page": (
+                    {int(fragment["page_no"]): fragment.get("page_order_index")}
+                    if fragment.get("page_no")
+                    else {}
+                ),
+                "unit_kind": "table",
                 "bbox": fragment.get("bbox"),
                 "fragment_bboxes": [fragment.get("bbox")],
                 "caption": list(fragment.get("caption") or []),
@@ -687,6 +755,9 @@ def _merge_table_fragments(
             target["source_fragment_ids"].append(fragment.get("fragment_id"))
             if fragment.get("page_no"):
                 target["page_numbers"].append(fragment["page_no"])
+                target.setdefault("page_order_index_by_page", {}).setdefault(
+                    int(fragment["page_no"]), fragment.get("page_order_index")
+                )
             target["fragment_bboxes"].append(fragment.get("bbox"))
             target["footnote"] = list(dict.fromkeys([*target["footnote"], *(fragment.get("footnote") or [])]))
             if fragment.get("image_source"):

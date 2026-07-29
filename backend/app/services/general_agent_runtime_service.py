@@ -601,13 +601,23 @@ def _export_parsed_text_for_pdfs(staged_dir: Path, runtime_files: list[dict]) ->
         try:
             with get_conn() as conn:
                 doc_row = fetch_one(conn,
-                    "SELECT doc_id FROM kb_documents WHERE source_file_id = %s AND is_searchable = TRUE",
+                    """SELECT doc_id, active_parse_run_id FROM kb_documents
+                        WHERE source_file_id = %s AND is_searchable = TRUE""",
                     (file_id,))
                 if not doc_row:
                     continue
+                # D14: active-only, and the query must pin the scope as well as
+                # the run. Without `source_scope` this would also pick up the
+                # document_source / case rows that share this doc_id, and
+                # without the run it would interleave a staged rebuild's text
+                # with the version that is actually being served.
                 chunks = fetch_all(conn,
-                    "SELECT page_no, chunk_text FROM retrieval_chunks WHERE doc_id = %s ORDER BY paragraph_id",
-                    (doc_row["doc_id"],))
+                    """SELECT page_no, chunk_text FROM retrieval_chunks
+                        WHERE doc_id = %s
+                          AND source_scope = 'kb'
+                          AND run_id IS NOT DISTINCT FROM %s
+                        ORDER BY paragraph_id""",
+                    (doc_row["doc_id"], doc_row.get("active_parse_run_id")))
                 if not chunks:
                     continue
 

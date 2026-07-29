@@ -341,10 +341,19 @@ class DistilledHybridRoutingTest(unittest.TestCase):
         from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
 
         distilled = projected_kb_doc_id("version-routing")
-        fetch_all.side_effect = [
-            [{"doc_id": distilled, "index_status": "success", "is_searchable": True}],
-            [{"version_id": "version-routing", "parse_run_id": None}],
-        ]
+        # Dispatch on SQL rather than call order: search_kb_hybrid now also
+        # resolves each document's active parse run (Document IR convergence),
+        # and a derived distilled projection stays `run_id IS NULL`.
+        def _fetch_all(_conn, sql, params=()):
+            text = " ".join(str(sql).split())
+            if "active_parse_run_id" in text:
+                requested = list(params[0]) if params else []
+                return [{"doc_id": item, "active_parse_run_id": None} for item in requested]
+            if "distilled_document_versions" in text:
+                return [{"version_id": "version-routing", "parse_run_id": None}]
+            return [{"doc_id": distilled, "index_status": "success", "is_searchable": True}]
+
+        fetch_all.side_effect = _fetch_all
         lexical.return_value = []
         ordinary_semantic.return_value = []
         distilled_semantic.return_value = ([], {"retrieval_mode": "hybrid", "embedding_status": "remote_ok"})
@@ -356,12 +365,15 @@ class DistilledHybridRoutingTest(unittest.TestCase):
             conn=object(),
         )
 
+        # The ordinary document has no canonical parse run yet, so it is queried
+        # as `doc_id + run_id IS NULL` instead of doc-only (D9).
         ordinary_semantic.assert_called_once_with(
             query="monitoring",
             source_scope="kb",
-            doc_ids=["ordinary"],
             limit=40,
             require_searchable=True,
+            deadline_monotonic=None,
+            legacy_doc_ids=["ordinary"],
         )
         distilled_semantic.assert_called_once()
         self.assertEqual([distilled], distilled_semantic.call_args.kwargs["doc_ids"])
@@ -377,10 +389,18 @@ class DistilledHybridRoutingTest(unittest.TestCase):
         from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
 
         distilled = projected_kb_doc_id("version-context")
-        fetch_all.side_effect = [
-            [{"doc_id": distilled, "index_status": "success", "is_searchable": True}],
-            [{"version_id": "version-context", "parse_run_id": None}],
-        ]
+        # Dispatch on SQL rather than call order: search_kb_hybrid now also
+        # resolves each document's active parse run (Document IR convergence),
+        # and a derived distilled projection stays `run_id IS NULL`.
+        def _fetch_all(_conn, sql, params=()):
+            text = " ".join(str(sql).split())
+            if "active_parse_run_id" in text:
+                return [{"doc_id": distilled, "active_parse_run_id": None}]
+            if "distilled_document_versions" in text:
+                return [{"version_id": "version-context", "parse_run_id": None}]
+            return [{"doc_id": distilled, "index_status": "success", "is_searchable": True}]
+
+        fetch_all.side_effect = _fetch_all
         lexical.return_value = [{
             "chunk_id": "lexical",
             "doc_id": distilled,
@@ -414,10 +434,18 @@ class DistilledHybridRoutingTest(unittest.TestCase):
         from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
 
         distilled = projected_kb_doc_id("version-timeout")
-        fetch_all.side_effect = [
-            [{"doc_id": distilled, "index_status": "success", "is_searchable": True}],
-            [{"version_id": "version-timeout", "parse_run_id": None}],
-        ]
+        # Dispatch on SQL rather than call order: search_kb_hybrid now also
+        # resolves each document's active parse run (Document IR convergence),
+        # and a derived distilled projection stays `run_id IS NULL`.
+        def _fetch_all(_conn, sql, params=()):
+            text = " ".join(str(sql).split())
+            if "active_parse_run_id" in text:
+                return [{"doc_id": distilled, "active_parse_run_id": None}]
+            if "distilled_document_versions" in text:
+                return [{"version_id": "version-timeout", "parse_run_id": None}]
+            return [{"doc_id": distilled, "index_status": "success", "is_searchable": True}]
+
+        fetch_all.side_effect = _fetch_all
         lexical.return_value = [{
             "chunk_id": "lexical",
             "doc_id": distilled,

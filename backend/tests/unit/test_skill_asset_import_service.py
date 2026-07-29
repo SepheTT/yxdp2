@@ -283,27 +283,48 @@ class TestSkillAssetImportService(unittest.TestCase):
         self.assertIn("status NOT IN ('installed', 'activated')", sql)
         self.assertEqual(params[1:], ("2026-05-31T00:00:00+00:00", "import-1"))
 
-    def test_enqueue_imported_kb_docs_sets_active_job_and_enqueues(self):
+    def test_enqueue_imported_kb_docs_creates_a_canonical_ingest_request(self):
+        """Phase 3.2: asset import is a canonical ingest entry point.
+
+        It must persist a request and deliver `doc_id + request_id`, not a bare
+        doc-only job — otherwise a replayed delivery would create a second parse
+        version of the same imported document.
+        """
         from app.services import skill_asset_import_service as service
 
         conn = MagicMock()
         result = {"skills": [{"kb_docs": [{"doc_id": "doc-1"}]}]}
         row = {"doc_id": "doc-1", "index_status": "pending", "is_searchable": False, "active_job_id": None}
         with patch.object(service, "fetch_one", return_value=row):
-            with patch.object(service, "execute") as mock_execute:
-                with patch("app.services.kb_service._generate_job_id", return_value="job-1"):
-                    with patch("app.services.kb_service._sync_enqueue") as mock_enqueue:
-                        warnings = service._enqueue_imported_kb_docs(conn, result)
+            with patch(
+                "app.services.kb_service.enqueue_canonical_ingest",
+                return_value={"doc_id": "doc-1", "request_id": "dir_1", "status": "queued"},
+            ) as mock_enqueue:
+                warnings = service._enqueue_imported_kb_docs(conn, result)
 
         self.assertEqual(warnings, [])
-        self.assertIn("active_job_id = %s", mock_execute.call_args[0][1])
-        conn.commit.assert_called_once()
-        mock_enqueue.assert_called_once_with(
-            "index_kb_document",
-            "doc-1",
-            _job_id="job-1",
-            _queue_name="arq:kb_ingest",
-        )
+        kwargs = mock_enqueue.call_args.kwargs
+        self.assertEqual(kwargs["doc_id"], "doc-1")
+        self.assertEqual(kwargs["operation_kind"], "ensure")
+        self.assertEqual(kwargs["job_action"], "asset-import")
+
+    def test_enqueue_imported_kb_docs_skips_a_document_another_request_owns(self):
+        """A document already claimed by a live request must not get a second one."""
+        from app.services import skill_asset_import_service as service
+        from app.services.document_ingest_request_service import IngestRequestConflict
+
+        conn = MagicMock()
+        result = {"skills": [{"kb_docs": [{"doc_id": "doc-1"}]}]}
+        row = {"doc_id": "doc-1", "index_status": "pending", "is_searchable": False, "active_job_id": None}
+        with patch.object(service, "fetch_one", return_value=row):
+            with patch(
+                "app.services.kb_service.enqueue_canonical_ingest",
+                side_effect=IngestRequestConflict("doc-1", "dir_existing", "reparse"),
+            ):
+                warnings = service._enqueue_imported_kb_docs(conn, result)
+
+        self.assertEqual(warnings, [])
+        conn.rollback.assert_called_once()
 
     def test_import_kb_docs_rejects_sqlite_metadata_original_name_before_register(self):
         from app.services import skill_asset_import_service as service

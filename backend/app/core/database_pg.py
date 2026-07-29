@@ -552,6 +552,15 @@ kb_documents = Table(
     Column("active_job_id", String),
     Column("kb_tier", String),
     Column("department_id", String),
+    # D8: latest attempt vs. active (retrievable) parse run are separate pointers.
+    # A failed reparse must never clear the version users are still searching.
+    Column("latest_parse_run_id", String),
+    Column("active_parse_run_id", String),
+    Column("active_projection_hash", String),
+    Column("last_ingest_stage", String),
+    Column("current_ingest_request_id", String),
+    Column("availability_state", String, server_default="processing"),
+    Column("ingest_warning_codes_json", Text),
 )
 
 system_settings = Table(
@@ -621,8 +630,23 @@ kb_chunks = Table(
     Column("paragraph_id", String),
     Column("chunk_text", Text, nullable=False),
     Column("created_at", String, nullable=False),
+    # D7: kb_chunks is a *versioned local projection* of one parse run.
+    # parse_run_id stays nullable at the column level because approved derived
+    # KB, seed rows and legacy producers are not source parse projections; the
+    # application enforces non-null for canonical source documents.
+    Column("parse_run_id", String),
+    Column("chunk_kind", String),
+    Column("page_order_index", Integer),
+    Column("unit_index", Integer),
+    Column("source_ref_json", Text),
+    Column("text_hash", String),
+    Column("projection_hash", String),
+    Column("projection_status", String),  # staged | verified
+    Column("projection_write_token", String),
     Index("idx_kb_chunks_doc_id", "doc_id"),
     Index("idx_kb_chunks_doc_order", "doc_id", "chunk_order"),
+    Index("idx_kb_chunks_doc_run_order", "doc_id", "parse_run_id", "chunk_order"),
+    Index("idx_kb_chunks_run_chunk", "parse_run_id", "kb_chunk_id"),
 )
 
 skill_kb_bindings = Table(
@@ -938,6 +962,7 @@ qc_evidence = Table(
     Column("source_kind", String),
     Column("source_id", String),
     Column("source_chunk_id", String),
+    Column("source_parse_run_id", String),  # D11
     Column("page_number", Integer),
     Column("quote_text", Text),
     Column("evidence_payload", JSONB),
@@ -1145,6 +1170,9 @@ distilled_documents = Table(
     Column("owner_user_id", String, nullable=False),
     Column("source_authority", String, nullable=False),
     Column("logical_source_key", String, nullable=False),
+    # D2: the workbench document points *at* the canonical document; the parse
+    # run no longer belongs to it.
+    Column("source_document_id", String, ForeignKey("kb_documents.doc_id")),
     Column("status", String, nullable=False, server_default="active"),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
@@ -1205,29 +1233,85 @@ distilled_document_version_events = Table(
     Index("idx_distilled_document_events_operation", "operation_id", unique=True),
 )
 
+# D2: the operational layer. One row per ingest *operation* (queue delivery,
+# lease, stage receipts, replay), separate from the parse *version* below.
+document_ingest_requests = Table(
+    "document_ingest_requests", metadata,
+    Column("request_id", String, primary_key=True),
+    Column("source_document_id", String, ForeignKey("kb_documents.doc_id"), nullable=False),
+    Column("source_file_id", String),
+    Column("source_file_sha256", String),
+    Column("operation_kind", String, nullable=False),
+    Column("requested_identity_hash", String),
+    # FK added by migration after document_parse_runs exists (avoids create-order deadlock).
+    Column("target_parse_run_id", String),
+    Column("expected_old_active_parse_run_id", String),
+    Column("request_status", String, nullable=False, server_default="queued"),
+    Column("last_completed_stage", String),
+    Column("stage_receipts_json", Text),
+    Column("queue_job_id", String),
+    Column("lease_owner_token", String),
+    Column("lease_epoch", Integer, nullable=False, server_default="0"),
+    Column("lease_expires_at", DateTime(timezone=True)),
+    Column("failure_stage", String),
+    Column("failure_code", String),
+    Column("failure_detail", Text),
+    Column("created_by", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    CheckConstraint(
+        "operation_kind IN ('ensure','reparse','projection_repair','migration')",
+        name="ck_document_ingest_requests_operation",
+    ),
+    CheckConstraint(
+        "request_status IN ('queued','running','success','partial','failed')",
+        name="ck_document_ingest_requests_status",
+    ),
+    Index("idx_document_ingest_requests_document", "source_document_id", "created_at"),
+    Index("idx_document_ingest_requests_status", "request_status", "lease_expires_at"),
+)
+
 document_parse_runs = Table(
     "document_parse_runs", metadata,
     Column("parse_run_id", String, primary_key=True),
-    Column("distillation_run_id", String, nullable=False),
-    Column("document_id", String, ForeignKey("distilled_documents.document_id"), nullable=False),
+    # Legacy distillation ownership is nullable from here on: a canonical parse
+    # run belongs to a kb_documents row, not to a distillation run (D2).
+    Column("distillation_run_id", String),
+    Column("document_id", String, ForeignKey("distilled_documents.document_id")),
+    Column("source_document_id", String),
+    Column("origin_ingest_request_id", String),
+    Column("parse_input_identity_hash", String),
+    Column("parse_policy_snapshot_json", Text),
+    Column("graph_status", String, server_default="not_applicable"),
+    Column("graph_error_code", String),
     Column("source_file_id", String, ForeignKey("files.file_id"), nullable=False),
     Column("source_file_sha256", String, nullable=False),
     Column("parse_strategy", String, nullable=False),
-    Column("parser_backend", String, nullable=False),
-    Column("parse_plan_hash", String, nullable=False),
+    # Filled in when the matching stage receipt completes; the application layer
+    # enforces non-null at that point (D2 item 6).
+    Column("parser_backend", String),
+    Column("parse_plan_hash", String),
     Column("parse_status", String, nullable=False),
-    Column("document_ir_hash", String, nullable=False),
+    Column("document_ir_hash", String),
     Column("raw_artifact_hash", String),
     Column("table_asset_hash", String),
-    Column("coverage_state_hash", String, nullable=False),
-    Column("artifact_paths_json", Text, nullable=False),
+    Column("coverage_state_hash", String),
+    Column("artifact_paths_json", Text),
     Column("created_by", String, nullable=False),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
-    CheckConstraint("parse_status IN ('success','partial','failed')", name="ck_document_parse_runs_status"),
-    UniqueConstraint("distillation_run_id", name="uq_document_parse_runs_distillation_run"),
+    CheckConstraint(
+        "parse_status IN ('queued','running','success','partial','failed')",
+        name="ck_document_parse_runs_status",
+    ),
+    CheckConstraint(
+        "graph_status IS NULL OR graph_status IN ('not_applicable','pending','verified','failed')",
+        name="ck_document_parse_runs_graph_status",
+    ),
     Index("idx_document_parse_runs_document", "document_id", "created_at"),
     Index("idx_document_parse_runs_source_file", "source_file_id", "created_at"),
+    Index("idx_document_parse_runs_source_document", "source_document_id", "created_at"),
+    Index("idx_document_parse_runs_identity", "parse_input_identity_hash"),
 )
 
 document_blocks = Table(
@@ -1494,6 +1578,9 @@ evidence_links = Table(
     Column("source_subkind", String),
     Column("source_id", String),
     Column("source_chunk_id", String),
+    # D11: KB evidence is pinned to the exact parse version it was read from, so
+    # a later reparse cannot silently move a finding onto different text.
+    Column("source_parse_run_id", String),
     Column("provenance_json", Text),
     Column("chart_document_id", String, ForeignKey("chart_document.chart_document_id")),
     Column("chart_section_id", String, ForeignKey("chart_section.chart_section_id")),
@@ -2183,8 +2270,13 @@ trigraph_entities = Table(
     Column("entity_type", Text, nullable=False),
     Column("doc_id", Text, nullable=False),
     Column("canonical_name", Text, nullable=True),  # PR13: DRUG canonical form
+    # D14: the graph is a projection of one parse run, fenced by the same token
+    # as every other projection of that run.
+    Column("parse_run_id", Text),
+    Column("projection_write_token", Text),
     Column("created_at", DateTime(timezone=True)),
     Index("idx_tg_entities_doc", "doc_id"),
+    Index("idx_tg_entities_doc_run", "doc_id", "parse_run_id"),
 )
 
 trigraph_edges = Table(
@@ -2196,8 +2288,11 @@ trigraph_edges = Table(
     Column("edge_type", Text, nullable=False),
     Column("doc_id", Text, nullable=False),
     Column("weight", Float, server_default="1.0"),
+    Column("parse_run_id", Text),
+    Column("projection_write_token", Text),
     Column("created_at", DateTime(timezone=True)),
     Index("idx_tg_edges_doc", "doc_id"),
+    Index("idx_tg_edges_doc_run", "doc_id", "parse_run_id"),
 )
 
 # ─── Departments ──────────────────────────────────────────────────
@@ -3920,6 +4015,165 @@ def init_pg_tables() -> None:
         """CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_tool_result_unique
            ON chat_messages (session_id, tool_call_id)
            WHERE tool_call_id IS NOT NULL AND message_type = 'tool_result'""",
+        # ─── Document IR / unified ingest convergence (D2/D7/D8/D10/D11/D14) ───
+        # These run last because they relax constraints created above and add
+        # cross-references between kb_documents, document_parse_runs and the new
+        # request table. Every statement is idempotent.
+        """CREATE TABLE IF NOT EXISTS document_ingest_requests (
+          request_id TEXT PRIMARY KEY,
+          source_document_id TEXT NOT NULL REFERENCES kb_documents(doc_id),
+          source_file_id TEXT,
+          source_file_sha256 TEXT,
+          operation_kind TEXT NOT NULL,
+          requested_identity_hash TEXT,
+          target_parse_run_id TEXT,
+          expected_old_active_parse_run_id TEXT,
+          request_status TEXT NOT NULL DEFAULT 'queued',
+          last_completed_stage TEXT,
+          stage_receipts_json TEXT,
+          queue_job_id TEXT,
+          lease_owner_token TEXT,
+          lease_epoch INTEGER NOT NULL DEFAULT 0,
+          lease_expires_at TIMESTAMPTZ,
+          failure_stage TEXT,
+          failure_code TEXT,
+          failure_detail TEXT,
+          created_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL)""",
+        """DO $$ BEGIN
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_ingest_requests_operation') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT ck_document_ingest_requests_operation
+                 CHECK (operation_kind IN ('ensure','reparse','projection_repair','migration'));
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_ingest_requests_status') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT ck_document_ingest_requests_status
+                 CHECK (request_status IN ('queued','running','success','partial','failed'));
+             END IF;
+           END $$""",
+        "CREATE INDEX IF NOT EXISTS idx_document_ingest_requests_document ON document_ingest_requests(source_document_id,created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_document_ingest_requests_status ON document_ingest_requests(request_status,lease_expires_at)",
+        # document_parse_runs: canonical ownership columns + constraint relaxation.
+        "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS source_document_id TEXT",
+        "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS origin_ingest_request_id TEXT",
+        "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS parse_input_identity_hash TEXT",
+        "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS parse_policy_snapshot_json TEXT",
+        "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS graph_status TEXT DEFAULT 'not_applicable'",
+        "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS graph_error_code TEXT",
+        "ALTER TABLE document_parse_runs ALTER COLUMN distillation_run_id DROP NOT NULL",
+        "ALTER TABLE document_parse_runs ALTER COLUMN document_id DROP NOT NULL",
+        "ALTER TABLE document_parse_runs ALTER COLUMN parser_backend DROP NOT NULL",
+        "ALTER TABLE document_parse_runs ALTER COLUMN parse_plan_hash DROP NOT NULL",
+        "ALTER TABLE document_parse_runs ALTER COLUMN document_ir_hash DROP NOT NULL",
+        "ALTER TABLE document_parse_runs ALTER COLUMN coverage_state_hash DROP NOT NULL",
+        "ALTER TABLE document_parse_runs ALTER COLUMN artifact_paths_json DROP NOT NULL",
+        # parse_strategy stays NOT NULL on purpose: the worker must resolve the
+        # OCR policy before it is allowed to create a parse row at all (D2 item 6).
+        """DO $$ BEGIN
+             IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname='uq_document_parse_runs_distillation_run') THEN
+               ALTER TABLE document_parse_runs DROP CONSTRAINT uq_document_parse_runs_distillation_run;
+             END IF;
+             IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname='document_parse_runs_distillation_run_id_key') THEN
+               ALTER TABLE document_parse_runs DROP CONSTRAINT document_parse_runs_distillation_run_id_key;
+             END IF;
+             IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_parse_runs_status') THEN
+               ALTER TABLE document_parse_runs DROP CONSTRAINT ck_document_parse_runs_status;
+             END IF;
+             ALTER TABLE document_parse_runs ADD CONSTRAINT ck_document_parse_runs_status
+               CHECK (parse_status IN ('queued','running','success','partial','failed'));
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_parse_runs_graph_status') THEN
+               ALTER TABLE document_parse_runs ADD CONSTRAINT ck_document_parse_runs_graph_status
+                 CHECK (graph_status IS NULL OR graph_status IN ('not_applicable','pending','verified','failed'));
+             END IF;
+           END $$""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_document_parse_runs_distillation_run
+           ON document_parse_runs(distillation_run_id) WHERE distillation_run_id IS NOT NULL""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_document_parse_runs_origin_request
+           ON document_parse_runs(origin_ingest_request_id) WHERE origin_ingest_request_id IS NOT NULL""",
+        "CREATE INDEX IF NOT EXISTS idx_document_parse_runs_source_document ON document_parse_runs(source_document_id,created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_document_parse_runs_identity ON document_parse_runs(parse_input_identity_hash)",
+        # Bidirectional nullable FKs, added after both tables exist.
+        """DO $$ BEGIN
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_target_parse_run') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT fk_document_ingest_requests_target_parse_run
+                 FOREIGN KEY (target_parse_run_id) REFERENCES document_parse_runs(parse_run_id);
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_parse_runs_origin_request') THEN
+               ALTER TABLE document_parse_runs ADD CONSTRAINT fk_document_parse_runs_origin_request
+                 FOREIGN KEY (origin_ingest_request_id) REFERENCES document_ingest_requests(request_id);
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_parse_runs_source_document') THEN
+               ALTER TABLE document_parse_runs ADD CONSTRAINT fk_document_parse_runs_source_document
+                 FOREIGN KEY (source_document_id) REFERENCES kb_documents(doc_id);
+             END IF;
+           END $$""",
+        # distilled_documents keeps existing as the workbench identity, but D2
+        # reverses the ownership: it now *references* the canonical document
+        # instead of the parse run depending on it.
+        "ALTER TABLE distilled_documents ADD COLUMN IF NOT EXISTS source_document_id TEXT",
+        """DO $$ BEGIN
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_distilled_documents_source_document') THEN
+               ALTER TABLE distilled_documents ADD CONSTRAINT fk_distilled_documents_source_document
+                 FOREIGN KEY (source_document_id) REFERENCES kb_documents(doc_id);
+             END IF;
+           END $$""",
+        "CREATE INDEX IF NOT EXISTS idx_distilled_documents_source_document ON distilled_documents(source_document_id)",
+        # kb_chunks: versioned local projection (D7).
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS parse_run_id TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS chunk_kind TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS page_order_index INTEGER",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS unit_index INTEGER",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS source_ref_json TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS text_hash TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS projection_hash TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS projection_status TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS projection_write_token TEXT",
+        "CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc_run_order ON kb_chunks(doc_id,parse_run_id,chunk_order)",
+        "CREATE INDEX IF NOT EXISTS idx_kb_chunks_run_chunk ON kb_chunks(parse_run_id,kb_chunk_id)",
+        # kb_documents: latest/active pointers + availability (D8).
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS latest_parse_run_id TEXT",
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS active_parse_run_id TEXT",
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS active_projection_hash TEXT",
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS last_ingest_stage TEXT",
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS current_ingest_request_id TEXT",
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS availability_state TEXT DEFAULT 'processing'",
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS ingest_warning_codes_json TEXT",
+        """DO $$ BEGIN
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_documents_active_parse_run') THEN
+               ALTER TABLE kb_documents ADD CONSTRAINT fk_kb_documents_active_parse_run
+                 FOREIGN KEY (active_parse_run_id) REFERENCES document_parse_runs(parse_run_id);
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_documents_latest_parse_run') THEN
+               ALTER TABLE kb_documents ADD CONSTRAINT fk_kb_documents_latest_parse_run
+                 FOREIGN KEY (latest_parse_run_id) REFERENCES document_parse_runs(parse_run_id);
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_documents_current_ingest_request') THEN
+               ALTER TABLE kb_documents ADD CONSTRAINT fk_kb_documents_current_ingest_request
+                 FOREIGN KEY (current_ingest_request_id) REFERENCES document_ingest_requests(request_id);
+             END IF;
+           END $$""",
+        "CREATE INDEX IF NOT EXISTS idx_kb_documents_active_parse_run ON kb_documents(active_parse_run_id)",
+        "CREATE INDEX IF NOT EXISTS idx_kb_documents_availability ON kb_documents(availability_state)",
+        """UPDATE kb_documents
+              SET availability_state = CASE
+                    WHEN index_status = 'success' THEN 'ready'
+                    WHEN index_status = 'failed' THEN 'failed'
+                    ELSE 'processing' END
+            WHERE availability_state IS NULL""",
+        # Tri-Graph: version the graph projection with the same run + token (D14).
+        "ALTER TABLE trigraph_entities ADD COLUMN IF NOT EXISTS parse_run_id TEXT",
+        "ALTER TABLE trigraph_entities ADD COLUMN IF NOT EXISTS projection_write_token TEXT",
+        "ALTER TABLE trigraph_edges ADD COLUMN IF NOT EXISTS parse_run_id TEXT",
+        "ALTER TABLE trigraph_edges ADD COLUMN IF NOT EXISTS projection_write_token TEXT",
+        "CREATE INDEX IF NOT EXISTS idx_tg_entities_doc_run ON trigraph_entities(doc_id,parse_run_id)",
+        "CREATE INDEX IF NOT EXISTS idx_tg_edges_doc_run ON trigraph_edges(doc_id,parse_run_id)",
+        # Evidence version anchor (D11).
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_parse_run_id VARCHAR",
+        "ALTER TABLE qc_evidence ADD COLUMN IF NOT EXISTS source_parse_run_id VARCHAR",
+        """CREATE INDEX IF NOT EXISTS idx_evidence_links_parse_run
+           ON evidence_links(source_parse_run_id) WHERE source_parse_run_id IS NOT NULL""",
+        """CREATE INDEX IF NOT EXISTS idx_qc_evidence_parse_run
+           ON qc_evidence(source_parse_run_id) WHERE source_parse_run_id IS NOT NULL""",
     ]
     with engine.connect() as conn:
         logger.info("Waiting for schema migration lock")

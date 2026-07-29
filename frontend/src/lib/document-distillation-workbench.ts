@@ -2,6 +2,7 @@ import type {
   DocumentDistillationStatus,
   DocumentKnowledgeRelationshipStatus,
 } from "@/lib/api";
+import type { DocumentAvailabilityState } from "@/lib/document-availability";
 
 export const DOCUMENT_DISTILLATION_PARSE_STRATEGY_LABELS: Record<string, string> = {
   mineru_table_first: "完整识别（推荐）",
@@ -307,8 +308,13 @@ export function buildDocumentWorkbenchBackTarget(source: DocumentWorkbenchEntry)
  * The 文档知识 area of a 资料库 file detail: one resolver state, one action.
  *
  * `create` is reserved for files with no document at all. Every state that
- * already has a document resolves to open/recover/inspect, because offering
- * "建立文档知识" there is what produces a second document for one file.
+ * already has a document resolves to open/recover/inspect, because offering a
+ * creation action there is what produces a second document for one file.
+ *
+ * Since the Document IR convergence there is no manual "建立文档知识" step:
+ * uploading already parses and indexes the file. What remains behind this action
+ * is only the optional *derivation* workspace, so the label must not promise a
+ * parse that has already happened automatically.
  */
 export type DocumentKnowledgeFileAction = {
   label: string;
@@ -322,8 +328,52 @@ export function getDocumentKnowledgeFileAction(input: {
   status: DocumentKnowledgeRelationshipStatus;
   runState?: string | null;
   sourceFileAvailable?: boolean;
+  availability?: DocumentAvailabilityState | string | null;
 }): DocumentKnowledgeFileAction {
-  const { status, runState = null, sourceFileAvailable = true } = input;
+  const {
+    status,
+    runState = null,
+    sourceFileAvailable = true,
+    availability = null,
+  } = input;
+
+  // The automatic pipeline owns parsing now, so an unlinked file's action is
+  // gated on the *canonical* document's state rather than offering a build.
+  if (status === "unlinked") {
+    const state = String(availability ?? "").trim();
+    if (state === "deferred") {
+      return {
+        label: "索引暂缓",
+        kind: "inspect",
+        disabled: true,
+        hint: "系统已接收这份文件，但索引当前处于暂缓状态，恢复后会自动处理。",
+      };
+    }
+    if (state === "processing") {
+      return {
+        label: "正在自动解析",
+        kind: "inspect",
+        disabled: true,
+        hint: "上传后系统会自动解析并索引，无需手动建立。",
+      };
+    }
+    if (state === "failed") {
+      return {
+        label: "自动解析失败",
+        kind: "inspect",
+        disabled: true,
+        hint: "自动解析失败，请在文件详情中重新处理后再整理。",
+      };
+    }
+    return {
+      label: "开始文档整理",
+      kind: "create",
+      disabled: !sourceFileAvailable,
+      hint: sourceFileAvailable
+        ? "原文已自动解析并索引；这里只用于把它整理成可执行的规则。"
+        : "原始文件当前不可读取，无法解析，请先处理存储问题。",
+    };
+  }
 
   switch (status) {
     case "ready":
@@ -368,14 +418,13 @@ export function getDocumentKnowledgeFileAction(input: {
         href: "/document-distillation",
         hint: "这份文件关联到多份文档知识或身份不一致，请前往列表处理。",
       };
-    case "unlinked":
     default:
       return {
-        label: "建立文档知识",
+        label: "开始文档整理",
         kind: "create",
         disabled: !sourceFileAvailable,
         hint: sourceFileAvailable
-          ? undefined
+          ? "原文已自动解析并索引；这里只用于把它整理成可执行的规则。"
           : "原始文件当前不可读取，无法解析，请先处理存储问题。",
       };
   }

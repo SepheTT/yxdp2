@@ -241,7 +241,10 @@ async function run() {
       assert.ok(view.getByTestId("document-knowledge-action"));
     });
     const text = view.container.textContent || "";
-    assert.match(text, /建立文档知识/, "an unlinked file offers creation");
+    // Parsing is automatic now, so the action opens the optional derivation
+    // workspace and must not promise a build that already happened.
+    assert.match(text, /开始文档整理/, "a served unlinked file offers derivation");
+    assert.doesNotMatch(text, /建立文档知识/, "the manual build action is gone");
     assert.match(text, /重建资料库索引/, "plain library files keep the generic rebuild");
     assert.doesNotMatch(text, /未建立资料库索引/, "this one does have a kb index");
     assert.match(text, /资料库解析状态/);

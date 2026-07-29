@@ -23,9 +23,20 @@ class DocumentDistillationPhaseASchemaTests(unittest.TestCase):
 
     def test_parse_run_and_artifact_uniqueness_match_rerun_model(self):
         parse_run = metadata.tables["document_parse_runs"]
-        self.assertFalse(parse_run.c.document_id.nullable)
+        # Document IR convergence (D2): a parse run belongs to a canonical
+        # kb_documents row, not to a distillation run, so the distillation
+        # ownership columns are nullable and only legacy rows fill them. The
+        # source-file identity stays mandatory for every row.
+        self.assertTrue(parse_run.c.document_id.nullable)
+        self.assertTrue(parse_run.c.distillation_run_id.nullable)
+        self.assertIn("source_document_id", parse_run.columns)
+        self.assertIn("origin_ingest_request_id", parse_run.columns)
+        self.assertIn("parse_input_identity_hash", parse_run.columns)
         self.assertFalse(parse_run.c.source_file_id.nullable)
         self.assertFalse(parse_run.c.source_file_sha256.nullable)
+        # Strategy is still mandatory: the worker must resolve the OCR policy
+        # before it may create a parse row at all (D2 item 6 / D12.2).
+        self.assertFalse(parse_run.c.parse_strategy.nullable)
 
         table_constraints = {
             tuple(column.name for column in constraint.columns)

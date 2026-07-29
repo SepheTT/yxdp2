@@ -130,10 +130,22 @@ def get_table_batch_authoring_readiness_report(
 
 
 def _bound_reference_doc_ids(conn: Any, skill_id: str) -> list[str]:
+    return [row["doc_id"] for row in _bound_reference_docs(conn, skill_id)]
+
+
+def _bound_reference_docs(conn: Any, skill_id: str) -> list[dict[str, Any]]:
+    """Bound reference documents plus their structure-capability warnings.
+
+    D14: `index_status='success'` stays the readiness judgement — a document
+    whose OCR degraded is still readable body text. But a *table* authoring task
+    depends on structure, and `ready_with_warnings` explicitly means the table
+    structure was never verified, so that has to be visible to the caller
+    instead of being flattened into "indexed".
+    """
     rows = fetch_all(
         conn,
         """
-        SELECT d.doc_id
+        SELECT d.doc_id, d.availability_state, d.ingest_warning_codes_json
           FROM skill_kb_bindings skb
           JOIN kb_documents d ON d.doc_id = skb.doc_id
          WHERE skb.skill_id = %s
@@ -144,7 +156,34 @@ def _bound_reference_doc_ids(conn: Any, skill_id: str) -> list[str]:
         """,
         (skill_id,),
     )
-    return [str(row.get("doc_id") or "") for row in rows if str(row.get("doc_id") or "").strip()]
+    docs: list[dict[str, Any]] = []
+    for row in rows:
+        doc_id = str(row.get("doc_id") or "").strip()
+        if not doc_id:
+            continue
+        warnings = loads_json(row.get("ingest_warning_codes_json"), []) or []
+        docs.append(
+            {
+                "doc_id": doc_id,
+                "availability_state": row.get("availability_state"),
+                "warning_codes": [str(code) for code in warnings if str(code or "").strip()],
+            }
+        )
+    return docs
+
+
+def structure_capability_warnings(conn: Any, skill_id: str) -> list[dict[str, Any]]:
+    """Bound documents whose table structure is not verified (D12.2 fail-closed).
+
+    A table-batch authoring readiness report must not claim the tables are
+    usable when the parse ran body-only.
+    """
+    blocking = {"ocr_not_authorized", "table_structure_unverified", "coverage_degraded"}
+    return [
+        doc
+        for doc in _bound_reference_docs(conn, skill_id)
+        if blocking.intersection(doc["warning_codes"])
+    ]
 
 
 def _fixture_set_hash(file_row: dict[str, Any], version: dict[str, Any]) -> str:
@@ -282,6 +321,15 @@ def run_table_batch_authoring_readiness(
     reference_doc_ids = _bound_reference_doc_ids(conn, skill_id)
     if not reference_doc_ids:
         raise ValueError("reference_kb_required")
+    # D12.2: this readiness path certifies *table* extraction. A reference
+    # document parsed body-only has no verified table structure, so approving
+    # against it would certify a capability that was never exercised.
+    degraded = structure_capability_warnings(conn, skill_id)
+    if degraded:
+        raise ValueError(
+            "reference_kb_table_structure_unverified:"
+            + ",".join(doc["doc_id"] for doc in degraded)
+        )
 
     run_id = _insert_authoring_review_run(
         conn,

@@ -879,8 +879,12 @@ def _get_kb_parsed_text(conn, file_id: str) -> str | None:
         (file_id,))
     if not doc:
         return None
+    from app.services.document_version_scope_service import active_version_predicate
+
     chunks = fetch_all(conn,
-        "SELECT chunk_text FROM kb_chunks WHERE doc_id = %s ORDER BY chunk_order",
+        f"""SELECT kc.chunk_text FROM kb_chunks kc
+             WHERE kc.doc_id = %s AND {active_version_predicate(alias='kc')}
+             ORDER BY kc.chunk_order""",
         (doc["doc_id"],))
     if not chunks:
         return None

@@ -9,7 +9,12 @@ from app.services.document_distillation_scope import canonical_hash, canonical_j
 from app.services.document_source_coverage_service import table_caption_id, table_footnote_id
 
 
-IR_SCHEMA_VERSION = "document_ir/v1"
+# D4: v2 adds page_no/page_order_index/unit_kind/source_item_id/bbox to every
+# sortable source unit. v1 payloads are still loadable, but a loader must treat a
+# missing page_order_index as unknown (see `document_ir_page_order_is_trusted`)
+# instead of guessing an accurate in-page order.
+IR_SCHEMA_VERSION = "document_ir/v2"
+IR_LEGACY_SCHEMA_VERSIONS = frozenset({"document_ir/v1"})
 MINERU_STRUCTURED_SCHEMA_VERSION = mineru_ir.MINERU_STRUCTURED_SCHEMA_VERSION
 STRUCTURED_PARSE_STRATEGIES = {"vlm_ocr", "force_vlm_ocr", "mineru_table_first"}
 parse_html_table_cells = mineru_ir.parse_html_table_cells
@@ -90,7 +95,14 @@ def build_document_ir(
             "blocks": [
                 {
                     key: block.get(key)
-                    for key in ("block_id", "page_no", "block_kind", "role_hint", "block_hash")
+                    for key in (
+                        "block_id",
+                        "page_no",
+                        "page_order_index",
+                        "block_kind",
+                        "role_hint",
+                        "block_hash",
+                    )
                 }
                 for block in blocks
             ],
@@ -101,6 +113,7 @@ def build_document_ir(
                         "table_id",
                         "page_no",
                         "page_numbers",
+                        "page_order_index",
                         "bbox",
                         "structure_status",
                         "table_asset_hash",
@@ -124,12 +137,41 @@ def build_document_ir(
                 for cell in table_cells
             ],
             "table_rows": [
-                {key: row.get(key) for key in ("row_id", "table_id", "row_index", "text_hash", "cell_ids")}
+                {
+                    key: row.get(key)
+                    for key in (
+                        "row_id",
+                        "table_id",
+                        "row_index",
+                        "page_no",
+                        "page_order_index",
+                        "text_hash",
+                        "cell_ids",
+                    )
+                }
                 for row in table_rows
             ],
         }
     )
     return ir
+
+
+def document_ir_page_order_is_trusted(document_ir: dict[str, Any]) -> bool:
+    """Whether the IR's in-page order came from the parser, not from a guess.
+
+    A v1 payload has no `page_order_index` at all. Callers that need real reading
+    order (source preview, body/table interleave) must either rebuild the run or
+    show the order as approximate — never claim v1 order is exact.
+    """
+    if str(document_ir.get("schema_version") or "") != IR_SCHEMA_VERSION:
+        return False
+    units = [*(document_ir.get("blocks") or []), *(document_ir.get("tables") or [])]
+    if not units:
+        return True
+    return all(
+        isinstance(unit.get("page_order_index"), int) and not isinstance(unit.get("page_order_index"), bool)
+        for unit in units
+    )
 
 
 def _effective_parse_strategy(manifest: dict[str, Any], parsed: Any | None) -> str:
@@ -204,6 +246,9 @@ def _merge_structured_source_blocks(
         [*flat_blocks, *structured_blocks],
         key=lambda value: (
             int(value.get("page_no") or 0),
+            # IR v2: in-page anchor first. `order_index` only breaks ties between
+            # units that claim the same in-page position.
+            int(value.get("page_order_index") or 0),
             int(value.get("order_index") or 0),
             str(value.get("block_id") or ""),
         ),
@@ -228,16 +273,33 @@ def _structured_content_from_parse(parsed: Any | None) -> dict[str, Any] | None:
 def _blocks_from_source_packet(manifest: dict[str, Any], packet: dict[str, Any]) -> list[dict[str, Any]]:
     blocks: list[dict[str, Any]] = []
     role_hints = _header_footer_role_hints(packet.get("blocks") or [])
+    # D4 rule 3: an unstructured parser has no per-item anchor, so the in-page
+    # order is the block's position inside its own page, in packet order.
+    page_cursor: dict[int, int] = {}
     for index, block in enumerate(packet.get("blocks") or [], start=1):
         text = _normalize_text(block.get("text") or "")
         if not text:
             continue
+        page_no = int(block.get("page_no") or 0)
+        raw_page_order = block.get("page_order_index")
+        if isinstance(raw_page_order, int) and not isinstance(raw_page_order, bool):
+            page_order_index = raw_page_order
+            page_order_source = "source_packet"
+        else:
+            page_cursor[page_no] = page_cursor.get(page_no, 0) + 1
+            page_order_index = page_cursor[page_no]
+            page_order_source = "packet_page_position"
         blocks.append(
             {
                 "block_id": str(block.get("block_id") or _stable_id("dblock", [manifest.get("source_file_sha256"), index, text])),
                 "source_block_id": block.get("block_id"),
-                "page_no": int(block.get("page_no") or 0),
+                "page_no": page_no,
                 "order_index": index,
+                "page_order_index": page_order_index,
+                "page_order_source": page_order_source,
+                "unit_kind": "block",
+                "source_item_id": block.get("source_item_id") or block.get("block_id"),
+                "bbox": block.get("bbox"),
                 "block_kind": block.get("block_kind") or "text_segment",
                 "role_hint": role_hints.get(str(block.get("block_id") or ""), block.get("role_hint") or "body"),
                 "locator": block.get("locator"),
@@ -294,6 +356,25 @@ def _tables_from_native_packet(
                 "table_id": table_id,
                 "page_no": int(table.get("page_no") or 0),
                 "order_index": index,
+                "page_order_index": (
+                    int(table["page_order_index"])
+                    if isinstance(table.get("page_order_index"), int)
+                    and not isinstance(table.get("page_order_index"), bool)
+                    else index
+                ),
+                "page_order_index_by_page": (
+                    {
+                        int(table["page_no"]): (
+                            int(table["page_order_index"])
+                            if isinstance(table.get("page_order_index"), int)
+                            and not isinstance(table.get("page_order_index"), bool)
+                            else index
+                        )
+                    }
+                    if table.get("page_no")
+                    else {}
+                ),
+                "unit_kind": "table",
                 "bbox": table.get("bbox"),
                 "caption": [],
                 "footnote": [],
@@ -336,6 +417,15 @@ def _table_placeholders_from_blocks(manifest: dict[str, Any], blocks: list[dict[
                 "table_id": _stable_id("dtable", [manifest.get("source_file_sha256"), block.get("block_id"), block.get("text_hash")]),
                 "page_no": block.get("page_no"),
                 "order_index": block.get("order_index"),
+                # A placeholder table *is* the block it was recognised from, so it
+                # inherits that block's in-page anchor rather than inventing one.
+                "page_order_index": block.get("page_order_index"),
+                "page_order_index_by_page": (
+                    {int(block["page_no"]): block.get("page_order_index")}
+                    if block.get("page_no")
+                    else {}
+                ),
+                "unit_kind": "table",
                 "bbox": None,
                 "caption": [],
                 "footnote": [],
@@ -370,11 +460,22 @@ def _build_table_rows(tables: list[dict[str, Any]], cells: list[dict[str, Any]])
         row_id = _stable_id("drow", [table_id, row_index, [cell.get("text_hash") for cell in ordered]])
         row_text = " | ".join(str(cell.get("text") or "") for cell in ordered)
         page_numbers = sorted({int(cell["page_no"]) for cell in ordered if cell.get("page_no")})
+        owning_table = tables_by_id.get(table_id, {})
+        row_page_no = page_numbers[0] if page_numbers else owning_table.get("page_no")
+        # D4 rule 5: a row on a continued page keeps that page's table anchor, so
+        # it interleaves with that page's body instead of the first page's.
+        anchors_by_page = owning_table.get("page_order_index_by_page") or {}
+        row_page_order_index = anchors_by_page.get(
+            int(row_page_no) if isinstance(row_page_no, int) and not isinstance(row_page_no, bool) else None,
+            owning_table.get("page_order_index"),
+        )
         row = {
             "row_id": row_id,
             "table_id": table_id,
             "row_index": row_index,
-            "page_no": page_numbers[0] if page_numbers else tables_by_id.get(table_id, {}).get("page_no"),
+            "page_no": row_page_no,
+            "page_order_index": row_page_order_index,
+            "unit_kind": "table_row",
             "cell_ids": [str(cell["cell_id"]) for cell in ordered],
             "text": row_text,
             "text_hash": sha256_uri(row_text),

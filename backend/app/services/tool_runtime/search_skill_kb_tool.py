@@ -115,20 +115,40 @@ def _table_inventory_rescue(
     requested_numbers = _requested_table_numbers(query)
     if not requested_numbers:
         return []
+    # D14: the rescue must see the same version as ordinary retrieval. A
+    # doc-only filter here would surface a staged rebuild's table index before
+    # its pointer flipped, and could mix two parses of the same document.
+    # The `table:<id>:index` paragraph-id contract is unchanged.
+    from app.services.document_version_scope_service import resolve_document_version_scope
+
+    scope = resolve_document_version_scope(conn, bound_doc_ids)
+    if scope.is_empty():
+        return []
+    version_clauses: list[str] = []
+    version_params: list[Any] = []
+    if scope.canonical_pairs:
+        version_clauses.append(
+            "((doc_id, run_id) IN (SELECT * FROM unnest(%s::text[], %s::text[])))"
+        )
+        version_params.append([doc_id for doc_id, _ in scope.canonical_pairs])
+        version_params.append([run_id for _, run_id in scope.canonical_pairs])
+    if scope.legacy_doc_ids:
+        version_clauses.append("(doc_id = ANY(%s) AND run_id IS NULL)")
+        version_params.append(list(scope.legacy_doc_ids))
     rows = fetch_all(
         conn,
-        """
+        f"""
         SELECT chunk_id, source_scope, run_id, doc_id, doc_title, doc_version,
                page_no, paragraph_id, chunk_text
         FROM retrieval_chunks
         WHERE source_scope = 'kb'
-          AND doc_id = ANY(%s)
+          AND ({" OR ".join(version_clauses)})
           AND lifecycle_status = 'active'
           AND is_searchable IS TRUE
           AND paragraph_id LIKE 'table:%%:index'
         ORDER BY doc_title, page_no, chunk_id
         """,
-        (bound_doc_ids,),
+        tuple(version_params),
     )
     query_key = _canonical_title_key(query)
     matching_rows = [
@@ -182,11 +202,17 @@ def _grounded_lexical_rescue(
 ) -> list[dict[str, Any]]:
     from app.retrieval.pg_fts import search_retrieval_chunks_fts
     from app.retrieval.pg_qdrant_stack import enrich_kb_search_hits
+    from app.services.document_version_scope_service import resolve_document_version_scope
     from app.services.knowledge_item_service import (
         analyze_source_grounding_text,
         score_source_grounding_text,
     )
 
+    # D14: active-only. Resolved once, before any query, so a pointer flip
+    # mid-rescue cannot split the variants across two versions.
+    scope = resolve_document_version_scope(conn, bound_doc_ids)
+    if scope.is_empty():
+        return []
     ranked_variants: list[list[dict[str, Any]]] = []
     table_query = "表" in str(query or "").lower() or "table" in str(query or "").lower()
     for variant in _grounding_query_variants(query):
@@ -196,9 +222,11 @@ def _grounded_lexical_rescue(
         candidates = search_retrieval_chunks_fts(
             analysis.normalized_text,
             source_scope="kb",
-            doc_ids=bound_doc_ids,
+            doc_run_pairs=list(scope.canonical_pairs),
+            legacy_doc_ids=list(scope.legacy_doc_ids),
             limit=min(max(top_k * 10, 40), 200),
             require_searchable=True,
+            conn=conn,
         )
         ranked: list[tuple[float, int, bool, float, dict[str, Any]]] = []
         for candidate in candidates:

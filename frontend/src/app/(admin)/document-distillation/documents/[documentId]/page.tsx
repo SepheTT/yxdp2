@@ -314,6 +314,18 @@ export default function DocumentDistillationDocumentPage() {
     <Main className="gap-0 px-0 py-0">
       {error ? <div className="border-b border-danger-border bg-danger-bg px-5 py-3 text-sm text-danger-fg">{error}</div> : null}
       {notice ? <div className="border-b bg-surface-subtle px-5 py-3 text-sm border-faint" data-testid="document-notice">{notice}</div> : null}
+      {/* The table structure is only trustworthy when the parse actually ran an
+          authorized OCR backend. Saying nothing here would let a body-only parse
+          read as "fully available", which is exactly what a table-dependent
+          derivation must not assume. */}
+      {detail && detail.current_source && !detail.current_source.canonical_source_ready && detail.chat_status === "ready" ? (
+        <div
+          className="border-b border-warning-border bg-warning-bg px-5 py-3 text-sm text-warning-fg"
+          data-testid="document-source-version-warning"
+        >
+          这份文档的原文仍在使用旧版索引；重建完成后才会切换到新的解析版本。
+        </div>
+      ) : null}
       {loading ? <div className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载文档…</div> : detail ? <>
         <section className="flex flex-wrap items-start gap-4 border-b px-5 py-4 border-faint">
           <div className="w-full lg:min-w-0 lg:flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.chat_status === "ready" ? <Badge variant="success">原文可问答</Badge> : detail.source_status === "processing" ? <Badge variant="secondary">原文解析中</Badge> : <Badge variant="warning">原文处理失败</Badge>}{detail.chat_status === "ready" && detail.source_status === "processing" ? <Badge variant="secondary">新版本解析中</Badge> : null}{detail.chat_status === "ready" && detail.source_status === "failed" ? <Badge variant="warning">新版本处理失败</Badge> : null}{detail.current_version ? <Badge variant="outline">已有整理结果 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">未创建整理结果</Badge>}{targetedRuns.length ? <Badge variant="outline">{reviewTargets.length} 个待审核目标</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{detail.chat_status === "ready" && detail.source_status !== "processing" && detail.source_status !== "failed" ? "上传解析后的原文已经可以直接检索；定向整理是可选操作。" : documentDistillationTaskLabel(detail.current_task)}</p></div>

@@ -375,9 +375,9 @@ def _persist_chart_qc_primary_projection(
                 INSERT INTO qc_evidence(
                   qc_evidence_id, qc_finding_id, source_file_id,
                   chart_document_id, chart_section_id, source_kind,
-                  source_id, source_chunk_id, page_number, quote_text,
+                  source_id, source_chunk_id, source_parse_run_id, page_number, quote_text,
                   evidence_payload, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
                 """,
                 (
                     qc_evidence_id,
@@ -388,9 +388,10 @@ def _persist_chart_qc_primary_projection(
                     evidence.get("source_kind"),
                     evidence.get("source_id"),
                     evidence.get("source_chunk_id") or evidence.get("kb_chunk_id"),
+                    _qc_evidence_parse_run(evidence),
                     evidence.get("page_number") or evidence.get("page_no"),
                     evidence.get("quote_text") or evidence.get("quote"),
-                    json.dumps(evidence, ensure_ascii=False, default=str),
+                    json.dumps(_qc_evidence_payload(evidence), ensure_ascii=False, default=str),
                     now,
                 ),
             )
@@ -591,6 +592,12 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
                     continue
                 if not isinstance(provenance, dict):
                     continue
+            from app.services.evidence_version_anchor import anchored_values
+
+            # D11: anchor the parse version and fail closed on conflicting ids.
+            source_parse_run_id, version_anchor = anchored_values(evidence)
+            if version_anchor:
+                provenance = {**(provenance if isinstance(provenance, dict) else {}), **version_anchor}
             provenance_json = json.dumps(provenance, ensure_ascii=False) if isinstance(provenance, dict) else None
             evidence_id = f"{finding_id}::{evidence_idx}"
             execute(
@@ -601,8 +608,9 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
                   page_no, paragraph_id, quote_text, source_scope,
                   source_kind, source_id, source_chunk_id, retrieval_score,
                   is_cross_domain, source_subkind, chart_document_id, chart_section_id,
-                  kb_chunk_id, provenance_json, anchor_owner_kind, anchor_owner_id, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                  kb_chunk_id, source_parse_run_id, provenance_json,
+                  anchor_owner_kind, anchor_owner_id, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     evidence_id,
@@ -622,6 +630,7 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
                     evidence.get("chart_document_id"),
                     evidence.get("chart_section_id"),
                     evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
+                    source_parse_run_id,
                     provenance_json,
                     "finding",
                     finding_id,
@@ -654,3 +663,23 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
         )
 
     return persisted
+
+
+def _qc_evidence_parse_run(evidence: dict) -> str | None:
+    """D11: pin the parse version behind a qc_evidence row (None for non-KB)."""
+    from app.services.evidence_version_anchor import anchored_values
+
+    if not isinstance(evidence, dict):
+        return None
+    parse_run_id, _ = anchored_values(evidence)
+    return parse_run_id
+
+
+def _qc_evidence_payload(evidence: dict, source: dict | None = None) -> dict:
+    """Mirror the version anchor into evidence_payload so previews stay exact."""
+    from app.services.evidence_version_anchor import version_provenance
+
+    if not isinstance(evidence, dict):
+        return evidence
+    anchor = version_provenance(source if isinstance(source, dict) else evidence)
+    return {**evidence, **anchor} if anchor else evidence

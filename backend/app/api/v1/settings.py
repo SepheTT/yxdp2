@@ -50,6 +50,13 @@ class PdfParseEngineHealthRequest(BaseModel):
     run_live_probe: bool = False
 
 
+class KnowledgeOcrPolicyUpdate(BaseModel):
+    # `disabled` is an allowed choice — it means the administrator explicitly
+    # accepts body-only knowledge documents, which is different from never
+    # having decided (D12.2).
+    mode: str
+
+
 class BrandingUpdate(BaseModel):
     institution_name: Optional[str] = None
     app_name: Optional[str] = None
@@ -182,6 +189,56 @@ def check_pdf_parse_engine_health(
 ):
     """Run a sanitized force-VLM-OCR readiness check. Admin only."""
     return ok(build_pdf_engine_health_report(conn, run_live_probe=payload.run_live_probe))
+
+
+# ─── Knowledge document OCR authorization (D12.2) ────────────────
+
+
+@router.get("/knowledge-ocr-policy")
+def get_knowledge_ocr_policy(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Read the deployment-level OCR authorization for knowledge documents.
+
+    This is a *data transmission* decision and is deliberately separate from
+    `pdf-parse-engine`, which only picks a strategy.
+    """
+    from app.services.knowledge_ocr_policy_service import (
+        AUTHORIZED_MODES,
+        VALID_MODES,
+        cutover_allowed,
+        get_ocr_policy,
+    )
+
+    policy = get_ocr_policy(conn)
+    return ok(
+        {
+            **policy,
+            "valid_modes": sorted(VALID_MODES),
+            "external_transmission_authorized": policy.get("mode") in AUTHORIZED_MODES,
+            # Until this is true, verified canonical versions stay staged and
+            # the previously served index keeps answering (Gate C).
+            "cutover_allowed": cutover_allowed(policy),
+        }
+    )
+
+
+@router.put("/knowledge-ocr-policy")
+def update_knowledge_ocr_policy(
+    payload: KnowledgeOcrPolicyUpdate,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Record the administrator's explicit OCR decision. Admin only."""
+    from app.services.knowledge_ocr_policy_service import set_ocr_policy
+
+    try:
+        policy = set_ocr_policy(conn, mode=payload.mode, updated_by=current_user.user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    conn.commit()
+    return ok(policy)
 
 
 # ─── Sandbox Package Management ──────────────────────────────────

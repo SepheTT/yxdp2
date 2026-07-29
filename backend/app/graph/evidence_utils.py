@@ -34,12 +34,29 @@ def normalize_evidence_source_scope(item: dict[str, Any]) -> str:
     return raw_scope
 
 
+def has_conflicting_chunk_identity(item: dict[str, Any]) -> bool:
+    """True when a KB evidence names two different chunks (D11 fail-closed).
+
+    The canonical builder emits one id that lands in ``kb_chunks.kb_chunk_id``,
+    ``retrieval_chunks.chunk_id`` and the Qdrant payload alike, so a row where
+    ``kb_chunk_id`` and ``source_chunk_id`` disagree means something downstream
+    renumbered the chunk. Such an anchor cannot be previewed back to the text it
+    claims, so it must not satisfy an evidence gate.
+    """
+    if not isinstance(item, dict):
+        return False
+    kb_chunk_id = str(item.get("kb_chunk_id") or "").strip()
+    source_chunk_id = str(item.get("source_chunk_id") or "").strip()
+    return bool(kb_chunk_id and source_chunk_id and kb_chunk_id != source_chunk_id)
+
+
 def is_valid_evidence_item(item: dict[str, Any]) -> bool:
     """Return True if the evidence item should count as valid.
 
     Excludes:
     - Items flagged as cross-domain (runtime ``_cross_domain`` or persisted ``is_cross_domain``).
     - Items with empty/missing ``source_scope``.
+    - KB items whose two chunk ids disagree (D11 version/identity conflict).
     """
     if not isinstance(item, dict):
         return False
@@ -47,6 +64,8 @@ def is_valid_evidence_item(item: dict[str, Any]) -> bool:
         return False
     scope = normalize_evidence_source_scope(item)
     if not scope:
+        return False
+    if scope == "kb" and has_conflicting_chunk_identity(item):
         return False
     return True
 

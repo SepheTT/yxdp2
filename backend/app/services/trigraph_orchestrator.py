@@ -101,6 +101,47 @@ def _update_graph_status(
 # Main entry-point
 # ---------------------------------------------------------------------------
 
+def build_versioned_trigraph(
+    conn: Any,
+    *,
+    doc_id: str,
+    parse_run_id: str,
+    projection_write_token: str,
+) -> dict:
+    """Build the graph for exactly one parse run, fenced by its write token.
+
+    Raises on failure. The caller (canonical ingest) degrades the *document* to
+    `ready_with_warnings(graph_failed)` rather than blocking the base
+    projection, and the old graph keeps serving the old active run until the
+    pointer moves (D14).
+    """
+    from app.core.config import get_settings
+    from app.retrieval.linearrag.trigraph_builder import build_trigraph_for_document
+
+    settings = get_settings()
+    if not settings.feature_linearrag:
+        return {"entities": 0, "contain_edges": 0, "mention_edges": 0, "skipped": "disabled"}
+    domain = (
+        (_infer_domain_from_bindings(conn, doc_id) or "medical")
+        if settings.feature_linearrag_general_enabled
+        else "medical"
+    )
+    execute(conn, "SAVEPOINT trigraph_versioned_build", ())
+    try:
+        result = build_trigraph_for_document(
+            conn,
+            doc_id=doc_id,
+            domain=domain,
+            parse_run_id=parse_run_id,
+            projection_write_token=projection_write_token,
+        )
+    except Exception:
+        execute(conn, "ROLLBACK TO SAVEPOINT trigraph_versioned_build", ())
+        raise
+    execute(conn, "RELEASE SAVEPOINT trigraph_versioned_build", ())
+    return {**result, "domain": domain}
+
+
 def maybe_build_trigraph(
     conn: Any,
     *,
@@ -109,6 +150,8 @@ def maybe_build_trigraph(
     chunk_count: int,
     is_skill_bound: bool,
     source_channel: str | None = None,
+    parse_run_id: str | None = None,
+    projection_write_token: str | None = None,
 ) -> dict | None:
     """Unified tri-graph build entry-point.
 
@@ -141,7 +184,13 @@ def maybe_build_trigraph(
         execute(conn, "SAVEPOINT trigraph_build", ())
         from app.retrieval.linearrag.trigraph_builder import build_trigraph_for_document
 
-        result = build_trigraph_for_document(conn, doc_id=doc_id, domain=domain)
+        result = build_trigraph_for_document(
+            conn,
+            doc_id=doc_id,
+            domain=domain,
+            parse_run_id=parse_run_id,
+            projection_write_token=projection_write_token,
+        )
         execute(conn, "RELEASE SAVEPOINT trigraph_build", ())
         _update_graph_status(
             conn, doc_id, "success",

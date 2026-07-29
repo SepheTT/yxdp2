@@ -482,6 +482,52 @@ def _format_dual_layer_answer(
     }
 
 
+def resolve_canonical_source_scope(
+    conn: Any, source_run_ids: list[str]
+) -> tuple[list[str], list[str]]:
+    """Split legacy `document_source` runs from canonical KB documents (D10).
+
+    A document that has been rebuilt answers from the canonical KB projection,
+    filtered to its *active* parse run — there is no second source index for it.
+    A document that has not been rebuilt yet keeps using its `document_source`
+    run for the compatibility window, so no question loses its source layer
+    mid-migration.
+
+    Returns ``(canonical_doc_ids, remaining_source_run_ids)``.
+    """
+    clean = [str(item).strip() for item in source_run_ids if str(item or "").strip()]
+    clean = list(dict.fromkeys(clean))
+    if not clean:
+        return [], []
+    rows = fetch_all(
+        conn,
+        """SELECT p.distillation_run_id, p.parse_run_id, p.source_document_id,
+                  d.active_parse_run_id
+             FROM document_parse_runs p
+             JOIN kb_documents d ON d.doc_id = p.source_document_id
+            WHERE p.distillation_run_id = ANY(%s)
+              AND p.source_document_id IS NOT NULL""",
+        (clean,),
+    )
+    canonical_doc_ids: list[str] = []
+    converged_runs: set[str] = set()
+    for row in rows:
+        active = str(row.get("active_parse_run_id") or "").strip()
+        # Only the *active* run counts. A superseded or still-staged parse run
+        # must not be served, and must not silently take the source layer away
+        # from the legacy run that is still answering.
+        if not active or active != str(row.get("parse_run_id") or "").strip():
+            continue
+        doc_id = str(row.get("source_document_id") or "").strip()
+        if doc_id:
+            canonical_doc_ids.append(doc_id)
+            converged_runs.add(str(row.get("distillation_run_id") or "").strip())
+    return (
+        list(dict.fromkeys(canonical_doc_ids)),
+        [run_id for run_id in clean if run_id not in converged_runs],
+    )
+
+
 def build_document_grounded_answer(
     conn: Any,
     context: dict[str, Any],
@@ -490,9 +536,11 @@ def build_document_grounded_answer(
 ) -> dict[str, Any]:
     del run_dir
     source_run_id = str(context.get("source_run_id") or "").strip()
-    source_run_ids = [source_run_id] if source_run_id else []
+    canonical_doc_ids, source_run_ids = resolve_canonical_source_scope(
+        conn, [source_run_id] if source_run_id else []
+    )
     scope = {
-        "ordinary_kb_doc_ids": [],
+        "ordinary_kb_doc_ids": canonical_doc_ids,
         "distilled_kb_doc_ids": [str(context.get("kb_doc_id") or "")] if context.get("kb_doc_id") else [],
         "document_source_run_ids": source_run_ids,
     }
@@ -541,13 +589,18 @@ def build_multi_document_grounded_answer(
             if receipt.get("retrieval_mode") in {"hybrid", "lexical_only"}:
                 source_run_ids.append(run_dir.name)
 
+    # D10: rebuilt documents answer from their canonical active KB projection;
+    # only documents still awaiting rebuild keep their document_source run.
+    canonical_doc_ids, remaining_source_run_ids = resolve_canonical_source_scope(
+        conn, source_run_ids
+    )
     result = run_dual_layer_rag(
         conn,
         question=question,
         scope={
-            "ordinary_kb_doc_ids": [],
+            "ordinary_kb_doc_ids": canonical_doc_ids,
             "distilled_kb_doc_ids": list(dict.fromkeys(distilled_doc_ids)),
-            "document_source_run_ids": list(dict.fromkeys(source_run_ids)),
+            "document_source_run_ids": remaining_source_run_ids,
             "legacy_collection_ids": list(dict.fromkeys(legacy_collection_ids)),
         },
         top_k=max(1, min(int(total_limit), max(1, int(per_document_limit)) * len(documents))),

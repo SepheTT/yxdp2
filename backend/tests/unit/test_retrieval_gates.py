@@ -238,19 +238,18 @@ class TestQdrantDocIdQueryFilter(unittest.TestCase):
         )
         mock_request.return_value = (200, {"result": []})
 
-        search_semantic_remote(
+        hits = search_semantic_remote(
             query="test",
             source_scope="kb",
             doc_ids=[],
             limit=10,
         )
 
-        call_args = mock_request.call_args
-        payload = call_args[0][2]
-        must_filters = payload["filter"]["must"]
-
-        doc_id_filter = [f for f in must_filters if f.get("key") == "doc_id"]
-        self.assertEqual(len(doc_id_filter), 0, "No doc_id filter when doc_ids is empty")
+        # Document IR convergence (D9): a KB semantic query with no document
+        # scope is fail-closed. Running it unfiltered would search every
+        # document *and* every parse version, including staged ones.
+        self.assertEqual(hits, [])
+        self.assertIsNone(mock_request.call_args)
 
     @patch("app.retrieval.vector_qdrant._ensure_qdrant_collection", return_value=True)
     @patch("app.retrieval.vector_qdrant._embed", return_value=[0.1] * 1024)
@@ -508,8 +507,23 @@ class TestBoundDocIdsLifecycleFilter(unittest.TestCase):
 # ─── 8. pg_qdrant_stack applies searchable gating by default ───────
 
 
+def _legacy_kb_scope(doc_ids):
+    """Pre-canonical documents: no active parse run, so `run_id IS NULL`."""
+    from app.services.document_version_scope_service import DocumentVersionScope
+
+    return DocumentVersionScope(legacy_doc_ids=tuple(doc_ids))
+
+
 class TestPgQdrantStackPassthrough(unittest.TestCase):
     """search_kb_hybrid must default to active/searchable retrieval."""
+
+    def setUp(self):
+        patcher = patch(
+            "app.retrieval.pg_qdrant_stack._resolve_kb_version_scope",
+            side_effect=lambda conn, doc_ids: _legacy_kb_scope(doc_ids),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
     @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts", return_value=[])

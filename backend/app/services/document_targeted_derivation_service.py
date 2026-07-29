@@ -86,7 +86,42 @@ def _run_dir(run_id: str) -> Path:
     return candidate
 
 
-def _source_artifacts(source_run_id: str) -> tuple[Path, dict[str, Any], dict[str, Any], dict[str, Any]]:
+def _source_artifacts(
+    source_run_id: str,
+    *,
+    conn: Any | None = None,
+    parse_run_id: str | None = None,
+) -> tuple[Path, dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Load the source-side artifacts a targeted derivation reads.
+
+    D13: a rebuilt document is loaded from the canonical repository by
+    `parse_run_id`, hash-verified against the DB pointer. The legacy
+    `WORKBENCH_ROOT/<source_run_id>` layout is only read for documents that have
+    not been rebuilt yet, and Gate E removes that branch once the allowlist is
+    done. Nothing here re-parses or builds a second Document IR.
+    """
+    canonical_run = str(parse_run_id or "").strip()
+    if conn is not None and canonical_run:
+        from app.services.document_ir_repository_service import (
+            DocumentIrRepositoryError,
+            load_document_ir,
+        )
+
+        try:
+            bundle = load_document_ir(conn, canonical_run)
+        except DocumentIrRepositoryError:
+            bundle = None
+        if bundle is not None:
+            generation_dir = Path(
+                str((bundle.get("artifact_paths") or {}).get("generation_dir") or "")
+            )
+            return (
+                generation_dir,
+                bundle.get("manifest") or {},
+                bundle.get("structural_packet") or {},
+                bundle.get("structure_map") or {},
+            )
+
     source_dir = _run_dir(source_run_id)
     required = {
         "manifest": source_dir / "source_manifest.json",
@@ -103,6 +138,20 @@ def _source_artifacts(source_run_id: str) -> tuple[Path, dict[str, Any], dict[st
     if str(ir.get("ir_hash") or "") != str(manifest.get("document_ir_hash") or ""):
         raise ValueError("source_reparse_required")
     return source_dir, manifest, packet, structure
+
+
+def _document_ir_path_for_manifest(source_dir: Path) -> str:
+    """Record where the source IR was read from.
+
+    The canonical repository may be rooted outside the repo (an operator can
+    point `DOCUMENT_IR_STORAGE_ROOT` at a mounted volume), so the repo-relative
+    form is best-effort and falls back to the absolute path.
+    """
+    ir_path = source_dir / "document_ir.json"
+    try:
+        return str(ir_path.relative_to(ROOT))
+    except ValueError:
+        return str(ir_path)
 
 
 def _node_table_ids(packet: dict[str, Any], structure: dict[str, Any]) -> dict[str, set[str]]:
@@ -161,7 +210,9 @@ def preview_targeted_scope(conn: Any, *, document_id: str, objective_text: str) 
     if not objective:
         raise ValueError("targeted_objective_required")
     source = resolve_current_source_run(conn, document_id)
-    _source_dir, source_manifest, packet, structure = _source_artifacts(source["source_run_id"])
+    _source_dir, source_manifest, packet, structure = _source_artifacts(
+        source["source_run_id"], conn=conn, parse_run_id=source.get("parse_run_id")
+    )
     hits_by_chunk: dict[str, dict[str, Any]] = {}
     retrieval_runs: list[dict[str, Any]] = []
     for query in _objective_queries(objective):
@@ -451,7 +502,9 @@ def create_targeted_derivation(
     if is_forbidden_model(exact_model_identity):
         raise ValueError("targeted_model_forbidden")
 
-    source_dir, source_manifest, packet, structure = _source_artifacts(source_run_id)
+    source_dir, source_manifest, packet, structure = _source_artifacts(
+        source_run_id, conn=conn, parse_run_id=parse_run_id
+    )
     node_ids = {
         str(node.get("structure_node_id") or "") for node in structure.get("nodes") or []
     }
@@ -506,7 +559,7 @@ def create_targeted_derivation(
                 "source_document_ir_hash": document_ir_hash,
                 "parse_run_id": parse_run_id,
                 "document_ir_hash": document_ir_hash,
-                "document_ir_path": str((source_dir / "document_ir.json").relative_to(ROOT)),
+                "document_ir_path": _document_ir_path_for_manifest(source_dir),
                 "objective_text": objective,
                 "objective_hash": objective_hash,
                 "expected_current_version_id": expected_current_version_id,

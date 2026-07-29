@@ -9,6 +9,45 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
+def _version_scope_conn(active_run_by_doc: dict[str, str | None] | None = None):
+    """A connection stub that answers only the `doc_id → active_parse_run_id` read.
+
+    D14 made the KB rescue paths version-aware, so they resolve each document's
+    active parse run before touching an index. These tests are about ranking and
+    formatting, not about version resolution, so the stub returns whatever
+    pointer state the case needs and nothing else.
+
+    A key mapped to a run id is a canonical document; a key mapped to ``None`` is
+    a legacy document with no pointer; a key that is *absent* is a document that
+    does not exist, which must resolve to no scope at all.
+    """
+    mapping = active_run_by_doc if active_run_by_doc is not None else {}
+
+    class _Cursor:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def fetchall(self):
+            return self._rows
+
+        def fetchone(self):
+            return self._rows[0] if self._rows else None
+
+    class _Conn:
+        def execute(self, query, params=None):
+            text = " ".join(str(query).split())
+            if "FROM kb_documents" in text and "active_parse_run_id" in text:
+                requested = list((params or ([],))[0] or [])
+                return _Cursor([
+                    {"doc_id": doc_id, "active_parse_run_id": mapping.get(doc_id)}
+                    for doc_id in requested
+                    if doc_id in mapping
+                ])
+            raise AssertionError(f"unexpected query in version-scope stub: {text}")
+
+    return _Conn()
+
+
 class TestSearchSkillKbToolBuilder(unittest.TestCase):
     def test_v2_none_output_discloses_semantic_degradation(self):
         from app.services.tool_runtime.search_skill_kb_tool import (
@@ -188,7 +227,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
 
         mock_resolve.return_value = ["doc-1", "doc-2"]
-        conn = object()
+        conn = _version_scope_conn({"doc-1": "prun-active"})
 
         result = _resolve_bound_doc_ids(
             conn,
@@ -447,7 +486,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         mock_search.return_value = [
             {"chunk_id": "chunk-1", "source_chunk_id": "chunk-1", "ref_id": "asset-1", "version_id": "version-1", "source_type": "table", "doc_title": "指南", "page_no": 3, "text": "abc", "retrieval_score": 0.33333}
         ]
-        conn = object()
+        conn = _version_scope_conn({"doc-1": "prun-active"})
         with patch.object(
             config_mod,
             "get_settings",
@@ -517,7 +556,9 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
                 "source_type": "paragraph",
             }
         ]
-        conn = object()
+        # One canonical document and one still-legacy document, so the rescue
+        # exercises both halves of the D14 mixed-version filter.
+        conn = _version_scope_conn({"distilled-doc": "prun-active", "noise-doc": None})
         with patch.object(
             config_mod,
             "get_settings",
@@ -589,7 +630,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         mock_enrich.side_effect = lambda _conn, hits: hits
 
         result = _grounded_lexical_rescue(
-            object(),
+            _version_scope_conn({"doc-1": "prun-active"}),
             query="孕期服用抗癫痫药的核心原则",
             bound_doc_ids=["doc-1"],
             top_k=5,
@@ -620,7 +661,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         mock_enrich.side_effect = lambda _conn, hits: hits
 
         result = _table_inventory_rescue(
-            object(),
+            _version_scope_conn({"doc-1": "prun-active"}),
             query="请列出《抗癫痫发作药物联合使用中国专家共识》中表1至表7的主题",
             bound_doc_ids=["doc-1"],
             top_k=10,
@@ -632,7 +673,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         )
 
         single_result = _table_inventory_rescue(
-            object(),
+            _version_scope_conn({"doc-1": "prun-active"}),
             query="请说明《抗癫痫发作药物联合使用中国专家共识》的表2",
             bound_doc_ids=["doc-1"],
             top_k=10,
@@ -641,6 +682,56 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
             ["table-2", "table-1", "table-3", "table-4", "table-5", "table-6", "table-7"],
             [item["chunk_id"] for item in single_result],
         )
+
+    @patch("app.retrieval.pg_qdrant_stack.enrich_kb_search_hits")
+    @patch("app.services.tool_runtime.search_skill_kb_tool.fetch_all")
+    def test_table_inventory_rescue_pins_the_active_parse_run(
+        self,
+        mock_fetch_all,
+        mock_enrich,
+    ):
+        """D14: the rescue must query `(doc_id, active_run_id)`, not doc-only.
+
+        A doc-only filter would surface a staged rebuild's table index before
+        its pointer flipped, and could interleave two parses of one document.
+        """
+        from app.services.tool_runtime.search_skill_kb_tool import _table_inventory_rescue
+
+        mock_fetch_all.return_value = []
+        mock_enrich.side_effect = lambda _conn, hits: hits
+
+        _table_inventory_rescue(
+            _version_scope_conn({"doc-canonical": "prun-active", "doc-legacy": None}),
+            query="请列出《某指南》中表1的主题",
+            bound_doc_ids=["doc-canonical", "doc-legacy"],
+            top_k=10,
+        )
+
+        sql = " ".join(str(mock_fetch_all.call_args.args[1]).split())
+        params = mock_fetch_all.call_args.args[2]
+        self.assertIn("(doc_id, run_id) IN", sql)
+        self.assertIn("run_id IS NULL", sql)
+        self.assertIn(["doc-canonical"], list(params))
+        self.assertIn(["prun-active"], list(params))
+        self.assertIn(["doc-legacy"], list(params))
+
+    @patch("app.services.tool_runtime.search_skill_kb_tool.fetch_all")
+    def test_table_inventory_rescue_returns_nothing_for_unknown_documents(
+        self,
+        mock_fetch_all,
+    ):
+        """An unresolvable document must not degrade into an unfiltered query."""
+        from app.services.tool_runtime.search_skill_kb_tool import _table_inventory_rescue
+
+        result = _table_inventory_rescue(
+            _version_scope_conn({}),
+            query="请列出《某指南》中表1的主题",
+            bound_doc_ids=["doc-missing"],
+            top_k=10,
+        )
+
+        self.assertEqual([], result)
+        mock_fetch_all.assert_not_called()
 
     @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
     def test_dispatch_hard_caps_kb_searches_per_run(self, mock_search):
@@ -704,7 +795,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
             ),
         ):
             builder = build_search_skill_kb_runtime_tool(
-                object(),
+                _version_scope_conn({"doc-1": "prun-active"}),
                 skill_id="sk-1",
                 user_id="u1",
                 is_admin=False,

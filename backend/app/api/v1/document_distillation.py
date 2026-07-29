@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from app.api.deps import require_role
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
-from app.core.database import fetch_all, fetch_one, get_conn, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.services import document_distillation_workbench as workbench
 from app.services.document_distillation_pipeline import (
     DocumentDistillationError,
@@ -1133,6 +1133,78 @@ class LibraryFileIntakeRequest(BaseModel):
 _LIBRARY_INTAKE_SUFFIXES = {".pdf", ".docx", ".md", ".txt"}
 
 
+def _ensure_canonical_source_ingest(
+    conn: Any, *, file_row: dict[str, Any], created_by: str
+) -> dict[str, Any]:
+    """Make sure the file's canonical document exists and is being ingested.
+
+    Phase 4/7: "建立文档知识" stopped meaning "parse this file a second time".
+    The canonical document owns the only parse and the only index; this just
+    resolves or creates that document and ensures an ingest request exists.
+
+    Already-served documents are left alone — re-ingesting a ready document
+    would allocate a pointless new version.
+    """
+    from app.services.document_ingest_contract import OPERATION_ENSURE
+    from app.services.document_ingest_request_service import IngestRequestConflict
+    from app.services.kb_service import IngestEnqueueError, enqueue_canonical_ingest
+    from app.services.upload_service import create_pending_kb_document
+
+    file_id = str(file_row.get("file_id") or "")
+    doc = fetch_one(
+        conn,
+        """SELECT doc_id, index_status, active_parse_run_id, current_ingest_request_id
+             FROM kb_documents WHERE source_file_id = %s""",
+        (file_id,),
+    )
+    if not doc:
+        doc_meta = create_pending_kb_document(
+            conn,
+            file_record={
+                "file_id": file_id,
+                "original_name": file_row.get("original_name"),
+                "stored_path": file_row.get("stored_path"),
+                "storage_backend": file_row.get("storage_backend"),
+                "storage_key": file_row.get("storage_key"),
+                "storage_status": file_row.get("storage_status"),
+                "visibility_scope": file_row.get("visibility_scope"),
+                "owner_user_id": file_row.get("owner_user_id"),
+                "source_channel": file_row.get("source_channel") or "library_upload",
+            },
+        )
+        conn.commit()
+        doc = {"doc_id": doc_meta["doc_id"], "index_status": "pending",
+               "active_parse_run_id": None, "current_ingest_request_id": None}
+
+    doc_id = str(doc["doc_id"])
+    if str(doc.get("active_parse_run_id") or "").strip():
+        return {"doc_id": doc_id, "stage": "source_ready", "request_id": None}
+    if str(doc.get("current_ingest_request_id") or "").strip():
+        return {
+            "doc_id": doc_id,
+            "stage": "queued",
+            "request_id": str(doc["current_ingest_request_id"]),
+        }
+    try:
+        result = enqueue_canonical_ingest(
+            conn,
+            doc_id=doc_id,
+            operation_kind=OPERATION_ENSURE,
+            created_by=f"document_knowledge_intake:{created_by}",
+            job_action="doc-knowledge-intake",
+        )
+    except IngestRequestConflict as exc:
+        conn.rollback()
+        return {"doc_id": doc_id, "stage": "queued", "request_id": exc.request_id}
+    except IngestEnqueueError as exc:
+        raise _api_error(503, "ingest_queue_unavailable") from exc
+    return {
+        "doc_id": doc_id,
+        "stage": "deferred" if result.get("status") == "deferred" else "queued",
+        "request_id": result.get("request_id"),
+    }
+
+
 @router.post("/library-files/{file_id}/intake")
 async def api_document_distillation_library_file_intake(
     file_id: str,
@@ -1231,12 +1303,25 @@ async def api_document_distillation_library_file_intake(
                 except OSError as exc:
                     raise _api_error(409, "source_file_unavailable") from exc
 
-                run_id = _new_run_id()
-                run_dir = _resolve_run_dir(run_id)
+                # Phase 4/7: this entry point no longer creates a second source
+                # ingest. The file's canonical document owns the parse and the
+                # index; intake only makes sure that ingest exists and reports
+                # its state. The workbench document is kept as the *derivation*
+                # identity and is now linked to the canonical document (D2).
+                canonical = _ensure_canonical_source_ingest(
+                    conn, file_row=row, created_by=current_user.user_id
+                )
                 if orphan_recovery:
                     document = get_document(
                         conn, str(knowledge["document_id"]), lock=True
                     )
+                    if not str(document.get("source_document_id") or "").strip():
+                        execute(
+                            conn,
+                            """UPDATE distilled_documents SET source_document_id=%s, updated_at=NOW()::text
+                                WHERE document_id=%s""",
+                            (canonical["doc_id"], document["document_id"]),
+                        )
                 else:
                     document = create_document(
                         conn,
@@ -1247,36 +1332,15 @@ async def api_document_distillation_library_file_intake(
                         logical_source_key=(
                             f"source-file:{row.get('file_sha256') or file_id}"
                         ),
+                        source_document_id=canonical["doc_id"],
                     )
-                create_run_manifest(
-                    run_dir,
-                    file_row=row,
-                    source_title=payload.source_title,
-                    source_doc_type=payload.source_doc_type,
-                    source_authority=source_authority,
-                    source_clearance=payload.source_clearance,
-                    phi_attestation=False,
-                    parse_strategy=payload.parse_strategy,
-                    ocr_transmission_authorized=payload.ocr_transmission_authorized,
-                    model_transmission_authorized=False,
-                    model_id="",
-                    reviewer_model_id="",
-                    review_mode="human_only",
-                    created_by=current_user.user_id,
-                    run_kind="source_ingest",
-                )
-                bind_document_governance(
-                    run_dir,
-                    document_id=str(document["document_id"]),
-                    logical_source_key=str(document["logical_source_key"]),
-                    parent_version_id=None,
-                )
                 conn.commit()
-                pending_enqueue = (run_id, False)
                 response = {
                     "document_id": document["document_id"],
-                    "run_id": run_id,
-                    "stage": "queued",
+                    "run_id": None,
+                    "source_document_id": canonical["doc_id"],
+                    "ingest_request_id": canonical.get("request_id"),
+                    "stage": canonical["stage"],
                     "next_action": "open_document",
                     "reused_existing_document": orphan_recovery,
                     "recovery_action": (

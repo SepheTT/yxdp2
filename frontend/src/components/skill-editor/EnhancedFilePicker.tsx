@@ -13,6 +13,12 @@ import { Loader2, Search, Upload, X } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { getFeatureFlags, listLibraryFiles } from "@/lib/api";
 import type { LibraryFile, LibraryFileCategory } from "@/lib/api";
+import {
+  availabilityBadge,
+  canQueryDocument,
+  resolveAvailabilityState,
+  warningMessages,
+} from "@/lib/document-availability";
 import FolderNav from "./FolderNav";
 
 export type FileRole = "reference" | "data_source" | "sample";
@@ -162,8 +168,10 @@ export default function EnhancedFilePicker({
   // ── Poll when pending files exist ──
   useEffect(() => {
     if (!open) return;
+    // Only poll for work that is actually in flight. A deferred file will not
+    // change until an operator resumes ingest, so polling it is pure noise.
     const hasPending = files.some(
-      (f) => !f.is_searchable && (f.index_status === "pending" || f.index_status === "running")
+      (f) => resolveAvailabilityState(f) === "processing",
     );
     if (!hasPending) return;
     const timer = setInterval(() => void loadFiles(), POLL_INTERVAL_MS);
@@ -249,17 +257,33 @@ export default function EnhancedFilePicker({
   }
 
   // ── Index status badge ──
+  //
+  // Driven by availability, not by `is_searchable`/`index_status` directly:
+  // a deferred file must never read "已索引" (nothing was indexed) and must not
+  // read "处理中" either (nothing is queued). Selection/binding semantics are
+  // deliberately unchanged — the badge clarifies state, it does not forbid an
+  // explicit binding the user asked for.
   function renderStatus(file: LibraryFile) {
-    if (file.is_searchable) {
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-success-bg text-success-fg border-success-border">已索引</Badge>;
-    }
-    if (file.index_status === "pending" || file.index_status === "running") {
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-warning-bg text-warning-fg border-warning-border">处理中</Badge>;
-    }
-    if (file.index_status === "failed") {
-      return <Badge variant="secondary" className="text-[10px] px-1.5 py-0 bg-danger-bg text-danger-fg border-danger-border">索引失败</Badge>;
-    }
-    return null;
+    const badge = availabilityBadge(file);
+    const warnings = warningMessages(file);
+    const className: Record<string, string> = {
+      ready: "bg-success-bg text-success-fg border-success-border",
+      warning: "bg-warning-bg text-warning-fg border-warning-border",
+      processing: "bg-warning-bg text-warning-fg border-warning-border",
+      deferred: "bg-muted text-muted-foreground border-border",
+      failed: "bg-danger-bg text-danger-fg border-danger-border",
+    };
+    if (badge.state === "processing" && !file.index_status) return null;
+    return (
+      <Badge
+        variant="secondary"
+        className={`text-[10px] px-1.5 py-0 ${className[badge.tone] ?? ""}`}
+        title={warnings.length > 0 ? warnings.join("\n") : undefined}
+        data-testid={`file-availability-${badge.state}`}
+      >
+        {badge.label}
+      </Badge>
+    );
   }
 
   // ── Keyboard navigation for file list ──
@@ -403,7 +427,8 @@ export default function EnhancedFilePicker({
                     const isSelected = selectedFiles.has(file.file_id);
                     const canSelect = !isExcluded && (isSelected || !atLimit);
                     const isFocused = idx === focusedIndex;
-                    const notReady = !file.is_searchable;
+                    const availability = resolveAvailabilityState(file);
+                    const notReady = !canQueryDocument(file);
 
                     return (
                       <div key={file.file_id} data-file-row>
@@ -471,9 +496,14 @@ export default function EnhancedFilePicker({
                           )}
                         </div>
                       </button>
+                      {/* Binding stays allowed — the user asked for it — but the
+                          reason it is not yet retrievable has to be honest.
+                          "暂缓" is a deployment decision, not a slow job. */}
                       {notReady && isSelected && (
                         <p className="text-[11px] text-warning-fg px-3 pb-1 -mt-1">
-                          文件尚未完成索引，作为参考依据时可能无法检索
+                          {availability === "deferred"
+                            ? "文件已接收，但索引暂缓；恢复索引后才能被检索"
+                            : "文件尚未完成索引，作为参考依据时可能无法检索"}
                         </p>
                       )}
                       </div>

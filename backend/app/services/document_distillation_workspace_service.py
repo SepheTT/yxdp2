@@ -288,18 +288,14 @@ def list_workspace_documents(conn: Any, workbench_root: Path) -> dict[str, Any]:
                 ),
                 "open_feedback_count": feedback_count,
                 "chat_status": (
-                    "ready"
-                    if source_identity
-                    and int(source_identity.get("source_chunk_count") or 0) > 0
-                    else "source_index_failed"
+                    "ready" if _source_is_answerable(source_identity) else "source_index_failed"
                 ),
                 "source_status": (
                     "processing"
                     if source
                     and source.get("stage") in {"prepared", "queued", "parsing"}
                     else "ready"
-                    if source_identity
-                    and int(source_identity.get("source_chunk_count") or 0) > 0
+                    if _source_is_answerable(source_identity)
                     else "failed"
                 ),
                 "derivation_status": (
@@ -426,23 +422,36 @@ def get_document_workspace(conn: Any, document_id: str, workbench_root: Path) ->
         "current_source": current_source,
         "derivation_run": derivation_run,
         "chat_status": (
-            "ready"
-            if current_source
-            and int(current_source.get("source_chunk_count") or 0) > 0
-            else "source_index_failed"
+            "ready" if _source_is_answerable(current_source) else "source_index_failed"
         ),
         "source_status": (
             "processing"
             if source_run
             and source_run.get("stage") in {"prepared", "queued", "parsing"}
             else "ready"
-            if current_source
-            and int(current_source.get("source_chunk_count") or 0) > 0
+            if _source_is_answerable(current_source)
             else "failed"
         ),
         "remediation_cases": cases,
         "current_task": _task_label(active_run or {}, len([row for row in cases if row.get("status") not in {"resolved", "dismissed"}])),
     }
+
+
+def _source_is_answerable(source_identity: dict[str, Any] | None) -> bool:
+    """Can 问文档 read this document's source text right now?
+
+    Two eras have to answer this correctly during the migration window:
+
+    * a document that has been rebuilt answers from the canonical KB projection
+      of its *active* parse run — it has no `document_source` chunks at all, so
+      counting those would report a converged document as broken;
+    * a document that has not been rebuilt still answers from its legacy
+      `document_source` chunks.
+    """
+    identity = source_identity or {}
+    if identity.get("canonical_source_ready"):
+        return True
+    return int(identity.get("source_chunk_count") or 0) > 0
 
 
 # ─── 资料库文件 → 文档知识 relationship ──────────────────────────────

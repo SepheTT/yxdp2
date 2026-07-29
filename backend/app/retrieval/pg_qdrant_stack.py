@@ -81,6 +81,126 @@ def _merge_hybrid_hits(lexical_hits: list[dict], semantic_hits: list[dict], *, t
     return ranked[:top_k]
 
 
+# D9/D15: how many (doc_id, run_id) pairs go into one index call. Grouping is a
+# filter-execution detail only — every batch asks for the *full* global
+# candidate limit and the union is re-truncated by one global key, so batching
+# can never change which candidates survive.
+KB_VERSION_PAIR_BATCH_SIZE = 64
+
+
+def _resolve_kb_version_scope(conn: Any, doc_ids: list[str]):
+    from app.services.document_version_scope_service import resolve_document_version_scope
+
+    if not doc_ids:
+        from app.services.document_version_scope_service import DocumentVersionScope
+
+        return DocumentVersionScope()
+    if conn is not None:
+        return resolve_document_version_scope(conn, doc_ids)
+    from app.core.database import get_conn
+
+    with get_conn() as owned:
+        return resolve_document_version_scope(owned, doc_ids)
+
+
+def _pair_batches(pairs: tuple[tuple[str, str], ...]) -> list[list[tuple[str, str]]]:
+    items = list(pairs)
+    return [
+        items[index : index + KB_VERSION_PAIR_BATCH_SIZE]
+        for index in range(0, len(items), KB_VERSION_PAIR_BATCH_SIZE)
+    ] or []
+
+
+def _dedupe_by_chunk_id(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    merged: dict[str, dict[str, Any]] = {}
+    for hit in hits:
+        chunk_id = str(hit.get("chunk_id") or "")
+        if not chunk_id or chunk_id in merged:
+            continue
+        merged[chunk_id] = hit
+    return list(merged.values())
+
+
+def _grouped_lexical_candidates(
+    query: str,
+    *,
+    scope: Any,
+    candidate_limit: int,
+    require_searchable: bool,
+    conn: Any | None,
+    deadline_monotonic: float | None,
+) -> list[dict[str, Any]]:
+    """Union of per-batch lexical candidates, truncated by the global key (D15)."""
+    from app.retrieval.pg_fts import lexical_candidate_sort_key
+
+    if scope.is_empty():
+        return []
+    collected: list[dict[str, Any]] = []
+    for batch in _pair_batches(scope.canonical_pairs):
+        collected.extend(
+            search_retrieval_chunks_fts(
+                query,
+                source_scope="kb",
+                doc_run_pairs=batch,
+                limit=candidate_limit,
+                require_searchable=require_searchable,
+                conn=conn,
+                deadline_monotonic=deadline_monotonic,
+            )
+        )
+    if scope.legacy_doc_ids:
+        collected.extend(
+            search_retrieval_chunks_fts(
+                query,
+                source_scope="kb",
+                legacy_doc_ids=list(scope.legacy_doc_ids),
+                limit=candidate_limit,
+                require_searchable=require_searchable,
+                conn=conn,
+                deadline_monotonic=deadline_monotonic,
+            )
+        )
+    deduped = _dedupe_by_chunk_id(collected)
+    deduped.sort(key=lexical_candidate_sort_key)
+    return deduped[:candidate_limit]
+
+
+def _grouped_semantic_candidates(
+    query: str,
+    *,
+    scope: Any,
+    candidate_limit: int,
+    require_searchable: bool,
+    deadline_monotonic: float | None,
+    query_vector: list[float] | None = None,
+    query_vector_is_authoritative: bool = False,
+) -> list[dict[str, Any]]:
+    """Union of per-batch semantic candidates, truncated by (score, chunk_id)."""
+    if scope.is_empty():
+        return []
+    collected: list[dict[str, Any]] = []
+    base_kwargs: dict[str, Any] = {
+        "query": query,
+        "source_scope": "kb",
+        "limit": candidate_limit,
+        "require_searchable": require_searchable,
+        "deadline_monotonic": deadline_monotonic,
+    }
+    if query_vector_is_authoritative:
+        base_kwargs.update({"query_vector": query_vector, "query_vector_is_authoritative": True})
+    for batch in _pair_batches(scope.canonical_pairs):
+        collected.extend(search_semantic_remote(**base_kwargs, doc_run_pairs=batch))
+    if scope.legacy_doc_ids:
+        collected.extend(
+            search_semantic_remote(**base_kwargs, legacy_doc_ids=list(scope.legacy_doc_ids))
+        )
+    deduped = _dedupe_by_chunk_id(collected)
+    deduped.sort(
+        key=lambda hit: (-float(hit.get("_semantic_score") or 0.0), str(hit.get("chunk_id") or ""))
+    )
+    return deduped[:candidate_limit]
+
+
 def index_kb_chunks(chunks: list[dict[str, Any]]) -> int:
     if not chunks:
         return 0
@@ -321,15 +441,22 @@ def search_kb_hybrid(
         ordinary_doc_ids = [doc_id for doc_id in clean_doc_ids if doc_id not in requested_distilled_set]
 
     lexical_doc_ids = ordinary_doc_ids + distilled_doc_ids
-    lexical = search_retrieval_chunks_fts(
-        query,
-        source_scope="kb",
-        doc_ids=lexical_doc_ids,
-        limit=candidate_limit,
-        require_searchable=require_searchable,
-        conn=conn,
-        deadline_monotonic=deadline_monotonic,
-    ) if lexical_doc_ids else []
+    # D9: resolve every document's active version *before* touching an index, so
+    # canonical documents are queried as exact (doc_id, run_id) pairs and
+    # legacy/derived ones as doc_id + run_id IS NULL. Nothing here is doc-only.
+    lexical_scope = _resolve_kb_version_scope(conn, lexical_doc_ids)
+    lexical = (
+        _grouped_lexical_candidates(
+            query,
+            scope=lexical_scope,
+            candidate_limit=candidate_limit,
+            require_searchable=require_searchable,
+            conn=conn,
+            deadline_monotonic=deadline_monotonic,
+        )
+        if lexical_doc_ids
+        else []
+    )
 
     semantic: list[dict[str, Any]] = []
     if (
@@ -341,21 +468,17 @@ def search_kb_hybrid(
             or time.monotonic() < deadline_monotonic
         )
     ):
-        ordinary_semantic_kwargs: dict[str, Any] = {
-            "query": query,
-            "source_scope": "kb",
-            "doc_ids": ordinary_doc_ids,
-            "limit": candidate_limit,
-            "require_searchable": require_searchable,
-            "deadline_monotonic": deadline_monotonic,
-        }
-        if query_vector_is_authoritative:
-            ordinary_semantic_kwargs.update({
-                "query_vector": query_vector,
-                "query_vector_is_authoritative": True,
-            })
+        ordinary_scope = _resolve_kb_version_scope(conn, ordinary_doc_ids)
         semantic.extend(
-            search_semantic_remote(**ordinary_semantic_kwargs)
+            _grouped_semantic_candidates(
+                query,
+                scope=ordinary_scope,
+                candidate_limit=candidate_limit,
+                require_searchable=require_searchable,
+                deadline_monotonic=deadline_monotonic,
+                query_vector=query_vector if query_vector_is_authoritative else None,
+                query_vector_is_authoritative=query_vector_is_authoritative,
+            )
         )
     if (
         semantic_enabled
@@ -692,13 +815,25 @@ def _has_trigraph_data(conn: Any, doc_ids: list[str], domain: str) -> bool:
     placeholders = ",".join(["%s"] * len(doc_ids))
 
     def _query(c: Any) -> bool:
+        # D14 named gate: `graph_status='success'` on the document is not enough
+        # — a canonical document must also have graph rows for the parse run its
+        # pointer currently names, or the router would send the query to a graph
+        # built from a superseded version.
         row = fetch_one(
             c,
-            f"SELECT 1 AS ok FROM kb_documents "
-            f"WHERE doc_id IN ({placeholders}) "
-            f"  AND graph_status = 'success' AND graph_entity_count > 0 "
-            f"  AND COALESCE(graph_domain, 'medical') = %s "
-            f"LIMIT 1",
+            f"""SELECT 1 AS ok FROM kb_documents d
+                 WHERE d.doc_id IN ({placeholders})
+                   AND d.graph_status = 'success' AND d.graph_entity_count > 0
+                   AND COALESCE(d.graph_domain, 'medical') = %s
+                   AND EXISTS (
+                         SELECT 1 FROM trigraph_entities te
+                          WHERE te.doc_id = d.doc_id
+                            AND ((d.active_parse_run_id IS NOT NULL
+                                  AND te.parse_run_id = d.active_parse_run_id)
+                                 OR (d.active_parse_run_id IS NULL
+                                     AND te.parse_run_id IS NULL))
+                       )
+                 LIMIT 1""",
             (*doc_ids, _normalize_domain(domain)),
         )
         return bool(row)

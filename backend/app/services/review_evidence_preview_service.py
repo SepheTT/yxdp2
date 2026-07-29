@@ -454,7 +454,8 @@ def resolve_review_kb_evidence_chunk(
           ev.doc_version,
           ev.page_no,
           ev.paragraph_id,
-          ev.quote_text
+          ev.quote_text,
+          ev.source_parse_run_id
         FROM evidence_links ev
         JOIN findings f ON f.finding_id = ev.finding_id
         WHERE f.run_id = %s
@@ -469,6 +470,7 @@ def resolve_review_kb_evidence_chunk(
 
     source_id = str(evidence.get("source_id") or "").strip()
     source_chunk_id = str(evidence.get("source_chunk_id") or "").strip()
+    source_parse_run_id = str(evidence.get("source_parse_run_id") or "").strip() or None
     if not source_id or not source_chunk_id:
         raise ReviewEvidencePreviewNotFound("evidence_source_missing")
 
@@ -481,6 +483,7 @@ def resolve_review_kb_evidence_chunk(
           kc.page_no,
           kc.paragraph_id,
           kc.chunk_text
+          , kc.parse_run_id
         FROM kb_chunks kc
         WHERE kc.kb_chunk_id = %s
           AND kc.doc_id = %s
@@ -490,6 +493,16 @@ def resolve_review_kb_evidence_chunk(
     )
     if not chunk:
         raise ReviewEvidencePreviewNotFound("chunk_not_found")
+    # D11: an anchored evidence previews its own parse version, even after the
+    # document moved on. A version mismatch fails closed rather than showing
+    # whatever text the current active version happens to hold.
+    from app.services.evidence_version_anchor import preview_version_matches
+
+    if not preview_version_matches(
+        evidence_parse_run_id=source_parse_run_id,
+        chunk_parse_run_id=chunk.get("parse_run_id"),
+    ):
+        raise ReviewEvidencePreviewNotFound("chunk_parse_version_mismatch")
 
     original_preview_available = False
     source_info = _resolve_kb_source_file(

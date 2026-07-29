@@ -1434,12 +1434,11 @@ class TestGetFileReferences(unittest.TestCase):
 
 class TestReprocessFile(unittest.TestCase):
     @patch(f"{_FILE_SVC}.fetch_one")
-    def test_document_knowledge_source_file_cannot_run_generic_kb_reprocess(self, mock_one):
-        """`reprocess_file` means "rebuild the 资料库 index" — it creates a
-        kb_documents row and enqueues index_kb_document. For a file whose source
-        of truth is 文档知识 (document_parse_runs + document_source) that is the
-        wrong responsibility domain entirely, and it would silently manufacture a
-        second, unrelated index for the same bytes."""
+    def test_not_yet_canonical_document_knowledge_file_cannot_run_generic_kb_reprocess(self, mock_one):
+        """Before the file has a canonical parse run its index of record is
+        still 文档知识 (document_parse_runs + document_source), so a generic
+        library reprocess would manufacture a second, unrelated index over the
+        same bytes."""
         mock_one.side_effect = [
             {
                 "file_id": "f1",
@@ -1450,17 +1449,87 @@ class TestReprocessFile(unittest.TestCase):
                 "owner_user_id": "u1",
                 "source_channel": "document_distillation",
             },
+            # kb_documents lookup: no canonical row at all
+            None,
         ]
         with self.assertRaises(ValueError) as caught:
             reprocess_file(_mock_conn(), file_id="f1", user_id="u1")
         self.assertIn("DOCUMENT_KNOWLEDGE", str(caught.exception))
 
-    @patch("app.services.kb_service._sync_enqueue")
-    @patch("app.services.kb_service._generate_job_id", return_value="job-reprocess-1")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_document_knowledge_file_without_parse_run_still_blocked(self, mock_one):
+        """A kb_documents row alone is not enough: the file only leaves the
+        workbench's ownership once a canonical parse run exists."""
+        mock_one.side_effect = [
+            {
+                "file_id": "f1",
+                "stored_path": "/path/to/file.pdf",
+                "lifecycle_status": "active",
+                "original_name": "guideline.pdf",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "source_channel": "document_distillation",
+            },
+            {
+                "doc_id": "d1",
+                "parse_status": "success",
+                "index_status": "success",
+                "active_parse_run_id": None,
+                "latest_parse_run_id": None,
+            },
+        ]
+        with self.assertRaises(ValueError) as caught:
+            reprocess_file(_mock_conn(), file_id="f1", user_id="u1")
+        self.assertIn("DOCUMENT_KNOWLEDGE", str(caught.exception))
+
+    @patch(f"{_FILE_SVC}.enqueue_canonical_ingest", create=True)
+    @patch("app.services.kb_service.enqueue_canonical_ingest")
     @patch("app.services.kb_service._check_doc_ingest_lock", return_value=False)
     @patch(f"{_FILE_SVC}.execute")
     @patch(f"{_FILE_SVC}.fetch_one")
-    def test_reprocess_existing_doc(self, mock_one, mock_exec, _mock_lock, mock_job_id, mock_sync_enqueue):
+    def test_canonical_document_knowledge_file_can_reparse(
+        self, mock_one, _mock_exec, _mock_lock, mock_enqueue, _unused
+    ):
+        """Once the file has a canonical parse run there is only one index left,
+        so reparse is the ordinary path — the old refusal no longer applies."""
+        mock_enqueue.return_value = {"request_id": "dir_x", "status": "queued"}
+        mock_one.side_effect = [
+            {
+                "file_id": "f1",
+                "stored_path": "/path/to/file.pdf",
+                "lifecycle_status": "active",
+                "original_name": "guideline.pdf",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "source_channel": "document_distillation",
+            },
+            {
+                "doc_id": "d1",
+                "parse_status": "success",
+                "index_status": "success",
+                "active_parse_run_id": "prun_active",
+                "latest_parse_run_id": "prun_active",
+            },
+            {"last_parse_error_text": None},
+        ]
+
+        result = reprocess_file(_mock_conn(), file_id="f1", user_id="u1")
+
+        self.assertEqual(result["doc_id"], "d1")
+        self.assertEqual(result["ingest_request_id"], "dir_x")
+        self.assertEqual(mock_enqueue.call_args.kwargs["operation_kind"], "reparse")
+
+    @patch("app.services.kb_service.enqueue_canonical_ingest")
+    @patch("app.services.kb_service._check_doc_ingest_lock", return_value=False)
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_reprocess_existing_doc_creates_reparse_request(
+        self, mock_one, mock_exec, _mock_lock, mock_enqueue
+    ):
+        """D2: an explicit user reprocess is a `reparse` — it must allocate a new
+        parse version even when the bytes and the policy are unchanged, and it
+        must go through a persisted request rather than a bare doc-only job."""
+        mock_enqueue.return_value = {"request_id": "dir_abc", "status": "queued"}
         mock_one.side_effect = [
             # get_file_or_raise
             {"file_id": "f1", "stored_path": "/path/to/file.pdf",
@@ -1468,7 +1537,8 @@ class TestReprocessFile(unittest.TestCase):
              "visibility_scope": "user", "owner_user_id": "u1",
              "source_channel": "library_upload"},
             # existing doc
-            {"doc_id": "d1", "parse_status": "success", "index_status": "success"},
+            {"doc_id": "d1", "parse_status": "success", "index_status": "success",
+             "active_parse_run_id": "prun_1", "latest_parse_run_id": "prun_1"},
             # existing parse error state
             {"last_parse_error_text": None},
         ]
@@ -1477,13 +1547,68 @@ class TestReprocessFile(unittest.TestCase):
         result = reprocess_file(conn, file_id="f1", user_id="u1")
         self.assertEqual(result["doc_id"], "d1")
         self.assertEqual(result["parse_status"], "pending")
-        mock_job_id.assert_called_once_with("d1", "reprocess")
-        mock_sync_enqueue.assert_called_once_with(
-            "index_kb_document",
-            "d1",
-            _job_id="job-reprocess-1",
-            _queue_name="arq:kb_ingest",
-        )
+        self.assertEqual(result["ingest_request_id"], "dir_abc")
+        kwargs = mock_enqueue.call_args.kwargs
+        self.assertEqual(kwargs["doc_id"], "d1")
+        self.assertEqual(kwargs["operation_kind"], "reparse")
+        self.assertEqual(kwargs["job_action"], "reprocess")
+
+    @patch("app.services.kb_service.enqueue_canonical_ingest")
+    @patch("app.services.kb_service._check_doc_ingest_lock", return_value=False)
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_reprocess_reports_deferred_while_paused(
+        self, mock_one, _mock_exec, _mock_lock, mock_enqueue
+    ):
+        """§8.1 paused: the request is not created, and the caller must be told
+        the document is deferred rather than being shown a fake queued state."""
+        mock_enqueue.return_value = {"doc_id": "d1", "status": "deferred",
+                                     "index_status": "ingest_deferred"}
+        mock_one.side_effect = [
+            {"file_id": "f1", "stored_path": "/path/to/file.pdf",
+             "lifecycle_status": "active", "original_name": "file.pdf",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_channel": "library_upload"},
+            {"doc_id": "d1", "parse_status": "success", "index_status": "success",
+             "active_parse_run_id": "prun_1", "latest_parse_run_id": "prun_1"},
+            {"last_parse_error_text": None},
+        ]
+
+        result = reprocess_file(_mock_conn(), file_id="f1", user_id="u1")
+        self.assertEqual(result["index_status"], "ingest_deferred")
+        self.assertIsNone(result["ingest_request_id"])
+
+    @patch("app.services.kb_service.enqueue_canonical_ingest")
+    @patch("app.services.kb_service._check_doc_ingest_lock", return_value=False)
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_reprocess_restores_parse_state_when_queue_unavailable(
+        self, mock_one, mock_exec, _mock_lock, mock_enqueue
+    ):
+        """A failed enqueue must not leave the UI claiming "processing", and it
+        must not have touched the currently served version."""
+        from app.services.kb_service import IngestEnqueueError
+
+        mock_enqueue.side_effect = IngestEnqueueError("d1", "redis down")
+        mock_one.side_effect = [
+            {"file_id": "f1", "stored_path": "/path/to/file.pdf",
+             "lifecycle_status": "active", "original_name": "file.pdf",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_channel": "library_upload"},
+            {"doc_id": "d1", "parse_status": "success", "index_status": "success",
+             "active_parse_run_id": "prun_1", "latest_parse_run_id": "prun_1"},
+            {"last_parse_error_text": "older error"},
+        ]
+
+        with self.assertRaises(IngestEnqueueError):
+            reprocess_file(_mock_conn(), file_id="f1", user_id="u1")
+
+        restore_calls = [
+            call for call in mock_exec.call_args_list
+            if "parse_status = %s" in str(call.args[1])
+        ]
+        self.assertTrue(restore_calls, "expected the previous parse state to be restored")
+        self.assertEqual(restore_calls[-1].args[2], ("success", "older error", "d1"))
 
     @patch("app.services.ingest_service.enqueue_library_ingest", return_value="pending")
     @patch(f"{_FILE_SVC}.fetch_one")

@@ -268,6 +268,13 @@ class TestFallbackScenarios(unittest.TestCase):
             mock_hybrid.assert_called_once()
 
 
+def _legacy_scope(doc_ids: list[str]):
+    """A pre-canonical document set: no active parse run, so `run_id IS NULL`."""
+    from app.services.document_version_scope_service import DocumentVersionScope
+
+    return DocumentVersionScope(legacy_doc_ids=tuple(doc_ids))
+
+
 class TestEmbeddingHardTimeout(unittest.TestCase):
     """Probe: verify 2s timeout is passed to httpx and returns "timeout" status."""
 
@@ -292,7 +299,16 @@ class TestEmbeddingHardTimeout(unittest.TestCase):
             from app.retrieval.linearrag.entity_activation import _semantic_activation
 
             activated: dict[str, float] = {}
-            status = _semantic_activation(MagicMock(), query="aspirin", doc_ids=["d1"], activated=activated)
+            # The version scope is resolved once by activate_entities and passed
+            # down; here it is supplied directly so this test stays focused on
+            # the embedding timeout contract.
+            status = _semantic_activation(
+                MagicMock(),
+                query="aspirin",
+                doc_ids=["d1"],
+                activated=activated,
+                scope=_legacy_scope(["d1"]),
+            )
 
             self.assertEqual(status, "timeout")
             self.assertEqual(activated, {})  # no entities activated
@@ -314,7 +330,13 @@ class TestEmbeddingHardTimeout(unittest.TestCase):
             with patch("app.llm.embedding.embed_texts", side_effect=_capture_embed):
                 from app.retrieval.linearrag.entity_activation import _semantic_activation
                 activated: dict[str, float] = {}
-                _semantic_activation(MagicMock(), query="aspirin", doc_ids=["d1"], activated=activated)
+                _semantic_activation(
+                    MagicMock(),
+                    query="aspirin",
+                    doc_ids=["d1"],
+                    activated=activated,
+                    scope=_legacy_scope(["d1"]),
+                )
                 self.assertEqual(call_kwargs.get("timeout"), 2.0)
 
 
@@ -338,6 +360,7 @@ class TestEmbeddingRealNetworkTimeout(unittest.TestCase):
         activated: dict[str, float] = {}
         status = _semantic_activation(
             MagicMock(), query="aspirin", doc_ids=["d1"], activated=activated,
+            scope=_legacy_scope(["d1"]),
         )
 
         self.assertEqual(status, "timeout")

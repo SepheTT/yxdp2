@@ -25,7 +25,11 @@ def _load_doc_row(conn, doc_id: str) -> Optional[Dict[str, Any]]:
 def _load_reference_excerpt(conn, doc_id: str, inline_context: Optional[str], *, max_chars: int) -> str:
     chunks = fetch_all(
         conn,
-        "SELECT chunk_text FROM kb_chunks WHERE doc_id = %s ORDER BY chunk_order LIMIT 6",
+        # D14: sample the active parse version only.
+        "SELECT kc.chunk_text FROM kb_chunks kc WHERE kc.doc_id = %s"
+        " AND kc.parse_run_id IS NOT DISTINCT FROM"
+        " (SELECT dv.active_parse_run_id FROM kb_documents dv WHERE dv.doc_id = kc.doc_id)"
+        " ORDER BY kc.chunk_order LIMIT 6",
         (doc_id,),
     )
     text = "\n\n".join(str(row.get("chunk_text") or "").strip() for row in chunks if str(row.get("chunk_text") or "").strip())

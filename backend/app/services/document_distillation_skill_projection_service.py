@@ -73,7 +73,10 @@ def _projection_hash(chunks: list[dict[str, Any]]) -> str:
 def _existing_projection_hash(conn: Any, doc_id: str) -> tuple[str, int]:
     rows = fetch_all(
         conn,
-        "SELECT kb_chunk_id AS chunk_id,page_no,paragraph_id,chunk_text AS text FROM kb_chunks WHERE doc_id=%s ORDER BY chunk_order,kb_chunk_id",
+        # Derived (approved-distillation) KB: not a canonical source projection,
+        # so its rows are the `parse_run_id IS NULL` ones (D7/D14).
+        "SELECT kb_chunk_id AS chunk_id,page_no,paragraph_id,chunk_text AS text FROM kb_chunks"
+        " WHERE doc_id=%s AND parse_run_id IS NULL ORDER BY chunk_order,kb_chunk_id",
         (doc_id,),
     )
     for row in rows:

@@ -237,7 +237,9 @@ class TestGetKbDocumentChunks(unittest.TestCase):
         # Verify SQL uses ORDER BY chunk_order ASC
         sql_call = mock_fetch_all.call_args
         sql = sql_call[0][1]
-        self.assertIn("ORDER BY chunk_order ASC", sql)
+        self.assertIn("ORDER BY kc.chunk_order ASC", sql)
+        # D14: the preview shows the active parse version only.
+        self.assertIn("active_parse_run_id", sql)
         params = sql_call[0][2]
         self.assertEqual(params, ("d1", 10, 0))
 

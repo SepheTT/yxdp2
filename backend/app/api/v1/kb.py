@@ -36,6 +36,13 @@ from app.services.kb_service import (
 )
 from app.services.upload_service import reject_structured_runtime_documents, save_uploaded_files
 
+# D14: chunk reads on this admin surface are pinned to the document's
+# active parse run; staged versions are only visible to verification APIs.
+_ACTIVE_CHUNK_VERSION = (
+    "kc.parse_run_id IS NOT DISTINCT FROM "
+    "(SELECT dv.active_parse_run_id FROM kb_documents dv WHERE dv.doc_id = kc.doc_id)"
+)
+
 router = APIRouter(tags=["kb"])
 logger = logging.getLogger(__name__)
 
@@ -225,9 +232,11 @@ def get_kb_document_chunks(
         raise HTTPException(status_code=404, detail="文档不存在")
 
     # Total chunk count (document-level, not page-level)
+    # D14: chunk count/preview show the *active* parse version only; a staged
+    # rebuild must not change what the admin sees for the served document.
     count_row = fetch_one(
         conn,
-        "SELECT COUNT(*) AS cnt FROM kb_chunks WHERE doc_id = %s",
+        f"SELECT COUNT(*) AS cnt FROM kb_chunks kc WHERE kc.doc_id = %s AND {_ACTIVE_CHUNK_VERSION}",
         (doc_id,),
     )
     total_chunks = (count_row or {}).get("cnt", 0)
@@ -239,10 +248,10 @@ def get_kb_document_chunks(
     offset = (page - 1) * page_size
     chunks = fetch_all(
         conn,
-        """SELECT chunk_order, page_no, chunk_text
-           FROM kb_chunks
-           WHERE doc_id = %s
-           ORDER BY chunk_order ASC
+        f"""SELECT kc.chunk_order, kc.page_no, kc.chunk_text
+           FROM kb_chunks kc
+           WHERE kc.doc_id = %s AND {_ACTIVE_CHUNK_VERSION}
+           ORDER BY kc.chunk_order ASC
            LIMIT %s OFFSET %s""",
         (doc_id, page_size, offset),
     )

@@ -271,6 +271,10 @@ def _upsert_qdrant_points(
                 "file_id": chunk.get("file_id"),
                 "lifecycle_status": str(chunk.get("lifecycle_status") or "active"),
                 "is_searchable": bool(chunk.get("is_searchable", False)),
+                # D10: the hash is over the builder's full text; `text` below is
+                # truncated for transport, so consistency gates compare hashes.
+                "text_hash": chunk.get("text_hash"),
+                "projection_write_token": chunk.get("projection_write_token"),
                 "text": str(chunk.get("text") or "")[:1200],
             }
             points.append(
@@ -582,8 +586,19 @@ def distilled_vector_health(doc_id: str, *, expected_count: int) -> dict[str, An
     }
 
 
-def count_qdrant_points_by_doc(doc_id: str, *, source_scope: str = "kb") -> int | None:
-    """Return Qdrant point count for a doc, or None when Qdrant is disabled."""
+def count_qdrant_points_by_doc(
+    doc_id: str,
+    *,
+    source_scope: str = "kb",
+    parse_run_id: str | None = None,
+    legacy_null_run: bool = False,
+) -> int | None:
+    """Return Qdrant point count for a doc, or None when Qdrant is disabled.
+
+    D14: health/readiness compares `doc_id + run_id`, not a doc-level total that
+    mixes every historical version. `parse_run_id` pins the active version;
+    `legacy_null_run` counts only the pre-canonical points of that document.
+    """
     doc_key = str(doc_id or "").strip()
     if not doc_key:
         return 0
@@ -592,15 +607,16 @@ def count_qdrant_points_by_doc(doc_id: str, *, source_scope: str = "kb") -> int 
         return None
     base = settings.qdrant_url.rstrip("/")
     collection = settings.qdrant_collection
-    payload = {
-        "filter": {
-            "must": [
-                {"key": "doc_id", "match": {"value": doc_key}},
-                {"key": "source_scope", "match": {"value": str(source_scope or "kb")}},
-            ]
-        },
-        "exact": True,
-    }
+    must: list[dict[str, Any]] = [
+        {"key": "doc_id", "match": {"value": doc_key}},
+        {"key": "source_scope", "match": {"value": str(source_scope or "kb")}},
+    ]
+    run_key = str(parse_run_id or "").strip()
+    if run_key:
+        must.append({"key": "run_id", "match": {"value": run_key}})
+    elif legacy_null_run:
+        must.append({"is_empty": {"key": "run_id"}})
+    payload = {"filter": {"must": must}, "exact": True}
     code, data = _qdrant_request("POST", f"{base}/collections/{collection}/points/count", payload)
     if code >= 300:
         raise RuntimeError(f"Qdrant count failed: status={code}")
@@ -618,12 +634,22 @@ def search_semantic_remote(
     case_id: str | None = None,
     case_version: int | None = None,
     doc_ids: list[str] | None = None,
+    doc_run_pairs: list[tuple[str, str]] | None = None,
+    legacy_doc_ids: list[str] | None = None,
     limit: int = 40,
     require_searchable: bool = False,
     query_vector: list[float] | None = None,
     query_vector_is_authoritative: bool = False,
     deadline_monotonic: float | None = None,
 ) -> list[dict]:
+    """Semantic retrieval.
+
+    KB scope mirrors the PG version contract (D9): canonical documents are
+    matched as bounded ``(doc_id, run_id)`` `should` pairs, legacy documents as
+    ``doc_id`` + missing/null ``run_id``. A staged version of a canonical
+    document therefore cannot surface before its pointer flips, and two `any`
+    sets can never cross-match one document's id with another's run.
+    """
     settings = get_settings()
     if settings.vector_backend != "qdrant" or not settings.qdrant_url:
         return []
@@ -653,7 +679,51 @@ def search_semantic_remote(
             return []
     # PR5: push doc_ids filter to Qdrant query-time (not post-filter)
     filter_doc_ids = [str(item).strip() for item in (doc_ids or []) if str(item).strip()]
-    if source_scope == "kb" and filter_doc_ids:
+    canonical_pairs = list(
+        dict.fromkeys(
+            (str(doc).strip(), str(run).strip())
+            for doc, run in (doc_run_pairs or [])
+            if str(doc).strip() and str(run).strip()
+        )
+    )
+    legacy_ids = list(
+        dict.fromkeys(str(item).strip() for item in (legacy_doc_ids or []) if str(item).strip())
+    )
+    version_groups: list[dict[str, Any]] = []
+    if source_scope == "kb":
+        for doc_id_value, run_id_value in canonical_pairs:
+            version_groups.append(
+                {
+                    "must": [
+                        {"key": "doc_id", "match": {"value": doc_id_value}},
+                        {"key": "run_id", "match": {"value": run_id_value}},
+                    ]
+                }
+            )
+        if legacy_ids:
+            # A legacy point carries no run_id at all, which Qdrant models as an
+            # empty field — matching on doc_id alone would also return staged
+            # canonical points for the same document.
+            version_groups.append(
+                {
+                    "must": [
+                        {"key": "doc_id", "match": {"any": legacy_ids}},
+                        {"is_empty": {"key": "run_id"}},
+                    ]
+                }
+            )
+        if version_groups:
+            # Nested filter inside `must`: satisfy the scope filters AND at least
+            # one version group.
+            must_filters.append({"should": version_groups})
+        elif filter_doc_ids:
+            must_filters.append({
+                "key": "doc_id",
+                "match": {"any": filter_doc_ids},
+            })
+        else:
+            return []
+    elif filter_doc_ids:
         must_filters.append({
             "key": "doc_id",
             "match": {"any": filter_doc_ids},
@@ -728,6 +798,7 @@ def search_semantic_remote(
                 "page_no": chunk_payload.get("page_no"),
                 "paragraph_id": chunk_payload.get("paragraph_id"),
                 "text": text,
+                "text_hash": chunk_payload.get("text_hash"),
                 "_semantic_score": float(row.get("score") or 0.0),
             }
         )
@@ -1118,30 +1189,145 @@ def delete_qdrant_by_doc(doc_id: str, *, source_scope: str = "kb") -> bool:
     return True
 
 
-def delete_qdrant_by_run(run_id: str, *, source_scope: str = "document_source") -> bool:
-    """Delete the exact source projection for one parse run before replacement."""
+def delete_qdrant_by_run(
+    run_id: str,
+    *,
+    source_scope: str = "document_source",
+    projection_write_token: str | None = None,
+    exclude_token: bool = False,
+) -> bool:
+    """Delete the exact projection of one parse run.
+
+    D9/D14: the `document_source` scope keeps its historical projection-kind
+    guard; the `kb` scope is the canonical path and additionally accepts a
+    `projection_write_token`, so a failed lease epoch can be reclaimed without
+    touching the epoch that is currently staging (or the old active version).
+    """
     run_key = str(run_id or "").strip()
-    if not run_key or source_scope != "document_source":
+    scope = str(source_scope or "").strip()
+    if not run_key or scope not in {"document_source", "kb"}:
         raise ValueError("document_source_run_scope_required")
     settings = get_settings()
     if settings.vector_backend != "qdrant" or not settings.qdrant_url:
         return True
     base = settings.qdrant_url.rstrip("/")
     collection = settings.qdrant_collection
-    payload = {
-        "filter": {
-            "must": [
-                {"key": "run_id", "match": {"value": run_key}},
-                {"key": "source_scope", "match": {"value": source_scope}},
-                {"key": "projection_kind", "match": {"value": DOCUMENT_SOURCE_PROJECTION_KIND}},
-            ]
-        }
-    }
+    must: list[dict[str, Any]] = [
+        {"key": "run_id", "match": {"value": run_key}},
+        {"key": "source_scope", "match": {"value": scope}},
+    ]
+    must_not: list[dict[str, Any]] = []
+    if scope == "document_source":
+        must.append({"key": "projection_kind", "match": {"value": DOCUMENT_SOURCE_PROJECTION_KIND}})
+    token = str(projection_write_token or "").strip()
+    if token and exclude_token:
+        must_not.append({"key": "projection_write_token", "match": {"value": token}})
+    elif token:
+        must.append({"key": "projection_write_token", "match": {"value": token}})
+    query_filter: dict[str, Any] = {"must": must}
+    if must_not:
+        query_filter["must_not"] = must_not
     code, _ = _qdrant_request(
         "POST",
         f"{base}/collections/{collection}/points/delete?wait=true",
-        payload,
+        {"filter": query_filter},
     )
     if code >= 300:
         raise RuntimeError(f"Qdrant source-run delete failed: status={code}")
     return True
+
+
+def _kb_run_filter(run_id: str, *, projection_write_token: str | None = None) -> dict[str, Any]:
+    must: list[dict[str, Any]] = [
+        {"key": "run_id", "match": {"value": str(run_id)}},
+        {"key": "source_scope", "match": {"value": "kb"}},
+    ]
+    token = str(projection_write_token or "").strip()
+    if token:
+        must.append({"key": "projection_write_token", "match": {"value": token}})
+    return {"must": must}
+
+
+def count_qdrant_points_by_run(
+    run_id: str,
+    *,
+    projection_write_token: str | None = None,
+) -> int | None:
+    """Exact-run point count. None means Qdrant is disabled, not zero."""
+    run_key = str(run_id or "").strip()
+    if not run_key:
+        return 0
+    settings = get_settings()
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return None
+    base = settings.qdrant_url.rstrip("/")
+    collection = settings.qdrant_collection
+    code, data = _qdrant_request(
+        "POST",
+        f"{base}/collections/{collection}/points/count",
+        {"filter": _kb_run_filter(run_key, projection_write_token=projection_write_token), "exact": True},
+    )
+    if code >= 300:
+        raise RuntimeError(f"Qdrant count failed: status={code}")
+    result = data.get("result") if isinstance(data, dict) else {}
+    if not isinstance(result, dict):
+        return 0
+    return int(result.get("count") or 0)
+
+
+def scroll_qdrant_chunk_identities_by_run(
+    run_id: str,
+    *,
+    projection_write_token: str | None = None,
+    page_size: int = 512,
+    max_points: int = 200_000,
+) -> list[dict[str, Any]] | None:
+    """Admin-only exact-run scroll used by the three-way gate (§9.2).
+
+    Returns `chunk_id` + `text_hash` + `projection_write_token` for every point of
+    the run. None means Qdrant is disabled — an inconclusive gate, not a pass.
+    """
+    run_key = str(run_id or "").strip()
+    if not run_key:
+        return []
+    settings = get_settings()
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return None
+    base = settings.qdrant_url.rstrip("/")
+    collection = settings.qdrant_collection
+    identities: list[dict[str, Any]] = []
+    next_offset: Any = None
+    while True:
+        payload: dict[str, Any] = {
+            "filter": _kb_run_filter(run_key, projection_write_token=projection_write_token),
+            "limit": int(max(1, min(page_size, 1024))),
+            "with_payload": True,
+            "with_vector": False,
+        }
+        if next_offset is not None:
+            payload["offset"] = next_offset
+        code, data = _qdrant_request("POST", f"{base}/collections/{collection}/points/scroll", payload)
+        if code >= 300:
+            raise RuntimeError(f"Qdrant scroll failed: status={code}")
+        result = data.get("result") if isinstance(data, dict) else {}
+        points = result.get("points") if isinstance(result, dict) else None
+        if not isinstance(points, list) or not points:
+            break
+        for point in points:
+            point_payload = point.get("payload") or {}
+            chunk_id = str(point_payload.get("chunk_id") or "").strip()
+            if not chunk_id:
+                continue
+            identities.append(
+                {
+                    "chunk_id": chunk_id,
+                    "text_hash": point_payload.get("text_hash"),
+                    "projection_write_token": point_payload.get("projection_write_token"),
+                }
+            )
+            if len(identities) >= max_points:
+                return identities
+        next_offset = result.get("next_page_offset") if isinstance(result, dict) else None
+        if next_offset is None:
+            break
+    return identities

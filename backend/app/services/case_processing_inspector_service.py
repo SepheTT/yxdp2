@@ -1272,6 +1272,10 @@ def get_case_processing_evidence(
             SELECT ev.evidence_id, ev.finding_id, ev.doc_title, ev.doc_version,
                    ev.page_no, ev.paragraph_id, ev.quote_text, ev.source_scope,
                    ev.source_kind, ev.source_subkind, ev.source_id, ev.source_chunk_id,
+                   -- D11: the inspector links straight into evidence preview, so
+                   -- it has to hand over the parse version the row was anchored
+                   -- to rather than letting the preview re-resolve "active".
+                   ev.source_parse_run_id,
                    ev.chart_document_id, ev.chart_section_id, ev.kb_chunk_id,
                    ev.anchor_owner_kind, ev.anchor_owner_id, ev.retrieval_score,
                    ev.is_cross_domain, ev.provenance_json, ev.created_at

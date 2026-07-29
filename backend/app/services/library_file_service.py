@@ -203,6 +203,8 @@ def list_library_files(
                f.created_at,
                kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status,
                kd.is_searchable, kd.graph_status,
+               kd.availability_state, kd.ingest_warning_codes_json,
+               kd.active_parse_run_id, kd.latest_parse_run_id,
                kd.graph_domain, kd.graph_domain_stale, kd.graph_entity_count
         FROM files f
         LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
@@ -336,6 +338,21 @@ def _serialize_library_file_row(row: dict[str, Any], *, include_probe: bool = Tr
         "parse_status": row.get("parse_status"),
         "index_status": row.get("index_status"),
         "is_searchable": bool(row.get("is_searchable")),
+        # Phase 6: the UI distinguishes ready / warning / deferred from these two
+        # fields alone. It must never re-derive them from `index_status`, whose
+        # 'success' deliberately still covers `ready_with_warnings` so that every
+        # existing readiness consumer keeps working (D8).
+        "availability_state": row.get("availability_state"),
+        "ingest_warning_codes": _warning_codes(row.get("ingest_warning_codes_json")),
+        "active_parse_run_id": row.get("active_parse_run_id"),
+        "latest_parse_run_id": row.get("latest_parse_run_id"),
+        # True when a newer attempt exists that has not become the served
+        # version — the UI shows "新版本处理失败；当前仍使用上一可用版本".
+        "has_newer_attempt": bool(
+            str(row.get("latest_parse_run_id") or "").strip()
+            and str(row.get("latest_parse_run_id") or "").strip()
+            != str(row.get("active_parse_run_id") or "").strip()
+        ),
         "graph_status": row.get("graph_status"),
         "graph_domain": row.get("graph_domain"),
         "graph_domain_stale": bool(row.get("graph_domain_stale", False)),
@@ -343,6 +360,16 @@ def _serialize_library_file_row(row: dict[str, Any], *, include_probe: bool = Tr
         "stored_file_exists": stored_file_exists,
         "stored_file_error": stored_file_error,
     }
+
+
+def _warning_codes(raw: Any) -> list[str]:
+    """Normalize `ingest_warning_codes_json` into a plain list for the UI."""
+    from app.core.database import loads_json
+
+    codes = loads_json(raw, []) if not isinstance(raw, list) else raw
+    if not isinstance(codes, list):
+        return []
+    return [str(code) for code in codes if str(code or "").strip()]
 
 
 def _score_duplicate_candidate(row: dict[str, Any]) -> tuple:
@@ -579,7 +606,9 @@ def get_file_or_raise(
     row = fetch_one(
         conn,
         f"""SELECT f.*, kd.doc_id, kd.doc_type, kd.parse_status, kd.index_status,
-                   kd.is_searchable, kd.graph_status
+                   kd.is_searchable, kd.graph_status,
+                   kd.availability_state, kd.ingest_warning_codes_json,
+                   kd.active_parse_run_id, kd.latest_parse_run_id
             FROM files f
             LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
             WHERE f.file_id = %s
@@ -734,6 +763,7 @@ def soft_delete_file(
             if not doc_id:
                 continue
             _delete_remote_doc_indexes(str(doc_id))
+            # Document deletion: explicit all-versions delete (D14).
             execute(conn, "DELETE FROM kb_chunks WHERE doc_id = %s", (doc_id,))
         execute(conn, "DELETE FROM kb_documents WHERE source_file_id = %s", (file_id,))
     execute(
@@ -841,12 +871,6 @@ def reprocess_file(
     _check_write_permission(row, user_id=user_id, is_admin=is_admin)
     if row.get("source_channel") == "chat_artifact":
         raise ValueError("REPROCESS_UNSUPPORTED_FOR_CHAT_ARTIFACT")
-    if row.get("source_channel") == "document_distillation":
-        # This file's index of record is 文档知识 (document_parse_runs +
-        # document_source), not kb_documents. Re-running the generic library
-        # ingest here would build a second, unrelated index over the same bytes.
-        # Re-parsing belongs to the document workbench.
-        raise ValueError("REPROCESS_UNSUPPORTED_FOR_DOCUMENT_KNOWLEDGE")
     stored_path = row["stored_path"]
     structured_runtime_name = first_structured_runtime_file_name([
         str(row.get("original_name") or ""),
@@ -858,14 +882,33 @@ def reprocess_file(
 
     doc = fetch_one(
         conn,
-        "SELECT doc_id, parse_status, index_status FROM kb_documents WHERE source_file_id = %s",
+        """SELECT doc_id, parse_status, index_status, active_parse_run_id, latest_parse_run_id
+             FROM kb_documents WHERE source_file_id = %s""",
         (file_id,),
     )
 
+    if row.get("source_channel") == "document_distillation" and not (
+        doc and (doc.get("active_parse_run_id") or doc.get("latest_parse_run_id"))
+    ):
+        # Pre-convergence, this file's index of record was 文档知识
+        # (document_parse_runs + document_source), so a generic library ingest
+        # would have built a second, unrelated index over the same bytes. Once
+        # the file has a canonical parse run there is only one index left and
+        # reparse is the正常 path; until then it still belongs to the workbench.
+        raise ValueError("REPROCESS_UNSUPPORTED_FOR_DOCUMENT_KNOWLEDGE")
+
     if doc:
-        # Existing doc → reparse semantics (preserve old state on failure)
+        # Existing doc → explicit reparse: a new parse version even when the
+        # bytes and the policy are unchanged (D2), so a fixed parser/builder can
+        # produce a roll-back-able version.
         doc_id = doc["doc_id"]
-        from app.services.kb_service import _check_doc_ingest_lock, _generate_job_id, _sync_enqueue
+        from app.services.kb_service import (
+            IngestEnqueueError,
+            _check_doc_ingest_lock,
+            enqueue_canonical_ingest,
+        )
+        from app.services.document_ingest_contract import OPERATION_REPARSE
+        from app.services.document_ingest_request_service import IngestRequestConflict
 
         if _check_doc_ingest_lock(conn, doc_id):
             raise ValueError("CONFLICT:文档正在处理中，请稍后重试")
@@ -874,30 +917,40 @@ def reprocess_file(
         old_error_row = fetch_one(conn, "SELECT last_parse_error_text FROM kb_documents WHERE doc_id = %s", (doc_id,))
         old_error = (old_error_row or {}).get("last_parse_error_text")
 
-        job_id = _generate_job_id(doc_id, "reprocess")
         execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
-            last_parse_error_text = NULL, active_job_id = %s, status_updated_at = NOW()
-            WHERE doc_id = %s""", (job_id, doc_id))
+            last_parse_error_text = NULL, status_updated_at = NOW()
+            WHERE doc_id = %s""", (doc_id,))
         conn.commit()
 
         try:
-            _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
-        except Exception as exc:
-            # Restore old state
+            result = enqueue_canonical_ingest(
+                conn,
+                doc_id=doc_id,
+                operation_kind=OPERATION_REPARSE,
+                created_by=f"library_reprocess:{user_id}",
+                job_action="reprocess",
+            )
+        except IngestRequestConflict as exc:
+            conn.rollback()
+            raise ValueError("CONFLICT:文档正在处理中，请稍后重试") from exc
+        except IngestEnqueueError:
+            # Restore the previous parse state: the active version is untouched
+            # either way, but the UI must not be left claiming "processing".
             execute(conn, """UPDATE kb_documents SET parse_status = %s, last_parse_error_text = %s,
                 active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
                 (old_parse, old_error, doc_id))
             conn.commit()
-            from app.services.kb_service import IngestEnqueueError
-            raise IngestEnqueueError(doc_id, str(exc)) from exc
+            raise
 
+        deferred = result.get("status") == "deferred"
         return {
             "file_id": file_id,
             "doc_id": doc_id,
-            "index_status": doc["index_status"],
+            "index_status": "ingest_deferred" if deferred else doc["index_status"],
             "parse_status": "pending",
             "is_searchable": False,
             "source_channel": row.get("source_channel"),
+            "ingest_request_id": result.get("request_id"),
         }
     else:
         # No doc → create placeholder + enqueue (new upload semantics)

@@ -644,6 +644,20 @@ def _is_seed_ppi_reference_evidence(item: dict[str, Any]) -> bool:
     )
 
 
+def _evidence_parse_run(item: dict[str, Any]) -> str | None:
+    """D11 version anchor for an outbound evidence citation (None for non-KB)."""
+    from app.services.evidence_version_anchor import anchored_values
+
+    try:
+        parse_run_id, _ = anchored_values(item)
+    except Exception:
+        # A conflicting pair of chunk ids is reported by the persistence path;
+        # the outbound projection degrades to "unversioned" rather than dropping
+        # the whole record.
+        return None
+    return parse_run_id
+
+
 def _project_evidence(items: Any) -> list[dict[str, Any]]:
     projected: list[dict[str, Any]] = []
     if isinstance(items, dict):
@@ -677,6 +691,9 @@ def _project_evidence(items: Any) -> list[dict[str, Any]]:
             "doc_title": doc_title,
             "doc_version": raw_item.get("doc_version"),
             "source_chunk_id": raw_item.get("source_chunk_id") or raw_item.get("chunk_id"),
+            # D11: an external consumer that keeps this citation must be able to
+            # re-open the *same* parse version later, not whatever is active then.
+            "source_parse_run_id": _evidence_parse_run(raw_item),
             "page_no": raw_item.get("page_no"),
             "paragraph_id": raw_item.get("paragraph_id"),
             "section": raw_item.get("section") or raw_item.get("section_title"),

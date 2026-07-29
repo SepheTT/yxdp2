@@ -103,6 +103,12 @@ def ensure_pg_schema(conn: Any | None = None) -> bool:
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_lifecycle ON {table_name}(lifecycle_status);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_file ON {table_name}(file_id) WHERE file_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_scope_case ON {table_name}(source_scope, case_id, case_version);
+    -- Document IR convergence (D10): the full builder text hash (never the
+    -- truncated chunk_text) plus the lease-epoch token that owns the write.
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS text_hash TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS projection_write_token TEXT;
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_doc_run ON {table_name}(source_scope, doc_id, run_id);
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_run_token ON {table_name}(run_id, projection_write_token);
     """
 
     try:
@@ -177,13 +183,17 @@ def upsert_retrieval_chunks(
     INSERT INTO {table_name} (
       chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
       page_no, paragraph_id, chunk_text, chunk_tsv, created_at, updated_at,
-      visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable
+      visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable,
+      text_hash, projection_write_token
     ) VALUES (
       %(chunk_id)s, %(source_scope)s, %(run_id)s, %(case_id)s, %(case_version)s, %(doc_id)s, %(doc_title)s, %(doc_version)s,
       %(page_no)s, %(paragraph_id)s, %(chunk_text)s, to_tsvector('simple', %(chunk_text)s), now(), now(),
-      %(visibility_scope)s, %(owner_user_id)s, %(file_id)s, %(folder_id)s, %(lifecycle_status)s, %(is_searchable)s
+      %(visibility_scope)s, %(owner_user_id)s, %(file_id)s, %(folder_id)s, %(lifecycle_status)s, %(is_searchable)s,
+      %(text_hash)s, %(projection_write_token)s
     )
     ON CONFLICT(chunk_id) DO UPDATE SET
+      text_hash = EXCLUDED.text_hash,
+      projection_write_token = EXCLUDED.projection_write_token,
       source_scope = EXCLUDED.source_scope,
       run_id = EXCLUDED.run_id,
       case_id = EXCLUDED.case_id,
@@ -230,6 +240,11 @@ def upsert_retrieval_chunks(
                 "folder_id": item.get("folder_id") or None,
                 "lifecycle_status": str(item.get("lifecycle_status") or "active"),
                 "is_searchable": bool(item.get("is_searchable", False)),
+                # Computed by the canonical builder over the *full* chunk text;
+                # chunk_text above is truncated for display/transport only, so a
+                # three-way consistency gate must never re-derive it from there.
+                "text_hash": str(item.get("text_hash") or "").strip() or None,
+                "projection_write_token": str(item.get("projection_write_token") or "").strip() or None,
             }
         )
 
@@ -262,11 +277,27 @@ def search_retrieval_chunks_fts(
     case_id: Optional[str] = None,
     case_version: Optional[int] = None,
     doc_ids: Optional[list[str]] = None,
+    doc_run_pairs: Optional[list[tuple[str, str]]] = None,
+    legacy_doc_ids: Optional[list[str]] = None,
     limit: int = 40,
     require_searchable: bool = False,
     conn: Any | None = None,
     deadline_monotonic: float | None = None,
 ) -> list[dict[str, Any]]:
+    """Lexical retrieval.
+
+    KB scope has three mutually exclusive version filters (D9):
+
+    * ``doc_run_pairs`` — canonical documents, matched as exact
+      ``(doc_id, run_id)`` pairs. Passing two independent ``ANY`` sets instead
+      would cross-match one document's id with another document's active run.
+    * ``legacy_doc_ids`` — documents with no canonical active pointer yet; they
+      are matched with ``run_id IS NULL`` so a staged canonical version stays
+      invisible until its pointer flips.
+    * ``doc_ids`` — legacy all-versions call shape, retained only for
+      non-canonical callers; the static consumer gate keeps production KB code
+      off it.
+    """
     if limit <= 0 or not pg_available():
         return []
     if source_scope not in {"case", "kb", "document_source"}:
@@ -320,11 +351,35 @@ def search_retrieval_chunks_fts(
         where_clauses.append("run_id = ANY(%s)")
         params.append(exact_run_ids)
     if source_scope == "kb":
-        ids = [str(item).strip() for item in (doc_ids or []) if str(item).strip()]
-        if not ids:
+        canonical_pairs = [
+            (str(doc).strip(), str(run).strip())
+            for doc, run in (doc_run_pairs or [])
+            if str(doc).strip() and str(run).strip()
+        ]
+        canonical_pairs = list(dict.fromkeys(canonical_pairs))
+        legacy_ids = list(
+            dict.fromkeys(str(item).strip() for item in (legacy_doc_ids or []) if str(item).strip())
+        )
+        all_version_ids = list(
+            dict.fromkeys(str(item).strip() for item in (doc_ids or []) if str(item).strip())
+        )
+        if not canonical_pairs and not legacy_ids and not all_version_ids:
             return []
-        where_clauses.append("doc_id = ANY(%s)")
-        params.append(ids)
+        group_clauses: list[str] = []
+        if canonical_pairs:
+            # (doc_id, run_id) as one composite predicate — never two ANY sets.
+            group_clauses.append(
+                "(doc_id, run_id) IN (SELECT * FROM unnest(%s::text[], %s::text[]))"
+            )
+            params.append([pair[0] for pair in canonical_pairs])
+            params.append([pair[1] for pair in canonical_pairs])
+        if legacy_ids:
+            group_clauses.append("(doc_id = ANY(%s) AND run_id IS NULL)")
+            params.append(legacy_ids)
+        if all_version_ids:
+            group_clauses.append("doc_id = ANY(%s)")
+            params.append(all_version_ids)
+        where_clauses.append("(" + " OR ".join(group_clauses) + ")")
 
     # PR5: push down lifecycle + searchable filters for KB scope
     if require_searchable:
@@ -339,7 +394,7 @@ def search_retrieval_chunks_fts(
             sql = f"""
             SELECT
               chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
-              page_no, paragraph_id, file_id, chunk_text,
+              page_no, paragraph_id, file_id, chunk_text, text_hash, updated_at,
               GREATEST(
                 ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32),
                 CASE WHEN lower(chunk_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
@@ -350,7 +405,7 @@ def search_retrieval_chunks_fts(
                 chunk_tsv @@ to_tsquery('simple', %s)
                 OR lower(chunk_text) LIKE ANY(%s)
               )
-            ORDER BY lexical_score DESC, updated_at DESC
+            ORDER BY lexical_score DESC, updated_at DESC, chunk_id ASC
             LIMIT %s
             """
             params_with_query = [tsquery, like_patterns, *params, tsquery, like_patterns, int(limit)]
@@ -358,11 +413,11 @@ def search_retrieval_chunks_fts(
             sql = f"""
             SELECT
               chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
-              page_no, paragraph_id, file_id, chunk_text,
+              page_no, paragraph_id, file_id, chunk_text, text_hash, updated_at,
               ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32) AS lexical_score
             FROM {table_name}
             WHERE ({where_sql}) AND chunk_tsv @@ to_tsquery('simple', %s)
-            ORDER BY lexical_score DESC, updated_at DESC
+            ORDER BY lexical_score DESC, updated_at DESC, chunk_id ASC
             LIMIT %s
             """
             params_with_query = [tsquery, *params, tsquery, int(limit)]
@@ -370,14 +425,14 @@ def search_retrieval_chunks_fts(
         sql = f"""
         SELECT
           chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
-          page_no, paragraph_id, file_id, chunk_text,
+          page_no, paragraph_id, file_id, chunk_text, text_hash, updated_at,
           CASE
             WHEN position(lower(%s) in lower(chunk_text)) > 0 THEN 0.35
             ELSE 0.05
           END AS lexical_score
         FROM {table_name}
         WHERE ({where_sql})
-        ORDER BY lexical_score DESC, updated_at DESC
+        ORDER BY lexical_score DESC, updated_at DESC, chunk_id ASC
         LIMIT %s
         """
         params_with_query = [lowered, *params, int(limit)]
@@ -419,10 +474,38 @@ def search_retrieval_chunks_fts(
                 "page_no": row.get("page_no"),
                 "paragraph_id": row.get("paragraph_id"),
                 "text": text,
+                "text_hash": row.get("text_hash"),
+                # D15: the union of several pair batches has to be truncated by
+                # the same total key the SQL LIMIT used, or ties get cut apart.
+                "_updated_at": row.get("updated_at"),
                 "_lexical_score": float(row.get("lexical_score") or 0.0),
             }
         )
     return output[:limit]
+
+
+def lexical_candidate_sort_key(hit: dict[str, Any]) -> tuple:
+    """Global stable key matching the SQL ORDER BY (score, updated_at, chunk_id).
+
+    `updated_at` is inverted through a sortable proxy because Python cannot sort
+    a mixed datetime/None column descending in one tuple; missing timestamps sort
+    last, exactly like `NULLS LAST` on a DESC column.
+    """
+    updated_at = hit.get("_updated_at")
+    has_updated = 0 if updated_at is not None else 1
+    return (
+        -float(hit.get("_lexical_score") or 0.0),
+        has_updated,
+        _descending_timestamp_key(updated_at),
+        str(hit.get("chunk_id") or ""),
+    )
+
+
+def _descending_timestamp_key(value: Any) -> float:
+    try:
+        return -float(value.timestamp())
+    except Exception:
+        return 0.0
 
 
 def count_retrieval_chunks(*, source_scope: str | None = None) -> int:
@@ -476,6 +559,123 @@ def delete_retrieval_chunks_by_doc(
     except Exception as exc:
         logger.warning("Failed to delete retrieval_chunks for doc_id=%s: %s", doc_id, exc)
         raise
+
+
+def delete_retrieval_chunks_by_run(
+    run_id: str,
+    *,
+    source_scope: str = "kb",
+    projection_write_token: str | None = None,
+    exclude_token: bool = False,
+    conn: Any | None = None,
+) -> int:
+    """Delete exactly one parse-run projection (D9 step 3 / D14 cleanup).
+
+    With `exclude_token=True` it removes only the rows of *other* lease epochs of
+    the same run, which is how the current owner clears an abandoned staging
+    attempt without touching its own rows or any other version.
+    """
+    run_key = str(run_id or "").strip()
+    if not run_key:
+        raise ValueError("retrieval_run_scope_required")
+    if not pg_available() or not ensure_pg_schema(conn):
+        return 0
+    table_name = _table_name()
+    sql = f"DELETE FROM {table_name} WHERE run_id = %s AND source_scope = %s"
+    params: list[Any] = [run_key, str(source_scope or "kb")]
+    token = str(projection_write_token or "").strip()
+    if token and exclude_token:
+        sql += " AND (projection_write_token IS DISTINCT FROM %s)"
+        params.append(token)
+    elif token:
+        sql += " AND projection_write_token = %s"
+        params.append(token)
+
+    def _run(cursor_conn: Any) -> int:
+        with cursor_conn.cursor() as cur:
+            cur.execute(sql, tuple(params))
+            return cur.rowcount
+
+    if conn is not None:
+        return _run(conn)
+    with _connect() as owned_conn:
+        deleted = _run(owned_conn)
+        owned_conn.commit()
+    return deleted
+
+
+def list_retrieval_chunk_identities_by_run(
+    run_id: str,
+    *,
+    source_scope: str = "kb",
+    projection_write_token: str | None = None,
+    conn: Any | None = None,
+) -> list[dict[str, Any]]:
+    """Exact-run admin read used by the three-way consistency gate (§9.2).
+
+    Deliberately not routed through the normal search path: verification must be
+    able to see staged rows that no ordinary query may return.
+    """
+    run_key = str(run_id or "").strip()
+    if not run_key:
+        return []
+    if not pg_available() or not ensure_pg_schema(conn):
+        return []
+    table_name = _table_name()
+    sql = (
+        f"SELECT chunk_id, text_hash, projection_write_token, is_searchable "
+        f"FROM {table_name} WHERE run_id = %s AND source_scope = %s"
+    )
+    params: list[Any] = [run_key, str(source_scope or "kb")]
+    token = str(projection_write_token or "").strip()
+    if token:
+        sql += " AND projection_write_token = %s"
+        params.append(token)
+
+    def _run(cursor_conn: Any) -> list[dict[str, Any]]:
+        with cursor_conn.cursor() as cur:
+            cur.execute(sql, tuple(params))
+            return list(cur.fetchall() or [])
+
+    if conn is not None:
+        return _run(conn)
+    with _connect() as owned_conn:
+        return _run(owned_conn)
+
+
+def set_retrieval_chunks_searchable_by_run(
+    run_id: str,
+    *,
+    projection_write_token: str,
+    source_scope: str = "kb",
+    searchable: bool = True,
+    conn: Any | None = None,
+) -> int:
+    """Flip one run's staged rows to searchable inside the activation txn (D9)."""
+    run_key = str(run_id or "").strip()
+    token = str(projection_write_token or "").strip()
+    if not run_key or not token:
+        raise ValueError("retrieval_activation_scope_required")
+    if not pg_available() or not ensure_pg_schema(conn):
+        return 0
+    table_name = _table_name()
+    sql = (
+        f"UPDATE {table_name} SET is_searchable = %s, updated_at = now() "
+        f"WHERE run_id = %s AND source_scope = %s AND projection_write_token = %s"
+    )
+    params = (bool(searchable), run_key, str(source_scope or "kb"), token)
+
+    def _run(cursor_conn: Any) -> int:
+        with cursor_conn.cursor() as cur:
+            cur.execute(sql, params)
+            return cur.rowcount
+
+    if conn is not None:
+        return _run(conn)
+    with _connect() as owned_conn:
+        updated = _run(owned_conn)
+        owned_conn.commit()
+    return updated
 
 
 def replace_retrieval_chunks_by_run(

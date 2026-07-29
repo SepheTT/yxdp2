@@ -270,10 +270,33 @@ def _build_evidence_anchors(review_run_id: str, verifier_findings: list[dict[str
                 "source_kind": anchor.get("source_kind"),
                 "source_id": anchor.get("source_id"),
                 "source_chunk_id": anchor.get("source_chunk_id"),
+                # D11: the anchor index is what the compiler and the preview both
+                # read, so the parse version has to survive this projection too.
+                "source_parse_run_id": _qc_evidence_parse_run(anchor),
                 "page_number": anchor.get("page_number"),
                 "quote_text": anchor.get("quote_text"),
             }
     return result
+
+
+def _qc_evidence_parse_run(evidence: dict[str, Any]) -> str | None:
+    """D11: pin the parse version behind a qc_evidence row (None for non-KB)."""
+    from app.services.evidence_version_anchor import anchored_values
+
+    if not isinstance(evidence, dict):
+        return None
+    parse_run_id, _ = anchored_values(evidence)
+    return parse_run_id
+
+
+def _qc_evidence_payload(evidence: dict[str, Any], source: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Mirror the version anchor into evidence_payload so previews stay exact."""
+    from app.services.evidence_version_anchor import version_provenance
+
+    if not isinstance(evidence, dict):
+        return evidence
+    anchor = version_provenance(source if isinstance(source, dict) else evidence)
+    return {**evidence, **anchor} if anchor else dict(evidence)
 
 
 def _build_findings_index(review_run_id: str, verifier_findings: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:

@@ -11,7 +11,7 @@ from typing import Any
 # evidence key:   anchor_owner_kind + source_kind + source_id + page_no
 # artifact key:   artifact_kind + block_count
 FindingKey = tuple[str, str, str, str]
-EvidenceKey = tuple[str, str, str, str]
+EvidenceKey = tuple[str, str, str, str, str]
 ArtifactKey = tuple[str, int]
 
 
@@ -160,6 +160,10 @@ def _evidence_key(row: dict[str, Any]) -> EvidenceKey:
         _str(row.get("anchor_owner_kind")),
         _str(row.get("source_kind")),
         _str(row.get("source_id") or row.get("source_chunk_id") or row.get("kb_chunk_id")),
+        # D11: the parse version is part of the identity. Without it, the same
+        # source id from two different parses would compare as equal and an A/B
+        # run could report "no evidence change" across a reparse.
+        _str(row.get("source_parse_run_id") or row.get("parse_run_id")),
         _str(row.get("page_no")),
     )
 

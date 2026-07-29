@@ -133,8 +133,11 @@ class TestQcFindingPersistence(unittest.TestCase):
         self.assertEqual(evidence_params[2], "source-file-1")
         self.assertEqual(evidence_params[3], "chart-doc-1")
         self.assertEqual(evidence_params[5], "case")
-        self.assertEqual(evidence_params[8], 3)
-        self.assertEqual(evidence_params[9], "病理报告记录。")
+        # D11 inserted source_parse_run_id before page_number; a non-KB
+        # evidence anchors no parse run.
+        self.assertIsNone(evidence_params[8])
+        self.assertEqual(evidence_params[9], 3)
+        self.assertEqual(evidence_params[10], "病理报告记录。")
 
     @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")
@@ -266,7 +269,8 @@ class TestQcFindingPersistence(unittest.TestCase):
         params = evidence_call.args[2]
         self.assertEqual(params[8], "table_cell")
         self.assertEqual(params[9], "file-1:U2hlZXQx:C2")
-        self.assertEqual(json.loads(params[17])["raw_value"], "奥美拉唑")
+        # evidence_links gained source_parse_run_id before provenance_json.
+        self.assertEqual(json.loads(params[18])["raw_value"], "奥美拉唑")
 
     @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")

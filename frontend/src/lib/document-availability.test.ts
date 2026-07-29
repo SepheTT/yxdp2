@@ -1,0 +1,127 @@
+/**
+ * Document availability presentation contract (Phase 6).
+ * Run with: npx tsx src/lib/document-availability.test.ts
+ *
+ * The three rules that this whole file exists to hold:
+ *
+ * 1. availability comes from `availability_state` + `ingest_warning_codes`, never
+ *    from re-reading `index_status`;
+ * 2. `deferred` is its own bucket — it is not "已索引" and not "处理中";
+ * 3. the internal `ingest_deferred` token is never displayed.
+ */
+import assert from "node:assert/strict";
+
+import {
+  availabilityBadge,
+  availabilityBucket,
+  canQueryDocument,
+  canReprocessDocument,
+  countByAvailability,
+  hasNewerFailedAttempt,
+  resolveAvailabilityState,
+  warningMessages,
+} from "./document-availability";
+
+function run() {
+  // ── availability_state wins over index_status ───────────────────────
+  //
+  // This is the load-bearing case: a warned document is deliberately still
+  // index_status='success' so that every readiness/recall consumer keeps
+  // treating it as usable. Deriving the badge from index_status would erase the
+  // warning entirely.
+  assert.equal(
+    resolveAvailabilityState({
+      availability_state: "ready_with_warnings",
+      index_status: "success",
+      is_searchable: true,
+    }),
+    "ready_with_warnings",
+  );
+  assert.equal(availabilityBadge({ availability_state: "ready_with_warnings" }).label, "可用（有降级）");
+  assert.equal(availabilityBadge({ availability_state: "ready_with_warnings" }).tone, "warning");
+
+  // ── deferred is not "已索引" and not "处理中" ─────────────────────────
+  const deferred = availabilityBadge({
+    availability_state: "deferred",
+    index_status: "ingest_deferred",
+    parse_status: "pending",
+  });
+  assert.equal(deferred.label, "索引暂缓");
+  assert.notEqual(deferred.label, "已索引");
+  assert.notEqual(deferred.label, "处理中");
+  // The raw token must never reach the screen.
+  assert.doesNotMatch(deferred.label, /ingest_deferred/);
+  assert.equal(availabilityBucket({ availability_state: "deferred" }), "deferred");
+
+  // A deferred document holds parse_status='pending' by contract, but nothing is
+  // queued — folding it into 处理中 makes a paused deployment look stuck.
+  assert.notEqual(availabilityBucket({ availability_state: "deferred", parse_status: "pending" }), "processing");
+
+  // ── legacy rows with no availability_state ──────────────────────────
+  assert.equal(resolveAvailabilityState({ index_status: "ingest_deferred" }), "deferred");
+  assert.equal(resolveAvailabilityState({ index_status: "success", is_searchable: true }), "ready");
+  assert.equal(resolveAvailabilityState({ index_status: "failed" }), "failed");
+  assert.equal(resolveAvailabilityState({ index_status: "running" }), "processing");
+  assert.equal(resolveAvailabilityState(null), "processing");
+  // An unknown value must not be trusted as ready.
+  assert.equal(resolveAvailabilityState({ availability_state: "totally_new" }), "processing");
+
+  // ── 问文档 gating ────────────────────────────────────────────────────
+  assert.equal(canQueryDocument({ availability_state: "ready" }), true);
+  assert.equal(canQueryDocument({ availability_state: "ready_with_warnings" }), true);
+  assert.equal(canQueryDocument({ availability_state: "processing" }), false);
+  assert.equal(canQueryDocument({ availability_state: "deferred" }), false);
+  assert.equal(canQueryDocument({ availability_state: "failed" }), false);
+
+  // ── reprocess gating ────────────────────────────────────────────────
+  //
+  // Creating a request is exactly what the paused mode exists to prevent, so
+  // the button must be disabled rather than failing on click.
+  assert.equal(canReprocessDocument({ availability_state: "deferred" }), false);
+  assert.equal(canReprocessDocument({ availability_state: "processing" }), false);
+  assert.equal(canReprocessDocument({ availability_state: "ready" }), true);
+  assert.equal(canReprocessDocument({ availability_state: "failed" }), true);
+
+  // ── warnings ────────────────────────────────────────────────────────
+  const messages = warningMessages({
+    availability_state: "ready_with_warnings",
+    ingest_warning_codes: ["ocr_not_authorized", "graph_failed"],
+  });
+  assert.equal(messages.length, 2);
+  assert.ok(messages[0].includes("OCR"));
+  // An unmapped code degrades to the code itself rather than disappearing.
+  assert.deepEqual(
+    warningMessages({ ingest_warning_codes: ["some_future_code"] }),
+    ["some_future_code"],
+  );
+  assert.deepEqual(warningMessages({}), []);
+
+  // ── previous active + latest failed ─────────────────────────────────
+  assert.equal(
+    hasNewerFailedAttempt({ active_parse_run_id: "prun-1", latest_parse_run_id: "prun-2" }),
+    true,
+  );
+  assert.equal(
+    hasNewerFailedAttempt({ active_parse_run_id: "prun-1", latest_parse_run_id: "prun-1" }),
+    false,
+  );
+  // The server-computed flag wins when present.
+  assert.equal(hasNewerFailedAttempt({ has_newer_attempt: false, latest_parse_run_id: "x" }), false);
+
+  // ── the KB admin page's counters ────────────────────────────────────
+  const counts = countByAvailability([
+    { availability_state: "ready" },
+    { availability_state: "ready" },
+    { availability_state: "ready_with_warnings" },
+    { availability_state: "deferred", parse_status: "pending" },
+    { availability_state: "processing" },
+    { availability_state: "failed" },
+  ]);
+  assert.deepEqual(counts, { ready: 2, warning: 1, processing: 1, deferred: 1, failed: 1 });
+  // Deferred must not inflate 处理中.
+  assert.equal(counts.processing, 1);
+
+  console.log("document availability presentation contract: passed");
+}
+
+run();

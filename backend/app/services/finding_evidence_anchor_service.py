@@ -80,6 +80,7 @@ def get_finding_evidence_anchor(
           ev.source_scope,
           ev.source_id,
           ev.source_chunk_id,
+          ev.source_parse_run_id,
           ev.page_no,
           ev.paragraph_id,
           ev.quote_text,
@@ -162,6 +163,10 @@ def get_finding_evidence_anchor(
         "source_kind": source_kind,
         "source_id": source_id,
         "source_chunk_id": row.get("source_chunk_id"),
+        # D11: the anchor payload identifies the exact parse version; a KB
+        # evidence written before the convergence carries NULL and is read by
+        # chunk id alone (legacy branch).
+        "source_parse_run_id": row.get("source_parse_run_id"),
         "page_no": page_no,
         "paragraph_id": row.get("paragraph_id"),
         "quote_text": quote_text,

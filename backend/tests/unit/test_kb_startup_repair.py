@@ -63,25 +63,47 @@ class TestKbStartupRepair(unittest.TestCase):
         enqueue_mock.assert_not_called()
 
     def test_reindex_only_candidate_does_not_require_a_source_file(self) -> None:
+        """Index-only repair is a `projection_repair` request on the pinned run.
+
+        Document IR convergence (D2/§6.3): it re-delivers `doc_id + request_id`
+        and may only replay the projection of the parse run it names, so it can
+        never produce a second parse version for the same document.
+        """
         conn = MagicMock()
+        request_row = {"request_id": "req-9", "source_document_id": "virtual-doc-with-chunks"}
         with patch.object(
             kb_service,
             "fetch_all",
             side_effect=[
                 [],
                 [],
-                [{"doc_id": "virtual-doc-with-chunks"}],
+                [{
+                    "doc_id": "virtual-doc-with-chunks",
+                    "latest_parse_run_id": "prun-1",
+                    "active_parse_run_id": "prun-1",
+                }],
                 [],
             ],
         ), patch.object(kb_service, "_has_repairable_local_source") as source_check, patch.object(
             kb_service, "execute"
+        ), patch(
+            "app.services.document_ingest_request_service.create_ingest_request",
+            return_value=request_row,
+        ) as create_mock, patch(
+            "app.services.document_ingest_request_service.attach_queue_job"
         ), patch.object(kb_service, "_sync_enqueue") as enqueue_mock:
             repaired = kb_service._do_repair(conn)
 
         self.assertEqual(repaired, 1)
         source_check.assert_not_called()
+        create_mock.assert_called_once()
+        self.assertEqual(create_mock.call_args.kwargs["operation_kind"], "projection_repair")
+        self.assertEqual(create_mock.call_args.kwargs["target_parse_run_id"], "prun-1")
         enqueue_mock.assert_called_once()
-        self.assertEqual(enqueue_mock.call_args.args[:2], ("reindex_kb_document", "virtual-doc-with-chunks"))
+        self.assertEqual(
+            enqueue_mock.call_args.args[:3],
+            ("reindex_kb_document", "virtual-doc-with-chunks", "req-9"),
+        )
 
 
 if __name__ == "__main__":

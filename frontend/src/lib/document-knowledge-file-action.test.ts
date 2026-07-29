@@ -3,8 +3,12 @@
  * Run with: npx tsx src/lib/document-knowledge-file-action.test.ts
  *
  * Every resolver state must map to exactly one action, and none of them may
- * offer "建立文档知识" for a document that already exists — that is how a user
- * ends up with two documents for one file.
+ * offer a creation action for a document that already exists — that is how a
+ * user ends up with two documents for one file.
+ *
+ * Since the Document IR convergence there is no manual "建立文档知识" step at
+ * all: uploading already parses and indexes the file, so the remaining action
+ * only opens the optional derivation workspace and must not promise a parse.
  */
 import assert from "node:assert/strict";
 
@@ -15,9 +19,45 @@ import {
 
 function run() {
   const create = getDocumentKnowledgeFileAction({ status: "unlinked" });
-  assert.equal(create.label, "建立文档知识");
+  assert.equal(create.label, "开始文档整理");
   assert.equal(create.kind, "create");
   assert.equal(create.disabled, false);
+  // The primary "建立文档知识" action is gone: it would promise a parse that
+  // already happened automatically on upload.
+  assert.notEqual(create.label, "建立文档知识");
+
+  // An unlinked file whose canonical ingest has not produced a served version
+  // must not offer 整理 at all — there is nothing to derive from yet, and the
+  // label has to say what is actually happening.
+  const stillParsing = getDocumentKnowledgeFileAction({
+    status: "unlinked",
+    availability: "processing",
+  });
+  assert.equal(stillParsing.label, "正在自动解析");
+  assert.equal(stillParsing.disabled, true);
+
+  // Deferred is not "processing": nothing is queued, and it must never read as
+  // indexed or as merely slow.
+  const deferred = getDocumentKnowledgeFileAction({
+    status: "unlinked",
+    availability: "deferred",
+  });
+  assert.equal(deferred.label, "索引暂缓");
+  assert.equal(deferred.disabled, true);
+  assert.ok(deferred.hint && deferred.hint.includes("暂缓"));
+
+  const failedParse = getDocumentKnowledgeFileAction({
+    status: "unlinked",
+    availability: "failed",
+  });
+  assert.equal(failedParse.disabled, true);
+
+  // A served document — with or without warnings — can be organised.
+  for (const availability of ["ready", "ready_with_warnings"] as const) {
+    const usable = getDocumentKnowledgeFileAction({ status: "unlinked", availability });
+    assert.equal(usable.kind, "create");
+    assert.equal(usable.disabled, false);
+  }
 
   assert.equal(getDocumentKnowledgeFileAction({ status: "ready" }).label, "打开文档知识");
   assert.equal(getDocumentKnowledgeFileAction({ status: "ready" }).kind, "open");
@@ -38,6 +78,7 @@ function run() {
   const orphan = getDocumentKnowledgeFileAction({ status: "identity_only_orphan" });
   assert.equal(orphan.kind, "recover");
   assert.notEqual(orphan.label, "建立文档知识");
+  assert.notEqual(orphan.label, "开始文档整理");
 
   for (const status of ["identity_unproven", "ambiguous"] as const) {
     const blocked = getDocumentKnowledgeFileAction({ status });

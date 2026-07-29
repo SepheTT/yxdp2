@@ -1858,6 +1858,14 @@ export type KbDocument = {
   parse_strategy?: "fast" | "vlm_ocr" | "force_vlm_ocr" | null;
   last_parse_error_text?: string | null;
   last_index_error_text?: string | null;
+  // Document IR convergence: availability and version pointers. `index_status`
+  // keeps its historical vocabulary (its 'success' still covers
+  // ready_with_warnings), so the UI reads these instead.
+  availability_state?: DocumentAvailabilityState | null;
+  ingest_warning_codes?: string[];
+  active_parse_run_id?: string | null;
+  latest_parse_run_id?: string | null;
+  has_newer_attempt?: boolean;
 };
 
 export type SandboxRunPayload = {
@@ -6714,6 +6722,32 @@ export const STUDIO_AI_CREATE_API = `${API_BASE}/skill-studio/ai-create/messages
 
 // ─── Library Files & Folders ─────────────────────────────────────────
 
+/**
+ * How usable a document's *served* index is right now.
+ *
+ * This is deliberately separate from `index_status`, whose `'success'` still
+ * covers `ready_with_warnings` so that every existing readiness/recall consumer
+ * keeps treating a warned document as usable. The UI must read availability and
+ * warning codes from these fields and never re-derive them from `index_status`,
+ * and must never write a display word back into `index_status`.
+ *
+ * - `processing` — an ingest is in flight
+ * - `ready` — served, no caveats
+ * - `ready_with_warnings` — served, but something degraded (e.g. table
+ *   structure was never verified because OCR is not authorized)
+ * - `deferred` — accepted but intentionally not queued (ingest is paused)
+ * - `failed` — terminal failure with no previously served version
+ */
+export type DocumentAvailabilityState =
+  | "processing"
+  | "ready"
+  | "ready_with_warnings"
+  | "deferred"
+  | "failed";
+
+/** `index_status` value reserved for the paused/deferred contract. */
+export const INDEX_STATUS_INGEST_DEFERRED = "ingest_deferred";
+
 export type LibraryFile = {
   file_id: string;
   original_name: string;
@@ -6729,6 +6763,11 @@ export type LibraryFile = {
   parse_status: string | null;
   index_status: string | null;
   is_searchable: boolean;
+  availability_state?: DocumentAvailabilityState | null;
+  ingest_warning_codes?: string[];
+  active_parse_run_id?: string | null;
+  latest_parse_run_id?: string | null;
+  has_newer_attempt?: boolean;
   graph_status: string | null;
   storage_backend?: "local" | "virtual" | "s3" | "oss" | "minio" | string | null;
   storage_key?: string | null;
@@ -9177,6 +9216,17 @@ export type DocumentSourceIdentity = {
   parse_status: string;
   source_index_status: "ready" | "failed";
   source_chunk_count: number;
+  /** The canonical document this parse belongs to, once it has been rebuilt. */
+  source_document_id?: string | null;
+  /** The version the canonical document is currently *serving*. */
+  canonical_active_parse_run_id?: string | null;
+  /**
+   * True when this parse run is the served canonical version. A rebuilt
+   * document answers from the canonical KB projection and has no
+   * `document_source` chunks, so `source_chunk_count` alone would report it as
+   * broken.
+   */
+  canonical_source_ready?: boolean;
 };
 
 export type TargetedScopeNode = {

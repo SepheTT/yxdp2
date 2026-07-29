@@ -45,6 +45,12 @@ import {
   reparseKbDocument,
   uploadKbLibraryDocuments,
 } from "@/lib/api";
+import {
+  availabilityBadge,
+  canReprocessDocument,
+  countByAvailability,
+  warningMessages,
+} from "@/lib/document-availability";
 import { Header } from "@/components/layout/header";
 import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
 import { Main } from "@/components/layout/main";
@@ -220,6 +226,11 @@ export default function KbPage(): JSX.Element {
   }
 
   function isDocLocked(doc: KbDocument): boolean {
+    // Deferred documents carry `parse_status='pending'` by contract but nothing
+    // is queued for them. They are locked for a different reason: creating a
+    // request is exactly what the paused mode exists to prevent, so 重解析 /
+    // 重建索引 must stay disabled until ingest is resumed.
+    if (!canReprocessDocument(doc)) return true;
     return (
       doc.parse_status === "pending" ||
       doc.parse_status === "running" ||
@@ -233,18 +244,15 @@ export default function KbPage(): JSX.Element {
     const start = (docPage - 1) * docPageSize;
     return documents.slice(start, start + docPageSize);
   }, [documents, docPage, docPageSize]);
-  const readyCount = useMemo(
-    () => documents.filter((doc) => doc.parse_status === "success" && doc.index_status === "success").length,
-    [documents],
-  );
-  const processingCount = useMemo(
-    () => documents.filter((doc) => ["pending", "running", "queued"].includes(doc.parse_status) || ["queued", "running"].includes(doc.index_status)).length,
-    [documents],
-  );
-  const failedCount = useMemo(
-    () => documents.filter((doc) => doc.parse_status === "failed" || doc.index_status === "failed").length,
-    [documents],
-  );
+  // Availability buckets, not raw status buckets. `deferred` gets its own count:
+  // it holds `parse_status='pending'` by contract, so folding it into 处理中
+  // would make a deliberately paused deployment look like a stuck queue.
+  const availabilityCounts = useMemo(() => countByAvailability(documents), [documents]);
+  const readyCount = availabilityCounts.ready;
+  const warningCount = availabilityCounts.warning;
+  const processingCount = availabilityCounts.processing;
+  const deferredCount = availabilityCounts.deferred;
+  const failedCount = availabilityCounts.failed;
   const boundCount = useMemo(
     () => documents.filter((doc) => (doc.bound_skill_count || doc.bound_skills?.length || 0) > 0).length,
     [documents],
@@ -268,7 +276,7 @@ export default function KbPage(): JSX.Element {
                 ) : null}
               </div>
 
-              <div className="grid gap-1.5 sm:grid-cols-2 xl:min-w-[608px] xl:grid-cols-4">
+              <div className="grid gap-1.5 sm:grid-cols-2 xl:min-w-[608px] xl:grid-cols-3">
                 <MetricCard
                   label="已可检索"
                   value={String(readyCount)}
@@ -276,9 +284,19 @@ export default function KbPage(): JSX.Element {
                   tone="success"
                 />
                 <MetricCard
+                  label="可用（有降级）"
+                  value={String(warningCount)}
+                  hint="正文可检索，但有降级项（例如表格结构未验证），绑定前请确认是否够用。"
+                />
+                <MetricCard
                   label="处理中"
                   value={String(processingCount)}
                   hint="仍在解析或索引，建议先观察队列进度。"
+                />
+                <MetricCard
+                  label="索引暂缓"
+                  value={String(deferredCount)}
+                  hint="已接收但未入队：索引处于暂缓模式，恢复后才会自动处理，其间不能重解析。"
                 />
                 <MetricCard
                   label="需要修复"
@@ -570,20 +588,39 @@ export default function KbPage(): JSX.Element {
                                   </TooltipContent>
                                 ) : null}
                               </Tooltip>
+                              {/* Availability, not the raw `index_status`
+                                  value: `ingest_deferred` is an internal token
+                                  and must never reach the screen, and
+                                  `success` alone would hide a degraded
+                                  (ready_with_warnings) document. */}
                               <Tooltip>
                                 <TooltipTrigger asChild>
                                   <span>
                                     <Badge
-                                      variant={record.index_status === "failed" ? "danger" : record.index_status === "success" ? "success" : "secondary"}
+                                      variant={
+                                        availabilityBadge(record).tone === "failed"
+                                          ? "danger"
+                                          : availabilityBadge(record).tone === "ready"
+                                            ? "success"
+                                            : availabilityBadge(record).tone === "warning"
+                                              ? "warning"
+                                              : "secondary"
+                                      }
                                       className="cursor-default text-xs"
+                                      data-testid={`kb-availability-${availabilityBadge(record).state}`}
                                     >
-                                      {record.index_status}
+                                      {availabilityBadge(record).label}
                                     </Badge>
                                   </span>
                                 </TooltipTrigger>
-                                {record.last_index_error_text ? (
+                                {record.last_index_error_text || warningMessages(record).length > 0 ? (
                                   <TooltipContent className="max-w-xs">
-                                    <p className="text-xs">{record.last_index_error_text}</p>
+                                    {record.last_index_error_text ? (
+                                      <p className="text-xs">{record.last_index_error_text}</p>
+                                    ) : null}
+                                    {warningMessages(record).map((message) => (
+                                      <p key={message} className="text-xs">{message}</p>
+                                    ))}
                                   </TooltipContent>
                                 ) : null}
                               </Tooltip>

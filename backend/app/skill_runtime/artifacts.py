@@ -354,7 +354,13 @@ def _persist_artifact_block_evidence(conn: Any, *, artifact_id: str, content: di
         block_id = str(section.get("section_id") or section.get("id") or f"sections[{section_index - 1}]")
         evidences = _section_evidence(section)
         for evidence_index, evidence in enumerate(evidences, start=1):
+            from app.services.evidence_version_anchor import anchored_values
+
+            # D11: artifact-block evidence carries the same parse-version anchor.
+            source_parse_run_id, version_anchor = anchored_values(evidence)
             provenance = evidence.get("provenance")
+            if version_anchor:
+                provenance = {**(provenance if isinstance(provenance, dict) else {}), **version_anchor}
             provenance_json = json.dumps(provenance, ensure_ascii=False) if isinstance(provenance, dict) else None
             block_evidence_id = f"{artifact_id}::block::{section_index}::evidence::{evidence_index}"
             evidence_id = f"{block_evidence_id}::link"
@@ -366,9 +372,9 @@ def _persist_artifact_block_evidence(conn: Any, *, artifact_id: str, content: di
                   evidence_id, finding_id, doc_title, doc_version, page_no,
                   paragraph_id, quote_text, source_scope, source_kind, source_id,
                   source_chunk_id, retrieval_score, is_cross_domain, source_subkind,
-                  chart_document_id, chart_section_id, kb_chunk_id, provenance_json,
-                  anchor_owner_kind, anchor_owner_id, created_at
-                ) VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                  chart_document_id, chart_section_id, kb_chunk_id, source_parse_run_id,
+                  provenance_json, anchor_owner_kind, anchor_owner_id, created_at
+                ) VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     evidence_id,
@@ -387,6 +393,7 @@ def _persist_artifact_block_evidence(conn: Any, *, artifact_id: str, content: di
                     evidence.get("chart_document_id"),
                     evidence.get("chart_section_id"),
                     evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
+                    source_parse_run_id,
                     provenance_json,
                     "artifact_block",
                     block_evidence_id,

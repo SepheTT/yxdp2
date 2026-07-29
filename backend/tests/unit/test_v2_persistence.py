@@ -349,7 +349,9 @@ class PersistV2FindingsTests(unittest.TestCase):
         self.assertEqual(qc_evidence_params[2], "sf-1")
         self.assertEqual(qc_evidence_params[3], "cdoc-1")
         self.assertEqual(qc_evidence_params[4], "csec-1")
-        self.assertEqual(qc_evidence_params[8], 4)
+        # D11 inserted source_parse_run_id at index 8, before page_number.
+        self.assertIsNone(qc_evidence_params[8])
+        self.assertEqual(qc_evidence_params[9], 4)
 
         manifest_params = next(
             call.args[2] for call in mock_execute.call_args_list

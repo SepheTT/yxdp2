@@ -34,6 +34,12 @@ import {
   getDocumentKnowledgeFileAction,
   type DocumentKnowledgeFileAction,
 } from "@/lib/document-distillation-workbench";
+import {
+  availabilityBadge,
+  canReprocessDocument,
+  hasNewerFailedAttempt,
+  warningMessages,
+} from "@/lib/document-availability";
 import type {
   FileReferences,
   LibraryFile,
@@ -243,10 +249,18 @@ export default function FileDetailPanel({
   const isSystemKbFile = file.source_channel === "system_kb_upload";
   const supportsArchive = !isSystemKbFile && file.source_channel !== "chat_upload" && file.source_channel !== "chat_artifact";
   const isDocumentKnowledgeSourceFile = file.source_channel === "document_distillation";
-  // Rebuilding the 资料库 index is meaningless for a file whose index of record
-  // is 文档知识; re-parsing there belongs to the document workbench.
+  const availability = availabilityBadge(file);
+  const ingestWarnings = warningMessages(file);
+  const showsNewerFailedAttempt =
+    hasNewerFailedAttempt(file) && availability.state !== "processing";
+  // Rebuilding is meaningless for a 文档知识 source file that has not been
+  // converged yet (its index of record is still the workbench), and it is
+  // deliberately unavailable while deferred: creating a request is exactly what
+  // the paused mode exists to prevent.
   const supportsReprocess =
-    file.source_channel !== "chat_artifact" && !isDocumentKnowledgeSourceFile;
+    file.source_channel !== "chat_artifact"
+    && (!isDocumentKnowledgeSourceFile || !!file.active_parse_run_id)
+    && canReprocessDocument(file);
   const sourceFileKnownUnavailable = file.stored_file_exists === false || !!file.stored_file_error;
   const sourceFileAvailable = !sourceFileKnownUnavailable;
   const chunkPreviewAvailable = !!file.doc_id;
@@ -276,6 +290,9 @@ export default function FileDetailPanel({
         status: knowledgeStatus,
         runState: refs?.document_knowledge_run_state ?? null,
         sourceFileAvailable,
+        // Parsing is automatic now, so an unlinked file's action reflects the
+        // canonical document's state instead of offering a manual build.
+        availability: availability.state,
       })
     : null;
   // `ready` is the one state whose action label ("打开文档知识") says nothing about
@@ -288,6 +305,11 @@ export default function FileDetailPanel({
   // The 原文切片 are the document's processed source text — what 文档问答 reads.
   // Readiness, not the upload channel, decides whether they can be opened: a
   // 文档知识 built from an ordinary 资料库 upload has exactly the same slices.
+  // Deliberately *not* gated on this library file's `availability_state`: a
+  // 文档知识 source file may have no kb_documents row at all, so its own KB
+  // availability says nothing about whether the 原文 is readable. The backend's
+  // `ready` relationship already means "a served source projection exists" —
+  // canonical active run or, until rebuild, the legacy document_source chunks.
   const sourceChunksAvailable = knowledgeStatus === "ready" && !!knowledgeDocumentId;
   const hasDocumentKnowledge = (refs?.document_knowledge_count ?? 0) > 0;
   const nonCascadeNotice = hasDocumentKnowledge
@@ -354,11 +376,37 @@ export default function FileDetailPanel({
             </dd>
 
             <dt className="text-muted-foreground text-badge">资料库索引状态</dt>
-            <dd>
+            <dd className="space-y-1">
               {hasLibraryIndex ? (
-                <Badge variant={statusBadgeVariant(file.index_status)} className="text-badge px-1.5 py-0 h-5">
-                  {file.index_status || "-"}
-                </Badge>
+                <>
+                  {/* Driven by availability_state, never by index_status: a
+                      warned document is still index_status='success' by design,
+                      and the raw `ingest_deferred` token is never rendered. */}
+                  <Badge
+                    variant={statusBadgeVariant(availability.tone)}
+                    className="text-badge px-1.5 py-0 h-5"
+                    data-testid="availability-badge"
+                  >
+                    {availability.label}
+                  </Badge>
+                  {availability.state === "deferred" ? (
+                    <div className="text-[11px] leading-5 text-muted-foreground">
+                      已接收，索引暂缓；恢复后会自动处理。
+                    </div>
+                  ) : null}
+                  {ingestWarnings.length > 0 ? (
+                    <ul className="text-[11px] leading-5 text-muted-foreground list-disc pl-4">
+                      {ingestWarnings.map((message) => (
+                        <li key={message}>{message}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {showsNewerFailedAttempt ? (
+                    <div className="text-[11px] leading-5 text-muted-foreground">
+                      新版本处理未完成；当前仍使用上一可用版本。
+                    </div>
+                  ) : null}
+                </>
               ) : (
                 <span className="text-caption-light text-muted-foreground">未建立资料库索引</span>
               )}

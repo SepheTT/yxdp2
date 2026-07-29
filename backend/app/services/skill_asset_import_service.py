@@ -1197,7 +1197,12 @@ def _enqueue_imported_kb_docs(conn: Any, result: Mapping[str, Any]) -> list[str]
     if not doc_ids:
         return []
 
-    from app.services.kb_service import _generate_job_id, _sync_enqueue
+    # Asset import is a canonical ingest entry point like any other (Phase 3.2):
+    # it persists a request first and delivers `doc_id + request_id`, so a
+    # replayed delivery resolves to the same request instead of a second parse.
+    from app.services.document_ingest_contract import OPERATION_ENSURE
+    from app.services.document_ingest_request_service import IngestRequestConflict
+    from app.services.kb_service import enqueue_canonical_ingest
 
     warnings: list[str] = []
     for doc_id in doc_ids:
@@ -1213,38 +1218,22 @@ def _enqueue_imported_kb_docs(conn: Any, result: Mapping[str, Any]) -> list[str]
             continue
         if str(row.get("active_job_id") or "").strip():
             continue
-        job_id = _generate_job_id(doc_id, "asset-import")
         try:
-            execute(
+            enqueue_canonical_ingest(
                 conn,
-                """
-                UPDATE kb_documents
-                SET active_job_id = %s,
-                    status_updated_at = NOW()
-                WHERE doc_id = %s
-                  AND index_status = 'pending'
-                  AND active_job_id IS NULL
-                """,
-                (job_id, doc_id),
+                doc_id=doc_id,
+                operation_kind=OPERATION_ENSURE,
+                created_by="skill_asset_import",
+                job_action="asset-import",
             )
-            conn.commit()
-            _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
+        except IngestRequestConflict:
+            # Another request already owns this document; it will be indexed by
+            # that request, so this import must not create a second version.
+            conn.rollback()
+            continue
         except Exception as exc:  # noqa: BLE001
-            try:
-                execute(
-                    conn,
-                    """
-                    UPDATE kb_documents
-                    SET active_job_id = NULL,
-                        status_updated_at = NOW()
-                    WHERE doc_id = %s
-                      AND active_job_id = %s
-                    """,
-                    (doc_id, job_id),
-                )
-                conn.commit()
-            except Exception:
-                logger.warning("Failed to clear failed import KB enqueue job id", exc_info=True)
+            # enqueue_canonical_ingest already compensated the request row and
+            # cleared active_job_id; only the import warning is left to record.
             warnings.append(f"imported KB enqueue failed: {doc_id}: {exc}")
     return warnings
 

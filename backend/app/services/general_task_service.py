@@ -3085,12 +3085,20 @@ def _build_skill_runtime_tools(
                 "SELECT doc_id FROM kb_documents WHERE source_file_id = %s AND is_searchable = TRUE",
                 (fid,))
             if doc_row:
+                from app.services.document_version_scope_service import active_version_predicate
+
+                # D14: the document's full text is the active parse version's
+                # chunks; a staged version must stay invisible here.
+                _active = active_version_predicate(alias="kc")
                 total_row = fetch_one(conn,
-                    "SELECT COUNT(*) AS cnt FROM kb_chunks WHERE doc_id = %s",
+                    f"SELECT COUNT(*) AS cnt FROM kb_chunks kc WHERE kc.doc_id = %s AND {_active}",
                     (doc_row["doc_id"],))
                 total_chunks = (total_row or {}).get("cnt", 0)
 
-                query = "SELECT chunk_order, chunk_text FROM kb_chunks WHERE doc_id = %s"
+                query = (
+                    f"SELECT kc.chunk_order, kc.chunk_text FROM kb_chunks kc "
+                    f"WHERE kc.doc_id = %s AND {_active}"
+                )
                 params: list = [doc_row["doc_id"]]
                 if chunk_start is not None and chunk_end is not None:
                     query += " AND chunk_order >= %s AND chunk_order <= %s"

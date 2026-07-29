@@ -42,33 +42,33 @@ def enqueue_library_ingest(
     Returns index_status: 'pending' (kept as-is for existing UI compatibility).
     Raises IngestEnqueueError if enqueue fails.
     """
-    from app.services.kb_service import _generate_job_id, _sync_enqueue, IngestEnqueueError
-
-    job_id = _generate_job_id(doc_id, "lib-ingest")
-    # Keep index_status='pending' (not 'queued') — existing library UI only recognizes
-    # pending/running as in-flight states. The worker will set 'running' when it starts.
-    execute(
-        conn,
-        """UPDATE kb_documents SET active_job_id = %s,
-           status_updated_at = NOW() WHERE doc_id = %s AND index_status = 'pending'""",
-        (job_id, doc_id),
-    )
-    conn.commit()
+    from app.services import document_ingest_contract as contract
+    from app.services.kb_service import IngestEnqueueError, enqueue_canonical_ingest
 
     try:
-        _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
-        return "pending"
-    except Exception as exc:
-        logger.error("ARQ enqueue failed for doc %s, marking as failed: %s", doc_id, exc)
+        result = enqueue_canonical_ingest(
+            conn,
+            doc_id=doc_id,
+            operation_kind=contract.OPERATION_ENSURE,
+            created_by="library_upload",
+            job_action="lib-ingest",
+        )
+    except IngestEnqueueError:
+        # The request row already carries failed(queue_unavailable); the document
+        # keeps its own state so the UI can offer a retry.
         execute(
             conn,
             """UPDATE kb_documents SET parse_status = 'failed', index_status = 'failed',
+               availability_state = 'failed',
                active_job_id = NULL, last_parse_error_text = %s, status_updated_at = NOW()
                WHERE doc_id = %s""",
             ("任务队列不可用", doc_id),
         )
         conn.commit()
-        raise IngestEnqueueError(doc_id, str(exc)) from exc
+        raise
+    if result.get("status") == "deferred":
+        return "ingest_deferred"
+    return "pending"
 
 
 def _is_worker_alive() -> bool:

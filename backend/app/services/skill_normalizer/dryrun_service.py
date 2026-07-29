@@ -190,6 +190,9 @@ def _policy_kb_scope_sql() -> str:
         f"WHERE (kc.kb_chunk_id = ev.kb_chunk_id "
         f"OR kc.kb_chunk_id = ev.source_chunk_id "
         f"OR (LOWER(COALESCE(ev.source_kind, '')) = 'kb_chunk' AND kc.kb_chunk_id = ev.source_id)) "
+        # D14: exact version when the evidence is anchored; legacy rows that
+        # carry no parse run keep resolving by chunk id alone.
+        f"AND (ev.source_parse_run_id IS NULL OR kc.parse_run_id = ev.source_parse_run_id) "
         f"AND {policy_doc_predicate}"
         f"))) "
     )

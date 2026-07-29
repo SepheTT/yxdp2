@@ -188,9 +188,9 @@ def _insert_qc_evidence(conn, payload: ReportPayload) -> list[str]:
             INSERT INTO qc_evidence(
               qc_evidence_id, qc_finding_id, source_file_id,
               chart_document_id, chart_section_id, source_kind,
-              source_id, source_chunk_id, page_number, quote_text,
+              source_id, source_chunk_id, source_parse_run_id, page_number, quote_text,
               evidence_payload, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
             """,
             (
                 qc_evidence_id,
@@ -201,9 +201,10 @@ def _insert_qc_evidence(conn, payload: ReportPayload) -> list[str]:
                 row.get("source_kind"),
                 row.get("source_id"),
                 row.get("source_chunk_id"),
+                _qc_evidence_parse_run(row),
                 row.get("page_number"),
                 row.get("quote_text"),
-                _dumps(row.get("evidence_payload") or row),
+                _dumps(_qc_evidence_payload(row.get("evidence_payload") or row, row)),
                 now,
             ),
         )
@@ -316,3 +317,23 @@ def _maybe_transaction(conn) -> Iterator[None]:
             yield
     else:
         yield
+
+
+def _qc_evidence_parse_run(evidence: dict) -> str | None:
+    """D11: pin the parse version behind a qc_evidence row (None for non-KB)."""
+    from app.services.evidence_version_anchor import anchored_values
+
+    if not isinstance(evidence, dict):
+        return None
+    parse_run_id, _ = anchored_values(evidence)
+    return parse_run_id
+
+
+def _qc_evidence_payload(evidence: dict, source: dict | None = None) -> dict:
+    """Mirror the version anchor into evidence_payload so previews stay exact."""
+    from app.services.evidence_version_anchor import version_provenance
+
+    if not isinstance(evidence, dict):
+        return evidence
+    anchor = version_provenance(source if isinstance(source, dict) else evidence)
+    return {**evidence, **anchor} if anchor else evidence

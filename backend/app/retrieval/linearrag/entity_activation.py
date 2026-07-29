@@ -12,6 +12,10 @@ from app.core.database import fetch_all
 from app.retrieval.linearrag import BACKFILL_EMPTY_SENTINEL
 from app.retrieval.linearrag.drug_normalizer import extract_drug_aliases_from_query, normalize_query_drug_terms
 from app.retrieval.linearrag.medical_ner import extract_entities
+from app.services.document_version_scope_service import (
+    kb_chunk_version_filter,
+    resolve_document_version_scope,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -67,8 +71,12 @@ def activate_entities(
         # Use raw query tokens as fallback
         query_terms = [query.strip().lower()]
 
-    # Build doc_ids placeholder
-    placeholders = ",".join(["%s"] * len(doc_ids))
+    # D14: entities are read from each document's *active* parse run only, so a
+    # staged rebuild cannot activate entities that no reader can cite yet.
+    scope = resolve_document_version_scope(conn, doc_ids)
+    if scope.is_empty():
+        return {}, None
+    version_filter, version_params = kb_chunk_version_filter(scope, alias="trigraph_entities")
 
     # Step 2: Exact match (on entity_text AND canonical_name)
     activated: dict[str, float] = {}
@@ -77,9 +85,9 @@ def activate_entities(
             conn,
             f"""SELECT entity_id, entity_text, entity_type
                 FROM trigraph_entities
-                WHERE doc_id IN ({placeholders})
+                WHERE {version_filter}
                   AND (lower(entity_text) = %s OR lower(canonical_name) = %s)""",
-            (*doc_ids, term, term),
+            (*version_params, term, term),
         )
         for row in rows:
             eid = str(row["entity_id"])
@@ -93,9 +101,9 @@ def activate_entities(
                 conn,
                 f"""SELECT entity_id, entity_text, entity_type
                     FROM trigraph_entities
-                    WHERE doc_id IN ({placeholders})
+                    WHERE {version_filter}
                       AND (lower(entity_text) LIKE %s OR lower(canonical_name) LIKE %s)""",
-                (*doc_ids, like_pattern, like_pattern),
+                (*version_params, like_pattern, like_pattern),
             )
             for row in rows:
                 eid = str(row["entity_id"])
@@ -104,13 +112,15 @@ def activate_entities(
     # Step 4: Semantic fallback (if still nothing)
     embed_status: str | None = None
     if not activated:
-        embed_status = _semantic_activation(conn, query=query, doc_ids=doc_ids, activated=activated)
+        embed_status = _semantic_activation(
+            conn, query=query, doc_ids=doc_ids, activated=activated, scope=scope
+        )
 
     # Step 5: Iterative propagation through mention co-occurrence
     if activated:
         activated = _propagate_activation(
             conn, activated=activated, doc_ids=doc_ids,
-            max_rounds=max_rounds, decay=0.6,
+            max_rounds=max_rounds, decay=0.6, scope=scope,
         )
 
     # Filter by threshold
@@ -124,6 +134,7 @@ def _semantic_activation(
     query: str,
     doc_ids: list[str],
     activated: dict[str, float],
+    scope: Any | None = None,
 ) -> str | None:
     """Try semantic matching via embeddings. Returns embed_status.
 
@@ -132,17 +143,20 @@ def _semantic_activation(
     Hash-embedding detection: if embed_texts silently fell back to _hash_embed,
     we detect it and skip activation (avoids false semantic matches).
     """
-    placeholders = ",".join(["%s"] * len(doc_ids))
+    scope = scope if scope is not None else resolve_document_version_scope(conn, doc_ids)
+    if scope.is_empty():
+        return None
+    version_filter, version_params = kb_chunk_version_filter(scope, alias="trigraph_entities")
 
     # Fetch candidate entities (limited, exclude backfill sentinels)
     candidates = fetch_all(
         conn,
         f"""SELECT entity_id, entity_text
             FROM trigraph_entities
-            WHERE doc_id IN ({placeholders})
+            WHERE {version_filter}
               AND entity_type != %s
             LIMIT %s""",
-        (*doc_ids, BACKFILL_EMPTY_SENTINEL, _SEMANTIC_CANDIDATE_LIMIT),
+        (*version_params, BACKFILL_EMPTY_SENTINEL, _SEMANTIC_CANDIDATE_LIMIT),
     )
     if not candidates:
         return None
@@ -217,9 +231,13 @@ def _propagate_activation(
     doc_ids: list[str],
     max_rounds: int,
     decay: float,
+    scope: Any | None = None,
 ) -> dict[str, float]:
     """Propagate activation through mention co-occurrence edges."""
-    placeholders = ",".join(["%s"] * len(doc_ids))
+    scope = scope if scope is not None else resolve_document_version_scope(conn, doc_ids)
+    if scope.is_empty():
+        return activated
+    version_filter, version_params = kb_chunk_version_filter(scope, alias="e1")
 
     for round_idx in range(max_rounds):
         round_decay = decay ** (round_idx + 1)
@@ -239,9 +257,9 @@ def _propagate_activation(
                 JOIN trigraph_edges e2 ON e1.source_id = e2.source_id
                     AND e1.edge_type = 'mention' AND e2.edge_type = 'mention'
                     AND e1.entity_id != e2.entity_id
-                WHERE e1.doc_id IN ({placeholders})
+                WHERE {version_filter}
                     AND e1.entity_id IN ({eid_placeholders})""",
-            (*doc_ids, *current_ids),
+            (*version_params, *current_ids),
         )
 
         for row in rows:

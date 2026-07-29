@@ -318,6 +318,30 @@ def persist_parse_run(
             now,
         ),
     )
+    persist_document_ir_rows(
+        conn,
+        parse_run_id=parse_run_id,
+        document_ir=document_ir,
+        coverage_ledger=coverage_ledger,
+        now=now,
+    )
+    return fetch_one(conn, "SELECT * FROM document_parse_runs WHERE parse_run_id=%s", (parse_run_id,)) or {}
+
+
+def persist_document_ir_rows(
+    conn: Any,
+    *,
+    parse_run_id: str,
+    document_ir: dict[str, Any],
+    coverage_ledger: dict[str, Any],
+    now: str | None = None,
+) -> None:
+    """Write the DB structure records of one parse run (blocks/tables/cells/coverage).
+
+    Shared by the legacy distillation writer and the canonical ingest writer so
+    both produce byte-identical structure rows from the same IR.
+    """
+    now = now or utc_now_iso()
     for block in document_ir.get("blocks") or []:
         execute(
             conn,
@@ -413,7 +437,6 @@ def persist_parse_run(
                 now,
             ),
         )
-    return fetch_one(conn, "SELECT * FROM document_parse_runs WHERE parse_run_id=%s", (parse_run_id,)) or {}
 
 
 def _row_id(prefix: str, *parts: Any) -> str:

@@ -30,7 +30,8 @@ def _set_projected_version_searchable(conn: Any, version_id: str, searchable: bo
 
     table_name = get_retrieval_chunks_table()
     if searchable:
-        chunk_count = int((fetch_one(conn, "SELECT COUNT(*) AS n FROM kb_chunks WHERE doc_id=%s", (doc_id,)) or {}).get("n") or 0)
+        # Derived KB version contract: null-run rows only (D14).
+        chunk_count = int((fetch_one(conn, "SELECT COUNT(*) AS n FROM kb_chunks WHERE doc_id=%s AND parse_run_id IS NULL", (doc_id,)) or {}).get("n") or 0)
         retrieval_count = int((fetch_one(conn, f"SELECT COUNT(*) AS n FROM {table_name} WHERE doc_id=%s AND source_scope='kb'", (doc_id,)) or {}).get("n") or 0)
         if projection.get("index_status") != "success" or chunk_count <= 0 or retrieval_count != chunk_count:
             execute(conn, "UPDATE kb_documents SET is_searchable=FALSE,status_updated_at=NOW() WHERE doc_id=%s", (doc_id,))
@@ -81,7 +82,7 @@ def _projection_summary(conn: Any, version: dict[str, Any]) -> dict[str, Any]:
             (
                 fetch_one(
                     conn,
-                    "SELECT COUNT(*) AS n FROM kb_chunks WHERE doc_id=%s",
+                    "SELECT COUNT(*) AS n FROM kb_chunks WHERE doc_id=%s AND parse_run_id IS NULL",
                     (doc_id,),
                 )
                 or {}
@@ -100,16 +101,35 @@ def _projection_summary(conn: Any, version: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def create_document(conn: Any, *, title: str, owner_user_id: str, source_authority: str, logical_source_key: str) -> dict[str, Any]:
+def create_document(
+    conn: Any,
+    *,
+    title: str,
+    owner_user_id: str,
+    source_authority: str,
+    logical_source_key: str,
+    source_document_id: str | None = None,
+) -> dict[str, Any]:
     document_id = _id("doc", owner_user_id, source_authority, logical_source_key)
     now = utc_now_iso()
     existing = fetch_one(conn, "SELECT * FROM distilled_documents WHERE document_id=%s", (document_id,))
     if existing:
         if existing["title"] != title:
             raise ValueError("distilled_document_identity_conflict")
+        # Back-fill the canonical link for a workbench document created before
+        # the convergence; never repoint one that is already bound.
+        if source_document_id and not str(existing.get("source_document_id") or "").strip():
+            execute(
+                conn,
+                "UPDATE distilled_documents SET source_document_id=%s, updated_at=%s WHERE document_id=%s",
+                (source_document_id, now, document_id),
+            )
+            return fetch_one(
+                conn, "SELECT * FROM distilled_documents WHERE document_id=%s", (document_id,)
+            ) or existing
         return existing
-    execute(conn, """INSERT INTO distilled_documents(document_id,title,owner_user_id,source_authority,logical_source_key,status,created_at,updated_at)
-      VALUES(%s,%s,%s,%s,%s,'active',%s,%s)""", (document_id, title, owner_user_id, source_authority, logical_source_key, now, now))
+    execute(conn, """INSERT INTO distilled_documents(document_id,title,owner_user_id,source_authority,logical_source_key,source_document_id,status,created_at,updated_at)
+      VALUES(%s,%s,%s,%s,%s,%s,'active',%s,%s)""", (document_id, title, owner_user_id, source_authority, logical_source_key, source_document_id, now, now))
     return fetch_one(conn, "SELECT * FROM distilled_documents WHERE document_id=%s", (document_id,)) or {}
 
 
@@ -266,15 +286,37 @@ def _source_parse_context(conn: Any, parse_row: dict[str, Any]) -> dict[str, Any
         ).get("n")
         or 0
     )
+    # D10/D13: once the file has a canonical parse run the source text lives in
+    # the KB projection under `source_document_id`, and that document's *active*
+    # pointer — not this parse run — decides what an ordinary question may read.
+    # A parse run that is not the active one must not be served as source text.
+    parse_run_id = str(parse_row.get("parse_run_id") or "")
+    source_document_id = str(parse_row.get("source_document_id") or "")
+    canonical_active_parse_run_id = ""
+    if source_document_id:
+        doc_row = fetch_one(
+            conn,
+            "SELECT active_parse_run_id FROM kb_documents WHERE doc_id=%s",
+            (source_document_id,),
+        )
+        canonical_active_parse_run_id = str((doc_row or {}).get("active_parse_run_id") or "")
+    canonical_ready = bool(
+        source_document_id
+        and canonical_active_parse_run_id
+        and canonical_active_parse_run_id == parse_run_id
+    )
     return {
         "document_id": str(parse_row.get("document_id") or ""),
         "source_run_id": source_run_id,
-        "parse_run_id": str(parse_row.get("parse_run_id") or ""),
+        "parse_run_id": parse_run_id,
+        "source_document_id": source_document_id or None,
+        "canonical_active_parse_run_id": canonical_active_parse_run_id or None,
+        "canonical_source_ready": canonical_ready,
         "document_ir_hash": str(parse_row.get("document_ir_hash") or ""),
         "source_file_id": str(parse_row.get("source_file_id") or ""),
         "source_file_sha256": str(parse_row.get("source_file_sha256") or ""),
         "parse_status": str(parse_row.get("parse_status") or ""),
-        "source_index_status": "ready" if chunk_count > 0 else "failed",
+        "source_index_status": "ready" if (chunk_count > 0 or canonical_ready) else "failed",
         "source_chunk_count": chunk_count,
     }
 

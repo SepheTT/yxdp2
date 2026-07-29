@@ -93,55 +93,99 @@ class TestShouldBuildTrigraph(unittest.TestCase):
 
 
 class TestEnqueueLibraryIngest(unittest.TestCase):
-    """Tests for enqueue_library_ingest."""
+    """Tests for enqueue_library_ingest.
+
+    Document IR convergence (D2/D9): the entry point now persists a
+    `document_ingest_requests` row first and delivers `doc_id + request_id`, so a
+    replayed message resolves to the same request instead of creating a second
+    parse version.
+    """
+
+    @staticmethod
+    def _request_row(request_id: str = "req-1") -> dict:
+        return {
+            "request_id": request_id,
+            "source_document_id": "doc-1",
+            "operation_kind": "ensure",
+            "request_status": "queued",
+        }
 
     @patch("app.services.ingest_service.execute")
+    @patch("app.services.kb_service.execute")
+    @patch("app.services.document_ingest_request_service.execute")
     @patch("app.services.kb_service._generate_job_id", return_value="job-1")
     @patch("app.services.kb_service._sync_enqueue")
-    def test_enqueue_success(self, mock_sync_enqueue, _mock_job_id, mock_execute):
+    @patch("app.services.document_ingest_request_service.create_ingest_request")
+    def test_enqueue_success(
+        self, mock_create, mock_sync_enqueue, _mock_job_id,
+        _mock_req_execute, _mock_kb_execute, _mock_ingest_execute,
+    ):
+        mock_create.return_value = self._request_row()
         conn = MagicMock()
         result = enqueue_library_ingest(conn, doc_id="doc-1")
 
         self.assertEqual(result, "pending")
-        conn.commit.assert_called_once()
+        mock_create.assert_called_once()
+        self.assertEqual(mock_create.call_args.kwargs["doc_id"], "doc-1")
+        self.assertEqual(mock_create.call_args.kwargs["operation_kind"], "ensure")
         mock_sync_enqueue.assert_called_once_with(
             "index_kb_document",
             "doc-1",
+            "req-1",
             _job_id="job-1",
             _queue_name="arq:kb_ingest",
         )
-        sql = mock_execute.call_args[0][1]
-        self.assertIn("active_job_id = %s", sql)
-        self.assertIn("index_status = 'pending'", sql)
 
     @patch("app.services.ingest_service.execute")
+    @patch("app.services.kb_service.execute")
+    @patch("app.services.document_ingest_request_service.execute")
     @patch("app.services.kb_service._generate_job_id", return_value="job-1")
     @patch("app.services.kb_service._sync_enqueue", side_effect=ConnectionError("no redis"))
-    def test_marks_failed_when_arq_enqueue_fails(self, mock_sync_enqueue, _mock_job_id, mock_execute):
+    @patch("app.services.document_ingest_request_service.create_ingest_request")
+    def test_marks_failed_when_arq_enqueue_fails(
+        self, mock_create, mock_sync_enqueue, _mock_job_id,
+        mock_req_execute, _mock_kb_execute, mock_ingest_execute,
+    ):
         from app.services.kb_service import IngestEnqueueError
 
+        mock_create.return_value = self._request_row()
         conn = MagicMock()
         with self.assertRaises(IngestEnqueueError):
             enqueue_library_ingest(conn, doc_id="doc-1")
 
-        self.assertEqual(mock_execute.call_count, 2)
-        failure_sql = mock_execute.call_args_list[-1][0][1]
+        # The request row records the queue failure without creating a parse
+        # version, and the document itself is marked failed for a manual retry.
+        request_statements = [
+            " ".join(str(call[0][1]).split()) for call in mock_req_execute.call_args_list
+        ]
+        self.assertTrue(
+            any(
+                "UPDATE document_ingest_requests" in sql and "request_status = %s" in sql
+                for sql in request_statements
+            ),
+            request_statements,
+        )
+        failure_sql = " ".join(str(mock_ingest_execute.call_args_list[-1][0][1]).split())
         self.assertIn("parse_status = 'failed'", failure_sql)
         self.assertIn("index_status = 'failed'", failure_sql)
-        self.assertEqual(conn.commit.call_count, 2)
         mock_sync_enqueue.assert_called_once()
 
     @patch("app.services.ingest_service.execute")
+    @patch("app.services.kb_service.execute")
+    @patch("app.services.document_ingest_request_service.execute")
     @patch("app.services.kb_service._generate_job_id", return_value="job-1")
     @patch("app.services.kb_service._sync_enqueue")
-    def test_records_active_job_id_while_doc_is_pending(self, mock_sync_enqueue, _mock_job_id, mock_execute):
+    @patch("app.services.document_ingest_request_service.create_ingest_request")
+    def test_records_active_job_id_while_doc_is_pending(
+        self, mock_create, mock_sync_enqueue, _mock_job_id,
+        _mock_req_execute, mock_kb_execute, _mock_ingest_execute,
+    ):
+        mock_create.return_value = self._request_row()
         conn = MagicMock()
         enqueue_library_ingest(conn, doc_id="doc-1")
 
-        mock_execute.assert_called_once()
-        sql = mock_execute.call_args[0][1]
-        self.assertIn("active_job_id = %s", sql)
-        self.assertIn("index_status = 'pending'", sql)
+        statements = [" ".join(str(call[0][1]).split()) for call in mock_kb_execute.call_args_list]
+        self.assertTrue(any("active_job_id = %s" in sql for sql in statements))
         mock_sync_enqueue.assert_called_once()
 
 

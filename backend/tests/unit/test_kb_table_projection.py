@@ -434,7 +434,10 @@ class ChunkBuildFailureStateTests(unittest.TestCase):
              patch("app.parsing.kb_pdf_parser.parse_kb_document", return_value=parsed), \
              patch("app.services.kb_service._build_document_chunks",
                    side_effect=TableProjectionError("boom")):
-            result = asyncio.run(kw.index_kb_document({}, "d1"))
+            # The pre-convergence path now lives under its historical name; the
+            # canonical entry point takes `doc_id + request_id` and writes
+            # versioned projections instead.
+            result = asyncio.run(kw.legacy_index_kb_document({}, "d1"))
         return result, statements
 
     def test_failure_is_recorded_as_parse_failure_not_index_failure(self):

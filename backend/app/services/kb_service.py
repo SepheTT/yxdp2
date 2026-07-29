@@ -187,6 +187,100 @@ def _is_arq_job_alive(job_id: str) -> bool:
         return False  # Redis error → treat as dead, let repair proceed
 
 
+def mark_document_ingest_deferred(conn, doc_id: str) -> dict:
+    """Paused mode: keep the file/document, create no request (§8.1).
+
+    The four fields below are the frozen deferred contract (D8): a deferred
+    document is not queued, is not running, holds no request claim, and is
+    excluded from every automatic repair query — only an explicit resume may
+    move it.
+    """
+    execute(
+        conn,
+        """UPDATE kb_documents
+              SET index_status = 'ingest_deferred',
+                  availability_state = 'deferred',
+                  last_ingest_stage = 'ingest_deferred',
+                  parse_status = 'pending',
+                  active_job_id = NULL,
+                  status_updated_at = NOW()
+            WHERE doc_id = %s""",
+        (doc_id,),
+    )
+    conn.commit()
+    return {"doc_id": doc_id, "status": "deferred", "index_status": "ingest_deferred"}
+
+
+def enqueue_canonical_ingest(
+    conn,
+    *,
+    doc_id: str,
+    operation_kind: str = "ensure",
+    created_by: str = "system",
+    target_parse_run_id: str | None = None,
+    job_action: str = "ingest",
+) -> dict:
+    """Persist an ingest request, then deliver `doc_id + request_id` to the queue.
+
+    Order matters (D9 step 1): the request row is committed before the enqueue,
+    so a replayed or recovered delivery always resolves to the same request
+    instead of creating a second parse version.
+    """
+    from app.services import document_ingest_contract as contract
+    from app.services import document_ingest_request_service as ingest_requests
+
+    if contract.unified_ingest_mode() == contract.MODE_PAUSED:
+        return mark_document_ingest_deferred(conn, doc_id)
+
+    queue_function = (
+        "reindex_kb_document"
+        if operation_kind == contract.OPERATION_PROJECTION_REPAIR
+        else "index_kb_document"
+    )
+    request = ingest_requests.create_ingest_request(
+        conn,
+        doc_id=doc_id,
+        operation_kind=operation_kind,
+        created_by=created_by,
+        target_parse_run_id=target_parse_run_id,
+    )
+    request_id = str(request["request_id"])
+    job_id = _generate_job_id(doc_id, job_action)
+    ingest_requests.attach_queue_job(conn, request_id=request_id, queue_job_id=job_id)
+    execute(
+        conn,
+        "UPDATE kb_documents SET active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s",
+        (job_id, doc_id),
+    )
+    conn.commit()
+
+    try:
+        _sync_enqueue(
+            queue_function,
+            doc_id,
+            request_id,
+            _job_id=job_id,
+            _queue_name=KB_INGEST_QUEUE_NAME,
+        )
+    except Exception as exc:
+        ingest_requests.fail_request_enqueue(conn, request_id=request_id, reason=str(exc))
+        execute(
+            conn,
+            "UPDATE kb_documents SET active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s",
+            (doc_id,),
+        )
+        conn.commit()
+        logger.error("Canonical ingest enqueue failed for doc %s: %s", doc_id, exc)
+        raise IngestEnqueueError(doc_id, str(exc)) from exc
+    return {
+        "doc_id": doc_id,
+        "request_id": request_id,
+        "operation_kind": operation_kind,
+        "status": "queued",
+        "job_id": job_id,
+    }
+
+
 def _check_doc_ingest_lock(conn, doc_id: str) -> bool:
     """Return True if doc has an active ingest job (locked).
 
@@ -240,7 +334,18 @@ def _replace_kb_chunk_rows(
     folder_id: Optional[str] = None,
     skip_remote_index: bool = False,
 ) -> None:
-    execute(conn, "DELETE FROM kb_chunks WHERE doc_id = %s", (doc_id,))
+    # D7/D14: this is the *legacy, unversioned* writer. It owns only the
+    # `parse_run_id IS NULL` rows of a document. A canonical document is written
+    # by canonical_ingest_service under an exact (doc_id, parse_run_id, token),
+    # so letting this doc-level delete run there would erase the active version.
+    canonical = fetch_one(
+        conn,
+        "SELECT active_parse_run_id, latest_parse_run_id FROM kb_documents WHERE doc_id = %s",
+        (doc_id,),
+    ) or {}
+    if canonical.get("active_parse_run_id") or canonical.get("latest_parse_run_id"):
+        raise ValueError(f"canonical_document_requires_versioned_projection:{doc_id}")
+    execute(conn, "DELETE FROM kb_chunks WHERE doc_id = %s AND parse_run_id IS NULL", (doc_id,))
 
     now = utc_now_iso()
     external_payload: list[dict] = []
@@ -797,20 +902,27 @@ def create_kb_document_async(
 
     # Enqueue to kb-worker queue (no sync fallback)
     try:
-        _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
-        return doc_id, "queued"
-    except Exception as exc:
+        result = enqueue_canonical_ingest(
+            conn,
+            doc_id=doc_id,
+            operation_kind="ensure",
+            created_by="kb_upload",
+            job_action="parse",
+        )
+        return doc_id, ("ingest_deferred" if result.get("status") == "deferred" else "queued")
+    except IngestEnqueueError as exc:
         logger.error("ARQ enqueue failed for new doc %s: %s", doc_id, exc)
         # Mark as failed (document row is preserved for manual retry)
         execute(
             conn,
             """UPDATE kb_documents SET parse_status = 'failed', index_status = 'failed',
+               availability_state = 'failed',
                active_job_id = NULL, last_parse_error_text = %s, status_updated_at = NOW()
                WHERE doc_id = %s""",
             ("任务队列不可用", doc_id),
         )
         conn.commit()
-        raise IngestEnqueueError(doc_id, str(exc)) from exc
+        raise
 
 
 KB_REPAIR_LOCK_ID = 20260320  # Fixed advisory lock ID for repair
@@ -835,7 +947,14 @@ def ensure_kb_chunk_index(conn, *, force: bool = False) -> int:
         return 0
 
     try:
-        return _do_repair(conn, force=force)
+        repaired = _do_repair(conn, force=force)
+        # Resuming deferred documents is the only sanctioned exit from paused
+        # mode, and it runs under the same advisory lock so it cannot race the
+        # ordinary repair pass.
+        resumed = resume_deferred_ingest(conn)
+        if resumed.get("resumed"):
+            logger.info("KB repair: resumed %d deferred document(s)", resumed["resumed"])
+        return repaired
     finally:
         fetch_one(conn, "SELECT pg_advisory_unlock(%s)", (KB_REPAIR_LOCK_ID,))
 
@@ -885,12 +1004,20 @@ def _fetch_no_chunk_repair_candidates(
     return fetch_all(conn, """
         SELECT d.doc_id, d.created_at AS candidate_created_at FROM kb_documents d
         JOIN files f ON f.file_id = d.source_file_id
-        LEFT JOIN (SELECT doc_id, COUNT(1) AS cnt FROM kb_chunks GROUP BY doc_id) kc ON kc.doc_id = d.doc_id
+        LEFT JOIN LATERAL (
+            SELECT COUNT(1) AS cnt FROM kb_chunks kc
+             WHERE kc.doc_id = d.doc_id
+               AND ((d.active_parse_run_id IS NOT NULL AND kc.parse_run_id = d.active_parse_run_id)
+                    OR (d.active_parse_run_id IS NULL AND kc.parse_run_id IS NULL))
+        ) kc ON TRUE
         WHERE f.lifecycle_status = 'active'
           AND f.storage_backend = 'local'
           AND COALESCE(f.storage_status, 'unknown') <> 'missing'
           AND COALESCE(kc.cnt, 0) = 0
           AND d.parse_status NOT IN ('pending', 'running')
+          -- Paused deferred documents are a rollback gate, not damage: they are
+          -- reported by repair statistics but never re-enqueued here (D14).
+          AND d.index_status <> 'ingest_deferred'
           AND (
             %s::text IS NULL
             OR d.created_at > %s
@@ -915,6 +1042,7 @@ def _fetch_orphan_repair_candidates(
           AND COALESCE(f.storage_status, 'unknown') <> 'missing'
           AND d.parse_status = 'pending'
           AND d.active_job_id IS NULL
+          AND d.index_status <> 'ingest_deferred'
           AND (
             %s::text IS NULL
             OR d.created_at > %s
@@ -936,6 +1064,7 @@ def _fetch_stale_repair_candidates(
                d.created_at AS candidate_created_at
         FROM kb_documents d
         WHERE (d.parse_status IN ('pending', 'running') OR d.index_status IN ('queued', 'running'))
+          AND d.index_status <> 'ingest_deferred'
           AND (d.status_updated_at IS NULL OR d.status_updated_at < NOW() - INTERVAL '35 minutes')
           AND (
             d.parse_status NOT IN ('pending', 'running')
@@ -983,10 +1112,111 @@ def _iter_repair_candidates(conn, fetch_page):
         after_doc_id = str(last["doc_id"])
 
 
+def _recover_expired_ingest_requests(conn, *, limit: int = KB_REPAIR_MAX_DOCUMENTS) -> int:
+    """Re-deliver the *same* request id when a worker died holding its lease.
+
+    §6.3 replay source 2: the request row is durable, so recovery re-uses it and
+    resumes from verified stage receipts instead of creating a second version.
+    """
+    from app.services import document_ingest_contract as contract
+    from app.services import document_ingest_request_service as ingest_requests
+
+    if contract.unified_ingest_mode() == contract.MODE_PAUSED:
+        return 0
+    recovered = 0
+    for request in ingest_requests.find_recoverable_requests(conn, limit=limit):
+        request_id = str(request["request_id"])
+        doc_id = str(request["source_document_id"])
+        queue_function = (
+            "reindex_kb_document"
+            if str(request.get("operation_kind")) == contract.OPERATION_PROJECTION_REPAIR
+            else "index_kb_document"
+        )
+        job_id = _generate_job_id(doc_id, "request-recover")
+        try:
+            ingest_requests.attach_queue_job(conn, request_id=request_id, queue_job_id=job_id)
+            conn.commit()
+            _sync_enqueue(
+                queue_function, doc_id, request_id, _job_id=job_id, _queue_name=KB_INGEST_QUEUE_NAME
+            )
+            recovered += 1
+        except Exception as exc:  # noqa: BLE001 - keep scanning the rest
+            logger.warning("Recovery re-delivery failed for request %s: %s", request_id, exc)
+    return recovered
+
+
+def count_deferred_documents(conn) -> int:
+    """Deferred documents are excluded from repair but must stay *visible*."""
+    row = fetch_one(
+        conn,
+        "SELECT COUNT(1) AS n FROM kb_documents WHERE index_status = 'ingest_deferred'",
+    )
+    return int((row or {}).get("n") or 0)
+
+
+def resume_deferred_ingest(conn, *, limit: int = KB_REPAIR_MAX_DOCUMENTS) -> dict:
+    """The only path out of `deferred` (§8.1).
+
+    Creates exactly one ensure request per deferred document once the mode is no
+    longer paused. Ordinary repair never touches these rows, so this cannot
+    double-enqueue with it.
+    """
+    from app.services import document_ingest_contract as contract
+
+    if contract.unified_ingest_mode() == contract.MODE_PAUSED:
+        return {"resumed": 0, "skipped_paused": True}
+    rows = fetch_all(
+        conn,
+        """SELECT d.doc_id FROM kb_documents d
+             JOIN files f ON f.file_id = d.source_file_id
+            WHERE d.index_status = 'ingest_deferred'
+              AND d.current_ingest_request_id IS NULL
+              AND f.lifecycle_status = 'active'
+            ORDER BY d.created_at ASC LIMIT %s""",
+        (int(limit),),
+    )
+    resumed = 0
+    errors: list[dict] = []
+    for row in rows:
+        did = str(row["doc_id"])
+        try:
+            execute(
+                conn,
+                """UPDATE kb_documents SET index_status = 'pending', availability_state = 'processing',
+                       last_ingest_stage = NULL, status_updated_at = NOW()
+                     WHERE doc_id = %s AND index_status = 'ingest_deferred'""",
+                (did,),
+            )
+            conn.commit()
+            enqueue_canonical_ingest(
+                conn,
+                doc_id=did,
+                operation_kind=contract.OPERATION_ENSURE,
+                created_by="resume_deferred",
+                job_action="resume",
+            )
+            resumed += 1
+        except Exception as exc:  # noqa: BLE001 - one bad doc must not stop the resume
+            conn.rollback()
+            errors.append({"doc_id": did, "error": str(exc)[:200]})
+            logger.warning("Resume of deferred doc %s failed: %s", did, exc)
+    return {"resumed": resumed, "candidates": len(rows), "errors": errors[:20]}
+
+
 def _do_repair(conn, *, force: bool = False) -> int:
     """Internal repair logic. Discovers and enqueues, max 20 docs per run."""
     repaired = 0
     max_repair = KB_REPAIR_MAX_DOCUMENTS
+    deferred_count = count_deferred_documents(conn)
+    if deferred_count:
+        logger.info(
+            "KB repair: %d document(s) are ingest_deferred (paused mode); "
+            "not enqueued here, resume via resume_deferred_ingest()",
+            deferred_count,
+        )
+    recoverable = _recover_expired_ingest_requests(conn, limit=max_repair)
+    if recoverable:
+        logger.info("KB repair: re-delivered %d ingest request(s) with expired leases", recoverable)
 
     # a. Docs with no chunks → enqueue full parse+index
     # Page beyond the processing cap because source existence is a filesystem
@@ -1002,12 +1232,14 @@ def _do_repair(conn, *, force: bool = False) -> int:
         old = fetch_one(conn, "SELECT parse_status FROM kb_documents WHERE doc_id = %s", (did,))
         old_parse = (old or {}).get("parse_status", "failed")
         try:
-            job_id = _generate_job_id(did, "repair")
             execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
-                active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
-                (job_id, did))
+                status_updated_at = NOW() WHERE doc_id = %s""",
+                (did,))
             conn.commit()
-            _sync_enqueue("index_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
+            enqueue_canonical_ingest(
+                conn, doc_id=did, operation_kind="ensure",
+                created_by="startup_repair", job_action="repair",
+            )
             repaired += 1
         except Exception as exc:
             # Rollback so the doc isn't stuck in pending with no job
@@ -1026,12 +1258,10 @@ def _do_repair(conn, *, force: bool = False) -> int:
             if not _has_repairable_local_source(conn, did):
                 continue
             try:
-                job_id = _generate_job_id(did, "repair-orphan")
-                execute(conn, """UPDATE kb_documents SET
-                    active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
-                    (job_id, did))
-                conn.commit()
-                _sync_enqueue("index_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
+                enqueue_canonical_ingest(
+                    conn, doc_id=did, operation_kind="ensure",
+                    created_by="startup_repair_orphan", job_action="repair-orphan",
+                )
                 repaired += 1
                 logger.info("Repair: re-enqueued orphan pending doc %s", did)
             except Exception as exc:
@@ -1044,9 +1274,10 @@ def _do_repair(conn, *, force: bool = False) -> int:
     # b. index_status='failed' + parse_status='success' → enqueue reindex
     if repaired < max_repair:
         failed_rows = fetch_all(conn, """
-            SELECT doc_id FROM kb_documents
+            SELECT doc_id, latest_parse_run_id, active_parse_run_id FROM kb_documents
             WHERE parse_status = 'success' AND index_status = 'failed'
               AND active_job_id IS NULL
+              AND index_status <> 'ingest_deferred'
             ORDER BY created_at ASC LIMIT %s
         """, (max_repair - repaired,))
         for row in failed_rows:
@@ -1054,12 +1285,17 @@ def _do_repair(conn, *, force: bool = False) -> int:
                 break
             did = row["doc_id"]
             try:
-                job_id = _generate_job_id(did, "repair-reindex")
+                target_run = str(row.get("latest_parse_run_id") or row.get("active_parse_run_id") or "").strip()
                 execute(conn, """UPDATE kb_documents SET index_status = 'queued',
-                    active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
-                    (job_id, did))
+                    status_updated_at = NOW() WHERE doc_id = %s""", (did,))
                 conn.commit()
-                _sync_enqueue("reindex_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
+                enqueue_canonical_ingest(
+                    conn, doc_id=did,
+                    operation_kind="projection_repair" if target_run else "ensure",
+                    created_by="startup_repair_reindex",
+                    target_parse_run_id=target_run or None,
+                    job_action="repair-reindex",
+                )
                 repaired += 1
             except Exception as exc:
                 # Rollback so the doc isn't stuck in queued with no job
@@ -1104,21 +1340,35 @@ def _do_repair(conn, *, force: bool = False) -> int:
 
             # Try to re-enqueue so work resumes in this repair pass
             try:
-                re_job_id = _generate_job_id(did, "repair-stale")
                 if new_parse == "failed":
-                    # Was stuck in parse phase → re-enqueue full parse+index
+                    # Was stuck in parse phase → new ensure request
                     execute(conn, """UPDATE kb_documents SET parse_status = 'pending',
-                        active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
-                        (re_job_id, did))
+                        status_updated_at = NOW() WHERE doc_id = %s""", (did,))
                     conn.commit()
-                    _sync_enqueue("index_kb_document", did, _job_id=re_job_id, _queue_name="arq:kb_ingest")
+                    enqueue_canonical_ingest(
+                        conn, doc_id=did, operation_kind="ensure",
+                        created_by="startup_repair_stale", job_action="repair-stale",
+                    )
                 elif new_index == "failed":
-                    # Was stuck in index phase → re-enqueue index-only
+                    # Was stuck in index phase → projection repair of the pinned run
+                    stale_row = fetch_one(
+                        conn,
+                        "SELECT latest_parse_run_id, active_parse_run_id FROM kb_documents WHERE doc_id = %s",
+                        (did,),
+                    ) or {}
+                    target_run = str(
+                        stale_row.get("latest_parse_run_id") or stale_row.get("active_parse_run_id") or ""
+                    ).strip()
                     execute(conn, """UPDATE kb_documents SET index_status = 'queued',
-                        active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
-                        (re_job_id, did))
+                        status_updated_at = NOW() WHERE doc_id = %s""", (did,))
                     conn.commit()
-                    _sync_enqueue("reindex_kb_document", did, _job_id=re_job_id, _queue_name="arq:kb_ingest")
+                    enqueue_canonical_ingest(
+                        conn, doc_id=did,
+                        operation_kind="projection_repair" if target_run else "ensure",
+                        created_by="startup_repair_stale",
+                        target_parse_run_id=target_run or None,
+                        job_action="repair-stale",
+                    )
             except Exception as re_exc:
                 # Enqueue failed — doc stays in failed state, user can manually retry
                 execute(conn, """UPDATE kb_documents SET parse_status = %s, index_status = %s,
@@ -1156,26 +1406,40 @@ def rebuild_remote_index(conn, *, force: bool = False) -> dict:
         # Force mode: select all success docs with local chunks
         rows = fetch_all(conn, """
             SELECT d.doc_id FROM kb_documents d
-            JOIN (SELECT doc_id, COUNT(1) AS local_cnt FROM kb_chunks GROUP BY doc_id) kc
-                ON kc.doc_id = d.doc_id
+            JOIN LATERAL (
+                SELECT COUNT(1) AS local_cnt FROM kb_chunks kc
+                 WHERE kc.doc_id = d.doc_id
+                   AND ((d.active_parse_run_id IS NOT NULL AND kc.parse_run_id = d.active_parse_run_id)
+                        OR (d.active_parse_run_id IS NULL AND kc.parse_run_id IS NULL))
+            ) kc ON TRUE
             WHERE d.parse_status = 'success'
               AND d.active_job_id IS NULL
+              AND d.index_status <> 'ingest_deferred'
               AND kc.local_cnt > 0
             ORDER BY d.created_at ASC LIMIT %s
         """, (max_enqueue + 100,))
     else:
         # Normal mode: only select docs where remote retrieval_chunks are
         # missing or fewer than local — avoids re-queuing healthy documents.
+        # Counts are compared per active version; a doc-level total would mix
+        # historical versions and hide a missing active projection (D14).
         rows = fetch_all(conn, f"""
             SELECT d.doc_id FROM kb_documents d
-            JOIN (SELECT doc_id, COUNT(1) AS local_cnt FROM kb_chunks GROUP BY doc_id) kc
-                ON kc.doc_id = d.doc_id
-            LEFT JOIN (
-                SELECT doc_id, COUNT(1) AS remote_cnt FROM {rc_table}
-                WHERE source_scope = 'kb' GROUP BY doc_id
-            ) rc ON rc.doc_id = d.doc_id
+            JOIN LATERAL (
+                SELECT COUNT(1) AS local_cnt FROM kb_chunks kc
+                 WHERE kc.doc_id = d.doc_id
+                   AND ((d.active_parse_run_id IS NOT NULL AND kc.parse_run_id = d.active_parse_run_id)
+                        OR (d.active_parse_run_id IS NULL AND kc.parse_run_id IS NULL))
+            ) kc ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT COUNT(1) AS remote_cnt FROM {rc_table} rc
+                 WHERE rc.doc_id = d.doc_id AND rc.source_scope = 'kb'
+                   AND ((d.active_parse_run_id IS NOT NULL AND rc.run_id = d.active_parse_run_id)
+                        OR (d.active_parse_run_id IS NULL AND rc.run_id IS NULL))
+            ) rc ON TRUE
             WHERE d.parse_status = 'success'
               AND d.active_job_id IS NULL
+              AND d.index_status <> 'ingest_deferred'
               AND kc.local_cnt > 0
               AND (rc.remote_cnt IS NULL OR rc.remote_cnt < kc.local_cnt)
             ORDER BY d.created_at ASC LIMIT %s
@@ -1194,14 +1458,25 @@ def rebuild_remote_index(conn, *, force: bool = False) -> dict:
             skipped_active += 1
             continue
         try:
-            old_row = fetch_one(conn, "SELECT index_status FROM kb_documents WHERE doc_id = %s", (did,))
+            old_row = fetch_one(
+                conn,
+                "SELECT index_status, latest_parse_run_id, active_parse_run_id FROM kb_documents WHERE doc_id = %s",
+                (did,),
+            )
             old_index = (old_row or {}).get("index_status", "success")
-            job_id = _generate_job_id(did, "rebuild")
+            target_run = str(
+                (old_row or {}).get("latest_parse_run_id") or (old_row or {}).get("active_parse_run_id") or ""
+            ).strip()
             execute(conn, """UPDATE kb_documents SET index_status = 'queued',
-                active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
-                (job_id, did))
+                status_updated_at = NOW() WHERE doc_id = %s""", (did,))
             conn.commit()
-            _sync_enqueue("reindex_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
+            enqueue_canonical_ingest(
+                conn, doc_id=did,
+                operation_kind="projection_repair" if target_run else "ensure",
+                created_by="rebuild_remote_index",
+                target_parse_run_id=target_run or None,
+                job_action="rebuild",
+            )
             enqueued += 1
         except Exception as exc:
             # Rollback state on enqueue failure
@@ -1273,6 +1548,16 @@ def list_kb_documents(
         bound = bind_map.get(doc["doc_id"], [])
         doc["bound_skills"] = bound
         doc["bound_skill_count"] = len(bound)
+        # Phase 6: expose availability/warning as first-class fields so the KB
+        # admin page never has to guess them from `index_status`, whose
+        # 'success' still covers `ready_with_warnings` by design (D8).
+        warnings = loads_json(doc.get("ingest_warning_codes_json"), []) or []
+        doc["ingest_warning_codes"] = [
+            str(code) for code in warnings if str(code or "").strip()
+        ] if isinstance(warnings, list) else []
+        latest = str(doc.get("latest_parse_run_id") or "").strip()
+        active = str(doc.get("active_parse_run_id") or "").strip()
+        doc["has_newer_attempt"] = bool(latest and latest != active)
     return docs
 
 
@@ -1316,13 +1601,22 @@ def list_retrieval_chunks_for_skills(
             tuple(skill_params),
         ) if row.get("doc_id")]
         if bound_doc_ids:
-            lexical_rows = search_retrieval_chunks_fts(
-                query,
-                source_scope="kb",
-                doc_ids=bound_doc_ids,
-                limit=lexical_limit,
-            )
-            _merge_unique(lexical_rows, merged)
+            # D14: resolve each bound document's version first; never query the
+            # bound doc ids doc-only, which would mix staged/superseded rows in.
+            from app.services.document_version_scope_service import resolve_document_version_scope
+
+            scope = resolve_document_version_scope(conn, bound_doc_ids)
+            if not scope.is_empty():
+                lexical_rows = search_retrieval_chunks_fts(
+                    query,
+                    source_scope="kb",
+                    limit=lexical_limit,
+                    conn=conn,
+                    **scope.as_query_kwargs(),
+                )
+                _merge_unique(lexical_rows, merged)
+
+    from app.services.document_version_scope_service import active_kb_chunk_filter
 
     recency_rows = fetch_all(
         conn,
@@ -1332,6 +1626,7 @@ def list_retrieval_chunks_for_skills(
           kc.page_no,
           kc.paragraph_id,
           kc.chunk_text AS text,
+          kc.parse_run_id,
           d.doc_id,
           d.doc_title,
           COALESCE(d.version_label, 'uploaded') AS doc_version,
@@ -1341,6 +1636,7 @@ def list_retrieval_chunks_for_skills(
         JOIN kb_documents d ON d.doc_id = kc.doc_id
         JOIN skill_kb_bindings skb ON skb.doc_id = d.doc_id
         WHERE ({where_sql})
+          AND {active_kb_chunk_filter(alias='kc', doc_alias='d')}
         ORDER BY d.created_at DESC, kc.chunk_order ASC
         LIMIT %s
         """,
@@ -1483,8 +1779,13 @@ def check_kb_readiness(conn, skill_ids: list[str]) -> dict:
                 JOIN skill_kb_bindings skb ON rc.doc_id = skb.doc_id
                   AND skb.enabled IS TRUE
                   AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
+                JOIN kb_documents d ON d.doc_id = rc.doc_id
                 WHERE skb.skill_id IN ({placeholders})
                   AND rc.source_scope = 'kb'
+                  -- Readiness counts the *active* version only: staged rows of a
+                  -- new version are not evidence that the served version exists.
+                  AND ((d.active_parse_run_id IS NOT NULL AND rc.run_id = d.active_parse_run_id)
+                       OR (d.active_parse_run_id IS NULL AND rc.run_id IS NULL))
                 LIMIT 1
                 """,
                 tuple(skill_ids),
@@ -1644,17 +1945,31 @@ def reparse_kb_document(
     old_parse = (old_row or {}).get("parse_status", "success")
     old_error = (old_row or {}).get("last_parse_error_text")
 
-    job_id = _generate_job_id(doc_id, "parse")
     execute(conn,
         """UPDATE kb_documents SET parse_status = 'pending',
-           last_parse_error_text = NULL, active_job_id = %s, status_updated_at = NOW()
+           last_parse_error_text = NULL, status_updated_at = NOW()
            WHERE doc_id = %s""",
-        (job_id, doc_id))
+        (doc_id,))
     conn.commit()
 
+    from app.services import document_ingest_contract as contract
+    from app.services.document_ingest_request_service import IngestRequestConflict
+
     try:
-        _sync_enqueue("index_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
-    except Exception as exc:
+        # An explicit reparse always produces a new parse version, even when the
+        # file and policy are byte-identical (D2), so a fixed parser can produce
+        # a rollback-able new version.
+        result = enqueue_canonical_ingest(
+            conn,
+            doc_id=doc_id,
+            operation_kind=contract.OPERATION_REPARSE,
+            created_by=current_user_id,
+            job_action="parse",
+        )
+    except IngestRequestConflict as exc:
+        conn.rollback()
+        raise ValueError("该文档正在处理中，请稍后重试") from exc
+    except IngestEnqueueError as exc:
         # Restore old state on enqueue failure
         execute(conn,
             """UPDATE kb_documents SET parse_status = %s, last_parse_error_text = %s,
@@ -1666,7 +1981,9 @@ def reparse_kb_document(
     return {
         "doc_id": doc_id,
         "doc_title": row["doc_title"],
-        "parse_status": "pending",
+        "parse_status": "pending" if result.get("status") != "deferred" else "pending",
+        "index_status": result.get("index_status"),
+        "request_id": result.get("request_id"),
         "parse_strategy": row.get("parse_strategy"),
     }
 
@@ -1685,7 +2002,8 @@ def reindex_kb_document(
     row = fetch_one(
         conn,
         """
-        SELECT d.doc_id, d.doc_title, d.owner_user_id, d.parse_status, d.index_status
+        SELECT d.doc_id, d.doc_title, d.owner_user_id, d.parse_status, d.index_status,
+               d.latest_parse_run_id, d.active_parse_run_id
         FROM kb_documents d
         WHERE d.doc_id = %s
         """,
@@ -1702,16 +2020,34 @@ def reindex_kb_document(
         raise ValueError("该文档正在处理中，请稍后重试")
 
     old_index = row["index_status"]
-    job_id = _generate_job_id(doc_id, "reindex")
+    from app.services import document_ingest_contract as contract
+    from app.services.document_ingest_request_service import IngestRequestConflict
+
+    # Index-only retry is a `projection_repair` pinned to an existing parse run:
+    # it may only read that run's IR/chunks and must not move the pointer (§6.3).
+    target_run = str(row.get("latest_parse_run_id") or row.get("active_parse_run_id") or "").strip()
+    operation = (
+        contract.OPERATION_PROJECTION_REPAIR if target_run else contract.OPERATION_ENSURE
+    )
     execute(conn,
-        """UPDATE kb_documents SET index_status = 'queued',
-           active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
-        (job_id, doc_id))
+        """UPDATE kb_documents SET index_status = 'queued', status_updated_at = NOW()
+           WHERE doc_id = %s""",
+        (doc_id,))
     conn.commit()
 
     try:
-        _sync_enqueue("reindex_kb_document", doc_id, _job_id=job_id, _queue_name="arq:kb_ingest")
-    except Exception as exc:
+        result = enqueue_canonical_ingest(
+            conn,
+            doc_id=doc_id,
+            operation_kind=operation,
+            created_by=current_user_id,
+            target_parse_run_id=target_run or None,
+            job_action="reindex",
+        )
+    except IngestRequestConflict as exc:
+        conn.rollback()
+        raise ValueError("该文档正在处理中，请稍后重试") from exc
+    except IngestEnqueueError as exc:
         execute(conn,
             """UPDATE kb_documents SET index_status = %s,
                active_job_id = NULL, status_updated_at = NOW() WHERE doc_id = %s""",
@@ -1722,7 +2058,9 @@ def reindex_kb_document(
     return {
         "doc_id": doc_id,
         "doc_title": row["doc_title"],
-        "index_status": "queued",
+        "index_status": result.get("index_status") or "queued",
+        "request_id": result.get("request_id"),
+        "operation_kind": operation,
     }
 
 
@@ -1734,8 +2072,9 @@ def batch_enqueue_failed_reindex(conn) -> dict:
     rows = fetch_all(
         conn,
         """
-        SELECT d.doc_id FROM kb_documents d
+        SELECT d.doc_id, d.latest_parse_run_id, d.active_parse_run_id FROM kb_documents d
         WHERE d.parse_status = 'success' AND d.index_status = 'failed'
+          AND d.index_status <> 'ingest_deferred'
         ORDER BY d.created_at ASC
         """,
     )
@@ -1746,13 +2085,19 @@ def batch_enqueue_failed_reindex(conn) -> dict:
     for row in rows:
         did = row["doc_id"]
         try:
-            job_id = _generate_job_id(did, "reindex")
+            target_run = str(row.get("latest_parse_run_id") or row.get("active_parse_run_id") or "").strip()
             execute(conn,
                 """UPDATE kb_documents SET index_status = 'queued',
-                   active_job_id = %s, status_updated_at = NOW() WHERE doc_id = %s""",
-                (job_id, did))
+                   status_updated_at = NOW() WHERE doc_id = %s""",
+                (did,))
             conn.commit()
-            _sync_enqueue("reindex_kb_document", did, _job_id=job_id, _queue_name="arq:kb_ingest")
+            enqueue_canonical_ingest(
+                conn, doc_id=did,
+                operation_kind="projection_repair" if target_run else "ensure",
+                created_by="batch_reindex",
+                target_parse_run_id=target_run or None,
+                job_action="reindex",
+            )
             enqueued += 1
         except Exception as exc:
             # Rollback so the doc isn't stuck in queued with no job

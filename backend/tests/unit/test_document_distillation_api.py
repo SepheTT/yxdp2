@@ -608,7 +608,18 @@ class DocumentDistillationApiTests(unittest.TestCase):
         preflight.assert_not_called()
         enqueue.assert_awaited_once_with(ANY)
 
-    def _library_intake(self, *, resolved, enqueue=None, file_row=..., path_effect=None, plan_effect=None, path_return=None):
+    def _library_intake(
+        self,
+        *,
+        resolved,
+        enqueue=None,
+        file_row=...,
+        path_effect=None,
+        plan_effect=None,
+        path_return=None,
+        canonical=None,
+        canonical_effect=None,
+    ):
         # `...` means "use the default row"; an explicit None means the file row
         # is genuinely missing, which must surface as 404.
         # The happy path needs a source that really exists on disk, since intake
@@ -670,7 +681,18 @@ class DocumentDistillationApiTests(unittest.TestCase):
             **({"side_effect": plan_effect} if plan_effect else {"return_value": {}}),
         ), patch.object(
             api, "enqueue_document_distillation", enqueue
-        ):
+        ), patch.object(
+            api,
+            "_ensure_canonical_source_ingest",
+            **(
+                {"side_effect": canonical_effect}
+                if canonical_effect
+                else {
+                    "return_value": canonical
+                    or {"doc_id": "kbdoc-1", "stage": "queued", "request_id": "dir_1"}
+                }
+            ),
+        ) as canonical_ingest:
             response = _client().post(
                 "/api/v1/document-distillation/library-files/file-1/intake",
                 json={
@@ -684,6 +706,7 @@ class DocumentDistillationApiTests(unittest.TestCase):
         self.uploaded = uploaded
         self.enqueue = enqueue
         self.created = created
+        self.canonical_ingest = canonical_ingest
         return response
 
     def test_library_intake_reuses_the_existing_file_and_never_uploads_again(self) -> None:
@@ -702,11 +725,72 @@ class DocumentDistillationApiTests(unittest.TestCase):
 
         self.assertEqual(200, response.status_code, response.text)
         self.uploaded.assert_not_called()
-        self.assertEqual("file-1", self.captured["manifest_kwargs"]["file_row"]["file_id"])
-        self.assertEqual("source_ingest", self.captured["manifest_kwargs"]["run_kind"])
-        # Library intake must not smuggle in model authorisation or targeted scope.
-        self.assertFalse(self.captured["manifest_kwargs"]["model_transmission_authorized"])
-        self.assertEqual("", self.captured["manifest_kwargs"]["model_id"])
+        self.canonical_ingest.assert_called_once()
+        self.assertEqual(
+            "file-1", self.canonical_ingest.call_args.kwargs["file_row"]["file_id"]
+        )
+
+    def test_library_intake_no_longer_creates_a_second_source_ingest(self) -> None:
+        """Phase 4/7: 建立文档知识 stopped meaning "parse this file again".
+
+        The canonical document owns the only parse and the only index, so intake
+        must not mint a `run_kind='source_ingest'` run over the same bytes.
+        """
+        response = self._library_intake(
+            resolved={
+                "relationship_status": "unlinked",
+                "document_id": None,
+                "run_id": None,
+                "run_state": None,
+                "exact_document_count": 0,
+                "hash_candidate_count": 0,
+            }
+        )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertNotIn("manifest_kwargs", self.captured)
+        self.enqueue.assert_not_awaited()
+        data = response.json()["data"]
+        self.assertIsNone(data["run_id"])
+        self.assertEqual("kbdoc-1", data["source_document_id"])
+        self.assertEqual("dir_1", data["ingest_request_id"])
+        self.assertEqual("queued", data["stage"])
+
+    def test_library_intake_links_the_workbench_document_to_the_canonical_one(self) -> None:
+        """D2 reverses the ownership: the workbench document references the
+        canonical document rather than the parse run depending on it."""
+        self._library_intake(
+            resolved={
+                "relationship_status": "unlinked",
+                "document_id": None,
+                "run_id": None,
+                "run_state": None,
+                "exact_document_count": 0,
+                "hash_candidate_count": 0,
+            }
+        )
+
+        self.assertEqual(
+            "kbdoc-1", self.created.call_args.kwargs["source_document_id"]
+        )
+
+    def test_library_intake_reports_an_already_served_document_as_ready(self) -> None:
+        """Re-ingesting a document that already has an active version would
+        allocate a pointless new parse version."""
+        response = self._library_intake(
+            resolved={
+                "relationship_status": "unlinked",
+                "document_id": None,
+                "run_id": None,
+                "run_state": None,
+                "exact_document_count": 0,
+                "hash_candidate_count": 0,
+            },
+            canonical={"doc_id": "kbdoc-1", "stage": "source_ready", "request_id": None},
+        )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual("source_ready", response.json()["data"]["stage"])
 
     def test_library_intake_opens_a_ready_document_without_enqueuing_again(self) -> None:
         response = self._library_intake(
@@ -749,10 +833,9 @@ class DocumentDistillationApiTests(unittest.TestCase):
 
     def test_library_intake_rebuilds_source_when_the_run_artifacts_are_gone(self) -> None:
         """`recoverable_run` with no run_id means the binding survives only as a
-        parse row. There is no run to retry, so recovery must create a fresh
-        source-ingest on the *existing* document — never enqueue a bogus id and
-        never mint a second document."""
-        enqueue = AsyncMock(return_value={"stage": "queued", "job_id": "job-3"})
+        parse row. There is no run to retry, so recovery ensures the canonical
+        ingest for the *existing* document — never a second workbench document,
+        and no longer a second source-ingest run."""
         response = self._library_intake(
             resolved={
                 "relationship_status": "recoverable_run",
@@ -762,18 +845,17 @@ class DocumentDistillationApiTests(unittest.TestCase):
                 "exact_document_count": 1,
                 "hash_candidate_count": 1,
             },
-            enqueue=enqueue,
         )
 
         self.assertEqual(200, response.status_code, response.text)
         data = response.json()["data"]
         self.assertEqual("doc-1", data["document_id"])
         self.assertTrue(data["reused_existing_document"])
-        self.assertNotEqual("None", data["run_id"])
         self.assertEqual("created_orphan_recovery_run", data["recovery_action"])
-        enqueued_run_id = enqueue.await_args[0][0]
-        self.assertNotEqual("None", enqueued_run_id)
-        self.assertTrue(str(enqueued_run_id).startswith("distill-"))
+        self.assertEqual("kbdoc-1", data["source_document_id"])
+        self.created.assert_not_called()
+        self.canonical_ingest.assert_called_once()
+        self.enqueue.assert_not_awaited()
 
     def test_library_intake_rejects_bad_files_before_touching_the_document(self) -> None:
         """File, permission and lifecycle checks must all fire before any run
@@ -835,9 +917,11 @@ class DocumentDistillationApiTests(unittest.TestCase):
         enqueue.assert_not_awaited()
 
     def test_library_intake_reports_a_stable_retryable_error_when_enqueue_fails(self) -> None:
-        """Redis being unreachable must not surface as an opaque 500: the document
-        and run survive, so the client needs to know this is worth retrying."""
-        enqueue = AsyncMock(side_effect=RuntimeError("redis down"))
+        """Redis being unreachable must not surface as an opaque 500: the file and
+        the canonical document survive, so the client needs to know this is worth
+        retrying."""
+        from fastapi import HTTPException
+
         response = self._library_intake(
             resolved={
                 "relationship_status": "unlinked",
@@ -847,11 +931,14 @@ class DocumentDistillationApiTests(unittest.TestCase):
                 "exact_document_count": 0,
                 "hash_candidate_count": 0,
             },
-            enqueue=enqueue,
+            canonical_effect=HTTPException(
+                status_code=503,
+                detail={"error": "ingest_queue_unavailable"},
+            ),
         )
 
         self.assertEqual(503, response.status_code, response.text)
-        self.assertIn("document_knowledge_run_status_unavailable", response.text)
+        self.assertIn("ingest_queue_unavailable", response.text)
 
     def test_library_intake_reports_binding_drift_distinctly(self) -> None:
         """A manifest that has drifted from its document row is a different problem
@@ -1050,12 +1137,16 @@ class DocumentDistillationApiTests(unittest.TestCase):
             )
             self.assertTrue((run_dir / "source_manifest.json").exists())
 
-    def test_library_intake_keeps_the_bound_run_when_enqueue_fails(self) -> None:
-        """Regression guard for the same contract on the library entry."""
+    def test_library_intake_creates_no_workbench_document_when_enqueue_fails(self) -> None:
+        """The library entry no longer owns a run directory, so the contract it
+        has to hold is narrower: a queue outage must surface as a retryable 503
+        and must not leave a half-built workbench document behind."""
+        from fastapi import HTTPException
+
         conn = MagicMock()
         conn_ctx = MagicMock()
         conn_ctx.__enter__.return_value = conn
-        enqueue = AsyncMock(side_effect=RuntimeError("redis down"))
+        enqueue = AsyncMock()
         with tempfile.TemporaryDirectory() as temporary:
             run_dir = Path(temporary) / "run-new"
             run_dir.mkdir()
@@ -1093,12 +1184,18 @@ class DocumentDistillationApiTests(unittest.TestCase):
                     "document_id": "doc-1",
                     "logical_source_key": "source-file:sha256:file",
                 },
-            ), patch.object(
+            ) as created, patch.object(
                 api, "create_run_manifest", return_value={"source_title": "指南"}
-            ), patch.object(api, "bind_document_governance"), patch.object(
+            ) as manifest, patch.object(api, "bind_document_governance"), patch.object(
                 api, "require_local_path", return_value=real_source
             ), patch.object(api, "build_parse_plan", return_value={}), patch.object(
                 api, "enqueue_document_distillation", enqueue
+            ), patch.object(
+                api,
+                "_ensure_canonical_source_ingest",
+                side_effect=HTTPException(
+                    status_code=503, detail={"error": "ingest_queue_unavailable"}
+                ),
             ):
                 response = _client().post(
                     "/api/v1/document-distillation/library-files/file-1/intake",
@@ -1106,9 +1203,12 @@ class DocumentDistillationApiTests(unittest.TestCase):
                 )
 
             self.assertEqual(503, response.status_code, response.text)
-            self.assertIn("document_knowledge_run_status_unavailable", response.text)
-            self.assertTrue(run_dir.exists())
-            self.assertTrue((run_dir / "source_manifest.json").exists())
+            self.assertIn("ingest_queue_unavailable", response.text)
+            # The canonical ingest is ensured *before* any workbench identity is
+            # committed, so a queue outage leaves nothing half-built.
+            created.assert_not_called()
+            manifest.assert_not_called()
+            enqueue.assert_not_awaited()
 
     def test_server_generated_run_id_is_safe_and_not_user_supplied(self) -> None:
         first = api._new_run_id()  # noqa: SLF001 - intake identity contract

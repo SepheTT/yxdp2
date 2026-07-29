@@ -26,6 +26,28 @@ from app.api.v1 import chat as chat_api
 from app.api.v1 import document_distillation as document_distillation_api
 
 
+def _no_canonical_conn():
+    """Connection stub for documents that have not been rebuilt yet.
+
+    D10 routes a rebuilt document to its canonical KB projection and leaves an
+    un-rebuilt one on its `document_source` run. These two cases exercise the
+    un-rebuilt half, so the join finds nothing and every run stays legacy.
+    """
+
+    class _Cursor:
+        def fetchall(self):
+            return []
+
+        def fetchone(self):
+            return None
+
+    class _Conn:
+        def execute(self, query, params=None):
+            return _Cursor()
+
+    return _Conn()
+
+
 class DocumentGroundedChatServiceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -419,7 +441,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 "reranker_applied": True,
             },
         ) as rag:
-            answer = build_multi_document_grounded_answer(object(), context, "同一问题")
+            answer = build_multi_document_grounded_answer(_no_canonical_conn(), context, "同一问题")
         self.assertEqual("answered", answer["answer_status"])
         self.assertEqual("两份文档共同支持该结论。", answer["answer_markdown"])
         self.assertEqual("item-a", answer["knowledge_citations"][0]["item_id"])
@@ -428,6 +450,49 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         scope = rag.call_args.kwargs["scope"]
         self.assertEqual(["kb-a", "kb-b"], scope["distilled_kb_doc_ids"])
         self.assertEqual(["run-a", "run-b"], scope["document_source_run_ids"])
+
+    def test_rebuilt_document_answers_from_canonical_kb_not_document_source(self) -> None:
+        """D10: once a document is rebuilt there is no second source index.
+
+        The rebuilt document moves to the canonical KB layer; the one still
+        awaiting rebuild keeps its `document_source` run, so no question loses
+        its source layer mid-migration.
+        """
+        from app.services.document_grounded_chat_service import resolve_canonical_source_scope
+
+        class _Cursor:
+            def fetchall(self):
+                # Only `run-a` has been rebuilt and is the *active* version.
+                # `run-c` has a canonical parse run that is no longer active,
+                # so it must stay on its legacy source index.
+                return [
+                    {
+                        "distillation_run_id": "run-a",
+                        "parse_run_id": "prun-a",
+                        "source_document_id": "kbdoc-a",
+                        "active_parse_run_id": "prun-a",
+                    },
+                    {
+                        "distillation_run_id": "run-c",
+                        "parse_run_id": "prun-c-old",
+                        "source_document_id": "kbdoc-c",
+                        "active_parse_run_id": "prun-c-new",
+                    },
+                ]
+
+            def fetchone(self):
+                return None
+
+        class _Conn:
+            def execute(self, query, params=None):
+                return _Cursor()
+
+        canonical, remaining = resolve_canonical_source_scope(
+            _Conn(), ["run-a", "run-b", "run-c"]
+        )
+
+        self.assertEqual(["kbdoc-a"], canonical)
+        self.assertEqual(["run-b", "run-c"], remaining)
 
     def test_multi_document_no_hit_is_not_document_absence(self) -> None:
         context = {
@@ -444,7 +509,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
             return_value={"answer_status": "not_found_in_document", "answerability": "none", "answer_text": "", "evidence_tier": "none", "selected_candidates": [], "retrieval_mode": "hybrid", "reranker_applied": True},
         ):
-            answer = build_multi_document_grounded_answer(object(), context, "未覆盖的问题")
+            answer = build_multi_document_grounded_answer(_no_canonical_conn(), context, "未覆盖的问题")
         self.assertEqual("not_found_in_selected_documents", answer["answer_status"])
         self.assertIs(answer["absence_proven"], False)
         self.assertEqual([], answer["knowledge_citations"])

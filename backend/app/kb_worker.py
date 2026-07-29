@@ -30,14 +30,48 @@ def _utc_now():
 # ─── Job: index_kb_document ──────────────────────────────────────────
 
 
-async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
-    """Parse + chunk + index a KB document. Only receives doc_id; fetches
-    stored_path and parse_strategy from DB internally.
+async def index_kb_document(
+    ctx: dict[str, Any],
+    doc_id: str,
+    request_id: str | None = None,
+) -> dict[str, Any]:
+    """Canonical document ingest for one persisted ingest request.
 
-    Phased error handling:
-    - Parse failure → parse_status=failed, index_status unchanged
-    - Index failure → parse_status=success, index_status=failed, is_searchable=false
-    - Success → both success, is_searchable=true, clear errors + active_job_id
+    The payload is `doc_id + request_id` (D2). A doc-only payload can only come
+    from an older single-argument enqueue still sitting in the queue, and it is
+    rejected rather than adopted: minting the request here would let a job that
+    never passed the request + migration-allowlist audit boundary re-ingest a
+    document, which is exactly what that boundary exists to prevent. The
+    document keeps its current version and must be re-submitted through an
+    entry point that creates and commits a request first.
+    """
+    effective_request_id = str(request_id or "").strip()
+    if not effective_request_id:
+        logger.error(
+            "Rejecting KB ingest job for doc_id=%s: no request_id. Doc-only ingest jobs are "
+            "not adopted; re-submit through an entry point that creates an ingest request.",
+            doc_id,
+        )
+        return {"doc_id": doc_id, "status": "rejected_missing_request_id"}
+
+    logger.info("KB canonical ingest starting doc_id=%s request_id=%s", doc_id, effective_request_id)
+
+    def _execute_canonical(did: str, rid: str) -> dict[str, Any]:
+        from app.services.canonical_ingest_service import run_canonical_ingest
+
+        with get_conn() as conn:
+            return {"doc_id": did, **run_canonical_ingest(conn, request_id=rid)}
+
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, _execute_canonical, doc_id, effective_request_id)
+
+
+async def legacy_index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
+    """Pre-convergence parse+index path.
+
+    Retained only so the historical behaviour stays inspectable and testable
+    during the migration window; nothing enqueues it. It writes doc-scoped
+    chunks with no parse run and must never run against a canonical document.
     """
     logger.info("KB index starting for doc_id=%s", doc_id)
 
@@ -284,9 +318,39 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
 # ─── Job: reindex_kb_document ────────────────────────────────────────
 
 
-async def reindex_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
-    """Index-only retry: read local kb_chunks, push to PG FTS + Qdrant.
-    Does NOT re-parse. Only touches index_status, never parse_status."""
+async def reindex_kb_document(
+    ctx: dict[str, Any],
+    doc_id: str,
+    request_id: str | None = None,
+) -> dict[str, Any]:
+    """Projection repair for one pinned parse run (D2 `projection_repair`).
+
+    Never re-parses and never moves the active pointer: it rebuilds the missing
+    remote projection of the run the request names, reading that run's IR only.
+    """
+    effective_request_id = str(request_id or "").strip()
+    if not effective_request_id:
+        logger.error(
+            "Rejecting KB projection-repair job for doc_id=%s: no request_id. "
+            "Doc-only jobs must not mint their own ingest request.",
+            doc_id,
+        )
+        return {"doc_id": doc_id, "status": "rejected_missing_request_id"}
+
+    logger.info("KB projection repair starting doc_id=%s request_id=%s", doc_id, effective_request_id)
+
+    def _execute_repair(did: str, rid: str) -> dict[str, Any]:
+        from app.services.canonical_ingest_service import run_canonical_ingest
+
+        with get_conn() as conn:
+            return {"doc_id": did, **run_canonical_ingest(conn, request_id=rid)}
+
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, _execute_repair, doc_id, effective_request_id)
+
+
+async def legacy_reindex_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
+    """Pre-convergence index-only retry. Retained for migration inspection only."""
     logger.info("KB reindex starting for doc_id=%s", doc_id)
 
     def _execute_sync(did: str) -> dict[str, Any]:
@@ -300,7 +364,7 @@ async def reindex_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any
             # Read local chunks
             chunks = fetch_all(conn, """
                 SELECT kb_chunk_id, doc_id, chunk_order, page_no, paragraph_id, chunk_text
-                FROM kb_chunks WHERE doc_id = %s ORDER BY chunk_order
+                FROM kb_chunks WHERE doc_id = %s AND parse_run_id IS NULL ORDER BY chunk_order
             """, (did,))
 
             if not chunks:
@@ -454,6 +518,8 @@ class KBWorkerSettings:
     """ARQ worker configuration for KB ingest queue."""
 
     functions = [index_kb_document, reindex_kb_document]
+    # legacy_* are intentionally not registered: nothing may enqueue the
+    # pre-convergence unversioned path.
     queue_name = "arq:kb_ingest"
     max_jobs = 2
     job_timeout = 1800  # 30 minutes (VLM worst case ~17 min)
