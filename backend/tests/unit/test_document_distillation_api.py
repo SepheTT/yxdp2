@@ -60,6 +60,189 @@ class DocumentDistillationApiTests(unittest.TestCase):
         self.assertEqual(403, client.get("/api/v1/document-distillation/workspace").status_code)
         self.assertEqual(403, client.get("/api/v1/document-distillation/documents/doc-1/workspace").status_code)
         self.assertEqual(403, client.post("/api/v1/document-distillation/documents/doc-1/runs/run-1/publish-reviewed-version", json={}).status_code)
+        # 一期维持管理员专用: the new save/merge/activity endpoints too.
+        self.assertEqual(403, client.get("/api/v1/document-distillation/target-activity-summary").status_code)
+        self.assertEqual(403, client.get("/api/v1/document-distillation/documents/doc-1/target-results").status_code)
+        self.assertEqual(
+            403,
+            client.post(
+                "/api/v1/document-distillation/documents/doc-1/targeted-derivations/run-1/save-result",
+                json={},
+            ).status_code,
+        )
+        self.assertEqual(
+            403,
+            client.post("/api/v1/document-distillation/documents/doc-1/target-merge/preview", json={}).status_code,
+        )
+        self.assertEqual(
+            403,
+            client.post("/api/v1/document-distillation/documents/doc-1/target-merge/publish", json={}).status_code,
+        )
+
+    def test_save_result_requires_the_full_server_side_snapshot(self) -> None:
+        """No partial snapshot: every drift hash must come back from the client."""
+        complete = {
+            "expected_scope_hash": "sha256:scope",
+            "expected_decisions_hash": "sha256:decisions",
+            "expected_parse_run_id": "parse-1",
+            "expected_coverage_state_hash": "sha256:coverage",
+            "expected_table_asset_hash": "sha256:tables",
+        }
+        for missing in complete:
+            payload = {key: value for key, value in complete.items() if key != missing}
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/targeted-derivations/run-1/save-result",
+                json=payload,
+            )
+            self.assertEqual(422, response.status_code, f"{missing}: {response.text}")
+
+    def test_save_result_commits_and_returns_only_a_summary(self) -> None:
+        conn = MagicMock()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        summary = {
+            "target_result_id": "result-1",
+            "target_run_id": "run-1",
+            "document_id": "doc-1",
+            "objective_text": "目标 A",
+            "status": "saved",
+            "stale_reason": None,
+            "revision": 2,
+            "accepted_item_count": 7,
+            "result_payload_hash": "sha256:payload",
+            "saved_at": "2026-07-30T00:00:00Z",
+            "updated_at": "2026-07-30T00:00:00Z",
+            "already_saved": False,
+        }
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            api, "get_conn", return_value=ctx
+        ), patch.object(api, "_resolve_run_dir", return_value=Path(temporary)), patch.object(
+            api, "save_target_result", return_value=summary
+        ) as save:
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/targeted-derivations/run-1/save-result",
+                json={
+                    "expected_scope_hash": "sha256:scope",
+                    "expected_decisions_hash": "sha256:decisions",
+                    "expected_parse_run_id": "parse-1",
+                    "expected_coverage_state_hash": "sha256:coverage",
+                    "expected_table_asset_hash": "sha256:tables",
+                    "expected_result_revision": 1,
+                },
+            )
+
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(summary, response.json()["data"])
+        # A saved result payload is never returned to the page.
+        self.assertNotIn("result_items_json", response.text)
+        self.assertEqual(1, save.call_args.kwargs["expected_result_revision"])
+        conn.commit.assert_called_once()
+
+    def test_save_result_conflict_is_a_refresh_not_a_success(self) -> None:
+        conn = MagicMock()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            api, "get_conn", return_value=ctx
+        ), patch.object(api, "_resolve_run_dir", return_value=Path(temporary)), patch.object(
+            api, "save_target_result", side_effect=ValueError("target_result_conflict")
+        ):
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/targeted-derivations/run-1/save-result",
+                json={
+                    "expected_scope_hash": "sha256:scope",
+                    "expected_decisions_hash": "sha256:decisions",
+                    "expected_parse_run_id": "parse-1",
+                    "expected_coverage_state_hash": "sha256:coverage",
+                    "expected_table_asset_hash": "sha256:tables",
+                    "expected_result_revision": 1,
+                },
+            )
+        self.assertEqual(409, response.status_code, response.text)
+        self.assertEqual("target_result_conflict", response.json()["detail"]["code"])
+        conn.commit.assert_not_called()
+
+    def test_merge_publish_conflict_rolls_back_and_reports_the_stale_preview(self) -> None:
+        conn = MagicMock()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api, "publish_target_merge", side_effect=ValueError("target_merge_conflict")
+        ):
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/target-merge/publish",
+                json={
+                    "target_result_ids": ["result-1"],
+                    "expected_current_version_id": None,
+                    "expected_merge_hash": "sha256:merge",
+                },
+            )
+        self.assertEqual(409, response.status_code, response.text)
+        self.assertEqual("target_merge_conflict", response.json()["detail"]["code"])
+        conn.rollback.assert_called_once()
+        conn.commit.assert_not_called()
+
+    def test_merge_conflict_selections_use_stable_ids_not_array_indexes(self) -> None:
+        conn = MagicMock()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api, "preview_target_merge", return_value={"merge_hash": "sha256:merge"}
+        ) as preview:
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/target-merge/preview",
+                json={
+                    "target_result_ids": ["result-1", "result-2"],
+                    "conflict_selections": [
+                        {"conflict_group_id": "conflict_abc", "selected_candidate_ids": ["cand_1"]}
+                    ],
+                },
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(
+            {"conflict_abc": ["cand_1"]}, preview.call_args.kwargs["conflict_selections"]
+        )
+
+        # A duplicated group id is a client bug, not a silent last-write-wins.
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api, "preview_target_merge"
+        ):
+            duplicated = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/target-merge/preview",
+                json={
+                    "target_result_ids": ["result-1"],
+                    "conflict_selections": [
+                        {"conflict_group_id": "conflict_abc", "selected_candidate_ids": ["cand_1"]},
+                        {"conflict_group_id": "conflict_abc", "selected_candidate_ids": ["cand_2"]},
+                    ],
+                },
+            )
+        self.assertEqual(400, duplicated.status_code, duplicated.text)
+        self.assertEqual(
+            "target_merge_conflict_selection_invalid", duplicated.json()["detail"]["code"]
+        )
+
+    def test_activity_summary_is_read_only_and_counts_targets(self) -> None:
+        conn = MagicMock()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        counts = {
+            "running_count": 3,
+            "prepared_count": 1,
+            "review_pending_count": 2,
+            "saved_count": 4,
+            "stale_count": 0,
+            "failed_count": 0,
+            "running_document_count": 2,
+        }
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api, "scan_target_activity_counts", return_value=counts
+        ):
+            response = _client().get("/api/v1/document-distillation/target-activity-summary")
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(counts, response.json()["data"])
+        conn.commit.assert_not_called()
+        conn.rollback.assert_called_once()
 
     def _source_chunk_conn(self):
         conn = MagicMock()
@@ -291,7 +474,6 @@ class DocumentDistillationApiTests(unittest.TestCase):
                     "document_ir_hash": "sha256:ir",
                     "selected_structure_node_ids": ["node-1"],
                     "model_transmission_authorized": True,
-                    "expected_current_version_id": None,
                 },
             )
 
@@ -324,16 +506,16 @@ class DocumentDistillationApiTests(unittest.TestCase):
         ) as reauthorize:
             response = _client().post(
                 "/api/v1/document-distillation/documents/doc-1/targeted-derivations/targeted-1/reauthorize-model",
-                json={"expected_current_version_id": None},
+                json={},
             )
 
         self.assertEqual(200, response.status_code, response.text)
         self.assertEqual(result, response.json()["data"])
+        # Retry changes no version, so it carries no version guard at all.
         self.assertEqual(
             {
                 "document_id": "doc-1",
                 "run_id": "targeted-1",
-                "expected_current_version_id": None,
                 "reauthorized_by": "admin-test",
             },
             reauthorize.call_args.kwargs,

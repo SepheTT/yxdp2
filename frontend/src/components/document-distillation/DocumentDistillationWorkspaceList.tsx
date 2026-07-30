@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import React from "react";
-import { AlertTriangle, ArrowRight, FileText, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowRight, FileText, MessageSquareText, RefreshCw } from "lucide-react";
 
 import { registerDocumentDistillationRun, type DocumentWorkspaceRun, type DocumentWorkspaceSummary } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -11,25 +11,33 @@ import {
   buildDocumentWorkbenchDocumentUrl,
   documentDistillationSourceAuthorityLabel,
   documentDistillationStageLabel,
-  documentDistillationTaskLabel,
-  formatDocumentDerivationProgress,
   formatDocumentDistillationTime,
-  isDocumentDerivationRunActive,
+  formatDocumentTargetSummary,
 } from "@/lib/document-distillation-workbench";
 
 /** Rows opened from this list return to this list. */
 const WORKSPACE_SOURCE = { entry: "workspace" as const, libraryFileId: null };
 
+/**
+ * 文档、来源、原文问答、整理状态、最近更新、打开.
+ *
+ * This is an overview of documents that already entered 文档知识, not a second file
+ * list and not a task centre. 问这份文档 is a visible direct entry, and the
+ * derivation state is a *summary of every target* — there is no per-row
+ * "按目标整理" primary action pretending a document has exactly one objective.
+ */
 export function DocumentDistillationWorkspaceList({
   documents,
   unregisteredRuns,
   onRefresh,
   onRegistered,
+  onAskDocument,
 }: {
   documents: DocumentWorkspaceSummary[];
   unregisteredRuns: DocumentWorkspaceRun[];
   onRefresh: () => void;
   onRegistered: (documentId: string) => void;
+  onAskDocument: (documentId: string) => void;
 }) {
   async function register(runId: string) {
     const result = await registerDocumentDistillationRun(runId);
@@ -37,43 +45,21 @@ export function DocumentDistillationWorkspaceList({
   }
 
   /**
-   * An active stage outranks `derivation_status`.
+   * The source label states what is true, and never hides 问这份文档.
    *
-   * A run that was just enqueued stays `prepared` in the summary for as long as
-   * the worker takes to reach its first checkpoint, so reading the status alone
-   * reports 待开始 on work that is already moving.
+   * A document whose *new* parse failed can still answer from the old one; only
+   * a document with no usable source at all loses the entry.
    */
-  function derivationLabel(item: DocumentWorkspaceSummary) {
-    if (isDocumentDerivationRunActive(item.derivation_run)) return "整理中";
-    const status = item.derivation_status;
-    return {
-      not_created: "未创建",
-      prepared: "待开始",
-      running: "整理中",
-      review_pending: "待审核",
-      partially_failed: "部分失败",
-      source_stale: "原文已变化",
-      published: "已发布",
-      discarded: "已放弃",
-      cancelled: "已取消",
-    }[String(status || "")] || "未创建";
-  }
-
-  /**
-   * The line under the label.
-   *
-   * An active stage shows its real counters, 已完成 0/N included: with a worker
-   * running that is progress, not a lie. `prepared` without an active stage is
-   * the opposite case — a scoped draft already knows its total_units, so the
-   * same 已完成 0/N would dress up a run nothing has started yet.
-   */
-  function derivationDetail(item: DocumentWorkspaceSummary) {
-    const progress = formatDocumentDerivationProgress(item.derivation_run);
-    if (isDocumentDerivationRunActive(item.derivation_run)) return progress;
-    if (item.derivation_status === "prepared") return "等待开始";
-    if (item.derivation_status === "published") return "";
-    if (progress) return progress;
-    return item.pending_review_count ? `待审核 ${item.pending_review_count} 条` : "";
+  function sourceLabel(item: DocumentWorkspaceSummary): { text: string; tone: "success" | "secondary" | "warning" } {
+    if (item.source_status === "processing") {
+      return item.chat_status === "ready"
+        ? { text: "旧原文可用，新版本解析中", tone: "secondary" }
+        : { text: "解析中", tone: "secondary" };
+    }
+    if (item.source_status === "ready") return { text: "可问答", tone: "success" };
+    return item.chat_status === "ready"
+      ? { text: "旧原文可用，新版本失败", tone: "warning" }
+      : { text: "处理失败", tone: "warning" };
   }
 
   return (
@@ -83,22 +69,46 @@ export function DocumentDistillationWorkspaceList({
         <Button variant="ghost" size="icon" title="刷新" onClick={onRefresh}><RefreshCw className="size-4" /></Button>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px] text-sm">
-          <thead className="border-b bg-surface-subtle text-left text-xs text-muted-foreground border-faint"><tr><th className="px-5 py-2 font-medium">文档</th><th className="px-3 py-2 font-medium">原文状态</th><th className="px-3 py-2 font-medium">整理目标</th><th className="px-3 py-2 font-medium">定向整理</th><th className="px-3 py-2 font-medium">当前整理结果</th><th className="px-3 py-2 font-medium">现在要做</th><th className="px-3 py-2 font-medium">更新时间</th><th className="w-12 px-3 py-2" /></tr></thead>
+        <table className="w-full min-w-[860px] text-sm" data-testid="document-workspace-table">
+          <thead className="border-b bg-surface-subtle text-left text-xs text-muted-foreground border-faint"><tr><th className="px-5 py-2 font-medium">文档</th><th className="px-3 py-2 font-medium">来源</th><th className="px-3 py-2 font-medium">原文问答</th><th className="px-3 py-2 font-medium">整理状态</th><th className="px-3 py-2 font-medium">最近更新</th><th className="w-12 px-3 py-2 font-medium">打开</th></tr></thead>
           <tbody>
-            {documents.map((item) => <tr key={item.document_id} className="border-b hover:bg-surface-subtle/60 border-faint">
-              <td className="px-5 py-3"><Link href={buildDocumentWorkbenchDocumentUrl(item.document_id, WORKSPACE_SOURCE)} className="flex items-center gap-2 font-medium hover:underline"><FileText className="size-4 text-muted-foreground" />{item.title}</Link><div className="mt-1 text-xs text-muted-foreground">{documentDistillationSourceAuthorityLabel(item.source_authority)}</div></td>
-              <td className="px-3 py-3"><Badge variant={item.source_status === "ready" ? "success" : item.source_status === "processing" ? "secondary" : "warning"}>{item.source_status === "ready" ? "可问答" : item.source_status === "processing" ? "解析中" : item.chat_status === "ready" ? "旧原文可用，新版本失败" : "处理失败"}</Badge></td>
-              {/* The objective the user typed, straight from the run — no new
-                  field, manifest, endpoint or aggregation service. */}
-              <td className="max-w-[16rem] px-3 py-3" data-testid={`document-objective-${item.document_id}`}>{item.derivation_run?.objective_text?.trim() ? <span className="line-clamp-2 text-xs">{item.derivation_run.objective_text}</span> : <span className="text-xs text-muted-foreground">未设置</span>}</td>
-              <td className="px-3 py-3"><span>{derivationLabel(item)}</span>{derivationDetail(item) ? <div className="mt-1 text-xs text-muted-foreground">{derivationDetail(item)}</div> : null}</td>
-              <td className="px-3 py-3">{item.current_version_number ? `v${item.current_version_number}` : <span className="text-muted-foreground">暂无</span>}</td>
-              <td className="px-3 py-3"><Badge variant={item.open_feedback_count ? "warning" : "secondary"}>{item.derivation_status === "published" && !item.open_feedback_count ? "—" : documentDistillationTaskLabel(item.current_task)}</Badge></td>
-              <td className="px-3 py-3 text-xs text-muted-foreground">{formatDocumentDistillationTime(item.updated_at)}</td>
-              <td className="px-3 py-3"><Button asChild variant="ghost" size="icon"><Link href={buildDocumentWorkbenchDocumentUrl(item.document_id, WORKSPACE_SOURCE)} aria-label={`打开${item.title}`}><ArrowRight className="size-4" /></Link></Button></td>
-            </tr>)}
-            {documents.length === 0 ? <tr><td colSpan={8} className="px-5 py-12 text-center text-muted-foreground">尚未上传文档</td></tr> : null}
+            {documents.map((item) => {
+              const source = sourceLabel(item);
+              const targets = item.target_summary;
+              return <tr key={item.document_id} className="border-b hover:bg-surface-subtle/60 border-faint">
+                <td className="px-5 py-3"><Link href={buildDocumentWorkbenchDocumentUrl(item.document_id, WORKSPACE_SOURCE)} className="flex items-center gap-2 font-medium hover:underline"><FileText className="size-4 text-muted-foreground" />{item.title}</Link></td>
+                <td className="px-3 py-3 text-xs text-muted-foreground">{documentDistillationSourceAuthorityLabel(item.source_authority)}</td>
+                {/* 问这份文档 is gated on `chat_status` alone — the current
+                    整理结果 and the target states have no say in whether the
+                    original document can be questioned. */}
+                <td className="px-3 py-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant={source.tone}>{source.text}</Badge>
+                    {item.chat_status === "ready" ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        data-testid={`document-ask-${item.document_id}`}
+                        onClick={() => onAskDocument(item.document_id)}
+                      >
+                        <MessageSquareText className="size-4" />问这份文档
+                      </Button>
+                    ) : null}
+                  </div>
+                </td>
+                {/* One cell for every target, not one target pretending to be all. */}
+                <td className="max-w-[18rem] px-3 py-3" data-testid={`document-target-summary-${item.document_id}`}>
+                  <Link className="text-xs hover:underline" href={buildDocumentWorkbenchDocumentUrl(item.document_id, WORKSPACE_SOURCE, { tab: "review" })}>
+                    {formatDocumentTargetSummary(targets)}
+                  </Link>
+                  {targets.updated_since_current_count > 0 ? <div className="mt-1 text-xs text-warning-fg" data-testid={`document-target-pending-merge-${item.document_id}`}>{targets.updated_since_current_count} 个已保存目标有更新待合并</div> : null}
+                  {item.open_feedback_count ? <div className="mt-1 text-xs text-warning-fg">{item.open_feedback_count} 条未处理反馈</div> : null}
+                </td>
+                <td className="px-3 py-3 text-xs text-muted-foreground">{formatDocumentDistillationTime(item.updated_at)}</td>
+                <td className="px-3 py-3"><Button asChild variant="ghost" size="icon"><Link href={buildDocumentWorkbenchDocumentUrl(item.document_id, WORKSPACE_SOURCE)} aria-label={`打开${item.title}`}><ArrowRight className="size-4" /></Link></Button></td>
+              </tr>;
+            })}
+            {documents.length === 0 ? <tr><td colSpan={6} className="px-5 py-12 text-center text-muted-foreground">尚未上传文档</td></tr> : null}
           </tbody>
         </table>
       </div>

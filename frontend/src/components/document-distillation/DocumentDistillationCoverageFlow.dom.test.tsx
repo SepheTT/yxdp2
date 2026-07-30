@@ -89,6 +89,7 @@ Object.defineProperty(globalThis, "fetch", {
         next_action: "review_content",
         blocking_reasons: [],
         coverage: { review_ready: true },
+        scope_summary: { scope_hash: "sha256:scope" },
         go_qualified: true,
       });
     }
@@ -120,7 +121,7 @@ Object.defineProperty(globalThis, "fetch", {
         has_table_source: false,
         max_execution_class: "support_only",
         candidate_hash: "sha256:item",
-      }] });
+      }], decisions_hash: "sha256:decisions" });
     }
     if (url.pathname.endsWith(`/document-distillation/runs/${runId}/review-progress`)) {
       return envelope({
@@ -224,10 +225,8 @@ async function run() {
   coverageComplete = true;
   const review = render(
     <DocumentContentReview
-      documentId="doc-1"
       runId={runId}
-      currentVersionId={null}
-      onChanged={async () => {}}
+      submit={{ kind: "direct-publish", onDirectPublish: async () => "" }}
     />,
   );
   await waitFor(() => {

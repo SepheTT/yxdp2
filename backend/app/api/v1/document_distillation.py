@@ -78,8 +78,19 @@ from app.services.document_distillation_workspace_service import (
     list_document_remediation_cases,
     list_workspace_documents,
     resolve_document_knowledge_for_file,
+    scan_target_activity_counts,
 )
 from app.services.document_distillation_publish_service import publish_reviewed_distillation_version
+from app.services.document_target_result_service import (
+    resolve_document_target_results,
+    save_target_result,
+    sync_stale_target_run_manifests,
+    target_result_summary,
+)
+from app.services.document_target_merge_service import (
+    preview_target_merge,
+    publish_target_merge,
+)
 from app.services.document_distillation_followup_service import (
     create_related_redistillation_run,
     create_retest_session,
@@ -314,6 +325,12 @@ class TargetedScopePreviewRequest(BaseModel):
 
 
 class CreateTargetedDerivationRequest(BaseModel):
+    """Targets are baselined on the source anchor, never on the current version.
+
+    `expected_current_version_id` is deliberately gone: it made a target created
+    before another target's publish permanently unusable.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     objective_text: str = Field(min_length=1)
@@ -323,13 +340,71 @@ class CreateTargetedDerivationRequest(BaseModel):
     document_ir_hash: str = Field(min_length=1)
     selected_structure_node_ids: list[str] = Field(min_length=1)
     model_transmission_authorized: bool
-    expected_current_version_id: str | None
 
 
 class TargetedDerivationMutationRequest(BaseModel):
+    """Retry/reauthorize changes no version, so it takes no version guard."""
+
     model_config = ConfigDict(extra="forbid")
 
+
+class SaveTargetResultRequest(BaseModel):
+    """The full server-side snapshot a 独立保存 must prove it read.
+
+    Every hash comes from a server response (target review status/coverage and
+    review-items); the page may not fill any of them in from local state, and
+    `expected_result_revision` is absent only on the very first save.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_scope_hash: str = Field(min_length=1)
+    expected_decisions_hash: str = Field(min_length=1)
+    expected_parse_run_id: str = Field(min_length=1)
+    expected_coverage_state_hash: str = Field(min_length=1)
+    expected_table_asset_hash: str = Field(min_length=1)
+    expected_result_revision: Optional[int] = None
+
+
+class TargetMergeConflictSelection(BaseModel):
+    """Selections are addressed by the preview's stable ids, never by array index."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    conflict_group_id: str = Field(min_length=1)
+    selected_candidate_ids: list[str] = Field(min_length=1)
+
+
+class TargetMergePreviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_result_ids: list[str] = Field(min_length=1)
+    conflict_selections: list[TargetMergeConflictSelection] = Field(default_factory=list)
+    allow_coverage_regression: bool = False
+
+
+class TargetMergePublishRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_result_ids: list[str] = Field(min_length=1)
+    conflict_selections: list[TargetMergeConflictSelection] = Field(default_factory=list)
+    allow_coverage_regression: bool = False
+    # The document-level CAS: two merges must not replace the current version
+    # concurrently.
     expected_current_version_id: str | None
+    # Recomputed server-side; a preview that predates a re-save fails closed.
+    expected_merge_hash: str = Field(min_length=1)
+
+
+def _conflict_selection_map(
+    selections: list[TargetMergeConflictSelection],
+) -> dict[str, list[str]]:
+    mapped: dict[str, list[str]] = {}
+    for selection in selections:
+        if selection.conflict_group_id in mapped:
+            raise ValueError("target_merge_conflict_selection_invalid")
+        mapped[selection.conflict_group_id] = list(selection.selected_candidate_ids)
+    return mapped
 
 
 class DiscardTargetedDerivationRequest(BaseModel):
@@ -527,6 +602,26 @@ PHASE_B_ERROR_MESSAGES = {
     "targeted_model_route_drift": "文档定向整理模型路由已经变化，请刷新范围并重新授权。",
     "document_source_run_not_found": "这份文档还没有可用的原文处理结果，请先完成或重试原文解析。",
     "document_source_index_unavailable": "原文切片索引当前不可用，请先重试原文索引后再查看。",
+    "target_result_conflict": "这个目标的保存结果已被更新，请刷新审核页面后重新保存。",
+    "target_result_document_mismatch": "该保存结果不属于这份文档。",
+    "target_result_no_retained_items": "至少保留一条内容后才能保存这个目标。",
+    "target_result_item_incomplete": "保留的候选缺少可保存的内容，请刷新审核页面。",
+    "target_result_not_found": "找不到这个目标的保存结果，请刷新目标队列。",
+    "target_merge_input_required": "请先选择要合并的已保存目标。",
+    "target_merge_input_invalid": "合并输入不合法，请重新选择已保存目标。",
+    "target_merge_input_stale": "有目标的原文已变化或已失效，请移除后重新预览。",
+    "target_merge_conflict": "有目标在预览之后被重新保存，请刷新合并预览后重新发布。",
+    "target_merge_conflict_unresolved": "还有冲突分组没有选择保留项，请先在抽屉中逐项确认。",
+    "target_merge_conflict_selection_invalid": "冲突选择已失效，请刷新合并预览后重新选择。",
+    "target_merge_coverage_regression": "合并结果覆盖小于当前整理结果，请确认覆盖缩窄后再发布。",
+    "target_merge_result_empty": "本次合并没有可发布的内容。",
+    "target_merge_collection_conflict": "这次合并已经生成过内容，请刷新当前整理结果。",
+    "target_merge_item_conflict": "这次合并已经生成过内容，请刷新当前整理结果。",
+    "target_merge_item_count_mismatch": "合并内容与预期条数不一致，请刷新预览后重试。",
+    "target_merge_item_invalid": "合并内容未通过知识校验，请刷新预览后重试。",
+    "target_merge_knowledge_review_blocked": "合并内容未通过知识审核校验，请刷新预览后重试。",
+    "target_merge_source_ref_incomplete": "有保留内容缺少完整原文依据，无法合并发布。",
+    "source_run_not_ready": "这份文档还没有可用的原文处理结果，请先完成或重试原文解析。",
 }
 
 # Read-side translation of the source identity/index failures into the shared
@@ -709,8 +804,33 @@ def _map_exception(exc: Exception) -> HTTPException:
         "targeted_reauthorization_not_required",
         "current_version_conflict",
         "table_structure_untrusted",
+        # 独立保存 / 合并发布 fail-closed states. Every one of these means "refresh
+        # and look again", never "we published something anyway".
+        "target_result_conflict",
+        "target_result_document_mismatch",
+        "target_result_no_retained_items",
+        "target_result_item_incomplete",
+        "target_merge_input_stale",
+        "target_merge_conflict",
+        "target_merge_conflict_unresolved",
+        "target_merge_coverage_regression",
+        "target_merge_result_empty",
+        "target_merge_collection_conflict",
+        "target_merge_item_conflict",
+        "target_merge_item_count_mismatch",
+        "target_merge_knowledge_review_blocked",
+        "target_merge_source_ref_incomplete",
+        "source_run_not_ready",
     }:
         return _api_error(409, text, PHASE_B_ERROR_MESSAGES.get(text))
+    if text.startswith("target_merge_item_invalid:"):
+        return _api_error(409, "target_merge_item_invalid", PHASE_B_ERROR_MESSAGES.get("target_merge_item_invalid"))
+    if text in {
+        "target_merge_input_required",
+        "target_merge_input_invalid",
+        "target_merge_conflict_selection_invalid",
+    }:
+        return _api_error(400, text, PHASE_B_ERROR_MESSAGES.get(text))
     if text.endswith("_not_found") or text.endswith("_missing"):
         return _api_error(404, text)
     if text in {
@@ -797,6 +917,60 @@ def _ok(payload: Any) -> dict[str, Any]:
     return ok(_sanitize_payload(payload))
 
 
+def _targeted_source_anchor(manifest: dict[str, Any]) -> dict[str, Any]:
+    """The scope/source hashes a target's 独立保存 has to echo back.
+
+    Read from the DB rather than from the run directory: the coverage state and
+    table asset hashes belong to the parse run, and a run artifact copy of them
+    would be exactly the stale snapshot the save gate is meant to catch.
+    """
+    parse_run_id = str(manifest.get("source_parse_run_id") or manifest.get("parse_run_id") or "")
+    anchor: dict[str, Any] = {
+        "source_run_id": str(manifest.get("source_run_id") or ""),
+        "parse_run_id": parse_run_id,
+        "document_ir_hash": str(
+            manifest.get("source_document_ir_hash") or manifest.get("document_ir_hash") or ""
+        ),
+        "coverage_state_hash": "",
+        "table_asset_hash": "",
+    }
+    if not parse_run_id:
+        return anchor
+    with get_conn() as conn:
+        row = fetch_one(
+            conn,
+            "SELECT coverage_state_hash,table_asset_hash FROM document_parse_runs WHERE parse_run_id=%s",
+            (parse_run_id,),
+        )
+        conn.rollback()
+    anchor["coverage_state_hash"] = str((row or {}).get("coverage_state_hash") or "")
+    anchor["table_asset_hash"] = str((row or {}).get("table_asset_hash") or "")
+    return anchor
+
+
+def _sync_staled_target_runs(entries: list[dict[str, Any]]) -> None:
+    """Write `source_stale` into run manifests *after* the DB closed the results.
+
+    The database status is authoritative; this is a best-effort artifact sync. A
+    manifest that cannot be written is logged and nothing more, because the next
+    read compares source anchors again and still refuses the stale result.
+    """
+    by_document: dict[str, list[str]] = {}
+    for entry in entries or []:
+        document_id = str((entry or {}).get("document_id") or "")
+        run_id = str((entry or {}).get("run_id") or "")
+        if document_id and run_id:
+            by_document.setdefault(document_id, []).append(run_id)
+    for document_id, run_ids in by_document.items():
+        failed = sync_stale_target_run_manifests(run_ids, document_id=document_id)
+        if failed:
+            logger.warning(
+                "target results closed as stale but manifest sync failed document_id=%s run_ids=%s",
+                document_id,
+                ",".join(failed),
+            )
+
+
 @router.get("/workspace")
 def api_document_distillation_workspace(
     _current_user: CurrentUser = Depends(require_role("admin")),
@@ -804,7 +978,29 @@ def api_document_distillation_workspace(
     del _current_user
     try:
         with get_conn() as conn:
-            return _ok(list_workspace_documents(conn, WORKBENCH_ROOT))
+            result = list_workspace_documents(conn, WORKBENCH_ROOT)
+            conn.commit()
+        _sync_staled_target_runs(result.pop("staled_target_runs", []))
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/target-activity-summary")
+def api_document_target_activity_summary(
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    """Counts only, for the 资料库 entry's compact activity chip.
+
+    Read-only and deliberately small: it returns target status counts, never the
+    workspace list and never a saved result payload.
+    """
+    del _current_user
+    try:
+        with get_conn() as conn:
+            result = scan_target_activity_counts(conn, WORKBENCH_ROOT)
+            conn.rollback()
+        return _ok(result)
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
 
@@ -817,7 +1013,10 @@ def api_document_distillation_document_workspace(
     del _current_user
     try:
         with get_conn() as conn:
-            return _ok(get_document_workspace(conn, document_id, WORKBENCH_ROOT))
+            result = get_document_workspace(conn, document_id, WORKBENCH_ROOT)
+            conn.commit()
+        _sync_staled_target_runs(result.pop("staled_target_runs", []))
+        return _ok(result)
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
 
@@ -948,7 +1147,6 @@ def api_create_targeted_derivation(
                 document_ir_hash=payload.document_ir_hash,
                 selected_structure_node_ids=payload.selected_structure_node_ids,
                 model_transmission_authorized=payload.model_transmission_authorized,
-                expected_current_version_id=payload.expected_current_version_id,
                 created_by=current_user.user_id,
             )
             conn.commit()
@@ -991,16 +1189,136 @@ def api_reauthorize_targeted_derivation_model(
     payload: TargetedDerivationMutationRequest,
     current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
+    del payload
     try:
         with get_conn() as conn:
             result = reauthorize_targeted_derivation(
                 conn,
                 document_id=document_id,
                 run_id=run_id,
-                expected_current_version_id=payload.expected_current_version_id,
                 reauthorized_by=current_user.user_id,
             )
             conn.commit()
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/targeted-derivations/{run_id}/save-result")
+def api_save_document_target_result(
+    document_id: str,
+    run_id: str,
+    payload: SaveTargetResultRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    """独立保存: write this one target's current saved result and nothing else.
+
+    Never registers a version, never projects into any KB, never calls the legacy
+    single-run publish, and never moves the run out of `review_pending` — the
+    target stays re-openable and the document's current 整理结果 is untouched.
+    """
+    try:
+        run_dir = _resolve_run_dir(run_id)
+        with get_conn() as conn:
+            result = save_target_result(
+                conn,
+                document_id=document_id,
+                run_id=run_id,
+                run_dir=run_dir,
+                actor_user_id=current_user.user_id,
+                expected_scope_hash=payload.expected_scope_hash,
+                expected_decisions_hash=payload.expected_decisions_hash,
+                expected_parse_run_id=payload.expected_parse_run_id,
+                expected_coverage_state_hash=payload.expected_coverage_state_hash,
+                expected_table_asset_hash=payload.expected_table_asset_hash,
+                expected_result_revision=payload.expected_result_revision,
+            )
+            conn.commit()
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        if str(exc) == "targeted_source_stale":
+            _sync_staled_target_runs([{"run_id": run_id, "document_id": document_id}])
+        raise _map_exception(exc) from exc
+
+
+@router.get("/documents/{document_id}/target-results")
+def api_list_document_target_results(
+    document_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        with get_conn() as conn:
+            resolved = resolve_document_target_results(conn, document_id)
+            summaries = [target_result_summary(row) for row in resolved["results"]]
+            staled = list(resolved["staled_run_ids"])
+            conn.commit()
+        _sync_staled_target_runs(
+            [{"run_id": run_id, "document_id": document_id} for run_id in staled]
+        )
+        return _ok({"document_id": document_id, "target_results": summaries})
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/target-merge/preview")
+def api_preview_document_target_merge(
+    document_id: str,
+    payload: TargetMergePreviewRequest,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    del _current_user
+    try:
+        selections = _conflict_selection_map(payload.conflict_selections)
+        with get_conn() as conn:
+            result = preview_target_merge(
+                conn,
+                document_id=document_id,
+                target_result_ids=payload.target_result_ids,
+                conflict_selections=selections,
+                allow_coverage_regression=payload.allow_coverage_regression,
+            )
+            staled = list(result.get("staled_run_ids") or [])
+            conn.commit()
+        _sync_staled_target_runs(
+            [{"run_id": run_id, "document_id": document_id} for run_id in staled]
+        )
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/target-merge/publish")
+def api_publish_document_target_merge(
+    document_id: str,
+    payload: TargetMergePublishRequest,
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    """合并发布: the only path that creates a document-level current 整理结果 here.
+
+    The whole materialize → approve → register → stage → activate chain runs in one
+    transaction, so a CAS mismatch or an unverifiable projection leaves neither a
+    staged version nor an orphan collection behind.
+    """
+    try:
+        selections = _conflict_selection_map(payload.conflict_selections)
+        with get_conn() as conn:
+            try:
+                result = publish_target_merge(
+                    conn,
+                    document_id=document_id,
+                    target_result_ids=payload.target_result_ids,
+                    expected_current_version_id=payload.expected_current_version_id,
+                    expected_merge_hash=payload.expected_merge_hash,
+                    conflict_selections=selections,
+                    allow_coverage_regression=payload.allow_coverage_regression,
+                    actor_user_id=current_user.user_id,
+                )
+            except Exception:
+                conn.rollback()
+                raise
+            conn.commit()
+        result = finalize_deferred_semantic_projection(result)
         return _ok(result)
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
@@ -1433,6 +1751,11 @@ def api_document_distillation_status(
         payload = redacted_status(run_dir) if manifest.get("artifact_mode") in {"multi_unit_v1", SCOPE_ARTIFACT_MODE} else inspect_distillation_run(run_dir, collection_id=collection_id)
         payload.pop("run_dir", None)
         payload["run_id"] = run_id
+        if manifest.get("run_kind") == "targeted_derivation":
+            # The complete drift snapshot a 独立保存 must send back. It is returned
+            # here explicitly so the review page never has to borrow the legacy
+            # publish preview (`apply:false`) just to learn these hashes.
+            payload["target_source_anchor"] = _targeted_source_anchor(manifest)
         return _ok(payload)
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc

@@ -163,7 +163,16 @@ def register_version(conn: Any, *, document_id: str, run_id: str, collection_id:
                      parse_run_id: str | None = None, coverage_hash: str | None = None,
                      table_asset_hash: str | None = None,
                      coverage_complete: bool = False, structure_blocker_count: int = 0, unsupported_table_count: int = 0,
-                     parent_version_id: str | None = None, created_by: str, operation_id: str | None = None) -> dict[str, Any]:
+                     parent_version_id: str | None = None, created_by: str, operation_id: str | None = None,
+                     merge_target_result_refs: list[dict[str, Any]] | None = None,
+                     merge_hash: str | None = None) -> dict[str, Any]:
+    """Register a staged version.
+
+    ``merge_target_result_refs``/``merge_hash`` are the merge-publish extension:
+    they are written inside *this* registration transaction so a merge version
+    can never exist without the input refs that explain it. A merge service must
+    not reach around version lifecycle to persist them separately.
+    """
     get_document(conn, document_id, lock=True)
     collection = fetch_one(conn, "SELECT * FROM knowledge_item_collections WHERE collection_id=%s FOR UPDATE", (collection_id,))
     if not collection:
@@ -190,12 +199,16 @@ def register_version(conn: Any, *, document_id: str, run_id: str, collection_id:
     version_id = _id("version", document_id, source_manifest_id)
     now = utc_now_iso()
     execute(conn, """INSERT INTO distilled_document_versions(version_id,document_id,version_number,parent_version_id,run_id,collection_id,
-      source_manifest_id,source_file_sha256,scope_hash,parse_run_id,coverage_hash,table_asset_hash,distillation_config_hash,collection_content_hash,coverage_complete,
+      source_manifest_id,source_file_sha256,scope_hash,parse_run_id,coverage_hash,table_asset_hash,distillation_config_hash,collection_content_hash,
+      merge_target_result_refs_json,merge_hash,coverage_complete,
       structure_blocker_count,unsupported_table_count,lifecycle_status,created_by,created_at,updated_at)
-      VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'staged',%s,%s,%s)""",
+      VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'staged',%s,%s,%s)""",
       (version_id, document_id, number, parent_version_id, run_id, collection_id, source_manifest_id, source_file_sha256,
        scope_hash or None, parse_run_id, coverage_hash, table_asset_hash, distillation_config_hash or None,
-       collection.get("content_hash"), coverage_complete,
+       collection.get("content_hash"),
+       json.dumps(merge_target_result_refs, ensure_ascii=False, sort_keys=True) if merge_target_result_refs else None,
+       merge_hash or None,
+       coverage_complete,
        structure_blocker_count, unsupported_table_count, created_by, now, now))
     _event(conn, document_id, None, version_id, "register", created_by, "version registered", operation_id=operation_id)
     return get_version(conn, document_id, version_id)

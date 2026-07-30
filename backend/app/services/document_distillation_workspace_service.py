@@ -16,6 +16,12 @@ from app.services.document_distillation_pipeline import (
     load_manifest,
     redacted_status,
 )
+from app.services.document_target_merge_service import current_version_merge_refs
+from app.services.document_target_result_service import (
+    apply_source_anchor_rule,
+    list_all_target_results,
+    target_result_summary,
+)
 
 
 def _task_label(status: dict[str, Any], feedback_count: int) -> str:
@@ -120,12 +126,14 @@ def _read_run(run_dir: Path) -> dict[str, Any]:
         )
         or None,
         "objective_text": str(manifest.get("objective_text") or ""),
-        # The current version this target was created against, i.e. its own
-        # publish baseline and parent version. Projected so a caller publishes
-        # the baseline the target was built on instead of whatever the page
-        # happens to show as current now.
-        "expected_current_version_id": str(
-            manifest.get("expected_current_version_id") or ""
+        # Creation-time lineage only. This is deliberately *not* a publish
+        # baseline any more: comparing it against the document's current version
+        # is what made publishing one target expire every other pending target.
+        # Older manifests wrote the same fact under `expected_current_version_id`.
+        "created_against_version_id": str(
+            manifest.get("created_against_version_id")
+            or manifest.get("expected_current_version_id")
+            or ""
         )
         or None,
         "stage": str(status.get("stage") or "prepared"),
@@ -183,6 +191,174 @@ def _scan_runs(workbench_root: Path) -> list[dict[str, Any]]:
     return rows
 
 
+# ─── 一文多目标 aggregation ───────────────────────────────────────────
+#
+# A document row is a summary of *all* its targets, so no caller may keep reading
+# a single `derivation_run` as the whole picture. The pair `{run, target_result}`
+# is the unit: the run says what the pipeline did, the result says whether a
+# person saved it, and 已保存 is only ever the second one.
+
+TARGET_ANCHOR_KEYS = (
+    ("source_run_id", "source_run_id"),
+    ("parse_run_id", "source_parse_run_id"),
+    ("document_ir_hash", "source_document_ir_hash"),
+)
+
+
+def _run_source_anchor_matches(run: dict[str, Any], source: dict[str, Any] | None) -> bool:
+    if not source:
+        return True
+    return all(
+        str(source.get(source_key) or "") == str(run.get(run_key) or "")
+        for source_key, run_key in TARGET_ANCHOR_KEYS
+    )
+
+
+def _target_pair_status(
+    run: dict[str, Any],
+    result: dict[str, Any] | None,
+    *,
+    source: dict[str, Any] | None,
+) -> str:
+    """One derived status per target, in refusal-first order.
+
+    `saved` outranks `review_pending` on purpose: a saved target may still be
+    re-reviewed, but counting it as 待审核 is what made the header claim work that
+    was already done.
+    """
+    targeted_status = str(run.get("targeted_status") or "")
+    if targeted_status == "source_stale" or not _run_source_anchor_matches(run, source):
+        return "stale"
+    if result is not None and str(result.get("status") or "") == "stale":
+        return "stale"
+    if targeted_status in {"discarded", "cancelled"}:
+        return targeted_status
+    if targeted_status == "partially_failed" or run.get("needs_attention") or str(run.get("status") or "") == "failed":
+        return "failed"
+    if str(run.get("stage") or "") in ACTIVE_STAGES or targeted_status == "running":
+        return "running"
+    if targeted_status == "prepared":
+        return "prepared"
+    if result is not None and str(result.get("status") or "") == "saved":
+        return "saved"
+    if targeted_status == "review_pending":
+        return "review_pending"
+    return targeted_status or "unknown"
+
+
+def _updated_since_current(
+    results: list[dict[str, Any]],
+    merge_refs: dict[str, Any] | None,
+) -> list[str]:
+    """Saved results the current merge version does not already contain.
+
+    Empty when no merge version exists yet: nothing has been merged, so nothing is
+    "有更新待合并" — the honest state there is simply "not published".
+    """
+    if not merge_refs:
+        return []
+    recorded = {
+        str(ref.get("target_result_id") or ""): int(ref.get("revision") or 0)
+        for ref in merge_refs.get("input_refs") or []
+        if isinstance(ref, dict)
+    }
+    return sorted(
+        str(row["target_result_id"])
+        for row in results
+        if str(row.get("status") or "") == "saved"
+        and int(row.get("revision") or 0) > recorded.get(str(row["target_result_id"]), -1)
+    )
+
+
+def build_document_target_projection(
+    *,
+    runs: list[dict[str, Any]],
+    results: list[dict[str, Any]],
+    source: dict[str, Any] | None,
+    merge_refs: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """`{ run, target_result }` pairs plus the counts every caller reads."""
+    result_by_run = {str(row["target_run_id"]): row for row in results}
+    pairs: list[dict[str, Any]] = []
+    for run in runs:
+        result = result_by_run.get(str(run.get("run_id") or ""))
+        pairs.append(
+            {
+                "run": run,
+                "target_result": target_result_summary(result) if result else None,
+                "status": _target_pair_status(run, result, source=source),
+            }
+        )
+    pairs.sort(key=lambda pair: (str(pair["run"].get("updated_at") or ""), str(pair["run"]["run_id"])), reverse=True)
+    updated_since_current = _updated_since_current(results, merge_refs)
+    counted = [pair for pair in pairs if pair["status"] not in {"discarded", "cancelled"}]
+    latest_times = [str(pair["run"].get("updated_at") or "") for pair in pairs] + [
+        str(row.get("updated_at") or "") for row in results
+    ]
+    summary = {
+        "running_count": sum(1 for pair in counted if pair["status"] == "running"),
+        "prepared_count": sum(1 for pair in counted if pair["status"] == "prepared"),
+        "review_pending_count": sum(1 for pair in counted if pair["status"] == "review_pending"),
+        "saved_count": sum(1 for pair in counted if pair["status"] == "saved"),
+        "stale_count": sum(1 for pair in counted if pair["status"] == "stale"),
+        "failed_count": sum(1 for pair in counted if pair["status"] == "failed"),
+        "target_count": len(counted),
+        "updated_since_current_count": len(updated_since_current),
+        "latest_updated_at": max([value for value in latest_times if value], default="") or None,
+    }
+    return {
+        "pairs": pairs,
+        "target_summary": summary,
+        "updated_since_current_target_result_ids": updated_since_current,
+    }
+
+
+def scan_target_activity_counts(conn: Any, workbench_root: Path) -> dict[str, Any]:
+    """Admin activity counts for the 资料库 entry: *target* counts, not documents.
+
+    Deliberately a separate, tiny read. Pulling the whole workspace list to
+    render one chip is what made an unrelated page depend on the document list.
+    """
+    runs = [row for row in _scan_runs(workbench_root) if row.get("run_kind") == "targeted_derivation"]
+    documents = {
+        str(row["document_id"])
+        for row in fetch_all(conn, "SELECT document_id FROM distilled_documents WHERE status='active'")
+    }
+    results_by_document = list_all_target_results(conn)
+    running = prepared = review_pending = saved = stale = failed = 0
+    document_ids: set[str] = set()
+    for document_id in sorted(documents):
+        document_runs = [row for row in runs if str(row.get("document_id") or "") == document_id]
+        if not document_runs and document_id not in results_by_document:
+            continue
+        try:
+            source: dict[str, Any] | None = resolve_current_source_run(conn, document_id)
+        except ValueError:
+            source = None
+        results = results_by_document.get(document_id) or []
+        projection = build_document_target_projection(
+            runs=document_runs, results=results, source=source, merge_refs=None
+        )
+        summary = projection["target_summary"]
+        running += int(summary["running_count"])
+        prepared += int(summary["prepared_count"])
+        review_pending += int(summary["review_pending_count"])
+        saved += int(summary["saved_count"])
+        stale += int(summary["stale_count"])
+        failed += int(summary["failed_count"])
+        if int(summary["running_count"]):
+            document_ids.add(document_id)
+    return {
+        "running_count": running,
+        "prepared_count": prepared,
+        "review_pending_count": review_pending,
+        "saved_count": saved,
+        "stale_count": stale,
+        "failed_count": failed,
+        "running_document_count": len(document_ids),
+    }
+
+
 def _document_case_counts(conn: Any) -> dict[str, int]:
     rows = fetch_all(
         conn,
@@ -215,8 +391,10 @@ def list_workspace_documents(conn: Any, workbench_root: Path) -> dict[str, Any]:
            ORDER BY d.updated_at DESC,d.document_id""",
     )
     case_counts = _document_case_counts(conn)
+    results_by_document = list_all_target_results(conn)
     output: list[dict[str, Any]] = []
     bound_run_ids: set[str] = set()
+    staled_run_ids: dict[str, str] = {}
     for document in documents:
         document_id = str(document["document_id"])
         candidate_runs = list(runs_by_document.get(document_id) or [])
@@ -244,20 +422,34 @@ def list_workspace_documents(conn: Any, workbench_root: Path) -> dict[str, Any]:
         derivations = [
             row for row in latest if row.get("run_kind") == "targeted_derivation"
         ]
-        non_terminal = [
-            row
-            for row in derivations
-            if row.get("targeted_status")
-            in {"prepared", "running", "review_pending", "partially_failed", "source_stale"}
-            and str(row.get("run_id") or "") != current_run_id
-        ]
-        derivation = non_terminal[0] if non_terminal else (derivations[0] if derivations else None)
-        current_derivation = bool(
-            derivation
-            and document.get("current_version_id")
-            and str(derivation.get("run_id") or "") == current_run_id
+        results, newly_staled = apply_source_anchor_rule(
+            conn,
+            results=results_by_document.get(document_id) or [],
+            source=source_identity,
         )
-        run = derivation or source or (latest[0] if latest else None)
+        for run_id in newly_staled:
+            staled_run_ids[run_id] = document_id
+        projection = build_document_target_projection(
+            runs=derivations,
+            results=results,
+            source=source_identity,
+            merge_refs=current_version_merge_refs(conn, document_id),
+        )
+        latest_pair = projection["pairs"][0] if projection["pairs"] else None
+        # The row's 现在要做 describes the *source*, never one of several targets.
+        # Falling back to "whatever run sorted first" is how a single target's
+        # review state used to relabel the whole document.
+        run = source or next(
+            (row for row in latest if row.get("run_kind") != "targeted_derivation"),
+            None,
+        )
+        if run is None and source_identity is not None:
+            run = {
+                "run_kind": "source_ingest",
+                "next_action": (
+                    "ask_document" if _source_is_answerable(source_identity) else "retry_source_index"
+                ),
+            }
         bound_run_ids.update(deduped)
         feedback_count = case_counts.get(document_id, 0)
         output.append(
@@ -271,21 +463,28 @@ def list_workspace_documents(conn: Any, workbench_root: Path) -> dict[str, Any]:
                 "active_run": run,
                 "source_run": source,
                 "current_source": source_identity,
-                "derivation_run": derivation,
-                "current_task": (
-                    _task_label(run or {}, feedback_count)
-                    if not current_derivation or feedback_count
-                    else "查看当前版本"
+                # 一文多目标: the row summarizes every target. There is deliberately
+                # no single `derivation_run`/`derivation_status`/`pending_review_count`
+                # left to read as "the document's state".
+                "target_summary": projection["target_summary"],
+                "latest_target": (
+                    {
+                        "run_id": str(latest_pair["run"]["run_id"]),
+                        "objective_text": str(latest_pair["run"].get("objective_text") or ""),
+                        "status": latest_pair["status"],
+                        "review_ready": latest_pair["run"].get("review_ready"),
+                        "candidate_count": int(latest_pair["run"].get("candidate_count") or 0),
+                        "decided_count": int(latest_pair["run"].get("decided_count") or 0),
+                        "completed_units": int(latest_pair["run"].get("completed_units") or 0),
+                        "total_units": int(latest_pair["run"].get("total_units") or 0),
+                        "progress_percent": int(latest_pair["run"].get("progress_percent") or 0),
+                        "updated_at": str(latest_pair["run"].get("updated_at") or ""),
+                        "target_result": latest_pair["target_result"],
+                    }
+                    if latest_pair
+                    else None
                 ),
-                "pending_review_count": (
-                    0
-                    if current_derivation
-                    else max(
-                        int((run or {}).get("candidate_count") or 0)
-                        - int((run or {}).get("decided_count") or 0),
-                        0,
-                    )
-                ),
+                "current_task": _task_label(run or {}, feedback_count),
                 "open_feedback_count": feedback_count,
                 "chat_status": (
                     "ready" if _source_is_answerable(source_identity) else "source_index_failed"
@@ -298,21 +497,24 @@ def list_workspace_documents(conn: Any, workbench_root: Path) -> dict[str, Any]:
                     if _source_is_answerable(source_identity)
                     else "failed"
                 ),
-                "derivation_status": (
-                    "published"
-                    if current_derivation
-                    else derivation.get("targeted_status")
-                    if derivation
-                    else "published"
-                    if document.get("current_version_id")
-                    else "not_created"
-                ),
-                "updated_at": (run or {}).get("updated_at") or document.get("current_version_updated_at") or document.get("updated_at"),
+                "updated_at": projection["target_summary"]["latest_updated_at"]
+                or (run or {}).get("updated_at")
+                or document.get("current_version_updated_at")
+                or document.get("updated_at"),
             }
         )
 
     unregistered = [row for row in runs if str(row["run_id"]) not in bound_run_ids and not row.get("document_id")]
-    return {"documents": output, "unregistered_runs": unregistered}
+    return {
+        "documents": output,
+        "unregistered_runs": unregistered,
+        # Run ids whose DB result row was just closed as stale; the API layer
+        # commits first and only then syncs the run manifests, best effort.
+        "staled_target_runs": [
+            {"run_id": run_id, "document_id": document_id}
+            for run_id, document_id in sorted(staled_run_ids.items())
+        ],
+    }
 
 
 def list_document_remediation_cases(conn: Any, document_id: str) -> list[dict[str, Any]]:
@@ -384,12 +586,22 @@ def get_document_workspace(conn: Any, document_id: str, workbench_root: Path) ->
         None,
     )
     current_run_id = str((current or {}).get("run_id") or "")
+    merge_refs = current_version_merge_refs(conn, document_id)
+    raw_results = fetch_all(
+        conn,
+        "SELECT * FROM document_target_results WHERE document_id=%s ORDER BY updated_at DESC,target_result_id",
+        (document_id,),
+    )
+    results, newly_staled = apply_source_anchor_rule(
+        conn, results=raw_results, source=current_source
+    )
+    projection = build_document_target_projection(
+        runs=derivations, results=results, source=current_source, merge_refs=merge_refs
+    )
+    # Execution/recovery still occupies one serial slot; a saved or reviewable
+    # target does not. `source_stale` is deliberately not in this set.
     active_derivations = [
-        row
-        for row in derivations
-        if row.get("targeted_status")
-        in {"prepared", "running", "review_pending", "partially_failed", "source_stale"}
-        and str(row.get("run_id") or "") != current_run_id
+        pair["run"] for pair in projection["pairs"] if pair["status"] in {"prepared", "running", "failed"}
     ]
     derivation_run = (
         active_derivations[0]
@@ -398,29 +610,29 @@ def get_document_workspace(conn: Any, document_id: str, workbench_root: Path) ->
         if derivations
         else None
     )
-    if (
-        derivation_run
-        and current_run_id
-        and str(derivation_run.get("run_id") or "") == current_run_id
-    ):
-        derivation_run = {
-            **derivation_run,
-            "targeted_status": "published",
-            "stage": "completed",
-            "status": "completed",
-            "next_action": "done",
-        }
     active_run = derivation_run or source_run
     cases = list_document_remediation_cases(conn, document_id)
     return {
         "document": document,
         "current_version": current,
+        "current_version_merge": merge_refs,
         "versions": versions,
         "runs": ordered_runs,
         "active_run": active_run,
         "source_run": source_run,
         "current_source": current_source,
+        # The unit of the review workbench: what the pipeline did *and* whether a
+        # person saved it. `derivation_run` stays only as a compatibility
+        # projection of the one execution slot.
         "derivation_run": derivation_run,
+        "targets": projection["pairs"],
+        "target_summary": projection["target_summary"],
+        "updated_since_current_target_result_ids": projection[
+            "updated_since_current_target_result_ids"
+        ],
+        "staled_target_runs": [
+            {"run_id": run_id, "document_id": document_id} for run_id in newly_staled
+        ],
         "chat_status": (
             "ready" if _source_is_answerable(current_source) else "source_index_failed"
         ),

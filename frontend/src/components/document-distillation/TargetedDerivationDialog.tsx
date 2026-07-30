@@ -23,7 +23,6 @@ import { Textarea } from "@/components/ui/textarea";
 
 export function TargetedDerivationDialog({
   documentId,
-  currentVersionId,
   hasCurrentDerived,
   disabled = false,
   triggerLabel: triggerLabelOverride,
@@ -33,7 +32,6 @@ export function TargetedDerivationDialog({
   onCreatedButNotStarted,
 }: {
   documentId: string;
-  currentVersionId: string | null;
   hasCurrentDerived: boolean;
   disabled?: boolean;
   /** The review page's left column names this entry `+ 新建整理目标`. */
@@ -127,7 +125,6 @@ export function TargetedDerivationDialog({
           document_ir_hash: preview.document_ir_hash,
           selected_structure_node_ids: selected,
           model_transmission_authorized: true,
-          expected_current_version_id: preview.expected_current_version_id,
         });
         runId = created.run_id;
         setCreatedRunId(runId);
@@ -175,8 +172,11 @@ export function TargetedDerivationDialog({
         </SheetHeader>
         <div className="space-y-4 px-4 pb-6">
           {hasCurrentDerived ? (
-            <div className="border-l-2 border-warning-fg bg-warning-bg px-3 py-2 text-sm">
-              发布新结果会替换当前整理结果；原文和原文问答不受影响。
+            // A new target neither replaces nor invalidates the current 整理结果;
+            // only 合并发布 changes it. Saying otherwise is what made users think
+            // a second objective would destroy the first one's published work.
+            <div className="border-l-2 border-border bg-surface-subtle px-3 py-2 text-sm">
+              这个目标会单独保存审核结果；当前整理结果只有在合并发布时才会更新，原文问答不受影响。
             </div>
           ) : null}
           <div className="space-y-1.5">

@@ -141,6 +141,11 @@ function derivationRun(overrides: Record<string, unknown> = {}) {
     run_id: "targeted-run-1",
     run_kind: "targeted_derivation",
     artifact_mode: "targeted_derivation_v1",
+    // The target's own source anchor. Only a mismatch here stales it — never the
+    // document's current 整理结果.
+    source_run_id: "source-run-1",
+    source_parse_run_id: "parse-run-1",
+    source_document_ir_hash: "sha256:ir",
     objective_text: "提取诊断标准、评估量表、治疗方案与监测要求",
     stage: "distilling",
     status: "running",
@@ -154,7 +159,25 @@ function derivationRun(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** The per-document target counts the detail response always carries. */
+function targetSummary(overrides: Record<string, unknown> = {}) {
+  return {
+    running_count: 0,
+    prepared_count: 0,
+    review_pending_count: 0,
+    saved_count: 0,
+    stale_count: 0,
+    failed_count: 0,
+    target_count: 0,
+    updated_since_current_count: 0,
+    latest_updated_at: null,
+    ...overrides,
+  };
+}
+
 function detail(overrides: Record<string, unknown> = {}) {
+  const runs = (overrides.runs as Array<Record<string, unknown>> | undefined) || [sourceRun()];
+  const derivations = runs.filter((run) => run.run_kind === "targeted_derivation");
   return {
     document: { document_id: "doc-1", title: "妊娠期用药共识", source_authority: "专业学会", status: "active" },
     current_version: null,
@@ -174,6 +197,13 @@ function detail(overrides: Record<string, unknown> = {}) {
       source_chunk_count: 314,
     },
     derivation_run: null,
+    // `{ run, target_result }` pairs: the run says what the pipeline did, the
+    // result says whether a person saved it. Tests that need a saved target
+    // override `targets` explicitly.
+    targets: derivations.map((run) => ({ run, target_result: null })),
+    target_summary: targetSummary({ target_count: derivations.length }),
+    updated_since_current_target_result_ids: [],
+    current_version_merge: null,
     chat_status: "ready",
     source_status: "ready",
     remediation_cases: [],
@@ -424,6 +454,18 @@ function renderedPdfPage(view: { getByTestId: (id: string) => HTMLElement }): st
   return view.getByTestId("source-pdf-canvas").getAttribute("data-page") || "";
 }
 
+/**
+ * "this node is not on screen", stated so a failure prints a sentence.
+ *
+ * `assert.equal(node, null)` hands the jsdom element to node's strict-mode diff,
+ * which inspects it with `depth: 1000` and `getters: true`; walking a live DOM
+ * that way exhausts the heap and the process is killed before the assertion is
+ * ever printed. Every absence check in this file goes through here.
+ */
+function assertAbsent(node: Element | null, why: string) {
+  assert.ok(node === null, why);
+}
+
 // The page only needs the admin role; the real provider would drag in the app
 // router, and Header would need a SidebarProvider that this page never renders.
 const authPath = require.resolve("../../lib/auth-context");
@@ -553,7 +595,7 @@ async function run() {
     fireEvent.change(view.getByLabelText("搜索原文切片"), { target: { value: "不存在的词" } });
     fireEvent.click(view.getByText("搜索"));
     await waitFor(() => assert.ok(view.getByTestId("document-source-chunk-empty")));
-    assert.equal(view.queryByTestId("document-source-chunk-rebuild"), null);
+    assertAbsent(view.queryByTestId("document-source-chunk-rebuild"), "an empty result set is not a broken index");
     assert.ok(view.getByText("314 个原文切片已可检索"));
 
     // Clearing the search returns the list to the page the source is on.
@@ -858,9 +900,10 @@ async function run() {
     workspaceDetail = detail({ derivation_run: failedRun, runs: [sourceRun(), failedRun], active_run: failedRun });
     const view = render(<DocumentPage />);
     await waitFor(() => assert.ok(view.getByTestId("retry-failed-scope")));
-    assert.equal(view.queryByTestId("targeted-progress-banner"), null);
+    assertAbsent(view.queryByTestId("targeted-progress-banner"), "a blocked target must not show the running banner");
     assert.equal(registeredIntervals.includes(3000), false, "a blocked run waits for a person, it does not poll");
-    assert.equal(view.queryByTestId("targeted-derivation-trigger"), null, "the draft still exists, so a second one must not be creatable");
+    const createTargetTrigger = view.getByTestId("targeted-derivation-trigger") as HTMLButtonElement;
+    assert.equal(createTargetTrigger.disabled, true, "the existing failed target must block creating a second target");
 
     // Retry leaves behind the same transient state a fresh enqueue does: the
     // pipeline stage is already `queued` while the targeted manifest still says
@@ -938,7 +981,7 @@ async function run() {
     assert.equal((view.getByText("问这份文档").closest("button") as HTMLButtonElement).disabled, false);
     assert.deepEqual(tabLabels(view.container), ["原文", "当前整理结果", "问题反馈"]);
     fireEvent.click(view.getByTestId("targeted-progress-toggle"));
-    assert.ok(view.getByText(/提取诊断标准、评估量表、治疗方案与监测要求/));
+    assert.ok((view.getByTestId("targeted-progress-detail").textContent || "").includes("提取诊断标准、评估量表、治疗方案与监测要求"));
     cleanup();
   }
 

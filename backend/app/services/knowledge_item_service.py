@@ -2612,6 +2612,35 @@ def _map_workbench_item_type_for_item(item: dict[str, Any]) -> str:
     return "recommendation"
 
 
+# ─── narrow surface for the merge materializer ───────────────────────
+#
+# 合并发布 builds one collection from several already-saved target results, so it
+# cannot use `import_workbench_run_to_knowledge_staging` (single run directory,
+# single accepted-item mapping). It still must build *exactly* the same kind of
+# rows, so the row-shape rules stay here and are exported rather than copied.
+
+
+def db_item_type_for_workbench_item(item: dict[str, Any]) -> str:
+    """The DB `item_type` a workbench/target candidate is allowed to become."""
+    return _map_workbench_item_type_for_item(item)
+
+
+def normalization_status_for_subject(subject: dict[str, Any]) -> str:
+    return _normalization_status(subject if isinstance(subject, dict) else {})
+
+
+def allowed_workbench_usage_tags(item: dict[str, Any], db_item_type: str) -> list[str]:
+    return _allowed_workbench_usage_tags(item, db_item_type)
+
+
+def upsert_evidence_capsule_row(conn: Any, capsule: dict[str, Any]) -> None:
+    _upsert_capsule(conn, capsule)
+
+
+def upsert_knowledge_item_row(conn: Any, item: dict[str, Any]) -> None:
+    _upsert_item(conn, item)
+
+
 def _workbench_collection_id(source_manifest_id: str) -> str:
     digest = source_manifest_id.split(":", 1)[-1][:24]
     return f"knowledge-v3b1b-{digest}"
