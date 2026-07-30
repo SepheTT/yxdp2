@@ -16,6 +16,7 @@ def build_general_run_trace_payload(
     warnings: list[Any] | None = None,
     error_stage: str | None = None,
     convergence_trace: Any = None,
+    knowledge_grounding: Any = None,
 ) -> dict[str, Any] | None:
     payload: dict[str, Any] = {
         "trace_version": PHASE1_TRACE_VERSION,
@@ -33,17 +34,29 @@ def build_general_run_trace_payload(
     # A4b: ECL convergence summary (gate/verifier counts). None for non-ECL runs.
     if convergence_trace is not None:
         payload["evidence_convergence"] = convergence_trace
+    # Adopted-source display projection. It is a run result in its own right, so a
+    # payload carrying only grounding must survive the emptiness check below (the
+    # three base keys stay at 3; grounding makes 4).
+    if knowledge_grounding is not None:
+        payload["knowledge_grounding"] = knowledge_grounding
     if len(payload) <= 3:
         return None
     return payload
 
 
-def parse_general_run_trace_view(row: dict[str, Any]) -> tuple[Any, Any, str | None, Any]:
-    """Returns (agent_trace, workflow_trace, trace_version, evidence_convergence).
+def parse_general_run_trace_view(
+    row: dict[str, Any],
+) -> tuple[Any, Any, str | None, Any, Any]:
+    """Returns (agent_trace, workflow_trace, trace_version, evidence_convergence,
+    knowledge_grounding).
 
     A4d (P1-2/P2-2): the 4th element surfaces trace_json.evidence_convergence so the
     detail API can show the ECL gate/verifier summary. It is None for non-ECL runs
     (legacy column fallback also yields None) so callers can omit the field entirely.
+
+    The 5th element surfaces trace_json.knowledge_grounding — the adopted-source
+    projection. It is None for runs that never accessed knowledge, and for legacy
+    rows that predate the field, so callers omit the field entirely.
     """
     payload = loads_json(row.get("trace_json"), None)
     if isinstance(payload, dict):
@@ -52,13 +65,20 @@ def parse_general_run_trace_view(row: dict[str, Any]) -> tuple[Any, Any, str | N
             payload.get("workflow_trace"),
             str(payload.get("trace_version") or row.get("trace_version") or PHASE1_TRACE_VERSION),
             payload.get("evidence_convergence"),
+            payload.get("knowledge_grounding"),
         )
 
     agent_trace = loads_json(row.get("agent_trace_json"), None)
     workflow_trace = loads_json(row.get("workflow_trace_json"), None)
     if agent_trace is None and workflow_trace is None:
-        return None, None, row.get("trace_version"), None
-    return agent_trace, workflow_trace, str(row.get("trace_version") or PHASE1_TRACE_VERSION), None
+        return None, None, row.get("trace_version"), None, None
+    return (
+        agent_trace,
+        workflow_trace,
+        str(row.get("trace_version") or PHASE1_TRACE_VERSION),
+        None,
+        None,
+    )
 
 
 def build_review_run_trace_payload(

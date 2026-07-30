@@ -124,6 +124,17 @@ def core_to_ui_messages(
       avoiding the merge-id-collision bug where merged rows would lose their source ids.
     - run_skill tool_result metas are injected INSIDE toolInvocation.result JSON,
       so the frontend's parseRunSkillResult() sees them without any extra code path.
+
+    Knowledge grounding:
+    - An assistant row whose artifact_json carries a valid frozen
+      `knowledge_grounding` payload restores it as `knowledgeGrounding`. Invalid
+      payloads are dropped (fail-closed), and a source-only artifact_json never
+      sets `hasArtifact`.
+    - `knowledgeGroundingMessageId` accompanies it with the `message_id` of the
+      row the kept payload came from. Adjacent same-role rows merge, so the UI
+      message id may name a different row (or a generated uuid) — this field is
+      the only id that still addresses the persisted owner. Not rendered; set
+      exactly when a grounding payload is selected, first row wins.
     """
     lookup = artifact_lookup or {}
     by_msg: dict[str, list[dict[str, Any]]] = lookup.get("by_msg") or {}
@@ -224,6 +235,11 @@ def core_to_ui_messages(
         content = row.get("content", "")
         artifact_raw = row.get("artifact_json")
         document_answer = _document_answer_from_artifact(artifact_raw) if role == "assistant" else None
+        knowledge_grounding = None
+        if role == "assistant" and artifact_raw:
+            from app.services.chat_artifact_service import extract_knowledge_grounding
+
+            knowledge_grounding = extract_knowledge_grounding(artifact_raw)
         if artifact_raw and document_answer is None:
             if artifacts_enabled:
                 from app.services.chat_artifact_service import restore_artifact_in_content
@@ -233,7 +249,13 @@ def core_to_ui_messages(
                 from app.services.chat_artifact_service import restore_artifact_as_plaintext
                 content = restore_artifact_as_plaintext(content, artifact_raw)
         content = _sanitize_display_text(role, content)
-        has_artifact = bool(artifact_raw) and artifacts_enabled and document_answer is None
+        from app.services.chat_artifact_service import artifact_json_has_artifact
+
+        has_artifact = (
+            artifacts_enabled
+            and document_answer is None
+            and artifact_json_has_artifact(artifact_raw)
+        )
         text_part = {"type": "text", "text": content}
 
         if (
@@ -251,6 +273,11 @@ def core_to_ui_messages(
             # because of adjacency merge — so we merge row_metas, not by ui_msg['id'])
             if row_metas:
                 _merge_artifact_metas(ui_messages[-1], row_metas)
+            if knowledge_grounding is not None and not ui_messages[-1].get("knowledgeGrounding"):
+                ui_messages[-1]["knowledgeGrounding"] = knowledge_grounding
+                # The merge target's id belongs to an earlier row; the grounding
+                # is owned by this one.
+                ui_messages[-1]["knowledgeGroundingMessageId"] = row_msg_id
         else:
             msg: dict[str, Any] = {
                 "id": row_msg_id or str(uuid.uuid4()),
@@ -263,6 +290,11 @@ def core_to_ui_messages(
                 msg["hasArtifact"] = True
             if row_metas:
                 msg["artifact_metas"] = list(row_metas)
+            if knowledge_grounding is not None:
+                msg["knowledgeGrounding"] = knowledge_grounding
+                # msg['id'] falls back to a generated uuid when the row has no
+                # message_id — that names no row, so carry the row's own id.
+                msg["knowledgeGroundingMessageId"] = row_msg_id
             if document_answer is not None:
                 msg["documentGroundedAnswer"] = document_answer
                 if row_msg_id in feedback_by_msg:

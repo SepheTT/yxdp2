@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
+import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
+import { skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import {
   ApiRequestError,
   type KbBinding,
@@ -2221,6 +2223,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     ) : (
                       <StructuredResultPreview value={generalOutput} />
                     )}
+                    <AnswerSourcesWithPreview
+                      grounding={runDetail?.knowledge_grounding}
+                      owner={skillRunKnowledgeSourceOwner(runDetail?.run_id || activeRunId)}
+                    />
                   </div>
                 ) : null}
 

@@ -38,6 +38,13 @@ class EvidenceToken:
     ref_id: str | None = None
     source_chunk_id: str | None = None
     retrieval_score: Any = None
+    # Opaque handle of the host receipt for the same served passage, when the
+    # calling runtime minted one (see HostReceiptRegistry). It is host-owned: it
+    # is read off the host's own returned hit at mint time, never off model
+    # output. It is what lets a *cited* token be projected as a knowledge source
+    # without re-deriving document identity, so a token without it stays
+    # unprojectable instead of half-identified.
+    source_ref: str | None = None
 
     @property
     def quote_hash(self) -> str:
@@ -56,6 +63,8 @@ class EvidenceToken:
             item["source_chunk_id"] = self.source_chunk_id
         if self.ref_id:
             item["ref_id"] = self.ref_id
+        if self.source_ref:
+            item["source_ref"] = self.source_ref
         return item
 
 
@@ -76,6 +85,9 @@ def canonicalize_search_hit_to_token_payload(
         "ref_id": str(result.get("ref_id") or "").strip() or None,
         "source_chunk_id": str(result.get("source_chunk_id") or "").strip() or None,
         "retrieval_score": result.get("score", result.get("retrieval_score")),
+        # Host-attached on the returned hit by the caller's receipt minter; absent
+        # for callers that mint no receipts.
+        "source_ref": str(result.get("source_ref") or "").strip() or None,
     }
 
 
@@ -143,6 +155,7 @@ class EvidenceTokenLedger:
         ref_id: str | None = None,
         source_chunk_id: str | None = None,
         retrieval_score: Any = None,
+        source_ref: str | None = None,
     ) -> EvidenceToken:
         self._sequence += 1
         seed = "|".join([
@@ -166,6 +179,7 @@ class EvidenceTokenLedger:
             ref_id=str(ref_id or "").strip() or None,
             source_chunk_id=str(source_chunk_id or "").strip() or None,
             retrieval_score=retrieval_score,
+            source_ref=str(source_ref or "").strip() or None,
         )
         self._tokens[token.token_id] = token
         return token

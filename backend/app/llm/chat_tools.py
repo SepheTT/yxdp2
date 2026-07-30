@@ -191,6 +191,81 @@ def _get_readable_kb_doc_ids(user_id: str) -> List[str]:
         return resolve_readable_doc_ids(conn, user_id=user_id)
 
 
+_KB_SEARCH_CHANNEL = "chat.search_knowledge_base"
+
+
+def _host_receipt_registry(context: Optional[Dict[str, Any]]) -> Any:
+    """Return the host receipt registry only when the caller created one.
+
+    Callers that never put ``knowledge_receipt_registry`` into the context get
+    the old behaviour untouched: no registry, no receipts, no access records.
+    """
+    registry = (context or {}).get("knowledge_receipt_registry")
+    if registry is None:
+        return None
+    from app.services.knowledge_source_projection_service import HostReceiptRegistry
+
+    return registry if isinstance(registry, HostReceiptRegistry) else None
+
+
+def _record_kb_access(registry: Any, status: str, detail: str = "") -> None:
+    """Log one host-only knowledge-access attempt. Never breaks the tool call."""
+    if registry is None:
+        return
+    try:
+        registry.record_access(channel=_KB_SEARCH_CHANNEL, status=status, detail=detail)
+    except Exception:  # pragma: no cover - defensive: grounding never blocks search
+        logger.warning("failed to record KB access status=%s", status, exc_info=True)
+
+
+def _mint_kb_receipts(registry: Any, hits: List[Dict[str, Any]]) -> None:
+    """Mint one host receipt per served hit that carries a stable identity + locator.
+
+    Every value comes from the host hit. A hit without a stable doc_id, without a
+    title, or without a chunk/page locator is skipped rather than given an
+    invented identity.
+    """
+    if registry is None:
+        return
+    from app.services.knowledge_source_projection_service import (
+        LOCATOR_KIND_CHUNK,
+        LOCATOR_KIND_PAGE,
+        RUNTIME_OWNER_CHAT,
+        USAGE_CITATION,
+    )
+
+    for hit in hits:
+        document_id = str(hit.get("doc_id") or "").strip()
+        document_name = str(hit.get("doc_title") or "").strip()
+        if not document_id or not document_name:
+            continue
+        chunk_id = str(hit.get("chunk_id") or hit.get("source_chunk_id") or "").strip()
+        page_no = hit.get("page_no")
+        if chunk_id:
+            locator_kind = LOCATOR_KIND_CHUNK
+        elif page_no is not None:
+            locator_kind = LOCATOR_KIND_PAGE
+        else:
+            continue
+        try:
+            registry.mint(
+                document_id=document_id,
+                document_name=document_name,
+                usage=USAGE_CITATION,
+                runtime_owner=RUNTIME_OWNER_CHAT,
+                locator_kind=locator_kind,
+                chunk_id=chunk_id or None,
+                page_no=page_no,
+                excerpt=hit.get("text") or hit.get("chunk_text") or "",
+                channel=_KB_SEARCH_CHANNEL,
+            )
+        except ValueError:
+            # Locator the registry cannot vouch for (e.g. unusable page number).
+            continue
+        except Exception:  # pragma: no cover - defensive: grounding never blocks search
+            logger.warning("failed to mint KB receipt for doc_id=%s", document_id, exc_info=True)
+
+
 def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]] = None) -> str:
     """Execute KB hybrid search and return formatted results.
 
@@ -206,9 +281,11 @@ def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
 
     user_id = (context or {}).get("user_id", "system")
     referenced_doc_ids: List[str] = (context or {}).get("referenced_doc_ids", [])
+    registry = _host_receipt_registry(context)
 
     all_doc_ids = _get_readable_kb_doc_ids(user_id)
     if not all_doc_ids and not referenced_doc_ids:
+        _record_kb_access(registry, "empty", detail="no_readable_documents")
         return json.dumps(
             {"results": [], "message": "知识库中暂无已索引文档"},
             ensure_ascii=False,
@@ -247,10 +324,14 @@ def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
 
     except Exception as exc:
         logger.exception("KB search failed for query=%s", query)
+        _record_kb_access(registry, "error", detail=type(exc).__name__)
         return json.dumps(
             {"error": f"搜索失败: {type(exc).__name__}"},
             ensure_ascii=False,
         )
+
+    _record_kb_access(registry, "success" if hits else "empty")
+    _mint_kb_receipts(registry, hits)
 
     results = []
     for hit in hits:

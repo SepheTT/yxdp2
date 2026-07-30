@@ -318,6 +318,8 @@ export type ReviewDetail = {
   platform_context?: PlatformContext | null;
   // v7: platform document outputs (summary/education)
   platform_document_outputs?: PlatformDocumentOutput[] | null;
+  /** Host-projected KB sources behind this run's findings; absent when none. */
+  knowledge_grounding?: import("@/lib/knowledge-grounding").KnowledgeGrounding | null;
   trace?: Record<string, unknown> | null;
   trace_version?: string | null;
 };
@@ -1266,6 +1268,8 @@ export type SkillRunDetail = {
   trace_version?: string | null;
   events: SkillRunEvent[];
   platform_context?: PlatformContext | null;
+  /** Host-projected KB sources this run adopted; absent when it used none. */
+  knowledge_grounding?: import("@/lib/knowledge-grounding").KnowledgeGrounding | null;
 };
 
 export type ChartQc0603RecognitionDetail = {
@@ -3458,6 +3462,168 @@ export async function downloadReviewDocumentSource(
   anchor.download = filename;
   anchor.click();
   URL.revokeObjectURL(url);
+}
+
+// ─── Knowledge source preview (unified grounding) ───────────────────
+//
+// One metadata shape for every runtime, because one backend resolver produces it
+// (`ResolvedKnowledgeSource.to_meta`). It carries no locator, no path and no
+// internal identifier beyond the document id the caller already holds.
+//
+// Only these ACL-checked endpoints are ever called: a raw document/file URL is
+// never assembled here, so a source can only be read through the resolver that
+// re-checks the run/message, the current document ACL and the live locator.
+
+export type KnowledgeSourceMeta = {
+  source_kind: string;
+  source_id: string;
+  original_name: string;
+  content_type: string;
+  preview_supported: "pdf" | "download";
+  etag: string;
+  content_length?: number | null;
+};
+
+function chatMessageKnowledgeSourcePath(
+  sessionId: string,
+  messageId: string,
+  sourceRef: string,
+  action: "meta" | "download",
+): string {
+  return `/chat/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}`
+    + `/knowledge-sources/${encodeURIComponent(sourceRef)}/${action}`;
+}
+
+/**
+ * Ordinary-chat source metadata, addressed by the exact persisted message row.
+ *
+ * `messageId` must be the backend `chat_messages.message_id` — the route resolves
+ * `(session_id, message_id)` together and a client-side UI id matches no row.
+ * This endpoint answers with the metadata object directly rather than the
+ * `{success, data}` envelope; `requestJson` returns such a body verbatim.
+ */
+export async function getChatMessageKnowledgeSourceMeta(
+  sessionId: string,
+  messageId: string,
+  sourceRef: string,
+): Promise<KnowledgeSourceMeta> {
+  return requestJson<KnowledgeSourceMeta>(
+    chatMessageKnowledgeSourcePath(sessionId, messageId, sourceRef, "meta"),
+  );
+}
+
+export function getChatMessageKnowledgeSourceDownloadUrl(
+  sessionId: string,
+  messageId: string,
+  sourceRef: string,
+): string {
+  return `${API_BASE}${chatMessageKnowledgeSourcePath(sessionId, messageId, sourceRef, "download")}`;
+}
+
+export async function downloadChatMessageKnowledgeSource(
+  sessionId: string,
+  messageId: string,
+  sourceRef: string,
+): Promise<void> {
+  await downloadKnowledgeSourceFile(
+    getChatMessageKnowledgeSourceDownloadUrl(sessionId, messageId, sourceRef),
+  );
+}
+
+function generalRunKnowledgeSourcePath(
+  runId: string,
+  sourceRef: string,
+  action: "meta" | "download",
+): string {
+  return `/general-tasks/${encodeURIComponent(runId)}`
+    + `/knowledge-sources/${encodeURIComponent(sourceRef)}/${action}`;
+}
+
+export async function getGeneralRunKnowledgeSourceMeta(
+  runId: string,
+  sourceRef: string,
+): Promise<KnowledgeSourceMeta> {
+  return requestJson<KnowledgeSourceMeta>(
+    generalRunKnowledgeSourcePath(runId, sourceRef, "meta"),
+  );
+}
+
+export function getGeneralRunKnowledgeSourceDownloadUrl(runId: string, sourceRef: string): string {
+  return `${API_BASE}${generalRunKnowledgeSourcePath(runId, sourceRef, "download")}`;
+}
+
+export async function downloadGeneralRunKnowledgeSource(
+  runId: string,
+  sourceRef: string,
+): Promise<void> {
+  await downloadKnowledgeSourceFile(getGeneralRunKnowledgeSourceDownloadUrl(runId, sourceRef));
+}
+
+function skillRunKnowledgeSourcePath(
+  runId: string,
+  sourceRef: string,
+  action: "meta" | "download",
+): string {
+  return `/skill-runs/${encodeURIComponent(runId)}`
+    + `/knowledge-sources/${encodeURIComponent(sourceRef)}/${action}`;
+}
+
+/** The unified `/skill-runs` mirror of the general-run endpoint above. */
+export async function getSkillRunKnowledgeSourceMeta(
+  runId: string,
+  sourceRef: string,
+): Promise<KnowledgeSourceMeta> {
+  return requestJson<KnowledgeSourceMeta>(skillRunKnowledgeSourcePath(runId, sourceRef, "meta"));
+}
+
+export function getSkillRunKnowledgeSourceDownloadUrl(runId: string, sourceRef: string): string {
+  return `${API_BASE}${skillRunKnowledgeSourcePath(runId, sourceRef, "download")}`;
+}
+
+export async function downloadSkillRunKnowledgeSource(
+  runId: string,
+  sourceRef: string,
+): Promise<void> {
+  await downloadKnowledgeSourceFile(getSkillRunKnowledgeSourceDownloadUrl(runId, sourceRef));
+}
+
+/**
+ * Save the bytes of one already-authorized knowledge source URL.
+ *
+ * Same behaviour as `downloadReviewDocumentSource`, kept separate so the review
+ * document-source path stays untouched. The filename comes from the response's
+ * `Content-Disposition` only — never from a client-side guess.
+ */
+async function downloadKnowledgeSourceFile(url: string): Promise<void> {
+  const response = await fetch(url, { headers: userHeaders(), cache: "no-store" });
+  if (!response.ok) {
+    let detail = "下载失败";
+    try {
+      const body = await response.json();
+      detail = body?.data?.detail || body?.detail || detail;
+    } catch {
+      // ignore json parse errors for binary endpoints
+    }
+    throw new ApiRequestError(response.status, detail);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  let filename = "document";
+  const starMatch = disposition.match(/filename\*=UTF-8''([^\s;]+)/i);
+  if (starMatch) {
+    filename = decodeURIComponent(starMatch[1]);
+  } else {
+    const basicMatch = disposition.match(/filename=\"?([^\";]+)\"?/);
+    if (basicMatch) filename = basicMatch[1];
+  }
+
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(objectUrl);
 }
 
 export async function retryReview(runId: string, reason = "manual_retry"): Promise<CreateReviewResult> {
@@ -6001,6 +6167,8 @@ export type GeneralTaskDetail = {
   ended_at?: string | null;
   duration_ms?: number | null;
   created_at: string;
+  /** Host-projected KB sources this run adopted; absent when it used none. */
+  knowledge_grounding?: import("@/lib/knowledge-grounding").KnowledgeGrounding | null;
 };
 
 export async function createGeneralTask(payload: {
@@ -6357,6 +6525,16 @@ export type ApiChatMessage = {
   hasArtifact?: boolean;
   documentGroundedAnswer?: import("@/lib/document-grounded-chat").DocumentGroundedAnswer;
   documentFeedback?: import("@/lib/document-grounded-chat").DocumentFeedbackState;
+  /** Host-verified KB sources adopted by this answer (see chat_message_adapter). */
+  knowledgeGrounding?: import("@/lib/knowledge-grounding").KnowledgeGrounding;
+  /**
+   * The exact persisted `chat_messages.message_id` whose grounding was kept.
+   *
+   * Set only alongside `knowledgeGrounding`. Same-role rows merge into one UI
+   * message, so the UI id names no row — the source preview endpoints need this
+   * one instead, and its absence disables opening rather than guessing a row.
+   */
+  knowledgeGroundingMessageId?: string;
   artifact_metas?: ArtifactMeta[];
   parts: Array<
     | { type: "text"; text: string }

@@ -230,10 +230,23 @@ class TestExecuteWorkflow(unittest.TestCase):
             },
         }
 
-        mock_fetch_one.side_effect = [
-            {"skill_version_id": "extractor-v1", "runtime_mode": "default"},
-            {"skill_version_id": "formatter-v1", "runtime_mode": "default"},
-        ]
+        # Dispatch on SQL rather than call order: each successful child step also
+        # reads back its own general_runs row (grounding inheritance), so a
+        # positional side_effect list would desynchronize. Returning None for that
+        # read means "no child grounding", i.e. today's result payload.
+        versions = {
+            "extractor-v1": {"skill_version_id": "extractor-v1", "runtime_mode": "default"},
+            "formatter-v1": {"skill_version_id": "formatter-v1", "runtime_mode": "default"},
+        }
+
+        def _fetch_one(_conn, sql, params=None):
+            if "FROM skill_versions" in sql:
+                return versions[params[0]]
+            if "FROM general_runs" in sql:
+                return None
+            raise AssertionError(f"unexpected query: {sql}")
+
+        mock_fetch_one.side_effect = _fetch_one
 
         def run_skill_side_effect(*args, **kwargs):
             if kwargs["skill_id"] == "extractor":
@@ -272,6 +285,254 @@ class TestExecuteWorkflow(unittest.TestCase):
         formatter_step = next(step for step in result["workflow_trace"] if step["node_id"] == "skill_2")
         self.assertEqual(formatter_step["status"], "success")
         self.assertEqual(formatter_step["output_key"], None)
+
+
+class TestWorkflowChildGroundingInheritance(unittest.TestCase):
+    """A workflow parent inherits grounding only from its own success children.
+
+    The parent has no knowledge access of its own: the child run already minted
+    receipts, validated citations and persisted the frozen display projection into
+    its own `trace_json.knowledge_grounding`. So `_execute_workflow` reads that row
+    back by `(run_id, parent_run_id)` and inherits only a valid persisted payload.
+    """
+
+    PARENT_RUN_ID = "parent-grounding-run"
+    PUBLIC_KEYS = {"status", "scope", "sources"}
+
+    @staticmethod
+    def _source(**overrides) -> dict:
+        entry = {
+            "source_ref": "src1-aaa",
+            "source_kind": "kb",
+            "document_id": "doc-1",
+            "document_name": "妊娠期用药指南",
+            "chunk_id": "chunk-1",
+            "page_no": 12,
+            "locator_kind": "chunk",
+            "excerpt": "妊娠期禁用该药。",
+            "usage": "citation",
+            "runtime_owner": "general_prompt",
+            "origin_run_id": None,
+        }
+        entry.update(overrides)
+        return entry
+
+    @classmethod
+    def _grounding(cls, *, status="used", scope="skill_kb", sources=None) -> dict:
+        return {
+            "status": status,
+            "scope": scope,
+            "sources": list(sources) if sources is not None else [cls._source()],
+        }
+
+    @classmethod
+    def _child_row(cls, *, status="success", grounding=None, parent_run_id=None) -> dict:
+        payload = {"trace_version": "phase1_v2", "run_type": "general"}
+        if grounding is not None:
+            payload["knowledge_grounding"] = grounding
+        return {
+            "status": status,
+            "parent_run_id": parent_run_id or cls.PARENT_RUN_ID,
+            "trace_json": json.dumps(payload, ensure_ascii=False),
+        }
+
+    @classmethod
+    def _workflow_def(cls, node_count: int) -> dict:
+        node_ids = [f"skill_{index + 1}" for index in range(node_count)]
+        nodes = [{"id": "start_1", "type": "start"}]
+        nodes.extend(
+            {
+                "id": node_id,
+                "type": "skill",
+                "data": {"skill_id": f"child-{node_id}", "skill_name": f"Child {node_id}"},
+            }
+            for node_id in node_ids
+        )
+        nodes.append({"id": "end_1", "type": "end"})
+        chain = ["start_1", *node_ids, "end_1"]
+        return {
+            "format": "workflow_v1",
+            "nodes": nodes,
+            "edges": [
+                {"source": source, "target": target}
+                for source, target in zip(chain, chain[1:])
+            ],
+            "frozen_versions": {
+                node_id: {"skill_id": f"child-{node_id}", "skill_version_id": f"{node_id}-v1"}
+                for node_id in node_ids
+            },
+        }
+
+    def _wire(self, mock_fetch_one, mock_run_skill_sync, child_rows: dict[str, dict]):
+        """Dispatch fetch_one on SQL: skill_versions read, then the child grounding read.
+
+        The `general_runs` stub mimics the real WHERE clause: a row whose
+        `parent_run_id` is not this parent is simply not found.
+        """
+        queries: list[tuple[str, tuple]] = []
+
+        def _fetch_one(_conn, sql, params=None):
+            if "FROM skill_versions" in sql:
+                return {"skill_version_id": params[0], "runtime_mode": "default"}
+            if "FROM general_runs" in sql:
+                queries.append((sql, params))
+                run_id, parent_run_id = params
+                row = child_rows.get(run_id)
+                if row is None or row.get("parent_run_id") != parent_run_id:
+                    return None
+                return row
+            raise AssertionError(f"unexpected query: {sql}")
+
+        mock_fetch_one.side_effect = _fetch_one
+
+        calls: list[int] = []
+
+        def _run_skill_sync(*_args, **_kwargs):
+            calls.append(1)
+            # The in-flight result always claims success; only the DB row decides.
+            return {
+                "status": "success",
+                "output": f"child output {len(calls)}",
+                "run_id": f"child-run-{len(calls)}",
+                "artifacts": [],
+            }
+
+        mock_run_skill_sync.side_effect = _run_skill_sync
+        return queries
+
+    def _run(self, node_count: int):
+        from app.services.general_task_service import _execute_workflow
+
+        return _execute_workflow(
+            MagicMock(),
+            workflow_def=self._workflow_def(node_count),
+            input_text="hello",
+            user_id="user-1",
+            is_admin=False,
+            parent_run_id=self.PARENT_RUN_ID,
+            lifecycle_enforcement="allow_non_active",
+            run_purpose="eval",
+        )
+
+    @patch("app.services.workflow_service.assert_child_skill_access")
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.general_task_service.fetch_one")
+    def test_used_sources_are_inherited_with_origin_forced_to_child_and_deduped(
+        self,
+        mock_fetch_one,
+        mock_run_skill_sync,
+        _mock_assert_child_skill_access,
+    ):
+        queries = self._wire(mock_fetch_one, mock_run_skill_sync, {
+            "child-run-1": self._child_row(grounding=self._grounding(sources=[
+                # A forged origin must not survive; the same served source cited
+                # twice by one child stays one entry.
+                self._source(origin_run_id="somebody-elses-run"),
+                self._source(origin_run_id="somebody-elses-run"),
+            ])),
+            "child-run-2": self._child_row(grounding=self._grounding(sources=[
+                self._source(source_ref="src1-bbb", document_id="doc-2",
+                            document_name="抗菌药物指导原则", chunk_id="chunk-9",
+                            page_no=None),
+            ])),
+        })
+
+        result = self._run(2)
+
+        self.assertEqual(result["status"], "success")
+        grounding = result["knowledge_grounding"]
+        self.assertEqual(set(grounding.keys()), self.PUBLIC_KEYS)
+        self.assertEqual(grounding["status"], "used")
+        self.assertEqual(grounding["scope"], "skill_kb")
+        self.assertEqual(
+            [(item["source_ref"], item["origin_run_id"]) for item in grounding["sources"]],
+            [("src1-aaa", "child-run-1"), ("src1-bbb", "child-run-2")],
+        )
+        first, second = grounding["sources"]
+        self.assertEqual(first["document_id"], "doc-1")
+        self.assertEqual(first["chunk_id"], "chunk-1")
+        self.assertEqual(first["page_no"], 12)
+        self.assertEqual(second["document_name"], "抗菌药物指导原则")
+        self.assertIsNone(second["page_no"])
+        # Each read is bound to the child run id *and* this parent.
+        self.assertEqual([params for _sql, params in queries],
+                         [("child-run-1", self.PARENT_RUN_ID), ("child-run-2", self.PARENT_RUN_ID)])
+        for sql, _params in queries:
+            self.assertIn("run_id = %s", sql)
+            self.assertIn("parent_run_id = %s", sql)
+
+    @patch("app.services.workflow_service.assert_child_skill_access")
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.general_task_service.fetch_one")
+    def test_child_result_success_but_persisted_status_failed_or_cancelled_inherits_nothing(
+        self,
+        mock_fetch_one,
+        mock_run_skill_sync,
+        _mock_assert_child_skill_access,
+    ):
+        for db_status in ("failed", "cancelled", "running"):
+            with self.subTest(db_status=db_status):
+                queries = self._wire(mock_fetch_one, mock_run_skill_sync, {
+                    "child-run-1": self._child_row(
+                        status=db_status, grounding=self._grounding(),
+                    ),
+                })
+
+                result = self._run(1)
+
+                self.assertEqual(result["status"], "success")
+                self.assertNotIn("knowledge_grounding", result)
+                self.assertEqual(len(queries), 1)
+
+    @patch("app.services.workflow_service.assert_child_skill_access")
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.general_task_service.fetch_one")
+    def test_row_owned_by_another_parent_is_not_found_and_inherits_nothing(
+        self,
+        mock_fetch_one,
+        mock_run_skill_sync,
+        _mock_assert_child_skill_access,
+    ):
+        queries = self._wire(mock_fetch_one, mock_run_skill_sync, {
+            "child-run-1": self._child_row(
+                grounding=self._grounding(), parent_run_id="some-other-parent",
+            ),
+        })
+
+        result = self._run(1)
+
+        self.assertEqual(result["status"], "success")
+        self.assertNotIn("knowledge_grounding", result)
+        self.assertEqual(queries[0][1], ("child-run-1", self.PARENT_RUN_ID))
+
+    @patch("app.services.workflow_service.assert_child_skill_access")
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.general_task_service.fetch_one")
+    def test_sourceless_children_aggregate_to_error_and_bad_payloads_are_dropped(
+        self,
+        mock_fetch_one,
+        mock_run_skill_sync,
+        _mock_assert_child_skill_access,
+    ):
+        self._wire(mock_fetch_one, mock_run_skill_sync, {
+            "child-run-1": self._child_row(
+                grounding=self._grounding(status="unavailable", sources=[]),
+            ),
+            "child-run-2": self._child_row(
+                grounding=self._grounding(status="error", sources=[]),
+            ),
+            # Fails the frozen validator (used with no source) -> contributes
+            # nothing at all, not even its status.
+            "child-run-3": self._child_row(grounding=self._grounding(sources=[])),
+        })
+
+        result = self._run(3)
+
+        grounding = result["knowledge_grounding"]
+        self.assertEqual(set(grounding.keys()), self.PUBLIC_KEYS)
+        self.assertEqual(grounding["status"], "error")
+        self.assertEqual(grounding["sources"], [])
+        self.assertEqual(grounding["scope"], "skill_kb")
 
 
 class TestWorkflowDefinitionValidation(unittest.TestCase):

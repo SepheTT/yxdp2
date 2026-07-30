@@ -163,6 +163,12 @@ class SandboxDispatchContext:
     # excluded reason counts). None for non-Default-Agent runs. Surfaced in the
     # result trace so the UI can show what KB range was searched.
     default_agent_kb_scope: dict[str, Any] | None = None
+    # This run's private HostReceiptRegistry (knowledge_source_projection_service).
+    # Set only for the Default Agent chat substrate; None everywhere else, which
+    # keeps every other runtime's payload unchanged. Receipts are minted by the
+    # host for knowledge it actually served in *this* run, so a ref or title from
+    # another run can never resolve here.
+    knowledge_receipt_registry: Any | None = None
 
     def require_session(self, reason: str) -> Any:
         """Return a live sandbox session, creating it lazily when needed."""

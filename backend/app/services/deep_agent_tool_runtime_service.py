@@ -75,7 +75,22 @@ from app.services.default_agent_kb_scope_service import (
     MODE_DOCUMENT_CONTEXT_SESSION,
     resolve_default_agent_retrieval_scope,
 )
-from app.services.tool_runtime.kb_citation_audit import audit_kb_citations
+from app.services.tool_runtime.kb_citation_audit import (
+    audit_kb_citations,
+    project_audited_kb_citations,
+    record_kb_search_accesses,
+)
+from app.services.knowledge_source_projection_service import (
+    LOCATOR_KIND_CHUNK,
+    RUNTIME_OWNER_TOOL_RUNTIME,
+    SCOPE_SKILL_KB,
+    SCOPE_SYSTEM_KB,
+    USAGE_CITATION,
+    USAGE_FORMAL_EVIDENCE,
+    HostReceiptRegistry,
+    project_marker_citations,
+    project_receipt_refs_with_usage,
+)
 from app.services.tool_runtime.network_tools import (
     build_network_tool_catalog,
     build_network_tool_specs,
@@ -1448,6 +1463,40 @@ def _append_default_agent_kb_absent_prompt(
     return f"{str(prompt or '').rstrip()}\n\n{_DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT}"
 
 
+_GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT = (
+    "## 知识来源标注\n"
+    "- search_skill_kb 返回的每条结果可能带一个 `source_ref`。当你的结论用到了某条结果，"
+    "在对应句子末尾追加 `[[source:<source_ref>]]`，原样复制该 `source_ref`。\n"
+    "- 这些标记是内部标记：宿主会在展示前全部移除，用户不会看到，因此不要用它们代替正文里的自然表述。\n"
+    "- 只允许使用本轮工具真实返回过的 `source_ref`；不要自己编造、拼接或改写 ref，也不要标注没有依据的句子。\n"
+)
+
+
+def _append_generic_kb_marker_prompt(
+    prompt: str,
+    *,
+    version_meta: dict,
+    dispatch_ctx: SandboxDispatchContext,
+    tool_schemas: list[dict] | None,
+) -> str:
+    """Tell a generic runtime about private `[[source:<ref>]]` markers.
+
+    Only when there is something to cite against: the Default Agent substrate is
+    excluded (it cites by visible title), and both a run registry and a live
+    `search_skill_kb` tool must exist — otherwise the model would be taught a
+    grammar no ref can ever satisfy.
+    """
+    if _is_default_agent_chat_substrate(version_meta):
+        return prompt
+    if dispatch_ctx.knowledge_receipt_registry is None:
+        return prompt
+    if "search_skill_kb" not in _tool_names_from_schemas(tool_schemas):
+        return prompt
+    if _GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT in prompt:
+        return prompt
+    return f"{str(prompt or '').rstrip()}\n\n{_GENERIC_KB_SOURCE_MARKER_RUNTIME_PROMPT}"
+
+
 def _append_capability_target_prompt(prompt: str, target: dict[str, Any] | None) -> str:
     if not isinstance(target, dict):
         return prompt
@@ -1954,6 +2003,95 @@ def _resolve_file_tools_enabled(
     return sqlite_tools_enabled, validation_tools_enabled
 
 
+def _build_default_agent_kb_receipt_minter(
+    registry: HostReceiptRegistry,
+) -> Callable[[dict[str, Any]], str | None]:
+    """Mint a grounding receipt for each KB hit the Default Agent was served.
+
+    Identity is read off the host hit only, and only from `doc_id` — the one field
+    that is a real KB document id. `file_id` is a different identifier space (it
+    keys an uploaded file, not a KB document), so it is never substituted: a
+    projected `document_id` has to be the id the grounding resolver and its ACL
+    will later re-open. A hit without `doc_id`, without a title, or without a chunk
+    locator therefore stays uncitable rather than half-identified — it remains a
+    normal retrieval/audit result, it just cannot enter `knowledge_grounding`.
+
+    Always returns `None`: the Default Agent cites by visible title (audited in
+    `audit_kb_citations`), never by `source_ref`, so nothing is added to the tool
+    payload the model sees.
+    """
+
+    def _mint(hit: dict[str, Any]) -> str | None:
+        if not isinstance(hit, dict):
+            return None
+        document_id = str(hit.get("doc_id") or "").strip()
+        document_name = str(hit.get("doc_title") or "").strip()
+        chunk_id = str(hit.get("source_chunk_id") or hit.get("chunk_id") or "").strip()
+        if not document_id or not document_name or not chunk_id:
+            return None
+        try:
+            registry.mint(
+                document_id=document_id,
+                document_name=document_name,
+                usage=USAGE_CITATION,
+                runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME,
+                locator_kind=LOCATOR_KIND_CHUNK,
+                chunk_id=chunk_id,
+                page_no=hit.get("page_no"),
+                excerpt=hit.get("text") or hit.get("chunk_text"),
+                origin_run_id=registry.run_id,
+                channel="search_skill_kb",
+            )
+        except ValueError:
+            return None
+        return None
+
+    return _mint
+
+
+def _build_generic_kb_receipt_minter(
+    registry: HostReceiptRegistry,
+) -> Callable[[dict[str, Any]], str | None]:
+    """Mint a grounding receipt per returned KB hit for a generic (non-Default) skill.
+
+    Same host-only identity rule as the Default Agent minter: `doc_id` is the only
+    field accepted as the KB document id, and a hit without doc id, title or chunk
+    locator stays uncitable instead of half-identified.
+
+    Unlike the Default Agent path this returns the opaque `source_ref`, because a
+    generic runtime cites by private `[[source:<ref>]]` marker rather than by
+    visible document title. The ref is the only host value that enters the payload
+    the model sees — no doc id, no chunk id.
+    """
+
+    def _mint(hit: dict[str, Any]) -> str | None:
+        if not isinstance(hit, dict):
+            return None
+        document_id = str(hit.get("doc_id") or "").strip()
+        document_name = str(hit.get("doc_title") or "").strip()
+        chunk_id = str(hit.get("source_chunk_id") or hit.get("chunk_id") or "").strip()
+        if not document_id or not document_name or not chunk_id:
+            return None
+        try:
+            receipt = registry.mint(
+                document_id=document_id,
+                document_name=document_name,
+                usage=USAGE_CITATION,
+                runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME,
+                locator_kind=LOCATOR_KIND_CHUNK,
+                chunk_id=chunk_id,
+                page_no=hit.get("page_no"),
+                excerpt=hit.get("text") or hit.get("chunk_text"),
+                origin_run_id=registry.run_id,
+                channel="search_skill_kb",
+            )
+        except ValueError:
+            return None
+        return receipt.source_ref
+
+    return _mint
+
+
 def _build_tool_runtime_tool_set(
     *,
     run_ctx: "RunToolContext",
@@ -2004,6 +2142,16 @@ def _build_tool_runtime_tool_set(
                 *default_agent_retrieval_scope["ordinary_kb_doc_ids"],
                 *default_agent_retrieval_scope["distilled_kb_doc_ids"],
             ]
+            # One private grounding registry per Default Agent run. Scoped to the
+            # run so nothing minted elsewhere can resolve here, and to system_kb
+            # because this substrate searches readable formal KB documents rather
+            # than a skill's bound set.
+            if dispatch_ctx.knowledge_receipt_registry is None:
+                dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(
+                    request_id=str(run_ctx.run_id or "default-agent-run"),
+                    scope=SCOPE_SYSTEM_KB,
+                    run_id=str(run_ctx.run_id or "") or None,
+                )
             # Empty list (not None) forces build_search_skill_kb_runtime_tool to
             # return None — the resolver is authoritative, no binding fallback.
             builder = build_search_skill_kb_runtime_tool(
@@ -2016,8 +2164,20 @@ def _build_tool_runtime_tool_set(
                 bound_doc_ids=default_agent_doc_ids,
                 dual_layer_scope=default_agent_retrieval_scope,
                 answer_question=str(audit_ctx.get("current_user_message") or "").strip() or None,
+                receipt_minter=_build_default_agent_kb_receipt_minter(
+                    dispatch_ctx.knowledge_receipt_registry
+                ),
             )
         else:
+            # Generic skill substrate: retrieval stays on the skill_kb_bindings
+            # boundary, so the registry is scoped to skill_kb and to this run —
+            # a ref minted by any other run or scope cannot resolve here.
+            if dispatch_ctx.knowledge_receipt_registry is None:
+                dispatch_ctx.knowledge_receipt_registry = HostReceiptRegistry(
+                    request_id=str(run_ctx.run_id or "tool-runtime-run"),
+                    scope=SCOPE_SKILL_KB,
+                    run_id=str(run_ctx.run_id or "") or None,
+                )
             builder = build_search_skill_kb_runtime_tool(
                 dispatch_ctx.host_conn,
                 skill_id=skill_id,
@@ -2025,6 +2185,9 @@ def _build_tool_runtime_tool_set(
                 is_admin=run_ctx.is_admin,
                 kb_scope=run_ctx.kb_scope,
                 linearrag_trace=dispatch_ctx.linearrag_trace,
+                receipt_minter=_build_generic_kb_receipt_minter(
+                    dispatch_ctx.knowledge_receipt_registry
+                ),
             )
         if builder is None:
             scope_mode = str((dispatch_ctx.default_agent_kb_scope or {}).get("mode") or "")
@@ -3378,6 +3541,12 @@ def run_tool_runtime_agent(
                 warnings=dispatch_ctx.warnings,
                 default_agent_kb_scope=dispatch_ctx.default_agent_kb_scope,
             )
+            prompt = _append_generic_kb_marker_prompt(
+                prompt,
+                version_meta=version_meta,
+                dispatch_ctx=dispatch_ctx,
+                tool_schemas=tool_schemas,
+            )
             prompt = _append_capability_target_prompt(
                 prompt,
                 dispatch_ctx.capability_decision_state.frozen_target,
@@ -3392,6 +3561,9 @@ def run_tool_runtime_agent(
             terminal_result_payload: dict[str, Any] | None = None
             default_agent_kb_v2_terminal_projection: dict[str, Any] | None = None
             default_agent_kb_v2_terminal_handled = False
+            # Set only by the Default Agent citation-audit finalize block below.
+            knowledge_grounding: dict[str, Any] | None = None
+            knowledge_grounding_audit: dict[str, Any] | None = None
             protocol_recovered_once = False
             protocol_incident_id: str | None = None
             recovery_continuation_retries = 0
@@ -4541,6 +4713,51 @@ def run_tool_runtime_agent(
                         warnings.append(warning)
                 if kb_audit_outcome.trace_step is not None:
                     trace_steps.append(kb_audit_outcome.trace_step)
+                # Display projection: only citations this audit verified *and*
+                # that map onto a receipt for a hit the host actually returned
+                # this run. v2 terminal answers keep their own contract and never
+                # reach here, so their semantics are untouched.
+                if dispatch_ctx.knowledge_receipt_registry is not None:
+                    kb_grounding = project_audited_kb_citations(
+                        kb_audit_outcome,
+                        dispatch_ctx.knowledge_receipt_registry,
+                        dispatch_ctx.kb_search_audit,
+                    )
+                    if kb_grounding is not None:
+                        knowledge_grounding = kb_grounding.knowledge_grounding
+                        knowledge_grounding_audit = kb_grounding.trace
+            if (
+                not _is_default_agent_chat_substrate(version_meta)
+                and dispatch_ctx.knowledge_receipt_registry is not None
+            ):
+                # Generic (non-Default) runtime finalize. Marker pass runs first and
+                # unconditionally: it erases every `[[source:<ref>]]` from the answer —
+                # including refs the host rejects — so no internal marker can reach a
+                # user, and so the title audit below never sees marker text.
+                registry = dispatch_ctx.knowledge_receipt_registry
+                # This run's `search_skill_kb` attempts are what separate "the KB
+                # had nothing" (`unavailable`) and "the search failed" (`error`)
+                # from "sources were served but the answer adopted none"
+                # (`not_used`), so they are mapped onto the registry *before* the
+                # status is resolved. Idempotent, so no attempt is counted twice.
+                kb_accessed = record_kb_search_accesses(registry, dispatch_ctx.kb_search_audit)
+                display_text, generic_grounding, generic_trace = project_marker_citations(
+                    registry,
+                    output_text,
+                )
+                output_text = display_text
+                kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit)
+                output_text = kb_audit_outcome.new_text
+                for warning in kb_audit_outcome.warnings:
+                    if warning not in warnings:
+                        warnings.append(warning)
+                if kb_audit_outcome.trace_step is not None:
+                    trace_steps.append(kb_audit_outcome.trace_step)
+                # Only claim grounding when the KB was actually reached this run;
+                # a run that never touched it must not publish an empty projection.
+                if registry.receipts or kb_accessed:
+                    knowledge_grounding = generic_grounding
+                    knowledge_grounding_audit = generic_trace
 
             authoring_bundle = _resolve_runtime_authoring_bundle(version_meta)
             report_template = (
@@ -4719,6 +4936,46 @@ def run_tool_runtime_agent(
                         f"evidence token contract failed: {exc}",
                         partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                     )
+                # Structured adoption: tokens the validated result really
+                # referenced become `formal_evidence` sources. Identity comes
+                # from the host receipt the token was minted against, so a token
+                # without `source_ref` (or one whose ref belongs to another
+                # registry) stays unprojected, and a minted-but-uncited token
+                # never appears. A source this turn also marked in prose is not
+                # duplicated: the single entry is upgraded to `formal_evidence`,
+                # the stronger of the two adoption facts.
+                formal_evidence_source_count = 0
+                if (
+                    not _is_default_agent_chat_substrate(version_meta)
+                    and dispatch_ctx.knowledge_receipt_registry is not None
+                ):
+                    formal_refs = [
+                        token.source_ref
+                        for token in (
+                            dispatch_ctx.evidence_ledger.resolve(token_id)
+                            for token_id in (evidence_token_summary.get("referenced_token_ids") or [])
+                        )
+                        if token is not None and token.source_ref
+                    ]
+                    if formal_refs:
+                        merged_grounding = project_receipt_refs_with_usage(
+                            dispatch_ctx.knowledge_receipt_registry,
+                            formal_refs,
+                            usage=USAGE_FORMAL_EVIDENCE,
+                            base=knowledge_grounding,
+                        )
+                        # Counted on the merged payload, not as a delta: an
+                        # upgrade of a source the marker pass already adopted
+                        # adds no row, and dropping it would silently keep the
+                        # weaker `citation` usage on display.
+                        formal_evidence_source_count = sum(
+                            1
+                            for source in merged_grounding["sources"]
+                            if isinstance(source, dict)
+                            and source.get("usage") == USAGE_FORMAL_EVIDENCE
+                        )
+                        if formal_evidence_source_count > 0:
+                            knowledge_grounding = merged_grounding
                 trace_steps.append(
                     {
                         "step": counters.tool_calls_executed + 1,
@@ -4728,6 +4985,7 @@ def run_tool_runtime_agent(
                         "referenced_token_count": evidence_token_summary.get("referenced_token_count"),
                         "unused_token_count": evidence_token_summary.get("unused_token_count"),
                         "invalid_reference_count": evidence_token_summary.get("invalid_reference_count"),
+                        "formal_evidence_source_count": formal_evidence_source_count,
                         "rewritten": bool(evidence_token_summary.get("rewritten")),
                         "timestamp": utc_now_iso(),
                     }
@@ -4893,6 +5151,15 @@ def run_tool_runtime_agent(
         result["trace"]["linearrag_general"] = dispatch_ctx.linearrag_trace
     if dispatch_ctx.default_agent_kb_scope is not None:
         result["trace"]["default_agent_kb_scope"] = dispatch_ctx.default_agent_kb_scope
+    if knowledge_grounding is not None:
+        # Consumed by the existing general trace persistence
+        # (build_general_run_trace_payload). Additive: agent_trace/artifacts and
+        # every other result key stay as they were.
+        result["knowledge_grounding"] = knowledge_grounding
+    if knowledge_grounding_audit is not None:
+        # Host-only diagnostics (served-but-unadopted receipts, rejected
+        # citations, access counts). Never merged into the display projection.
+        result["trace"]["knowledge_grounding_audit"] = knowledge_grounding_audit
     if (
         evidence_token_summary is None
         and default_agent_kb_v2_terminal_handled

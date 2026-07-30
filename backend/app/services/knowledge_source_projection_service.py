@@ -1,0 +1,801 @@
+"""Host receipt registry + the public `knowledge_grounding` display projection.
+
+Why this module exists
+----------------------
+A model may write any string it likes into its answer. If a source identifier can
+enter the grounding projection from a model-owned field, a hallucinated document
+becomes an auditable-looking citation. So identity never comes from the model:
+
+1. Only the **host** mints receipts, and only for knowledge it actually served in
+   this request/run (`HostReceiptRegistry.mint`). A receipt carries the host-owned
+   document identity, locator, excerpt and origin.
+2. A citation read back from the model contributes **only** a pointer — either the
+   opaque `source_ref` (`parse_citation_claims`) or, for generic chat, a visible
+   document title plus optional page (`parse_visible_citations`). Every other key
+   the model writes is dropped.
+3. `project_knowledge_grounding` builds the public payload **entirely** from the
+   matched receipts. No model-supplied string is ever copied into a source entry.
+
+Public schema (frozen)
+----------------------
+```
+{
+  "status": "used" | "not_used" | "unavailable" | "error",
+  "scope": "system_kb" | "skill_kb" | "case_and_skill_kb",
+  "sources": [{
+      "source_ref", "source_kind": "kb", "document_id", "document_name",
+      "chunk_id": str|None, "page_no": int|None,
+      "locator_kind": "chunk"|"page"|"reference_file",
+      "excerpt": str|None,          # host text, <= 600 chars
+      "usage": "citation"|"formal_evidence"|"deterministic",
+      "runtime_owner": "chat"|"general_prompt"|"tool_runtime"|"clinical_graph",
+      "origin_run_id": str|None,
+  }]
+}
+```
+
+Status semantics — resolved in this order, first match wins:
+
+- ``used``        — at least one served source was adopted into the answer.
+- ``error``       — nothing adopted and at least one access attempt failed.
+- ``unavailable`` — nothing adopted, attempts were made and nothing was served.
+- ``not_used``    — everything else, including "sources were served but the answer
+                    adopted none of them". There is deliberately no ``ungrounded``
+                    status: the display layer states adoption, not suspicion.
+
+Diagnostics (registry id, access attempts/errors, rejected claims, dropped model
+fields, served-but-unadopted counts) are host-only and live in
+`build_grounding_trace`. They must never be merged into the display projection.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Mapping
+
+from app.graph.evidence_utils import is_valid_evidence_item, normalize_evidence_source_scope
+
+STATUS_USED = "used"
+STATUS_NOT_USED = "not_used"
+STATUS_UNAVAILABLE = "unavailable"
+STATUS_ERROR = "error"
+KNOWLEDGE_GROUNDING_STATUSES = frozenset(
+    {STATUS_USED, STATUS_NOT_USED, STATUS_UNAVAILABLE, STATUS_ERROR}
+)
+
+SCOPE_SYSTEM_KB = "system_kb"
+SCOPE_SKILL_KB = "skill_kb"
+SCOPE_CASE_AND_SKILL_KB = "case_and_skill_kb"
+KNOWLEDGE_GROUNDING_SCOPES = frozenset(
+    {SCOPE_SYSTEM_KB, SCOPE_SKILL_KB, SCOPE_CASE_AND_SKILL_KB}
+)
+
+# There is exactly one output source kind. A reference file is *not* a separate
+# kind; it is distinguished solely by locator_kind.
+SOURCE_KIND_KB = "kb"
+
+LOCATOR_KIND_CHUNK = "chunk"
+LOCATOR_KIND_PAGE = "page"
+LOCATOR_KIND_REFERENCE_FILE = "reference_file"
+LOCATOR_KINDS = frozenset(
+    {LOCATOR_KIND_CHUNK, LOCATOR_KIND_PAGE, LOCATOR_KIND_REFERENCE_FILE}
+)
+
+USAGE_CITATION = "citation"
+USAGE_FORMAL_EVIDENCE = "formal_evidence"
+USAGE_DETERMINISTIC = "deterministic"
+USAGES = frozenset({USAGE_CITATION, USAGE_FORMAL_EVIDENCE, USAGE_DETERMINISTIC})
+
+RUNTIME_OWNER_CHAT = "chat"
+RUNTIME_OWNER_GENERAL_PROMPT = "general_prompt"
+RUNTIME_OWNER_TOOL_RUNTIME = "tool_runtime"
+RUNTIME_OWNER_CLINICAL_GRAPH = "clinical_graph"
+RUNTIME_OWNERS = frozenset(
+    {
+        RUNTIME_OWNER_CHAT,
+        RUNTIME_OWNER_GENERAL_PROMPT,
+        RUNTIME_OWNER_TOOL_RUNTIME,
+        RUNTIME_OWNER_CLINICAL_GRAPH,
+    }
+)
+
+EXCERPT_MAX_CHARS = 600
+
+ACCESS_STATUS_SUCCESS = "success"
+ACCESS_STATUS_EMPTY = "empty"
+ACCESS_STATUS_ERROR = "error"
+ACCESS_STATUSES = frozenset({ACCESS_STATUS_SUCCESS, ACCESS_STATUS_EMPTY, ACCESS_STATUS_ERROR})
+
+# Rejection reasons. Host-only: they belong to the trace, never to the display.
+REJECT_MISSING_SOURCE_REF = "missing_source_ref"
+REJECT_UNKNOWN_SOURCE_REF = "unknown_source_ref"
+REJECT_CROSS_REGISTRY_SOURCE_REF = "cross_registry_source_ref"
+REJECT_UNKNOWN_DOCUMENT_NAME = "unknown_document_name"
+REJECT_AMBIGUOUS_DOCUMENT_NAME = "ambiguous_document_name"
+REJECT_PAGE_NOT_SERVED = "page_not_served"
+
+# The only key a model-authored citation object may contribute. Locators,
+# excerpts and titles are host-owned and are read off the receipt.
+_CLAIM_ALLOWED_KEYS = frozenset({"source_ref"})
+_VISIBLE_CLAIM_ALLOWED_KEYS = frozenset({"document_name", "page_no"})
+
+_SOURCE_REF_PREFIX = "src"
+_SOURCE_REF_SEP = "-"
+
+# Private adoption marker for non-streamed answers (general `prompt` runtime).
+# The model writes `[[source:<ref>]]` inline; the host reads the refs, validates
+# them against its own registry and deletes every marker before display. The
+# marker is never part of the user-visible contract, so an unmatched or forged
+# one is dropped exactly like a matched one — it can only ever cost a source.
+_SOURCE_MARKER_RE = re.compile(r"\[\[\s*source\s*:\s*([^\]\r\n]{0,160}?)\s*\]\]", re.IGNORECASE)
+_MARKER_LEFTOVER_SPACE_RE = re.compile(r"[ \t　]{2,}")
+_MARKER_TRAILING_SPACE_RE = re.compile(r"[ \t　]+$", re.MULTILINE)
+
+
+def _text(value: Any, *, max_chars: int = 400) -> str:
+    collapsed = " ".join(str(value or "").split()).strip()
+    return collapsed[:max_chars]
+
+
+def _page_no(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        page = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return page if page > 0 else None
+
+
+def _normalize_name(value: Any) -> str:
+    """Fold a visible document title for host-side matching only."""
+    return _text(value, max_chars=200).casefold()
+
+
+@dataclass(frozen=True)
+class SourceReceipt:
+    """Proof that the host served this exact source+locator in this request/run."""
+
+    source_ref: str
+    registry_id: str
+    document_id: str
+    document_name: str
+    locator_kind: str
+    usage: str
+    runtime_owner: str
+    chunk_id: str | None = None
+    page_no: int | None = None
+    excerpt: str | None = None
+    origin_run_id: str | None = None
+    channel: str = ""
+
+    def to_public(self) -> dict[str, Any]:
+        """The frozen display shape. Every value is host-owned."""
+        return {
+            "source_ref": self.source_ref,
+            "source_kind": SOURCE_KIND_KB,
+            "document_id": self.document_id,
+            "document_name": self.document_name,
+            "chunk_id": self.chunk_id,
+            "page_no": self.page_no,
+            "locator_kind": self.locator_kind,
+            "excerpt": self.excerpt,
+            "usage": self.usage,
+            "runtime_owner": self.runtime_owner,
+            "origin_run_id": self.origin_run_id,
+        }
+
+
+@dataclass(frozen=True)
+class CitationClaim:
+    """What the model asked to cite, stripped to the one host-checkable pointer."""
+
+    source_ref: str = ""
+    document_name: str = ""
+    page_no: int | None = None
+    ignored_model_fields: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CitationValidation:
+    """Adopted receipts plus host-only diagnostics."""
+
+    accepted: tuple[SourceReceipt, ...] = ()
+    rejected: tuple[dict[str, Any], ...] = ()
+    ignored_model_fields: tuple[str, ...] = ()
+
+    @property
+    def ok(self) -> bool:
+        return not self.rejected
+
+
+class HostReceiptRegistry:
+    """Request/run-local registry of everything the host served to the model.
+
+    One registry per model turn. `registry_token` scopes every minted
+    `source_ref`, so a ref minted by another request cannot resolve here even if
+    the two registries minted the same ordinal.
+    """
+
+    def __init__(
+        self,
+        *,
+        request_id: str,
+        scope: str = SCOPE_SYSTEM_KB,
+        run_id: str | None = None,
+        registry_token: str | None = None,
+    ) -> None:
+        self.request_id = _text(request_id, max_chars=120)
+        if not self.request_id:
+            raise ValueError("host_receipt_registry_request_id_required")
+        clean_scope = _text(scope, max_chars=40)
+        if clean_scope not in KNOWLEDGE_GROUNDING_SCOPES:
+            raise ValueError(f"unsupported_grounding_scope:{clean_scope or '<empty>'}")
+        self.scope = clean_scope
+        self.run_id = _text(run_id, max_chars=120) or None
+        self.registry_token = _text(registry_token, max_chars=32) or uuid.uuid4().hex[:12]
+        self._receipts: dict[str, SourceReceipt] = {}
+        self._identity_index: dict[tuple[Any, ...], str] = {}
+        self._accesses: list[dict[str, Any]] = []
+
+    @property
+    def registry_id(self) -> str:
+        parts = [self.request_id]
+        if self.run_id:
+            parts.append(self.run_id)
+        parts.append(self.registry_token)
+        return ":".join(parts)
+
+    # -- minting -----------------------------------------------------------
+
+    def mint(
+        self,
+        *,
+        document_id: str,
+        document_name: str,
+        usage: str,
+        runtime_owner: str,
+        locator_kind: str = LOCATOR_KIND_CHUNK,
+        chunk_id: Any = None,
+        page_no: Any = None,
+        excerpt: Any = None,
+        origin_run_id: Any = None,
+        channel: str = "",
+    ) -> SourceReceipt:
+        """Record one served source. Callers must pass host-owned values only.
+
+        Idempotent on `(document_id, locator_kind, chunk_id, page_no)`: serving the
+        same passage twice yields one receipt, so a `source_ref` identifies a
+        served source rather than a retrieval hit.
+        """
+        clean_document_id = _text(document_id, max_chars=200)
+        if not clean_document_id:
+            raise ValueError("host_receipt_document_id_required")
+        clean_name = _text(document_name, max_chars=200)
+        if not clean_name:
+            raise ValueError("host_receipt_document_name_required")
+
+        clean_usage = _text(usage, max_chars=40)
+        if clean_usage not in USAGES:
+            raise ValueError(f"unsupported_usage:{clean_usage or '<empty>'}")
+        clean_owner = _text(runtime_owner, max_chars=40)
+        if clean_owner not in RUNTIME_OWNERS:
+            raise ValueError(f"unsupported_runtime_owner:{clean_owner or '<empty>'}")
+        clean_locator_kind = _text(locator_kind, max_chars=40)
+        if clean_locator_kind not in LOCATOR_KINDS:
+            raise ValueError(f"unsupported_locator_kind:{clean_locator_kind or '<empty>'}")
+
+        clean_chunk_id = _text(chunk_id, max_chars=120) or None
+        clean_page_no = _page_no(page_no)
+        clean_excerpt = _text(excerpt, max_chars=EXCERPT_MAX_CHARS) or None
+
+        if clean_locator_kind == LOCATOR_KIND_REFERENCE_FILE:
+            # A reference file is a whole-document handle. It has no pinpoint, so
+            # chunk/page/excerpt are nulled rather than invented.
+            clean_chunk_id = None
+            clean_page_no = None
+            clean_excerpt = None
+        elif clean_locator_kind == LOCATOR_KIND_CHUNK and clean_chunk_id is None:
+            raise ValueError("host_receipt_chunk_id_required")
+        elif clean_locator_kind == LOCATOR_KIND_PAGE:
+            if clean_page_no is None:
+                raise ValueError("host_receipt_page_no_required")
+            clean_chunk_id = None
+
+        identity = (clean_document_id, clean_locator_kind, clean_chunk_id, clean_page_no)
+        existing_ref = self._identity_index.get(identity)
+        if existing_ref is not None:
+            return self._receipts[existing_ref]
+
+        source_ref = self._next_source_ref()
+        receipt = SourceReceipt(
+            source_ref=source_ref,
+            registry_id=self.registry_id,
+            document_id=clean_document_id,
+            document_name=clean_name,
+            locator_kind=clean_locator_kind,
+            usage=clean_usage,
+            runtime_owner=clean_owner,
+            chunk_id=clean_chunk_id,
+            page_no=clean_page_no,
+            excerpt=clean_excerpt,
+            origin_run_id=_text(origin_run_id, max_chars=120) or None,
+            channel=_text(channel, max_chars=60),
+        )
+        self._receipts[source_ref] = receipt
+        self._identity_index[identity] = source_ref
+        return receipt
+
+    def _next_source_ref(self) -> str:
+        return f"{_SOURCE_REF_PREFIX}{len(self._receipts) + 1}{_SOURCE_REF_SEP}{self.registry_token}"
+
+    def record_access(self, *, channel: str, status: str, detail: str = "") -> dict[str, Any]:
+        """Log one knowledge-access attempt. Host-only: feeds status + trace."""
+        clean_status = _text(status, max_chars=20)
+        if clean_status not in ACCESS_STATUSES:
+            raise ValueError(f"unsupported_access_status:{clean_status or '<empty>'}")
+        entry = {
+            "channel": _text(channel, max_chars=60),
+            "status": clean_status,
+            "detail": _text(detail, max_chars=300),
+        }
+        self._accesses.append(entry)
+        return entry
+
+    # -- reads -------------------------------------------------------------
+
+    @property
+    def receipts(self) -> tuple[SourceReceipt, ...]:
+        return tuple(self._receipts.values())
+
+    @property
+    def accesses(self) -> tuple[dict[str, Any], ...]:
+        return tuple(dict(entry) for entry in self._accesses)
+
+    def get(self, source_ref: Any) -> SourceReceipt | None:
+        return self._receipts.get(_text(source_ref, max_chars=120))
+
+    def is_foreign_ref(self, source_ref: Any) -> bool:
+        """True when the ref is well-formed but minted by a *different* registry."""
+        ref = _text(source_ref, max_chars=120)
+        head, sep, token = ref.rpartition(_SOURCE_REF_SEP)
+        return bool(sep) and head.startswith(_SOURCE_REF_PREFIX) and token != self.registry_token
+
+    def find_by_document_name(
+        self, document_name: Any, page_no: Any = None
+    ) -> tuple[SourceReceipt | None, str]:
+        """Resolve a *visible* citation (title + optional page) to a receipt.
+
+        Generic chat asks the model for a human-readable citation, not for an
+        opaque ref, so the host has to do the matching itself. A visible citation
+        resolves only when it lands on **exactly one** served receipt:
+
+        - Title the host never served, or an explicit page the host never served:
+          no receipt. A cited page that was not served makes the whole citation
+          unverifiable, so it is rejected rather than widened to a document-level
+          source — widening would assert an adoption the model never wrote.
+        - Title matching several served receipts (two documents sharing a title,
+          or several passages of one document): no receipt. Picking one would make
+          the host invent the pinpoint the model failed to give.
+
+        Returns `(receipt, reason)`; `reason` is empty only when a receipt matched.
+        """
+        name = _normalize_name(document_name)
+        if not name:
+            return None, REJECT_UNKNOWN_DOCUMENT_NAME
+        candidates = [
+            receipt
+            for receipt in self._receipts.values()
+            if _normalize_name(receipt.document_name) == name
+        ]
+        if not candidates:
+            return None, REJECT_UNKNOWN_DOCUMENT_NAME
+        page = _page_no(page_no)
+        if page is not None:
+            candidates = [receipt for receipt in candidates if receipt.page_no == page]
+            if not candidates:
+                return None, REJECT_PAGE_NOT_SERVED
+        if len(candidates) > 1:
+            return None, REJECT_AMBIGUOUS_DOCUMENT_NAME
+        (receipt,) = candidates
+        return receipt, ""
+
+    def access_counts(self) -> dict[str, int]:
+        counts = {status: 0 for status in sorted(ACCESS_STATUSES)}
+        for entry in self._accesses:
+            counts[entry["status"]] += 1
+        counts["attempts"] = len(self._accesses)
+        return counts
+
+
+def build_model_source_catalog(registry: HostReceiptRegistry) -> list[dict[str, Any]]:
+    """What the model may see: the ref plus the visible locator. No host origin."""
+    return [
+        {
+            "source_ref": receipt.source_ref,
+            "document_name": receipt.document_name,
+            "page_no": receipt.page_no,
+            "locator_kind": receipt.locator_kind,
+        }
+        for receipt in registry.receipts
+    ]
+
+
+def parse_citation_claims(raw: Any) -> tuple[list[CitationClaim], list[str]]:
+    """Read model-authored `source_ref` citations. Every other key is dropped."""
+    claims: list[CitationClaim] = []
+    ignored: set[str] = set()
+    for item in _as_items(raw):
+        if isinstance(item, str):
+            claims.append(CitationClaim(source_ref=_text(item, max_chars=120)))
+            continue
+        if not isinstance(item, Mapping):
+            continue
+        dropped = tuple(
+            sorted(str(key) for key in item.keys() if str(key) not in _CLAIM_ALLOWED_KEYS)
+        )
+        ignored.update(dropped)
+        claims.append(
+            CitationClaim(
+                source_ref=_text(item.get("source_ref"), max_chars=120),
+                ignored_model_fields=dropped,
+            )
+        )
+    return claims, sorted(ignored)
+
+
+def extract_source_markers(text: Any) -> tuple[str, list[str]]:
+    """Split a final answer into `(display_text, cited_refs)`.
+
+    Every `[[source:<ref>]]` occurrence is removed from the text — including refs
+    the host will end up rejecting — so no internal marker can reach a user, a
+    stored answer or an export. Refs are returned in first-appearance order and
+    deduplicated; validation against the run's registry happens separately.
+    """
+    raw = text if isinstance(text, str) else ("" if text is None else str(text))
+    if "[[" not in raw:
+        return raw, []
+
+    refs: list[str] = []
+    seen: set[str] = set()
+    for match in _SOURCE_MARKER_RE.finditer(raw):
+        ref = _text(match.group(1), max_chars=120)
+        if ref and ref not in seen:
+            seen.add(ref)
+            refs.append(ref)
+
+    stripped = _SOURCE_MARKER_RE.sub("", raw)
+    # Deleting a marker leaves the whitespace that separated it from the
+    # sentence; collapse it so the answer reads as if it was never marked.
+    stripped = _MARKER_LEFTOVER_SPACE_RE.sub(" ", stripped)
+    stripped = _MARKER_TRAILING_SPACE_RE.sub("", stripped)
+    return stripped, refs
+
+
+def parse_visible_citations(raw: Any) -> tuple[list[CitationClaim], list[str]]:
+    """Read model-authored `document_name` (+ optional `page_no`) citations."""
+    claims: list[CitationClaim] = []
+    ignored: set[str] = set()
+    for item in _as_items(raw):
+        if isinstance(item, str):
+            claims.append(CitationClaim(document_name=_text(item, max_chars=200)))
+            continue
+        if not isinstance(item, Mapping):
+            continue
+        dropped = tuple(
+            sorted(str(key) for key in item.keys() if str(key) not in _VISIBLE_CLAIM_ALLOWED_KEYS)
+        )
+        ignored.update(dropped)
+        claims.append(
+            CitationClaim(
+                document_name=_text(item.get("document_name"), max_chars=200),
+                page_no=_page_no(item.get("page_no")),
+                ignored_model_fields=dropped,
+            )
+        )
+    return claims, sorted(ignored)
+
+
+def _as_items(raw: Any) -> list[Any]:
+    if isinstance(raw, Mapping):
+        return [raw]
+    if isinstance(raw, (list, tuple)):
+        return list(raw)
+    return []
+
+
+def validate_citation_claims(
+    registry: HostReceiptRegistry,
+    claims: Iterable[CitationClaim],
+) -> CitationValidation:
+    """Map claims onto receipts of `registry`. Unmatched claims are rejected.
+
+    A claim carrying a `source_ref` resolves by ref; otherwise it resolves by
+    visible document name. Either way the adopted value is the receipt itself.
+    """
+    accepted: list[SourceReceipt] = []
+    accepted_refs: set[str] = set()
+    rejected: list[dict[str, Any]] = []
+    ignored: set[str] = set()
+
+    for claim in claims or ():
+        ignored.update(claim.ignored_model_fields)
+        ref = _text(claim.source_ref, max_chars=120)
+        if ref:
+            receipt = registry.get(ref)
+            if receipt is None:
+                reason = (
+                    REJECT_CROSS_REGISTRY_SOURCE_REF
+                    if registry.is_foreign_ref(ref)
+                    else REJECT_UNKNOWN_SOURCE_REF
+                )
+                rejected.append({"source_ref": ref, "reason": reason})
+                continue
+        elif claim.document_name:
+            receipt, reason = registry.find_by_document_name(claim.document_name, claim.page_no)
+            if receipt is None:
+                # A visible citation is all-or-nothing: no partial adoption.
+                rejected.append(
+                    {
+                        "document_name": claim.document_name,
+                        "page_no": claim.page_no,
+                        "reason": reason,
+                    }
+                )
+                continue
+        else:
+            rejected.append({"source_ref": "", "reason": REJECT_MISSING_SOURCE_REF})
+            continue
+
+        if receipt.source_ref not in accepted_refs:
+            accepted_refs.add(receipt.source_ref)
+            accepted.append(receipt)
+
+    return CitationValidation(
+        accepted=tuple(accepted),
+        rejected=tuple(rejected),
+        ignored_model_fields=tuple(sorted(ignored)),
+    )
+
+
+def resolve_grounding_status(
+    *,
+    adopted_count: int,
+    receipt_count: int,
+    access_counts: Mapping[str, int],
+) -> str:
+    """See the module docstring for what each status asserts."""
+    if adopted_count > 0:
+        return STATUS_USED
+    if int(access_counts.get(ACCESS_STATUS_ERROR) or 0) > 0:
+        return STATUS_ERROR
+    if int(access_counts.get("attempts") or 0) > 0 and receipt_count == 0:
+        return STATUS_UNAVAILABLE
+    return STATUS_NOT_USED
+
+
+def project_knowledge_grounding(
+    registry: HostReceiptRegistry,
+    validation: CitationValidation | None = None,
+) -> dict[str, Any]:
+    """Build the public `knowledge_grounding` payload from adopted receipts only.
+
+    Exactly three keys: `status`, `scope`, `sources`. Diagnostics stay in
+    `build_grounding_trace`. When nothing was adopted, `sources` is empty even if
+    the registry holds receipts — the display states adoption, not retrieval.
+    """
+    result = validation or CitationValidation()
+    return {
+        "status": resolve_grounding_status(
+            adopted_count=len(result.accepted),
+            receipt_count=len(registry.receipts),
+            access_counts=registry.access_counts(),
+        ),
+        "scope": registry.scope,
+        "sources": [receipt.to_public() for receipt in result.accepted],
+    }
+
+
+def project_receipt_refs_with_usage(
+    registry: HostReceiptRegistry,
+    source_refs: Iterable[Any],
+    *,
+    usage: str,
+    base: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Project already-host-verified receipts under a forced `usage`.
+
+    For adoption paths that are not model citations — e.g. structured Evidence
+    Tokens the final result really referenced — the host already knows which
+    served passages were used. It hands their `source_ref`s here; identity is
+    still read off the receipt, never off the caller's payload, so a ref that
+    does not resolve in *this* registry (unknown, or minted by another run)
+    contributes nothing.
+
+    `base` is an existing projection (typically the marker/citation pass of the
+    same turn). Its sources are carried over in order, and a `source_ref` that
+    appears in both stays **one** entry: the one this pass re-projects, so its
+    `usage` becomes the forced one. That is deliberate — a source the host can
+    prove the validated structured result referenced is more strongly grounded
+    than the same source merely marked in prose, and the display must state the
+    stronger fact rather than duplicate the source under two usages. Base sources
+    this pass does not touch keep their own usage verbatim.
+    """
+    clean_usage = _text(usage, max_chars=40)
+    if clean_usage not in USAGES:
+        raise ValueError(f"unsupported_usage:{clean_usage or '<empty>'}")
+
+    sources: list[dict[str, Any]] = []
+    position_by_ref: dict[str, int] = {}
+    for entry in (base or {}).get("sources") or ():
+        if not isinstance(entry, Mapping):
+            continue
+        ref = str(entry.get("source_ref") or "")
+        if ref:
+            position_by_ref.setdefault(ref, len(sources))
+        sources.append(dict(entry))
+
+    for raw_ref in source_refs or ():
+        receipt = registry.get(raw_ref)
+        if receipt is None:
+            continue
+        public = receipt.to_public()
+        public["usage"] = clean_usage
+        position = position_by_ref.get(receipt.source_ref)
+        if position is not None:
+            # Same served source, stronger evidence of adoption: overwrite in
+            # place so the entry keeps its display order and stays unique.
+            sources[position] = public
+            continue
+        position_by_ref[receipt.source_ref] = len(sources)
+        sources.append(public)
+
+    return {
+        "status": resolve_grounding_status(
+            adopted_count=len(sources),
+            receipt_count=len(registry.receipts),
+            access_counts=registry.access_counts(),
+        ),
+        "scope": registry.scope,
+        "sources": sources,
+    }
+
+
+def build_grounding_trace(
+    registry: HostReceiptRegistry,
+    validation: CitationValidation | None = None,
+) -> dict[str, Any]:
+    """Host-only diagnostics. Never merge this into the display projection."""
+    result = validation or CitationValidation()
+    counts = registry.access_counts()
+    return {
+        "registry_id": registry.registry_id,
+        "scope": registry.scope,
+        "served_source_count": len(registry.receipts),
+        "adopted_source_count": len(result.accepted),
+        "rejected_citations": [dict(item) for item in result.rejected],
+        "ignored_model_fields": list(result.ignored_model_fields),
+        "access": {
+            "attempts": counts["attempts"],
+            "success": counts[ACCESS_STATUS_SUCCESS],
+            "empty": counts[ACCESS_STATUS_EMPTY],
+            "error": counts[ACCESS_STATUS_ERROR],
+            "channels": sorted({entry["channel"] for entry in registry.accesses if entry["channel"]}),
+        },
+    }
+
+
+def project_model_citations(
+    registry: HostReceiptRegistry,
+    raw_citations: Any,
+) -> dict[str, Any]:
+    """One-call path: model `source_ref` output → display projection."""
+    claims, _ = parse_citation_claims(raw_citations)
+    return project_knowledge_grounding(registry, validate_citation_claims(registry, claims))
+
+
+def project_visible_citations(
+    registry: HostReceiptRegistry,
+    raw_citations: Any,
+) -> dict[str, Any]:
+    """One-call path for generic chat: visible title/page output → projection."""
+    claims, _ = parse_visible_citations(raw_citations)
+    return project_knowledge_grounding(registry, validate_citation_claims(registry, claims))
+
+
+def project_marker_citations(
+    registry: HostReceiptRegistry,
+    text: Any,
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """One-call marker path: final text → (display text, projection, host trace).
+
+    Used by non-streamed runtimes, where the whole answer is available before
+    anything is shown, so markers can be validated and erased in one pass.
+    """
+    display_text, refs = extract_source_markers(text)
+    claims, _ = parse_citation_claims(refs)
+    validation = validate_citation_claims(registry, claims)
+    return (
+        display_text,
+        project_knowledge_grounding(registry, validation),
+        build_grounding_trace(registry, validation),
+    )
+
+
+def project_clinical_evidence_grounding(
+    findings: Iterable[Any],
+    *,
+    run_id: Any = None,
+) -> dict[str, Any]:
+    """One-call path for the clinical review detail: persisted evidence → display.
+
+    The clinical graph has no model citation step to read back. A finding's final
+    persisted evidence collection *is* the adopted set — the graph's own evidence
+    binding/validation already decided it — so this path mints a receipt per
+    admissible KB evidence row and projects all of them. Identity, locator and
+    excerpt come only from host-persisted columns; nothing here reads a model
+    string, and no gate, status or query is consulted or changed.
+
+    A row is admissible only when it passes the graph's shared validity check, is
+    KB-scoped, names a document (`source_id` + `doc_title`) and carries a locator
+    a reader can open: a chunk id (`source_chunk_id`, else `kb_chunk_id`),
+    otherwise a page number. Case/table evidence, cross-domain rows and rows whose
+    locator cannot be resolved contribute nothing — an unopenable row is not a
+    knowledge source.
+
+    Read-only: the supplied findings and evidence rows are never mutated. Returns
+    the frozen three-key payload; `sources` is empty when nothing is admissible.
+    """
+    clean_run_id = _text(run_id, max_chars=120)
+    registry = HostReceiptRegistry(
+        request_id=clean_run_id or "clinical_review",
+        scope=SCOPE_CASE_AND_SKILL_KB,
+        run_id=clean_run_id or None,
+    )
+    for finding in findings or ():
+        if not isinstance(finding, Mapping):
+            continue
+        for row in finding.get("evidence") or ():
+            if not isinstance(row, Mapping):
+                continue
+            # Copy before inspecting: the shared checks take a plain dict, and the
+            # caller's persisted rows must come back out untouched.
+            item = dict(row)
+            if not is_valid_evidence_item(item):
+                continue
+            if normalize_evidence_source_scope(item) != "kb":
+                continue
+            document_id = _text(item.get("source_id"), max_chars=200)
+            document_name = _text(item.get("doc_title"), max_chars=200)
+            if not document_id or not document_name:
+                continue
+            chunk_id = _text(item.get("source_chunk_id"), max_chars=120) or _text(
+                item.get("kb_chunk_id"), max_chars=120
+            )
+            page_no = _page_no(item.get("page_no"))
+            if chunk_id:
+                locator_kind = LOCATOR_KIND_CHUNK
+            elif page_no is not None:
+                locator_kind = LOCATOR_KIND_PAGE
+            else:
+                continue
+            registry.mint(
+                document_id=document_id,
+                document_name=document_name,
+                usage=USAGE_FORMAL_EVIDENCE,
+                runtime_owner=RUNTIME_OWNER_CLINICAL_GRAPH,
+                locator_kind=locator_kind,
+                chunk_id=chunk_id or None,
+                page_no=page_no,
+                excerpt=item.get("quote_text"),
+                origin_run_id=clean_run_id or None,
+                channel="clinical_evidence",
+            )
+    # Every minted receipt is adopted here, and identity is still read off the
+    # receipt — so the same passage cited by two findings stays one source.
+    return project_receipt_refs_with_usage(
+        registry,
+        [receipt.source_ref for receipt in registry.receipts],
+        usage=USAGE_FORMAL_EVIDENCE,
+    )

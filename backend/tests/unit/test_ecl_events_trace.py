@@ -3,7 +3,7 @@
 - The finalize hook merges a public evidence_convergence_summary INTO the converged
   object so general_result (output_object) and artifact_json (result.json) are
   same-source; it writes NO extra /output file (no convergence_report.json).
-- parse_general_run_trace_view returns a 4-tuple; get_general_task surfaces
+- parse_general_run_trace_view returns a 5-tuple; get_general_task surfaces
   evidence_convergence for ECL runs and OMITS the key for non-ECL runs (field
   absent, not None).
 """
@@ -66,25 +66,25 @@ def _pg_available() -> bool:
 
 
 # ── parse_general_run_trace_view (pure) ──────────────────────────────────────
-class TestTraceParse4Tuple(unittest.TestCase):
+class TestTraceParseTuple(unittest.TestCase):
     def test_ecl_trace_json_yields_evidence_convergence(self):
         from app.services.trace_view_service import parse_general_run_trace_view
         row = {"trace_json": json.dumps({"run_type": "general", "agent_trace": {"x": 1},
                                          "evidence_convergence": {"gate": {"blocked": 2}}})}
-        agent, wf, ver, ec = parse_general_run_trace_view(row)
+        agent, wf, ver, ec, _kg = parse_general_run_trace_view(row)
         self.assertEqual(ec, {"gate": {"blocked": 2}})
         self.assertEqual(agent, {"x": 1})
 
     def test_non_ecl_trace_json_yields_none(self):
         from app.services.trace_view_service import parse_general_run_trace_view
         row = {"trace_json": json.dumps({"run_type": "general", "agent_trace": {"x": 1}})}
-        _, _, _, ec = parse_general_run_trace_view(row)
+        _, _, _, ec, _kg = parse_general_run_trace_view(row)
         self.assertIsNone(ec)
 
     def test_legacy_columns_yield_none(self):
         from app.services.trace_view_service import parse_general_run_trace_view
         row = {"trace_json": None, "agent_trace_json": json.dumps({"x": 1})}
-        _, _, _, ec = parse_general_run_trace_view(row)
+        _, _, _, ec, _kg = parse_general_run_trace_view(row)
         self.assertIsNone(ec)
 
 

@@ -3441,6 +3441,19 @@ def get_review_detail(
     detail["clinical_outcome"] = _derive_clinical_outcome(detail)
     detail["doctor_report"] = _build_doctor_report(detail)
 
+    # Display-only knowledge sources, projected from the final findings' already
+    # validated KB evidence. Read-only: no gate, status or query is involved, and
+    # the key is omitted entirely when there is nothing openable to show.
+    from app.services.knowledge_source_projection_service import (
+        project_clinical_evidence_grounding,
+    )
+
+    knowledge_grounding = project_clinical_evidence_grounding(
+        detail.get("findings") or [], run_id=run_id
+    )
+    if knowledge_grounding.get("sources"):
+        detail["knowledge_grounding"] = knowledge_grounding
+
     # ── can_* capability flags ──
     _owner = run.get("owner_user_id") or "system"
     _is_owner = (_owner == current_user_id)

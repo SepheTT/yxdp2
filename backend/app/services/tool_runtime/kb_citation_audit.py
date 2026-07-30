@@ -7,6 +7,11 @@ from typing import Any
 KB_CITATION_UNVERIFIED_WARNING = "tool_runtime_kb_citation_unverified"
 KB_CITATION_UNVERIFIED_NOTICE = "⚠️ 原回答包含未核验出处，系统已移除相关引用；以下内容需人工核实。"
 
+# Generic-chat visible-citation audit. Separate constant on purpose: the notice
+# above is a Default Agent / deep-agent user-facing contract and is never
+# injected into generic chat text.
+CHAT_VISIBLE_CITATION_REMOVED_WARNING = "chat_visible_citation_removed"
+
 _CITATION_CONTEXT_RE = re.compile(r"(依据|参考|来源|根据|出自)\s*[:：]?")
 _CITATION_RE = re.compile(r"《([^》]{1,80})》(?:\s*第\s*(\d+)\s*页)?")
 _WHITESPACE_RE = re.compile(r"[\s\u3000]+")
@@ -19,6 +24,10 @@ class AuditOutcome:
     new_text: str
     warnings: list[str]
     trace_step: dict[str, Any] | None
+    # Citations this audit accepted against the returned search results, as
+    # `{"doc_title", "page_no"}`. Kept as a field (not re-derived from
+    # `trace_step`) so a grounding projection can be gated on the audit verdict.
+    verified: tuple[dict[str, Any], ...] = ()
 
 
 def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | None) -> AuditOutcome:
@@ -43,7 +52,12 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
 
     trace_step = _build_trace_step(events=events, cited=cited, returned=returned, stripped=stripped)
     if not stripped:
-        return AuditOutcome(new_text=text, warnings=[], trace_step=trace_step)
+        return AuditOutcome(
+            new_text=text,
+            warnings=[],
+            trace_step=trace_step,
+            verified=tuple(verified),
+        )
 
     cleaned = _strip_unverified_citations(text, stripped)
     if KB_CITATION_UNVERIFIED_NOTICE not in cleaned:
@@ -52,6 +66,200 @@ def audit_kb_citations(output_text: str, audit_events: list[dict[str, Any]] | No
         new_text=cleaned,
         warnings=[KB_CITATION_UNVERIFIED_WARNING],
         trace_step=trace_step,
+        verified=tuple(verified),
+    )
+
+
+def record_kb_search_accesses(registry: Any, audit_events: list[dict[str, Any]] | None) -> bool:
+    """Feed this run's `kb_search_audit` into `registry`'s access log.
+
+    `kb_search_audit` already is the record of what the host tried and what it
+    served, so it — not a second call site in the dispatch path — is what the
+    `unavailable` / `error` statuses are resolved from. Idempotent: a registry that
+    already carries accesses is left untouched, so a second finalize pass (or a
+    caller that runs both the audited-citation and the marker projection) cannot
+    inflate the counts.
+
+    Returns True when the registry ends up with at least one access, i.e. when this
+    run really reached the KB. A run that never searched keeps an empty access log,
+    which is what lets a caller leave a non-KB answer's payload untouched.
+    """
+    from app.services.knowledge_source_projection_service import (
+        ACCESS_STATUSES,
+        HostReceiptRegistry,
+    )
+
+    if not isinstance(registry, HostReceiptRegistry):
+        raise TypeError("host_receipt_registry_required")
+    if registry.accesses:
+        return True
+    for event in audit_events or []:
+        if not isinstance(event, dict):
+            continue
+        status = str(event.get("status") or "")
+        if status not in ACCESS_STATUSES:
+            continue
+        registry.record_access(
+            channel="search_skill_kb",
+            status=status,
+            detail=str(event.get("error") or ""),
+        )
+    return bool(registry.accesses)
+
+
+@dataclass(frozen=True)
+class KbCitationGrounding:
+    """Public projection + host-only trace for an audited tool-runtime answer."""
+
+    knowledge_grounding: dict[str, Any]
+    trace: dict[str, Any]
+
+
+def project_audited_kb_citations(
+    outcome: AuditOutcome,
+    registry: Any,
+    audit_events: list[dict[str, Any]] | None = None,
+) -> KbCitationGrounding | None:
+    """Project already-audited KB citations onto this run's host receipts.
+
+    Unlike `audit_chat_visible_citations` this never touches the answer text:
+    `audit_kb_citations` has already removed every citation it could not verify.
+    Display eligibility needs *both* gates to pass:
+
+    1. the audit verified the visible citation against the titles/pages the KB
+       search actually returned this run, and
+    2. that title/page resolves to exactly one receipt the host minted for a hit
+       it returned this run (`HostReceiptRegistry.find_by_document_name`).
+
+    So an invented title, a real title cited with a page the host never served, a
+    title shared by two documents, and a candidate the host retrieved but never
+    handed to the model all fail to produce a source. Returns `None` when the run
+    never accessed the KB, so a non-KB answer keeps today's payload verbatim.
+    """
+    from app.services.knowledge_source_projection_service import (
+        CitationValidation,
+        SourceReceipt,
+        build_grounding_trace,
+        project_knowledge_grounding,
+    )
+
+    if not record_kb_search_accesses(registry, audit_events):
+        return None
+
+    accepted: list[SourceReceipt] = []
+    accepted_refs: set[str] = set()
+    rejected: list[dict[str, Any]] = []
+    projected: list[dict[str, Any]] = []
+    for item in outcome.verified:
+        title = _normalize_title(item.get("doc_title"))
+        page_no = _normalize_page_no(item.get("page_no"))
+        receipt, reason = registry.find_by_document_name(title, page_no)
+        if receipt is None:
+            rejected.append({"document_name": title, "page_no": page_no, "reason": reason})
+            continue
+        projected.append({"doc_title": title, "page_no": page_no})
+        if receipt.source_ref not in accepted_refs:
+            accepted_refs.add(receipt.source_ref)
+            accepted.append(receipt)
+
+    validation = CitationValidation(accepted=tuple(accepted), rejected=tuple(rejected))
+    trace = build_grounding_trace(registry, validation)
+    trace["step"] = "kb_citation_grounding"
+    trace["audited_citations"] = {
+        "verified": [dict(item) for item in outcome.verified],
+        "projected": projected,
+    }
+    return KbCitationGrounding(
+        knowledge_grounding=project_knowledge_grounding(registry, validation),
+        trace=trace,
+    )
+
+
+@dataclass(frozen=True)
+class VisibleCitationAudit:
+    """Result of the generic-chat visible-citation audit.
+
+    `new_text` is the only thing a caller may stream or persist: every citation
+    the host could not verify against the registry is already gone from it.
+    `knowledge_grounding` is the frozen public projection (status/scope/sources),
+    built solely from host receipts. `trace` is host-only diagnostics.
+    """
+
+    new_text: str
+    knowledge_grounding: dict[str, Any]
+    trace: dict[str, Any]
+    warnings: list[str]
+
+
+def audit_chat_visible_citations(
+    output_text: str,
+    registry: Any,
+) -> VisibleCitationAudit:
+    """Verify human-visible citations (`来源：《文档名》第 N 页`) in chat text.
+
+    Every citation is resolved through `registry.find_by_document_name`, which is
+    all-or-nothing: an unknown title, a page the host never served, and a title
+    matching several served receipts all fail. Failing citations are stripped from
+    the text before any caller can stream or persist it; verified ones stay. No
+    user-facing banner is inserted — the removal is reported through `warnings`
+    and `trace` only.
+
+    Output sources come exclusively from the matched receipts, so a title the
+    model invented can never become a source entry.
+    """
+    from app.services.knowledge_source_projection_service import (
+        REJECT_PAGE_NOT_SERVED,
+        CitationValidation,
+        HostReceiptRegistry,
+        SourceReceipt,
+        build_grounding_trace,
+        project_knowledge_grounding,
+    )
+
+    text = str(output_text or "")
+    if not isinstance(registry, HostReceiptRegistry):
+        raise TypeError("host_receipt_registry_required")
+
+    cited = _extract_citations(text)
+    accepted: list[SourceReceipt] = []
+    accepted_refs: set[str] = set()
+    rejected: list[dict[str, Any]] = []
+    removed: list[dict[str, Any]] = []
+    verified: list[dict[str, Any]] = []
+
+    for citation in cited:
+        title = citation["doc_title"]
+        page_no = citation.get("page_no")
+        public = {"doc_title": title, "page_no": page_no}
+        if page_no is not None and page_no <= 0:
+            receipt, reason = None, REJECT_PAGE_NOT_SERVED
+        else:
+            receipt, reason = registry.find_by_document_name(title, page_no)
+        if receipt is None:
+            rejected.append({"document_name": title, "page_no": page_no, "reason": reason})
+            removed.append(public)
+            continue
+        verified.append(public)
+        if receipt.source_ref not in accepted_refs:
+            accepted_refs.add(receipt.source_ref)
+            accepted.append(receipt)
+
+    validation = CitationValidation(accepted=tuple(accepted), rejected=tuple(rejected))
+    cleaned = _strip_unverified_citations(text, removed) if removed else text
+
+    trace = build_grounding_trace(registry, validation)
+    trace["step"] = "chat_visible_citation_audit"
+    trace["visible_citations"] = {
+        "cited": [{"doc_title": item["doc_title"], "page_no": item.get("page_no")} for item in cited],
+        "verified": verified,
+        "removed": removed,
+        "ok": not removed,
+    }
+    return VisibleCitationAudit(
+        new_text=cleaned,
+        knowledge_grounding=project_knowledge_grounding(registry, validation),
+        trace=trace,
+        warnings=[CHAT_VISIBLE_CITATION_REMOVED_WARNING] if removed else [],
     )
 
 
