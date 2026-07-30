@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel
 
 from app.api.deps import get_db, require_role
+from app.api.v1.general_tasks import _resolve_knowledge_source
 from app.core.config import get_settings
 from app.services.review_evidence_preview_service import (
     ReviewEvidencePreviewError,
@@ -91,6 +92,11 @@ def _raise_skill_runs_maintenance_http_error() -> None:
             "Link": SKILL_RUNS_MAINTENANCE_STATUS_PATH,
         },
     )
+
+
+def _require_general_engine() -> None:
+    if not get_settings().feature_general_engine:
+        raise HTTPException(status_code=404, detail="general engine feature is disabled")
 
 
 def _raise_preview_http_error(exc: ReviewEvidencePreviewError) -> None:
@@ -668,6 +674,60 @@ def download_case_skill_run_document_source_endpoint(
         path=str(resolved["resolved_path"]),
         media_type=str(resolved["content_type"]),
         headers=headers,
+    )
+
+
+# ─── General-run knowledge source preview (unified surface) ───────────
+#
+# The successor of GET /general-tasks/{run_id}/knowledge-sources/... Both routes
+# call the one resolver through the one error mapping in `general_tasks`, so the
+# unified surface cannot authorize anything the deprecated route would refuse.
+#
+# These serve `general_runs` only. A case run id is simply absent from that
+# table, so the resolver's own run ACL closes it as 404 — the review document
+# resolver is never reached and no review preview can be obtained through here.
+
+
+@router.get(
+    "/{run_id}/knowledge-sources/{source_ref}/meta",
+    dependencies=[Depends(_require_general_engine)],
+)
+def get_general_skill_run_knowledge_source_meta_endpoint(
+    run_id: str,
+    source_ref: str,
+    response: Response,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    resolved = _resolve_knowledge_source(
+        conn, run_id=run_id, source_ref=source_ref, current_user=current_user
+    )
+    response.headers["ETag"] = resolved.etag
+    response.headers["Cache-Control"] = "private, no-cache"
+    return ok(resolved.to_meta())
+
+
+@router.get(
+    "/{run_id}/knowledge-sources/{source_ref}/download",
+    dependencies=[Depends(_require_general_engine)],
+)
+def download_general_skill_run_knowledge_source_endpoint(
+    run_id: str,
+    source_ref: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    resolved = _resolve_knowledge_source(
+        conn, run_id=run_id, source_ref=source_ref, current_user=current_user
+    )
+    return FileResponse(
+        path=str(resolved.file_path),
+        media_type=resolved.content_type,
+        headers={
+            "Cache-Control": "private, no-cache",
+            "ETag": resolved.etag,
+            "Content-Disposition": _build_download_disposition(resolved.original_name),
+        },
     )
 
 

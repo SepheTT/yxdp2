@@ -1,0 +1,159 @@
+"""Identity rules of the Default Agent KB receipt minter.
+
+A projected `document_id` is later re-opened (and ACL-checked) by the grounding
+resolver, so it must be a real KB document id. These tests pin the three ways
+that can go wrong: substituting a different identifier space (`file_id`),
+collapsing same-titled documents or wrong pages onto one receipt, and failing to
+project a legitimately audited hit.
+"""
+from __future__ import annotations
+
+import unittest
+
+from app.services.deep_agent_tool_runtime_service import (
+    _build_default_agent_kb_receipt_minter,
+)
+from app.services.knowledge_source_projection_service import (
+    SCOPE_SYSTEM_KB,
+    HostReceiptRegistry,
+)
+from app.services.tool_runtime.kb_citation_audit import (
+    AuditOutcome,
+    audit_kb_citations,
+    project_audited_kb_citations,
+)
+
+_TITLE = "PPI 临床应用指导原则"
+
+
+def _registry() -> HostReceiptRegistry:
+    return HostReceiptRegistry(
+        request_id="run-minter",
+        scope=SCOPE_SYSTEM_KB,
+        run_id="run-minter",
+    )
+
+
+def _hit(**overrides) -> dict:
+    hit = {
+        "doc_id": "doc-1",
+        "doc_title": _TITLE,
+        "source_chunk_id": "chunk-1",
+        "page_no": 3,
+        "text": "质子泵抑制剂的适应症……",
+    }
+    hit.update(overrides)
+    return hit
+
+
+def _audit_events(*hits: dict) -> list[dict]:
+    return [
+        {
+            "status": "success",
+            "results": [
+                {"doc_title": hit.get("doc_title"), "page_no": hit.get("page_no")}
+                for hit in hits
+            ],
+        }
+    ]
+
+
+def _answer(page_no: int | None = 3) -> str:
+    page = f"第 {page_no} 页" if page_no is not None else ""
+    return f"建议按指南给药。来源：《{_TITLE}》{page}"
+
+
+class DefaultAgentKbReceiptMinterTest(unittest.TestCase):
+    def test_hit_without_doc_id_is_not_minted_and_not_displayed(self):
+        """file_id is a different identifier space: it must not stand in for doc_id."""
+        registry = _registry()
+        mint = _build_default_agent_kb_receipt_minter(registry)
+        hit = _hit(file_id="file-1")
+        hit.pop("doc_id")
+
+        self.assertIsNone(mint(hit))
+        self.assertEqual(registry.receipts, ())
+
+        # The citation itself is verifiable against what the search returned, so
+        # the audit keeps it in the text — but with no receipt it cannot become a
+        # displayable source.
+        outcome = audit_kb_citations(_answer(), _audit_events(hit))
+        self.assertEqual(
+            [item["doc_title"] for item in outcome.verified], [_TITLE]
+        )
+        self.assertEqual(outcome.warnings, [])
+
+        grounding = project_audited_kb_citations(outcome, registry, _audit_events(hit))
+        self.assertEqual(grounding.knowledge_grounding["sources"], [])
+        self.assertEqual(grounding.knowledge_grounding["status"], "unavailable")
+
+    def test_same_title_distinct_doc_ids_do_not_collapse(self):
+        registry = _registry()
+        mint = _build_default_agent_kb_receipt_minter(registry)
+        first = _hit(doc_id="doc-1", source_chunk_id="chunk-1")
+        second = _hit(doc_id="doc-2", source_chunk_id="chunk-2")
+        mint(first)
+        mint(second)
+        self.assertEqual(
+            sorted(receipt.document_id for receipt in registry.receipts),
+            ["doc-1", "doc-2"],
+        )
+
+        outcome = audit_kb_citations(_answer(), _audit_events(first, second))
+        grounding = project_audited_kb_citations(
+            outcome, registry, _audit_events(first, second)
+        )
+        # Two documents share the visible title, so no single source is picked.
+        self.assertEqual(grounding.knowledge_grounding["sources"], [])
+        self.assertEqual(
+            [item["reason"] for item in grounding.trace["rejected_citations"]],
+            ["ambiguous_document_name"],
+        )
+
+    def test_page_the_host_never_served_does_not_map_to_a_receipt(self):
+        registry = _registry()
+        mint = _build_default_agent_kb_receipt_minter(registry)
+        mint(_hit(page_no=3))
+
+        outcome = AuditOutcome(
+            new_text=_answer(4),
+            warnings=[],
+            trace_step=None,
+            verified=({"doc_title": _TITLE, "page_no": 4},),
+        )
+        grounding = project_audited_kb_citations(
+            outcome, registry, _audit_events(_hit(page_no=3))
+        )
+        self.assertEqual(grounding.knowledge_grounding["sources"], [])
+        self.assertEqual(
+            [item["reason"] for item in grounding.trace["rejected_citations"]],
+            ["page_not_served"],
+        )
+
+    def test_real_doc_id_and_passing_audit_is_projected(self):
+        registry = _registry()
+        mint = _build_default_agent_kb_receipt_minter(registry)
+        hit = _hit()
+        self.assertIsNone(mint(hit))  # no source_ref leaks into the model payload
+
+        outcome = audit_kb_citations(_answer(), _audit_events(hit))
+        self.assertEqual(outcome.warnings, [])
+
+        grounding = project_audited_kb_citations(outcome, registry, _audit_events(hit))
+        payload = grounding.knowledge_grounding
+        self.assertEqual(payload["status"], "used")
+        self.assertEqual(payload["scope"], SCOPE_SYSTEM_KB)
+        self.assertEqual(len(payload["sources"]), 1)
+        source = payload["sources"][0]
+        self.assertEqual(source["document_id"], "doc-1")
+        self.assertEqual(source["document_name"], _TITLE)
+        self.assertEqual(source["chunk_id"], "chunk-1")
+        self.assertEqual(source["page_no"], 3)
+        self.assertEqual(source["locator_kind"], "chunk")
+        self.assertEqual(source["usage"], "citation")
+        self.assertEqual(source["runtime_owner"], "tool_runtime")
+        self.assertEqual(source["origin_run_id"], "run-minter")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -738,7 +738,14 @@ def build_search_skill_kb_runtime_tool(
     bound_doc_ids: list[str] | None = None,
     dual_layer_scope: dict[str, list[str]] | None = None,
     answer_question: str | None = None,
+    receipt_minter: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> ToolBuilder | None:
+    """Build the tool-runtime `search_skill_kb` tool.
+
+    `receipt_minter` is opt-in and forwarded to the payload executor: it sees the
+    raw host hits that were returned and may mint grounding receipts for them.
+    Callers that pass nothing get today's behaviour verbatim.
+    """
     if bound_doc_ids is None:
         bound_doc_ids = _resolve_bound_doc_ids(
             conn,
@@ -758,6 +765,7 @@ def build_search_skill_kb_runtime_tool(
         linearrag_trace=linearrag_trace,
         dual_layer_scope=dual_layer_scope,
         answer_question=answer_question,
+        receipt_minter=receipt_minter,
     )
     search_count = 0
     direct_answer_found = False
@@ -916,6 +924,25 @@ def display_document_rag_search(
     return {"display_title": "检索文献依据", "display_summary": summary}
 
 
+def _attach_source_receipts(
+    receipt_minter: Callable[[dict[str, Any]], str | None],
+    hits: list[dict[str, Any]],
+    results: list[dict[str, Any]],
+) -> None:
+    """Mint one host receipt per hit that was actually returned to the model.
+
+    Only returned hits are passed here, so a candidate the host retrieved but
+    discarded can never become a displayable source. Identity stays host-side:
+    the minter reads the raw hit and may hand back an opaque `source_ref` to
+    expose (marker-based citation paths need one) or `None` (title-based citation
+    paths do not, and then the payload the model sees stays byte-identical).
+    """
+    for hit, item in zip(hits, results):
+        source_ref = receipt_minter(hit)
+        if source_ref:
+            item["source_ref"] = source_ref
+
+
 def build_search_skill_kb_payload_executor(
     conn: Any,
     *,
@@ -924,7 +951,15 @@ def build_search_skill_kb_payload_executor(
     linearrag_trace: list[dict],
     dual_layer_scope: dict[str, list[str]] | None = None,
     answer_question: str | None = None,
+    receipt_minter: Callable[[dict[str, Any]], str | None] | None = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Build the `search_skill_kb` payload executor.
+
+    `receipt_minter` is opt-in: when a caller passes one, it is handed the raw
+    host hit (doc_id / chunk_id / text — none of which the model may see) and may
+    return an opaque `source_ref` that is attached to the corresponding returned
+    result. Callers that pass nothing get today's payload verbatim.
+    """
     def _execute(args: dict[str, Any]) -> dict[str, Any]:
         from app.core.config import get_settings as _gs
         from app.retrieval.pg_qdrant_stack import search_kb_hybrid, search_kb_linearrag_with_meta
@@ -969,7 +1004,10 @@ def build_search_skill_kb_payload_executor(
                     ).strip() or None,
                 )
                 if outcome.get("contract_version") == _V2_CONTRACT_VERSION:
+                    # v2 is a terminal, evidence-token contract with its own
+                    # host validation; it is deliberately left untouched here.
                     return outcome
+                returned_candidates = (outcome.get("selected_candidates") or [])[:top_k]
                 results = [
                     {
                         "evidence_tier": candidate.get("evidence_tier"),
@@ -989,8 +1027,10 @@ def build_search_skill_kb_payload_executor(
                         "source_type": candidate.get("source_type") or "paragraph",
                         "retrieval_scores": candidate.get("retrieval_scores") or {},
                     }
-                    for candidate in (outcome.get("selected_candidates") or [])[:top_k]
+                    for candidate in returned_candidates
                 ]
+                if receipt_minter is not None:
+                    _attach_source_receipts(receipt_minter, returned_candidates, results)
                 return {
                     "answerability": outcome.get("answerability"),
                     "answer_text": outcome.get("answer_text"),
@@ -1076,6 +1116,8 @@ def build_search_skill_kb_payload_executor(
                 }
                 for hit in hits
             ]
+            if receipt_minter is not None:
+                _attach_source_receipts(receipt_minter, hits, results)
             modes = {str(item.get("retrieval_mode") or "") for item in results}
             retrieval_mode = "hybrid" if modes == {"hybrid"} else "lexical_only"
             return {"results": results, "total": len(results), "retrieval_mode": retrieval_mode}

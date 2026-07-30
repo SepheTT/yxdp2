@@ -28,9 +28,28 @@ from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_con
 from app.core.storage import FileResolverError, require_local_path, resolver_error_code
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
 from app.qc_regression.llm_replay import ReplayLLMAdapter
+from app.services.chat_artifact_service import validate_knowledge_grounding
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.default_agent_chat_service import default_agent_substrate_exclusion_sql
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
+from app.services.knowledge_source_projection_service import (
+    ACCESS_STATUS_EMPTY,
+    ACCESS_STATUS_ERROR,
+    ACCESS_STATUS_SUCCESS,
+    LOCATOR_KIND_CHUNK,
+    LOCATOR_KIND_REFERENCE_FILE,
+    RUNTIME_OWNER_GENERAL_PROMPT,
+    SCOPE_CASE_AND_SKILL_KB,
+    SCOPE_SKILL_KB,
+    STATUS_ERROR,
+    STATUS_NOT_USED,
+    STATUS_UNAVAILABLE,
+    STATUS_USED,
+    USAGE_CITATION,
+    HostReceiptRegistry,
+    extract_source_markers,
+    project_marker_citations,
+)
 from app.services.linearrag_mode import get_linearrag_general_mode as _get_linearrag_general_mode
 from app.services.output_artifact_contract_service import (
     OutputArtifactContractError,
@@ -174,6 +193,20 @@ def _normalize_execution_protocol(raw: Any) -> str:
     if value not in _SUPPORTED_EXECUTION_PROTOCOLS:
         return _DEFAULT_EXECUTION_PROTOCOL
     return value
+
+
+def _new_prompt_runtime_receipt_registry(run_id: str) -> HostReceiptRegistry:
+    """One private grounding registry per general `prompt` run.
+
+    Scoped to the run so a `source_ref` minted by another run can never resolve
+    here, and scoped to `skill_kb` because this runtime only serves the skill's
+    bound documents.
+    """
+    return HostReceiptRegistry(
+        request_id=str(run_id or "general-run"),
+        scope=SCOPE_SKILL_KB,
+        run_id=str(run_id or "") or None,
+    )
 
 
 def _runtime_result_terminal_status(
@@ -1638,6 +1671,7 @@ def run_skill_sync(
                 required_check_conditions=required_check_conditions,
             )
         else:
+            grounding_registry = _new_prompt_runtime_receipt_registry(run_id)
             runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
                 conn,
                 skill_id,
@@ -1645,6 +1679,7 @@ def run_skill_sync(
                 user_id=user_id,
                 is_admin=is_admin,
                 runtime_options=options_override,
+                receipt_registry=grounding_registry,
             )
             result = _execute_default(
                 version,
@@ -1658,6 +1693,7 @@ def run_skill_sync(
                 temperature_override=temperature_override,
                 file_role_context=file_role_context,
                 sample_data_context=sample_data_context,
+                receipt_registry=grounding_registry,
             )
 
         duration_ms = int((time.monotonic() - start_ts) * 1000)
@@ -1691,6 +1727,9 @@ def run_skill_sync(
             warnings=warnings if warnings else None,
             error_stage="execution" if terminal_status == "failed" else None,
             convergence_trace=result.get("convergence_trace") if ecl_active else None,
+            # Persisted for success, controlled failure and cancellation alike:
+            # this single payload feeds all three terminal writes below.
+            knowledge_grounding=result.get("knowledge_grounding"),
         )
 
         result_cancelled = terminal_status == "cancelled"
@@ -1868,7 +1907,7 @@ def run_skill_sync(
                 "skipping redundant 'completed' event", run_id,
             )
 
-        return {
+        return_dict = {
             "status": "success",
             "output": result.get("output", ""),
             "runtime_mode": runtime_mode,
@@ -1877,6 +1916,10 @@ def run_skill_sync(
             "warnings": warnings,
             "run_id": run_id,
         }
+        grounding = validate_knowledge_grounding(result.get("knowledge_grounding"))
+        if grounding is not None and grounding.get("sources"):
+            return_dict["knowledge_grounding"] = grounding
+        return return_dict
 
     except _RecordedRunError:
         raise
@@ -1988,7 +2031,13 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         except (ValueError, TypeError):
             pass
 
-    trace, workflow_trace, trace_version, evidence_convergence = parse_general_run_trace_view(row)
+    (
+        trace,
+        workflow_trace,
+        trace_version,
+        evidence_convergence,
+        knowledge_grounding,
+    ) = parse_general_run_trace_view(row)
 
     skill_version_snapshot = loads_json(row.get("skill_version_snapshot_json"), None)
     inputs_snapshot = loads_json(row.get("inputs_json"), None)
@@ -2036,6 +2085,10 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     # non-ECL runs (not None) so flag-OFF detail responses are byte-for-byte today's.
     if evidence_convergence is not None:
         task["evidence_convergence"] = evidence_convergence
+    # Same rule for the adopted-source projection: absent (not None) for runs that
+    # never accessed knowledge, so their detail responses stay byte-for-byte today's.
+    if knowledge_grounding is not None:
+        task["knowledge_grounding"] = knowledge_grounding
     return task
 
 
@@ -2183,6 +2236,116 @@ def _evaluate_workflow_condition(condition_data: dict[str, Any], prev_step: dict
     return "no"
 
 
+def _read_workflow_child_grounding(
+    conn: Any,
+    *,
+    child_run_id: Any,
+    parent_run_id: Any,
+) -> tuple[str, dict[str, Any]] | None:
+    """Read one workflow child's own persisted grounding. Host-only, read-only.
+
+    A workflow node has no knowledge access of its own: everything it can report
+    was served inside the child run, which already minted its receipts, validated
+    its citations and persisted the display projection into its own
+    `trace_json.knowledge_grounding`. So the parent never re-derives grounding —
+    it reads the child's persisted payload back, and only under three conditions:
+
+    1. The row is fetched by `(run_id, parent_run_id)` together, so a run that is
+       not a child of *this* parent can never be inherited from, whatever run_id
+       the in-flight child result carries.
+    2. The child's *final* row says `success`. A child that failed, was cancelled
+       or is still running contributes nothing, even when the in-memory result
+       looked successful.
+    3. The persisted payload passes the frozen public schema validator.
+
+    Returns `(child_run_id, grounding)` — the run id is returned so the caller can
+    force `origin_run_id` onto the host-verified child identity instead of
+    trusting whatever the persisted source entry carried.
+    """
+    run_id = str(child_run_id or "").strip()
+    parent_id = str(parent_run_id or "").strip()
+    if not run_id or not parent_id:
+        return None
+    row = fetch_one(
+        conn,
+        "SELECT status, trace_json FROM general_runs WHERE run_id = %s AND parent_run_id = %s",
+        (run_id, parent_id),
+    )
+    if not row or str(row.get("status") or "").strip() != "success":
+        return None
+    payload = loads_json(row.get("trace_json"), None)
+    if not isinstance(payload, dict):
+        return None
+    grounding = validate_knowledge_grounding(payload.get("knowledge_grounding"))
+    if grounding is None:
+        return None
+    return run_id, grounding
+
+
+def _aggregate_workflow_child_grounding(
+    child_groundings: list[tuple[str, dict[str, Any]]],
+) -> dict[str, Any] | None:
+    """Union the inherited child projections into one parent-level projection.
+
+    Pure aggregation — it never adds a source. `sources` holds exactly the entries
+    the children already adopted, field-for-field, except `origin_run_id`, which is
+    forced to the child run the entry was read from so the parent display can say
+    which step each source came from. Entries are deduplicated on
+    `(origin_run_id, source_ref)` and keep workflow execution order.
+
+    Status follows the frozen contract: any source at all means `used`; otherwise
+    the worst reportable child status wins (`error` > `unavailable` > `not_used`).
+    `scope` is preserved when every inherited child agreed on it, and widened to
+    `case_and_skill_kb` when they did not — that is a display aggregate over the
+    children's own scopes, not a clinical gate.
+
+    Returns None when there is nothing to report, so a workflow whose children
+    never touched knowledge keeps today's result payload verbatim.
+    """
+    if not child_groundings:
+        return None
+
+    sources: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    scopes: set[str] = set()
+    statuses: set[str] = set()
+    for child_run_id, grounding in child_groundings:
+        scopes.add(str(grounding.get("scope") or ""))
+        statuses.add(str(grounding.get("status") or ""))
+        for source in grounding.get("sources") or ():
+            if not isinstance(source, dict):
+                continue
+            entry = dict(source)
+            entry["origin_run_id"] = child_run_id
+            key = (child_run_id, str(entry.get("source_ref") or ""))
+            if key in seen:
+                continue
+            seen.add(key)
+            sources.append(entry)
+
+    if sources:
+        status = STATUS_USED
+    else:
+        status = next(
+            (candidate for candidate in (STATUS_ERROR, STATUS_UNAVAILABLE) if candidate in statuses),
+            STATUS_NOT_USED,
+        )
+    scope = next(iter(scopes)) if len(scopes) == 1 else SCOPE_CASE_AND_SKILL_KB
+    # Self-check against the same frozen validator the children passed: an
+    # aggregate that cannot be displayed is dropped rather than published.
+    return validate_knowledge_grounding({"status": status, "scope": scope, "sources": sources})
+
+
+def _attach_workflow_child_grounding(
+    result: dict[str, Any],
+    child_groundings: list[tuple[str, dict[str, Any]]],
+) -> None:
+    """Add the aggregate to a workflow result, or leave the result untouched."""
+    aggregated = _aggregate_workflow_child_grounding(child_groundings)
+    if aggregated is not None:
+        result["knowledge_grounding"] = aggregated
+
+
 def _execute_workflow(
     conn: Any,
     *,
@@ -2251,6 +2414,10 @@ def _execute_workflow(
 
     step_results: dict[str, dict[str, Any]] = {}
     trace: list[dict[str, Any]] = []
+    # Grounding inherited from children whose *own* final row says success, in
+    # execution order. Read from the DB per step (see _read_workflow_child_grounding),
+    # never from the in-flight child result.
+    child_groundings: list[tuple[str, dict[str, Any]]] = []
     start_node_id = str(start_nodes[0]["id"])
     step_results[start_node_id] = {
         "node_id": start_node_id,
@@ -2398,6 +2565,13 @@ def _execute_workflow(
             step_results[current] = step_result
             trace.append(step_result)
             last_result = step_result
+            inherited = _read_workflow_child_grounding(
+                conn,
+                child_run_id=step_result["child_run_id"],
+                parent_run_id=parent_run_id,
+            )
+            if inherited is not None:
+                child_groundings.append(inherited)
             next_edges = outgoing.get(current, [])
             current = str(next_edges[0].get("target") or "") if next_edges else ""
             continue
@@ -2424,7 +2598,7 @@ def _execute_workflow(
                 if next_node and next_node.get("type") == "condition":
                     current = next_node_id
                     continue
-            return {
+            failed_result: dict[str, Any] = {
                 "status": "failed",
                 "output": "",
                 "error": step_result["error"],
@@ -2432,13 +2606,18 @@ def _execute_workflow(
                 "warnings": [],
                 "workflow_trace": trace,
             }
+            # Sources adopted by children that already succeeded stay reportable
+            # when a later step fails — run_skill_sync persists the projection for
+            # controlled failure exactly as it does for success.
+            _attach_workflow_child_grounding(failed_result, child_groundings)
+            return failed_result
 
     final_output = str(last_result.get("output") or "")
     final_artifacts: list[dict[str, Any]] = []
     for item in trace:
         if isinstance(item.get("artifacts"), list):
             final_artifacts.extend(item["artifacts"])
-    return {
+    result: dict[str, Any] = {
         "status": "success",
         "output": final_output,
         "error": None,
@@ -2446,6 +2625,8 @@ def _execute_workflow(
         "warnings": [],
         "workflow_trace": trace,
     }
+    _attach_workflow_child_grounding(result, child_groundings)
+    return result
 
 
 def _resolve_general_skill(
@@ -2757,6 +2938,20 @@ def _semantic_rerank(top_k: list[dict], query: str, query_tokens: list[str]) -> 
 _DEFAULT_MAX_TOOL_ROUNDS = 30
 _MAX_TOOL_CALL_PROTOCOL_ERRORS = 2
 
+# Tools whose results carry an opaque `source_ref` the model may cite.
+_GROUNDING_RECEIPT_TOOLS = frozenset({"search_skill_kb", "read_reference_file"})
+
+# The model may only point at a ref the host handed it; it can never supply a
+# document id, chunk id or page. The host deletes every marker before display.
+_SOURCE_MARKER_CONTRACT = (
+    "## 来源标记（宿主协议）\n"
+    "当最终回答实际采用了 search_skill_kb / read_reference_file 返回的内容时，"
+    "在对应结论后追加标记 [[source:<source_ref>]]。\n"
+    "- <source_ref> 必须逐字复制工具返回结果里的 source_ref 字段，不得编造、改写或拼接。\n"
+    "- 没有采用检索内容时不要输出任何标记；不要输出 document_id、chunk_id 等内部字段。\n"
+    "- 该标记只给系统读取，宿主会在展示前移除，不必向用户解释。"
+)
+
 
 def _build_skill_runtime_tools(
     conn: Any,
@@ -2766,10 +2961,15 @@ def _build_skill_runtime_tools(
     user_id: str = "system",
     is_admin: bool = False,
     runtime_options: dict[str, Any] | None = None,
+    receipt_registry: HostReceiptRegistry | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict]]:
     """Build runtime tools for default-mode general skills.
 
     Returns: (tools, executors, linearrag_trace_collector)
+
+    `receipt_registry` is this run's private grounding registry. When given, the
+    KB tools mint a host receipt for what they actually served and expose only its
+    opaque `source_ref`; without one the tools behave exactly as before.
 
     Tool chains:
     - query_data_table: SQL over data_source files imported into PG
@@ -2843,15 +3043,57 @@ def _build_skill_runtime_tools(
     )
     if bound_doc_ids:
         tools.append(SEARCH_SKILL_KB_SCHEMA)
+
+        def _mint_kb_receipt(hit: dict[str, Any]) -> str | None:
+            """Mint a receipt for one served hit. Identity comes only from the hit."""
+            if receipt_registry is None:
+                return None
+            document_id = str(hit.get("doc_id") or "").strip()
+            document_name = str(hit.get("doc_title") or "").strip()
+            chunk_id = str(hit.get("source_chunk_id") or hit.get("chunk_id") or "").strip()
+            if not document_id or not document_name or not chunk_id:
+                # Without a full host identity the source could not be re-opened or
+                # audited later, so it stays uncitable rather than half-identified.
+                return None
+            try:
+                receipt = receipt_registry.mint(
+                    document_id=document_id,
+                    document_name=document_name,
+                    usage=USAGE_CITATION,
+                    runtime_owner=RUNTIME_OWNER_GENERAL_PROMPT,
+                    locator_kind=LOCATOR_KIND_CHUNK,
+                    chunk_id=chunk_id,
+                    page_no=hit.get("page_no"),
+                    excerpt=hit.get("text") or hit.get("chunk_text"),
+                    channel="search_skill_kb",
+                )
+            except ValueError:
+                return None
+            return receipt.source_ref
+
         search_executor = build_search_skill_kb_payload_executor(
             conn,
             skill_id=skill_id,
             bound_doc_ids=bound_doc_ids,
             linearrag_trace=_linearrag_trace,
+            receipt_minter=_mint_kb_receipt if receipt_registry is not None else None,
         )
 
         def _exec_search_kb(args: dict, *, _run_id: str | None = None) -> str:
-            return _json.dumps(search_executor(args), ensure_ascii=False)
+            payload = search_executor(args)
+            if receipt_registry is not None:
+                if payload.get("error"):
+                    status = ACCESS_STATUS_ERROR
+                elif payload.get("results"):
+                    status = ACCESS_STATUS_SUCCESS
+                else:
+                    status = ACCESS_STATUS_EMPTY
+                receipt_registry.record_access(
+                    channel="search_skill_kb",
+                    status=status,
+                    detail=str(payload.get("error") or ""),
+                )
+            return _json.dumps(payload, ensure_ascii=False)
 
         executors["search_skill_kb"] = _exec_search_kb
 
@@ -2913,6 +3155,12 @@ def _build_skill_runtime_tools(
                 return _json.dumps({"error": "file_id 不能为空"}, ensure_ascii=False)
             match = next((rf for rf in ref_files if rf["file_id"] == fid), None)
             if not match:
+                if receipt_registry is not None:
+                    receipt_registry.record_access(
+                        channel="read_reference_file",
+                        status=ACCESS_STATUS_ERROR,
+                        detail="file_not_found_or_forbidden",
+                    )
                 return _json.dumps(
                     {"error": f"文件不存在或无权访问: {fid}"},
                     ensure_ascii=False,
@@ -2922,18 +3170,42 @@ def _build_skill_runtime_tools(
             stored = require_local_path(match)
             content = extract_inline_context(stored, max_chars=16000)
             if not content:
+                if receipt_registry is not None:
+                    receipt_registry.record_access(
+                        channel="read_reference_file",
+                        status=ACCESS_STATUS_EMPTY,
+                        detail="empty_or_unparsable",
+                    )
                 return _json.dumps(
                     {"error": f"文件内容为空或无法解析: {match['original_name']}"},
                     ensure_ascii=False,
                 )
-            return _json.dumps(
-                {
-                    "file_name": match["original_name"],
-                    "content": content,
-                    "chars": len(content),
-                },
-                ensure_ascii=False,
-            )
+            payload: dict[str, Any] = {
+                "file_name": match["original_name"],
+                "content": content,
+                "chars": len(content),
+            }
+            if receipt_registry is not None:
+                receipt_registry.record_access(
+                    channel="read_reference_file",
+                    status=ACCESS_STATUS_SUCCESS,
+                )
+                # A whole-file read has no stable page or chunk, so the receipt is
+                # a document-level handle: no page_no, no chunk_id, no excerpt.
+                try:
+                    receipt = receipt_registry.mint(
+                        document_id=str(match.get("doc_id") or "").strip(),
+                        document_name=str(match.get("original_name") or "").strip(),
+                        usage=USAGE_CITATION,
+                        runtime_owner=RUNTIME_OWNER_GENERAL_PROMPT,
+                        locator_kind=LOCATOR_KIND_REFERENCE_FILE,
+                        channel="read_reference_file",
+                    )
+                except ValueError:
+                    receipt = None
+                if receipt is not None:
+                    payload["source_ref"] = receipt.source_ref
+            return _json.dumps(payload, ensure_ascii=False)
 
         executors["read_reference_file"] = _exec_read_ref
 
@@ -3182,18 +3454,41 @@ def _finalize_default_result(
     warnings: list | None = None,
     linearrag_trace: list[dict] | None = None,
     tool_trace: list[dict] | None = None,
+    receipt_registry: HostReceiptRegistry | None = None,
 ) -> dict:
-    """Unified exit point for _execute_default. All return branches must use this."""
+    """Unified exit point for _execute_default. All return branches must use this.
+
+    Adoption markers are stripped unconditionally — a runtime without a registry
+    (e.g. the public run-stream) must never show `[[source:...]]` to a user. The
+    `knowledge_grounding` projection is added only when this run actually accessed
+    knowledge, so a run that never touched the KB keeps today's payload verbatim.
+    """
+    grounding: dict[str, Any] | None = None
+    grounding_trace: dict[str, Any] | None = None
+    if receipt_registry is None:
+        output, _ = extract_source_markers(output)
+    else:
+        output, grounding, grounding_trace = project_marker_citations(receipt_registry, output)
+        if not receipt_registry.accesses:
+            grounding = None
+            grounding_trace = None
+
     result: dict[str, Any] = {
         "output": output,
         "artifacts": artifacts or [],
         "warnings": warnings or [],
     }
+    if grounding is not None:
+        result["knowledge_grounding"] = grounding
     trace_data: dict = {}
     if linearrag_trace:
         trace_data["linearrag_general"] = linearrag_trace
     if tool_trace:
         trace_data["tool_calls"] = tool_trace
+    if grounding_trace is not None:
+        # Host-only diagnostics (served-but-unadopted receipts, rejected markers,
+        # access counts). Kept out of the display projection on purpose.
+        trace_data["knowledge_grounding_audit"] = grounding_trace
     if trace_data:
         result["trace"] = trace_data
     return result
@@ -3625,10 +3920,13 @@ def _execute_default(
     temperature_override: float | None = None,
     file_role_context: str = "",
     sample_data_context: str = "",
+    receipt_registry: HostReceiptRegistry | None = None,
 ) -> dict:
     """Execute default prompt-based LLM call with an optional runtime tool loop."""
     tool_names = frozenset(t["function"]["name"] for t in (tools or []))
     system_prompt = _build_system_prompt(version, conn=conn, available_tools=tool_names)
+    if receipt_registry is not None and tool_names & _GROUNDING_RECEIPT_TOOLS:
+        system_prompt += "\n" + _SOURCE_MARKER_CONTRACT
     if file_role_context:
         system_prompt += "\n" + file_role_context
     # Sample data goes into user message to prevent elevation to system instructions
@@ -3652,7 +3950,11 @@ def _execute_default(
                 "general_run_id": run_id,
             },
         )
-        return _finalize_default_result(output, linearrag_trace=linearrag_trace)
+        return _finalize_default_result(
+            output,
+            linearrag_trace=linearrag_trace,
+            receipt_registry=receipt_registry,
+        )
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
@@ -3817,6 +4119,7 @@ def _execute_default(
                 warnings=runtime_warnings,
                 linearrag_trace=linearrag_trace,
                 tool_trace=tool_trace,
+                receipt_registry=receipt_registry,
             )
             if protocol_trace:
                 result.setdefault("trace", {})["tool_call_protocol"] = protocol_trace
@@ -3887,6 +4190,7 @@ def _execute_default(
         warnings=[*runtime_warnings, "tool_loop_max_rounds_reached"],
         linearrag_trace=linearrag_trace,
         tool_trace=tool_trace,
+        receipt_registry=receipt_registry,
     )
     if protocol_trace:
         result.setdefault("trace", {})["tool_call_protocol"] = protocol_trace
@@ -4403,6 +4707,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     run_department_id=task_department_id,
                 )
             else:
+                grounding_registry = _new_prompt_runtime_receipt_registry(run_id)
                 runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
                     conn,
                     task_skill_id,
@@ -4410,6 +4715,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     user_id=task_user,
                     is_admin=task_is_admin,
                     runtime_options=payload.get("options") if isinstance(payload, dict) else None,
+                    receipt_registry=grounding_registry,
                 )
                 result = _execute_default(
                     version,
@@ -4421,6 +4727,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     run_id=run_id,
                     file_role_context=file_role_context,
                     sample_data_context=sample_data_context,
+                    receipt_registry=grounding_registry,
                 )
 
             duration_ms = int((time.monotonic() - start_ts) * 1000)
@@ -4439,6 +4746,9 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 warnings=warnings if warnings else None,
                 error_stage="execution" if final_status == "failed" else None,
                 convergence_trace=result.get("convergence_trace") if ecl_active else None,
+                # Same payload for success / failed / cancelled: the single
+                # terminal UPDATE below writes whichever status won.
+                knowledge_grounding=result.get("knowledge_grounding"),
             )
 
             # Guard against late completion overwriting chat-layer terminal

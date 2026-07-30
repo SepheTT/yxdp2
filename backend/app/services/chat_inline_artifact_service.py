@@ -407,6 +407,8 @@ def build_skill_tool_result(
     *,
     html_threshold_chars: int = 4000,
 ) -> dict[str, Any]:
+    from app.services.chat_artifact_service import validate_knowledge_grounding
+
     output = strip_internal_tool_markup(str(run_result.get("output") or ""))
     artifacts = list(run_result.get("artifacts") or [])
     output = _sanitize_user_visible_output_paths(output, artifacts)
@@ -456,4 +458,9 @@ def build_skill_tool_result(
         response["artifacts"] = artifacts
     if warnings:
         response["warnings"] = warnings
+
+    grounding = validate_knowledge_grounding(run_result.get("knowledge_grounding"))
+    if grounding is not None and grounding.get("sources"):
+        response["knowledge_grounding"] = grounding
+
     return response

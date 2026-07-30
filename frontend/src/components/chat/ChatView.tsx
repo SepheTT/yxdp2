@@ -145,6 +145,14 @@ import {
   type DocumentAnswerEnvelope,
   type DocumentInteractionMode,
 } from "@/lib/document-grounded-chat";
+import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
+import { chatKnowledgeSourceOwner, runSkillResultKnowledgeSourceOwner, type KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
+import {
+  bindLiveKnowledgeGrounding,
+  boundKnowledgeGroundingFromMessage,
+  type BoundKnowledgeGrounding,
+  type KnowledgeGrounding,
+} from "@/lib/knowledge-grounding";
 
 function normalizeMessageCreatedAt(value: unknown): Date | null {
   if (value instanceof Date && !Number.isNaN(value.getTime())) return value;
@@ -252,6 +260,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [liveDocumentAnswers, setLiveDocumentAnswers] = useState<Record<string, DocumentAnswerEnvelope>>({});
+  // Live KB sources, keyed by the client-side assistant message id and holding
+  // the backend row id that owns each payload. The ref mirrors the state so the
+  // data-part effect always reduces from the newest value;
+  // boundKnowledgeGroundingIdsRef holds the backend message ids already
+  // consumed, so a part can never re-bind to a later turn's message.
+  const [liveKnowledgeGrounding, setLiveKnowledgeGrounding] = useState<Record<string, BoundKnowledgeGrounding>>({});
+  const liveKnowledgeGroundingRef = useRef<Record<string, BoundKnowledgeGrounding>>({});
+  const boundKnowledgeGroundingIdsRef = useRef<Set<string>>(new Set());
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   // Referenced library files — persist across messages until user removes them
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
@@ -619,6 +635,27 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       };
     });
   }, [data, documentMode, messages]);
+
+  // Generic Chat KB sources: bind each `knowledge_grounding` data part to the
+  // assistant message it belongs to. Separate from the document-grounded path
+  // above — that protocol is untouched.
+  useEffect(() => {
+    if (!data || data.length === 0) return;
+    const parts = (data as unknown[]).flatMap((item) => (Array.isArray(item) ? item : [item]));
+    const next = bindLiveKnowledgeGrounding({
+      state: liveKnowledgeGroundingRef.current,
+      dataParts: parts,
+      messages: messages as unknown as Array<{ id: string; role: string }>,
+      boundMessageIds: boundKnowledgeGroundingIdsRef.current,
+    });
+    for (const messageId of next.consumedMessageIds) {
+      boundKnowledgeGroundingIdsRef.current.add(messageId);
+    }
+    if (next.state !== liveKnowledgeGroundingRef.current) {
+      liveKnowledgeGroundingRef.current = next.state;
+      setLiveKnowledgeGrounding(next.state);
+    }
+  }, [data, messages]);
 
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
@@ -1177,6 +1214,17 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                       ? documentAnswerEnvelopeFromMessage(message)
                       : null;
                     const documentAnswerEnvelope = persistedDocumentAnswer || liveDocumentAnswers[message.id] || null;
+                    // Persisted history wins over the live data part: after a
+                    // refresh both describe the same row, and the DB copy is the
+                    // audited one. Either way the bound value carries the backend
+                    // row id that owns the payload; only the payload renders today.
+                    const boundKnowledgeGrounding = boundKnowledgeGroundingFromMessage(message)
+                      || liveKnowledgeGrounding[message.id]
+                      || null;
+                    const knowledgeGrounding = boundKnowledgeGrounding?.grounding ?? null;
+                    const knowledgeSourceOwner = boundKnowledgeGrounding
+                      ? chatKnowledgeSourceOwner(sessionId, boundKnowledgeGrounding.messageId)
+                      : null;
                     return (
                       <MessageBubble
                         key={message.id}
@@ -1201,10 +1249,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         documentMode={documentMode}
                         documentFeedbackEnabled={documentInteractionMode === "single_document_validation"}
                         documentAnswerEnvelope={documentAnswerEnvelope}
+                        knowledgeGrounding={knowledgeGrounding}
                         documentFeedbackHrefBase={documentFeedbackHrefBase}
                         sessionId={sessionId}
                         onSelectCapability={selectCapability}
                         capabilitySelectionSubmitting={capabilitySelectionSubmitting}
+                        knowledgeSourceOwner={knowledgeSourceOwner}
                       />
                     );
                   })}
@@ -1572,6 +1622,8 @@ export const MessageBubble = React.memo(function MessageBubble({
   documentMode = false,
   documentFeedbackEnabled = false,
   documentAnswerEnvelope = null,
+  knowledgeGrounding = null,
+  knowledgeSourceOwner = null,
   documentFeedbackHrefBase,
   sessionId,
   onSelectCapability,
@@ -1598,6 +1650,8 @@ export const MessageBubble = React.memo(function MessageBubble({
   documentMode?: boolean;
   documentFeedbackEnabled?: boolean;
   documentAnswerEnvelope?: DocumentAnswerEnvelope | null;
+  knowledgeGrounding?: KnowledgeGrounding | null;
+  knowledgeSourceOwner?: KnowledgeSourceOwner | null;
   documentFeedbackHrefBase?: string;
   sessionId: string;
   onSelectCapability?: CapabilitySelectionHandler;
@@ -1866,7 +1920,12 @@ export const MessageBubble = React.memo(function MessageBubble({
               <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
             ) : null}
           </div>
-        ) : renderedMessageBlocks}
+        ) : (
+          <>
+            {renderedMessageBlocks}
+            {!isUser ? <AnswerSourcesWithPreview grounding={knowledgeGrounding} owner={knowledgeSourceOwner} /> : null}
+          </>
+        )}
         {!isUser && !documentAnswerEnvelope && fallbackHiddenPinnedRunDownloads.length > 0 ? (
           <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
         ) : null}
@@ -1904,6 +1963,7 @@ export const MessageBubble = React.memo(function MessageBubble({
   if (prev.onSelectCapability !== next.onSelectCapability) return false;
   if (prev.capabilitySelectionSubmitting !== next.capabilitySelectionSubmitting) return false;
   if (prev.documentAnswerEnvelope !== next.documentAnswerEnvelope) return false;
+  if (prev.knowledgeGrounding !== next.knowledgeGrounding) return false;
   if (prev.artifactPanelOpen !== next.artifactPanelOpen) return false;
   if (prev.artifactPanelState.isOpen !== next.artifactPanelState.isOpen) return false;
   if (prev.artifactPanelState.panelKey !== next.artifactPanelState.panelKey) return false;
@@ -2062,6 +2122,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   const resultWarnings = parsedResult?.warnings ?? [];
   const resultArtifacts = parsedResult?.artifacts ?? [];
   const resultRunId = parsedResult?.run_id ?? null;
+  const runSkillKnowledgeGrounding = parsedResult?.knowledge_grounding;
+  const runSkillKnowledgeSourceOwner = inv.toolName === "run_skill"
+    ? runSkillResultKnowledgeSourceOwner(parsedResult)
+    : null;
   const canSaveArtifacts = user?.role === "admin" || user?.role === "member";
   const panelData = useMemo(
     () => buildRunSkillPanelData(parsedResult, inv.toolCallId),
@@ -2365,6 +2429,11 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                 ))}
               </div>
             ) : null}
+          </div>
+        ) : null}
+        {isComplete && (isRunSkillFormatted || isRunSkillStoredHtml) && runSkillKnowledgeGrounding && runSkillKnowledgeSourceOwner ? (
+          <div className="mx-3 mb-3 pt-3 border-t border-border/50">
+            <AnswerSourcesWithPreview grounding={runSkillKnowledgeGrounding} owner={runSkillKnowledgeSourceOwner} />
           </div>
         ) : null}
         <CollapsibleContent>

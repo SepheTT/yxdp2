@@ -287,6 +287,11 @@ def _build_summary(
         "expanded_evidence_count": int(stats.get("expanded_count", 0)),
         "evidence_item_count": int(stats.get("evidence_item_count", 0)),
         "evidence_array_count": int(stats.get("evidence_array_count", 0)),
+        # Host-only: the tokens the *final* result actually references, after
+        # validation. Only these may become knowledge sources — a minted but
+        # uncited token must never be projected. Ids are host-minted, so nothing
+        # here originates in model output.
+        "referenced_token_ids": sorted(referenced_tokens),
         "tokens": ledger.public_trace_summary().get("tokens", []),
     }
     if violations:

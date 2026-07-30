@@ -19,6 +19,8 @@ import { DebugInfoPanel } from "@/components/shared/DebugInfoPanel";
 import { StructuredResultPreview } from "@/components/shared/StructuredResultPreview";
 import { ReviewDetailPageView } from "@/components/review-detail/ReviewDetailPageView";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
+import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
+import { skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603ResultPanel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -785,6 +787,10 @@ function GeneralSkillRunDetailView({
                       {userFacingRuntimeText(output)}
                     </pre>
                   )}
+                  <AnswerSourcesWithPreview
+                    grounding={detail.knowledge_grounding}
+                    owner={skillRunKnowledgeSourceOwner(detail.run_id)}
+                  />
                 </div>
               ) : detail.analysis_result ? (
                 <div className="space-y-2">

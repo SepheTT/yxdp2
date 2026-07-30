@@ -1,4 +1,5 @@
 import type { ArtifactMeta, ChatInlineArtifact } from "./api";
+import type { KnowledgeGrounding } from "./knowledge-grounding";
 import {
   validateRichArtifactManifest,
   type RichArtifactEntry,
@@ -28,6 +29,7 @@ export type RunSkillResultPayload = {
   warnings?: string[];
   artifacts?: RunSkillArtifactFile[];
   inline_artifact?: ChatInlineArtifact | null;
+  knowledge_grounding?: KnowledgeGrounding;
   answer_projection?: {
     mode?: string;
     primary_artifact?: boolean;

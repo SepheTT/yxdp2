@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import logging
+import urllib.parse
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import FileResponse
 
 from app.api.deps import get_db, require_role
 from app.core.config import get_settings
@@ -11,6 +14,13 @@ from app.schemas.common import ok
 from app.schemas.general_tasks import GeneralTaskRequest
 from app.services.general_task_service import create_general_task, get_general_task
 from app.services.general_run_event_service import list_general_run_events
+from app.services.general_run_knowledge_source_service import (
+    ERR_RUN_ACCESS_DENIED,
+    ERR_RUN_NOT_FOUND,
+    ERR_SOURCE_ACCESS_DENIED,
+    ResolvedKnowledgeSource,
+    resolve_general_run_knowledge_source,
+)
 from app.services.skill_run_router_service import map_general_task_error
 
 logger = logging.getLogger(__name__)
@@ -95,3 +105,87 @@ def get_task_events_endpoint(
     if acl_error:
         raise HTTPException(status_code=403, detail="access denied")
     return ok({"items": list_general_run_events(conn, run_id, after_seq=after_seq)})
+
+
+# ─── Knowledge source preview ─────────────────────────────────────
+#
+# Both endpoints go through the same resolver, so the metadata a reader sees and
+# the bytes they can fetch are authorized by one identical chain of checks.
+
+
+def _resolve_knowledge_source(
+    conn, *, run_id: str, source_ref: str, current_user: CurrentUser
+) -> ResolvedKnowledgeSource:
+    try:
+        return resolve_general_run_knowledge_source(
+            conn,
+            run_id=run_id,
+            source_ref=source_ref,
+            user_id=current_user.user_id,
+            role=current_user.role,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code == ERR_RUN_NOT_FOUND:
+            raise HTTPException(status_code=404, detail="general task not found") from exc
+        if code in (ERR_RUN_ACCESS_DENIED, ERR_SOURCE_ACCESS_DENIED):
+            raise HTTPException(status_code=403, detail="access denied") from exc
+        # Everything else — not served by this run, ambiguous ref, stale locator,
+        # missing document/file — is one indistinguishable 404 so a caller cannot
+        # use the response to probe what exists.
+        raise HTTPException(status_code=404, detail="knowledge source not found") from exc
+
+
+def _build_download_disposition(original_name: str) -> str:
+    """ASCII-safe filename plus RFC 5987 `filename*` for non-ASCII names."""
+    try:
+        original_name.encode("ascii")
+        ascii_fallback = original_name
+    except UnicodeEncodeError:
+        ascii_fallback = f"document{Path(original_name).suffix or ''}"
+    encoded = urllib.parse.quote(original_name)
+    return f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded}"
+
+
+@router.get(
+    "/{run_id}/knowledge-sources/{source_ref}/meta",
+    dependencies=[Depends(_require_general_engine)],
+)
+def get_knowledge_source_meta_endpoint(
+    run_id: str,
+    source_ref: str,
+    response: Response,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    response.headers.update(_general_tasks_compat_headers())
+    resolved = _resolve_knowledge_source(
+        conn, run_id=run_id, source_ref=source_ref, current_user=current_user
+    )
+    response.headers["ETag"] = resolved.etag
+    response.headers["Cache-Control"] = "private, no-cache"
+    return ok(resolved.to_meta())
+
+
+@router.get(
+    "/{run_id}/knowledge-sources/{source_ref}/download",
+    dependencies=[Depends(_require_general_engine)],
+)
+def download_knowledge_source_endpoint(
+    run_id: str,
+    source_ref: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    resolved = _resolve_knowledge_source(
+        conn, run_id=run_id, source_ref=source_ref, current_user=current_user
+    )
+    headers = _general_tasks_compat_headers()
+    headers["Cache-Control"] = "private, no-cache"
+    headers["ETag"] = resolved.etag
+    headers["Content-Disposition"] = _build_download_disposition(resolved.original_name)
+    return FileResponse(
+        path=str(resolved.file_path),
+        media_type=resolved.content_type,
+        headers=headers,
+    )

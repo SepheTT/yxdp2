@@ -379,6 +379,94 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
         self.assertIn("shared-base", preview_html)
         self.assertNotIn('href="style.css"', preview_html)
 
+    def test_build_skill_tool_result_includes_valid_knowledge_grounding(self):
+        from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+        valid_grounding = {
+            "status": "used",
+            "scope": "skill_kb",
+            "sources": [
+                {
+                    "source_ref": "ref-1",
+                    "source_kind": "kb",
+                    "document_id": "doc-1",
+                    "document_name": "Sample Doc",
+                    "chunk_id": "chunk-1",
+                    "page_no": 1,
+                    "locator_kind": "chunk",
+                    "excerpt": "Sample excerpt",
+                    "usage": "citation",
+                    "runtime_owner": "general_prompt",
+                    "origin_run_id": None,
+                }
+            ],
+        }
+
+        result = build_skill_tool_result(
+            "Demo Skill",
+            {
+                "run_id": "run-1",
+                "output": "Output with sources",
+                "runtime_mode": "default",
+                "knowledge_grounding": valid_grounding,
+            },
+        )
+
+        self.assertIn("knowledge_grounding", result)
+        self.assertEqual(result["knowledge_grounding"]["status"], "used")
+        self.assertEqual(len(result["knowledge_grounding"]["sources"]), 1)
+        self.assertEqual(result["knowledge_grounding"]["sources"][0]["source_ref"], "ref-1")
+
+    def test_build_skill_tool_result_omits_invalid_knowledge_grounding(self):
+        from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+        result = build_skill_tool_result(
+            "Demo Skill",
+            {
+                "run_id": "run-1",
+                "output": "Output",
+                "runtime_mode": "default",
+                "knowledge_grounding": {"invalid": "structure"},
+            },
+        )
+
+        self.assertNotIn("knowledge_grounding", result)
+
+    def test_build_skill_tool_result_omits_empty_sources_grounding(self):
+        from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+        empty_grounding = {
+            "status": "not_used",
+            "scope": "skill_kb",
+            "sources": [],
+        }
+
+        result = build_skill_tool_result(
+            "Demo Skill",
+            {
+                "run_id": "run-1",
+                "output": "Output",
+                "runtime_mode": "default",
+                "knowledge_grounding": empty_grounding,
+            },
+        )
+
+        self.assertNotIn("knowledge_grounding", result)
+
+    def test_build_skill_tool_result_omits_missing_knowledge_grounding(self):
+        from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+        result = build_skill_tool_result(
+            "Demo Skill",
+            {
+                "run_id": "run-1",
+                "output": "Output",
+                "runtime_mode": "default",
+            },
+        )
+
+        self.assertNotIn("knowledge_grounding", result)
+
 
 if __name__ == "__main__":
     unittest.main()

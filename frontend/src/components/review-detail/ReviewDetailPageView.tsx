@@ -60,6 +60,7 @@ import {
   isCancellableSkillRunStatus,
 } from "@/components/skill-run/skillRunStatus";
 import { CaseProcessingInspector } from "@/components/case-processing/CaseProcessingInspector";
+import { AnswerSourcesWithReviewPreview } from "@/components/knowledge-sources/AnswerSourcesWithReviewPreview";
 
 const DocumentSourcePreviewDialog = dynamic(
   () =>
@@ -1984,6 +1985,7 @@ export function ReviewDetailPageView({
                         <p className="max-w-[70ch] text-sm leading-7 text-muted-foreground">
                           {detail.overall_summary || "本次运行已生成结构化 findings 与完整分析报告，可展开查看证据、推理链路和处理建议。"}
                         </p>
+                        <AnswerSourcesWithReviewPreview grounding={detail.knowledge_grounding} runId={runId} />
                       </div>
 
                       <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
