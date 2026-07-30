@@ -20,7 +20,6 @@ import {
   getDocumentDistillationReviewProgress,
   getDocumentDistillationStatus,
   listDocumentDistillationReviewItems,
-  publishReviewedDocumentVersion,
   saveDocumentDistillationContentDecisions,
   type DocumentDistillationEvidenceDetail,
   type DocumentDistillationReviewItem,
@@ -131,26 +130,61 @@ function restoreDecisionPayload(itemId: string, decision?: StoredDecision): Reco
   };
 }
 
+/**
+ * The server-side snapshot a submit has to echo back.
+ *
+ * Every value here came from a server response — target review status/coverage
+ * and the review-items read. The page may not fill any of it in from local state,
+ * and the target path deliberately does not borrow the legacy publish preview
+ * (`apply:false`) to obtain it.
+ */
+export type DocumentReviewSubmitSnapshot = {
+  runId: string;
+  acceptedCount: number;
+  expectedScopeHash: string;
+  expectedDecisionsHash: string;
+  expectedParseRunId: string;
+  expectedCoverageStateHash: string;
+  expectedTableAssetHash: string;
+  /** Target path only; null on the very first save. */
+  expectedResultRevision: number | null;
+};
+
+/**
+ * What this component is allowed to submit, injected by the parent.
+ *
+ * The module owns no publish of its own any more. The target path can only save
+ * *this target's* work result; only the legacy/source path may replace the
+ * document's current 整理结果 directly, and the parent supplies that callback.
+ * Both return the notice to show, or "" when the user cancelled.
+ */
+export type DocumentReviewSubmit =
+  | {
+      kind: "save-target";
+      /** From the workspace detail's target-result summary, never guessed here. */
+      expectedResultRevision: number | null;
+      onSaveResult: (snapshot: DocumentReviewSubmitSnapshot) => Promise<string>;
+    }
+  | {
+      kind: "direct-publish";
+      onDirectPublish: (snapshot: DocumentReviewSubmitSnapshot) => Promise<string>;
+    };
+
 export function DocumentContentReview({
-  documentId,
   runId,
-  currentVersionId,
-  targetExpectedCurrentVersionId,
+  submit,
+  mergeAction,
   isCurrentVersion = false,
   initialItemId,
   onOpenTable,
-  onChanged,
-  currentDerivedItemCount = 0,
 }: {
-  documentId: string;
   runId: string;
-  currentVersionId?: string | null;
-  targetExpectedCurrentVersionId?: string | null;
+  submit: DocumentReviewSubmit;
+  /** The 合并发布 trigger, owned by the page so polling cannot unmount its drawer. */
+  mergeAction?: React.ReactNode;
   isCurrentVersion?: boolean;
   initialItemId?: string;
   onOpenTable?: (tableId: string, itemId: string) => void;
-  onChanged: () => Promise<void>;
-  currentDerivedItemCount?: number;
 }) {
   const [items, setItems] = useState<DocumentDistillationReviewItem[]>([]);
   const [progress, setProgress] = useState<DocumentDistillationReviewProgress | null>(null);
@@ -163,9 +197,10 @@ export function DocumentContentReview({
   const [details, setDetails] = useState<Record<string, DocumentDistillationEvidenceDetail>>({});
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busy, setBusy] = useState("");
-  const [publishing, setPublishing] = useState(false);
-  const [canPublish, setCanPublish] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [canSubmit, setCanSubmit] = useState(false);
   const [blockReason, setBlockReason] = useState("");
+  const [snapshot, setSnapshot] = useState<DocumentReviewSubmitSnapshot | null>(null);
   const [sourceCoverage, setSourceCoverage] = useState<DocumentSourceCoverage | null>(null);
   const [unconfirmedTableIds, setUnconfirmedTableIds] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState("");
@@ -209,22 +244,48 @@ export function DocumentContentReview({
     );
     setUnconfirmedTableIds(nextUnconfirmedTables);
     const targeted = status.run_kind === "targeted_derivation";
+    // The drift snapshot: a targeted run reads it from its own status response,
+    // a legacy/source run from the file coverage ledger it already loaded.
+    const anchor = status.target_source_anchor || null;
+    const nextSnapshot: DocumentReviewSubmitSnapshot = {
+      runId,
+      acceptedCount: Number(nextProgress.accepted_count || 0),
+      expectedScopeHash: String(status.scope_summary?.scope_hash || ""),
+      expectedDecisionsHash: String(review.decisions_hash || ""),
+      expectedParseRunId: String((targeted ? anchor?.parse_run_id : nextSourceCoverage?.parse_run_id) || ""),
+      expectedCoverageStateHash: String(
+        (targeted ? anchor?.coverage_state_hash : nextSourceCoverage?.coverage_state_hash) || "",
+      ),
+      expectedTableAssetHash: String(
+        (targeted ? anchor?.table_asset_hash : nextSourceCoverage?.table_asset_hash) || "",
+      ),
+      expectedResultRevision: submit.kind === "save-target" ? submit.expectedResultRevision : null,
+    };
+    setSnapshot(nextSnapshot);
+    const snapshotComplete = Boolean(
+      nextSnapshot.expectedScopeHash
+      && nextSnapshot.expectedDecisionsHash
+      && nextSnapshot.expectedParseRunId
+      && nextSnapshot.expectedCoverageStateHash
+      && nextSnapshot.expectedTableAssetHash,
+    );
     const ready = !isCurrentVersion
       && nextProgress.complete
       && nextProgress.accepted_count > 0
       && status.coverage?.review_ready === true
       && (targeted || nextSourceCoverage?.blocking_unit_count === 0)
       && (targeted || nextUnconfirmedTables.size === 0)
-      && status.go_qualified === true;
-    setCanPublish(ready);
+      && status.go_qualified === true
+      && snapshotComplete;
+    setCanSubmit(ready);
     setBlockReason(isCurrentVersion
       ? "该处理批次已经发布为当前版本"
       : !nextProgress.complete
         ? `还有 ${nextProgress.pending_count} 条候选未决定`
         : nextProgress.revise_count > 0
-          ? `还有 ${nextProgress.revise_count} 条稍后处理项，需改为保留或排除后才能发布`
+          ? `还有 ${nextProgress.revise_count} 条稍后处理项，需改为保留或排除后才能继续`
           : nextProgress.accepted_count === 0
-            ? "至少保留一条知识后才能发布"
+            ? "至少保留一条知识后才能继续"
             : status.coverage?.review_ready !== true
               ? "原文核对尚未完成"
               : !targeted && !nextSourceCoverage
@@ -234,8 +295,10 @@ export function DocumentContentReview({
                   : !targeted && nextUnconfirmedTables.size > 0
                     ? `还有 ${nextUnconfirmedTables.size} 张引用表格未确认结构，请进入原文核对`
                     : status.go_qualified !== true
-                      ? "审核决定尚未满足发布条件"
-                      : "");
+                      ? "审核决定尚未满足条件"
+                      : !snapshotComplete
+                        ? "原文校验信息不完整，请刷新页面后重试"
+                        : "");
     return { items: review.items, progress: nextProgress, decisionsHash: review.decisions_hash };
   }
 
@@ -483,42 +546,30 @@ export function DocumentContentReview({
     }
   }
 
-  async function publish() {
-    if (isCurrentVersion) return;
-    setPublishing(true);
+  /**
+   * Hand the reviewed snapshot to whichever submit the parent injected.
+   *
+   * Any drift closes with the server's 409 message shown here and a reload; this
+   * component never retries, never guesses a hash, and never publishes anything
+   * on the target path.
+   */
+  async function runSubmit() {
+    if (isCurrentVersion || !snapshot) return;
+    setSubmitting(true);
     setNotice("");
     try {
-      const preview = await publishReviewedDocumentVersion(documentId, runId, {
-        apply: false,
-        expected_current_version_id: targetExpectedCurrentVersionId || null,
-      });
-      const itemCount = Number(preview.imported_item_count || preview.item_count || progress?.accepted_count || 0);
-      const regression = preview.coverage_regression as { regression?: boolean; reasons?: string[] } | undefined;
-      const regressionWarning = regression?.regression
-        ? `\n\n检测到原文范围缩小：${(regression.reasons || []).join("、")}。继续将确认使用本次范围。`
-        : "";
-      const replacementWarning = currentVersionId
-        ? `\n\n这会替换当前整理结果（${currentDerivedItemCount} 条）。`
-        : "";
-      if (!window.confirm(`将 ${itemCount} 条保留内容发布为当前整理结果？排除的候选不会进入问答。${replacementWarning}${regressionWarning}`)) return;
-      const result = await publishReviewedDocumentVersion(documentId, runId, {
-        apply: true,
-        expected_current_version_id: targetExpectedCurrentVersionId || null,
-        expected_scope_hash: typeof preview.scope_hash === "string" ? preview.scope_hash : undefined,
-        expected_decisions_hash: typeof preview.decisions_hash === "string" ? preview.decisions_hash : undefined,
-        expected_parse_run_id: typeof preview.parse_run_id === "string" ? preview.parse_run_id : sourceCoverage?.parse_run_id,
-        expected_coverage_state_hash: typeof preview.coverage_state_hash === "string" ? preview.coverage_state_hash : sourceCoverage?.coverage_state_hash,
-        expected_table_asset_hash: typeof preview.table_asset_hash === "string" ? preview.table_asset_hash : sourceCoverage?.table_asset_hash || undefined,
-        allow_coverage_regression: regression?.regression === true,
-      });
-      setNotice(result.already_applied ? "该审核结果已经发布，无需重复操作。" : "已发布为当前版本，可进入测试问答。");
-      setUndoState(null);
+      const message = submit.kind === "save-target"
+        ? await submit.onSaveResult(snapshot)
+        : await submit.onDirectPublish(snapshot);
+      if (message) {
+        setNotice(message);
+        setUndoState(null);
+      }
       await load();
-      await onChanged();
     } catch (cause) {
       setNotice(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setPublishing(false);
+      setSubmitting(false);
     }
   }
 
@@ -690,8 +741,12 @@ export function DocumentContentReview({
             <span className="font-medium">已审核 {decidedCount}/{totalCount}</span>
             <span className="ml-3 text-muted-foreground">待处理 {pendingCount} · 保留 {acceptedCount}（其中编辑后 {progress?.edited_accepted_count || 0}） · 排除 {rejectedCount} · 稍后处理 {reviseCount}</span>
           </div>
-          <div className="w-full text-left text-xs text-muted-foreground lg:min-w-0 lg:flex-1 lg:text-right" data-testid="review-publish-hint">{canPublish ? "仅保留的知识进入新版本" : blockReason}</div>
-          {isCurrentVersion ? <Badge variant="success"><Check className="mr-1 size-3" />当前版本已发布</Badge> : <Button data-testid="review-primary-action" disabled={!canPublish || publishing} onClick={() => void publish()}>{publishing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}发布 {acceptedCount} 条保留内容</Button>}
+          {/* Saving a target is not publishing: it stores this target's own work
+              result and leaves the document's current 整理结果 untouched. Only
+              合并发布 replaces that, and its trigger is injected by the page. */}
+          <div className="w-full text-left text-xs text-muted-foreground lg:min-w-0 lg:flex-1 lg:text-right" data-testid="review-publish-hint">{canSubmit ? (submit.kind === "save-target" ? "保存后这个目标可以参加合并发布；当前整理结果不变" : "仅保留的知识进入新版本") : blockReason}</div>
+          {mergeAction}
+          {isCurrentVersion ? <Badge variant="success"><Check className="mr-1 size-3" />当前版本已发布</Badge> : <Button data-testid="review-primary-action" disabled={!canSubmit || submitting} onClick={() => void runSubmit()}>{submitting ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{submit.kind === "save-target" ? `保存这个目标的 ${acceptedCount} 条保留内容` : `发布 ${acceptedCount} 条保留内容`}</Button>}
         </div>
       </div>
       {notice ? <div className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3 text-sm text-muted-foreground"><span>{notice}</span>{noticeTableId && onOpenTable ? <Button size="sm" variant="outline" onClick={() => onOpenTable(noticeTableId, "")}><Table2 className="size-4" />打开对应原文核对</Button> : null}</div> : null}

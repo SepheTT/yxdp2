@@ -1196,6 +1196,11 @@ distilled_document_versions = Table(
     Column("table_asset_hash", String),
     Column("distillation_config_hash", String),
     Column("collection_content_hash", String),
+    # Merge-only lineage. A version produced by 合并发布 records which saved target
+    # results (and at which revision) it was built from; every other version
+    # leaves both columns NULL.
+    Column("merge_target_result_refs_json", Text),
+    Column("merge_hash", String),
     Column("coverage_complete", Boolean, nullable=False, server_default="false"),
     Column("structure_blocker_count", Integer, nullable=False, server_default="0"),
     Column("unsupported_table_count", Integer, nullable=False, server_default="0"),
@@ -1231,6 +1236,44 @@ distilled_document_version_events = Table(
     CheckConstraint("action IN ('register','activate','supersede','rollback','archive','block','migrate')", name="ck_distilled_document_event_action"),
     Index("idx_distilled_document_events_document", "document_id", "created_at"),
     Index("idx_distilled_document_events_operation", "operation_id", unique=True),
+)
+
+# One mutable saved work result per targeted derivation run.
+#
+# Deliberately *not* a `distilled_document_versions` row: many of these may
+# coexist for one document, each can be re-saved after further review, and none
+# of them is the document's current 整理结果. Only 合并发布 produces that.
+document_target_results = Table(
+    "document_target_results", metadata,
+    Column("target_result_id", String, primary_key=True),
+    Column("document_id", String, ForeignKey("distilled_documents.document_id"), nullable=False),
+    Column("target_run_id", String, nullable=False),
+    Column("objective_text", Text, nullable=False),
+    Column("objective_hash", String, nullable=False),
+    # Source anchor: the only thing that may stale a saved target result.
+    Column("source_run_id", String, nullable=False),
+    Column("parse_run_id", String, nullable=False),
+    Column("document_ir_hash", String, nullable=False),
+    Column("coverage_state_hash", String),
+    Column("table_asset_hash", String),
+    # Review anchor.
+    Column("scope_hash", String, nullable=False),
+    Column("decisions_hash", String, nullable=False),
+    Column("accepted_item_count", Integer, nullable=False, server_default="0"),
+    Column("result_items_json", Text, nullable=False),
+    Column("result_payload_hash", String, nullable=False),
+    # Lifecycle and optimistic concurrency. `revision` exists for CAS and merge
+    # input identity only; there is no target-result history UI.
+    Column("status", String, nullable=False, server_default="saved"),
+    Column("stale_reason", String),
+    Column("revision", Integer, nullable=False, server_default="1"),
+    Column("saved_by", String, nullable=False),
+    Column("saved_at", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    CheckConstraint("status IN ('saved','stale')", name="ck_document_target_results_status"),
+    UniqueConstraint("target_run_id", name="uq_document_target_results_run"),
+    Index("idx_document_target_results_document", "document_id", "status"),
 )
 
 # D2: the operational layer. One row per ingest *operation* (queue delivery,
@@ -3082,6 +3125,34 @@ def init_pg_tables() -> None:
           actor_user_id TEXT NOT NULL, reason TEXT, before_state_hash TEXT, after_state_hash TEXT,
           operation_id TEXT UNIQUE, created_at TEXT NOT NULL)""",
         "CREATE INDEX IF NOT EXISTS idx_distilled_document_events_document ON distilled_document_version_events(document_id,created_at)",
+        # Merge-only lineage columns; NULL for every legacy single-run version.
+        "ALTER TABLE distilled_document_versions ADD COLUMN IF NOT EXISTS merge_target_result_refs_json TEXT",
+        "ALTER TABLE distilled_document_versions ADD COLUMN IF NOT EXISTS merge_hash TEXT",
+        """CREATE TABLE IF NOT EXISTS document_target_results (
+          target_result_id TEXT PRIMARY KEY,
+          document_id TEXT NOT NULL REFERENCES distilled_documents(document_id),
+          target_run_id TEXT NOT NULL UNIQUE,
+          objective_text TEXT NOT NULL,
+          objective_hash TEXT NOT NULL,
+          source_run_id TEXT NOT NULL,
+          parse_run_id TEXT NOT NULL,
+          document_ir_hash TEXT NOT NULL,
+          coverage_state_hash TEXT,
+          table_asset_hash TEXT,
+          scope_hash TEXT NOT NULL,
+          decisions_hash TEXT NOT NULL,
+          accepted_item_count INTEGER NOT NULL DEFAULT 0,
+          result_items_json TEXT NOT NULL,
+          result_payload_hash TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'saved',
+          stale_reason TEXT,
+          revision INTEGER NOT NULL DEFAULT 1,
+          saved_by TEXT NOT NULL,
+          saved_at TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          CONSTRAINT ck_document_target_results_status CHECK (status IN ('saved','stale')))""",
+        "CREATE INDEX IF NOT EXISTS idx_document_target_results_document ON document_target_results(document_id,status)",
         "ALTER TABLE document_distillation_remediation_cases ADD COLUMN IF NOT EXISTS version_id TEXT REFERENCES distilled_document_versions(version_id)",
         "ALTER TABLE document_distillation_remediation_cases ADD COLUMN IF NOT EXISTS triage_action TEXT",
         """DO $$ BEGIN

@@ -197,6 +197,31 @@ function workspaceRun(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/**
+ * The required per-document target counts.
+ *
+ * Required, never optional: an optional shape reads as zero the moment a caller
+ * forgets it, which is how a document with three running targets reported 未创建.
+ */
+function targetSummary(overrides: Record<string, unknown> = {}) {
+  return {
+    running_count: 0,
+    prepared_count: 0,
+    review_pending_count: 0,
+    saved_count: 0,
+    stale_count: 0,
+    failed_count: 0,
+    target_count: 0,
+    updated_since_current_count: 0,
+    latest_updated_at: null,
+    ...overrides,
+  };
+}
+
+let listSearch = "";
+const routerReplaces: string[] = [];
+const routerPushes: string[] = [];
+
 let workspaceListPayload: Record<string, unknown> = { documents: [], unregistered_runs: [] };
 let workspaceListRequests = 0;
 
@@ -422,8 +447,12 @@ require.cache[navigationPath] = {
   loaded: true,
   exports: {
     useParams: () => ({}),
-    useSearchParams: () => new URLSearchParams(),
-    useRouter: () => ({ replace: () => {}, push: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
+    useSearchParams: () => new URLSearchParams(listSearch),
+    useRouter: () => ({
+      replace: (href: string) => { routerReplaces.push(href); listSearch = href.includes("?") ? href.split("?")[1] : ""; },
+      push: (href: string) => { routerPushes.push(href); },
+      refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {},
+    }),
     usePathname: () => "/document-distillation",
   },
 } as never;
@@ -505,86 +534,104 @@ async function run() {
   assert.equal(publishedOverview.container.textContent?.includes("staging_ready"), false);
   cleanup();
 
+  // ── 文档知识总览的行：六列、原文问答入口、多目标汇总 ──
+  const askedDocuments: string[] = [];
   const workspace = render(
     <DocumentDistillationWorkspaceList
       documents={[
         {
-          document_id: "doc-published",
-          title: "已发布共识",
+          document_id: "doc-multi",
+          title: "多目标共识",
           source_authority: "专业学会",
-          current_version_number: 1,
-          current_run_id: "run-current",
-          active_run: {
-            run_id: "run-current",
-            parse_strategy: "mineru_table_first",
-            source_title: "已发布共识",
-            source_authority: "专业学会",
-            source_doc_type: "review_consensus",
-            artifact_mode: "scope_driven_v1",
-            run_kind: "legacy_full",
-            stage: "completed",
-            status: "completed",
-            next_action: "review_content",
-            blocking_reasons: [],
-            progress_percent: 100,
-            candidate_count: 302,
-            decided_count: 0,
-            accepted_count: 0,
-            updated_at: "2026-07-17T00:00:00Z",
-            needs_attention: false,
-          },
-          current_task: "review_content",
-          pending_review_count: 302,
+          current_version_number: 2,
+          current_run_id: "merge_abc",
+          target_summary: targetSummary({
+            running_count: 1,
+            saved_count: 2,
+            target_count: 3,
+            updated_since_current_count: 1,
+            latest_updated_at: "2026-07-17T00:00:00Z",
+          }),
+          current_task: "问这份文档",
           open_feedback_count: 0,
           chat_status: "ready",
           source_status: "ready",
-          derivation_status: "published",
           updated_at: "2026-07-17T00:00:00Z",
         },
         {
-          document_id: "doc-new-run",
-          title: "待审核新版本",
+          document_id: "doc-old-source-usable",
+          title: "旧原文可用",
           source_authority: "专业学会",
-          current_version_number: 1,
-          current_run_id: "run-published",
-          active_run: {
-            run_id: "run-new",
-            parse_strategy: "mineru_table_first",
-            source_title: "待审核新版本",
-            source_authority: "专业学会",
-            source_doc_type: "review_consensus",
-            artifact_mode: "scope_driven_v1",
-            run_kind: "legacy_full",
-            stage: "completed",
-            status: "completed",
-            next_action: "review_content",
-            blocking_reasons: [],
-            progress_percent: 100,
-            candidate_count: 7,
-            decided_count: 0,
-            accepted_count: 0,
-            updated_at: "2026-07-17T00:00:00Z",
-            needs_attention: false,
-          },
-          current_task: "review_content",
-          pending_review_count: 7,
+          current_version_number: null,
+          target_summary: targetSummary(),
+          current_task: "问这份文档",
           open_feedback_count: 0,
+          // The *new* parse failed; the old one still answers, so 问这份文档 stays.
           chat_status: "ready",
-          source_status: "ready",
-          derivation_status: "review_pending",
-          updated_at: "2026-07-17T00:00:00Z",
+          source_status: "failed",
+          updated_at: "2026-07-16T00:00:00Z",
+        },
+        {
+          document_id: "doc-unusable",
+          title: "没有可用原文",
+          source_authority: "专业学会",
+          current_version_number: null,
+          target_summary: targetSummary(),
+          current_task: "重新建立索引",
+          open_feedback_count: 0,
+          chat_status: "source_index_failed",
+          source_status: "failed",
+          updated_at: "2026-07-15T00:00:00Z",
         },
       ]}
       unregisteredRuns={[]}
       onRefresh={() => {}}
       onRegistered={() => {}}
+      onAskDocument={(documentId) => askedDocuments.push(documentId)}
     />,
   );
-  const publishedRow = workspace.getByText("已发布共识").closest("tr")!;
-  assert.ok(within(publishedRow).getByText("已发布"));
-  assert.ok(within(publishedRow).getByText("—"), "published current runs must not advertise historical pending work");
-  const newRunRow = workspace.getByText("待审核新版本").closest("tr")!;
-  assert.match(newRunRow.textContent || "", /待审核\s*7\s*条/, "a newer run must keep its real pending count");
+  assert.deepEqual(
+    [...workspace.getByTestId("document-workspace-table").querySelectorAll("thead th")]
+      .map((cell) => (cell.textContent || "").trim()),
+    ["文档", "来源", "原文问答", "整理状态", "最近更新", "打开"],
+    "the row收敛为六列：no per-row 按目标整理 primary action and no single-objective column",
+  );
+  // The removed single-objective cell must not come back under its old testid.
+  assert.equal(workspace.container.querySelector('[data-testid^="document-objective-"]'), null);
+
+  const multiRow = workspace.getByText("多目标共识").closest("tr")!;
+  assert.match(
+    within(multiRow).getByTestId("document-target-summary-doc-multi").textContent || "",
+    /1 个进行中 · 2 个已保存/,
+    "整理状态 summarizes every target, not one of them",
+  );
+  assert.match(
+    within(multiRow).getByTestId("document-target-pending-merge-doc-multi").textContent || "",
+    /1 个已保存目标有更新待合并/,
+  );
+  // 打开 and 整理状态 both lead into the document; the summary opens the workbench.
+  assert.match(
+    within(multiRow).getByTestId("document-target-summary-doc-multi").querySelector("a")?.getAttribute("href") || "",
+    /\/document-distillation\/documents\/doc-multi\?entry=workspace&tab=review/,
+  );
+  assert.ok(within(multiRow).getByLabelText("打开多目标共识"));
+
+  // 问这份文档 is gated on chat_status alone.
+  fireEvent.click(within(multiRow).getByTestId("document-ask-doc-multi"));
+  assert.deepEqual(askedDocuments, ["doc-multi"]);
+  const oldSourceRow = workspace.getByText("旧原文可用").closest("tr")!;
+  assert.ok(
+    within(oldSourceRow).getByTestId("document-ask-doc-old-source-usable"),
+    "a failed new parse must not hide 问这份文档 while the old source still answers",
+  );
+  assert.match(oldSourceRow.textContent || "", /旧原文可用，新版本失败/);
+  const unusableRow = workspace.getByText("没有可用原文").closest("tr")!;
+  assert.equal(within(unusableRow).queryByTestId("document-ask-doc-unusable"), null);
+  assert.match(unusableRow.textContent || "", /处理失败/);
+  assert.match(
+    workspace.getByText("没有可用原文").closest("tr")!.textContent || "",
+    /尚未创建整理目标/,
+  );
   cleanup();
 
   // ── 审核工作台：扁平候选表 + 唯一证据检查器 ──
@@ -595,7 +642,11 @@ async function run() {
   tableConfirmed = true;
   confirmCalls = 0;
   const review = render(
-    <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onOpenTable={() => {}} onChanged={async () => {}} />,
+    <DocumentContentReview
+      runId={runId}
+      submit={{ kind: "save-target", expectedResultRevision: null, onSaveResult: async () => "" }}
+      onOpenTable={() => {}}
+    />,
   );
   await waitFor(() => assert.ok(review.getByTestId("review-row-item-page-5")));
 
@@ -697,7 +748,10 @@ async function run() {
 
   // ── 分页、跨页选择与检查器跟随翻页 ──
   const paging = render(
-    <DocumentContentReview documentId="doc-1" runId={pagingRunId} currentVersionId={null} onChanged={async () => {}} />,
+    <DocumentContentReview
+      runId={pagingRunId}
+      submit={{ kind: "save-target", expectedResultRevision: null, onSaveResult: async () => "" }}
+    />,
   );
   await waitFor(() => assert.ok(paging.getByTestId("review-row-paging-item-01")));
   const pagingRows = () => [...paging.getByTestId("review-candidate-table").querySelectorAll("tbody tr")]
@@ -744,7 +798,10 @@ async function run() {
   decisions = new Map([["item-table-1", { item_id: "item-table-1", action: "accept" }]]);
   tableConfirmed = true;
   const undecided = render(
-    <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onChanged={async () => {}} />,
+    <DocumentContentReview
+      runId={runId}
+      submit={{ kind: "save-target", expectedResultRevision: null, onSaveResult: async () => "" }}
+    />,
   );
   await waitFor(() => assert.match(
     undecided.getByTestId("review-progress-summary").textContent || "",
@@ -761,7 +818,11 @@ async function run() {
   ]);
   tableConfirmed = false;
   const blocked = render(
-    <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onOpenTable={() => {}} onChanged={async () => {}} />,
+    <DocumentContentReview
+      runId={runId}
+      submit={{ kind: "direct-publish", onDirectPublish: async () => "" }}
+      onOpenTable={() => {}}
+    />,
   );
   await waitFor(() => assert.ok(blocked.getByText(/还有 1 张引用表格未确认结构/)));
   assert.equal((blocked.getByTestId("review-primary-action") as HTMLButtonElement).disabled, true);
@@ -775,7 +836,10 @@ async function run() {
     ["item-page-5", { item_id: "item-page-5", action: "revise" }],
   ]);
   const reviseBlocked = render(
-    <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId={null} onChanged={async () => {}} />,
+    <DocumentContentReview
+      runId={runId}
+      submit={{ kind: "direct-publish", onDirectPublish: async () => "" }}
+    />,
   );
   await waitFor(() => assert.ok(reviseBlocked.getByText(/还有 1 条稍后处理项/)));
   const reviseAction = reviseBlocked.getByTestId("review-primary-action") as HTMLButtonElement;
@@ -788,7 +852,11 @@ async function run() {
   cleanup();
 
   const published = render(
-    <DocumentContentReview documentId="doc-1" runId={runId} currentVersionId="version-1" isCurrentVersion onChanged={async () => {}} />,
+    <DocumentContentReview
+      runId={runId}
+      submit={{ kind: "direct-publish", onDirectPublish: async () => "" }}
+      isCurrentVersion
+    />,
   );
   await waitFor(() => assert.ok(published.getByLabelText("保留：第 1 条 妊娠期应优先采用单药治疗")));
   assert.ok(published.getByText("当前版本已发布"));
@@ -815,8 +883,11 @@ async function run() {
   assert.ok(!(currentDerived.container.textContent || "").includes("[object Object]"));
   cleanup();
 
-  // ── 文档知识列表: one table, structured filters, real background progress ──
+  // ── 文档知识列表: one table, target-summary filters, replayable URL filter ──
   const { default: DocumentDistillationListPage } = await import("../../app/(admin)/document-distillation/page");
+  listSearch = "";
+  routerReplaces.length = 0;
+  routerPushes.length = 0;
   workspaceListPayload = {
     documents: [
       {
@@ -824,22 +895,25 @@ async function run() {
         title: "待审核共识",
         source_authority: "专业学会",
         current_version_number: null,
-        derivation_run: workspaceRun({
+        target_summary: targetSummary({ review_pending_count: 1, target_count: 1, latest_updated_at: "2026-07-20T00:00:00Z" }),
+        latest_target: {
           run_id: "run-review",
-          stage: "completed",
-          status: "completed",
-          targeted_status: "review_pending",
           objective_text: "整理不良反应处置",
+          status: "review_pending",
+          review_ready: true,
+          candidate_count: 10,
+          decided_count: 5,
           completed_units: 10,
           total_units: 10,
-        }),
+          progress_percent: 100,
+          updated_at: "2026-07-20T00:00:00Z",
+          target_result: null,
+        },
         // Deliberately unrelated display copy: filters must not read it.
         current_task: "查看文档",
-        pending_review_count: 5,
         open_feedback_count: 0,
         chat_status: "ready",
         source_status: "ready",
-        derivation_status: "review_pending",
         updated_at: "2026-07-20T00:00:00Z",
       },
       {
@@ -847,17 +921,27 @@ async function run() {
         title: "整理中的共识",
         source_authority: "专业学会",
         current_version_number: null,
-        derivation_run: workspaceRun({
-          run_id: "run-running",
-          objective_text: "提取诊断标准、评估量表、治疗方案与监测要求",
-        }),
+        target_summary: targetSummary({ running_count: 1, saved_count: 1, target_count: 2, latest_updated_at: "2026-07-26T00:00:00Z" }),
+        latest_target: null,
         current_task: "查看文档",
-        pending_review_count: 0,
         open_feedback_count: 0,
         chat_status: "ready",
         source_status: "ready",
-        derivation_status: "running",
         updated_at: "2026-07-26T00:00:00Z",
+      },
+      {
+        document_id: "doc-attention",
+        title: "需处理的共识",
+        source_authority: "专业学会",
+        current_version_number: null,
+        target_summary: targetSummary({ stale_count: 1, target_count: 1, latest_updated_at: "2026-07-19T00:00:00Z" }),
+        latest_target: null,
+        current_task: "查看文档",
+        // Feedback folded into 需处理 rather than its own chip.
+        open_feedback_count: 2,
+        chat_status: "ready",
+        source_status: "ready",
+        updated_at: "2026-07-19T00:00:00Z",
       },
     ],
     unregistered_runs: [],
@@ -866,56 +950,80 @@ async function run() {
   const listPage = render(<DocumentDistillationListPage />);
   await waitFor(() => assert.ok(listPage.getByText("整理中的共识")));
 
-  // Counts sit on the filters themselves.
-  assert.match(listPage.getByTestId("document-workspace-filter-all").textContent || "", /全部\s*2/);
+  // Counts sit on the filters themselves, and count *document rows*.
+  assert.match(listPage.getByTestId("document-workspace-filter-all").textContent || "", /全部\s*3/);
   assert.match(listPage.getByTestId("document-workspace-filter-running").textContent || "", /整理中\s*1/);
   assert.match(listPage.getByTestId("document-workspace-filter-review").textContent || "", /待审核\s*1/);
-  assert.match(listPage.getByTestId("document-workspace-filter-attention").textContent || "", /需处理\s*0/);
+  assert.match(listPage.getByTestId("document-workspace-filter-saved").textContent || "", /已保存\s*1/);
+  assert.match(listPage.getByTestId("document-workspace-filter-attention").textContent || "", /需处理\s*1/);
+  // The 有反馈 chip is gone: open feedback is 需处理, not a separate inbox.
+  assert.equal(listPage.queryByTestId("document-workspace-filter-feedback"), null);
 
-  // Objective and progress come from the run itself.
+  // Every row carries its own target counts, so the chip count (documents) and
+  // 资料库's count (targets) cannot be mistaken for each other.
   const runningRow = listPage.getByText("整理中的共识").closest("tr")!;
-  assert.match(runningRow.textContent || "", /提取诊断标准、评估量表、治疗方案与监测要求/);
-  assert.match(runningRow.textContent || "", /已完成 4\/10 个原文单元/);
+  assert.match(runningRow.textContent || "", /1 个进行中 · 1 个已保存/);
   assert.match(runningRow.textContent || "", /可问答/);
 
   // Newest first, regardless of the order the API returned.
   const titles = [...listPage.container.querySelectorAll("tbody tr")].map((row) => row.querySelector("a")?.textContent || "");
-  assert.deepEqual(titles, ["整理中的共识", "待审核共识"]);
+  assert.deepEqual(titles, ["整理中的共识", "待审核共识", "需处理的共识"]);
 
+  // Clicking a chip writes the URL; the URL is what the page reads back.
   fireEvent.click(listPage.getByTestId("document-workspace-filter-running"));
+  await waitFor(() => assert.deepEqual(routerReplaces, ["/document-distillation?filter=running"]));
+  listPage.rerender(<DocumentDistillationListPage />);
   await waitFor(() => assert.equal(listPage.queryByText("待审核共识"), null));
   assert.ok(listPage.getByText("整理中的共识"));
   fireEvent.click(listPage.getByTestId("document-workspace-filter-all"));
+  await waitFor(() => assert.equal(routerReplaces[1], "/document-distillation"));
+  listPage.rerender(<DocumentDistillationListPage />);
   await waitFor(() => assert.ok(listPage.getByText("待审核共识")));
 
-  // An active stage polls; the refresh is silent, so the rows already on screen
+  // An active target polls; the refresh is silent, so the rows already on screen
   // never flash back to a full-table loading placeholder.
   const poll = pollHandlers.find((entry) => entry.delay === 5000);
-  assert.ok(poll, "an active derivation stage must keep the list refreshing");
+  assert.ok(poll, "a running target must keep the list refreshing");
   const requestsBeforePoll = workspaceListRequests;
   await act(async () => { poll!.handler(); });
   assert.ok(listPage.getByText("整理中的共识"), "rows stay in the DOM during a silent refresh");
   assert.equal(listPage.queryByText("正在加载文档…"), null);
   await waitFor(() => assert.equal(workspaceListRequests, requestsBeforePoll + 1));
-  assert.ok(listPage.getByText("整理中的共识"));
   cleanup();
 
-  // Nothing active: no polling at all.
+  // A replayed URL, including the pre-convergence `feedback` name for 需处理.
+  for (const [search, expected] of [
+    ["filter=running", "running"],
+    ["filter=feedback", "attention"],
+    ["filter=nonsense", "all"],
+  ] as const) {
+    listSearch = search;
+    pollHandlers.length = 0;
+    const replayed = render(<DocumentDistillationListPage />);
+    await waitFor(() => assert.ok(replayed.getByTestId(`document-workspace-filter-${expected}`)));
+    assert.equal(
+      replayed.getByTestId(`document-workspace-filter-${expected}`).getAttribute("aria-selected"),
+      "true",
+      `${search} must resolve to the ${expected} chip`,
+    );
+    cleanup();
+  }
+  listSearch = "";
+
+  // Nothing a worker is advancing: no polling at all. `prepared` waits for a
+  // person, so it is an inline 待开始 note and never 整理中.
   workspaceListPayload = {
     documents: [{
       document_id: "doc-prepared",
       title: "等待开始的共识",
       source_authority: "专业学会",
       current_version_number: null,
-      // A scoped draft already knows how many units it will cover, so total_units
-      // is set here on purpose: 等待开始 must win over 已完成 0/8.
-      derivation_run: workspaceRun({ run_id: "run-prepared", stage: "prepared", status: "prepared", targeted_status: "prepared", completed_units: 0, total_units: 8, progress_percent: 0 }),
+      target_summary: targetSummary({ prepared_count: 1, target_count: 1, latest_updated_at: "2026-07-26T00:00:00Z" }),
+      latest_target: null,
       current_task: "查看文档",
-      pending_review_count: 0,
       open_feedback_count: 0,
       chat_status: "ready",
       source_status: "ready",
-      derivation_status: "prepared",
       updated_at: "2026-07-26T00:00:00Z",
     }],
     unregistered_runs: [],
@@ -923,29 +1031,25 @@ async function run() {
   pollHandlers.length = 0;
   const preparedList = render(<DocumentDistillationListPage />);
   await waitFor(() => assert.ok(preparedList.getByText("等待开始的共识")));
-  const preparedRow = preparedList.getByText("等待开始的共识").closest("tr")!;
-  assert.match(preparedRow.textContent || "", /等待开始/);
-  assert.equal((preparedRow.textContent || "").includes("已完成 0/8"), false, "a run nothing has started must not read as 0 done");
-  assert.match(preparedList.getByTestId("document-workspace-filter-running").textContent || "", /整理中\s*1/);
+  assert.match(preparedList.getByText("等待开始的共识").closest("tr")!.textContent || "", /1 个待开始/);
+  assert.match(preparedList.getByTestId("document-workspace-filter-running").textContent || "", /整理中\s*0/);
+  assert.match(preparedList.getByTestId("document-workspace-filter-all").textContent || "", /全部\s*1/);
   assert.equal(pollHandlers.some((entry) => entry.delay === 5000), false, "prepared waits for a person, it must not poll");
   cleanup();
 
-  // The real post-enqueue transition: the summary still reports prepared while a
-  // worker is already advancing the run, so the stage decides both the copy and
-  // the polling. Same total_units as the row above, opposite reading.
+  // A worker-advanced target: 整理中 and polling, on `running_count` alone.
   workspaceListPayload = {
     documents: [{
       document_id: "doc-queued",
       title: "刚入队的共识",
       source_authority: "专业学会",
       current_version_number: null,
-      derivation_run: workspaceRun({ run_id: "run-queued", stage: "queued", status: "queued", targeted_status: "prepared", completed_units: 0, total_units: 8, progress_percent: 0 }),
+      target_summary: targetSummary({ running_count: 1, target_count: 1, latest_updated_at: "2026-07-26T00:00:00Z" }),
+      latest_target: null,
       current_task: "查看文档",
-      pending_review_count: 0,
       open_feedback_count: 0,
       chat_status: "ready",
       source_status: "ready",
-      derivation_status: "prepared",
       updated_at: "2026-07-26T00:00:00Z",
     }],
     unregistered_runs: [],
@@ -953,12 +1057,9 @@ async function run() {
   pollHandlers.length = 0;
   const queuedList = render(<DocumentDistillationListPage />);
   await waitFor(() => assert.ok(queuedList.getByText("刚入队的共识")));
-  const queuedRow = queuedList.getByText("刚入队的共识").closest("tr")!;
-  assert.match(queuedRow.textContent || "", /整理中/, "an enqueued run is being worked on, not waiting for a person");
-  assert.equal((queuedRow.textContent || "").includes("等待开始"), false);
-  assert.match(queuedRow.textContent || "", /已完成 0\/8 个原文单元/, "a running run shows its real counters, 0/N included");
+  assert.match(queuedList.getByText("刚入队的共识").closest("tr")!.textContent || "", /1 个进行中/);
   assert.match(queuedList.getByTestId("document-workspace-filter-running").textContent || "", /整理中\s*1/);
-  assert.ok(pollHandlers.some((entry) => entry.delay === 5000), "an active stage must keep the list refreshing");
+  assert.ok(pollHandlers.some((entry) => entry.delay === 5000), "a running target must keep the list refreshing");
   cleanup();
 
   console.log("DocumentDistillationProductUx DOM test: passed");

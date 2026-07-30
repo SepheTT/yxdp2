@@ -36,66 +36,112 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 // not import React themselves need it in scope.
 Object.defineProperty(globalThis, "React", { value: React, configurable: true });
 
-const currentVersionId = "version-3";
+/** The document's current source anchor — the only thing that stales a target. */
+const currentSource = {
+  source_run_id: "source-2",
+  parse_run_id: "parse-2",
+  document_ir_hash: "sha256:ir-2",
+};
 
-/** Two reviewable targets, one stale target, and the single execution slot. */
-const runs = [
+const anchored = {
+  run_kind: "targeted_derivation",
+  source_run_id: "source-2",
+  source_parse_run_id: "parse-2",
+  source_document_ir_hash: "sha256:ir-2",
+};
+
+/**
+ * A saved target, two reviewable targets, an old-source target, the single
+ * execution slot, and a legacy run that is not a target at all.
+ */
+const targets = [
   {
-    run_id: "run-b-ready",
-    run_kind: "targeted_derivation",
-    targeted_status: "review_pending",
-    objective_text: "妊娠期用药建议",
-    review_ready: true,
-    expected_current_version_id: currentVersionId,
-    candidate_count: 8,
-    decided_count: 3,
-    updated_at: "2026-07-29T10:00:00Z",
+    run: {
+      ...anchored,
+      run_id: "run-b-ready",
+      targeted_status: "review_pending",
+      objective_text: "妊娠期用药建议",
+      review_ready: true,
+      candidate_count: 8,
+      decided_count: 3,
+      updated_at: "2026-07-29T10:00:00Z",
+    },
+    target_result: null,
   },
   {
-    run_id: "run-a-reviewing",
-    run_kind: "targeted_derivation",
-    targeted_status: "review_pending",
-    objective_text: "哺乳期监测要点",
-    review_ready: false,
-    expected_current_version_id: currentVersionId,
-    candidate_count: 5,
-    decided_count: 1,
-    // Same timestamp as run-b: only `run_id` may break the tie.
-    updated_at: "2026-07-29T10:00:00Z",
+    run: {
+      ...anchored,
+      run_id: "run-a-reviewing",
+      targeted_status: "review_pending",
+      objective_text: "哺乳期监测要点",
+      review_ready: false,
+      candidate_count: 5,
+      decided_count: 1,
+      // Same timestamp as run-b: only `run_id` may break the tie.
+      updated_at: "2026-07-29T10:00:00Z",
+    },
+    target_result: null,
   },
   {
-    run_id: "run-stale",
-    run_kind: "targeted_derivation",
-    targeted_status: "review_pending",
-    objective_text: "旧版本上的剂量表",
-    review_ready: true,
-    expected_current_version_id: "version-2",
-    candidate_count: 4,
-    decided_count: 4,
-    updated_at: "2026-07-29T12:00:00Z",
+    run: {
+      ...anchored,
+      run_id: "run-saved",
+      targeted_status: "review_pending",
+      objective_text: "已保存的剂量要点",
+      review_ready: true,
+      candidate_count: 6,
+      decided_count: 6,
+      updated_at: "2026-07-29T11:00:00Z",
+    },
+    target_result: {
+      target_result_id: "result-saved",
+      status: "saved" as const,
+      revision: 2,
+      accepted_item_count: 6,
+      updated_at: "2026-07-29T11:00:00Z",
+    },
   },
   {
-    run_id: "run-executing",
-    run_kind: "targeted_derivation",
-    targeted_status: "running",
-    objective_text: "正在整理的目标",
-    review_ready: false,
-    expected_current_version_id: currentVersionId,
-    candidate_count: 0,
-    decided_count: 0,
-    updated_at: "2026-07-29T13:00:00Z",
+    run: {
+      ...anchored,
+      run_id: "run-stale",
+      // An *older source* target: its own anchor no longer matches.
+      source_parse_run_id: "parse-1",
+      source_document_ir_hash: "sha256:ir-1",
+      targeted_status: "review_pending",
+      objective_text: "旧原文上的剂量表",
+      review_ready: true,
+      candidate_count: 4,
+      decided_count: 4,
+      updated_at: "2026-07-29T12:00:00Z",
+    },
+    target_result: null,
   },
-  // A legacy full run is not a target and must never enter the queue.
   {
-    run_id: "run-legacy",
-    run_kind: "legacy_full",
-    targeted_status: null,
-    objective_text: "",
-    review_ready: true,
-    expected_current_version_id: currentVersionId,
-    candidate_count: 9,
-    decided_count: 9,
-    updated_at: "2026-07-29T14:00:00Z",
+    run: {
+      ...anchored,
+      run_id: "run-executing",
+      targeted_status: "running",
+      objective_text: "正在整理的目标",
+      review_ready: false,
+      candidate_count: 0,
+      decided_count: 0,
+      updated_at: "2026-07-29T13:00:00Z",
+    },
+    target_result: null,
+  },
+  {
+    run: {
+      run_id: "run-legacy",
+      run_kind: "legacy_full",
+      targeted_status: null,
+      objective_text: "",
+      review_ready: true,
+      candidate_count: 9,
+      decided_count: 9,
+      updated_at: "2026-07-29T14:00:00Z",
+    },
+    target_result: null,
   },
 ];
 
@@ -105,22 +151,32 @@ async function run() {
   const { formatDocumentReviewProgress, projectDocumentReviewWorkspace } = await import(
     "@/lib/document-review-workbench-view-model"
   );
-  type WorkspaceRun = (typeof runs)[number];
-  const project = (extra: { requestedRunId?: string | null; sourceReady?: boolean } = {}) =>
-    projectDocumentReviewWorkspace<WorkspaceRun>({ runs, currentVersionId, ...extra });
+  type WorkspaceRun = (typeof targets)[number]["run"];
+  const project = (
+    extra: {
+      requestedRunId?: string | null;
+      sourceReady?: boolean;
+      updatedSinceCurrentTargetResultIds?: string[];
+    } = {},
+  ) =>
+    projectDocumentReviewWorkspace<WorkspaceRun>({
+      targets: targets as never,
+      currentSource,
+      ...extra,
+    });
 
   // --- projection -----------------------------------------------------------
   const workspace = project();
   assert.deepEqual(
     workspace.targets.map((target) => target.runId),
-    ["run-stale", "run-a-reviewing", "run-b-ready"],
+    ["run-executing", "run-stale", "run-saved", "run-a-reviewing", "run-b-ready"],
     "newest first, and an equal timestamp falls back to run_id, not array order",
   );
   assert.equal(workspace.executionTarget?.run_id, "run-executing");
   assert.equal(
-    workspace.targets.some((target) => target.runId === "run-executing" || target.runId === "run-legacy"),
+    workspace.targets.some((target) => target.runId === "run-legacy"),
     false,
-    "the execution slot and legacy runs are not reviewable targets",
+    "a legacy full run is not a target",
   );
 
   const readyTarget = workspace.targets.find((target) => target.runId === "run-b-ready")!;
@@ -128,26 +184,58 @@ async function run() {
   assert.equal(readyTarget.total, 8);
   assert.equal(readyTarget.pending, 5);
   assert.equal(formatDocumentReviewProgress(readyTarget), "已审核 3/8 · 待处理 5");
+  assert.equal(readyTarget.status, "review_pending");
   assert.equal(readyTarget.statusLabel, "待审核");
+  assert.equal(readyTarget.expectedResultRevision, null, "never saved yet, so no revision to guard");
   const reviewingTarget = workspace.targets.find((target) => target.runId === "run-a-reviewing")!;
   assert.equal(formatDocumentReviewProgress(reviewingTarget), "已审核 1/5 · 待处理 4");
   assert.equal(reviewingTarget.statusLabel, "审核中");
   assert.equal(reviewingTarget.reviewReady, false);
 
+  // 已保存 comes from the target *result*, and it stays reviewable.
+  const savedTarget = workspace.targets.find((target) => target.runId === "run-saved")!;
+  assert.equal(savedTarget.status, "saved");
+  assert.equal(savedTarget.statusLabel, "已独立保存");
+  assert.equal(savedTarget.reviewReady, true, "saving is not terminal: the target can be reviewed again");
+  assert.equal(savedTarget.expectedResultRevision, 2, "the next save's CAS value comes from the server");
+  assert.equal(savedTarget.hasUpdateForMerge, false);
+  assert.deepEqual(
+    workspace.mergeableTargets.map((target) => target.runId),
+    ["run-saved"],
+    "only a saved, non-stale target may be merged",
+  );
+  assert.equal(workspace.canMerge, true);
+  assert.equal(workspace.savedCount, 1);
+  assert.equal(
+    workspace.reviewPendingCount,
+    2,
+    "待审核 counts only targets waiting for a reviewer — never saved, running or stale ones",
+  );
+  assert.equal(
+    project({ updatedSinceCurrentTargetResultIds: ["result-saved"] }).targets.find(
+      (target) => target.runId === "run-saved",
+    )!.hasUpdateForMerge,
+    true,
+    "re-saved after the merge that used it → 有更新待合并",
+  );
+
+  // Only the source anchor stales a target.
   const staleTarget = workspace.targets.find((target) => target.runId === "run-stale")!;
   assert.equal(staleTarget.stale, true);
-  assert.equal(staleTarget.statusLabel, "已过期");
+  assert.equal(staleTarget.statusLabel, "原文已变化");
   assert.equal(staleTarget.reviewReady, false, "a stale target is never review-ready, whatever the run says");
+  assert.equal(
+    projectDocumentReviewWorkspace<WorkspaceRun>({ targets: targets as never, currentSource: null }).targets.find(
+      (target) => target.runId === "run-stale",
+    )!.stale,
+    false,
+    "with no resolvable source there is nothing to compare against, so nothing is declared stale",
+  );
 
   // Selection: the URL only wins when it names a real target.
-  assert.equal(workspace.selectedRunId, "run-b-ready", "no URL target falls back to the newest actionable one");
+  assert.equal(workspace.selectedRunId, "run-b-ready", "no URL target falls back to a reviewable pending one");
   assert.equal(project({ requestedRunId: "run-a-reviewing" }).selectedRunId, "run-a-reviewing");
   assert.equal(project({ requestedRunId: "run-stale" }).selectedRunId, "run-stale");
-  assert.equal(
-    project({ requestedRunId: "run-executing" }).selectedRunId,
-    "run-b-ready",
-    "the execution run is not selectable, so the fallback stands",
-  );
   assert.equal(project({ requestedRunId: "run-missing" }).selectedRunId, "run-b-ready");
 
   // Creating a target: one serial slot, and a source that is not ready first.
@@ -160,13 +248,20 @@ async function run() {
   const parsing = project({ sourceReady: false });
   assert.equal(parsing.canCreateTarget, false);
   assert.match(parsing.createBlockReason, /解析或索引未就绪/, "an unusable source outranks the busy slot");
+  // Saved, reviewable and old-source targets do not hold the slot.
   const free = projectDocumentReviewWorkspace<WorkspaceRun>({
-    runs: runs.filter((entry) => entry.run_id !== "run-executing"),
-    currentVersionId,
+    targets: targets.filter((entry) => entry.run.run_id !== "run-executing") as never,
+    currentSource,
   });
-  assert.equal(free.canCreateTarget, true);
+  assert.equal(free.canCreateTarget, true, "a saved or stale target must not block the next objective");
   assert.equal(free.createBlockReason, "");
   assert.equal(free.executionNote, "", "no execution slot means no note to show");
+  const noSaved = projectDocumentReviewWorkspace<WorkspaceRun>({
+    targets: targets.filter((entry) => entry.run.run_id !== "run-saved") as never,
+    currentSource,
+  });
+  assert.equal(noSaved.canMerge, false);
+  assert.match(noSaved.mergeBlockReason, /先在底部保存这个目标的审核结果/);
 
   // --- queue DOM ------------------------------------------------------------
   const selections: string[] = [];
@@ -188,8 +283,18 @@ async function run() {
   const cards = Array.from(queue.querySelectorAll("[data-testid^='target-queue-card-']"));
   assert.deepEqual(
     cards.map((card) => card.getAttribute("data-testid")),
-    ["target-queue-card-run-stale", "target-queue-card-run-a-reviewing", "target-queue-card-run-b-ready"],
-    "the queue renders the projected order as-is",
+    [
+      "target-queue-card-run-executing",
+      "target-queue-card-run-stale",
+      "target-queue-card-run-saved",
+      "target-queue-card-run-a-reviewing",
+      "target-queue-card-run-b-ready",
+    ],
+    "every target a person can still see is locatable in the queue, in projected order",
+  );
+  assert.match(
+    view.getByTestId("target-queue-status-run-saved").textContent || "",
+    /已独立保存/,
   );
   for (const card of cards) {
     assert.equal(card.tagName, "BUTTON", "a target card must be operable by keyboard, not a clickable div");
@@ -211,9 +316,12 @@ async function run() {
 
   // The stale target explains itself and offers discard as its only exit.
   const staleCard = view.getByTestId("target-queue-card-run-stale");
-  assert.match(staleCard.textContent || "", /已过期/);
+  assert.match(staleCard.textContent || "", /原文已变化/);
   const staleItem = staleCard.closest("li")!;
-  assert.match(view.getByTestId("target-queue-stale-run-stale").textContent || "", /不能继续审核或发布/);
+  assert.match(
+    view.getByTestId("target-queue-stale-run-stale").textContent || "",
+    /不能继续审核、保存或合并/,
+  );
   const staleActions = Array.from(staleItem.querySelectorAll("button")).filter((button) => button !== staleCard);
   assert.deepEqual(
     staleActions.map((button) => (button.textContent || "").trim()),
@@ -223,18 +331,14 @@ async function run() {
   fireEvent.click(view.getByTestId("target-queue-discard-run-stale"));
   assert.deepEqual(discarded, ["run-stale"]);
 
-  // The execution slot is a footer note, never a card competing for review.
+  // The execution slot is also a footer note, so its state is stated twice
+  // deliberately: the card locates it, the note explains why 新建 is blocked.
   const note = view.getByTestId("target-queue-execution-note");
   assert.match(note.textContent || "", /正在整理/);
   assert.equal(note.closest("li"), null, "the execution note must live outside the target list");
   assert.equal(
     cards.some((card) => card.contains(note)),
     false,
-  );
-  assert.equal(
-    (queue.textContent || "").includes("正在整理的目标"),
-    false,
-    "the executing run's objective must not read as a reviewable target",
   );
 
   view.rerender(

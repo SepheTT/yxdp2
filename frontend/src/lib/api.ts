@@ -9033,6 +9033,18 @@ export type DocumentDistillationStatus = {
   structure_metrics?: Record<string, number>;
   scope_summary?: { mode?: string; selected_node_count?: number; scope_hash?: string };
   coverage?: { review_ready?: boolean; metrics?: Record<string, number> };
+  /**
+   * Targeted runs only: the complete source/coverage snapshot a 独立保存 must echo
+   * back. Returned here so the review page never has to borrow the legacy
+   * publish preview (`apply:false`) to learn these hashes.
+   */
+  target_source_anchor?: {
+    source_run_id: string;
+    parse_run_id: string;
+    document_ir_hash: string;
+    coverage_state_hash: string;
+    table_asset_hash: string;
+  } | null;
   preflight?: {
     page_count?: number;
     parse_sources?: string[];
@@ -9404,9 +9416,12 @@ export type DocumentWorkspaceRun = {
   source_parse_run_id?: string | null;
   source_document_ir_hash?: string | null;
   objective_text?: string;
-  /** The current version this run was created against — its publish baseline
-   *  and parent version, not whatever the page shows as current now. */
-  expected_current_version_id?: string | null;
+  /**
+   * Creation-time lineage only. It is deliberately *not* a publish baseline:
+   * comparing it against the document's current version is what made publishing
+   * one target expire every other pending target.
+   */
+  created_against_version_id?: string | null;
   stage: string;
   status: string;
   next_action: string;
@@ -9422,6 +9437,102 @@ export type DocumentWorkspaceRun = {
   needs_attention: boolean;
 };
 
+/** One target's saved work result. Never carries `result_items_json`. */
+export type DocumentTargetResultSummary = {
+  target_result_id: string;
+  target_run_id: string;
+  document_id: string;
+  objective_text: string;
+  status: "saved" | "stale";
+  stale_reason?: string | null;
+  revision: number;
+  accepted_item_count: number;
+  result_payload_hash: string;
+  saved_at: string;
+  updated_at: string;
+};
+
+/**
+ * The derived status of one `{ run, target_result }` pair.
+ *
+ * `saved` outranks `review_pending` deliberately: a saved target may still be
+ * re-reviewed, but counting it as 待审核 claims work that is already done.
+ */
+export type DocumentTargetPairStatus =
+  | "running"
+  | "prepared"
+  | "review_pending"
+  | "saved"
+  | "stale"
+  | "failed"
+  | "discarded"
+  | "cancelled"
+  | "unknown";
+
+export type DocumentTargetPair = {
+  run: DocumentWorkspaceRun;
+  target_result: DocumentTargetResultSummary | null;
+  status: DocumentTargetPairStatus;
+};
+
+/**
+ * Per-document target counts. Required, not optional: an optional shape gets
+ * read as zero the moment a caller forgets it, which is exactly how a document
+ * with three running targets reported "未创建".
+ */
+export type DocumentTargetSummary = {
+  /** Only targets a worker is actually advancing. */
+  running_count: number;
+  /** Scoped but not started; used for the inline "待开始" note only. */
+  prepared_count: number;
+  review_pending_count: number;
+  saved_count: number;
+  stale_count: number;
+  failed_count: number;
+  target_count: number;
+  /** Saved results the current merge version does not already contain. */
+  updated_since_current_count: number;
+  latest_updated_at: string | null;
+};
+
+export type DocumentLatestTarget = {
+  run_id: string;
+  objective_text: string;
+  status: DocumentTargetPairStatus;
+  review_ready?: boolean | null;
+  candidate_count: number;
+  decided_count: number;
+  completed_units: number;
+  total_units: number;
+  progress_percent: number;
+  updated_at: string;
+  target_result: DocumentTargetResultSummary | null;
+};
+
+export type DocumentCurrentVersionMerge = {
+  version_id: string;
+  version_number?: number | null;
+  merge_hash: string;
+  input_refs: Array<{
+    target_result_id: string;
+    target_run_id?: string;
+    objective_text?: string;
+    revision: number;
+    result_payload_hash: string;
+  }>;
+};
+
+/** Admin activity counts for the 资料库 entry: target counts, not documents. */
+export type DocumentTargetActivitySummary = {
+  running_count: number;
+  prepared_count: number;
+  review_pending_count: number;
+  saved_count: number;
+  stale_count: number;
+  failed_count: number;
+  running_document_count: number;
+};
+
 export type DocumentWorkspaceSummary = {
   document_id: string;
   title: string;
@@ -9432,25 +9543,31 @@ export type DocumentWorkspaceSummary = {
   active_run?: DocumentWorkspaceRun | null;
   source_run?: DocumentWorkspaceRun | null;
   current_source?: DocumentSourceIdentity | null;
-  derivation_run?: DocumentWorkspaceRun | null;
+  /** 一文多目标. There is no single `derivation_run` view of a document any more. */
+  target_summary: DocumentTargetSummary;
+  latest_target?: DocumentLatestTarget | null;
   current_task: string;
-  pending_review_count: number;
   open_feedback_count: number;
   chat_status: "ready" | "source_index_failed";
   source_status?: "ready" | "processing" | "failed";
-  derivation_status?: string;
   updated_at: string;
 };
 
 export type DocumentWorkspaceDetail = {
   document: DistilledDocument & { source_authority?: string; logical_source_key?: string };
   current_version?: DistilledDocumentVersion | null;
+  current_version_merge?: DocumentCurrentVersionMerge | null;
   versions: DistilledDocumentVersion[];
   runs: DocumentWorkspaceRun[];
   active_run?: DocumentWorkspaceRun | null;
   source_run?: DocumentWorkspaceRun | null;
   current_source?: DocumentSourceIdentity | null;
+  /** Compatibility projection of the one serial execution slot only. */
   derivation_run?: DocumentWorkspaceRun | null;
+  /** The review workbench's unit: run + whether a person saved it. */
+  targets: DocumentTargetPair[];
+  target_summary: DocumentTargetSummary;
+  updated_since_current_target_result_ids: string[];
   chat_status?: "ready" | "source_index_failed";
   source_status?: "ready" | "processing" | "failed";
   remediation_cases: DocumentDistillationRemediationCase[];
@@ -9740,7 +9857,6 @@ export async function createTargetedDocumentDerivation(
     document_ir_hash: string;
     selected_structure_node_ids: string[];
     model_transmission_authorized: boolean;
-    expected_current_version_id: string | null;
   },
 ): Promise<{ run_id: string; targeted_status: string; unit_count: number; maximum_model_calls: number }> {
   return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/targeted-derivations`, {
@@ -9762,7 +9878,6 @@ export async function discardTargetedDocumentDerivation(
 export async function reauthorizeTargetedDocumentDerivationModel(
   documentId: string,
   runId: string,
-  expectedCurrentVersionId: string | null,
 ): Promise<{
   document_id: string;
   run_id: string;
@@ -9771,9 +9886,152 @@ export async function reauthorizeTargetedDocumentDerivationModel(
   preserved_completed_unit_count: number;
   resolved_model: { model_alias?: string; model_name?: string } | null;
 }> {
+  // Retry changes no version, so it carries no version guard.
   return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/targeted-derivations/${encodeURIComponent(runId)}/reauthorize-model`, {
     method: "POST",
-    body: JSON.stringify({ expected_current_version_id: expectedCurrentVersionId }),
+    body: JSON.stringify({}),
+  });
+}
+
+/** The snapshot a 独立保存 must echo back; every value comes from the server. */
+export type DocumentTargetResultSaveSnapshot = {
+  expected_scope_hash: string;
+  expected_decisions_hash: string;
+  expected_parse_run_id: string;
+  expected_coverage_state_hash: string;
+  expected_table_asset_hash: string;
+  /** Absent only on the very first save; never guessed locally. */
+  expected_result_revision?: number | null;
+};
+
+export async function saveDocumentTargetResult(
+  documentId: string,
+  runId: string,
+  snapshot: DocumentTargetResultSaveSnapshot,
+): Promise<DocumentTargetResultSummary & { already_saved: boolean }> {
+  return requestJson(
+    `/document-distillation/documents/${encodeURIComponent(documentId)}/targeted-derivations/${encodeURIComponent(runId)}/save-result`,
+    { method: "POST", body: JSON.stringify(snapshot) },
+  );
+}
+
+export async function listDocumentTargetResults(
+  documentId: string,
+): Promise<{ document_id: string; target_results: DocumentTargetResultSummary[] }> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/target-results`);
+}
+
+export async function getDocumentTargetActivitySummary(): Promise<DocumentTargetActivitySummary> {
+  return requestJson("/document-distillation/target-activity-summary");
+}
+
+export type DocumentTargetMergeCandidate = {
+  candidate_id: string;
+  target_result_id: string;
+  objective_text: string;
+  claim_text: string;
+  page_numbers: number[];
+};
+
+export type DocumentTargetMergeConflictGroup = {
+  conflict_group_id: string;
+  item_type: string;
+  subject: Record<string, unknown>;
+  condition_expression: Record<string, unknown>;
+  candidates: DocumentTargetMergeCandidate[];
+};
+
+export type DocumentTargetMergeCoverageSummary = {
+  approved_item_count: number;
+  drug_ids: string[];
+  population_ids: string[];
+  structured_table_count: number | null;
+};
+
+export type DocumentTargetMergePreview = {
+  document_id: string;
+  expected_current_version_id: string | null;
+  current_version_number?: number | null;
+  /** Canonical, recomputed server-side; publish must send this exact value back. */
+  merge_hash: string;
+  input_refs: Array<{
+    target_result_id: string;
+    target_run_id: string;
+    objective_text: string;
+    revision: number;
+    result_payload_hash: string;
+  }>;
+  invalid_inputs: Array<{ target_result_id: string; reason: string }>;
+  candidate_count: number;
+  merged_item_count: number;
+  exact_duplicate_count: number;
+  duplicate_groups: Array<{
+    kept_candidate_id: string;
+    claim_text: string;
+    dropped_candidate_ids: string[];
+    target_result_ids: string[];
+  }>;
+  conflict_groups: DocumentTargetMergeConflictGroup[];
+  conflict_selections: Record<string, string[]>;
+  unresolved_conflict_group_ids: string[];
+  coverage_comparison: {
+    old: DocumentTargetMergeCoverageSummary;
+    new: DocumentTargetMergeCoverageSummary;
+    regression: boolean;
+    reasons: string[];
+  };
+  allow_coverage_regression: boolean;
+  must_confirm: string[];
+  publishable: boolean;
+};
+
+/** Selections travel as `{ conflict_group_id, selected_candidate_ids }` — never indexes. */
+export type DocumentTargetMergeSelection = {
+  conflict_group_id: string;
+  selected_candidate_ids: string[];
+};
+
+export async function previewDocumentTargetMerge(
+  documentId: string,
+  payload: {
+    target_result_ids: string[];
+    conflict_selections?: DocumentTargetMergeSelection[];
+    allow_coverage_regression?: boolean;
+  },
+): Promise<DocumentTargetMergePreview> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/target-merge/preview`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export type DocumentTargetMergePublishResult = {
+  document_id: string;
+  document_title?: string;
+  version_id: string;
+  version_number: number;
+  collection_id: string;
+  run_id: string;
+  merge_operation_id: string;
+  merge_hash: string;
+  merged_item_count: number;
+  exact_duplicate_count: number;
+  input_refs: DocumentTargetMergePreview["input_refs"];
+};
+
+export async function publishDocumentTargetMerge(
+  documentId: string,
+  payload: {
+    target_result_ids: string[];
+    conflict_selections?: DocumentTargetMergeSelection[];
+    allow_coverage_regression?: boolean;
+    expected_current_version_id: string | null;
+    expected_merge_hash: string;
+  },
+): Promise<DocumentTargetMergePublishResult> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/target-merge/publish`, {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 

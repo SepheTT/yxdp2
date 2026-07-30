@@ -27,7 +27,14 @@ import type {
   LibraryFileCategory,
   LibraryStorageIntegrityOverview,
 } from "@/lib/api";
-import { getFeatureFlags, getLibraryFile, getLibraryStorageIntegrityOverview, getUserId } from "@/lib/api";
+import {
+  getDocumentTargetActivitySummary,
+  getFeatureFlags,
+  getLibraryFile,
+  getLibraryStorageIntegrityOverview,
+  getUserId,
+  type DocumentTargetActivitySummary,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
 import {
@@ -80,6 +87,7 @@ export default function LibraryPage() {
   const [directoryOpen, setDirectoryOpen] = useState(false);
   const [intakeFileId, setIntakeFileId] = useState<string | null>(null);
   const [storageOverview, setStorageOverview] = useState<LibraryStorageIntegrityOverview | null>(null);
+  const [targetActivity, setTargetActivity] = useState<DocumentTargetActivitySummary | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParamString);
@@ -184,6 +192,30 @@ export default function LibraryPage() {
       cancelled = true;
     };
   }, [isAdmin, refreshKey]);
+
+  // The compact "N 个目标整理中" count next to the 文档知识 entry.
+  //
+  // Its own effect, its own (silently dropped) failure, and exactly one attempt:
+  // a decorative count must never break the file list, the error panel, or the
+  // entry itself. Deliberately not keyed on `refreshKey` — reloading the library
+  // is not a reason to re-poll an unrelated workbench.
+  useEffect(() => {
+    if (!isAdmin) {
+      setTargetActivity(null);
+      return;
+    }
+    let cancelled = false;
+    void getDocumentTargetActivitySummary()
+      .then((summary) => {
+        if (!cancelled) setTargetActivity(summary);
+      })
+      .catch(() => {
+        if (!cancelled) setTargetActivity(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   function handleFolderSelect(folderId: string | null, scope: string | null, ownerUserId?: string) {
     setSelectedFolderId(folderId);
@@ -374,17 +406,34 @@ export default function LibraryPage() {
           <div className="library-hero-actions">
             <LibraryGovernanceActions role={user?.role} />
             {isAdmin ? (
-              // Secondary entry into the cross-document 文档知识 workbench.
+              // First-class entry into the cross-document 文档知识 workbench.
               // Deliberately not a category tab: categories classify files,
               // 文档知识 is a workbench over documents.
-              <Button
-                variant="outline"
-                className="h-10 px-4"
-                onClick={() => router.push("/document-distillation")}
-              >
-                <FileSearch className="mr-2 h-4 w-4" />
-                文档知识
-              </Button>
+              //
+              // The count beside it is *targets*, not documents, and it only
+              // appears while something is actually running. It is a shortcut
+              // into the filtered overview, not a second task centre here.
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="outline"
+                  className="h-10 px-4"
+                  onClick={() => router.push("/document-distillation")}
+                >
+                  <FileSearch className="mr-2 h-4 w-4" />
+                  文档知识
+                </Button>
+                {targetActivity && targetActivity.running_count > 0 ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-10 px-2 text-xs"
+                    data-testid="library-target-activity-count"
+                    onClick={() => router.push("/document-distillation?filter=running")}
+                  >
+                    {targetActivity.running_count} 个目标整理中
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
             {isAdmin ? (
               <Button

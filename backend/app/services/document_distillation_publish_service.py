@@ -214,6 +214,21 @@ def _version_coverage_summary(conn: Any, version: dict[str, Any] | None, *, item
     }
 
 
+def version_coverage_summary(
+    conn: Any,
+    version: dict[str, Any] | None,
+    *,
+    item_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Coverage facts of a version (or a candidate version), for merge preview too."""
+    return _version_coverage_summary(conn, version, item_rows=item_rows)
+
+
+def coverage_regression(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
+    """One definition of "this replacement drops coverage", shared with merge."""
+    return _coverage_regression(old, new)
+
+
 def _coverage_regression(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     reasons: list[str] = []
     if int(new["approved_item_count"]) < int(old["approved_item_count"]):
@@ -323,6 +338,7 @@ def _validate_targeted_publish_gate(
     manifest: dict[str, Any],
     progress: dict[str, Any],
     accepted_workbench_ids: set[str],
+    require_reviewable: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
     source_run_id = str(manifest.get("source_run_id") or "")
     source_parse_run_id = str(manifest.get("source_parse_run_id") or "")
@@ -412,11 +428,15 @@ def _validate_targeted_publish_gate(
             for ref in refs
         ):
             raise ValueError("targeted_source_ref_invalid")
-    registered = fetch_one(
-        conn,
-        """SELECT lifecycle_status FROM distilled_document_versions
-           WHERE document_id=%s AND run_id=%s""",
-        (document_id, derivation_run_id),
+    registered = (
+        None
+        if require_reviewable
+        else fetch_one(
+            conn,
+            """SELECT lifecycle_status FROM distilled_document_versions
+               WHERE document_id=%s AND run_id=%s""",
+            (document_id, derivation_run_id),
+        )
     )
     if not registered or registered.get("lifecycle_status") != "current":
         # Not already the current version, so this run has to prove on its own
@@ -434,6 +454,34 @@ def _validate_targeted_publish_gate(
         }
     )
     return parse_row, coverage, coverage_hash
+
+
+def validate_targeted_result_gate(
+    conn: Any,
+    *,
+    document_id: str,
+    run_dir: Path,
+    manifest: dict[str, Any],
+    progress: dict[str, Any],
+    accepted_workbench_ids: set[str],
+) -> tuple[dict[str, Any], dict[str, Any], str]:
+    """The targeted-side gate, shared by 独立保存 and the legacy single-run publish.
+
+    Saving a target result must prove exactly what publishing one proved about the
+    run itself — source anchor, table trust, unit ledger, candidate mapping and
+    evidence refs. Duplicating those checks in the save path is how the two would
+    drift, so there is one definition and save always requires a reviewable run.
+    """
+    return _validate_targeted_publish_gate(
+        conn,
+        document_id=document_id,
+        derivation_run_id=run_dir.name,
+        run_dir=run_dir,
+        manifest=manifest,
+        progress=progress,
+        accepted_workbench_ids=accepted_workbench_ids,
+        require_reviewable=True,
+    )
 
 
 def _persist_targeted_collection_summary(

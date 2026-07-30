@@ -13,6 +13,7 @@ import {
   getLibraryFile,
   reauthorizeTargetedDocumentDerivationModel,
   retryCurrentDocumentSourceIndex,
+  saveDocumentTargetResult,
   startDocumentDistillationRun,
   type DocumentWorkspaceDetail,
   type CurrentDerivedDocument,
@@ -20,7 +21,11 @@ import {
   type DocumentWorkspaceRun,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { DocumentContentReview } from "@/components/document-distillation/DocumentContentReview";
+import {
+  DocumentContentReview,
+  type DocumentReviewSubmitSnapshot,
+} from "@/components/document-distillation/DocumentContentReview";
+import { DocumentTargetMergeDrawer } from "@/components/document-distillation/DocumentTargetMergeDrawer";
 import { CurrentDerivedDocumentView } from "@/components/document-distillation/CurrentDerivedDocumentView";
 import { DocumentCoverageReview } from "@/components/document-distillation/DocumentCoverageReview";
 import { DocumentDistillationIntakeDialog } from "@/components/document-distillation/DocumentDistillationIntakeDialog";
@@ -82,7 +87,14 @@ export default function DocumentDistillationDocumentPage() {
     if (user && user.role !== "admin") router.replace("/");
   }, [router, user]);
 
-  const refresh = useCallback(async () => {
+  /**
+   * A silent refresh keeps the mounted tree intact.
+   *
+   * Background polling must never flip `loading`: doing so unmounts the
+   * three-column workbench and the merge drawer with it, which discarded a
+   * user's unpublished conflict choices mid-review.
+   */
+  const refresh = useCallback(async (options?: { silent?: boolean }) => {
     setError("");
     try {
       const [workspace, derived] = await Promise.all([
@@ -94,7 +106,7 @@ export default function DocumentDistillationDocumentPage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
-      setLoading(false);
+      if (!options?.silent) setLoading(false);
     }
   }, [documentId]);
 
@@ -104,53 +116,84 @@ export default function DocumentDistillationDocumentPage() {
 
   useEffect(() => {
     if (detail?.source_status !== "processing") return;
-    const timer = window.setInterval(() => void refresh(), 2000);
+    const timer = window.setInterval(() => void refresh({ silent: true }), 2000);
     return () => window.clearInterval(timer);
   }, [detail?.source_status, refresh]);
 
-  const targetedRuns = useMemo(() => {
-    const fromRuns = (detail?.runs || []).filter((run) => run.run_kind === "targeted_derivation");
-    // `runs` is authoritative, but retain the existing singular projection as
-    // a safe compatibility fallback while a just-created manifest has not yet
-    // appeared in a workspace scan.
+  const targetPairs = useMemo(() => {
+    const pairs = detail?.targets || [];
+    // `targets` is authoritative, but retain the singular projection as a safe
+    // compatibility fallback while a just-created manifest has not yet appeared
+    // in a workspace scan.
     const projected = detail?.derivation_run;
-    return projected?.run_kind === "targeted_derivation" && !fromRuns.some((run) => run.run_id === projected.run_id)
-      ? [projected, ...fromRuns]
-      : fromRuns;
-  }, [detail?.derivation_run, detail?.runs]);
-  // One projection owns "which target am I reviewing?", its progress numbers and
-  // the single serial execution slot. The page, the left queue and the candidate
-  // table must not keep separate `activeRun` fallbacks.
+    return projected?.run_kind === "targeted_derivation"
+      && !pairs.some((pair) => pair.run.run_id === projected.run_id)
+      ? [{ run: projected, target_result: null }, ...pairs]
+      : pairs;
+  }, [detail?.derivation_run, detail?.targets]);
+  // One projection owns "which target am I reviewing?", its progress numbers,
+  // whether it is saved, and the single serial execution slot. The page, the left
+  // queue, the candidate table and the merge drawer read only this.
   const reviewWorkspace = useMemo(
     () => projectDocumentReviewWorkspace<DocumentWorkspaceRun>({
-      runs: targetedRuns,
-      currentVersionId: detail?.current_version?.version_id || null,
+      targets: targetPairs,
+      currentSource: detail?.current_source || null,
+      updatedSinceCurrentTargetResultIds: detail?.updated_since_current_target_result_ids || [],
       requestedRunId,
       sourceReady: detail?.chat_status === "ready" && detail?.source_status !== "processing",
     }),
-    [detail?.chat_status, detail?.current_version?.version_id, detail?.source_status, requestedRunId, targetedRuns],
+    [
+      detail?.chat_status,
+      detail?.current_source,
+      detail?.source_status,
+      detail?.updated_since_current_target_result_ids,
+      requestedRunId,
+      targetPairs,
+    ],
   );
   const executionTargetRun = reviewWorkspace.executionTarget;
   const reviewTargets = reviewWorkspace.targets;
-  const reviewTargetRun = reviewWorkspace.selectedTarget?.run || null;
-  // A target whose creation baseline is no longer the current version cannot be
-  // reviewed or published: the server closes that publish with
-  // `current_version_conflict`, so the only honest exit is discard + recreate.
-  const reviewTargetIsStale = Boolean(reviewWorkspace.selectedTarget?.stale);
+  const selectedTarget = reviewWorkspace.selectedTarget;
+  const reviewTargetRun = selectedTarget?.run || null;
+  // Only the source anchor stales a target. Another target's merge publish does
+  // not: that is exactly what used to expire every other pending target.
+  const reviewTargetIsStale = Boolean(selectedTarget?.stale);
   const derivationActive = isDocumentDerivationRunActive(executionTargetRun);
   useEffect(() => {
-    // Only a stage the pipeline is actually advancing is polled. `prepared`
-    // waits for the user, so polling it would never end.
+    // Only a stage the pipeline is actually advancing is polled, and always
+    // silently, so the workbench subtree and the merge drawer survive.
     if (!derivationActive) return;
-    const timer = window.setInterval(() => void refresh(), DERIVATION_POLL_INTERVAL_MS);
+    const timer = window.setInterval(() => void refresh({ silent: true }), DERIVATION_POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [derivationActive, refresh]);
 
+  /** 独立保存: writes this target's result only; the current 整理结果 is untouched. */
+  const saveTargetResult = useCallback(
+    async (snapshot: DocumentReviewSubmitSnapshot) => {
+      const result = await saveDocumentTargetResult(documentId, snapshot.runId, {
+        expected_scope_hash: snapshot.expectedScopeHash,
+        expected_decisions_hash: snapshot.expectedDecisionsHash,
+        expected_parse_run_id: snapshot.expectedParseRunId,
+        expected_coverage_state_hash: snapshot.expectedCoverageStateHash,
+        expected_table_asset_hash: snapshot.expectedTableAssetHash,
+        expected_result_revision: snapshot.expectedResultRevision,
+      });
+      // Refresh in place: staying on this target is the point, and the queue now
+      // shows it as 已独立保存 with 合并发布 enabled.
+      await refresh({ silent: true });
+      return result.already_saved
+        ? "这个目标的审核结果已经保存过，无需重复操作。"
+        : `已保存这个目标的 ${result.accepted_item_count} 条保留内容，可参加合并发布。`;
+    },
+    [documentId, refresh],
+  );
+
+  // The run the *non-target* surfaces are about: 原文结构、旧任务 and the technical
+  // details block. It is deliberately not part of the target queue's projection.
   const activeRun = useMemo(() => {
     if (!detail) return null;
     return detail.runs.find((run) => run.run_id === requestedRunId)
       || detail.active_run
-      || detail.derivation_run
       || detail.source_run
       || detail.runs[0]
       || null;
@@ -181,9 +224,9 @@ export default function DocumentDistillationDocumentPage() {
   }
 
   function selectRun(runId: string) {
-    const selectedTarget = reviewTargets.some((target) => target.runId === runId);
+    const isReviewTarget = reviewTargets.some((target) => target.runId === runId);
     router.replace(
-      buildDocumentWorkbenchDocumentUrl(documentId, entrySource, { tab: selectedTarget ? "review" : tab, run: runId }),
+      buildDocumentWorkbenchDocumentUrl(documentId, entrySource, { tab: isReviewTarget ? "review" : tab, run: runId }),
     );
   }
 
@@ -235,7 +278,7 @@ export default function DocumentDistillationDocumentPage() {
   }
 
   async function discardStaleDraft(target: DocumentWorkspaceRun) {
-    if (!window.confirm("放弃这份已失效的整理草稿，并重新定位范围？")) return;
+    if (!window.confirm("放弃这份基于旧原文的整理草稿，并按当前原文重新定位范围？")) return;
     setBusyAction("discard");
     setError("");
     try {
@@ -265,7 +308,6 @@ export default function DocumentDistillationDocumentPage() {
     return (
       <TargetedDerivationDialog
         documentId={documentId}
-        currentVersionId={detail.current_version?.version_id || null}
         hasCurrentDerived={Boolean(detail.current_version)}
         disabled={!reviewWorkspace.canCreateTarget}
         triggerLabel={options?.triggerLabel}
@@ -285,6 +327,27 @@ export default function DocumentDistillationDocumentPage() {
       />
     );
   }
+
+  /**
+   * The one 合并发布 entry, rendered into the review workbench's bottom bar.
+   *
+   * Built here and injected so its state sits outside the polled candidate/queue
+   * subtree: a silent detail refresh must not unmount the drawer or reset the
+   * conflict choices a reviewer already made.
+   */
+  const mergeDrawer = (
+    <DocumentTargetMergeDrawer
+      documentId={documentId}
+      mergeableTargets={reviewWorkspace.mergeableTargets}
+      canMerge={reviewWorkspace.canMerge}
+      mergeBlockReason={reviewWorkspace.mergeBlockReason}
+      onPublished={async (message) => {
+        setError("");
+        await refresh({ silent: true });
+        setNotice(message);
+      }}
+    />
+  );
 
   async function resumeDraft() {
     if (!executionTargetRun) return;
@@ -315,7 +378,6 @@ export default function DocumentDistillationDocumentPage() {
       const reauthorized = await reauthorizeTargetedDocumentDerivationModel(
         documentId,
         executionTargetRun.run_id,
-        executionTargetRun.expected_current_version_id || null,
       );
       await startDocumentDistillationRun(executionTargetRun.run_id, true);
       await refresh();
@@ -357,16 +419,15 @@ export default function DocumentDistillationDocumentPage() {
       ) : null}
       {loading ? <div className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载文档…</div> : detail ? <>
         <section className="flex flex-wrap items-start gap-4 border-b px-5 py-4 border-faint">
-          <div className="w-full lg:min-w-0 lg:flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.chat_status === "ready" ? <Badge variant="success">原文可问答</Badge> : detail.source_status === "processing" ? <Badge variant="secondary">原文解析中</Badge> : <Badge variant="warning">原文处理失败</Badge>}{detail.chat_status === "ready" && detail.source_status === "processing" ? <Badge variant="secondary">新版本解析中</Badge> : null}{detail.chat_status === "ready" && detail.source_status === "failed" ? <Badge variant="warning">新版本处理失败</Badge> : null}{detail.current_version ? <Badge variant="outline">已有整理结果 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">未创建整理结果</Badge>}{targetedRuns.length ? <Badge variant="outline">{reviewTargets.length} 个待审核目标</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{detail.chat_status === "ready" && detail.source_status !== "processing" && detail.source_status !== "failed" ? "上传解析后的原文已经可以直接检索；定向整理是可选操作。" : documentDistillationTaskLabel(detail.current_task)}</p>
+          <div className="w-full lg:min-w-0 lg:flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.chat_status === "ready" ? <Badge variant="success">原文可问答</Badge> : detail.source_status === "processing" ? <Badge variant="secondary">原文解析中</Badge> : <Badge variant="warning">原文处理失败</Badge>}{detail.chat_status === "ready" && detail.source_status === "processing" ? <Badge variant="secondary">新版本解析中</Badge> : null}{detail.chat_status === "ready" && detail.source_status === "failed" ? <Badge variant="warning">新版本处理失败</Badge> : null}{detail.current_version ? <Badge variant="outline">已有整理结果 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">未创建整理结果</Badge>}{reviewWorkspace.reviewPendingCount ? <Badge variant="outline" data-testid="document-review-pending-count">{reviewWorkspace.reviewPendingCount} 个待审核目标</Badge> : null}{reviewWorkspace.savedCount ? <Badge variant="outline" data-testid="document-saved-target-count">{reviewWorkspace.savedCount} 个已保存目标</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{detail.chat_status === "ready" && detail.source_status !== "processing" && detail.source_status !== "failed" ? "上传解析后的原文已经可以直接检索；定向整理是可选操作。" : documentDistillationTaskLabel(detail.current_task)}</p>
             {/* 真实的来源解析标识，没有人类可读的版本序号就不编造一个。 */}
             {tab === "review" && detail.current_source ? <p className="mt-1 text-xs text-muted-foreground" data-testid="document-review-source-identity">来源解析批次 {detail.current_source.parse_run_id}{detail.source_run?.updated_at ? ` · 更新于 ${formatDocumentDistillationTime(detail.source_run.updated_at)}` : ""}</p> : null}</div>
           {/* 审核页把目标选择交给左栏队列；这个紧凑下拉只服务其它标签。 */}
-          {tab !== "review" && reviewTargets.length ? <div className="w-full lg:w-80" data-testid="document-target-queue"><div className="mb-1 text-xs text-muted-foreground">待审核目标（{reviewTargets.length}）</div><Select value={reviewTargetRun?.run_id || ""} onValueChange={selectRun}><SelectTrigger aria-label="选择审核目标"><SelectValue placeholder="选择审核目标" /></SelectTrigger><SelectContent>{reviewTargets.map((target) => <SelectItem key={target.runId} value={target.runId}>{target.objectiveText} · {target.statusLabel} · 已审核 {target.reviewed}/{target.total}</SelectItem>)}</SelectContent></Select>{executionTargetRun ? <p className="mt-1 text-xs text-muted-foreground">{reviewWorkspace.createBlockReason}</p> : null}</div> : tab !== "review" && detail.runs.length > 1 ? <div className="w-full lg:w-64"><div className="mb-1 text-xs text-muted-foreground">处理批次</div><Select value={activeRun?.run_id || ""} onValueChange={selectRun}><SelectTrigger aria-label="选择处理批次"><SelectValue placeholder="选择处理批次" /></SelectTrigger><SelectContent>{detail.runs.map((run) => <SelectItem key={run.run_id} value={run.run_id}>{run.run_id === detail.current_version?.run_id ? `已发布 v${detail.current_version.version_number}` : "处理批次"} · {formatDocumentDistillationTime(run.updated_at)}</SelectItem>)}</SelectContent></Select></div> : null}
+          {tab !== "review" && reviewTargets.length ? <div className="w-full lg:w-80" data-testid="document-target-queue"><div className="mb-1 text-xs text-muted-foreground">待审核目标（{reviewWorkspace.reviewPendingCount}）</div><Select value={reviewTargetRun?.run_id || ""} onValueChange={selectRun}><SelectTrigger aria-label="选择审核目标"><SelectValue placeholder="选择审核目标" /></SelectTrigger><SelectContent>{reviewTargets.map((target) => <SelectItem key={target.runId} value={target.runId}>{target.objectiveText} · {target.statusLabel} · 已审核 {target.reviewed}/{target.total}</SelectItem>)}</SelectContent></Select>{executionTargetRun ? <p className="mt-1 text-xs text-muted-foreground">{reviewWorkspace.createBlockReason}</p> : null}</div> : tab !== "review" && detail.runs.length > 1 ? <div className="w-full lg:w-64"><div className="mb-1 text-xs text-muted-foreground">处理批次</div><Select value={activeRun?.run_id || ""} onValueChange={selectRun}><SelectTrigger aria-label="选择处理批次"><SelectValue placeholder="选择处理批次" /></SelectTrigger><SelectContent>{detail.runs.map((run) => <SelectItem key={run.run_id} value={run.run_id}>{run.run_id === detail.current_version?.run_id ? `已发布 v${detail.current_version.version_number}` : "处理批次"} · {formatDocumentDistillationTime(run.updated_at)}</SelectItem>)}</SelectContent></Select></div> : null}
           {detail.chat_status === "ready" ? <Button variant="outline" onClick={() => void openCurrentVersionChat()}><MessageSquareText className="size-4" />问这份文档</Button> : null}
           {detail.chat_status !== "ready" && detail.source_run?.stage === "source_index_failed" ? <Button variant="outline" disabled={busyAction === "source-index"} onClick={() => void retrySourceIndex()}>重新建立索引</Button> : null}
-          {tab !== "review" && executionTargetRun?.targeted_status === "source_stale" ? <Button variant="outline" disabled={busyAction === "discard"} onClick={() => void discardStaleDraft(executionTargetRun)}>放弃失效草稿</Button> : null}
           {/* 审核页的过期出口在左栏卡片里，页头不再重复。 */}
-          {tab !== "review" && reviewTargetRun && reviewTargetIsStale ? <Button variant="outline" disabled={busyAction === "discard"} onClick={() => void discardStaleDraft(reviewTargetRun)}>放弃过期目标</Button> : null}
+          {tab !== "review" && reviewTargetRun && reviewTargetIsStale ? <Button variant="outline" disabled={busyAction === "discard"} onClick={() => void discardStaleDraft(reviewTargetRun)}>放弃失效目标</Button> : null}
           {/* Enqueue flips the pipeline stage to `queued` before the worker rewrites
               the targeted manifest, so a just-started or just-retried run really is
               prepared/partially_failed + queued for a moment. The stage decides: a
@@ -392,7 +453,9 @@ export default function DocumentDistillationDocumentPage() {
               router.replace(buildDocumentWorkbenchDocumentUrl(documentId, entrySource, { tab: "overview", run: result.run_id }));
             }}
           />
-          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-right text-xs text-muted-foreground"><span>待审核</span><strong className="text-foreground">{reviewWorkspace.selectedTarget?.pending || 0}</strong><span>未处理反馈</span><strong className="text-foreground">{openFeedbackCount}</strong></div>
+          {/* 待审核 counts review-pending targets only: a saved target is done
+              work, and a running or stale one is not waiting for a reviewer. */}
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-right text-xs text-muted-foreground"><span>待审核目标</span><strong className="text-foreground">{reviewWorkspace.reviewPendingCount}</strong><span>已保存目标</span><strong className="text-foreground">{reviewWorkspace.savedCount}</strong><span>未处理反馈</span><strong className="text-foreground">{openFeedbackCount}</strong></div>
         </section>
 
         {derivationActive ? <DocumentTargetedProgressBanner
@@ -434,7 +497,25 @@ export default function DocumentDistillationDocumentPage() {
             discarding={busyAction === "discard"}
           />
           <div className="min-w-0">
-            {reviewTargetRun?.review_ready && !reviewTargetIsStale ? <DocumentContentReview documentId={documentId} runId={reviewTargetRun.run_id} currentVersionId={detail.current_version?.version_id || null} targetExpectedCurrentVersionId={reviewTargetRun.expected_current_version_id || null} currentDerivedItemCount={currentDerived?.item_count || 0} initialItemId={itemId} onOpenTable={(nextTableId, nextItemId) => openTab("coverage", { table: nextTableId, item: nextItemId })} onChanged={async () => { await refresh(); openTab("derived"); }} /> : reviewTargetRun && reviewTargetIsStale ? <Empty text="当前整理结果已经变化。此目标基于旧版本，不能继续审核或发布；请放弃后按当前整理结果重新创建。" /> : <Empty text="当前没有可审核的整理内容。原文可直接问答，需要时再按目标整理。" />}
+            {/* The target path can only save this target's own result. It gets no
+                current-version props, so it cannot render a 替换当前整理结果
+                confirmation and cannot reach the legacy publish endpoint. The
+                合并发布 trigger is injected from here, outside the polled tree, so
+                a silent refresh never resets the drawer's selection. */}
+            {/* No `key` here on purpose: the component already resets on a
+                `runId` change, and remounting it would take the injected merge
+                drawer — and the selections inside it — down with it. */}
+            {reviewTargetRun?.review_ready && !reviewTargetIsStale ? <DocumentContentReview
+              runId={reviewTargetRun.run_id}
+              submit={{
+                kind: "save-target",
+                expectedResultRevision: selectedTarget?.expectedResultRevision ?? null,
+                onSaveResult: saveTargetResult,
+              }}
+              mergeAction={mergeDrawer}
+              initialItemId={itemId}
+              onOpenTable={(nextTableId, nextItemId) => openTab("coverage", { table: nextTableId, item: nextItemId })}
+            /> : reviewTargetRun && reviewTargetIsStale ? <Empty text="这份原文已经有了新版本。此目标基于旧原文，不能继续审核、保存或合并；请放弃后按当前原文重新创建。" /> : <Empty text="当前没有可审核的整理内容。原文可直接问答，需要时再按目标整理。" />}
           </div>
         </div> : null}
         {tab === "derived" ? <CurrentDerivedDocumentView documentId={documentId} onOpenPdf={(page) => void openPdf(page)} /> : null}

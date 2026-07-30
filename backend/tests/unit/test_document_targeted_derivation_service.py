@@ -85,7 +85,7 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                 )
 
     def test_every_execution_status_still_blocks_the_next_target(self) -> None:
-        for status in ("prepared", "running", "partially_failed", "source_stale"):
+        for status in ("prepared", "running", "partially_failed"):
             with self.subTest(status=status):
                 with tempfile.TemporaryDirectory() as temporary:
                     workbench_root = Path(temporary)
@@ -98,6 +98,33 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                             conn=object(),
                         )
                 self.assertEqual("target-1", str((active or {}).get("run_id")))
+
+    def test_source_stale_target_does_not_block_targeting_the_new_source(self) -> None:
+        """A stale run belongs to the *old* source, so it must not hold the slot.
+
+        Keeping it in the blocking set meant a new source version could never be
+        targeted at all: the stale run has no path out except a manual discard.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            workbench_root = Path(temporary)
+            _write_target(workbench_root, "target-1", status="source_stale")
+            with patch.object(targeted, "WORKBENCH_ROOT", workbench_root), patch.object(
+                targeted, "fetch_all", return_value=[]
+            ):
+                self.assertIsNone(
+                    targeted.active_targeted_execution_draft("doc-1", conn=object())
+                )
+                # Still a visible, non-terminal target with its disposal hint.
+                self.assertEqual(
+                    "target-1",
+                    str(
+                        (targeted._active_targeted_draft("doc-1", conn=object()) or {}).get(
+                            "run_id"
+                        )
+                    ),
+                )
+        self.assertNotIn("source_stale", targeted.TARGETED_EXECUTION_BLOCKING)
+        self.assertIn("source_stale", targeted.TARGETED_NON_TERMINAL)
 
     def test_status_write_allowlist_still_accepts_review_pending(self) -> None:
         self.assertIn("review_pending", targeted.TARGETED_NON_TERMINAL)
@@ -284,7 +311,52 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                 )
         resolver.assert_not_called()
 
-    def test_create_fails_before_artifact_creation_on_current_version_conflict(self) -> None:
+    def test_create_fails_before_artifact_creation_on_source_anchor_drift(self) -> None:
+        """The source anchor is the only creation baseline that may refuse.
+
+        A newer *current version* must not: that is what made one target's publish
+        permanently expire every other pending target.
+        """
+        objective = "提取妊娠期推荐"
+        with tempfile.TemporaryDirectory() as temporary:
+            workbench_root = Path(temporary)
+            with (
+                patch.object(targeted, "WORKBENCH_ROOT", workbench_root),
+                patch.object(
+                    targeted,
+                    "get_document",
+                    return_value={
+                        "document_id": "doc-1",
+                        "title": "文档",
+                        "logical_source_key": "logical-1",
+                    },
+                ),
+                patch.object(
+                    targeted,
+                    "resolve_current_source_run",
+                    return_value={
+                        "source_run_id": "source-2",
+                        "parse_run_id": "parse-2",
+                        "document_ir_hash": "sha256:ir-2",
+                    },
+                ),
+            ):
+                with self.assertRaisesRegex(ValueError, "targeted_source_stale"):
+                    targeted.create_targeted_derivation(
+                        object(),
+                        document_id="doc-1",
+                        objective_text=objective,
+                        objective_hash=targeted._hash(objective),
+                        source_run_id="source-1",
+                        parse_run_id="parse-1",
+                        document_ir_hash="sha256:ir",
+                        selected_structure_node_ids=["node-1"],
+                        model_transmission_authorized=True,
+                        created_by="admin",
+                    )
+            self.assertEqual([], list(workbench_root.iterdir()))
+
+    def test_create_records_current_version_as_lineage_without_asserting_it(self) -> None:
         objective = "提取妊娠期推荐"
         with tempfile.TemporaryDirectory() as temporary:
             workbench_root = Path(temporary)
@@ -308,13 +380,23 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                         "document_ir_hash": "sha256:ir",
                     },
                 ),
+                # A current version exists and is *not* what the caller had in
+                # mind; creation still proceeds past this point.
                 patch.object(
                     targeted,
-                    "_validate_expected_current",
-                    side_effect=ValueError("current_version_conflict"),
+                    "fetch_one",
+                    return_value={"version_id": "version-newer"},
+                ),
+                patch.object(targeted, "_active_targeted_draft", return_value=None),
+                patch.object(
+                    targeted,
+                    "require_exact_task_route",
+                    side_effect=ValueError("targeted_model_route_required"),
                 ),
             ):
-                with self.assertRaisesRegex(ValueError, "current_version_conflict"):
+                # The next gate is the model route, i.e. the current version was
+                # read for lineage only and refused nothing.
+                with self.assertRaisesRegex(ValueError, "targeted_model_route_required"):
                     targeted.create_targeted_derivation(
                         object(),
                         document_id="doc-1",
@@ -325,7 +407,6 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                         document_ir_hash="sha256:ir",
                         selected_structure_node_ids=["node-1"],
                         model_transmission_authorized=True,
-                        expected_current_version_id=None,
                         created_by="admin",
                     )
             self.assertEqual([], list(workbench_root.iterdir()))
@@ -354,7 +435,7 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                         "document_ir_hash": "sha256:ir",
                     },
                 ),
-                patch.object(targeted, "_validate_expected_current"),
+                patch.object(targeted, "_read_current_version_id", return_value=None),
                 patch.object(
                     targeted,
                     "_active_targeted_draft",
@@ -373,7 +454,6 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                         document_ir_hash="sha256:ir",
                         selected_structure_node_ids=["node-1"],
                         model_transmission_authorized=True,
-                        expected_current_version_id=None,
                         created_by="admin",
                     )
             authorize.assert_not_called()
@@ -403,7 +483,7 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                         "document_ir_hash": "sha256:ir",
                     },
                 ),
-                patch.object(targeted, "_validate_expected_current"),
+                patch.object(targeted, "_read_current_version_id", return_value=None),
                 patch.object(
                     targeted,
                     "_active_targeted_draft",
@@ -430,7 +510,6 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                         document_ir_hash="sha256:ir",
                         selected_structure_node_ids=["node-1"],
                         model_transmission_authorized=True,
-                        expected_current_version_id=None,
                         created_by="admin",
                     )
             authorize.assert_not_called()

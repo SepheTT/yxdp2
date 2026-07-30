@@ -569,19 +569,58 @@ export function shouldOfferLegacyFullRunEntry(
   return LEGACY_FULL_RUN_ACTIONABLE_NEXT_ACTIONS.has(String(run.next_action || ""));
 }
 
-export type DocumentWorkspaceListFilter = "all" | "running" | "review" | "feedback" | "attention";
+/**
+ * 全部 / 整理中 / 待审核 / 已保存 / 需处理.
+ *
+ * The old `feedback` chip is folded into 需处理: open feedback is something to
+ * handle, not a separate inbox, and the overview must not become a task centre.
+ * Its URL still resolves (see `parseDocumentWorkspaceListFilter`).
+ */
+export type DocumentWorkspaceListFilter = "all" | "running" | "review" | "saved" | "attention";
 
 export const DOCUMENT_WORKSPACE_LIST_FILTERS: Array<[DocumentWorkspaceListFilter, string]> = [
   ["all", "全部"],
   ["running", "整理中"],
   ["review", "待审核"],
-  ["feedback", "有反馈"],
+  ["saved", "已保存"],
   ["attention", "需处理"],
 ];
 
+const DOCUMENT_WORKSPACE_LIST_FILTER_VALUES = new Set<string>(
+  DOCUMENT_WORKSPACE_LIST_FILTERS.map(([value]) => value),
+);
+
+/**
+ * Resolve a URL `filter` value. `feedback` is the pre-convergence name for
+ * 需处理, so an old link keeps working; anything unknown falls back to 全部
+ * rather than rendering an empty list with a chip nobody selected.
+ */
+export function parseDocumentWorkspaceListFilter(
+  value: string | null | undefined,
+): DocumentWorkspaceListFilter {
+  const normalized = String(value || "").trim();
+  if (normalized === "feedback") return "attention";
+  return DOCUMENT_WORKSPACE_LIST_FILTER_VALUES.has(normalized)
+    ? (normalized as DocumentWorkspaceListFilter)
+    : "all";
+}
+
+/**
+ * The target counts a row is filtered by. Required, not optional: an optional
+ * shape reads as zero the moment a caller forgets it, which is how a document
+ * with three running targets reported "未创建".
+ */
+export type DocumentWorkspaceListTargetSummary = {
+  running_count: number;
+  prepared_count: number;
+  review_pending_count: number;
+  saved_count: number;
+  stale_count: number;
+  failed_count: number;
+};
+
 type WorkspaceListItem = {
-  derivation_status?: string | null;
-  pending_review_count?: number | null;
+  target_summary: DocumentWorkspaceListTargetSummary;
   open_feedback_count?: number | null;
   source_status?: string | null;
   active_run?: { status?: string | null; needs_attention?: boolean | null } | null;
@@ -589,7 +628,7 @@ type WorkspaceListItem = {
 };
 
 /**
- * Filtering runs on structured status, never on the Chinese `current_task` text.
+ * Filtering runs on structured counts, never on the Chinese `current_task` text.
  *
  * `current_task` is display copy; matching on it makes a filter break the moment
  * a label is reworded.
@@ -598,18 +637,21 @@ export function matchesDocumentWorkspaceListFilter(
   item: WorkspaceListItem,
   filter: DocumentWorkspaceListFilter,
 ): boolean {
-  const derivation = String(item.derivation_status || "");
+  const targets = item.target_summary;
   switch (filter) {
+    // 整理中 means a worker is advancing something. `prepared_count` is only an
+    // inline "待开始" note: a scoped draft nobody started is not in progress.
     case "running":
-      return derivation === "prepared" || derivation === "running";
+      return Number(targets.running_count) > 0;
     case "review":
-      return derivation === "review_pending" || Number(item.pending_review_count || 0) > 0;
-    case "feedback":
-      return Number(item.open_feedback_count || 0) > 0;
+      return Number(targets.review_pending_count) > 0;
+    case "saved":
+      return Number(targets.saved_count) > 0;
     case "attention":
       return (
-        derivation === "partially_failed"
-        || derivation === "source_stale"
+        Number(targets.failed_count) > 0
+        || Number(targets.stale_count) > 0
+        || Number(item.open_feedback_count || 0) > 0
         || String(item.source_status || "") === "failed"
         || Boolean(item.active_run?.needs_attention)
         || String(item.active_run?.status || "") === "failed"
@@ -623,11 +665,33 @@ export function matchesDocumentWorkspaceListFilter(
 export function countDocumentWorkspaceListFilters<T extends WorkspaceListItem>(
   items: T[],
 ): Record<DocumentWorkspaceListFilter, number> {
-  const counts = { all: 0, running: 0, review: 0, feedback: 0, attention: 0 };
+  const counts = { all: 0, running: 0, review: 0, saved: 0, attention: 0 };
   for (const [filter] of DOCUMENT_WORKSPACE_LIST_FILTERS) {
     counts[filter] = items.filter((item) => matchesDocumentWorkspaceListFilter(item, filter)).length;
   }
   return counts;
+}
+
+/**
+ * Whether background polling has anything to watch.
+ *
+ * Only `running_count`: a `prepared` target waits for a person, so polling it
+ * would spin forever against work nothing is advancing.
+ */
+export function hasRunningDocumentTargets(items: WorkspaceListItem[]): boolean {
+  return items.some((item) => Number(item.target_summary.running_count) > 0);
+}
+
+/** "1 个进行中 · 2 个已保存" — the row's 整理状态 column, from real counts only. */
+export function formatDocumentTargetSummary(targets: DocumentWorkspaceListTargetSummary): string {
+  const parts: Array<string> = [];
+  if (Number(targets.running_count) > 0) parts.push(`${targets.running_count} 个进行中`);
+  if (Number(targets.prepared_count) > 0) parts.push(`${targets.prepared_count} 个待开始`);
+  if (Number(targets.review_pending_count) > 0) parts.push(`${targets.review_pending_count} 个待审核`);
+  if (Number(targets.saved_count) > 0) parts.push(`${targets.saved_count} 个已保存`);
+  if (Number(targets.failed_count) > 0) parts.push(`${targets.failed_count} 个失败`);
+  if (Number(targets.stale_count) > 0) parts.push(`${targets.stale_count} 个原文已变化`);
+  return parts.length ? parts.join(" · ") : "尚未创建整理目标";
 }
 
 export function sortDocumentWorkspaceListByUpdatedAt<T extends WorkspaceListItem>(items: T[]): T[] {

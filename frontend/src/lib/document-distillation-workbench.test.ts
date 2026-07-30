@@ -110,12 +110,18 @@ test("document-first workspace removes internal identifiers and duplicate approv
   assert.doesNotMatch(pageSource, /source_packet_text/);
   assert.doesNotMatch(pageSource, /model_profile/);
   assert.doesNotMatch(pageSource, /broader_run_status/);
-  assert.match(pageSource, /文档与当前任务|文档知识工作台/);
-  assert.match(detailSource, /概览.*知识审核.*问题反馈.*发布版本/s);
-  assert.match(detailSource, /detail\.current_version && activeRun && detail\.current_version\.run_id !== activeRun\.run_id/);
+  assert.match(pageSource, /文档知识/);
+  // The document page now treats a saved target as work to merge, not as a
+  // direct replacement for the document's current result.
+  assert.match(detailSource, /DocumentTargetMergeDrawer/);
+  assert.match(detailSource, /saveDocumentTargetResult/);
+  assert.match(detailSource, /kind: "save-target"/);
+  assert.doesNotMatch(detailSource, /publishReviewedDocumentVersion/);
   assert.match(reviewSource, /statement_text/);
   assert.match(reviewSource, /pdf_spot_check_passed/);
-  assert.match(reviewSource, /发布.*条已通过知识/);
+  assert.match(reviewSource, /保存后这个目标可以参加合并发布；当前整理结果不变/);
+  assert.match(reviewSource, /kind: "save-target"/);
+  assert.doesNotMatch(reviewSource, /publishReviewedDocumentVersion/);
   assert.doesNotMatch(reviewSource, /selectedApprovalIds|批准所选/);
   assert.equal((reviewSource.match(/data-testid="review-primary-action"/g) ?? []).length, 1);
 });

@@ -73,9 +73,27 @@ export function DocumentTargetQueue({
                 <span className="block truncate text-sm font-medium">{target.objectiveText}</span>
                 <span className="mt-1 flex flex-wrap items-center gap-1.5">
                   {/* Status is a word, never a colour on its own. */}
-                  <Badge variant={target.stale ? "warning" : target.reviewReady ? "success" : "secondary"}>
+                  <Badge
+                    variant={
+                      target.status === "stale" || target.status === "failed"
+                        ? "warning"
+                        : target.status === "saved"
+                          ? "success"
+                          : target.reviewReady
+                            ? "success"
+                            : "secondary"
+                    }
+                    data-testid={`target-queue-status-${target.runId}`}
+                  >
                     {target.statusLabel}
                   </Badge>
+                  {/* Re-saved after the merge that used it: the current 整理结果
+                      still holds the older revision. */}
+                  {target.hasUpdateForMerge ? (
+                    <Badge variant="outline" data-testid={`target-queue-pending-merge-${target.runId}`}>
+                      有更新待合并
+                    </Badge>
+                  ) : null}
                   {selected ? <Badge variant="outline">当前审核</Badge> : null}
                 </span>
                 <span className="mt-1 block text-xs text-muted-foreground">
@@ -85,7 +103,7 @@ export function DocumentTargetQueue({
               {target.stale ? (
                 <div className="mt-1 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
                   <p data-testid={`target-queue-stale-${target.runId}`}>
-                    当前整理结果已变化，这个目标基于旧版本，不能继续审核或发布。
+                    这份原文已经有了新版本，这个目标基于旧原文，不能继续审核、保存或合并。
                   </p>
                   {onDiscardStaleTarget ? (
                     <Button

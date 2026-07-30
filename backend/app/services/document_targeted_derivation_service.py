@@ -49,11 +49,15 @@ TARGETED_NON_TERMINAL = {
 # holding the document hostage until that review finishes is what stopped users
 # from queueing the next objective. `TARGETED_NON_TERMINAL` stays the status
 # write allowlist and must keep `review_pending` in it.
+#
+# `source_stale` is deliberately absent too. It belongs to an *old* source; the
+# whole point of a new source version is that the user can target it, so letting
+# a stale run hold the serial slot would block the document permanently. It
+# stays visible with its disposal hint, it just does not occupy execution.
 TARGETED_EXECUTION_BLOCKING = {
     "prepared",
     "running",
     "partially_failed",
-    "source_stale",
 }
 TARGETED_TERMINAL = {"published", "discarded", "cancelled"}
 TRUSTED_TABLE_STATUS = {"structured"}
@@ -432,20 +436,20 @@ def reviewable_targeted_run(document_id: str, run_id: str) -> dict[str, Any]:
     return manifest
 
 
-def _validate_expected_current(
-    conn: Any,
-    *,
-    document_id: str,
-    expected_current_version_id: str | None,
-) -> None:
+def _read_current_version_id(conn: Any, document_id: str) -> str | None:
+    """The current version, read for *lineage only*.
+
+    Creating or retrying a target is baselined on the source anchor, never on the
+    document's current 整理结果: asserting the latter is what made publishing one
+    target expire every other pending target. The value is still recorded as the
+    creation-time parent so a merge can explain where a target came from.
+    """
     current = fetch_one(
         conn,
-        "SELECT version_id FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current' FOR UPDATE",
+        "SELECT version_id FROM distilled_document_versions WHERE document_id=%s AND lifecycle_status='current'",
         (document_id,),
     )
-    current_id = str((current or {}).get("version_id") or "") or None
-    if current_id != expected_current_version_id:
-        raise ValueError("current_version_conflict")
+    return str((current or {}).get("version_id") or "") or None
 
 
 def create_targeted_derivation(
@@ -459,7 +463,6 @@ def create_targeted_derivation(
     document_ir_hash: str,
     selected_structure_node_ids: list[str],
     model_transmission_authorized: bool,
-    expected_current_version_id: str | None,
     created_by: str,
 ) -> dict[str, Any]:
     objective = str(objective_text or "").strip()
@@ -479,11 +482,8 @@ def create_targeted_derivation(
         or source["document_ir_hash"] != document_ir_hash
     ):
         raise ValueError("targeted_source_stale")
-    _validate_expected_current(
-        conn,
-        document_id=document_id,
-        expected_current_version_id=expected_current_version_id,
-    )
+    # Lineage only — never a CAS. See `_read_current_version_id`.
+    parent_version_id = _read_current_version_id(conn, document_id)
     active = _active_targeted_draft(
         document_id,
         conn=conn,
@@ -546,7 +546,7 @@ def create_targeted_derivation(
             run_dir,
             document_id=document_id,
             logical_source_key=str(document.get("logical_source_key") or ""),
-            parent_version_id=expected_current_version_id,
+            parent_version_id=parent_version_id,
         )
         _atomic_write_json(run_dir / "structural_packet.json", packet)
         _atomic_write_json(run_dir / "structure_map.json", structure)
@@ -562,7 +562,10 @@ def create_targeted_derivation(
                 "document_ir_path": _document_ir_path_for_manifest(source_dir),
                 "objective_text": objective,
                 "objective_hash": objective_hash,
-                "expected_current_version_id": expected_current_version_id,
+                # Creation-time lineage, recorded so a later merge can explain
+                # provenance. It is not a publish baseline and nothing compares
+                # against it.
+                "created_against_version_id": parent_version_id,
                 "prompt_path": "backend/app/llm/prompts/tasks/document_distillation_extract.md",
                 "prompt_hash": str(source_manifest.get("prompt_hash") or ""),
                 "artifact_mode": SCOPE_ARTIFACT_MODE,
@@ -646,16 +649,15 @@ def reauthorize_targeted_derivation(
     *,
     document_id: str,
     run_id: str,
-    expected_current_version_id: str | None,
     reauthorized_by: str,
 ) -> dict[str, Any]:
-    """Rebind only a partially failed draft to the current exact model route."""
+    """Rebind only a partially failed draft to the current exact model route.
+
+    Retry is baselined on the source anchor and the model authorization alone.
+    The old `expected_current_version_id` equality check meant another target's
+    publish permanently locked this one out of retrying.
+    """
     document = get_document(conn, document_id, lock=True)
-    _validate_expected_current(
-        conn,
-        document_id=document_id,
-        expected_current_version_id=expected_current_version_id,
-    )
     source = resolve_current_source_run(conn, document_id, lock=False)
     run_dir = _run_dir(run_id)
     with run_lock(run_dir):
@@ -671,8 +673,6 @@ def reauthorize_targeted_derivation(
             raise ValueError("targeted_reauthorization_not_allowed")
         if not manifest.get("model_transmission_authorized"):
             raise ValueError("model_transmission_not_authorized")
-        if str(manifest.get("expected_current_version_id") or "") != str(expected_current_version_id or ""):
-            raise ValueError("targeted_scope_stale")
         if any(
             str(source.get(source_key) or "") != str(manifest.get(manifest_key) or "")
             for source_key, manifest_key in (

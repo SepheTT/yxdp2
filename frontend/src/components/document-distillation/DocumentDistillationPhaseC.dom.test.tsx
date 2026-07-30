@@ -365,10 +365,8 @@ async function run() {
   const { DocumentContentReview } = await import("./DocumentContentReview");
   const reviewView = render(
     <DocumentContentReview
-      documentId="doc-1"
       runId={runId}
-      currentVersionId={null}
-      onChanged={async () => {}}
+      submit={{ kind: "direct-publish", onDirectPublish: async () => "" }}
     />,
   );
   await waitFor(() => {
