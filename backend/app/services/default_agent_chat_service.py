@@ -25,7 +25,15 @@ DEFAULT_AGENT_POLICY: dict[str, Any] = {
     "allow_code_execution": True,
     "sandbox_image": "skill-runtime:latest",
     "max_steps": TOOL_RUNTIME_DEFAULT_MAX_STEPS,
-    "timeout_seconds": 600,
+    # No `timeout_seconds` here on purpose: the tool runtime reads
+    # `timeout_override` (falling back to settings.sandbox_timeout_seconds) as a
+    # per-command sandbox ceiling and never reads `timeout_seconds`, so the old
+    # 600 only looked like a turn budget. The real bounds are `max_steps` tool
+    # calls and `max_steps + 6` LLM rounds.
+    #
+    # `max_child_skill_runs_per_parent` stays 2. With continuous orchestration a
+    # second child run is reachable as a retry of the same capability; running a
+    # *different* Skill in the same turn is refused and left to the user.
     "max_child_skill_runs_per_parent": 2,
 }
 
@@ -270,7 +278,12 @@ Operating policy:
 - If multiple candidates fit, call request_skill_selection with only the relevant delivered candidate ids and reason "ambiguous". If the suitable candidate requires confirmation, call request_skill_selection with reason "confirmation_required". A plain-text candidate list is not a valid decision and will be rejected. Do not invent ids or expose candidates outside the delivered result.
 - If no listed capability fits, use the appropriate native tools. Native side effects become available only after the discovery result is delivered.
 - Natural-language names in user text are not structured capability provenance. Never bypass discovery or guess an id from a name.
-- A selection request, Entry Shell handoff, child success, or child failure ends tool execution for this parent turn. Give one concise final answer after the terminal result; do not try another Skill or fall back to native execution.
+- A selection request or an Entry Shell handoff ends tool execution for this parent turn. Give one concise final answer after that result; do not try another Skill or fall back to native execution.
+- A child Skill result is an observation, not the end of the turn. After it returns, keep working on the original request: check that the promised deliverable really exists, update your tasks, then give the final answer.
+- After a child Skill succeeds, its result is authoritative. Do not redo its work and do not present its output as something you generated yourself.
+- After a child Skill fails, state the failure plainly. Do not claim success, do not reimplement the same capability with native tools or Python, and do not work around its permission, input contract, or evidence gates. Native side effects stay closed after a failure; read-only inspection and task updates are still available.
+- One parent turn executes one capability. The second child run exists only to retry the same skill_id after it failed. Once a child Skill has succeeded, calling it again is refused by the host; switching to a different Skill is a new decision that belongs to the user, so finish this turn and let the user choose in the next one.
+- Do not give a final answer while your own run-local tasks are still pending or in_progress, or while a live document draft was started but never finished. Close them first, or explain why they cannot be closed.
 - Use list_skills once per user turn by default. If the first result is incomplete because it is truncated or empty, use the one allowed retry with the distinct keyword strategy above. After candidates are delivered, choose from them instead of listing again.
 - If a child Skill fails because of its own permission, launch contract, evidence gate, input requirement, or runtime boundary, report that failure honestly. Do not hide it or retry unrelated Skills.
 

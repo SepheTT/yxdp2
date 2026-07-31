@@ -2362,17 +2362,25 @@ def _default_agent_artifact_exts(tool_result_data: dict) -> set[str]:
     return exts
 
 
-def extract_default_agent_session_files(result: dict) -> list[dict]:
-    """Promote registered child-run files into a stable Chat-facing contract.
+def _default_agent_child_file_sources(trace: dict) -> list[dict]:
+    """Successful child runs whose artifacts were registered, newest contract first.
 
-    Child Skill artifacts are indexed against the child run before the Default
-    Agent writes its final message.  The parent run keeps that terminal result
-    inside ``trace.terminal_result``; without this projection the frontend has
-    no durable signal that the final Chat turn produced session files.
+    ``trace.child_runs`` is written once a child result is returned to the parent
+    loop as an observation. ``trace.terminal_result`` is the older shape, kept for
+    runs recorded before continuous orchestration; only one of them is read.
     """
-    trace = result.get("trace")
-    if not isinstance(trace, dict):
-        return []
+    raw_children = trace.get("child_runs")
+    if isinstance(raw_children, list):
+        sources = [
+            child
+            for child in raw_children
+            if isinstance(child, dict)
+            and str(child.get("capability_outcome") or "") == "success"
+            and str(child.get("status") or "") == "success"
+        ]
+        if sources:
+            return sources
+
     terminal = trace.get("terminal_result")
     if not isinstance(terminal, dict):
         return []
@@ -2381,44 +2389,66 @@ def extract_default_agent_session_files(result: dict) -> list[dict]:
         or str(terminal.get("status") or "") != "success"
     ):
         return []
+    return [terminal]
 
-    child_run_id = str(terminal.get("child_run_id") or "").strip()
-    raw_artifacts = terminal.get("artifacts")
-    artifacts = [item for item in raw_artifacts if isinstance(item, dict)] if isinstance(raw_artifacts, list) else []
-    artifact_by_name: dict[str, dict] = {}
-    for artifact in artifacts:
-        path = _effective_default_agent_artifact_path(artifact)
-        name = Path(path).name if path else str(artifact.get("name") or "").strip()
-        if name:
-            artifact_by_name[name] = artifact
 
-    raw_metas = terminal.get("artifact_metas")
-    metas = [item for item in raw_metas if isinstance(item, dict)] if isinstance(raw_metas, list) else []
+def extract_default_agent_session_files(result: dict) -> list[dict]:
+    """Promote registered child-run files into a stable Chat-facing contract.
+
+    Child Skill artifacts are indexed against the child run before the Default
+    Agent writes its final message. Without this projection the frontend has no
+    durable signal that the final Chat turn produced session files.
+    """
+    trace = result.get("trace")
+    if not isinstance(trace, dict):
+        return []
+
     projected: list[dict] = []
     seen_ids: set[str] = set()
-    for meta in metas:
-        artifact_id = str(meta.get("artifact_id") or "").strip()
-        if (
-            not artifact_id
-            or artifact_id in seen_ids
-            or str(meta.get("source_type") or "") != "job_run"
-        ):
-            continue
-        title = str(meta.get("title") or "").strip() or "生成文件"
-        artifact = artifact_by_name.get(Path(title).name)
-        path = _effective_default_agent_artifact_path(artifact or {})
-        entry = {
-            "artifact_id": artifact_id,
-            "title": title,
-            "source_run_id": child_run_id,
-        }
-        if path:
-            entry["source_artifact_path"] = path
-        size_bytes = (artifact or {}).get("size_bytes")
-        if isinstance(size_bytes, (int, float)):
-            entry["size_bytes"] = int(size_bytes)
-        projected.append(entry)
-        seen_ids.add(artifact_id)
+    for child in _default_agent_child_file_sources(trace):
+        child_run_id = str(child.get("child_run_id") or "").strip()
+        raw_artifacts = child.get("artifacts")
+        artifacts = (
+            [item for item in raw_artifacts if isinstance(item, dict)]
+            if isinstance(raw_artifacts, list)
+            else []
+        )
+        artifact_by_name: dict[str, dict] = {}
+        for artifact in artifacts:
+            path = _effective_default_agent_artifact_path(artifact)
+            name = Path(path).name if path else str(artifact.get("name") or "").strip()
+            if name:
+                artifact_by_name[name] = artifact
+
+        raw_metas = child.get("artifact_metas")
+        metas = (
+            [item for item in raw_metas if isinstance(item, dict)]
+            if isinstance(raw_metas, list)
+            else []
+        )
+        for meta in metas:
+            artifact_id = str(meta.get("artifact_id") or "").strip()
+            if (
+                not artifact_id
+                or artifact_id in seen_ids
+                or str(meta.get("source_type") or "") != "job_run"
+            ):
+                continue
+            title = str(meta.get("title") or "").strip() or "生成文件"
+            artifact = artifact_by_name.get(Path(title).name)
+            path = _effective_default_agent_artifact_path(artifact or {})
+            entry = {
+                "artifact_id": artifact_id,
+                "title": title,
+                "source_run_id": child_run_id,
+            }
+            if path:
+                entry["source_artifact_path"] = path
+            size_bytes = (artifact or {}).get("size_bytes")
+            if isinstance(size_bytes, (int, float)):
+                entry["size_bytes"] = int(size_bytes)
+            projected.append(entry)
+            seen_ids.add(artifact_id)
     return projected
 
 
@@ -3474,6 +3504,13 @@ async def _handle_default_agent_turn(
             )
             skip_projection = True
         elif run_status.strip().lower() == "cancelled":
+            # A cancelled run commonly has no ordinary output.  Do not let the
+            # generic success fallback below tell the user it completed.
+            projected_answer = {
+                "assistant_text": "已取消，已停止后续执行。",
+                "projected": False,
+            }
+            skip_projection = True
             live_preview_terminal_event = _default_agent_live_preview_terminal_event(
                 last_live_document_preview,
                 phase="cancelled",

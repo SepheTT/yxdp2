@@ -295,12 +295,15 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertNotEqual(child_conn, host_conn)
         self.assertEqual(dispatch_ctx.emit.call_count, 2)
         self.assertNotIn("artifact_metas", result.payload)
-        from app.services.deep_agent_tool_runtime_service import _project_terminal_child_result
+        # Child success is an observation, not a terminal result.
+        self.assertNotIn("terminal", result.payload)
+        self.assertEqual(result.payload["capability_outcome"], "success")
 
-        projected = _project_terminal_child_result(result.payload)
-        self.assertIn("raw.pptx", projected["output"])
-        self.assertIn("已生成", projected["output"])
-        self.assertNotIn("已生成并登记", projected["output"])
+        from app.services.deep_agent_tool_runtime_service import _child_run_trace_snapshot
+
+        snapshot = _child_run_trace_snapshot(result.payload)
+        self.assertEqual([a["name"] for a in snapshot["artifacts"]], ["raw.pptx"])
+        self.assertNotIn("artifact_metas", snapshot)
 
     @patch(
         "app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session",
@@ -362,12 +365,14 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertNotIn("artifact_metas", result.payload)
         mock_bridge.assert_called_once()
 
-        from app.services.deep_agent_tool_runtime_service import _project_terminal_child_result
+        from app.services.deep_agent_tool_runtime_service import _child_run_trace_snapshot
 
-        projected = _project_terminal_child_result(result.payload)
-        self.assertIn("raw-failed-bridge.pptx", projected["output"])
-        self.assertIn("已生成", projected["output"])
-        self.assertNotIn("已生成并登记", projected["output"])
+        snapshot = _child_run_trace_snapshot(result.payload)
+        self.assertEqual(
+            [a["name"] for a in snapshot["artifacts"]], ["raw-failed-bridge.pptx"]
+        )
+        # A failed bridge must never look like a registered artifact.
+        self.assertNotIn("artifact_metas", snapshot)
 
     @patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", return_value=[])
     @patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value={"output": "child ok"})
@@ -418,7 +423,7 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
     @patch("app.services.general_task_service.run_skill_sync", side_effect=RuntimeError("LLM returned empty response"))
     @patch("app.services.tool_runtime.orchestration_tools.get_conn")
     @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
-    def test_run_skill_failure_terminal_payload_keeps_child_facts(
+    def test_run_skill_failure_returns_observation_and_keeps_child_facts(
         self,
         mock_fetch_one,
         mock_get_conn,
@@ -462,7 +467,11 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertFalse(result.payload["ok"])
         self.assertEqual(result.payload["status"], "failed")
         self.assertTrue(result.payload["child_run_id"])
-        self.assertEqual(result.payload["terminal_reason"], "child_skill_failed")
+        # A failed child no longer ends the parent turn; it comes back as an
+        # observation the parent must report honestly.
+        self.assertNotIn("terminal", result.payload)
+        self.assertNotIn("terminal_reason", result.payload)
+        self.assertEqual(result.payload["capability_outcome"], "failed")
         self.assertEqual(result.payload["error_summary"], "LLM returned empty response")
         self.assertNotIn("artifacts", result.payload)
         self.assertNotIn("artifact_metas", result.payload)
@@ -549,6 +558,174 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
 
         self.assertFalse(result.payload["ok"])
         self.assertEqual(result.payload["code"], "child_run_budget_exceeded")
+        # No child has run yet, so ending the turn here loses nothing.
+        self.assertTrue(result.payload["terminal"])
+
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
+    def test_child_budget_after_an_executed_capability_does_not_end_the_turn(
+        self, mock_fetch_one
+    ) -> None:
+        def fake_fetch_one(_conn, query, _params=None):
+            if "FROM skills s" in query:
+                return {"skill_id": "sk-child", "skill_name": "Child Skill"}
+            if "FROM skill_installs" in query:
+                return None
+            if "FROM skill_versions" in query:
+                return {
+                    "skill_id": "sk-child",
+                    "skill_version_id": "sv-child",
+                    "runtime_mode": "default",
+                }
+            return None
+
+        mock_fetch_one.side_effect = fake_fetch_one
+        dispatch_ctx = _dispatch_ctx(host_conn=object())
+        dispatch_ctx.capability_decision_state.capability_executed = True
+        dispatch_ctx.orchestration_state.max_child_runs = 2
+        dispatch_ctx.orchestration_state.child_runs_started = 2
+
+        result = self._executor(dispatch_ctx=dispatch_ctx)(
+            {"skill_id": "sk-child", "input_text": "do child work"}
+        )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual(result.payload["code"], "child_run_budget_exceeded")
+        # A child observation already exists; the parent must still answer.
+        self.assertNotIn("terminal", result.payload)
+
+    def test_switching_capability_after_one_executed_child_is_refused_without_ending_turn(
+        self,
+    ) -> None:
+        dispatch_ctx = _dispatch_ctx(host_conn=object())
+        state = dispatch_ctx.capability_decision_state
+        state.enabled = True
+        state.record_capability_execution(skill_id="sk-first", outcome="success")
+
+        with patch("app.services.tool_runtime.orchestration_tools.fetch_one") as mock_fetch_one:
+            result = self._executor(dispatch_ctx=dispatch_ctx)(
+                {"skill_id": "sk-other", "input_text": "run a different capability"}
+            )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual(result.payload["code"], "capability_change_requires_user_selection")
+        self.assertNotIn("terminal", result.payload)
+        self.assertFalse(state.terminal)
+        # Refused before any resolution or child reservation.
+        mock_fetch_one.assert_not_called()
+        self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 0)
+
+    def test_rerunning_a_succeeded_capability_is_refused_before_any_child_work(self) -> None:
+        dispatch_ctx = _dispatch_ctx(host_conn=object())
+        state = dispatch_ctx.capability_decision_state
+        state.enabled = True
+        state.record_capability_execution(skill_id="sk-child", outcome="success")
+
+        with patch(
+            "app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result"
+        ) as mock_resolve, patch(
+            "app.services.tool_runtime.orchestration_tools.revalidate_delivered_candidates"
+        ) as mock_revalidate, patch(
+            "app.services.general_task_service.run_skill_sync"
+        ) as mock_run_skill_sync, patch(
+            "app.services.tool_runtime.orchestration_tools.fetch_one"
+        ) as mock_fetch_one:
+            result = self._executor(dispatch_ctx=dispatch_ctx)(
+                {"skill_id": "sk-child", "input_text": "run it again"}
+            )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual(result.payload["code"], "capability_already_executed_successfully")
+        # Non-terminal: the parent still has to finish and answer.
+        self.assertNotIn("terminal", result.payload)
+        self.assertFalse(state.terminal)
+        # No resolution, no revalidation, no child reservation, no execution.
+        mock_resolve.assert_not_called()
+        mock_revalidate.assert_not_called()
+        mock_run_skill_sync.assert_not_called()
+        mock_fetch_one.assert_not_called()
+        self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 0)
+        self.assertEqual(state.capability_outcome, "success")
+
+    @patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", return_value=[])
+    @patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value={"output": "retry ok"})
+    @patch("app.services.tool_runtime.orchestration_tools.validate_launch_input_files")
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.tool_runtime.orchestration_tools.get_conn")
+    @patch("app.services.tool_runtime.orchestration_tools.fetch_one")
+    def test_same_capability_retry_after_failure_still_executes(
+        self,
+        mock_fetch_one,
+        mock_get_conn,
+        mock_run_skill_sync,
+        _mock_validate,
+        _mock_build_result,
+        _mock_bridge,
+    ) -> None:
+        child_conn = MagicMock(name="child_conn")
+        mock_get_conn.return_value = _ConnCM(child_conn)
+        mock_fetch_one.return_value = {"status": "success", "error_text": None}
+        mock_run_skill_sync.return_value = {
+            "run_id": "child-retry",
+            "status": "success",
+            "output": "retry ok",
+            "artifacts": [],
+            "warnings": [],
+        }
+
+        dispatch_ctx = _dispatch_ctx(host_conn=object())
+        # The first child run already happened and failed, so it consumed the
+        # first of the two declared slots.
+        dispatch_ctx.orchestration_state.max_child_runs = 2
+        dispatch_ctx.orchestration_state.child_runs_started = 1
+        state = dispatch_ctx.capability_decision_state
+        state.enabled = True
+        state.set_current_round(1)
+        state.record_pending([
+            {
+                "skill_id": "sk-child",
+                "skill_name": "Child Skill",
+                "resolved_version_id": "version-sk-child",
+                "can_auto_select": True,
+                "execution_route": "child_run",
+            }
+        ])
+        state.deliver_pending_for_round(2)
+        state.record_capability_execution(skill_id="sk-child", outcome="failed")
+
+        projection = {"sk-child": _capability_item("sk-child", can_auto_select=True)}
+        with patch(
+            "app.services.tool_runtime.orchestration_tools.revalidate_delivered_candidates",
+            return_value=(projection, [projection["sk-child"]]),
+        ), patch(
+            "app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result",
+            return_value=MagicMock(
+                row={
+                    "skill_id": "sk-child",
+                    "skill_name": "Child Skill",
+                    "version": {
+                        "skill_id": "sk-child",
+                        "skill_version_id": "version-sk-child",
+                        "runtime_mode": "default",
+                    },
+                }
+            ),
+        ):
+            result = self._executor(dispatch_ctx=dispatch_ctx)(
+                {"skill_id": "sk-child", "input_text": "retry the same capability"}
+            )
+
+        self.assertTrue(result.payload["ok"])
+        self.assertEqual(result.payload["capability_outcome"], "success")
+        self.assertNotIn("terminal", result.payload)
+        mock_run_skill_sync.assert_called_once()
+        # The retry consumed the *second* slot, not the first one again.
+        self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 2)
+        self.assertEqual(
+            dispatch_ctx.orchestration_state.snapshot()["remaining_child_runs"], 0
+        )
+        # A successful retry flips the outcome and reopens native finalization.
+        self.assertEqual(state.capability_outcome, "success")
+        self.assertIsNone(state.native_path_guard_payload())
 
     @patch("app.services.capability_library_service.list_capability_library")
     def test_list_skills_excludes_default_agent_substrate(self, mock_library) -> None:

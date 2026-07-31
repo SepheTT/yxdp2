@@ -39,6 +39,9 @@ _ASCII_CJK_BOUNDARY = re.compile(
 # producing a silently cut CTA.
 CAPABILITY_DISCOVERY_MAX_CANDIDATES = 20
 
+CAPABILITY_CHANGE_CODE = "capability_change_requires_user_selection"
+CAPABILITY_ALREADY_EXECUTED_CODE = "capability_already_executed_successfully"
+
 HOST_PRE_DISPATCH_DECISION_SOURCE = "host_pre_dispatch_multiple_candidates"
 HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON = "host_pre_dispatch_selection_required"
 HOST_PRE_DISPATCH_SELECTION_WARNING = "capability_decision_host_pre_dispatch_selection"
@@ -137,6 +140,29 @@ def _terminal_result(dispatch_ctx: Any, payload: dict[str, Any], *, reason: str)
     return ToolDispatchResult(payload)
 
 
+def _capability_observation_result(
+    dispatch_ctx: Any,
+    payload: dict[str, Any],
+    *,
+    skill_id: str,
+    outcome: str,
+) -> ToolDispatchResult:
+    """Return a finished child run to the parent loop as an observation.
+
+    Success and non-cancelled failure are both facts the parent must see and act
+    on, not the end of the turn. The decision state still records the execution
+    so the guards can keep native side effects closed after a failure.
+    """
+    dispatch_ctx.capability_decision_state.record_capability_execution(
+        skill_id=skill_id,
+        outcome=outcome,
+    )
+    payload.pop("terminal", None)
+    payload.pop("terminal_reason", None)
+    payload["capability_outcome"] = outcome
+    return ToolDispatchResult(payload)
+
+
 def _load_child_terminal_snapshot(conn: Any, child_run_id: str) -> dict[str, Any]:
     if not child_run_id:
         return {}
@@ -177,6 +203,42 @@ def _child_failure_payload(
         }
     )
     return payload
+
+
+def _child_exception_result(
+    dispatch_ctx: Any,
+    *,
+    child_run_id: str,
+    skill_id: str,
+    skill_name: str,
+    error: BaseException,
+) -> ToolDispatchResult:
+    """Project a child run that raised after it was already started.
+
+    The persisted child row is the authority on what happened, so cancellation
+    still terminates the turn while an ordinary failure comes back as an
+    observation the parent must report.
+    """
+    try:
+        with get_conn() as failure_conn:
+            child_snapshot = _load_child_terminal_snapshot(failure_conn, child_run_id)
+    except Exception:  # noqa: BLE001
+        child_snapshot = {}
+    payload = _child_failure_payload(
+        child_run_id=child_run_id,
+        skill_id=skill_id,
+        skill_name=skill_name,
+        error=error,
+        snapshot=child_snapshot,
+    )
+    if str(payload.get("status") or "") == "cancelled":
+        return _terminal_result(dispatch_ctx, payload, reason="child_skill_failed")
+    return _capability_observation_result(
+        dispatch_ctx,
+        payload,
+        skill_id=skill_id,
+        outcome="failed",
+    )
 
 
 def _structured_target_from_audit_context(run_ctx: Any) -> dict[str, str] | None:
@@ -804,6 +866,31 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         ),
                         reason="requested_skill_target_mismatch",
                     )
+                if decision.enabled and decision.capability_executed:
+                    # The second child slot exists for exactly one case: retrying
+                    # the same capability after it failed. Both other shapes are
+                    # refused here — before resolution and before a child run is
+                    # reserved — and stay non-terminal, because the parent still
+                    # owes the user a final answer.
+                    if decision.first_child_skill_id and decision.first_child_skill_id != skill_id:
+                        # Switching capability is a new decision that belongs to
+                        # the user, not something this turn may take on its own.
+                        return ToolDispatchResult(
+                            _error_payload(
+                                "本轮已执行过一个能力，更换能力需要由用户在下一轮选择",
+                                code=CAPABILITY_CHANGE_CODE,
+                            )
+                        )
+                    if decision.capability_outcome == "success":
+                        # A successful child result is authoritative. Running it
+                        # again would duplicate its side effects and its output.
+                        return ToolDispatchResult(
+                            _error_payload(
+                                "该能力本轮已执行成功，其结果就是最终结果，不能重复执行；"
+                                "请基于已有结果完成剩余步骤并作答",
+                                code=CAPABILITY_ALREADY_EXECUTED_CODE,
+                            )
+                        )
                 target_source = str(target.get("source") or "") if isinstance(target, dict) else ""
                 target_matches = bool(target and target.get("skill_id") == skill_id)
                 # A `requested` target is this turn's hard binding. A `default`
@@ -944,9 +1031,15 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                 try:
                     ordinal = dispatch_ctx.orchestration_state.reserve_child_run()
                 except ValueError as exc:
+                    budget_payload = _error_payload(str(exc), code="child_run_budget_exceeded")
+                    if decision.capability_executed:
+                        # A child already produced an observation this turn.
+                        # Ending here would discard it together with the honest
+                        # answer the parent still owes the user.
+                        return ToolDispatchResult(budget_payload)
                     return _terminal_result(
                         dispatch_ctx,
-                        _error_payload(str(exc), code="child_run_budget_exceeded"),
+                        budget_payload,
                         reason="child_run_budget_exceeded",
                     )
 
@@ -1073,10 +1166,19 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         "budget": dispatch_ctx.orchestration_state.snapshot(),
                     },
                 )
-                return _terminal_result(
+                if child_status == "cancelled":
+                    # Cancellation is the user stopping the turn, not an
+                    # observation to keep working from.
+                    return _terminal_result(
+                        dispatch_ctx,
+                        response,
+                        reason="child_skill_failed",
+                    )
+                return _capability_observation_result(
                     dispatch_ctx,
                     response,
-                    reason="child_skill_success" if response.get("ok") else "child_skill_failed",
+                    skill_id=str(row.get("skill_id") or skill_id),
+                    outcome="success" if child_ok else "failed",
                 )
             except ValueError as exc:
                 if child_run_id:
@@ -1095,24 +1197,12 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             "budget": dispatch_ctx.orchestration_state.snapshot(),
                         },
                     )
-                    try:
-                        with get_conn() as failure_conn:
-                            child_snapshot = _load_child_terminal_snapshot(
-                                failure_conn,
-                                child_run_id,
-                            )
-                    except Exception:
-                        child_snapshot = {}
-                    return _terminal_result(
+                    return _child_exception_result(
                         dispatch_ctx,
-                        _child_failure_payload(
-                            child_run_id=child_run_id,
-                            skill_id=child_skill_id,
-                            skill_name=child_skill_name,
-                            error=exc,
-                            snapshot=child_snapshot,
-                        ),
-                        reason="child_skill_failed",
+                        child_run_id=child_run_id,
+                        skill_id=child_skill_id,
+                        skill_name=child_skill_name,
+                        error=exc,
                     )
                 return _terminal_result(
                     dispatch_ctx,
@@ -1136,24 +1226,12 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             "budget": dispatch_ctx.orchestration_state.snapshot(),
                         },
                     )
-                    try:
-                        with get_conn() as failure_conn:
-                            child_snapshot = _load_child_terminal_snapshot(
-                                failure_conn,
-                                child_run_id,
-                            )
-                    except Exception:
-                        child_snapshot = {}
-                    return _terminal_result(
+                    return _child_exception_result(
                         dispatch_ctx,
-                        _child_failure_payload(
-                            child_run_id=child_run_id,
-                            skill_id=child_skill_id,
-                            skill_name=child_skill_name,
-                            error=exc,
-                            snapshot=child_snapshot,
-                        ),
-                        reason="child_skill_failed",
+                        child_run_id=child_run_id,
+                        skill_id=child_skill_id,
+                        skill_name=child_skill_name,
+                        error=exc,
                     )
                 return _terminal_result(
                     dispatch_ctx,

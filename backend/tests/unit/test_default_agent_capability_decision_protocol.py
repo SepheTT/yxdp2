@@ -1340,5 +1340,97 @@ class CapabilityDiscoveryCeilingTests(unittest.TestCase):
         self.assertEqual(submitted[0]["candidate_ids"], ids[:2])
 
 
+class ExecutedCapabilityGuardTests(unittest.TestCase):
+    """Once a capability ran, its outcome — not the discovery phase — rules.
+
+    The Q1 invariant: after a failed child run no ``list_skills`` transition may
+    reopen native side effects, while read-only inspection and task bookkeeping
+    stay available so the turn can close out honestly.
+    """
+
+    def _failed_state(self, *, requested: bool = False) -> CapabilityDecisionState:
+        state = CapabilityDecisionState(enabled=True)
+        if requested:
+            state.set_frozen_target(
+                {
+                    "source": "requested",
+                    "skill_id": "skill-1",
+                    "skill_version_id": "version-skill-1",
+                }
+            )
+        else:
+            state.set_current_round(1)
+            state.record_pending([_snapshot("skill-1")])
+            state.deliver_pending_for_round(2)
+        state.record_capability_execution(skill_id="skill-1", outcome="failed")
+        return state
+
+    def _assert_locked(self, state: CapabilityDecisionState, label: str) -> None:
+        blocked = state.requested_target_guard_payload() or state.native_path_guard_payload()
+        self.assertIsNotNone(blocked, f"native side effects unlocked after failure: {label}")
+        self.assertEqual(
+            blocked["code"],
+            "capability_execution_failed_native_locked",
+            f"wrong lock reason for {label}",
+        )
+        # Read-only inspection / task bookkeeping must stay open.
+        self.assertIsNone(state.execution_path_guard_payload(), label)
+        self.assertTrue(state.execution_path_resolved(), label)
+
+    def test_failed_auto_select_child_locks_native_side_effects(self) -> None:
+        self._assert_locked(self._failed_state(), "delivered/auto-select")
+
+    def test_failed_hard_bound_child_locks_native_side_effects(self) -> None:
+        self._assert_locked(self._failed_state(requested=True), "hard-bound")
+
+    def test_no_later_discovery_transition_reopens_native_after_failure(self) -> None:
+        # Regression: an empty second discovery lands in `delivered` with an empty
+        # candidate set, which used to satisfy the plain phase check and silently
+        # unlock native execution after a failed child.
+        for label, mutate in (
+            ("pending", lambda s: s.record_pending([_snapshot("skill-2")])),
+            ("failed", lambda s: s.record_discovery_failure()),
+            (
+                "delivered-empty",
+                lambda s: (s.record_pending([]), s.deliver_pending_for_round(s.current_round + 1)),
+            ),
+            (
+                "delivered-non-empty",
+                lambda s: (
+                    s.record_pending([_snapshot("skill-2")]),
+                    s.deliver_pending_for_round(s.current_round + 1),
+                ),
+            ),
+        ):
+            with self.subTest(phase=label):
+                state = self._failed_state()
+                state.set_current_round(state.current_round + 1)
+                mutate(state)
+                self._assert_locked(state, label)
+
+    def test_successful_child_reopens_native_side_effects(self) -> None:
+        for requested in (False, True):
+            with self.subTest(requested=requested):
+                state = self._failed_state(requested=requested)
+                # A same-capability retry that succeeds flips the outcome.
+                state.record_capability_execution(skill_id="skill-1", outcome="success")
+                self.assertIsNone(state.requested_target_guard_payload())
+                self.assertIsNone(state.native_path_guard_payload())
+                self.assertIsNone(state.execution_path_guard_payload())
+
+    def test_execution_recording_is_inert_when_protocol_disabled(self) -> None:
+        state = CapabilityDecisionState(enabled=False)
+        state.record_capability_execution(skill_id="skill-1", outcome="failed")
+        self.assertFalse(state.capability_executed)
+        self.assertIsNone(state.native_path_guard_payload())
+
+    def test_first_child_skill_id_is_recorded_once(self) -> None:
+        state = CapabilityDecisionState(enabled=True)
+        state.record_capability_execution(skill_id="skill-1", outcome="failed")
+        state.record_capability_execution(skill_id="skill-2", outcome="success")
+        self.assertEqual(state.first_child_skill_id, "skill-1")
+        self.assertEqual(state.capability_outcome, "success")
+
+
 if __name__ == "__main__":
     unittest.main()

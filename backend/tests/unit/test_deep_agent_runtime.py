@@ -2925,7 +2925,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_default_agent_child_failure_skips_terminal_summary_llm_round(
+    def test_default_agent_child_failure_is_observed_and_locks_native_side_effects(
         self,
         mock_settings,
         mock_call_llm,
@@ -2975,8 +2975,39 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
-            mock_call_llm.side_effect = AssertionError("terminal child failure must not call the LLM")
-            mock_create_session.side_effect = AssertionError("parent sandbox must not start after child failure")
+            # The child failure comes back as an observation, so the parent keeps
+            # running: it may inspect and close out its tasks, but every native
+            # side effect stays locked.
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("task_create", {"subject": "生成 PPT"}, call_id="c1"),
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call(
+                            "write_file",
+                            {"path": "/output/fallback.pptx", "content": "native redo"},
+                            call_id="c2",
+                        ),
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call(
+                            "task_update",
+                            {"task_id": "1", "status": "completed"},
+                            call_id="c3",
+                        ),
+                    ],
+                },
+                {"content": "子技能 PPT Skill 执行失败，未能生成文件。", "tool_calls": []},
+            ]
+            mock_create_session.return_value = _FakeToolRuntimeSession()
             with patch(
                 "app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result",
                 return_value=SimpleNamespace(row=child_row),
@@ -3017,7 +3048,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                     system_prompt="system",
                     user_input="create a presentation",
                     bound_files=[],
-                    agent_policy={"max_steps": 6, "orchestration_tools_enabled": True},
+                    agent_policy={"max_steps": 6, "orchestration_tools_enabled": True, "task_tools_enabled": True},
                     version_meta={
                         "skill_id": DEFAULT_AGENT_SKILL_ID,
                         "skill_version_id": DEFAULT_AGENT_VERSION_ID,
@@ -3034,15 +3065,29 @@ class TestToolRuntimeRunner(unittest.TestCase):
                     progress_callback=events.append,
                 )
 
+        # Parent turn continued (4 LLM rounds) but still ends failed with the
+        # child's own error — a failure is never laundered into success.
+        self.assertEqual(mock_call_llm.call_count, 4)
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["error"], "LLM returned empty response")
-        self.assertIn("PPT Skill", result["output"])
-        self.assertIn("状态：failed", result["output"])
-        self.assertNotIn("Python", result["output"])
-        self.assertEqual(result["trace"]["terminal_result"]["status"], "failed")
+        self.assertIn("child_skill_failure_observed", result["warnings"])
         self.assertNotIn("completed", [event["event_type"] for event in events])
-        mock_call_llm.assert_not_called()
-        mock_create_session.assert_not_called()
+
+        child_runs = result["trace"]["child_runs"]
+        self.assertEqual(len(child_runs), 1)
+        self.assertEqual(child_runs[0]["capability_outcome"], "failed")
+        self.assertEqual(child_runs[0]["skill_id"], "ppt-skill")
+        self.assertEqual(child_runs[0]["error_summary"], "LLM returned empty response")
+        self.assertNotIn("artifacts", child_runs[0])
+        self.assertNotIn("terminal_result", result["trace"])
+
+        steps = {step.get("tool"): step for step in result["trace"]["steps"]}
+        # Native side effect refused with its own code, not the discovery code.
+        self.assertIn("capability_execution_failed_native_locked", steps["write_file"]["result_preview"])
+        # Read-only/run-state bookkeeping stayed available.
+        self.assertIn('"ok": true', steps["task_create"]["result_preview"].lower())
+        self.assertIn('"ok": true', steps["task_update"]["result_preview"].lower())
+        self.assertEqual(steps["child_result_observed"]["status"], "failed")
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
@@ -3050,7 +3095,154 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
-    def test_default_agent_child_success_skips_terminal_summary_llm_round(
+    def test_default_agent_child_cancelled_terminates_parent_without_continuation(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        """Cancellation is the user stopping the turn, never an observation."""
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import (
+            DEFAULT_AGENT_RUNTIME_ADAPTER,
+            DEFAULT_AGENT_SKILL_ID,
+            DEFAULT_AGENT_VERSION_ID,
+        )
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        child_conn = MagicMock(name="child_conn")
+        child_cm = MagicMock()
+        child_cm.__enter__.return_value = child_conn
+        child_cm.__exit__.return_value = False
+        child_row = {
+            "skill_id": "ppt-skill",
+            "skill_name": "PPT Skill",
+            "version": {
+                "skill_id": "ppt-skill",
+                "skill_version_id": "ppt-version",
+                "runtime_mode": "deep_agent",
+                "runtime_status": "ready",
+            },
+        }
+        requested_target = {
+            "source": "requested",
+            "skill_id": "ppt-skill",
+            "skill_version_id": "ppt-version",
+            "skill_name": "PPT Skill",
+        }
+        events: list[dict] = []
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_call_llm.side_effect = AssertionError("a cancelled child must not start a parent round")
+            mock_create_session.side_effect = AssertionError("parent sandbox must not start after cancellation")
+            with patch(
+                "app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result",
+                return_value=SimpleNamespace(row=child_row),
+            ), patch(
+                "app.services.tool_runtime.orchestration_tools._project_capabilities",
+                return_value={
+                    "ppt-skill": {
+                        "skill_id": "ppt-skill",
+                        "display": {"name": "PPT Skill", "description": "Create PPT"},
+                        "availability": {
+                            "can_launch": True,
+                            "can_auto_select": True,
+                            "reason": None,
+                            "auto_select_reason": None,
+                        },
+                        "resolved_version_id": "ppt-version",
+                        "execution_route": "child_run",
+                        "launch_contract": {},
+                        "output_object_types": ["file"],
+                    }
+                },
+            ), patch(
+                "app.services.general_task_service.run_skill_sync",
+                return_value={
+                    "run_id": "child-cancelled",
+                    "status": "cancelled",
+                    "error": "user_stop",
+                    "output": "partial output",
+                    "runtime_mode": "deep_agent",
+                    "artifacts": [{"name": "partial.pptx", "path": "partial.pptx"}],
+                    "warnings": ["cancelled"],
+                },
+            ), patch(
+                "app.services.tool_runtime.orchestration_tools.get_conn",
+                return_value=child_cm,
+            ), patch(
+                "app.services.tool_runtime.orchestration_tools.fetch_one",
+                return_value={"status": "cancelled", "error_text": "user_stop"},
+            ), patch(
+                "app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session"
+            ) as bridge_artifacts:
+                result = run_tool_runtime_agent(
+                    run_id="run-default-agent-child-cancelled",
+                    system_prompt="system",
+                    user_input="create a presentation",
+                    bound_files=[],
+                    agent_policy={"max_steps": 6, "orchestration_tools_enabled": True, "task_tools_enabled": True},
+                    version_meta={
+                        "skill_id": DEFAULT_AGENT_SKILL_ID,
+                        "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                        "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                        "bundle_root_path": "/bundle",
+                    },
+                    run_tool_context=RunToolContext.from_run(
+                        run_id="run-default-agent-child-cancelled",
+                        user_id="member-1",
+                        role="member",
+                        audit_source_context={
+                            "structured_skill_target": requested_target,
+                            "chat_session_id": "session-cancelled",
+                        },
+                    ),
+                    host_conn=_NoCancelHostConn(),
+                    progress_callback=events.append,
+                )
+
+        # Cancelled goes straight to the parent terminal state.
+        self.assertEqual(result["status"], "cancelled")
+        self.assertEqual(result["error"], "user_stop")
+        mock_call_llm.assert_not_called()
+        mock_create_session.assert_not_called()
+        bridge_artifacts.assert_not_called()
+        self.assertNotIn("completed", [event["event_type"] for event in events])
+
+        # Not an observation: no child_runs record, no continuation prompt.
+        self.assertNotIn("child_runs", result["trace"])
+        self.assertNotIn(
+            "child_result_observed",
+            [step.get("tool") for step in result["trace"]["steps"]],
+        )
+        # Partial artifacts are never projected out of a cancelled child.
+        self.assertEqual(result["artifacts"], [])
+        terminal = result["trace"]["terminal_result"]
+        self.assertEqual(terminal["status"], "cancelled")
+        self.assertEqual(terminal["terminal_reason"], "child_skill_failed")
+        self.assertNotIn("artifacts", terminal)
+        self.assertNotIn("artifact_metas", terminal)
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_child_success_is_observed_and_parent_continues(
         self,
         mock_settings,
         mock_call_llm,
@@ -3088,6 +3280,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             "skill_name": "PPT Skill",
         }
         events: list[dict] = []
+        messages_by_round: list[list[dict]] = []
 
         def run_child(*_args, **kwargs):
             return {
@@ -3117,8 +3310,43 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
-            mock_call_llm.side_effect = AssertionError("terminal child success must not call the LLM")
-            mock_create_session.side_effect = AssertionError("parent sandbox must not start after child success")
+            # The child result is an observation: the parent keeps its own tools
+            # and finishes the remaining steps of the original request.
+            def llm_side_effect(messages, _tools, **_kwargs):
+                messages_by_round.append(deepcopy(messages))
+                responses = [
+                    {
+                        "content": "",
+                        "tool_calls": [
+                            _tool_call("task_create", {"subject": "核对 PPT 产物"}, call_id="c1"),
+                        ],
+                    },
+                    {
+                        "content": "",
+                        "tool_calls": [
+                            _tool_call(
+                                "write_file",
+                                {"path": "/output/handover.md", "content": "# 交付说明"},
+                                call_id="c2",
+                            ),
+                        ],
+                    },
+                    {
+                        "content": "",
+                        "tool_calls": [
+                            _tool_call(
+                                "task_update",
+                                {"task_id": "1", "status": "completed"},
+                                call_id="c3",
+                            ),
+                        ],
+                    },
+                    {"content": "PPT 已由子技能生成，并补充了交付说明。", "tool_calls": []},
+                ]
+                return responses[len(messages_by_round) - 1]
+
+            mock_call_llm.side_effect = llm_side_effect
+            mock_create_session.return_value = _FakeToolRuntimeSession()
             with patch(
                 "app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result",
                 return_value=SimpleNamespace(row=child_row),
@@ -3162,7 +3390,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                     system_prompt="system",
                     user_input="create a presentation",
                     bound_files=[],
-                    agent_policy={"max_steps": 6, "orchestration_tools_enabled": True},
+                    agent_policy={"max_steps": 6, "orchestration_tools_enabled": True, "task_tools_enabled": True},
                     version_meta={
                         "skill_id": DEFAULT_AGENT_SKILL_ID,
                         "skill_version_id": DEFAULT_AGENT_VERSION_ID,
@@ -3182,25 +3410,148 @@ class TestToolRuntimeRunner(unittest.TestCase):
                     progress_callback=events.append,
                 )
 
+        self.assertEqual(mock_call_llm.call_count, 4)
+        first_parent_messages = messages_by_round[0]
+        self.assertTrue(any(
+            message.get("role") == "user"
+            and "已执行子技能返回的事实数据" in str(message.get("content"))
+            for message in first_parent_messages
+        ))
+        self.assertFalse(any(message.get("role") == "tool" for message in first_parent_messages))
+        self.assertFalse(any(message.get("tool_calls") for message in first_parent_messages))
         self.assertEqual(result["status"], "success")
-        self.assertIn("PPT Skill", result["output"])
-        self.assertIn("summer-intro.pptx", result["output"])
-        self.assertIn("已生成并登记", result["output"])
-        self.assertNotIn("create_rich_artifact", result["output"])
-        self.assertNotIn("terminal_child_success_projected", result["warnings"])
-        self.assertEqual(result["trace"]["terminal_result"]["status"], "success")
+        # The final answer is the parent's, written after observing the child.
+        self.assertEqual(result["output"], "PPT 已由子技能生成，并补充了交付说明。")
+
+        child_runs = result["trace"]["child_runs"]
+        self.assertEqual(len(child_runs), 1)
+        self.assertEqual(child_runs[0]["capability_outcome"], "success")
+        self.assertTrue(child_runs[0]["child_run_id"])
         self.assertEqual(
-            result["trace"]["steps"][-1]["tool"],
-            "terminal_child_result_projection",
+            [artifact["name"] for artifact in child_runs[0]["artifacts"]],
+            ["summer-intro.pptx"],
         )
+        self.assertEqual(
+            [meta["artifact_id"] for meta in child_runs[0]["artifact_metas"]],
+            ["art-1"],
+        )
+        # Strict allowlist: no child output / input / warnings leak into the parent.
+        self.assertEqual(
+            set(child_runs[0]),
+            {
+                "child_run_id",
+                "skill_id",
+                "skill_name",
+                "status",
+                "capability_outcome",
+                "artifacts",
+                "artifact_metas",
+            },
+        )
+        self.assertNotIn("terminal_result", result["trace"])
+
+        steps = {step.get("tool"): step for step in result["trace"]["steps"]}
+        self.assertEqual(steps["child_result_observed"]["status"], "success")
+        # Native side effects are open again after a successful capability.
+        self.assertIn('"ok": true', steps["write_file"]["result_preview"].lower())
         bridge_artifacts.assert_called_once()
         completed_events = [
             event for event in events if event["event_type"] == "completed"
         ]
         self.assertEqual(len(completed_events), 1)
         self.assertEqual(completed_events[0]["status"], "done")
-        mock_call_llm.assert_not_called()
-        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_default_agent_final_gate_nudges_twice_then_projects_failure_keeping_artifacts(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import (
+            DEFAULT_AGENT_RUNTIME_ADAPTER,
+            DEFAULT_AGENT_SKILL_ID,
+        )
+
+        events: list[dict] = []
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_create_session.return_value = _FakeToolRuntimeSession()
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call("task_create", {"subject": "写报告"}, call_id="c1"),
+                    ],
+                },
+                {
+                    "content": "",
+                    "tool_calls": [
+                        _tool_call(
+                            "write_file",
+                            {"path": "/output/report.md", "content": "# 部分结果"},
+                            call_id="c2",
+                        ),
+                    ],
+                },
+                # Three attempts to finish while the task is still open.
+                {"content": "完成。", "tool_calls": []},
+                {"content": "完成。", "tool_calls": []},
+                {"content": "完成。", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-default-agent-final-gate",
+                system_prompt="system",
+                user_input="写一份报告",
+                bound_files=[],
+                agent_policy={"max_steps": 6, "task_tools_enabled": True},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                host_conn=_NoCancelHostConn(),
+                progress_callback=events.append,
+            )
+
+        # Bounded recovery: two nudges, then a failure projection — not an
+        # exception, and never an accepted "done".
+        self.assertEqual(mock_call_llm.call_count, 5)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error"], "default_agent_unfinished_tasks")
+        self.assertNotEqual(result["output"], "完成。")
+        self.assertIn("写报告", result["output"])
+        self.assertIn("default_agent_final_gate_failed", result["warnings"])
+        self.assertIn("default_agent_final_gate_retry", result["warnings"])
+        self.assertNotIn("completed", [event["event_type"] for event in events])
+
+        # The artifacts produced before the gate fired survive the failure.
+        self.assertEqual([a["name"] for a in result["artifacts"]], ["report.md"])
+        self.assertEqual(result["trace"]["tasks"][0]["status"], "pending")
+        gate_steps = [
+            step for step in result["trace"]["steps"]
+            if step.get("tool") == "default_agent_final_gate"
+        ]
+        self.assertEqual([step["status"] for step in gate_steps], ["retry", "retry", "failed"])
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
@@ -3741,6 +4092,11 @@ class TestToolRuntimeRunner(unittest.TestCase):
                         ),
                     ],
                 },
+                # The draft was started and never finished, so the final gate
+                # nudges twice and then projects a failure. Redaction must hold
+                # across all of it.
+                {"content": "done", "tool_calls": []},
+                {"content": "done", "tool_calls": []},
                 {"content": "done", "tool_calls": []},
             ]
             events: list[dict] = []
@@ -3761,7 +4117,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 transient_event_callback=transient_events.append,
             )
 
-        self.assertEqual(result["output"], "done")
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error"], "default_agent_unpublished_document_draft")
         started = [event for event in events if event["event_type"] == "tool_call_started" and event["label"] == "update_rich_document_draft"]
         self.assertEqual(len(started), 2)
         append_args = started[1]["payload"]["args"]
