@@ -13,6 +13,7 @@ import {
   getLibraryFile,
   reauthorizeTargetedDocumentDerivationModel,
   retryCurrentDocumentSourceIndex,
+  retryDocumentSourceRun,
   saveDocumentTargetResult,
   startDocumentDistillationRun,
   type DocumentWorkspaceDetail,
@@ -140,12 +141,14 @@ export default function DocumentDistillationDocumentPage() {
       currentSource: detail?.current_source || null,
       updatedSinceCurrentTargetResultIds: detail?.updated_since_current_target_result_ids || [],
       requestedRunId,
-      sourceReady: detail?.chat_status === "ready" && detail?.source_status !== "processing",
+      // Never inferred from `chat_status`/`source_status`: whether a new target
+      // can be created follows the same readiness projection that decides
+      // whether `DocumentSourceWorkspace` mounts at all.
+      sourceReady: detail?.source_readiness === "ready",
     }),
     [
-      detail?.chat_status,
       detail?.current_source,
-      detail?.source_status,
+      detail?.source_readiness,
       detail?.updated_since_current_target_result_ids,
       requestedRunId,
       targetPairs,
@@ -270,6 +273,30 @@ export default function DocumentDistillationDocumentPage() {
     try {
       await retryCurrentDocumentSourceIndex(documentId);
       await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusyAction("");
+    }
+  }
+
+  /**
+   * Re-enqueues this document's own 原文 run — never index rebuild, never a
+   * fresh intake. `already_active` gets its own message: a caller who just
+   * found a live job is not the same event as one who started a new attempt.
+   */
+  async function retrySourceRun() {
+    setBusyAction("source-run");
+    setError("");
+    setNotice("");
+    try {
+      const result = await retryDocumentSourceRun(documentId);
+      await refresh();
+      setNotice(
+        result.already_active
+          ? "原文解析任务已经在处理中，无需重复提交。"
+          : "已重新提交原文解析，任务会在后台继续。",
+      );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -419,7 +446,7 @@ export default function DocumentDistillationDocumentPage() {
       ) : null}
       {loading ? <div className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载文档…</div> : detail ? <>
         <section className="flex flex-wrap items-start gap-4 border-b px-5 py-4 border-faint">
-          <div className="w-full lg:min-w-0 lg:flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.chat_status === "ready" ? <Badge variant="success">原文可问答</Badge> : detail.source_status === "processing" ? <Badge variant="secondary">原文解析中</Badge> : <Badge variant="warning">原文处理失败</Badge>}{detail.chat_status === "ready" && detail.source_status === "processing" ? <Badge variant="secondary">新版本解析中</Badge> : null}{detail.chat_status === "ready" && detail.source_status === "failed" ? <Badge variant="warning">新版本处理失败</Badge> : null}{detail.current_version ? <Badge variant="outline">已有整理结果 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">未创建整理结果</Badge>}{reviewWorkspace.reviewPendingCount ? <Badge variant="outline" data-testid="document-review-pending-count">{reviewWorkspace.reviewPendingCount} 个待审核目标</Badge> : null}{reviewWorkspace.savedCount ? <Badge variant="outline" data-testid="document-saved-target-count">{reviewWorkspace.savedCount} 个已保存目标</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{detail.chat_status === "ready" && detail.source_status !== "processing" && detail.source_status !== "failed" ? "上传解析后的原文已经可以直接检索；定向整理是可选操作。" : documentDistillationTaskLabel(detail.current_task)}</p>
+          <div className="w-full lg:min-w-0 lg:flex-1"><div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-semibold">{detail.document.title}</h2>{detail.source_readiness === "ready" ? <Badge variant="success">原文可问答</Badge> : detail.source_reason === "document_source_index_unavailable" ? <Badge variant="warning">原文处理失败</Badge> : <Badge variant="secondary">原文尚未就绪</Badge>}{detail.chat_status === "ready" && detail.source_status === "processing" ? <Badge variant="secondary">新版本解析中</Badge> : null}{detail.chat_status === "ready" && detail.source_status === "failed" ? <Badge variant="warning">新版本处理失败</Badge> : null}{detail.current_version ? <Badge variant="outline">已有整理结果 v{detail.current_version.version_number}</Badge> : <Badge variant="secondary">未创建整理结果</Badge>}{reviewWorkspace.reviewPendingCount ? <Badge variant="outline" data-testid="document-review-pending-count">{reviewWorkspace.reviewPendingCount} 个待审核目标</Badge> : null}{reviewWorkspace.savedCount ? <Badge variant="outline" data-testid="document-saved-target-count">{reviewWorkspace.savedCount} 个已保存目标</Badge> : null}</div><p className="mt-1 text-sm text-muted-foreground">{detail.chat_status === "ready" && detail.source_status !== "processing" && detail.source_status !== "failed" ? "上传解析后的原文已经可以直接检索；定向整理是可选操作。" : documentDistillationTaskLabel(detail.current_task)}</p>
             {/* 真实的来源解析标识，没有人类可读的版本序号就不编造一个。 */}
             {tab === "review" && detail.current_source ? <p className="mt-1 text-xs text-muted-foreground" data-testid="document-review-source-identity">来源解析批次 {detail.current_source.parse_run_id}{detail.source_run?.updated_at ? ` · 更新于 ${formatDocumentDistillationTime(detail.source_run.updated_at)}` : ""}</p> : null}</div>
           {/* 审核页把目标选择交给左栏队列；这个紧凑下拉只服务其它标签。 */}
@@ -440,19 +467,24 @@ export default function DocumentDistillationDocumentPage() {
           {tab !== "review" && reviewTargetRun?.review_ready ? <Button onClick={() => openTab("review", { run: reviewTargetRun.run_id })}>审核整理结果</Button> : null}
           {/* 审核页的新建整理目标入口在左栏标题右侧，这里只服务其它标签。 */}
           {tab !== "review" ? renderTargetedDerivationTrigger() : null}
-          <DocumentDistillationIntakeDialog
-            documents={[]}
-            defaultDocument={{ document_id: documentId, title: detail.document.title }}
-            defaultParseStrategy="mineru_table_first"
-            defaultSourceAuthority={detail.document.source_authority || ""}
-            triggerLabel="重新解析当前文件"
-            triggerVariant="outline"
-            triggerTestId="document-redistill-action"
-            onCreated={(result) => {
-              void refresh();
-              router.replace(buildDocumentWorkbenchDocumentUrl(documentId, entrySource, { tab: "overview", run: result.run_id }));
-            }}
-          />
+          {/* A document-scoped recovery contract exists for not-ready source:
+              document-redistill-action must not offer a bypass that starts a
+              new run while that contract is what governs recovery. */}
+          {detail.source_readiness === "ready" ? (
+            <DocumentDistillationIntakeDialog
+              documents={[]}
+              defaultDocument={{ document_id: documentId, title: detail.document.title }}
+              defaultParseStrategy="mineru_table_first"
+              defaultSourceAuthority={detail.document.source_authority || ""}
+              triggerLabel="重新解析当前文件"
+              triggerVariant="outline"
+              triggerTestId="document-redistill-action"
+              onCreated={(result) => {
+                void refresh();
+                router.replace(buildDocumentWorkbenchDocumentUrl(documentId, entrySource, { tab: "overview", run: result.run_id }));
+              }}
+            />
+          ) : null}
           {/* 待审核 counts review-pending targets only: a saved target is done
               work, and a running or stale one is not waiting for a reviewer. */}
           <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-right text-xs text-muted-foreground"><span>待审核目标</span><strong className="text-foreground">{reviewWorkspace.reviewPendingCount}</strong><span>已保存目标</span><strong className="text-foreground">{reviewWorkspace.savedCount}</strong><span>未处理反馈</span><strong className="text-foreground">{openFeedbackCount}</strong></div>
@@ -469,14 +501,34 @@ export default function DocumentDistillationDocumentPage() {
           {visibleTabs.map((value) => <button key={value} type="button" className={`shrink-0 border-b-2 px-4 py-3 text-sm ${tab === value ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`} onClick={() => openTab(value)}>{documentWorkbenchTabLabel(value)}{value === "feedback" && openFeedbackCount ? ` (${openFeedbackCount})` : ""}</button>)}
         </nav>
 
-        {tab === "overview" ? <DocumentSourceWorkspace
-          documentId={documentId}
-          sourceFileId={sourceFileId}
-          documentTitle={detail.document.title}
-          rebuilding={busyAction === "source-index"}
-          onRebuildSourceIndex={retrySourceIndex}
-          onOpenFilePreview={(page) => void openPdf(page)}
-        /> : null}
+        {/* `DocumentSourceWorkspace` reads `/source-chunks`, which only a real
+            `current_source` can answer. Mounting it on anything less — a
+            queued/failed source run, an index that never built — is exactly
+            what made that read fail; the compact panel below covers every
+            other case and issues no such request. */}
+        {tab === "overview" ? (
+          detail.current_source && detail.source_readiness === "ready" ? (
+            <DocumentSourceWorkspace
+              documentId={documentId}
+              sourceFileId={sourceFileId}
+              documentTitle={detail.document.title}
+              rebuilding={busyAction === "source-index"}
+              onRebuildSourceIndex={retrySourceIndex}
+              onOpenFilePreview={(page) => void openPdf(page)}
+            />
+          ) : (
+            <DocumentSourceNotReadyPanel
+              reason={detail.source_reason}
+              retryable={Boolean(detail.source_run_retryable)}
+              busy={busyAction}
+              onRetrySourceRun={() => void retrySourceRun()}
+              onRebuildIndex={() => void retrySourceIndex()}
+              sourceFileId={sourceFileId}
+              onOpenFilePreview={(page) => void openPdf(page)}
+              backTarget={backTarget}
+            />
+          )
+        ) : null}
         {/* Kept reachable by its existing deep link for review evidence and
             diagnosis; deliberately out of the ordinary navigation. */}
         {tab === "coverage" ? detail.source_run ? <DocumentCoverageReview run={detail.source_run} isCurrentVersion={false} initialTableId={tableId} initialItemId={itemId} onSelectTable={(nextTableId) => openTab("coverage", { table: nextTableId })} onOpenItem={(nextItemId) => openTab("review", { item: nextItemId })} onOpenPdf={(page) => void openPdf(page)} onChanged={refresh} /> : <Empty text="该文档还没有可查看的原文结构。" /> : null}
@@ -540,4 +592,73 @@ export default function DocumentDistillationDocumentPage() {
 
 function Empty({ text }: { text: string }) {
   return <div className="px-5 py-16 text-center text-sm text-muted-foreground">{text}</div>;
+}
+
+/**
+ * What the overview tab shows instead of `DocumentSourceWorkspace` whenever
+ * there is no answerable 原文 yet — never a mounted workspace issuing a
+ * `/source-chunks` read that a fail-closed backend can only refuse.
+ *
+ * The action offered is exactly the one the readiness projection proved safe:
+ * a genuinely recoverable source run gets 重试原文解析, a parsed source with an
+ * empty index gets the existing 重新建立索引, and neither is offered on a
+ * source run the exact-recovery helper could not prove — that document only
+ * gets an exit.
+ */
+function DocumentSourceNotReadyPanel({
+  reason,
+  retryable,
+  busy,
+  onRetrySourceRun,
+  onRebuildIndex,
+  sourceFileId,
+  onOpenFilePreview,
+  backTarget,
+}: {
+  reason: "ready" | "source_run_not_ready" | "document_source_index_unavailable";
+  retryable: boolean;
+  busy: string;
+  onRetrySourceRun: () => void;
+  onRebuildIndex: () => void;
+  sourceFileId: string | null;
+  onOpenFilePreview: (page: number) => void;
+  backTarget: string;
+}) {
+  const indexUnavailable = reason === "document_source_index_unavailable";
+  return (
+    <div className="px-5 py-16" data-testid="document-source-not-ready-panel">
+      <div className="mx-auto flex max-w-md flex-col items-center gap-3 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+        <p>
+          {indexUnavailable
+            ? "这份文档已经解析成功，但原文切片索引暂时不可用。"
+            : "这份文档还没有可用的原文处理结果。"}
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {indexUnavailable ? (
+            <Button variant="outline" disabled={busy === "source-index"} data-testid="document-source-not-ready-rebuild-index" onClick={onRebuildIndex}>
+              重新建立索引
+            </Button>
+          ) : retryable ? (
+            <Button variant="outline" disabled={busy === "source-run"} data-testid="document-source-not-ready-retry-run" onClick={onRetrySourceRun}>
+              重试原文解析
+            </Button>
+          ) : (
+            <>
+              <Button asChild variant="outline" data-testid="document-source-not-ready-view-tasks">
+                <Link href="/document-distillation">查看任务</Link>
+              </Button>
+              <Button asChild variant="ghost" data-testid="document-source-not-ready-back">
+                <Link href={backTarget}>返回资料库</Link>
+              </Button>
+            </>
+          )}
+          {sourceFileId ? (
+            <Button variant="ghost" data-testid="document-source-not-ready-preview" onClick={() => onOpenFilePreview(1)}>
+              查看原文文件
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 }

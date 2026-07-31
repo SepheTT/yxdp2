@@ -9586,6 +9586,11 @@ export type DocumentWorkspaceDetail = {
   updated_since_current_target_result_ids: string[];
   chat_status?: "ready" | "source_index_failed";
   source_status?: "ready" | "processing" | "failed";
+  /** Whether `DocumentSourceWorkspace` may mount at all — never inferred from `chat_status`/`source_status`. */
+  source_readiness: "ready" | "unavailable";
+  source_reason: "ready" | "source_run_not_ready" | "document_source_index_unavailable";
+  /** From the same document-scoped exact-recovery helper `/source-run/retry` enforces; never derived from `source_run` existing. */
+  source_run_retryable: boolean;
   remediation_cases: DocumentDistillationRemediationCase[];
   current_task: string;
 };
@@ -9866,6 +9871,29 @@ export async function retryCurrentDocumentSourceIndex(
   documentId: string,
 ): Promise<{ document_id: string; source_readiness: Record<string, unknown> }> {
   return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/source-index/retry`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+/**
+ * Re-enqueue *this document's own* 原文 run — never a run id supplied by the
+ * caller, so this can only ever retry the document's own exact-bound run.
+ * Refused with a 409 (`document_source_run_not_retryable` /
+ * `document_source_already_available`) when the resolver cannot prove one.
+ */
+export async function retryDocumentSourceRun(documentId: string): Promise<{
+  document_id: string;
+  run_state: string | null;
+  recovery_action: string;
+  run_id: string;
+  job_id: string;
+  attempt_no?: number;
+  status: string;
+  /** True when a live job was already queued/deferred/in-progress — nothing new was enqueued. */
+  already_active: boolean;
+}> {
+  return requestJson(`/document-distillation/documents/${encodeURIComponent(documentId)}/source-run/retry`, {
     method: "POST",
     body: JSON.stringify({}),
   });

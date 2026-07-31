@@ -78,6 +78,7 @@ from app.services.document_distillation_workspace_service import (
     list_document_remediation_cases,
     list_workspace_tasks,
     resolve_document_knowledge_for_file,
+    resolve_document_source_recovery,
     scan_unfinished_task_counts,
 )
 from app.services.document_distillation_publish_service import publish_reviewed_distillation_version
@@ -622,6 +623,9 @@ PHASE_B_ERROR_MESSAGES = {
     "target_merge_knowledge_review_blocked": "合并内容未通过知识审核校验，请刷新预览后重试。",
     "target_merge_source_ref_incomplete": "有保留内容缺少完整原文依据，无法合并发布。",
     "source_run_not_ready": "这份文档还没有可用的原文处理结果，请先完成或重试原文解析。",
+    "document_source_already_available": "这份文档已经有可用的原文处理结果，无需重试原文解析。",
+    "document_source_run_not_retryable": "这份文档没有可恢复的原文处理运行，请联系管理员处理。",
+    "document_source_run_status_unavailable": "原文处理运行状态暂时不可用，请稍后重试。",
 }
 
 # Read-side translation of the source identity/index failures into the shared
@@ -1071,6 +1075,73 @@ def api_retry_document_source_index(
         )
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
+
+
+@router.post("/documents/{document_id}/source-run/retry")
+async def api_retry_document_source_run(
+    document_id: str,
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    """Re-enqueue *this document's own* 原文 run, and only that one.
+
+    The run is resolved from the document, never from the request: there is no
+    run id in the path or the body, so a caller cannot aim this at another
+    document's run. Everything the resolver cannot prove is a 409 with zero
+    enqueue — no document, file or run is created here, and an existing
+    `current_source` is refused outright because an empty 原文 index is
+    `/source-index/retry`'s job, not another OCR pass.
+    """
+    del _current_user
+    try:
+        with get_conn() as conn:
+            try:
+                recovery = resolve_document_source_recovery(
+                    conn, WORKBENCH_ROOT, document_id
+                )
+            finally:
+                # Strictly read-only: the resolver only queries.
+                conn.rollback()
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+    reason = str(recovery.get("reason") or "")
+    if reason == "distilled_document_not_found":
+        raise _api_error(404, "distilled_document_not_found")
+    if not recovery.get("retryable"):
+        if reason == "current_source_available":
+            code = "document_source_already_available"
+        elif reason == "document_source_index_unavailable":
+            # A current source exists but its slice index is empty: the
+            # answerable-source message would be wrong here, and rebuilding
+            # the index (not another OCR pass) is `/source-index/retry`'s job.
+            code = "document_source_index_unavailable"
+        else:
+            code = "document_source_run_not_retryable"
+        raise _api_error(409, code, PHASE_B_ERROR_MESSAGES.get(code))
+
+    run_id = str(recovery["run_id"])
+    try:
+        result = await enqueue_document_distillation(run_id, retry=True)
+    except DocumentDistillationError as exc:
+        raise _map_exception(exc) from exc
+    except Exception as exc:  # noqa: BLE001
+        # The run and the document are untouched, so this is a retryable
+        # infrastructure failure. Reporting it as `queued` would claim work that
+        # was never enqueued.
+        logger.exception("document source run retry failed for run %s", run_id)
+        raise _api_error(
+            503,
+            "document_source_run_status_unavailable",
+            PHASE_B_ERROR_MESSAGES.get("document_source_run_status_unavailable"),
+        ) from exc
+    return _ok(
+        {
+            "document_id": document_id,
+            "run_state": recovery.get("run_state"),
+            "recovery_action": "retried_existing_run",
+            **result,
+        }
+    )
 
 
 @router.get("/documents/{document_id}/source-chunks")

@@ -9,6 +9,7 @@ from app.services.document_distillation_pipeline import (
     execute_pipeline_sync,
     load_state,
     resolve_run_dir,
+    run_lock,
     worker_attempt,
     write_state,
 )
@@ -23,11 +24,28 @@ async def run_document_distillation_job(
 ) -> dict[str, Any]:
     del ctx
     run_dir = resolve_run_dir(run_id)
-    state = load_state(run_dir)
-    if str(state.get("job_id") or "") != job_id or int(state.get("attempt_no") or 0) != int(attempt_no):
-        return {"run_id": run_id, "status": "stale_job_ignored"}
+    # load_state -> identity compare -> claim (write parsing/running) must be
+    # one atomic run_lock critical section: reading the identity outside the
+    # lock a producer uses to commit a new attempt lets a stale read race a
+    # concurrent commit either way (a superseded attempt claims after being
+    # replaced, or the current attempt misreads a not-yet-committed identity
+    # and wrongly declares itself stale). run_lock does not extend to the
+    # pipeline itself; worker_attempt keeps guarding writes for its duration.
     with worker_attempt(job_id, int(attempt_no)):
-        write_state(run_dir, stage="parsing", status="running", progress_percent=max(2, int(state.get("progress_percent") or 0)))
+        with run_lock(run_dir):
+            state = load_state(run_dir)
+            observed_job_id = str(state.get("job_id") or "")
+            observed_attempt_no = int(state.get("attempt_no") or 0)
+            if observed_job_id != job_id or observed_attempt_no != int(attempt_no):
+                return {
+                    "run_id": run_id,
+                    "status": "stale_job_ignored",
+                    "expected_job_id": job_id,
+                    "expected_attempt_no": int(attempt_no),
+                    "observed_job_id": observed_job_id,
+                    "observed_attempt_no": observed_attempt_no,
+                }
+            write_state(run_dir, stage="parsing", status="running", progress_percent=max(2, int(state.get("progress_percent") or 0)))
         result = await asyncio.to_thread(execute_pipeline_sync, run_id)
         return result
 

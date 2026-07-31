@@ -611,6 +611,227 @@ def list_document_remediation_cases(conn: Any, document_id: str) -> list[dict[st
     )
 
 
+# ─── document-scoped exact 原文 recovery ─────────────────────────────
+#
+# One read-only helper answers "may this document's own 原文 run be re-enqueued?"
+# for both the workspace projection and the document-scoped retry endpoint. Two
+# implementations of that question would be one too many: the page would offer a
+# 重试 button the endpoint then refuses, or worse, the reverse.
+#
+# The only input is a `document_id`. A client-supplied run id is never a source of
+# truth here — it is precisely what would let a caller retry someone else's run —
+# and neither is `file_sha256`: a byte-identical re-upload under another owner is
+# a different document with its own parse, and inheriting it is the failure mode
+# the exact-binding resolver already refuses as `identity_unproven`.
+
+SOURCE_READINESS_READY = "ready"
+SOURCE_READINESS_UNAVAILABLE = "unavailable"
+
+SOURCE_REASON_READY = "ready"
+SOURCE_REASON_RUN_NOT_READY = "source_run_not_ready"
+SOURCE_REASON_INDEX_UNAVAILABLE = "document_source_index_unavailable"
+
+# `targeted_derivation` runs work *over* an established source and can never be
+# the source run. Manifests written before `run_kind` existed read back as
+# `legacy_full`; those count only when they carry explicit source-file evidence.
+_SOURCE_RUN_KINDS = {"source_ingest", "legacy_full"}
+
+
+def _no_recovery(document_id: str, reason: str, *, run_id: str | None = None) -> dict[str, Any]:
+    return {
+        "document_id": document_id,
+        "retryable": False,
+        "run_id": run_id,
+        "reason": reason,
+        "run_state": None,
+    }
+
+
+def _exact_source_run_candidates(
+    document_id: str, runs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    candidates = [
+        run
+        for run in runs
+        if str(run.get("document_id") or "") == str(document_id)
+        and run.get("run_kind") in _SOURCE_RUN_KINDS
+        and str(run.get("source_file_id") or "").strip()
+        and str(run.get("run_id") or "").strip()
+    ]
+    return sorted(
+        candidates,
+        key=lambda run: (str(run.get("updated_at") or ""), str(run.get("run_id") or "")),
+        reverse=True,
+    )
+
+
+def resolve_document_source_recovery(
+    conn: Any,
+    workbench_root: Path,
+    document_id: str,
+    *,
+    runs: list[dict[str, Any]] | None = None,
+    document: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Whether *this* document's own 原文 run may be re-enqueued, and which run.
+
+    Returns ``{document_id, retryable, run_id, reason, run_state}``. ``retryable``
+    is true only when a single run manifest proves, field by field, that it is
+    this document's source run:
+
+    ``document_id`` + ``source_file_id`` + ``owner`` + ``source_authority`` +
+    ``logical_source_key`` must all agree with the ``distilled_documents`` and
+    ``files`` rows, and any existing ``document_parse_runs`` row must name the
+    same file. Anything unproven fails closed — a document with no manifest, a
+    manifest that has drifted from its document row, a file owned by someone
+    else, or a terminally blocked run are all "not retryable", never "probably
+    fine".
+
+    Read-only by construction: no Redis, no writes, no job creation. Liveness is
+    ARQ's answer and belongs to the retry endpoint, so a persisted
+    ``queued``/``parsing`` stage is reported as retryable
+    (``needs_verification``) and `enqueue_document_distillation` decides whether
+    that job is actually still alive.
+    """
+    if document is None:
+        document = fetch_one(
+            conn, "SELECT * FROM distilled_documents WHERE document_id=%s", (document_id,)
+        )
+    if not document:
+        return _no_recovery(document_id, "distilled_document_not_found")
+    if str(document.get("status") or "") != "active":
+        return _no_recovery(document_id, "distilled_document_inactive")
+
+    # An existing current source is never recovered by re-ingesting: an empty
+    # slice index is `/source-index/retry`'s job, and a readable one needs
+    # nothing at all. Re-parsing here would throw away a good parse.
+    try:
+        current_source = resolve_current_source_run(conn, document_id)
+    except ValueError:
+        pass
+    else:
+        if _source_is_answerable(current_source):
+            return _no_recovery(document_id, "current_source_available")
+        return _no_recovery(document_id, "document_source_index_unavailable")
+
+    scanned = _scan_runs(workbench_root) if runs is None else runs
+    candidates = _exact_source_run_candidates(document_id, scanned)
+    if not candidates:
+        return _no_recovery(document_id, "no_exact_source_run")
+    source_file_ids = {str(run.get("source_file_id")) for run in candidates}
+    if len(source_file_ids) > 1:
+        # Two manifests claiming this document with different files: which one is
+        # "the" source is exactly what is unproven.
+        return _no_recovery(document_id, "ambiguous_source_run")
+
+    run = candidates[0]
+    run_id = str(run.get("run_id"))
+    source_file_id = str(run.get("source_file_id"))
+
+    file_row = fetch_one(conn, "SELECT * FROM files WHERE file_id=%s", (source_file_id,))
+    if not file_row:
+        return _no_recovery(document_id, "source_file_not_found", run_id=run_id)
+    if str(file_row.get("owner_user_id") or "") != str(document.get("owner_user_id") or ""):
+        return _no_recovery(document_id, "source_file_owner_mismatch", run_id=run_id)
+    if str(file_row.get("lifecycle_status") or "") != "active":
+        return _no_recovery(document_id, "source_file_inactive", run_id=run_id)
+
+    # The manifest and the document row must still describe the same source. A
+    # manifest claiming another authority or logical key has diverged from the
+    # document it points at; re-enqueuing on top of that would let the drifted
+    # manifest re-point an existing document's source.
+    for manifest_value, document_value in (
+        (run.get("source_authority"), document.get("source_authority")),
+        (run.get("logical_source_key"), document.get("logical_source_key")),
+    ):
+        if not str(manifest_value or "").strip() or str(manifest_value) != str(
+            document_value or ""
+        ):
+            return _no_recovery(document_id, "binding_drift", run_id=run_id)
+
+    # A parse row is the database's own record of which file this document was
+    # parsed from. If one exists and names another file, the manifest is not the
+    # binding it claims to be.
+    for row in fetch_all(
+        conn,
+        "SELECT DISTINCT source_file_id FROM document_parse_runs WHERE document_id=%s",
+        (document_id,),
+    ):
+        bound = str(row.get("source_file_id") or "").strip()
+        if bound and bound != source_file_id:
+            return _no_recovery(document_id, "binding_drift", run_id=run_id)
+
+    try:
+        state = redacted_status(workbench_root / run_id)
+    except (DocumentDistillationError, OSError, ValueError, json.JSONDecodeError):
+        # No readable artifacts left to retry. Creating a replacement run is a
+        # different, write-side decision and never happens on this path.
+        return _no_recovery(document_id, "run_artifacts_missing", run_id=run_id)
+
+    stage = str(state.get("stage") or run.get("stage") or "")
+    job_id = str(state.get("job_id") or "")
+    if stage in ACTIVE_STAGES:
+        run_state = "needs_verification"
+    elif stage == "prepared":
+        run_state = "prepared_no_job" if not job_id else "needs_verification"
+    elif stage == "orphaned_job":
+        run_state = "orphaned_job"
+    elif stage == "failed" and state.get("retryable"):
+        run_state = "retryable_failed"
+    else:
+        # Blocked, non-retryable, or reporting success the database does not
+        # corroborate. Re-enqueuing would bump the attempt and overwrite the
+        # terminal stage that explains what went wrong.
+        return _no_recovery(document_id, "terminal_not_recoverable", run_id=run_id)
+
+    return {
+        "document_id": document_id,
+        "retryable": True,
+        "run_id": run_id,
+        "reason": "recoverable_source_run",
+        "run_state": run_state,
+    }
+
+
+def _source_readiness_projection(
+    conn: Any,
+    workbench_root: Path,
+    document_id: str,
+    *,
+    document: dict[str, Any],
+    current_source: dict[str, Any] | None,
+    runs: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """What the single-document page is allowed to mount, and what it may offer.
+
+    `source_run` is a historical processing record, so the page must not derive
+    "可以重试" from its existence; `source_run_retryable` comes from the same
+    exact-recovery helper the retry endpoint enforces.
+    """
+    if current_source is not None:
+        if _source_is_answerable(current_source):
+            return {
+                "source_readiness": SOURCE_READINESS_READY,
+                "source_reason": SOURCE_REASON_READY,
+                "source_run_retryable": False,
+            }
+        # A successful parse whose 原文 index is empty is repaired by
+        # `/source-index/retry`, never by another OCR/source ingest.
+        return {
+            "source_readiness": SOURCE_READINESS_UNAVAILABLE,
+            "source_reason": SOURCE_REASON_INDEX_UNAVAILABLE,
+            "source_run_retryable": False,
+        }
+    recovery = resolve_document_source_recovery(
+        conn, workbench_root, document_id, runs=runs, document=document
+    )
+    return {
+        "source_readiness": SOURCE_READINESS_UNAVAILABLE,
+        "source_reason": SOURCE_REASON_RUN_NOT_READY,
+        "source_run_retryable": bool(recovery["retryable"]),
+    }
+
+
 def get_document_workspace(conn: Any, document_id: str, workbench_root: Path) -> dict[str, Any]:
     document = fetch_one(conn, "SELECT * FROM distilled_documents WHERE document_id=%s", (document_id,))
     if not document:
@@ -716,6 +937,14 @@ def get_document_workspace(conn: Any, document_id: str, workbench_root: Path) ->
         "staled_target_runs": [
             {"run_id": run_id, "document_id": document_id} for run_id in newly_staled
         ],
+        **_source_readiness_projection(
+            conn,
+            workbench_root,
+            document_id,
+            document=document,
+            current_source=current_source,
+            runs=ordered_runs,
+        ),
         "chat_status": (
             "ready" if _source_is_answerable(current_source) else "source_index_failed"
         ),
