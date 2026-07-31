@@ -52,6 +52,16 @@ Object.defineProperty(dom.window, "matchMedia", {
   configurable: true,
 });
 Object.defineProperty(dom.window, "confirm", { value: () => true, configurable: true });
+// jsdom has no layout engine, so `LibraryFilePreviewDialog`'s own resize
+// tracking (unrelated to this file's slice workspace) needs a stub, not a
+// real observer, to mount at all.
+class StubResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+Object.defineProperty(globalThis, "ResizeObserver", { value: StubResizeObserver, configurable: true });
+Object.defineProperty(dom.window, "ResizeObserver", { value: StubResizeObserver, configurable: true });
 
 let blobUrlSeq = 0;
 const revokedUrls: string[] = [];
@@ -93,6 +103,10 @@ let startEndpoints: string[] = [];
 let startShouldFail = false;
 let createdRunIds: string[] = [];
 let modelReauthorizationCalls: string[] = [];
+let sourceIndexRetryCalls = 0;
+let sourceRunRetryCalls = 0;
+let sourceRunRetryAlreadyActive = false;
+let sourceRunRetryShouldFail = false;
 
 function envelope(data: unknown): Response {
   return new Response(JSON.stringify({ success: true, data }), {
@@ -206,6 +220,9 @@ function detail(overrides: Record<string, unknown> = {}) {
     current_version_merge: null,
     chat_status: "ready",
     source_status: "ready",
+    source_readiness: "ready",
+    source_reason: "ready",
+    source_run_retryable: false,
     remediation_cases: [],
     current_task: "问这份文档",
     ...overrides,
@@ -346,6 +363,32 @@ Object.defineProperty(globalThis, "fetch", {
     }
     if (url.pathname.endsWith("/documents/doc-1/workspace")) {
       return envelope(workspaceDetail);
+    }
+    if (url.pathname.endsWith("/documents/doc-1/source-index/retry") && method === "POST") {
+      sourceIndexRetryCalls += 1;
+      return envelope({
+        document_id: "doc-1",
+        source_run_id: "source-run-1",
+        parse_run_id: "parse-run-1",
+        document_ir_hash: "sha256:ir",
+        source_readiness: { status: "ready" },
+      });
+    }
+    if (url.pathname.endsWith("/documents/doc-1/source-run/retry") && method === "POST") {
+      sourceRunRetryCalls += 1;
+      if (sourceRunRetryShouldFail) {
+        return errorResponse(409, "document_source_run_not_retryable");
+      }
+      return envelope({
+        document_id: "doc-1",
+        run_state: "retryable_failed",
+        recovery_action: "retried_existing_run",
+        run_id: "source-run-1",
+        job_id: "job-1",
+        attempt_no: 2,
+        status: "queued",
+        already_active: sourceRunRetryAlreadyActive,
+      });
     }
     if (url.pathname.endsWith("/documents/doc-1/current-derived")) {
       return envelope(currentDerived);
@@ -535,6 +578,10 @@ function resetPageState() {
   createCalls = 0;
   startShouldFail = false;
   sourceChunkFailure = "none";
+  sourceIndexRetryCalls = 0;
+  sourceRunRetryCalls = 0;
+  sourceRunRetryAlreadyActive = false;
+  sourceRunRetryShouldFail = false;
   currentDerived = { document_id: "doc-1", document_title: "妊娠期用药共识", current_version: null, objective: null, source: null, item_count: 0, sections: [] };
 }
 
@@ -1045,6 +1092,105 @@ async function run() {
     const view = render(<DocumentPage />);
     // No draft exists, so a stale review link lands on 原文 instead of a dead page.
     await waitFor(() => assert.ok(view.getByTestId("document-source-workspace")));
+    cleanup();
+  }
+
+  // ── Page: no current source, retryable — 重试原文解析 only, zero chunk reads ──
+  resetPageState();
+  {
+    workspaceDetail = detail({
+      current_source: null,
+      source_readiness: "unavailable",
+      source_reason: "source_run_not_ready",
+      source_run_retryable: true,
+      chat_status: "source_index_failed",
+      source_status: "processing",
+      source_run: sourceRun({ stage: "queued", status: "queued" }),
+    });
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.ok(view.getByTestId("document-source-not-ready-panel")));
+    assertAbsent(view.queryByTestId("document-source-workspace"), "no current source must never mount the chunk workspace");
+    assert.equal(sourceChunkRequests.length, 0, "an unmounted workspace must issue zero /source-chunks reads");
+    // The header must say 尚未就绪, never claim a queued run is 原文解析中.
+    assert.ok(view.getByText("原文尚未就绪"));
+    assert.equal(view.queryByText("原文解析中"), null);
+    assertAbsent(view.queryByTestId("document-source-not-ready-rebuild-index"), "an unparsed source has no index to rebuild");
+    assertAbsent(view.queryByTestId("document-source-not-ready-view-tasks"), "a retryable run offers 重试, not just an exit");
+    // 有 source_file_id 时可预览原文件.
+    assert.ok(view.getByTestId("document-source-not-ready-preview"));
+    assertAbsent(view.queryByTestId("document-redistill-action"), "a not-ready source must not offer a full reparse bypass");
+
+    fireEvent.click(view.getByTestId("document-source-not-ready-retry-run"));
+    await waitFor(() => assert.equal(sourceRunRetryCalls, 1));
+    assert.equal(sourceIndexRetryCalls, 0, "a source-run retry must never call the index-retry endpoint");
+    await waitFor(() => assert.ok(view.getByTestId("document-notice")));
+    assert.ok((view.getByTestId("document-notice").textContent || "").includes("已重新提交原文解析"));
+    assert.equal(sourceChunkRequests.length, 0);
+
+    // A live job already queued gets its own message, not the same one as a
+    // freshly-started attempt.
+    sourceRunRetryAlreadyActive = true;
+    fireEvent.click(view.getByTestId("document-source-not-ready-retry-run"));
+    await waitFor(() => assert.equal(sourceRunRetryCalls, 2));
+    await waitFor(() => assert.ok((view.getByTestId("document-notice").textContent || "").includes("已经在处理中")));
+    cleanup();
+  }
+
+  // ── Page: parsed source, index unavailable — 重新建立索引 only ─────────
+  resetPageState();
+  {
+    workspaceDetail = detail({
+      source_readiness: "unavailable",
+      source_reason: "document_source_index_unavailable",
+      source_run_retryable: false,
+      chat_status: "source_index_failed",
+    });
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.ok(view.getByTestId("document-source-not-ready-panel")));
+    assertAbsent(view.queryByTestId("document-source-workspace"), "an unavailable index must never mount the chunk workspace");
+    assert.equal(sourceChunkRequests.length, 0);
+    assert.ok(view.getByText("原文处理失败"));
+    assertAbsent(view.queryByTestId("document-source-not-ready-retry-run"), "an existing parse is never retried by re-ingesting");
+    assertAbsent(view.queryByTestId("document-source-not-ready-view-tasks"), "an available retry/rebuild path is not a dead end needing an exit");
+    assert.ok(view.getByTestId("document-source-not-ready-preview"));
+    assertAbsent(view.queryByTestId("document-redistill-action"), "an index-unavailable source must not offer a full reparse bypass");
+
+    fireEvent.click(view.getByTestId("document-source-not-ready-rebuild-index"));
+    await waitFor(() => assert.equal(sourceIndexRetryCalls, 1));
+    assert.equal(sourceRunRetryCalls, 0, "an index rebuild must never call the source-run retry endpoint");
+    assert.equal(sourceChunkRequests.length, 0);
+    cleanup();
+  }
+
+  // ── Page: no current source, not retryable — exits only, no retry ─────
+  resetPageState();
+  {
+    workspaceDetail = detail({
+      current_source: null,
+      source_readiness: "unavailable",
+      source_reason: "source_run_not_ready",
+      source_run_retryable: false,
+      chat_status: "source_index_failed",
+      source_status: "failed",
+      source_run: sourceRun({ stage: "failed", status: "failed" }),
+    });
+    const view = render(<DocumentPage />);
+    await waitFor(() => assert.ok(view.getByTestId("document-source-not-ready-panel")));
+    assertAbsent(view.queryByTestId("document-source-workspace"), "no current source must never mount the chunk workspace");
+    assert.equal(sourceChunkRequests.length, 0);
+    assert.ok(view.getByText("原文尚未就绪"));
+    assertAbsent(view.queryByTestId("document-source-not-ready-retry-run"), "a non-retryable run must not offer 重试原文解析");
+    assertAbsent(view.queryByTestId("document-source-not-ready-rebuild-index"), "an unparsed source has no index to rebuild");
+    assert.ok(view.getByTestId("document-source-not-ready-view-tasks"));
+    assert.ok(view.getByTestId("document-source-not-ready-back"));
+    assert.ok(view.getByTestId("document-source-not-ready-preview"), "有 source_file_id 时可预览原文件");
+    assertAbsent(view.queryByTestId("document-redistill-action"), "a non-retryable source run must not offer a full reparse bypass");
+
+    fireEvent.click(view.getByTestId("document-source-not-ready-preview"));
+    await waitFor(() => assert.ok(view.getByText("consensus.pdf")));
+    assert.equal(sourceChunkRequests.length, 0, "previewing the original file must never read /source-chunks");
+    assert.equal(sourceRunRetryCalls, 0);
+    assert.equal(sourceIndexRetryCalls, 0);
     cleanup();
   }
 
