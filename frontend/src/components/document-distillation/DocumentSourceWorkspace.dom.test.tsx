@@ -1106,6 +1106,7 @@ async function run() {
       chat_status: "source_index_failed",
       source_status: "processing",
       source_run: sourceRun({ stage: "queued", status: "queued" }),
+      current_task: "等待原文解析完成",
     });
     const view = render(<DocumentPage />);
     await waitFor(() => assert.ok(view.getByTestId("document-source-not-ready-panel")));
@@ -1114,6 +1115,16 @@ async function run() {
     // The header must say 尚未就绪, never claim a queued run is 原文解析中.
     assert.ok(view.getByText("原文尚未就绪"));
     assert.equal(view.queryByText("原文解析中"), null);
+    // The header aux copy must state unavailability plus the real recovery
+    // exits, never echo current_task's 等待原文解析完成 liveness claim.
+    {
+      const headerCopy = (view.getByTestId("document-header-status-copy").textContent || "").trim();
+      assert.ok(headerCopy.includes("尚未就绪"), `header copy must state the source is not ready: ${headerCopy}`);
+      assert.ok(headerCopy.includes("重试") && headerCopy.includes("任务"), `header copy must point at retry/tasks: ${headerCopy}`);
+      assert.ok(!headerCopy.includes("等待原文解析完成"), "header copy must not claim a parse is being waited on");
+      assert.ok(!headerCopy.includes("正在解析"), "header copy must not claim a parse is running");
+    }
+    assert.equal(view.queryByText("等待原文解析完成"), null, "no header element may render the liveness label");
     assertAbsent(view.queryByTestId("document-source-not-ready-rebuild-index"), "an unparsed source has no index to rebuild");
     assertAbsent(view.queryByTestId("document-source-not-ready-view-tasks"), "a retryable run offers 重试, not just an exit");
     // 有 source_file_id 时可预览原文件.
@@ -1150,6 +1161,15 @@ async function run() {
     assertAbsent(view.queryByTestId("document-source-workspace"), "an unavailable index must never mount the chunk workspace");
     assert.equal(sourceChunkRequests.length, 0);
     assert.ok(view.getByText("原文处理失败"));
+    // A successful parse whose slice index is missing must be said as exactly
+    // that — not as a parse that is still running or being waited on.
+    {
+      const headerCopy = (view.getByTestId("document-header-status-copy").textContent || "").trim();
+      assert.ok(headerCopy.includes("原文已解析成功"), `header copy must credit the successful parse: ${headerCopy}`);
+      assert.ok(headerCopy.includes("切片索引不可用"), `header copy must name the unavailable slice index: ${headerCopy}`);
+      assert.ok(!headerCopy.includes("等待原文解析完成"), "header copy must not claim a parse is being waited on");
+      assert.ok(!headerCopy.includes("正在解析"), "header copy must not claim a parse is running");
+    }
     assertAbsent(view.queryByTestId("document-source-not-ready-retry-run"), "an existing parse is never retried by re-ingesting");
     assertAbsent(view.queryByTestId("document-source-not-ready-view-tasks"), "an available retry/rebuild path is not a dead end needing an exit");
     assert.ok(view.getByTestId("document-source-not-ready-preview"));
