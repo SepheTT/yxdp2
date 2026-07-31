@@ -35,6 +35,7 @@ import {
   getUserId,
   type DocumentTargetActivitySummary,
 } from "@/lib/api";
+import { landingTabForCounts } from "@/lib/document-distillation-workbench";
 import { useAuth } from "@/lib/auth-context";
 import { toast } from "sonner";
 import {
@@ -69,6 +70,10 @@ export default function LibraryPage() {
   const initialCategory = searchParams.get("category");
   const initialScope = searchParams.get("scope");
   const initialQuery = searchParams.get("q") ?? "";
+  // 文档知识任务's empty state links here with `?document_knowledge=available`.
+  // Without reading it the user would land on the full file list and see none
+  // of the completed documents they were sent to find.
+  const initialDocumentKnowledge = searchParams.get("document_knowledge");
   const [activeCategory, setActiveCategory] = useState<LibraryFileCategory>(
     initialCategory === "chat_attachments" || initialCategory === "ai_generated" || initialCategory === "system_knowledge_base"
       ? initialCategory
@@ -422,15 +427,15 @@ export default function LibraryPage() {
                   <FileSearch className="mr-2 h-4 w-4" />
                   文档知识
                 </Button>
-                {targetActivity && targetActivity.running_count > 0 ? (
+                {targetActivity && targetActivity.total_count > 0 ? (
                   <Button
                     variant="ghost"
                     size="sm"
                     className="h-10 px-2 text-xs"
                     data-testid="library-target-activity-count"
-                    onClick={() => router.push("/document-distillation?filter=running")}
+                    onClick={() => router.push(`/document-distillation?tab=${landingTabForCounts(targetActivity)}`)}
                   >
-                    {targetActivity.running_count} 个目标整理中
+                    {targetActivity.total_count} 个未完成任务
                   </Button>
                 ) : null}
               </div>
@@ -517,6 +522,11 @@ export default function LibraryPage() {
               selectedFileId={selectedFile?.file_id ?? null}
               onSelectFile={handleFileSelect}
               initialSearchText={initialQuery}
+              initialDocumentKnowledge={
+                initialDocumentKnowledge === "available" || initialDocumentKnowledge === "none"
+                  ? initialDocumentKnowledge
+                  : undefined
+              }
               refreshKey={refreshKey}
             />
           </main>

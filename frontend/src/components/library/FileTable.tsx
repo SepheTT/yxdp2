@@ -25,7 +25,7 @@ import {
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { toast } from "sonner";
 import type { LibraryFile, LibraryFileCategory, LibraryFileQuery } from "@/lib/api";
-import { listLibraryFiles } from "@/lib/api";
+import { listLibraryFiles, type DocumentKnowledgeFilter } from "@/lib/api";
 import { getStorageBackendLabel, getStorageStatusMeta } from "@/components/library/storage-status";
 
 type FileTableProps = {
@@ -35,6 +35,8 @@ type FileTableProps = {
   selectedFileId: string | null;
   onSelectFile: (file: LibraryFile) => void;
   initialSearchText?: string;
+  /** Seeds the 文档知识 filter from the URL so a deep link lands filtered. */
+  initialDocumentKnowledge?: DocumentKnowledgeFilter;
   refreshKey: number;
 };
 
@@ -57,6 +59,7 @@ export default function FileTable({
   selectedFileId,
   onSelectFile,
   initialSearchText,
+  initialDocumentKnowledge,
   refreshKey,
 }: FileTableProps) {
   const [files, setFiles] = useState<LibraryFile[]>([]);
@@ -69,6 +72,10 @@ export default function FileTable({
   const [storageStatusFilter, setStorageStatusFilter] = useState<string>("usable");
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
   const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
+  // 文档知识 filter. Server-side on purpose: "具备文档知识" means chat can
+  // actually resolve the document, which no client-side pass over the current
+  // page could decide without breaking pagination and the count.
+  const [documentKnowledgeFilter, setDocumentKnowledgeFilter] = useState<DocumentKnowledgeFilter | undefined>(initialDocumentKnowledge);
 
   useEffect(() => {
     setSearchText(initialSearchText ?? "");
@@ -103,6 +110,9 @@ export default function FileTable({
       if (docTypeFilter) {
         query.doc_type = docTypeFilter;
       }
+      if (documentKnowledgeFilter) {
+        query.document_knowledge = documentKnowledgeFilter;
+      }
       const res = await listLibraryFiles(query);
       setFiles(res.items);
       setTotal(res.total);
@@ -111,7 +121,7 @@ export default function FileTable({
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, refreshKey]);
+  }, [page, pageSize, category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, documentKnowledgeFilter, refreshKey]);
 
   useEffect(() => {
     void loadFiles();
@@ -120,7 +130,7 @@ export default function FileTable({
   // Reset page when filters change
   useEffect(() => {
     setPage(1);
-  }, [category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter]);
+  }, [category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, documentKnowledgeFilter]);
 
   return (
     <div className="file-table-container">
@@ -185,6 +195,19 @@ export default function FileTable({
             <SelectItem value="__all__">全部</SelectItem>
             <SelectItem value="other">通用</SelectItem>
             <SelectItem value="paper">医疗文献</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
+          value={documentKnowledgeFilter ?? "all"}
+          onValueChange={(v) => setDocumentKnowledgeFilter(v === "all" ? undefined : (v as DocumentKnowledgeFilter))}
+        >
+          <SelectTrigger className="h-8 w-[130px] text-caption-light" data-testid="library-document-knowledge-filter">
+            <SelectValue placeholder="文档知识" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">文档知识：全部</SelectItem>
+            <SelectItem value="available">具备文档知识</SelectItem>
+            <SelectItem value="none">未建立</SelectItem>
           </SelectContent>
         </Select>
         <Button variant="outline" size="sm" onClick={() => void loadFiles()}>

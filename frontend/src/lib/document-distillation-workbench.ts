@@ -329,12 +329,17 @@ export function getDocumentKnowledgeFileAction(input: {
   runState?: string | null;
   sourceFileAvailable?: boolean;
   availability?: DocumentAvailabilityState | string | null;
+  /** Whether the *document knowledge* can answer right now — server-resolved,
+   *  equivalent to `resolve_chat_context` succeeding. Distinct from
+   *  `availability`, which is this library file's own index state. */
+  knowledgeAvailability?: "none" | "building" | "available" | "failed" | string | null;
 }): DocumentKnowledgeFileAction {
   const {
     status,
     runState = null,
     sourceFileAvailable = true,
     availability = null,
+    knowledgeAvailability = null,
   } = input;
 
   // The automatic pipeline owns parsing now, so an unlinked file's action is
@@ -376,8 +381,37 @@ export function getDocumentKnowledgeFileAction(input: {
   }
 
   switch (status) {
-    case "ready":
-      return { label: "打开文档知识", kind: "open", disabled: false };
+    case "ready": {
+      // `ready` proves the binding, not that the document can answer. A version
+      // whose projection or consumable items went bad still reports `ready`
+      // here, so offering 问答 on that alone hands the user a button that errors
+      // on click. Only the server-resolved knowledge availability may unlock it.
+      const knowledge = String(knowledgeAvailability ?? "").trim();
+      // Opening is gated on a positive `available`, not on the absence of a
+      // negative. `none` (bound by manifest but never parsed) and a missing
+      // value both mean "not proven answerable", and treating either as
+      // openable is exactly how the panel ends up offering 问答 on a document
+      // that errors on click.
+      if (knowledge === "available") {
+        return { label: "打开文档知识", kind: "open", disabled: false };
+      }
+      if (knowledge === "failed") {
+        return {
+          label: "查看任务",
+          kind: "inspect",
+          disabled: false,
+          href: "/document-distillation?tab=attention",
+          hint: "文档知识当前不可用，需要处理后才能问答。",
+        };
+      }
+      return {
+        label: "查看任务",
+        kind: "inspect",
+        disabled: false,
+        href: "/document-distillation",
+        hint: "文档知识尚未就绪，暂时还不能问答。",
+      };
+    }
     case "active_run":
       return { label: "查看文档知识处理进度", kind: "open", disabled: false };
     case "recoverable_run":
@@ -570,136 +604,96 @@ export function shouldOfferLegacyFullRunEntry(
 }
 
 /**
- * 全部 / 整理中 / 待审核 / 已保存 / 需处理.
+ * 文档知识任务 tabs.
  *
- * The old `feedback` chip is folded into 需处理: open feedback is something to
- * handle, not a separate inbox, and the overview must not become a task centre.
- * Its URL still resolves (see `parseDocumentWorkspaceListFilter`).
+ * These replace the old document-list filters (全部/整理中/待审核/已保存/需处理).
+ * That set described *documents* and included 已保存 — a completed state that has
+ * no place in a queue of unfinished work. A saved target now leaves the queue
+ * entirely and is found in 资料库 instead.
  */
-export type DocumentWorkspaceListFilter = "all" | "running" | "review" | "saved" | "attention";
+export type DocumentKnowledgeTaskTabValue = "running" | "review" | "attention";
 
-export const DOCUMENT_WORKSPACE_LIST_FILTERS: Array<[DocumentWorkspaceListFilter, string]> = [
-  ["all", "全部"],
-  ["running", "整理中"],
-  ["review", "待审核"],
-  ["saved", "已保存"],
-  ["attention", "需处理"],
+export const DOCUMENT_KNOWLEDGE_TASK_TABS: Array<[DocumentKnowledgeTaskTabValue, string]> = [
+  ["running", "进行中"],
+  ["review", "等待审核"],
+  ["attention", "需要处理"],
 ];
 
-const DOCUMENT_WORKSPACE_LIST_FILTER_VALUES = new Set<string>(
-  DOCUMENT_WORKSPACE_LIST_FILTERS.map(([value]) => value),
+const DOCUMENT_KNOWLEDGE_TASK_TAB_VALUES = new Set<string>(
+  DOCUMENT_KNOWLEDGE_TASK_TABS.map(([value]) => value),
 );
 
 /**
- * Resolve a URL `filter` value. `feedback` is the pre-convergence name for
- * 需处理, so an old link keeps working; anything unknown falls back to 全部
- * rather than rendering an empty list with a chip nobody selected.
+ * Resolve a URL tab value.
+ *
+ * The old contract used `?filter=running`; that value maps onto the running tab
+ * so an existing 资料库 activity link keeps working. Anything unknown — including
+ * the retired `all`/`saved` filters — falls back to 进行中 rather than rendering
+ * an empty table with no tab selected.
  */
-export function parseDocumentWorkspaceListFilter(
+export function parseDocumentKnowledgeTaskTab(
   value: string | null | undefined,
-): DocumentWorkspaceListFilter {
+): DocumentKnowledgeTaskTabValue {
   const normalized = String(value || "").trim();
-  if (normalized === "feedback") return "attention";
-  return DOCUMENT_WORKSPACE_LIST_FILTER_VALUES.has(normalized)
-    ? (normalized as DocumentWorkspaceListFilter)
-    : "all";
+  if (DOCUMENT_KNOWLEDGE_TASK_TAB_VALUES.has(normalized)) {
+    return normalized as DocumentKnowledgeTaskTabValue;
+  }
+  return "running";
 }
 
-/**
- * The target counts a row is filtered by. Required, not optional: an optional
- * shape reads as zero the moment a caller forgets it, which is how a document
- * with three running targets reported "未创建".
- */
-export type DocumentWorkspaceListTargetSummary = {
-  running_count: number;
-  prepared_count: number;
-  review_pending_count: number;
-  saved_count: number;
-  stale_count: number;
-  failed_count: number;
-};
-
-type WorkspaceListItem = {
-  target_summary: DocumentWorkspaceListTargetSummary;
-  open_feedback_count?: number | null;
-  source_status?: string | null;
-  active_run?: { status?: string | null; needs_attention?: boolean | null } | null;
+type TaskListItem = {
+  queue_tab?: string | null;
   updated_at?: string | null;
+  run_id?: string | null;
 };
 
+/** Rows of one tab, newest first. Ordering is stable so a silent poll cannot
+ *  reshuffle the table under the user's cursor. */
+export function tasksForTab<T extends TaskListItem>(
+  tasks: T[],
+  tab: DocumentKnowledgeTaskTabValue,
+): T[] {
+  return tasks
+    .filter((task) => String(task.queue_tab || "") === tab)
+    .sort((left, right) => {
+      const leftTime = Date.parse(String(left.updated_at || "")) || 0;
+      const rightTime = Date.parse(String(right.updated_at || "")) || 0;
+      if (leftTime !== rightTime) return rightTime - leftTime;
+      return String(left.run_id || "").localeCompare(String(right.run_id || ""));
+    });
+}
+
 /**
- * Filtering runs on structured counts, never on the Chinese `current_task` text.
+ * The tab a count of `total_count` may land on.
  *
- * `current_task` is display copy; matching on it makes a filter break the moment
- * a label is reworded.
+ * The chip counts *all* unfinished tasks, so sending every click to 进行中 shows
+ * an empty table whenever the outstanding work is review or attention. Pick the
+ * first tab that actually has rows, in the order a person would work them.
  */
-export function matchesDocumentWorkspaceListFilter(
-  item: WorkspaceListItem,
-  filter: DocumentWorkspaceListFilter,
+export function landingTabForCounts(
+  counts:
+    | { running_count?: number; review_pending_count?: number; attention_count?: number }
+    | null
+    | undefined,
+): DocumentKnowledgeTaskTabValue {
+  if (Number(counts?.running_count || 0) > 0) return "running";
+  if (Number(counts?.review_pending_count || 0) > 0) return "review";
+  if (Number(counts?.attention_count || 0) > 0) return "attention";
+  return "running";
+}
+
+/**
+ * Whether background polling has anything to watch on the visible tab.
+ *
+ * Only 进行中 advances on its own; 等待审核 and 需要处理 wait for a person, so
+ * polling them would spin against work nothing is moving.
+ */
+export function hasPollableDocumentKnowledgeTasks(
+  tasks: TaskListItem[],
+  tab: DocumentKnowledgeTaskTabValue,
 ): boolean {
-  const targets = item.target_summary;
-  switch (filter) {
-    // 整理中 means a worker is advancing something. `prepared_count` is only an
-    // inline "待开始" note: a scoped draft nobody started is not in progress.
-    case "running":
-      return Number(targets.running_count) > 0;
-    case "review":
-      return Number(targets.review_pending_count) > 0;
-    case "saved":
-      return Number(targets.saved_count) > 0;
-    case "attention":
-      return (
-        Number(targets.failed_count) > 0
-        || Number(targets.stale_count) > 0
-        || Number(item.open_feedback_count || 0) > 0
-        || String(item.source_status || "") === "failed"
-        || Boolean(item.active_run?.needs_attention)
-        || String(item.active_run?.status || "") === "failed"
-      );
-    case "all":
-    default:
-      return true;
-  }
-}
-
-export function countDocumentWorkspaceListFilters<T extends WorkspaceListItem>(
-  items: T[],
-): Record<DocumentWorkspaceListFilter, number> {
-  const counts = { all: 0, running: 0, review: 0, saved: 0, attention: 0 };
-  for (const [filter] of DOCUMENT_WORKSPACE_LIST_FILTERS) {
-    counts[filter] = items.filter((item) => matchesDocumentWorkspaceListFilter(item, filter)).length;
-  }
-  return counts;
-}
-
-/**
- * Whether background polling has anything to watch.
- *
- * Only `running_count`: a `prepared` target waits for a person, so polling it
- * would spin forever against work nothing is advancing.
- */
-export function hasRunningDocumentTargets(items: WorkspaceListItem[]): boolean {
-  return items.some((item) => Number(item.target_summary.running_count) > 0);
-}
-
-/** "1 个进行中 · 2 个已保存" — the row's 整理状态 column, from real counts only. */
-export function formatDocumentTargetSummary(targets: DocumentWorkspaceListTargetSummary): string {
-  const parts: Array<string> = [];
-  if (Number(targets.running_count) > 0) parts.push(`${targets.running_count} 个进行中`);
-  if (Number(targets.prepared_count) > 0) parts.push(`${targets.prepared_count} 个待开始`);
-  if (Number(targets.review_pending_count) > 0) parts.push(`${targets.review_pending_count} 个待审核`);
-  if (Number(targets.saved_count) > 0) parts.push(`${targets.saved_count} 个已保存`);
-  if (Number(targets.failed_count) > 0) parts.push(`${targets.failed_count} 个失败`);
-  if (Number(targets.stale_count) > 0) parts.push(`${targets.stale_count} 个原文已变化`);
-  return parts.length ? parts.join(" · ") : "尚未创建整理目标";
-}
-
-export function sortDocumentWorkspaceListByUpdatedAt<T extends WorkspaceListItem>(items: T[]): T[] {
-  return [...items].sort((left, right) => {
-    const leftTime = Date.parse(String(left.updated_at || "")) || 0;
-    const rightTime = Date.parse(String(right.updated_at || "")) || 0;
-    return rightTime - leftTime;
-  });
+  if (tab !== "running") return false;
+  return tasks.some((task) => String(task.queue_tab || "") === "running");
 }
 
 /** Progress copy for one derivation run, from real counters only. */

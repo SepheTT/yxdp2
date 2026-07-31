@@ -73,9 +73,13 @@ from app.services.library_file_service import (
     patch_library_file,
     reprocess_file,
     refresh_storage_status_for_rows,
+    _attach_document_knowledge_summary,
     _attach_latest_ingest_request_fields,
     _serialize_library_file_row,
     soft_delete_file,
+)
+from app.services.document_knowledge_availability_service import (
+    resolve_document_knowledge_availability,
 )
 from app.services.library_folder_service import (
     create_folder,
@@ -812,6 +816,7 @@ def list_files(
     linked_skill_id: Optional[str] = Query(default=None),
     index_status: Optional[str] = Query(default=None),
     doc_type: Optional[str] = Query(default=None),
+    document_knowledge: Optional[str] = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     conn=Depends(get_db),
@@ -834,13 +839,14 @@ def list_files(
             linked_skill_id=linked_skill_id,
             index_status=index_status,
             doc_type=doc_type,
+            document_knowledge=document_knowledge,
             hide_system_kb=not _system_kb_enabled(),
             page=page,
             page_size=page_size,
         )
     except ValueError as e:
         msg = str(e)
-        if msg == "INVALID_STORAGE_STATUS_FILTER":
+        if msg in {"INVALID_STORAGE_STATUS_FILTER", "INVALID_DOCUMENT_KNOWLEDGE_FILTER"}:
             raise HTTPException(status_code=400, detail=msg)
         raise
     return ok(result)
@@ -988,7 +994,13 @@ def get_file(
         raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
     row = refresh_storage_status_for_rows(conn, [row])[0]
     _attach_latest_ingest_request_fields(conn, [row])
-    return ok(_serialize_library_file_row(row, include_probe=False))
+    item = _serialize_library_file_row(row, include_probe=False)
+    # The detail response hydrates over the list row on the client, so omitting
+    # this would drop the knowledge state the list had already resolved — and the
+    # panel would fall back to offering 问答 on a document that cannot answer.
+    # Resolved through the same map the list uses, so the two cannot disagree.
+    _attach_document_knowledge_summary([item], resolve_document_knowledge_availability(conn))
+    return ok(item)
 
 
 @router.get("/files/{file_id}/download")
