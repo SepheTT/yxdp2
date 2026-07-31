@@ -408,6 +408,81 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertEqual(extract_default_agent_session_files(failed), [])
         self.assertEqual(extract_default_agent_session_files(unregistered), [])
 
+    def test_child_files_read_from_child_runs_and_fall_back_to_terminal_result(self):
+        from app.api.v1.chat import extract_default_agent_session_files
+
+        child_run = {
+            "child_run_id": "child-run-9",
+            "skill_id": "ppt-skill",
+            "skill_name": "PPT Skill",
+            "status": "success",
+            "capability_outcome": "success",
+            "artifacts": [{"name": "deck.pptx", "path": "deck.pptx", "size_bytes": 1024}],
+            "artifact_metas": [{
+                "artifact_id": "art-deck",
+                "title": "deck.pptx",
+                "source_type": "job_run",
+            }],
+        }
+        expected = [{
+            "artifact_id": "art-deck",
+            "title": "deck.pptx",
+            "source_run_id": "child-run-9",
+            "source_artifact_path": "deck.pptx",
+            "size_bytes": 1024,
+        }]
+
+        # New contract.
+        self.assertEqual(
+            extract_default_agent_session_files({"trace": {"child_runs": [child_run]}}),
+            expected,
+        )
+        # Runs recorded before continuous orchestration still project.
+        legacy = {
+            "trace": {
+                "terminal_result": {
+                    "terminal_reason": "child_skill_success",
+                    "status": "success",
+                    "child_run_id": "child-run-9",
+                    "artifacts": child_run["artifacts"],
+                    "artifact_metas": child_run["artifact_metas"],
+                },
+            },
+        }
+        self.assertEqual(extract_default_agent_session_files(legacy), expected)
+        # A failed child contributes nothing even when a sibling succeeded.
+        mixed = {
+            "trace": {
+                "child_runs": [
+                    {
+                        "child_run_id": "child-run-8",
+                        "status": "failed",
+                        "capability_outcome": "failed",
+                        "error_summary": "boom",
+                    },
+                    child_run,
+                ]
+            }
+        }
+        self.assertEqual(extract_default_agent_session_files(mixed), expected)
+
+    def test_default_agent_policy_drops_dead_timeout_and_keeps_child_budget(self):
+        from app.services.default_agent_chat_service import DEFAULT_AGENT_POLICY
+
+        # The tool runtime reads `timeout_override`, never `timeout_seconds`.
+        self.assertNotIn("timeout_seconds", DEFAULT_AGENT_POLICY)
+        self.assertEqual(DEFAULT_AGENT_POLICY["max_child_skill_runs_per_parent"], 2)
+        self.assertEqual(DEFAULT_AGENT_POLICY["max_steps"], 300)
+
+    def test_default_agent_prompt_treats_child_result_as_observation(self):
+        from app.services import default_agent_chat_service as default_agent
+
+        prompt = default_agent._DEFAULT_AGENT_SKILL_MD
+        self.assertIn("A child Skill result is an observation, not the end of the turn", prompt)
+        self.assertNotIn("child success, or child failure ends tool execution", prompt)
+        self.assertIn("do not reimplement the same capability with native tools", prompt)
+        self.assertIn("Do not give a final answer while your own run-local tasks", prompt)
+
     def test_default_agent_prompt_requires_spreadsheet_continuation_validation(self):
         from app.services import default_agent_chat_service as default_agent
 
@@ -770,13 +845,14 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         mock_conn = MagicMock()
         mock_conn.__enter__ = MagicMock(return_value=mock_conn)
         mock_conn.__exit__ = MagicMock(return_value=False)
+        append_message = MagicMock()
 
         def fake_fetch_one(_conn, query, _params=()):
             sql = str(query)
             if "MAX(seq)" in sql:
                 return {"max_seq": 0}
             if "FROM general_runs" in sql:
-                return {"output": "用户已取消。", "status": "cancelled", "error_text": "user_stop"}
+                return {"output": "", "status": "cancelled", "error_text": "user_stop"}
             return {}
 
         def fake_run_skill_sync(*_args, **kwargs):
@@ -801,14 +877,14 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
                 "run_id": "run-cancelled",
                 "status": "cancelled",
                 "error": "user_stop",
-                "output": "用户已取消。",
+                "output": "",
                 "artifacts": [],
             }
 
         with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
              patch("app.api.v1.chat.fetch_all", return_value=[]), \
              patch("app.api.v1.chat.fetch_one", side_effect=fake_fetch_one), \
-             patch("app.api.v1.chat.append_message"), \
+             patch("app.api.v1.chat.append_message", append_message), \
              patch("app.api.v1.chat.append_tool_result_if_absent"), \
              patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
              patch("app.services.system_settings_service.get_effective_llm_model", return_value="qwen3.6-27b"), \
@@ -820,10 +896,10 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
              patch("app.services.general_run_lifecycle_service.run_heartbeat_sync", return_value=nullcontext()), \
              patch("app.services.general_task_service.run_skill_sync", side_effect=fake_run_skill_sync), \
              patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value={
-                 "skill_name": "Default Agent",
-                 "output": "用户已取消。",
-                 "output_format": "markdown",
-                 "run_id": "run-cancelled",
+                "skill_name": "Default Agent",
+                "output": "",
+                "output_format": "markdown",
+                "run_id": "run-cancelled",
                  "artifacts": [],
              }), \
              patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", return_value=[]):
@@ -863,6 +939,15 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
             if item.get("type") == "artifact_preview" and item.get("phase") == "finish"
         ]
         self.assertEqual(finish_events, [])
+        text_chunks = [json.loads(chunk[2:].strip()) for chunk in chunks if chunk.startswith("0:")]
+        self.assertEqual(text_chunks[-1], "已取消，已停止后续执行。")
+        self.assertNotIn("执行完成", text_chunks[-1])
+        persisted_assistant_texts = [
+            call.args[3]
+            for call in append_message.call_args_list
+            if len(call.args) >= 4 and call.args[2] == "assistant"
+        ]
+        self.assertEqual(persisted_assistant_texts[-1], text_chunks[-1])
 
     def test_artifact_preview_metadata_rejects_ambiguous_or_non_preview_files(self):
         from app.api.v1.chat import build_default_agent_artifact_preview_metadata

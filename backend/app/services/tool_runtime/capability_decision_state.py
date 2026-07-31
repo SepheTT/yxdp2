@@ -25,6 +25,12 @@ class CapabilityDecisionState:
     terminal: bool = False
     terminal_reason: str | None = None
     decision_path_committed: bool = False
+    # Set once this parent turn actually dispatched a child capability. From that
+    # point the outcome — not the discovery phase — decides whether native side
+    # effects are open, so no later ``list_skills`` transition can reopen them.
+    capability_executed: bool = False
+    capability_outcome: str = ""
+    first_child_skill_id: str = ""
 
     def set_current_round(self, round_number: int) -> None:
         self.current_round = max(0, int(round_number or 0))
@@ -56,10 +62,60 @@ class CapabilityDecisionState:
             return None
         return dict(target)
 
+    def record_capability_execution(self, *, skill_id: str, outcome: str) -> None:
+        """Record that this turn dispatched one child capability and how it ended.
+
+        ``outcome`` is the child's persisted ``general_runs.status`` projection
+        (``success`` / ``failed`` / ``cancelled``). Dispatching a capability is
+        itself a resolved execution path, so the run-state/sandbox stage gate
+        opens for observation, task bookkeeping and an honest failure report.
+        """
+        if not self.enabled:
+            return
+        self.capability_executed = True
+        self.capability_outcome = str(outcome or "").strip() or "failed"
+        self.decision_path_committed = True
+        if not self.first_child_skill_id:
+            self.first_child_skill_id = str(skill_id or "").strip()
+
+    def capability_execution_succeeded(self) -> bool:
+        return self.capability_executed and self.capability_outcome == "success"
+
+    def capability_failed_native_block(self) -> dict[str, Any]:
+        """Native side effects stay closed after the chosen capability failed.
+
+        Deliberately not ``capability_discovery_required``: that code is read by
+        the host loop as a discovery control transfer and would consume the
+        bounded decision-retry budget and end the turn on a selection CTA,
+        replacing the honest failure report the user needs.
+        """
+        return {
+            "ok": False,
+            "code": "capability_execution_failed_native_locked",
+            "error": (
+                "The capability selected for this turn already ran and failed. Native side "
+                "effects stay closed: do not reimplement the same capability, and do not "
+                "bypass its permission, input or evidence gates. Report the failure honestly. "
+                "Read-only inspection and task updates are still available."
+            ),
+            "display_title": "能力执行失败",
+            "display_summary": "不能用原生工具重做同一能力，请如实说明失败",
+        }
+
     def requested_target_guard_payload(self) -> dict[str, Any] | None:
         target = self.requested_target()
         if not self.enabled or target is None:
             return None
+        if self.capability_executed:
+            # The bound capability already ran. On success native tools are now
+            # finalization (verify, publish, answer). On failure they stay closed,
+            # but the reason is the failure — not "run the bound capability
+            # first", which would send the model back into a loop.
+            return (
+                None
+                if self.capability_outcome == "success"
+                else self.capability_failed_native_block()
+            )
         return {
             "ok": False,
             "code": "requested_skill_target_required",
@@ -150,9 +206,20 @@ class CapabilityDecisionState:
         choose, but it may not silently replace those candidates with an
         implementation of its own. Native execution is available only after a
         complete discovery proves that there is no capability to choose.
+
+        Once a capability has actually executed, the outcome short-circuits the
+        discovery reasoning in both directions. Without that short circuit a
+        second empty ``list_skills`` would land in ``delivered`` with an empty
+        candidate set and silently reopen native execution after a failure.
         """
         if not self.enabled:
             return None
+        if self.capability_executed:
+            return (
+                None
+                if self.capability_outcome == "success"
+                else self.capability_failed_native_block()
+            )
         blocked = self.discovery_guard_payload()
         if blocked is not None:
             return blocked
@@ -180,6 +247,8 @@ class CapabilityDecisionState:
         """
         if not self.enabled:
             return True
+        if self.capability_executed:
+            return True
         if self.decision_path_committed or self.requested_target() is not None:
             return True
         return self.phase == "delivered" and not self.delivered_candidates
@@ -193,8 +262,14 @@ class CapabilityDecisionState:
         choose a capability only after tasks were already written. The block
         reuses ``capability_discovery_required`` so the host keeps treating it as
         one bounded control transfer instead of a tool failure.
+
+        An executed capability opens this gate ahead of the discovery guard, for
+        both outcomes: after a failure the turn still needs read-only inspection
+        and task bookkeeping to close out honestly.
         """
         if not self.enabled:
+            return None
+        if self.capability_executed:
             return None
         blocked = self.discovery_guard_payload()
         if blocked is not None:
