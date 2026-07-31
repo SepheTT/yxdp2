@@ -17,7 +17,10 @@ from app.services.default_agent_capability_service import (
     evaluate_default_agent_auto_select,
     resolve_default_agent_execution_route,
 )
-from app.services.launch_contract_service import infer_launch_contract
+from app.services.launch_contract_service import (
+    infer_launch_contract,
+    resolve_version_completion_contract,
+)
 from app.services.skill_runtime_policy import batch_resolve_runtime_policies
 from app.services.skill_service import _normalize_output_object_types, resolve_preferred_entry_shell
 
@@ -43,6 +46,16 @@ _PUBLIC_LAUNCH_CONTRACT_FIELDS = {
     "needs_case_pdf",
     "input_mode",
     "inline_input_key",
+}
+
+# Default Agent delegation is gated on the completion contract, not on the
+# launch entry. Legacy versions stay browsable and manually launchable; they
+# just cannot be handed to a Child run until they declare a v3 completion.
+_DELEGATE_REASON_MAP = {
+    "legacy_v2": "completion_contract_legacy",
+    "missing": "completion_contract_missing",
+    "invalid": "completion_contract_invalid",
+    "validator_unavailable": "completion_validator_unavailable",
 }
 
 _PUBLIC_REASON_MAP = {
@@ -260,6 +273,25 @@ def list_capability_library(
         reason = "viewer_browse_only" if role == "viewer" else (
             None if can_launch else _PUBLIC_REASON_MAP.get(str(runtime.get("reason") or ""), "unavailable")
         )
+        # The authoritative resolver reads the raw persisted contract, so a row
+        # that slipped past a write-side gate is still refused here.
+        completion = resolve_version_completion_contract(version or None, skill=skill)
+        if execution_route == "child_run":
+            can_delegate = can_launch and completion.is_valid_v3
+            delegate_reason = (
+                None
+                if can_delegate
+                else (
+                    _DELEGATE_REASON_MAP.get(completion.status, "completion_contract_invalid")
+                    if can_launch
+                    else reason
+                )
+            )
+        else:
+            # Entry Shell capabilities are a hand-off, not a Child run, so they
+            # carry no Child completion obligation.
+            can_delegate = can_launch
+            delegate_reason = None if can_delegate else reason
         can_manage = role != "viewer" and (role == "admin" or relations["created_by_me"])
         published_version_count = int(skill.get("published_version_count") or 0)
         auto_select = evaluate_default_agent_auto_select(
@@ -294,8 +326,15 @@ def list_capability_library(
                 "can_browse": True,
                 "can_launch": can_launch,
                 "reason": reason,
+                "can_delegate": can_delegate,
+                "delegate_reason": delegate_reason,
                 "can_auto_select": bool(auto_select["eligible"]),
                 "auto_select_reason": auto_select["reason"],
+            },
+            "completion_contract": {
+                "status": completion.status,
+                "kind": completion.kind,
+                "formats": completion.formats,
             },
             "lifecycle": {
                 "status": "published",

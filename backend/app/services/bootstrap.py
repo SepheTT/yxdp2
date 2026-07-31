@@ -12,6 +12,7 @@ from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
 from app.retrieval.pg_fts import ensure_pg_schema, get_retrieval_chunks_table
 from app.services.ppi_rule_asset_bootstrap import bootstrap_ppi_rule_assets
+from app.services.skill_normalizer.publish_gate import assert_child_completion_contract
 
 logger = logging.getLogger(__name__)
 
@@ -957,6 +958,24 @@ def _ensure_ppi_single_agentic_skill(conn, *, now: str) -> str | None:
         "repo_seed_skill_template",
         "platform_seed",
         now,
+    )
+    # Package install/upgrade writes is_published=1 directly, so it runs the same
+    # Child completion gate as every other route into published state. The row
+    # does not exist yet on first install, so the gate is handed the exact values
+    # about to be written rather than a re-read.
+    assert_child_completion_contract(
+        None,
+        {
+            "skill_version_id": version_id,
+            "skill_id": skill_id,
+            "runtime_mode": "deep_agent",
+            "runtime_adapter": "deep_agent",
+            "execution_protocol": "tool_runtime_v1",
+            "launch_contract_json": dumps_json(launch_contract),
+            "output_object_types_json": dumps_json(["ppi_single_agentic_findings_v1"]),
+            "evidence_convergence_json": None,
+        },
+        caller="bootstrap_package_install",
     )
     if version:
         execute(

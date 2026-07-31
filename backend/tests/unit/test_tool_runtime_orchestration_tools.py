@@ -70,13 +70,40 @@ def _capability_projection(*items: dict) -> dict:
     }
 
 
+V3_TEXT_LAUNCH_CONTRACT = {
+    "contract_schema_version": "v3",
+    "mode": "chat",
+    "result_surface": "chat_session",
+    "runner_scope": "general",
+    "completion": {"schema_version": "completion_v1", "kind": "text"},
+}
+
+V3_PPTX_LAUNCH_CONTRACT = {
+    "contract_schema_version": "v3",
+    "mode": "job",
+    "result_surface": "artifact_preview",
+    "runner_scope": "general",
+    "export_formats": ["pptx"],
+    "completion": {
+        "schema_version": "completion_v1",
+        "kind": "artifact",
+        "min_count": 1,
+        "formats": ["pptx"],
+        "validator_ids": ["artifact_file_v1"],
+    },
+}
+
+
 def _capability_item(
     skill_id: str,
     *,
     can_launch: bool = True,
     can_auto_select: bool = False,
     execution_route: str = "child_run",
+    can_delegate: bool | None = None,
+    completion_status: str = "valid_v3",
 ) -> dict:
+    delegatable = can_launch if can_delegate is None else can_delegate
     return {
         "skill_id": skill_id,
         "display": {
@@ -90,6 +117,13 @@ def _capability_item(
             "can_auto_select": can_auto_select,
             "reason": None if can_launch else "launch_unavailable",
             "auto_select_reason": None if can_auto_select else "not_enabled",
+            "can_delegate": delegatable,
+            "delegate_reason": None if delegatable else "completion_contract_missing",
+        },
+        "completion_contract": {
+            "status": completion_status,
+            "kind": "text",
+            "formats": [],
         },
         "resolved_version_id": f"version-{skill_id}",
         "execution_route": execution_route,
@@ -183,6 +217,8 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
                 "skill_version_id": "sv-child",
                 "runtime_mode": "default",
                 "runtime_status": None,
+                # Delegation now requires a host-verified v3 completion contract.
+                "launch_contract_json": dict(V3_TEXT_LAUNCH_CONTRACT),
             },
             "version_id": "sv-child",
         }
@@ -706,6 +742,7 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
                         "skill_id": "sk-child",
                         "skill_version_id": "version-sk-child",
                         "runtime_mode": "default",
+                        "launch_contract_json": dict(V3_TEXT_LAUNCH_CONTRACT),
                     },
                 }
             ),
@@ -766,7 +803,7 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         mock_library.assert_called_once_with(
             ANY,
             subject={"user_id": "default", "role": "member"},
-            query=None,
+            query="",
             page=1,
             page_size=20,
         )
@@ -885,6 +922,343 @@ class TestToolRuntimeOrchestrationTools(unittest.TestCase):
         self.assertEqual(mock_library.call_count, 2)
         self.assertEqual(first_ctx.orchestration_state.list_skills_calls, 1)
         self.assertEqual(second_ctx.orchestration_state.list_skills_calls, 1)
+
+
+class TestDefaultAgentDelegationCompletionGate(unittest.TestCase):
+    """A Child may only be delegated once the host can verify how it completes."""
+
+    def setUp(self) -> None:
+        self._runtime_policy_patcher = patch("app.services.skill_runtime_policy.resolve_runtime_policy")
+        self.mock_runtime_policy = self._runtime_policy_patcher.start()
+        self.mock_runtime_policy.return_value = {
+            "can_run": True,
+            "reason": None,
+            "version": {
+                "skill_id": "sk-child",
+                "skill_version_id": "sv-child",
+                "runtime_mode": "default",
+                "runtime_status": None,
+            },
+            "version_id": "sv-child",
+        }
+
+    def tearDown(self) -> None:
+        self._runtime_policy_patcher.stop()
+
+    def _executor(self, dispatch_ctx):
+        catalog = build_orchestration_tool_catalog()
+        return catalog["run_skill"].build_executor(
+            _run_ctx(audit_source_context={"_source": "default_agent_chat"}),
+            dispatch_ctx,
+        )
+
+    def _fetch_one(self, _conn, query, _params=None):
+        if "FROM skills s" in query:
+            return {"skill_id": "sk-child", "skill_name": "Child Skill"}
+        if "FROM skill_installs" in query:
+            return None
+        if "FROM skill_versions" in query:
+            return {"skill_id": "sk-child", "skill_version_id": "sv-child", "runtime_mode": "default"}
+        return None
+
+    def _set_contract(self, contract) -> None:
+        version = dict(self.mock_runtime_policy.return_value["version"])
+        if contract is None:
+            version.pop("launch_contract_json", None)
+        else:
+            version["launch_contract_json"] = contract
+        self.mock_runtime_policy.return_value = {
+            **self.mock_runtime_policy.return_value,
+            "version": version,
+        }
+
+    def _dispatch(self, *, decision_enabled: bool):
+        dispatch_ctx = _dispatch_ctx(host_conn=object())
+        dispatch_ctx.capability_decision_state.enabled = decision_enabled
+        with patch(
+            "app.services.tool_runtime.orchestration_tools.fetch_one",
+            side_effect=self._fetch_one,
+        ), patch("app.services.general_task_service.run_skill_sync") as mock_run, patch(
+            "app.services.tool_runtime.orchestration_tools.revalidate_delivered_candidates",
+            return_value=({}, []),
+        ):
+            result = self._executor(dispatch_ctx)(
+                {"skill_id": "sk-child", "input_text": "do child work"}
+            )
+        return result, dispatch_ctx, mock_run
+
+    def test_missing_contract_blocks_delegation_before_any_child_is_reserved(self) -> None:
+        self._set_contract(None)
+        result, dispatch_ctx, mock_run = self._dispatch(decision_enabled=False)
+
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual(result.payload["code"], "completion_contract_missing")
+        self.assertEqual(result.payload["failure_class"], "config")
+        self.assertFalse(result.payload["retryable"])
+        # Config refusal must not spend a child slot or start a run.
+        mock_run.assert_not_called()
+        self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 0)
+
+    def test_legacy_v2_contract_blocks_delegation_but_keeps_the_manual_entry(self) -> None:
+        self._set_contract(
+            {"contract_schema_version": "v2", "mode": "chat", "result_surface": "chat_session"}
+        )
+        result, dispatch_ctx, mock_run = self._dispatch(decision_enabled=False)
+
+        self.assertEqual(result.payload["code"], "completion_contract_legacy")
+        self.assertFalse(result.payload["retryable"])
+        mock_run.assert_not_called()
+        self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 0)
+
+    def test_broken_v3_contract_blocks_delegation(self) -> None:
+        self._set_contract(
+            {
+                "contract_schema_version": "v3",
+                "mode": "job",
+                "result_surface": "artifact_preview",
+                "runner_scope": "general",
+                "export_formats": ["pptx"],
+                "completion": {
+                    "schema_version": "completion_v1",
+                    "kind": "artifact",
+                    "min_count": 0,
+                    "formats": ["pptx"],
+                    "validator_ids": ["artifact_file_v1"],
+                },
+            }
+        )
+        result, _ctx, mock_run = self._dispatch(decision_enabled=False)
+
+        self.assertEqual(result.payload["code"], "completion_contract_invalid")
+        mock_run.assert_not_called()
+
+    def test_validator_without_host_owner_blocks_delegation(self) -> None:
+        self._set_contract(
+            {
+                "contract_schema_version": "v3",
+                "mode": "job",
+                "result_surface": "artifact_preview",
+                "runner_scope": "general",
+                "export_formats": ["json"],
+                "completion": {
+                    "schema_version": "completion_v1",
+                    "kind": "artifact",
+                    "min_count": 1,
+                    "formats": ["json"],
+                    "validator_ids": ["artifact_file_v1"],
+                },
+            }
+        )
+        result, _ctx, mock_run = self._dispatch(decision_enabled=False)
+
+        self.assertEqual(result.payload["code"], "completion_validator_unavailable")
+        mock_run.assert_not_called()
+
+    def test_gate_also_applies_when_the_decision_protocol_is_enabled(self) -> None:
+        self._set_contract(None)
+        dispatch_ctx = _dispatch_ctx(host_conn=object())
+        state = dispatch_ctx.capability_decision_state
+        state.enabled = True
+        state.set_current_round(1)
+        state.record_pending([
+            {
+                "skill_id": "sk-child",
+                "skill_name": "Child Skill",
+                "resolved_version_id": "version-sk-child",
+                "can_auto_select": True,
+                "execution_route": "child_run",
+            }
+        ])
+        state.deliver_pending_for_round(2)
+        # The projection already knows this capability is not delegatable.
+        projection = {
+            "sk-child": _capability_item(
+                "sk-child", can_auto_select=True, can_delegate=False, completion_status="missing"
+            )
+        }
+
+        with patch(
+            "app.services.tool_runtime.orchestration_tools.revalidate_delivered_candidates",
+            return_value=(projection, []),
+        ), patch("app.services.general_task_service.run_skill_sync") as mock_run, patch(
+            "app.services.tool_runtime.orchestration_tools.fetch_one",
+            side_effect=self._fetch_one,
+        ):
+            result = self._executor(dispatch_ctx)(
+                {"skill_id": "sk-child", "input_text": "do child work"}
+            )
+
+        self.assertFalse(result.payload["ok"])
+        mock_run.assert_not_called()
+        self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 0)
+
+    def test_list_skills_marks_a_non_delegatable_capability_not_runnable(self) -> None:
+        with patch("app.services.capability_library_service.list_capability_library") as mock_library:
+            mock_library.return_value = _capability_projection(
+                _capability_item("sk-ready"),
+                _capability_item("sk-legacy", can_delegate=False, completion_status="legacy_v2"),
+            )
+            catalog = build_orchestration_tool_catalog()
+            executor = catalog["list_skills"].build_executor(_run_ctx(), _dispatch_ctx(host_conn=object()))
+            payload = executor({"limit": 20}).payload
+
+        by_id = {item["skill_id"]: item for item in payload["skills"]}
+        self.assertTrue(by_id["sk-ready"]["runnable"])
+        self.assertFalse(by_id["sk-legacy"]["runnable"])
+        # Still browsable and still launchable through its own entry.
+        self.assertTrue(by_id["sk-legacy"]["can_launch"])
+        self.assertFalse(by_id["sk-legacy"]["can_delegate"])
+        self.assertEqual(by_id["sk-legacy"]["delegate_reason"], "completion_contract_missing")
+
+
+class TestChildRetryFailureClass(unittest.TestCase):
+    """Only an execution failure earns the one same-Skill retry."""
+
+    def _executor(self, dispatch_ctx):
+        catalog = build_orchestration_tool_catalog()
+        return catalog["run_skill"].build_executor(
+            _run_ctx(audit_source_context={"_source": "default_agent_chat"}),
+            dispatch_ctx,
+        )
+
+    def _state(self, *, retryable: bool, failure_code: str):
+        dispatch_ctx = _dispatch_ctx(host_conn=object())
+        dispatch_ctx.orchestration_state.max_child_runs = 2
+        dispatch_ctx.orchestration_state.child_runs_started = 1
+        state = dispatch_ctx.capability_decision_state
+        state.enabled = True
+        state.record_capability_execution(
+            skill_id="sk-child",
+            outcome="failed",
+            retryable=retryable,
+            failure_code=failure_code,
+        )
+        return dispatch_ctx
+
+    def test_config_class_failure_refuses_the_second_child_before_reservation(self) -> None:
+        dispatch_ctx = self._state(retryable=False, failure_code="completion_contract_invalid")
+
+        with patch(
+            "app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result"
+        ) as mock_resolve, patch(
+            "app.services.general_task_service.run_skill_sync"
+        ) as mock_run, patch(
+            "app.services.tool_runtime.orchestration_tools.fetch_one"
+        ) as mock_fetch_one:
+            result = self._executor(dispatch_ctx)(
+                {"skill_id": "sk-child", "input_text": "retry the same capability"}
+            )
+
+        self.assertFalse(result.payload["ok"])
+        self.assertEqual(
+            result.payload["code"], "capability_retry_not_allowed_config_failure"
+        )
+        self.assertEqual(result.payload["failure_class"], "config")
+        self.assertFalse(result.payload["retryable"])
+        self.assertEqual(result.payload["child_error_code"], "completion_contract_invalid")
+        # Refused before resolution, before reservation, before execution.
+        mock_resolve.assert_not_called()
+        mock_run.assert_not_called()
+        mock_fetch_one.assert_not_called()
+        self.assertEqual(dispatch_ctx.orchestration_state.child_runs_started, 1)
+        # The turn is not over: the parent still owes an honest answer.
+        self.assertNotIn("terminal", result.payload)
+
+    def test_execution_class_failure_keeps_the_one_retry(self) -> None:
+        dispatch_ctx = self._state(retryable=True, failure_code="required_artifact_missing")
+        state = dispatch_ctx.capability_decision_state
+        state.set_current_round(1)
+        state.record_pending([
+            {
+                "skill_id": "sk-child",
+                "skill_name": "Child Skill",
+                "resolved_version_id": "version-sk-child",
+                "can_auto_select": True,
+                "execution_route": "child_run",
+            }
+        ])
+        state.deliver_pending_for_round(2)
+
+        self.assertTrue(state.capability_retryable)
+        self.assertEqual(state.capability_failure_code, "required_artifact_missing")
+
+        projection = {"sk-child": _capability_item("sk-child", can_auto_select=True)}
+        with patch(
+            "app.services.tool_runtime.orchestration_tools.revalidate_delivered_candidates",
+            return_value=(projection, [projection["sk-child"]]),
+        ), patch(
+            "app.services.tool_runtime.orchestration_tools._resolve_skill_by_id_result",
+            return_value=MagicMock(
+                row=None, message="stop here", code="skill_not_found", candidates=None
+            ),
+        ) as mock_resolve:
+            result = self._executor(dispatch_ctx)(
+                {"skill_id": "sk-child", "input_text": "retry the same capability"}
+            )
+
+        # Not blocked by the retry gate: dispatch proceeded as far as resolution.
+        mock_resolve.assert_called_once()
+        self.assertNotEqual(
+            result.payload.get("code"), "capability_retry_not_allowed_config_failure"
+        )
+
+    def test_runtime_failure_metadata_is_read_off_the_child_run_trace(self) -> None:
+        from app.core.database import dumps_json
+        from app.services.tool_runtime.orchestration_tools import (
+            _child_completion_failure_metadata,
+        )
+
+        snapshot = {
+            "status": "failed",
+            "error_text": "required_artifact_missing: ...",
+            "trace_json": dumps_json(
+                {
+                    "agent_trace": {
+                        "completion_contract": {
+                            "status": "valid_v3",
+                            "error_code": "required_artifact_missing",
+                            "failure_class": "execution",
+                            "retryable": True,
+                        }
+                    }
+                }
+            ),
+        }
+        self.assertEqual(
+            _child_completion_failure_metadata(snapshot),
+            {
+                "error_code": "required_artifact_missing",
+                "failure_class": "execution",
+                "retryable": True,
+                "completion_contract_status": "valid_v3",
+            },
+        )
+
+        config_snapshot = {
+            "trace_json": dumps_json(
+                {
+                    "agent_trace": {
+                        "completion_contract": {
+                            "status": "invalid",
+                            "error_code": "completion_contract_invalid",
+                            "failure_class": "config",
+                            "retryable": False,
+                        }
+                    }
+                }
+            )
+        }
+        self.assertFalse(_child_completion_failure_metadata(config_snapshot)["retryable"])
+
+        # No metadata must not silently forfeit the existing retry behaviour.
+        self.assertEqual(_child_completion_failure_metadata({"status": "failed"}), {})
+
+    def test_absent_metadata_leaves_the_retry_slot_open(self) -> None:
+        from app.services.tool_runtime.capability_decision_state import CapabilityDecisionState
+
+        state = CapabilityDecisionState(enabled=True)
+        state.record_capability_execution(skill_id="sk-child", outcome="failed")
+        self.assertTrue(state.capability_retryable)
 
 
 class TestToolRuntimeOrchestrationContext(unittest.TestCase):

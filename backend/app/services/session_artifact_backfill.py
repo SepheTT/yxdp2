@@ -188,6 +188,10 @@ def backfill_run_batch(
         FROM general_runs
         WHERE options_json IS NOT NULL
           AND options_json LIKE %s
+          -- A failed or cancelled run keeps its files for audit, but they are not
+          -- a delivery. Materialising them into a Chat session later would put
+          -- artifacts the completion gate rejected back in front of the user.
+          AND status = 'success'
         ORDER BY created_at ASC, run_id ASC
         LIMIT %s OFFSET %s
         """,

@@ -52,7 +52,13 @@ def _dispatch_ctx() -> SandboxDispatchContext:
     return ctx
 
 
-def _projection(skill_id: str, *, auto: bool = True, route: str = "child_run") -> dict:
+def _projection(
+    skill_id: str,
+    *,
+    auto: bool = True,
+    route: str = "child_run",
+    can_delegate: bool = True,
+) -> dict:
     return {
         "skill_id": skill_id,
         "display": {"name": f"Capability {skill_id}", "description": "safe public description"},
@@ -61,6 +67,15 @@ def _projection(skill_id: str, *, auto: bool = True, route: str = "child_run") -
             "can_auto_select": auto,
             "reason": None,
             "auto_select_reason": None if auto else "not_enabled",
+            # Default Agent delegation is gated on the completion contract; a
+            # delivered candidate is only a runnable Child when this is true.
+            "can_delegate": can_delegate,
+            "delegate_reason": None if can_delegate else "completion_contract_missing",
+        },
+        "completion_contract": {
+            "status": "valid_v3" if can_delegate else "missing",
+            "kind": "artifact",
+            "formats": ["pptx"],
         },
         "resolved_version_id": f"version-{skill_id}",
         "execution_route": route,
@@ -692,7 +707,15 @@ class CapabilityDecisionOrchestrationTests(unittest.TestCase):
             "version": {
                 "skill_version_id": "version-skill-1",
                 "runtime_mode": "default",
-                "launch_contract_json": {},
+                # Delegatable (valid v3 completion) but declaring no file inputs,
+                # so the input-contract check is the gate under test here.
+                "launch_contract_json": {
+                    "contract_schema_version": "v3",
+                    "mode": "chat",
+                    "result_surface": "chat_session",
+                    "runner_scope": "general",
+                    "completion": {"schema_version": "completion_v1", "kind": "text"},
+                },
             },
         }
         ctx = _dispatch_ctx()

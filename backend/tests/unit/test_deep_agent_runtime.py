@@ -34,6 +34,31 @@ _AGENT_SVC = "app.services.general_agent_runtime_service"
 # For chat_tools (uses get_conn from app.core.database directly)
 _DB = "app.core.database"
 
+# A Default Agent child is only delegatable once it declares a host-verified v3
+# completion contract; child fixtures below carry one explicitly.
+V3_PPTX_LAUNCH_CONTRACT = {
+    "contract_schema_version": "v3",
+    "mode": "job",
+    "result_surface": "artifact_preview",
+    "runner_scope": "general",
+    "export_formats": ["pptx"],
+    "completion": {
+        "schema_version": "completion_v1",
+        "kind": "artifact",
+        "min_count": 1,
+        "formats": ["pptx"],
+        "validator_ids": ["artifact_file_v1"],
+    },
+}
+
+V3_TEXT_LAUNCH_CONTRACT = {
+    "contract_schema_version": "v3",
+    "mode": "chat",
+    "result_surface": "chat_session",
+    "runner_scope": "general",
+    "completion": {"schema_version": "completion_v1", "kind": "text"},
+}
+
 
 def _patch_llm_messages(*, return_value=None, side_effect=None):
     """Patch the deep agent's envelope LLM call.
@@ -1883,7 +1908,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
         candidate = {
             "skill_id": "skill-1",
             "display": {"name": "Capability One", "description": "Create an artifact"},
-            "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None},
+            "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None, "can_delegate": True, "delegate_reason": None},
             "resolved_version_id": "version-1",
             "execution_route": "child_run",
             "preferred_entry_shell": None,
@@ -2089,6 +2114,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
                 "availability": {
                     "can_launch": True,
+                    "can_delegate": True,
+                    "delegate_reason": None,
                     "can_auto_select": skill_id == "skill-3",
                     "reason": None,
                     "auto_select_reason": None if skill_id == "skill-3" else "not_enabled",
@@ -2402,6 +2429,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 "display": {"name": f"PPT {skill_id}", "description": "Candidate"},
                 "availability": {
                     "can_launch": True,
+                    "can_delegate": True,
+                    "delegate_reason": None,
                     "can_auto_select": False,
                     "reason": None,
                     "auto_select_reason": "not_enabled",
@@ -2580,6 +2609,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
             "display": {"name": "Capability One", "description": "Create an artifact"},
             "availability": {
                 "can_launch": True,
+                "can_delegate": True,
+                "delegate_reason": None,
                 "can_auto_select": False,
                 "reason": None,
                 "auto_select_reason": "not_enabled",
@@ -2716,6 +2747,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
                 "availability": {
                     "can_launch": True,
+                    "can_delegate": True,
+                    "delegate_reason": None,
                     # Exactly one auto-fit, the shape that used to execute directly.
                     "can_auto_select": skill_id == "skill-3",
                     "reason": None,
@@ -2836,7 +2869,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             return {
                 "skill_id": skill_id,
                 "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
-                "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None},
+                "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None, "can_delegate": True, "delegate_reason": None},
                 "resolved_version_id": f"version-{skill_id}",
                 "execution_route": "child_run",
                 "preferred_entry_shell": None,
@@ -2954,6 +2987,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 "skill_version_id": "ppt-version",
                 "runtime_mode": "deep_agent",
                 "runtime_status": "ready",
+                # Delegation requires a host-verified v3 completion contract.
+                "launch_contract_json": dict(V3_PPTX_LAUNCH_CONTRACT),
             },
         }
         requested_target = {
@@ -3019,6 +3054,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                         "display": {"name": "PPT Skill", "description": "Create PPT"},
                         "availability": {
                             "can_launch": True,
+                            "can_delegate": True,
+                            "delegate_reason": None,
                             "can_auto_select": True,
                             "reason": None,
                             "auto_select_reason": None,
@@ -3125,6 +3162,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 "skill_version_id": "ppt-version",
                 "runtime_mode": "deep_agent",
                 "runtime_status": "ready",
+                # Delegation requires a host-verified v3 completion contract.
+                "launch_contract_json": dict(V3_PPTX_LAUNCH_CONTRACT),
             },
         }
         requested_target = {
@@ -3159,6 +3198,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                         "display": {"name": "PPT Skill", "description": "Create PPT"},
                         "availability": {
                             "can_launch": True,
+                            "can_delegate": True,
+                            "delegate_reason": None,
                             "can_auto_select": True,
                             "reason": None,
                             "auto_select_reason": None,
@@ -3271,6 +3312,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 "skill_version_id": "ppt-version",
                 "runtime_mode": "deep_agent",
                 "runtime_status": "ready",
+                # Delegation requires a host-verified v3 completion contract.
+                "launch_contract_json": dict(V3_PPTX_LAUNCH_CONTRACT),
             },
         }
         requested_target = {
@@ -3358,6 +3401,8 @@ class TestToolRuntimeRunner(unittest.TestCase):
                         "display": {"name": "PPT Skill", "description": "Create PPT"},
                         "availability": {
                             "can_launch": True,
+                            "can_delegate": True,
+                            "delegate_reason": None,
                             "can_auto_select": True,
                             "reason": None,
                             "auto_select_reason": None,
@@ -3578,7 +3623,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             return {
                 "skill_id": skill_id,
                 "display": {"name": f"Capability {skill_id}", "description": "Candidate"},
-                "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None},
+                "availability": {"can_launch": True, "can_auto_select": True, "reason": None, "auto_select_reason": None, "can_delegate": True, "delegate_reason": None},
                 "resolved_version_id": f"version-{skill_id}",
                 "execution_route": "child_run",
                 "preferred_entry_shell": None,

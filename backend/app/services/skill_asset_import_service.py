@@ -926,6 +926,17 @@ def activate_verified_package_version(
     launch_contract = loads_json(version.get("launch_contract_json"), None)
     if not isinstance(launch_contract, dict) or not launch_contract:
         raise SkillAssetImportError("verified_activation_launch_contract_missing")
+    # Verified-package activation publishes a version without going through the
+    # publish API, so it runs the same Child completion gate. A package whose v3
+    # contract is invalid or whose mandatory family validator is not connected
+    # must not become a delegatable published Child.
+    from app.services.skill_normalizer.publish_gate import assert_child_completion_contract
+    from app.services.skill_normalizer.publish_gate_errors import PublishGateError
+
+    try:
+        assert_child_completion_contract(conn, version, caller="verified_package_activation")
+    except PublishGateError as exc:
+        raise SkillAssetImportError(f"verified_activation_{exc}") from exc
 
     skill_row = fetch_one(
         conn,

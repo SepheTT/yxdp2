@@ -4405,6 +4405,10 @@ def _execute_deep_agent(
         except (ValueError, TypeError):
             pass
     authoring_bundle = _resolve_version_authoring_bundle(version)
+    from app.services.launch_contract_service import resolve_version_completion_contract
+
+    execution_protocol = _resolve_execution_protocol(version)
+    completion_resolution = resolve_version_completion_contract(version)
     version_meta = {
         "skill_version_id": version.get("skill_version_id"),
         "skill_id": version.get("skill_id"),
@@ -4423,6 +4427,16 @@ def _execute_deep_agent(
         "tool_runtime_tools_json": version.get("tool_runtime_tools_json"),
         "required_capabilities": required_capabilities,
         "entrypoint_hints": entrypoint_hints,
+        # Raw completion-contract inputs, pinned to this exact skill_version_id.
+        # The runtime resolver must read the persisted contract, never an
+        # inferred one, so the raw JSON travels with the run instead of being
+        # re-derived inside the sandbox path.
+        "runtime_mode": version.get("runtime_mode"),
+        "execution_protocol": execution_protocol,
+        "launch_contract_json": version.get("launch_contract_json"),
+        "output_object_types_json": version.get("output_object_types_json"),
+        "evidence_convergence_json": version.get("evidence_convergence_json"),
+        "completion_contract": completion_resolution.to_public_dict(),
     }
     if isinstance(runtime_options, dict):
         chat_tool_call_id = str(runtime_options.get("chat_tool_call_id") or "").strip()
@@ -4463,7 +4477,6 @@ def _execute_deep_agent(
                     if isinstance(version_meta.get("rule_citation_registry"), dict)
                     else None,
                 )
-    execution_protocol = _resolve_execution_protocol(version)
 
     if execution_protocol == "tool_runtime_v1":
         from app.services.tool_runtime.run_tool_context import RunToolContext

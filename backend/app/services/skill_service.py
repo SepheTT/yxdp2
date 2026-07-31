@@ -282,16 +282,50 @@ def _normalize_output_object_types(
 
 
 def _normalize_launch_contract_payload(raw: Any, *, field_name: str) -> dict[str, Any] | None:
+    """Canonicalise an explicit launch contract for persistence.
+
+    A v3 contract round-trips with its ``completion`` block intact. Any explicit
+    contract that fails validation raises with the stable completion error code
+    so callers surface a config failure instead of persisting bad state.
+    """
     if raw is None:
         return None
     if not isinstance(raw, dict):
         raise ValueError(f"{field_name} must be an object")
-    from app.services.launch_contract_service import validate_launch_contract
+    from app.services.launch_contract_service import (
+        CompletionContractError,
+        normalize_launch_contract_payload,
+    )
 
-    validated = validate_launch_contract(raw)
-    if not validated:
-        raise ValueError(f"{field_name} is invalid")
-    return validated
+    try:
+        return normalize_launch_contract_payload(raw)
+    except CompletionContractError as exc:
+        raise ValueError(f"{field_name} is invalid: {exc.error_code}: {exc.detail}") from exc
+
+
+def _refresh_launch_contract_for_publish(
+    skill_row: dict[str, Any],
+    version: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Recompute the persisted launch contract for a publish transition.
+
+    A stored v3 contract is authored state, not something inference may
+    re-derive: publish re-canonicalises it so ``completion`` round-trips
+    verbatim. Only versions without a v3 contract fall back to inference.
+    """
+    from app.services.launch_contract_service import (
+        CONTRACT_SCHEMA_VERSION_V3,
+        infer_launch_contract,
+        normalize_launch_contract_payload,
+    )
+
+    raw = loads_json((version or {}).get("launch_contract_json"), None)
+    if (
+        isinstance(raw, dict)
+        and str(raw.get("contract_schema_version") or "").strip().lower() == CONTRACT_SCHEMA_VERSION_V3
+    ):
+        return normalize_launch_contract_payload(raw)
+    return infer_launch_contract(skill=skill_row or {}, version=version)
 
 
 def _apply_skill_canonical_fields(skill: dict[str, Any], version: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1529,15 +1563,15 @@ def create_skill_version(
         runtime_mode=runtime_mode,
     )
     raw_launch_contract = payload.get("launch_contract")
-    try:
-        launch_contract = _normalize_launch_contract_payload(
-            raw_launch_contract,
-            field_name="launch_contract",
-        )
-    except ValueError:
-        # Frontend may send an outdated or partially-invalid contract during phased rollout.
-        # In that case we fall back to canonical inference instead of persisting bad state.
-        launch_contract = None
+    # An explicit contract is the author's declaration of completion semantics.
+    # Silently swallowing its validation error and falling back to inference is
+    # exactly how an invalid contract used to become a loosely-succeeding Skill,
+    # so the error now propagates and no version row is written. Inference stays
+    # available only when the caller submitted no contract at all.
+    launch_contract = _normalize_launch_contract_payload(
+        raw_launch_contract,
+        field_name="launch_contract",
+    )
     output_object_types = _normalize_output_object_types(
         payload.get("output_object_types"),
         execution_profile=str(skill_row.get("execution_profile") or ""),
@@ -2838,7 +2872,7 @@ def publish_version(
         raise ValueError("publish_restricted_requires_approval_token")
 
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
-    refreshed_launch_contract = infer_launch_contract(skill=skill_row or {}, version=version)
+    refreshed_launch_contract = _refresh_launch_contract_for_publish(skill_row or {}, version)
     execute(
         conn,
         """
@@ -3169,6 +3203,12 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
         or str((skill_row or {}).get("capability_type") or "").strip() == "chart_qc"
     ):
         raise ValueError("chart_qc_listing_publish_forbidden")
+
+    # Listing publish is a second route to published/active state, so it runs the
+    # same Child completion gate as the publish API.
+    from app.services.skill_normalizer.publish_gate import assert_child_completion_contract
+
+    assert_child_completion_contract(conn, version, caller="publish_listing")
 
     now = utc_now_iso()
 

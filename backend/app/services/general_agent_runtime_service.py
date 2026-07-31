@@ -16,7 +16,12 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import FILE_RESOLVER_MODE_STRICT, FileResolverError, require_local_path, resolver_error_code
-from app.services.artifact_file_validation import filter_valid_output_artifacts, validate_artifact_file
+from app.services.artifact_file_validation import (
+    build_persist_receipt,
+    filter_valid_output_artifacts,
+    validate_artifact_file,
+)
+from app.services.launch_contract_service import finalize_runtime_completion
 
 logger = logging.getLogger(__name__)
 _LEGACY_ASSEMBLE_REPORT_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?assemble_report\.py(?:\s|$)")
@@ -759,6 +764,10 @@ def run_deep_agent(
 
     sandbox_session_id = str(uuid.uuid4())
     artifacts: list[dict] = []
+    # Completion evidence for the host verdict below; declared here so a run that
+    # produced nothing still reaches the finalizer with an explicit empty receipt.
+    completion_rejected: list[dict] = []
+    persist_receipt: dict[str, Any] = {}
     output_text = ""
     last_stderr = ""  # for classify_exit disambiguation
 
@@ -1710,6 +1719,7 @@ def run_deep_agent(
         # Move artifacts to persistent storage before staged dir cleanup
         if artifacts:
             artifacts, rejected_artifacts = _filter_invalid_output_artifacts(output_dir, artifacts)
+            completion_rejected = list(rejected_artifacts)
             for rejected in rejected_artifacts:
                 warning = _artifact_validation_warning(rejected)
                 warnings.append(warning)
@@ -1733,7 +1743,13 @@ def run_deep_agent(
                         "validation": rejected.get("validation"),
                     },
                 )
+            valid_candidates = list(artifacts)
             artifacts = _persist_artifacts(run_id, output_dir, artifacts)
+            persist_receipt = build_persist_receipt(
+                valid_candidates,
+                artifacts,
+                rejected=completion_rejected,
+            )
 
     except DeepAgentError:
         raise
@@ -1771,13 +1787,48 @@ def run_deep_agent(
         "sandbox_backend": session.backend_name,
     }
 
-    return {
+    # Same host completion gate as tool_runtime_v1, same fixed ordering: the
+    # verdict is computed only after collect → validate → persist, never inside
+    # the model loop. Without it a code_block_v1 skill could still declare an
+    # artifact deliverable and finish "successfully" on model text alone.
+    completion_verdict = finalize_runtime_completion(
+        version_meta,
+        output_text=output_text,
+        persist_receipt=(
+            persist_receipt
+            or build_persist_receipt([], artifacts, rejected=completion_rejected)
+        ),
+    )
+    result: dict[str, Any] = {
         "output": output_text,
         "artifacts": artifacts,
         "warnings": warnings,
         "trace": trace,
         "sandbox_session_id": sandbox_session_id,
     }
+    trace["completion_contract"] = completion_verdict.to_trace()
+    result["completion_contract_status"] = completion_verdict.contract_status
+    if not completion_verdict.ok:
+        result["status"] = "failed"
+        result["error"] = (
+            f"{completion_verdict.error_code}: {completion_verdict.detail}"
+        )[:500]
+        result["error_code"] = completion_verdict.error_code
+        result["failure_class"] = completion_verdict.failure_class
+        result["retryable"] = completion_verdict.retryable
+        warnings.append(f"completion_contract_failed:{completion_verdict.error_code}")
+        _emit_progress(
+            event_type="completion_contract_failed",
+            status="error",
+            label="未满足完成契约",
+            detail=completion_verdict.detail[:200],
+            payload={
+                "error_code": completion_verdict.error_code,
+                "failure_class": completion_verdict.failure_class,
+                "retryable": completion_verdict.retryable,
+            },
+        )
+    return result
 
 
 def _extract_code_block(text: str) -> Optional[tuple[str, str]]:

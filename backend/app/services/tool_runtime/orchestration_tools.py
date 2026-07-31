@@ -7,7 +7,12 @@ from typing import Any
 
 from app.core.database import fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.services.launch_input_validator import LaunchInputValidationError, validate_launch_input_files
+from app.services.default_agent_capability_service import resolve_default_agent_execution_route
 from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID
+from app.services.launch_contract_service import (
+    COMPLETION_ERROR_MISSING,
+    resolve_version_completion_contract,
+)
 from app.services.tool_runtime.registry import BudgetClass, Realm, ToolBuilder, ToolDispatchResult, ToolSpec
 
 LIST_SKILLS_TOOL_NAME = "list_skills"
@@ -41,10 +46,19 @@ CAPABILITY_DISCOVERY_MAX_CANDIDATES = 20
 
 CAPABILITY_CHANGE_CODE = "capability_change_requires_user_selection"
 CAPABILITY_ALREADY_EXECUTED_CODE = "capability_already_executed_successfully"
+CAPABILITY_RETRY_NOT_ALLOWED_CODE = "capability_retry_not_allowed_config_failure"
 
 HOST_PRE_DISPATCH_DECISION_SOURCE = "host_pre_dispatch_multiple_candidates"
 HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON = "host_pre_dispatch_selection_required"
 HOST_PRE_DISPATCH_SELECTION_WARNING = "capability_decision_host_pre_dispatch_selection"
+
+COMPLETION_CONTRACT_TERMINAL_REASON = "skill_completion_contract_unavailable"
+_COMPLETION_CONTRACT_REASON_TEXT = {
+    "completion_contract_missing": "尚未声明宿主可验证的完成契约",
+    "completion_contract_legacy": "仍使用旧版启动契约，尚未迁移完成契约",
+    "completion_contract_invalid": "完成契约不合法",
+    "completion_validator_unavailable": "完成契约声明的校验器没有宿主实现",
+}
 
 
 @dataclass(frozen=True)
@@ -132,6 +146,33 @@ def _error_payload(message: str, *, code: str = "orchestration_tool_error") -> d
     }
 
 
+def _completion_contract_error_payload(
+    skill_label: str,
+    error_code: str,
+    *,
+    detail: str = "",
+) -> dict[str, Any]:
+    """Config-class refusal: the capability cannot be delegated at all.
+
+    Not retryable, so the parent must not spend its second child slot on it —
+    a missing or invalid completion contract is an authoring problem that a
+    re-run cannot fix.
+    """
+    code = str(error_code or COMPLETION_ERROR_MISSING).strip() or COMPLETION_ERROR_MISSING
+    explanation = _COMPLETION_CONTRACT_REASON_TEXT.get(code, "完成契约不可用")
+    payload = _error_payload(
+        f"能力 {skill_label} {explanation}，Default Agent 不能调用；请改用该能力自身的入口，"
+        "或由作者补齐完成契约后重试",
+        code=code,
+    )
+    payload["failure_class"] = "config"
+    payload["retryable"] = False
+    payload["completion_contract_status"] = code
+    if detail:
+        payload["detail"] = detail[:500]
+    return payload
+
+
 def _terminal_result(dispatch_ctx: Any, payload: dict[str, Any], *, reason: str) -> ToolDispatchResult:
     state = dispatch_ctx.capability_decision_state
     state.terminalize(reason)
@@ -156,6 +197,8 @@ def _capability_observation_result(
     dispatch_ctx.capability_decision_state.record_capability_execution(
         skill_id=skill_id,
         outcome=outcome,
+        retryable=bool(payload.get("retryable", True)),
+        failure_code=str(payload.get("error_code") or ""),
     )
     payload.pop("terminal", None)
     payload.pop("terminal_reason", None)
@@ -168,12 +211,41 @@ def _load_child_terminal_snapshot(conn: Any, child_run_id: str) -> dict[str, Any
         return {}
     row = fetch_one(
         conn,
-        """SELECT status, error_text
+        """SELECT status, error_text, trace_json
            FROM general_runs
            WHERE run_id = %s""",
         (child_run_id,),
     )
     return dict(row) if isinstance(row, dict) else {}
+
+
+def _child_completion_failure_metadata(snapshot: dict[str, Any] | None) -> dict[str, Any]:
+    """Read the child's own completion verdict off its persisted trace.
+
+    The child failure path raises before returning a result dict, so the run row
+    is the only place this metadata survives. No new column: the runtime writes
+    the verdict into the trace payload it already persists.
+    """
+    persisted = snapshot if isinstance(snapshot, dict) else {}
+    raw_trace = persisted.get("trace_json")
+    trace = raw_trace if isinstance(raw_trace, dict) else loads_json(raw_trace, {})
+    agent_trace = trace.get("agent_trace") if isinstance(trace, dict) else None
+    completion = (
+        agent_trace.get("completion_contract") if isinstance(agent_trace, dict) else None
+    )
+    if not isinstance(completion, dict):
+        return {}
+    error_code = str(completion.get("error_code") or "").strip()
+    if not error_code:
+        return {}
+    return {
+        "error_code": error_code,
+        "failure_class": str(completion.get("failure_class") or "") or None,
+        # Absent metadata must not silently forfeit the existing retry slot, so
+        # only an explicit False turns retry off.
+        "retryable": completion.get("retryable") is not False,
+        "completion_contract_status": str(completion.get("status") or "") or None,
+    }
 
 
 def _child_failure_payload(
@@ -202,6 +274,7 @@ def _child_failure_payload(
             "display_summary": f"{skill_name or skill_id or '子技能'} · {child_status}",
         }
     )
+    payload.update(_child_completion_failure_metadata(persisted))
     return payload
 
 
@@ -287,7 +360,13 @@ def _candidate_from_projection(row: dict[str, Any]) -> dict[str, Any]:
         "category": display.get("category") or "",
         "tags": list(display.get("tags") or []),
         "can_launch": bool(availability.get("can_launch")),
-        "runnable": bool(availability.get("can_launch")),
+        # Delegation, not launch, is what this tool is deciding. A legacy Skill
+        # keeps its manual entry (can_launch) but is not a runnable Child until
+        # it declares a host-verified completion contract.
+        "runnable": bool(availability.get("can_launch")) and bool(availability.get("can_delegate")),
+        "can_delegate": bool(availability.get("can_delegate")),
+        "delegate_reason": availability.get("delegate_reason"),
+        "completion_contract": row.get("completion_contract") or {},
         "can_auto_select": bool(availability.get("can_auto_select")),
         "availability_reason": availability.get("reason"),
         "auto_select_reason": availability.get("auto_select_reason"),
@@ -376,7 +455,7 @@ def revalidate_delivered_candidates(
     in the original delivered order.
 
     The set ``S`` is: this turn's delivered snapshot ∩ currently ``can_launch``
-    ∩ unchanged ``resolved_version_id``.
+    ∩ currently ``can_delegate`` ∩ unchanged ``resolved_version_id``.
 
     This does one projection, revalidates, and preserves order. It never reads
     ``decision_path_committed``, never terminalizes, and never builds a payload;
@@ -394,7 +473,7 @@ def revalidate_delivered_candidates(
         if not isinstance(row, dict):
             continue
         availability = row.get("availability") if isinstance(row.get("availability"), dict) else {}
-        if not bool(availability.get("can_launch")):
+        if not bool(availability.get("can_launch")) or not bool(availability.get("can_delegate")):
             continue
         if str(row.get("resolved_version_id") or "") != str(delivered.get("resolved_version_id") or ""):
             continue
@@ -891,6 +970,21 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                                 code=CAPABILITY_ALREADY_EXECUTED_CODE,
                             )
                         )
+                    if not decision.capability_retryable:
+                        # Config-class failure: the second child slot exists for
+                        # execution failures a re-run could fix. Spending it on an
+                        # authoring problem would only reproduce the same failure
+                        # and cost the user another child run.
+                        payload = _error_payload(
+                            "该能力本轮因配置问题失败，重试同一能力不会改变结果；"
+                            "请如实说明配置问题，不要重复执行",
+                            code=CAPABILITY_RETRY_NOT_ALLOWED_CODE,
+                        )
+                        payload["failure_class"] = "config"
+                        payload["retryable"] = False
+                        if decision.capability_failure_code:
+                            payload["child_error_code"] = decision.capability_failure_code
+                        return ToolDispatchResult(payload)
                 target_source = str(target.get("source") or "") if isinstance(target, dict) else ""
                 target_matches = bool(target and target.get("skill_id") == skill_id)
                 # A `requested` target is this turn's hard binding. A `default`
@@ -942,6 +1036,16 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             dispatch_ctx,
                             _error_payload("能力已不可用，请重新发起请求", code="skill_candidate_stale"),
                             reason="skill_candidate_stale",
+                        )
+                    if not current_candidate.get("can_delegate"):
+                        return _terminal_result(
+                            dispatch_ctx,
+                            _completion_contract_error_payload(
+                                current_candidate.get("skill_name") or skill_id,
+                                str(current_candidate.get("delegate_reason") or "")
+                                or COMPLETION_ERROR_MISSING,
+                            ),
+                            reason=COMPLETION_CONTRACT_TERMINAL_REASON,
                         )
                     # Non-hard-target dispatch already passed the pre-dispatch gate,
                     # which revalidated membership in S against this same projection.
@@ -1000,6 +1104,30 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                             code="runtime_not_ready",
                         ),
                         reason="skill_candidate_stale",
+                    )
+
+                # Authoritative, resolver-owned gate. It runs on every dispatch
+                # shape — hard target, delivered candidate, decision state off —
+                # and before any child run is reserved, so a config failure never
+                # consumes the same-Skill retry slot.
+                from app.services.skill_service import resolve_preferred_entry_shell
+
+                completion = resolve_version_completion_contract(version, skill=row)
+                if (
+                    resolve_default_agent_execution_route(
+                        resolve_preferred_entry_shell(row, version)
+                    )
+                    == "child_run"
+                    and not completion.is_valid_v3
+                ):
+                    return _terminal_result(
+                        dispatch_ctx,
+                        _completion_contract_error_payload(
+                            child_skill_name or child_skill_id,
+                            str(completion.error_code or COMPLETION_ERROR_MISSING),
+                            detail=completion.detail,
+                        ),
+                        reason=COMPLETION_CONTRACT_TERMINAL_REASON,
                     )
 
                 include_current_files = bool(args.get("include_current_files", True))
@@ -1091,7 +1219,7 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     )
                     status_row = fetch_one(
                         child_conn,
-                        """SELECT status, error_text
+                        """SELECT status, error_text, trace_json
                            FROM general_runs WHERE run_id = %s""",
                         (child_run_id,),
                     ) or {}
@@ -1123,6 +1251,26 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     }
                     if result.get("warnings"):
                         response["warnings"] = list(result.get("warnings") or [])
+                    # Prefer the runtime's own verdict; fall back to the persisted
+                    # trace when the result dict carried none.
+                    failure_meta = {
+                        key: value
+                        for key, value in {
+                            "error_code": str(result.get("error_code") or "") or None,
+                            "failure_class": str(result.get("failure_class") or "") or None,
+                            "retryable": (
+                                result.get("retryable")
+                                if isinstance(result.get("retryable"), bool)
+                                else None
+                            ),
+                            "completion_contract_status": str(
+                                result.get("completion_contract_status") or ""
+                            )
+                            or None,
+                        }.items()
+                        if value is not None
+                    } or _child_completion_failure_metadata(status_row)
+                    response.update(failure_meta)
                 child_title = "子技能调用完成" if child_ok else "子技能调用未完成"
                 response.update(
                     {

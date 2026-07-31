@@ -26,6 +26,16 @@ codes:
     message_zh: "尚未通过发布前 dryrun。"
     fix_hint_zh: "先运行 authoring dryrun 并完成审批，再重新发布。"
 
+  rejected_completion_contract_invalid:
+    severity: error
+    message_zh: "完成契约不合法：{detail}"
+    fix_hint_zh: "修正 launch_contract 的 v3 completion（schema_version/kind/min_count/formats/validator_ids 与 surface 必须一致）后重新发布。"
+
+  rejected_completion_validator_unavailable:
+    severity: error
+    message_zh: "完成契约缺少可用的宿主校验器：{detail}"
+    fix_hint_zh: "改用已有确定性宿主校验器的交付格式，或先接通该结构化族的 validator receipt，再重新发布。"
+
   method_run_assertion_failed:
     severity: error
     message_zh: "dryrun 断言未通过：{reasons}"

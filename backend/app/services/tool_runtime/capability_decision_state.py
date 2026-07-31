@@ -31,6 +31,13 @@ class CapabilityDecisionState:
     capability_executed: bool = False
     capability_outcome: str = ""
     first_child_skill_id: str = ""
+    # Whether re-running the same capability could plausibly change the outcome.
+    # Execution-class failures (missing/invalid/unpersisted artifact) may retry
+    # once; a config-class failure cannot be fixed by running it again, so it must
+    # not consume the second child slot. Defaults to True so an unclassified
+    # failure keeps the existing one-retry behaviour.
+    capability_retryable: bool = True
+    capability_failure_code: str = ""
 
     def set_current_round(self, round_number: int) -> None:
         self.current_round = max(0, int(round_number or 0))
@@ -62,18 +69,30 @@ class CapabilityDecisionState:
             return None
         return dict(target)
 
-    def record_capability_execution(self, *, skill_id: str, outcome: str) -> None:
+    def record_capability_execution(
+        self,
+        *,
+        skill_id: str,
+        outcome: str,
+        retryable: bool = True,
+        failure_code: str = "",
+    ) -> None:
         """Record that this turn dispatched one child capability and how it ended.
 
         ``outcome`` is the child's persisted ``general_runs.status`` projection
         (``success`` / ``failed`` / ``cancelled``). Dispatching a capability is
         itself a resolved execution path, so the run-state/sandbox stage gate
         opens for observation, task bookkeeping and an honest failure report.
+
+        ``retryable`` carries the host failure class forward so the same-Skill
+        retry slot is spent only on failures a re-run could actually fix.
         """
         if not self.enabled:
             return
         self.capability_executed = True
         self.capability_outcome = str(outcome or "").strip() or "failed"
+        self.capability_retryable = bool(retryable)
+        self.capability_failure_code = str(failure_code or "").strip()
         self.decision_path_committed = True
         if not self.first_child_skill_id:
             self.first_child_skill_id = str(skill_id or "").strip()

@@ -37,6 +37,8 @@ from app.services.general_agent_runtime_service import (
     _filter_invalid_output_artifacts,
     stage_input_files,
 )
+from app.services.artifact_file_validation import build_persist_receipt
+from app.services.launch_contract_service import finalize_runtime_completion
 from app.services.sandbox_backend_adapter import SandboxFatalError
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
@@ -3457,6 +3459,12 @@ def run_tool_runtime_agent(
         warnings.extend(_collect_stage_file_warnings(runtime_files, label="runtime"))
     trace_steps: list[dict[str, Any]] = []
     artifacts: list[dict] = []
+    # Completion evidence accumulated across collect → rescue → validate →
+    # persist. Declared here so the finalizer below can read it even when the
+    # model loop produced nothing at all.
+    rejected_artifacts: list[dict] = []
+    rescued_artifact_paths: list[str] = []
+    persist_receipt: dict[str, Any] = {}
     total_start = time.monotonic()
     strategy = _infer_tool_runtime_strategy(
         user_input=user_input,
@@ -5285,6 +5293,7 @@ def run_tool_runtime_agent(
                                 rescued.append(dst)
                         if rescued:
                             warnings.append(f"产物文件未写入 /output，已从 /work 自动救回 {len(rescued)} 个文件")
+                            rescued_artifact_paths = list(rescued)
                             artifacts = session.collect_output_artifacts(str(output_dir))
 
         if artifacts:
@@ -5312,7 +5321,14 @@ def run_tool_runtime_agent(
                         "validation": rejected.get("validation"),
                     },
                 )
+            valid_candidates = list(artifacts)
             artifacts = _persist_artifacts(run_id, output_dir, artifacts)
+            persist_receipt = build_persist_receipt(
+                valid_candidates,
+                artifacts,
+                rejected=rejected_artifacts,
+                rescued=rescued_artifact_paths,
+            )
             for art in artifacts:
                 emit(
                     "artifact_collected",
@@ -5364,6 +5380,56 @@ def run_tool_runtime_agent(
             }
         )
 
+    # Host-verified completion gate. It runs after collect/rescue/validate/persist
+    # and before the terminal event, because inside the model loop the final
+    # persisted evidence does not exist yet. A run that already failed keeps its
+    # own, more specific error; cancellation is the user's decision, not a
+    # completion verdict.
+    completion_verdict = None
+    if terminal_status != "cancelled":
+        if not persist_receipt:
+            persist_receipt = build_persist_receipt(
+                [],
+                artifacts,
+                rejected=rejected_artifacts,
+                rescued=rescued_artifact_paths,
+            )
+        completion_verdict = finalize_runtime_completion(
+            version_meta,
+            output_text=output_text,
+            persist_receipt=persist_receipt,
+        )
+        if terminal_status == "success" and not completion_verdict.ok:
+            terminal_status = "failed"
+            terminal_error = (
+                f"{completion_verdict.error_code}: {completion_verdict.detail}"
+            )[:500]
+            warnings.append(f"completion_contract_failed:{completion_verdict.error_code}")
+            trace_steps.append(
+                {
+                    "step": len(trace_steps) + 1,
+                    "tool": "completion_contract_gate",
+                    "status": "failed",
+                    "error_code": completion_verdict.error_code,
+                    "failure_class": completion_verdict.failure_class,
+                    "retryable": completion_verdict.retryable,
+                    "timestamp": utc_now_iso(),
+                }
+            )
+            emit(
+                "completion_contract_failed",
+                "error",
+                "未满足完成契约",
+                detail=completion_verdict.detail[:200],
+                payload={
+                    "error_code": completion_verdict.error_code,
+                    "failure_class": completion_verdict.failure_class,
+                    "retryable": completion_verdict.retryable,
+                    "display_title": "未满足完成契约",
+                    "display_summary": completion_verdict.detail[:160],
+                },
+            )
+
     if terminal_status == "success":
         emit(
             "completed",
@@ -5392,6 +5458,13 @@ def run_tool_runtime_agent(
     }
     if terminal_error:
         result["error"] = terminal_error
+    if completion_verdict is not None:
+        result["trace"]["completion_contract"] = completion_verdict.to_trace()
+        result["completion_contract_status"] = completion_verdict.contract_status
+        if terminal_status == "failed" and completion_verdict.error_code:
+            result["error_code"] = completion_verdict.error_code
+            result["failure_class"] = completion_verdict.failure_class
+            result["retryable"] = completion_verdict.retryable
     if sandbox_manager.started:
         result["trace"]["sandbox_start_reason"] = sandbox_manager.first_reason
         result["trace"]["sandbox_start_ms"] = sandbox_manager.start_ms

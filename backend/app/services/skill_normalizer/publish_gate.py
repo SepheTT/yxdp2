@@ -42,6 +42,78 @@ _CLINICAL_TABLE_BATCH_SUPPORTED_STATUS = "supported"
 _APP_ROOT = Path(__file__).resolve().parents[2]
 
 
+_COMPLETION_GATE_METADATA_COLUMNS = ("output_object_types_json", "evidence_convergence_json")
+
+
+def _completion_gate_version_meta(conn, version: dict[str, Any]) -> dict[str, Any]:
+    """Version metadata the completion resolver needs, filling gaps from the row.
+
+    Publish callers prefetch different column sets, so a column the caller did
+    not select must be read rather than defaulted — defaulting it away would
+    hide a mandatory family validator.
+    """
+    from app.services.launch_contract_service import build_completion_version_meta
+
+    version = dict(version or {})
+    missing = [column for column in _COMPLETION_GATE_METADATA_COLUMNS if column not in version]
+    version_id = str(version.get("skill_version_id") or "").strip()
+    if missing and conn is not None and version_id:
+        row = fetch_one(
+            conn,
+            f"SELECT {', '.join(missing)} FROM skill_versions WHERE skill_version_id = %s",
+            (version_id,),
+        )
+        for column in missing:
+            version[column] = (row or {}).get(column)
+    return build_completion_version_meta(version)
+
+
+def assert_child_completion_contract(
+    conn,
+    version: dict[str, Any],
+    *,
+    caller: str = "",
+) -> str:
+    """Shared Default-Agent child completion gate. Returns the resolved status.
+
+    Every path that flips a version to published/active calls this, so a package
+    import or bootstrap cannot mint a delegatable Child that the publish API
+    would have rejected.
+
+    Boundary: a version that never declared a v3 contract stays publishable and
+    keeps its existing manual/direct entry. It is simply not delegatable — the
+    authoritative resolver reports ``legacy_v2``/``missing`` at read, run and
+    delegate time. What is rejected here is a version that opts into v3 and then
+    fails it: a malformed completion block, an artifact surface declared v3
+    without an artifact completion, a format or validator with no deterministic
+    host owner, or a structured JSON deliverable whose mandatory family
+    validator is not connected.
+    """
+    from app.services.launch_contract_service import (
+        COMPLETION_STATUS_INVALID,
+        COMPLETION_STATUS_VALIDATOR_UNAVAILABLE,
+        resolve_completion_contract,
+    )
+
+    resolution = resolve_completion_contract(
+        (version or {}).get("launch_contract_json"),
+        version_meta=_completion_gate_version_meta(conn, version or {}),
+    )
+    if resolution.status == COMPLETION_STATUS_INVALID:
+        raise PublishGateError(
+            "rejected_completion_contract_invalid",
+            {"detail": resolution.detail, "caller": caller},
+            legacy_message=f"rejected_completion_contract_invalid: {resolution.detail}",
+        )
+    if resolution.status == COMPLETION_STATUS_VALIDATOR_UNAVAILABLE:
+        raise PublishGateError(
+            "rejected_completion_validator_unavailable",
+            {"detail": resolution.detail, "caller": caller},
+            legacy_message=f"rejected_completion_validator_unavailable: {resolution.detail}",
+        )
+    return resolution.status
+
+
 def _load_publish_version(
     conn,
     skill_id: str,
@@ -698,6 +770,9 @@ def validate_skill_publish(
     reject_reason: str | None = None
     try:
         chart_qc = _is_chart_qc(skill)
+        # Runs before every branch below, including the clinical table-batch
+        # early return, so no publish route can skip the completion gate.
+        assert_child_completion_contract(conn, version, caller=caller)
         if str(version.get("runtime_adapter") or "").strip() == _CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
             validate_clinical_table_batch_publish(conn, skill, version)
             return
