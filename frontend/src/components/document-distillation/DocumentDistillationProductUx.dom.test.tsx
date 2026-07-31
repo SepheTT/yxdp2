@@ -470,7 +470,6 @@ async function run() {
   const { DocumentContentReview } = await import("./DocumentContentReview");
   const { CurrentDerivedDocumentView } = await import("./CurrentDerivedDocumentView");
   const { DocumentDistillationOverview } = await import("./DocumentDistillationOverview");
-  const { DocumentDistillationWorkspaceList } = await import("./DocumentDistillationWorkspaceList");
   const { caseStatusLabel } = await import("./DocumentRepairWorkspace");
 
   assert.equal(caseStatusLabel({ status: "open", triage_action: null } as Parameters<typeof caseStatusLabel>[0]), "待处理");
@@ -532,106 +531,6 @@ async function run() {
   await waitFor(() => assert.ok(publishedOverview.getByText("已发布")));
   assert.equal(publishedOverview.queryByTestId("primary-action"), null);
   assert.equal(publishedOverview.container.textContent?.includes("staging_ready"), false);
-  cleanup();
-
-  // ── 文档知识总览的行：六列、原文问答入口、多目标汇总 ──
-  const askedDocuments: string[] = [];
-  const workspace = render(
-    <DocumentDistillationWorkspaceList
-      documents={[
-        {
-          document_id: "doc-multi",
-          title: "多目标共识",
-          source_authority: "专业学会",
-          current_version_number: 2,
-          current_run_id: "merge_abc",
-          target_summary: targetSummary({
-            running_count: 1,
-            saved_count: 2,
-            target_count: 3,
-            updated_since_current_count: 1,
-            latest_updated_at: "2026-07-17T00:00:00Z",
-          }),
-          current_task: "问这份文档",
-          open_feedback_count: 0,
-          chat_status: "ready",
-          source_status: "ready",
-          updated_at: "2026-07-17T00:00:00Z",
-        },
-        {
-          document_id: "doc-old-source-usable",
-          title: "旧原文可用",
-          source_authority: "专业学会",
-          current_version_number: null,
-          target_summary: targetSummary(),
-          current_task: "问这份文档",
-          open_feedback_count: 0,
-          // The *new* parse failed; the old one still answers, so 问这份文档 stays.
-          chat_status: "ready",
-          source_status: "failed",
-          updated_at: "2026-07-16T00:00:00Z",
-        },
-        {
-          document_id: "doc-unusable",
-          title: "没有可用原文",
-          source_authority: "专业学会",
-          current_version_number: null,
-          target_summary: targetSummary(),
-          current_task: "重新建立索引",
-          open_feedback_count: 0,
-          chat_status: "source_index_failed",
-          source_status: "failed",
-          updated_at: "2026-07-15T00:00:00Z",
-        },
-      ]}
-      unregisteredRuns={[]}
-      onRefresh={() => {}}
-      onRegistered={() => {}}
-      onAskDocument={(documentId) => askedDocuments.push(documentId)}
-    />,
-  );
-  assert.deepEqual(
-    [...workspace.getByTestId("document-workspace-table").querySelectorAll("thead th")]
-      .map((cell) => (cell.textContent || "").trim()),
-    ["文档", "来源", "原文问答", "整理状态", "最近更新", "打开"],
-    "the row收敛为六列：no per-row 按目标整理 primary action and no single-objective column",
-  );
-  // The removed single-objective cell must not come back under its old testid.
-  assert.equal(workspace.container.querySelector('[data-testid^="document-objective-"]'), null);
-
-  const multiRow = workspace.getByText("多目标共识").closest("tr")!;
-  assert.match(
-    within(multiRow).getByTestId("document-target-summary-doc-multi").textContent || "",
-    /1 个进行中 · 2 个已保存/,
-    "整理状态 summarizes every target, not one of them",
-  );
-  assert.match(
-    within(multiRow).getByTestId("document-target-pending-merge-doc-multi").textContent || "",
-    /1 个已保存目标有更新待合并/,
-  );
-  // 打开 and 整理状态 both lead into the document; the summary opens the workbench.
-  assert.match(
-    within(multiRow).getByTestId("document-target-summary-doc-multi").querySelector("a")?.getAttribute("href") || "",
-    /\/document-distillation\/documents\/doc-multi\?entry=workspace&tab=review/,
-  );
-  assert.ok(within(multiRow).getByLabelText("打开多目标共识"));
-
-  // 问这份文档 is gated on chat_status alone.
-  fireEvent.click(within(multiRow).getByTestId("document-ask-doc-multi"));
-  assert.deepEqual(askedDocuments, ["doc-multi"]);
-  const oldSourceRow = workspace.getByText("旧原文可用").closest("tr")!;
-  assert.ok(
-    within(oldSourceRow).getByTestId("document-ask-doc-old-source-usable"),
-    "a failed new parse must not hide 问这份文档 while the old source still answers",
-  );
-  assert.match(oldSourceRow.textContent || "", /旧原文可用，新版本失败/);
-  const unusableRow = workspace.getByText("没有可用原文").closest("tr")!;
-  assert.equal(within(unusableRow).queryByTestId("document-ask-doc-unusable"), null);
-  assert.match(unusableRow.textContent || "", /处理失败/);
-  assert.match(
-    workspace.getByText("没有可用原文").closest("tr")!.textContent || "",
-    /尚未创建整理目标/,
-  );
   cleanup();
 
   // ── 审核工作台：扁平候选表 + 唯一证据检查器 ──
@@ -883,183 +782,92 @@ async function run() {
   assert.ok(!(currentDerived.container.textContent || "").includes("[object Object]"));
   cleanup();
 
-  // ── 文档知识列表: one table, target-summary filters, replayable URL filter ──
-  const { default: DocumentDistillationListPage } = await import("../../app/(admin)/document-distillation/page");
+  // ── 文档知识任务：只有未完成工作、三个 tab、旧 filter URL 仍可用 ──
+  const { default: DocumentKnowledgeTaskPage } = await import("../../app/(admin)/document-distillation/page");
   listSearch = "";
   routerReplaces.length = 0;
   routerPushes.length = 0;
+  // A saved-and-unchanged target and a fully answerable document produce no
+  // rows at all — they belong to 资料库, not to the queue.
   workspaceListPayload = {
-    documents: [
+    tasks: [
       {
+        task_kind: "target",
         document_id: "doc-review",
-        title: "待审核共识",
-        source_authority: "专业学会",
-        current_version_number: null,
-        target_summary: targetSummary({ review_pending_count: 1, target_count: 1, latest_updated_at: "2026-07-20T00:00:00Z" }),
-        latest_target: {
-          run_id: "run-review",
-          objective_text: "整理不良反应处置",
-          status: "review_pending",
-          review_ready: true,
-          candidate_count: 10,
-          decided_count: 5,
-          completed_units: 10,
-          total_units: 10,
-          progress_percent: 100,
-          updated_at: "2026-07-20T00:00:00Z",
-          target_result: null,
-        },
-        // Deliberately unrelated display copy: filters must not read it.
-        current_task: "查看文档",
-        open_feedback_count: 0,
-        chat_status: "ready",
-        source_status: "ready",
+        document_title: "待审核共识",
+        run_id: "run-review",
+        queue_tab: "review",
+        queue_reason: "review_pending",
+        stage: "awaiting_human_review",
+        progress_percent: 100,
+        objective_text: "目标 A",
         updated_at: "2026-07-20T00:00:00Z",
       },
       {
-        document_id: "doc-running",
-        title: "整理中的共识",
-        source_authority: "专业学会",
-        current_version_number: null,
-        target_summary: targetSummary({ running_count: 1, saved_count: 1, target_count: 2, latest_updated_at: "2026-07-26T00:00:00Z" }),
-        latest_target: null,
-        current_task: "查看文档",
-        open_feedback_count: 0,
-        chat_status: "ready",
-        source_status: "ready",
-        updated_at: "2026-07-26T00:00:00Z",
-      },
-      {
-        document_id: "doc-attention",
-        title: "需处理的共识",
-        source_authority: "专业学会",
-        current_version_number: null,
-        target_summary: targetSummary({ stale_count: 1, target_count: 1, latest_updated_at: "2026-07-19T00:00:00Z" }),
-        latest_target: null,
-        current_task: "查看文档",
-        // Feedback folded into 需处理 rather than its own chip.
-        open_feedback_count: 2,
-        chat_status: "ready",
-        source_status: "ready",
-        updated_at: "2026-07-19T00:00:00Z",
+        task_kind: "source",
+        document_id: "doc-building",
+        document_title: "构建中的共识",
+        run_id: "run-source",
+        queue_tab: "running",
+        queue_reason: "source_building",
+        stage: "parsing",
+        progress_percent: 40,
+        objective_text: null,
+        updated_at: "2026-07-21T00:00:00Z",
       },
     ],
-    unregistered_runs: [],
+    counts: { running: 1, review: 1, attention: 0 },
+    total: 2,
   };
   pollHandlers.length = 0;
-  const listPage = render(<DocumentDistillationListPage />);
-  await waitFor(() => assert.ok(listPage.getByText("整理中的共识")));
+  const queue = render(<DocumentKnowledgeTaskPage />);
+  await waitFor(() => assert.ok(queue.getByTestId("document-task-table")));
 
-  // Counts sit on the filters themselves, and count *document rows*.
-  assert.match(listPage.getByTestId("document-workspace-filter-all").textContent || "", /全部\s*3/);
-  assert.match(listPage.getByTestId("document-workspace-filter-running").textContent || "", /整理中\s*1/);
-  assert.match(listPage.getByTestId("document-workspace-filter-review").textContent || "", /待审核\s*1/);
-  assert.match(listPage.getByTestId("document-workspace-filter-saved").textContent || "", /已保存\s*1/);
-  assert.match(listPage.getByTestId("document-workspace-filter-attention").textContent || "", /需处理\s*1/);
-  // The 有反馈 chip is gone: open feedback is 需处理, not a separate inbox.
-  assert.equal(listPage.queryByTestId("document-workspace-filter-feedback"), null);
+  // Default tab is 进行中, so only the source task shows.
+  assert.ok(queue.queryByTestId("document-task-row-doc-building"), "running tab shows the building source");
+  assert.equal(queue.queryByTestId("document-task-row-doc-review"), null, "a review task must not leak into 进行中");
+  assert.match(queue.getByTestId("document-task-tab-review").textContent || "", /等待审核\s*1/);
 
-  // Every row carries its own target counts, so the chip count (documents) and
-  // 资料库's count (targets) cannot be mistaken for each other.
-  const runningRow = listPage.getByText("整理中的共识").closest("tr")!;
-  assert.match(runningRow.textContent || "", /1 个进行中 · 1 个已保存/);
-  assert.match(runningRow.textContent || "", /可问答/);
-
-  // Newest first, regardless of the order the API returned.
-  const titles = [...listPage.container.querySelectorAll("tbody tr")].map((row) => row.querySelector("a")?.textContent || "");
-  assert.deepEqual(titles, ["整理中的共识", "待审核共识", "需处理的共识"]);
-
-  // Clicking a chip writes the URL; the URL is what the page reads back.
-  fireEvent.click(listPage.getByTestId("document-workspace-filter-running"));
-  await waitFor(() => assert.deepEqual(routerReplaces, ["/document-distillation?filter=running"]));
-  listPage.rerender(<DocumentDistillationListPage />);
-  await waitFor(() => assert.equal(listPage.queryByText("待审核共识"), null));
-  assert.ok(listPage.getByText("整理中的共识"));
-  fireEvent.click(listPage.getByTestId("document-workspace-filter-all"));
-  await waitFor(() => assert.equal(routerReplaces[1], "/document-distillation"));
-  listPage.rerender(<DocumentDistillationListPage />);
-  await waitFor(() => assert.ok(listPage.getByText("待审核共识")));
-
-  // An active target polls; the refresh is silent, so the rows already on screen
-  // never flash back to a full-table loading placeholder.
-  const poll = pollHandlers.find((entry) => entry.delay === 5000);
-  assert.ok(poll, "a running target must keep the list refreshing");
-  const requestsBeforePoll = workspaceListRequests;
-  await act(async () => { poll!.handler(); });
-  assert.ok(listPage.getByText("整理中的共识"), "rows stay in the DOM during a silent refresh");
-  assert.equal(listPage.queryByText("正在加载文档…"), null);
-  await waitFor(() => assert.equal(workspaceListRequests, requestsBeforePoll + 1));
+  // The queue is not a document index: no search, no source filter, no 问答.
+  assert.equal(queue.container.querySelector('[data-testid="document-workspace-filter-all"]'), null);
+  assert.equal(queue.container.querySelector('[data-testid^="document-objective-"]'), null);
+  assert.match(queue.getByTestId("document-task-table").textContent || "", /原文构建中/);
+  assert.doesNotMatch(queue.getByTestId("document-task-table").textContent || "", /问这份文档/);
+  assert.ok(pollHandlers.some((entry) => entry.delay === 5000), "a running task keeps the queue refreshing");
   cleanup();
 
-  // A replayed URL, including the pre-convergence `feedback` name for 需处理.
-  for (const [search, expected] of [
-    ["filter=running", "running"],
-    ["filter=feedback", "attention"],
-    ["filter=nonsense", "all"],
-  ] as const) {
-    listSearch = search;
-    pollHandlers.length = 0;
-    const replayed = render(<DocumentDistillationListPage />);
-    await waitFor(() => assert.ok(replayed.getByTestId(`document-workspace-filter-${expected}`)));
-    assert.equal(
-      replayed.getByTestId(`document-workspace-filter-${expected}`).getAttribute("aria-selected"),
-      "true",
-      `${search} must resolve to the ${expected} chip`,
-    );
-    cleanup();
-  }
+  // 等待审核 tab shows the review task and opens the workbench for its run.
+  listSearch = "tab=review";
+  pollHandlers.length = 0;
+  routerPushes.length = 0;
+  const reviewQueue = render(<DocumentKnowledgeTaskPage />);
+  await waitFor(() => assert.ok(reviewQueue.getByTestId("document-task-row-doc-review")));
+  assert.equal(reviewQueue.queryByTestId("document-task-row-doc-building"), null);
+  assert.match(reviewQueue.getByTestId("document-task-open-doc-review").textContent || "", /打开审核/);
+  fireEvent.click(reviewQueue.getByTestId("document-task-open-doc-review"));
+  assert.ok(
+    routerPushes.some((url) => url.includes("/document-distillation/documents/doc-review") && url.includes("run=run-review")),
+    "opening a review task deep-links to that document and run",
+  );
+  assert.ok(
+    !pollHandlers.some((entry) => entry.delay === 5000),
+    "等待审核 waits for a person, so it must not poll",
+  );
+  cleanup();
+
+  // The retired `?filter=running` URL still resolves to the running tab.
+  listSearch = "filter=running";
+  const legacyUrlQueue = render(<DocumentKnowledgeTaskPage />);
+  await waitFor(() => assert.ok(legacyUrlQueue.getByTestId("document-task-row-doc-building")));
+  assert.equal(legacyUrlQueue.getByTestId("document-task-tab-running").getAttribute("aria-selected"), "true");
+  cleanup();
+
+  // Nothing unfinished → an empty queue that points back at 资料库.
+  workspaceListPayload = { tasks: [], counts: { running: 0, review: 0, attention: 0 }, total: 0 };
   listSearch = "";
-
-  // Nothing a worker is advancing: no polling at all. `prepared` waits for a
-  // person, so it is an inline 待开始 note and never 整理中.
-  workspaceListPayload = {
-    documents: [{
-      document_id: "doc-prepared",
-      title: "等待开始的共识",
-      source_authority: "专业学会",
-      current_version_number: null,
-      target_summary: targetSummary({ prepared_count: 1, target_count: 1, latest_updated_at: "2026-07-26T00:00:00Z" }),
-      latest_target: null,
-      current_task: "查看文档",
-      open_feedback_count: 0,
-      chat_status: "ready",
-      source_status: "ready",
-      updated_at: "2026-07-26T00:00:00Z",
-    }],
-    unregistered_runs: [],
-  };
-  pollHandlers.length = 0;
-  const preparedList = render(<DocumentDistillationListPage />);
-  await waitFor(() => assert.ok(preparedList.getByText("等待开始的共识")));
-  assert.match(preparedList.getByText("等待开始的共识").closest("tr")!.textContent || "", /1 个待开始/);
-  assert.match(preparedList.getByTestId("document-workspace-filter-running").textContent || "", /整理中\s*0/);
-  assert.match(preparedList.getByTestId("document-workspace-filter-all").textContent || "", /全部\s*1/);
-  assert.equal(pollHandlers.some((entry) => entry.delay === 5000), false, "prepared waits for a person, it must not poll");
-  cleanup();
-
-  // A worker-advanced target: 整理中 and polling, on `running_count` alone.
-  workspaceListPayload = {
-    documents: [{
-      document_id: "doc-queued",
-      title: "刚入队的共识",
-      source_authority: "专业学会",
-      current_version_number: null,
-      target_summary: targetSummary({ running_count: 1, target_count: 1, latest_updated_at: "2026-07-26T00:00:00Z" }),
-      latest_target: null,
-      current_task: "查看文档",
-      open_feedback_count: 0,
-      chat_status: "ready",
-      source_status: "ready",
-      updated_at: "2026-07-26T00:00:00Z",
-    }],
-    unregistered_runs: [],
-  };
-  pollHandlers.length = 0;
-  const queuedList = render(<DocumentDistillationListPage />);
-  await waitFor(() => assert.ok(queuedList.getByText("刚入队的共识")));
-  assert.match(queuedList.getByText("刚入队的共识").closest("tr")!.textContent || "", /1 个进行中/);
-  assert.match(queuedList.getByTestId("document-workspace-filter-running").textContent || "", /整理中\s*1/);
-  assert.ok(pollHandlers.some((entry) => entry.delay === 5000), "a running target must keep the list refreshing");
+  const emptyQueue = render(<DocumentKnowledgeTaskPage />);
+  await waitFor(() => assert.ok(emptyQueue.getByTestId("document-task-empty")));
+  assert.match(emptyQueue.getByTestId("document-task-empty").textContent || "", /资料库/);
   cleanup();
 
   console.log("DocumentDistillationProductUx DOM test: passed");

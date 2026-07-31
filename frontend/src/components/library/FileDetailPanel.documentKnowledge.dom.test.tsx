@@ -194,13 +194,16 @@ async function run() {
 
   // ── §8.2.10 — the core defect ────────────────────────────────────────
   {
-    const view = await mount(makeFile(), {
+    const view = await mount(
+      makeFile({ document_knowledge_summary: { availability: "available", chat_status: "ready", document_id: "doc-1" } }),
+      {
       document_knowledge_count: 1,
       document_knowledge_document_id: "doc-1",
       document_knowledge_relationship_status: "ready",
       document_knowledge_run_id: null,
       document_knowledge_run_state: null,
-    });
+    },
+    );
     await waitFor(() => {
       assert.ok(view.getByTestId("document-knowledge-action"));
     });
@@ -522,11 +525,11 @@ async function run() {
     );
     const seen: { label: string; nav: unknown }[] = [];
 
-    async function clickAction(refs: Refs) {
+    async function clickAction(refs: Refs, fileOverrides: Record<string, unknown> = {}) {
       currentRefs = refs;
       const view = render(
         <FileDetailPanel
-          file={makeFile() as never}
+          file={makeFile(fileOverrides) as never}
           category="my_files"
           onClose={() => {}}
           onFileChanged={() => {}}
@@ -577,14 +580,39 @@ async function run() {
       "a terminal failure opens the document; retrying it would 409",
     );
 
-    const ready = await clickAction({
+    // `ready` proves the binding; opening additionally requires the document to
+    // be answerable, which only the server-resolved summary can establish.
+    const readyRefs = {
       document_knowledge_count: 1,
       document_knowledge_document_id: "doc-1",
-      document_knowledge_relationship_status: "ready",
+      document_knowledge_relationship_status: "ready" as const,
       document_knowledge_run_id: null,
       document_knowledge_run_state: null,
+    };
+    const ready = await clickAction(readyRefs, {
+      document_knowledge_summary: { availability: "available", chat_status: "ready", document_id: "doc-1" },
     });
     assert.deepEqual(ready.nav, { kind: "open", documentId: "doc-1" });
+
+    // Fail closed on anything short of `available` — including a detail payload
+    // that carries no summary at all, which is how the panel used to offer 问答
+    // on a document that errors on click.
+    for (const summary of [
+      undefined,
+      { availability: "none" },
+      { availability: "building" },
+    ]) {
+      const gated = await clickAction(
+        readyRefs,
+        summary === undefined ? {} : { document_knowledge_summary: summary },
+      );
+      assert.equal(
+        gated.label,
+        "查看任务",
+        `ready + ${JSON.stringify(summary)} must not offer 打开文档知识`,
+      );
+      assert.equal((gated.nav as { kind: string }).kind, "inspect");
+    }
   }
 
   console.log("FileDetailPanel document-knowledge DOM test: passed");

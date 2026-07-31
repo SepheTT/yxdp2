@@ -6997,6 +6997,8 @@ export type LibraryFile = {
   folder_id: string | null;
   source_channel: string;
   lifecycle_status: "active" | "archived" | "deleted";
+  /** Server-resolved; the row must not infer 文档知识 state from other fields. */
+  document_knowledge_summary?: DocumentKnowledgeSummary;
   created_at: string;
   doc_id: string | null;
   doc_type: string | null;
@@ -7041,8 +7043,21 @@ export type LibraryFileQuery = {
   linked_skill_id?: string;
   index_status?: string;
   doc_type?: string;
+  /** 文档知识: `available` means chat can actually resolve the document. */
+  document_knowledge?: DocumentKnowledgeFilter;
   page?: number;
   page_size?: number;
+};
+
+export type DocumentKnowledgeFilter = "all" | "available" | "none";
+
+export type DocumentKnowledgeAvailability = "none" | "building" | "available" | "failed";
+
+/** Payload-free per-file knowledge state. Never carries `result_items_json`. */
+export type DocumentKnowledgeSummary = {
+  availability: DocumentKnowledgeAvailability;
+  chat_status?: string | null;
+  document_id?: string | null;
 };
 
 export type LibraryFolder = {
@@ -7222,6 +7237,7 @@ export async function listLibraryFiles(
       linked_skill_id: query?.linked_skill_id,
       index_status: query?.index_status,
       doc_type: query?.doc_type,
+      document_knowledge: query?.document_knowledge,
       page: query?.page,
       page_size: query?.page_size,
     }),
@@ -9523,14 +9539,14 @@ export type DocumentCurrentVersionMerge = {
 };
 
 /** Admin activity counts for the 资料库 entry: target counts, not documents. */
+/** Unfinished *task* counts — the same rows `/document-distillation` lists.
+ *  Not target or document counts: a chip that counted saved targets advertised
+ *  work the queue had nothing to show for. */
 export type DocumentTargetActivitySummary = {
   running_count: number;
-  prepared_count: number;
   review_pending_count: number;
-  saved_count: number;
-  stale_count: number;
-  failed_count: number;
-  running_document_count: number;
+  attention_count: number;
+  total_count: number;
 };
 
 export type DocumentWorkspaceSummary = {
@@ -9686,9 +9702,27 @@ function documentDistillationPath(runId: string, suffix = ""): string {
   return `/document-distillation/runs/${encodeURIComponent(runId)}${suffix}`;
 }
 
+export type DocumentKnowledgeTaskTab = "running" | "review" | "attention";
+
+/** One row of unfinished work. `/document-distillation` is a queue, not a
+ *  document index — a fully saved, answerable document produces no task at all. */
+export type DocumentKnowledgeTask = {
+  task_kind: "source" | "target";
+  document_id: string;
+  document_title?: string | null;
+  run_id?: string | null;
+  queue_tab: DocumentKnowledgeTaskTab;
+  queue_reason: string;
+  stage: string;
+  progress_percent: number;
+  objective_text?: string | null;
+  updated_at: string;
+};
+
 export async function getDocumentDistillationWorkspace(): Promise<{
-  documents: DocumentWorkspaceSummary[];
-  unregistered_runs: DocumentWorkspaceRun[];
+  tasks: DocumentKnowledgeTask[];
+  counts: Record<DocumentKnowledgeTaskTab, number>;
+  total: number;
 }> {
   return requestJson("/document-distillation/workspace");
 }

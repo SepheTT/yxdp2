@@ -76,9 +76,9 @@ from app.services.document_parse_orchestrator_service import (
 from app.services.document_distillation_workspace_service import (
     get_document_workspace,
     list_document_remediation_cases,
-    list_workspace_documents,
+    list_workspace_tasks,
     resolve_document_knowledge_for_file,
-    scan_target_activity_counts,
+    scan_unfinished_task_counts,
 )
 from app.services.document_distillation_publish_service import publish_reviewed_distillation_version
 from app.services.document_target_result_service import (
@@ -975,12 +975,18 @@ def _sync_staled_target_runs(entries: list[dict[str, Any]]) -> None:
 def api_document_distillation_workspace(
     _current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
+    """The 文档知识任务 queue: unfinished work only, one row per task.
+
+    No longer a document index — completed documents live in the library. It is
+    also read-only now: closing stale anchors was moved to the single-document
+    workspace, save-result and merge preview, because a queue that no longer
+    walks finished documents cannot be the place that converges their state.
+    """
     del _current_user
     try:
         with get_conn() as conn:
-            result = list_workspace_documents(conn, WORKBENCH_ROOT)
-            conn.commit()
-        _sync_staled_target_runs(result.pop("staled_target_runs", []))
+            result = list_workspace_tasks(conn, WORKBENCH_ROOT)
+            conn.rollback()
         return _ok(result)
     except Exception as exc:  # noqa: BLE001
         raise _map_exception(exc) from exc
@@ -992,13 +998,15 @@ def api_document_target_activity_summary(
 ) -> dict[str, Any]:
     """Counts only, for the 资料库 entry's compact activity chip.
 
-    Read-only and deliberately small: it returns target status counts, never the
-    workspace list and never a saved result payload.
+    Read-only and deliberately small: it returns *unfinished task* counts — the
+    same rows `/document-distillation` lists — never the queue itself and never a
+    saved result payload. Counting targets instead made the chip advertise work
+    that had already been saved and had no row to click through to.
     """
     del _current_user
     try:
         with get_conn() as conn:
-            result = scan_target_activity_counts(conn, WORKBENCH_ROOT)
+            result = scan_unfinished_task_counts(conn, WORKBENCH_ROOT)
             conn.rollback()
         return _ok(result)
     except Exception as exc:  # noqa: BLE001

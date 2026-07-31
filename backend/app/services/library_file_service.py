@@ -9,6 +9,15 @@ from typing import Any, Optional
 from pathlib import Path
 
 from app.core.database import execute, executemany, fetch_all, fetch_one, utc_now_iso
+from app.services.document_knowledge_availability_service import (
+    AVAILABILITY_NONE,
+    DOCUMENT_KNOWLEDGE_ALL,
+    DOCUMENT_KNOWLEDGE_AVAILABLE,
+    DOCUMENT_KNOWLEDGE_NONE,
+    available_file_ids,
+    normalize_document_knowledge_filter,
+    resolve_document_knowledge_availability,
+)
 from app.core.storage import (
     FileResolverError,
     STORAGE_BACKEND_LOCAL,
@@ -81,6 +90,7 @@ def list_library_files(
     index_status: Optional[str] = None,
     doc_type: Optional[str] = None,
     storage_status: Optional[str] = None,
+    document_knowledge: Optional[str] = None,
     hide_system_kb: bool = False,
     page: int = 1,
     page_size: int = 20,
@@ -180,6 +190,37 @@ def list_library_files(
         """)
         params.append(linked_skill_id)
 
+    # Document-knowledge filter.
+    #
+    # The predicate is resolved once per request over the active distilled
+    # documents (see document_knowledge_availability_service) and injected as an
+    # id set, rather than being approximated in SQL. The consumable gate walks
+    # knowledge items and recomputes hashes, so no WHERE clause can express it —
+    # and a looser SQL approximation is exactly what would put a file that fails
+    # on click into 具备文档知识. Applying it as a set keeps the count query and
+    # the page query on the same predicate, so pagination stays correct.
+    knowledge_filter = normalize_document_knowledge_filter(document_knowledge)
+    # Resolved even when the filter is `all`, because the per-row summary needs
+    # it too. One pass over the active distilled documents per request — never
+    # per row, and never a workbench scan.
+    knowledge_map = resolve_document_knowledge_availability(conn)
+    if knowledge_filter == DOCUMENT_KNOWLEDGE_AVAILABLE:
+        ready_ids = sorted(available_file_ids(knowledge_map))
+        if not ready_ids:
+            where_clauses.append("FALSE")
+        else:
+            where_clauses.append(f"f.file_id IN ({','.join(['%s'] * len(ready_ids))})")
+            params.extend(ready_ids)
+    elif knowledge_filter == DOCUMENT_KNOWLEDGE_NONE:
+        # 未建立 means "no document knowledge exists for this file", not merely
+        # "not answerable right now". A file whose knowledge is still building —
+        # or has failed and needs attention — has been established; listing it as
+        # 未建立 would tell the user to start work that already exists.
+        known_ids = sorted(knowledge_map)
+        if known_ids:
+            where_clauses.append(f"f.file_id NOT IN ({','.join(['%s'] * len(known_ids))})")
+            params.extend(known_ids)
+
     where_sql = " AND ".join(where_clauses)
 
     # Count query
@@ -216,6 +257,7 @@ def list_library_files(
     _attach_latest_ingest_request_fields(conn, rows)
 
     items = [_serialize_library_file_row(row, include_probe=False) for row in rows]
+    _attach_document_knowledge_summary(items, knowledge_map)
 
     return {
         "items": items,
@@ -223,6 +265,33 @@ def list_library_files(
         "page": page,
         "page_size": page_size,
     }
+
+
+def _attach_document_knowledge_summary(
+    items: list[dict[str, Any]],
+    knowledge_map: dict[str, dict[str, Any]],
+) -> None:
+    """Add the payload-free `document_knowledge_summary` to each row.
+
+    Reads the map resolved once for this request; it never probes per row and
+    never returns `result_items_json`. A file with no distilled document gets an
+    explicit `none` rather than a missing key, so the client does not have to
+    guess what absence means.
+    """
+    for item in items:
+        entry = knowledge_map.get(str(item.get("file_id") or ""))
+        if not entry:
+            item["document_knowledge_summary"] = {
+                "availability": AVAILABILITY_NONE,
+                "chat_status": None,
+                "document_id": None,
+            }
+            continue
+        item["document_knowledge_summary"] = {
+            "availability": entry.get("availability") or AVAILABILITY_NONE,
+            "chat_status": entry.get("chat_status"),
+            "document_id": entry.get("document_id"),
+        }
 
 
 def _attach_latest_ingest_request_fields(conn, rows: list[dict[str, Any]]) -> None:

@@ -57,222 +57,74 @@ class DocumentFirstWorkspaceServiceTests(unittest.TestCase):
             self.assertNotIn("escape", by_id)
             self.assertNotIn(str(outside), json.dumps(rows))
 
-    def _list_workspace(
-        self,
-        *,
-        runs: list[dict],
-        documents: list[dict],
-        results: dict[str, list[dict]] | None = None,
-        merge_refs: dict | None = None,
-        source: dict | None = None,
-        source_error: Exception | None = None,
-    ) -> dict:
-        source_patch = (
-            patch.object(workspace, "resolve_current_source_run", side_effect=source_error)
-            if source_error is not None
-            else patch.object(workspace, "resolve_current_source_run", return_value=source)
-            if source is not None
-            else patch.object(
-                workspace,
-                "resolve_current_source_run",
-                side_effect=ValueError("source_run_not_ready"),
-            )
-        )
-        with patch.object(workspace, "_scan_runs", return_value=runs), patch.object(
-            workspace, "fetch_all", return_value=documents
-        ), patch.object(workspace, "_document_case_counts", return_value={}), patch.object(
-            workspace, "list_all_target_results", return_value=results or {}
-        ), patch.object(
-            workspace, "current_version_merge_refs", return_value=merge_refs
-        ), source_patch:
-            return workspace.list_workspace_documents(MagicMock(), Path("/unused"))
-
-    def test_workspace_groups_documents_and_keeps_unregistered_runs_visible(self) -> None:
-        runs = [
-            {"run_id": "bound-run", "document_id": "doc-1", "candidate_count": 5, "decided_count": 2, "updated_at": "2026-01-02", "next_action": "review_content"},
-            {"run_id": "legacy-run", "document_id": None, "candidate_count": 0, "decided_count": 0, "updated_at": "2026-01-01", "next_action": "legacy_coverage_unproven"},
-        ]
-        documents = [{"document_id": "doc-1", "title": "Guideline", "source_authority": "Authority", "current_version_id": None, "current_version_number": None, "current_run_id": None, "updated_at": "2026-01-01"}]
-        result = self._list_workspace(runs=runs, documents=documents)
-        row = result["documents"][0]
-        self.assertEqual("legacy-run", result["unregistered_runs"][0]["run_id"])
-        # A document row is a summary of *all* targets, so the single-run
-        # `derivation_run` / `derivation_status` / `pending_review_count` fields
-        # are gone rather than left as a misleading optional.
-        for removed in ("derivation_status", "pending_review_count"):
-            self.assertNotIn(removed, row)
-        self.assertEqual(
-            {
-                "running_count": 0,
-                "prepared_count": 0,
-                "review_pending_count": 0,
-                "saved_count": 0,
-                "stale_count": 0,
-                "failed_count": 0,
-                "target_count": 0,
-                "updated_since_current_count": 0,
-                "latest_updated_at": None,
-            },
-            row["target_summary"],
-        )
-        self.assertIsNone(row["latest_target"])
-
-    def test_workspace_counts_every_target_state_including_saved_results(self) -> None:
-        source = {
-            "source_run_id": "source-1",
-            "parse_run_id": "parse-1",
-            "document_ir_hash": "sha256:ir",
-            "source_chunk_count": 9,
-        }
+    def test_target_projection_counts_every_state_including_saved(self) -> None:
+        """`build_document_target_projection` still backs the single-document
+        workspace, so its counts stay pinned. The old `list_workspace_documents`
+        wrapper around it is gone with the document-overview page."""
+        source = {"source_run_id": "source-1", "parse_run_id": "parse-1", "document_ir_hash": "sha256:ir"}
         anchored = {
             "run_kind": "targeted_derivation",
             "document_id": "doc-1",
             "source_run_id": "source-1",
             "source_parse_run_id": "parse-1",
             "source_document_ir_hash": "sha256:ir",
-            "candidate_count": 4,
-            "decided_count": 4,
             "stage": "awaiting_human_review",
             "status": "awaiting_human_review",
+            "current_scope_hash": "sha256:scope",
+            "current_decisions_hash": "sha256:decisions",
         }
         runs = [
-            {**anchored, "run_id": "target-saved", "targeted_status": "review_pending", "objective_text": "目标 A", "updated_at": "2026-07-29"},
-            {**anchored, "run_id": "target-review", "targeted_status": "review_pending", "objective_text": "目标 B", "updated_at": "2026-07-30"},
-            {**anchored, "run_id": "target-running", "targeted_status": "running", "stage": "distilling", "objective_text": "目标 C", "updated_at": "2026-07-28"},
-            {**anchored, "run_id": "target-old-source", "targeted_status": "review_pending", "source_parse_run_id": "parse-0", "objective_text": "目标 D", "updated_at": "2026-07-27"},
+            {**anchored, "run_id": "target-saved", "targeted_status": "review_pending", "updated_at": "2026-07-29"},
+            {**anchored, "run_id": "target-review", "targeted_status": "review_pending", "updated_at": "2026-07-30"},
+            {**anchored, "run_id": "target-running", "targeted_status": "running", "stage": "distilling", "updated_at": "2026-07-28"},
+            {**anchored, "run_id": "target-old-source", "targeted_status": "review_pending", "source_parse_run_id": "parse-0", "updated_at": "2026-07-27"},
         ]
-        documents = [
+        results = [
             {
+                "target_result_id": "result-a",
+                "target_run_id": "target-saved",
                 "document_id": "doc-1",
-                "title": "Guideline",
-                "source_authority": "Authority",
-                "current_version_id": "version-1",
-                "current_version_number": 2,
-                "current_run_id": "merge_abc",
-                "updated_at": "2026-07-30",
-            }
-        ]
-        results = {
-            "doc-1": [
-                {
-                    "target_result_id": "result-a",
-                    "target_run_id": "target-saved",
-                    "document_id": "doc-1",
-                    "objective_text": "目标 A",
-                    "status": "saved",
-                    "revision": 3,
-                    "accepted_item_count": 4,
-                    "result_payload_hash": "sha256:payload-a",
-                    "source_run_id": "source-1",
-                    "parse_run_id": "parse-1",
-                    "document_ir_hash": "sha256:ir",
-                    "saved_at": "2026-07-29",
-                    "updated_at": "2026-07-29",
-                }
-            ]
-        }
-        merge_refs = {
-            "version_id": "version-1",
-            "input_refs": [{"target_result_id": "result-a", "revision": 2, "result_payload_hash": "sha256:old"}],
-        }
-        result = self._list_workspace(
-            runs=runs, documents=documents, results=results, merge_refs=merge_refs, source=source
-        )
-        summary = result["documents"][0]["target_summary"]
-        self.assertEqual(1, summary["saved_count"])
-        self.assertEqual(1, summary["review_pending_count"])
-        self.assertEqual(1, summary["running_count"])
-        self.assertEqual(1, summary["stale_count"])
-        self.assertEqual(4, summary["target_count"])
-        # Saved at revision 3, merged at revision 2 → 有更新待合并.
-        self.assertEqual(1, summary["updated_since_current_count"])
-        self.assertEqual("target-review", result["documents"][0]["latest_target"]["run_id"])
-
-    def test_workspace_exposes_queued_source_as_processing_not_index_failure(self) -> None:
-        runs = [
-            {
-                "run_id": "source-run",
-                "document_id": "doc-1",
-                "run_kind": "source_ingest",
-                "stage": "queued",
-                "next_action": "refresh",
-                "candidate_count": 0,
-                "decided_count": 0,
-                "updated_at": "2026-07-25",
-            }
-        ]
-        documents = [
-            {
-                "document_id": "doc-1",
-                "title": "Guideline",
-                "source_authority": "Authority",
-                "current_version_id": None,
-                "current_version_number": None,
-                "current_run_id": None,
-                "updated_at": "2026-07-25",
-            }
-        ]
-        result = self._list_workspace(runs=runs, documents=documents)
-
-        row = result["documents"][0]
-        self.assertEqual("processing", row["source_status"])
-        self.assertEqual("source_index_failed", row["chat_status"])
-        self.assertEqual("等待原文解析完成", row["current_task"])
-        self.assertEqual("source-run", row["source_run"]["run_id"])
-
-    def test_workspace_row_task_follows_the_source_not_one_target(self) -> None:
-        """One target's state is not the document's state any more.
-
-        The row's 现在要做 comes from the source (and open feedback); the targets are
-        summarized as counts, so publishing or reviewing one of several targets can
-        no longer relabel the whole document.
-        """
-        runs = [
-            {
-                "run_id": "target-run",
-                "document_id": "doc-1",
-                "run_kind": "targeted_derivation",
-                "targeted_status": "review_pending",
-                "stage": "completed",
-                "next_action": "review_content",
-                "candidate_count": 12,
-                "decided_count": 0,
-                "source_run_id": "source-run",
-                "source_parse_run_id": "parse-1",
-                "source_document_ir_hash": "sha256:ir",
-                "updated_at": "2026-07-25",
-            }
-        ]
-        documents = [
-            {
-                "document_id": "doc-1",
-                "title": "Guideline",
-                "source_authority": "Authority",
-                "current_version_id": "version-1",
-                "current_version_number": 1,
-                "current_run_id": "merge_abc",
-                "updated_at": "2026-07-25",
-            }
-        ]
-        result = self._list_workspace(
-            runs=runs,
-            documents=documents,
-            source={
-                "source_run_id": "source-run",
+                "status": "saved",
+                "scope_hash": "sha256:scope",
+                "decisions_hash": "sha256:decisions",
+                "revision": 3,
+                "source_run_id": "source-1",
                 "parse_run_id": "parse-1",
                 "document_ir_hash": "sha256:ir",
-                "source_chunk_count": 4,
-            },
+                "updated_at": "2026-07-29",
+            }
+        ]
+        projection = workspace.build_document_target_projection(
+            runs=runs, results=results, source=source, merge_refs=None
         )
+        summary = projection["target_summary"]
+        self.assertEqual(1, summary["saved_count"])
+        self.assertEqual(1, summary["running_count"])
+        self.assertEqual(1, summary["review_pending_count"])
+        self.assertEqual(1, summary["stale_count"])
 
-        row = result["documents"][0]
-        self.assertEqual(1, row["target_summary"]["review_pending_count"])
-        self.assertEqual(0, row["target_summary"]["saved_count"])
-        self.assertEqual("ready", row["chat_status"])
-        self.assertEqual("问这份文档", row["current_task"])
+    def test_queued_source_projects_as_processing_not_index_failure(self) -> None:
+        """`_current_source_projection` still feeds the single-document view."""
+        source_run = {
+            "run_id": "source-run",
+            "document_id": "doc-1",
+            "run_kind": "legacy_full",
+            "stage": "queued",
+            "next_action": "refresh",
+            "updated_at": "2026-07-25",
+        }
+        projected = workspace._current_source_projection(
+            source_run, {"source_run_id": "source-run", "source_chunk_count": 0}
+        )
+        self.assertEqual("source_index_failed", projected["stage"])
+        self.assertEqual("retry_source_index", projected["next_action"])
 
+        ready = workspace._current_source_projection(
+            source_run, {"source_run_id": "source-run", "source_chunk_count": 12}
+        )
+        self.assertEqual("source_ready", ready["stage"])
+        self.assertEqual("ask_document", ready["next_action"])
 
-class DocumentFirstPublishServiceTests(unittest.TestCase):
     def _base_patches(self, *, existing_config_hash: str):
         manifest = {
             "artifact_mode": "scope_driven_v1",

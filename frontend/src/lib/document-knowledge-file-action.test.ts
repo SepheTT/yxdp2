@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 
 import {
   getDocumentKnowledgeFileAction,
+  landingTabForCounts,
   resolveDocumentKnowledgeNavigation,
 } from "./document-distillation-workbench";
 
@@ -59,8 +60,27 @@ function run() {
     assert.equal(usable.disabled, false);
   }
 
-  assert.equal(getDocumentKnowledgeFileAction({ status: "ready" }).label, "打开文档知识");
-  assert.equal(getDocumentKnowledgeFileAction({ status: "ready" }).kind, "open");
+  // `ready` is a *binding* proof, not an answerability proof. Opening requires a
+  // positive knowledge availability; without one the panel sends the user to the
+  // task queue instead of handing them a button that fails on click.
+  const readyAvailable = getDocumentKnowledgeFileAction({
+    status: "ready",
+    knowledgeAvailability: "available",
+  });
+  assert.equal(readyAvailable.label, "打开文档知识");
+  assert.equal(readyAvailable.kind, "open");
+
+  for (const knowledgeAvailability of [undefined, "none", "building"] as const) {
+    const gated = getDocumentKnowledgeFileAction({ status: "ready", knowledgeAvailability });
+    assert.equal(gated.kind, "inspect", `ready + ${String(knowledgeAvailability)} must not open`);
+    assert.equal(gated.label, "查看任务");
+  }
+  const brokenKnowledge = getDocumentKnowledgeFileAction({
+    status: "ready",
+    knowledgeAvailability: "failed",
+  });
+  assert.equal(brokenKnowledge.kind, "inspect");
+  assert.equal(brokenKnowledge.href, "/document-distillation?tab=attention");
 
   assert.equal(
     getDocumentKnowledgeFileAction({ status: "active_run" }).label,
@@ -111,7 +131,11 @@ function run() {
   // ...but an already-established document stays reachable even if the original
   // file blob is gone: the parsed source lives independently of it.
   assert.equal(
-    getDocumentKnowledgeFileAction({ status: "ready", sourceFileAvailable: false }).disabled,
+    getDocumentKnowledgeFileAction({
+      status: "ready",
+      knowledgeAvailability: "available",
+      sourceFileAvailable: false,
+    }).disabled,
     false,
   );
 
@@ -124,7 +148,7 @@ function run() {
 
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
-      getDocumentKnowledgeFileAction({ status: "ready" }),
+      getDocumentKnowledgeFileAction({ status: "ready", knowledgeAvailability: "available" }),
       "doc-1",
     ),
     { kind: "open", documentId: "doc-1" },
@@ -178,11 +202,33 @@ function run() {
   // open without a document id has nothing to open; fall back to intake.
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
-      getDocumentKnowledgeFileAction({ status: "ready" }),
+      getDocumentKnowledgeFileAction({ status: "ready", knowledgeAvailability: "available" }),
       null,
     ),
     { kind: "intake" },
   );
+
+
+  // ─── 活动计数与点击落点必须一致 ────────────────────────────────────
+  //
+  // The chip counts every unfinished task, so a fixed `tab=running` link showed
+  // an empty table whenever the outstanding work was review or attention — the
+  // number invited a click that led nowhere.
+  assert.equal(
+    landingTabForCounts({ running_count: 2, review_pending_count: 1, attention_count: 1 }),
+    "running",
+  );
+  assert.equal(
+    landingTabForCounts({ running_count: 0, review_pending_count: 3, attention_count: 1 }),
+    "review",
+    "with no running work the chip must land on 等待审核, not an empty 进行中",
+  );
+  assert.equal(
+    landingTabForCounts({ running_count: 0, review_pending_count: 0, attention_count: 2 }),
+    "attention",
+  );
+  assert.equal(landingTabForCounts(null), "running");
+  assert.equal(landingTabForCounts({}), "running");
 
   console.log("document knowledge file action mapping: passed");
 }

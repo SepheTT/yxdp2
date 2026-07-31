@@ -344,6 +344,9 @@ export default function FileDetailPanel({
         // Parsing is automatic now, so an unlinked file's action reflects the
         // canonical document's state instead of offering a manual build.
         availability: availability.state,
+        // Server-resolved answerability of the *document knowledge*, so a bound
+        // file whose document cannot answer does not offer 问答/打开.
+        knowledgeAvailability: file.document_knowledge_summary?.availability ?? null,
       })
     : null;
   // `ready` is the one state whose action label ("打开文档知识") says nothing about

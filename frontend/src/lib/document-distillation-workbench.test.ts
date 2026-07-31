@@ -105,7 +105,12 @@ test("document-first workspace removes internal identifiers and duplicate approv
   );
   assert.match(intakeSource, /triggerTestId = "primary-action"/);
   assert.equal((intakeSource.match(/data-testid=\{triggerTestId\}/g) ?? []).length, 1);
-  assert.doesNotMatch(pageSource, /运行标识|runId|collection_id|manifest_id/);
+  // `runId` sat in this list while the page was a document overview, which had
+  // no business addressing a single run. 文档知识任务 is a queue whose rows *are*
+  // runs — 打开审核 must deep-link to one — so what is guarded here is the
+  // user-visible vocabulary and the internal ids, not the identifier a row
+  // carries in state. 运行标识 (the label) is still banned.
+  assert.doesNotMatch(pageSource, /运行标识|collection_id|manifest_id/);
   assert.doesNotMatch(pageSource, /source_manifest/);
   assert.doesNotMatch(pageSource, /source_packet_text/);
   assert.doesNotMatch(pageSource, /model_profile/);

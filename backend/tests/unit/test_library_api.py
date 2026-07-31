@@ -137,7 +137,14 @@ class TestSavedArtifactsRouteOrder(unittest.TestCase):
             resp = client.get("/api/v1/library/files/file-1")
 
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json(), {"success": True, "data": {"file_id": "file-1"}, "error": None})
+        body = resp.json()
+        self.assertTrue(body["success"])
+        self.assertIsNone(body["error"])
+        # This test is about route *dispatch* — that `/files/saved-artifacts`
+        # does not swallow `/files/{file_id}`. Asserting the whole payload made
+        # it fail the moment the detail response grew a field, so it checks the
+        # identity it routed to rather than the response shape.
+        self.assertEqual(body["data"]["file_id"], "file-1")
         mock_get_file.assert_called_once()
         mock_list.assert_not_called()
 

@@ -222,21 +222,23 @@ class DocumentDistillationApiTests(unittest.TestCase):
             "target_merge_conflict_selection_invalid", duplicated.json()["detail"]["code"]
         )
 
-    def test_activity_summary_is_read_only_and_counts_targets(self) -> None:
+    def test_activity_summary_is_read_only_and_counts_unfinished_tasks(self) -> None:
+        """The chip counts *tasks*, matching what the queue lists.
+
+        It used to count targets — including saved ones — so the number invited a
+        click through to work the queue had no row for.
+        """
         conn = MagicMock()
         ctx = MagicMock()
         ctx.__enter__.return_value = conn
         counts = {
             "running_count": 3,
-            "prepared_count": 1,
             "review_pending_count": 2,
-            "saved_count": 4,
-            "stale_count": 0,
-            "failed_count": 0,
-            "running_document_count": 2,
+            "attention_count": 1,
+            "total_count": 6,
         }
         with patch.object(api, "get_conn", return_value=ctx), patch.object(
-            api, "scan_target_activity_counts", return_value=counts
+            api, "scan_unfinished_task_counts", return_value=counts
         ):
             response = _client().get("/api/v1/document-distillation/target-activity-summary")
         self.assertEqual(200, response.status_code, response.text)
