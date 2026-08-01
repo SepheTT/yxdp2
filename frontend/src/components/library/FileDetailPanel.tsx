@@ -31,8 +31,14 @@ import { DocumentSourceChunkDrawer } from "@/components/document-distillation/Do
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import { getStorageBackendLabel, getStorageStatusMeta } from "@/components/library/storage-status";
 import {
+  DOCUMENT_SOURCE_RUN_POLL_DEADLINE_MS,
+  DOCUMENT_SOURCE_RUN_POLL_INTERVAL_MS,
+  DOCUMENT_SOURCE_RUN_POLL_MAX_CONSECUTIVE_ERRORS,
   getDocumentKnowledgeFileAction,
+  resolveDocumentKnowledgeNavigation,
+  resolveDocumentSourceRunPendingOutcome,
   type DocumentKnowledgeFileAction,
+  type DocumentSourceRunPending,
 } from "@/lib/document-distillation-workbench";
 import {
   activationBlockedReasonLabel,
@@ -59,6 +65,7 @@ import {
   listLibraryFolders,
   patchLibraryFile,
   reprocessLibraryFile,
+  retryDocumentSourceRun,
 } from "@/lib/api";
 
 type FileDetailPanelProps = {
@@ -121,6 +128,12 @@ export default function FileDetailPanel({
   const [chunkPreviewOpen, setChunkPreviewOpen] = useState(false);
   const [sourceChunksOpen, setSourceChunksOpen] = useState(false);
   const [mineruReadiness, setMineruReadiness] = useState<LibraryMineruReadiness | null>(null);
+  // A submitted 原文 recovery, tracked for this page session only. The read-only
+  // references projection cannot see Redis, so it keeps reporting a genuinely
+  // queued run as `recoverable_run/needs_verification`; only this local record
+  // knows that *we* just submitted it and are waiting for it to converge.
+  const [sourceRunPending, setSourceRunPending] = useState<DocumentSourceRunPending | null>(null);
+  const [sourceRunNotice, setSourceRunNotice] = useState<string | null>(null);
 
   const loadRefs = useCallback(async () => {
     setLoadingRefs(true);
@@ -143,7 +156,71 @@ export default function FileDetailPanel({
     setPreviewOpen(false);
     setChunkPreviewOpen(false);
     setSourceChunksOpen(false);
+    // Switching files ends the previous file's pending window: it belongs to
+    // that file's detail view, not to the panel.
+    setSourceRunPending(null);
+    setSourceRunNotice(null);
   }, [file.file_id]);
+
+  // Low-frequency refresh of *this file's* references while a recovery we
+  // submitted is converging. One request at a time, no global polling, and every
+  // timer/request is dropped on unmount, close or file switch.
+  useEffect(() => {
+    if (!sourceRunPending) return;
+    const pending = sourceRunPending;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let consecutiveErrors = 0;
+
+    const schedule = () => {
+      timer = setTimeout(() => {
+        void tick();
+      }, DOCUMENT_SOURCE_RUN_POLL_INTERVAL_MS);
+    };
+
+    const stop = (notice: string | null) => {
+      setSourceRunPending(null);
+      setSourceRunNotice(notice);
+    };
+
+    const tick = async () => {
+      if (cancelled) return;
+      if (Date.now() - pending.startedAt >= DOCUMENT_SOURCE_RUN_POLL_DEADLINE_MS) {
+        stop("等待原文处理超过 30 分钟仍未完成，已停止自动刷新，可稍后再次恢复。");
+        return;
+      }
+      let next: FileReferences;
+      try {
+        next = await getFileReferences(pending.fileId);
+      } catch {
+        if (cancelled) return;
+        consecutiveErrors += 1;
+        if (consecutiveErrors >= DOCUMENT_SOURCE_RUN_POLL_MAX_CONSECUTIVE_ERRORS) {
+          // A single blip must not abandon a live recovery; a sustained one must
+          // not keep claiming the page is up to date.
+          stop("状态刷新失败，已暂停自动刷新，请手动刷新后再查看处理结果。");
+          return;
+        }
+        schedule();
+        return;
+      }
+      if (cancelled) return;
+      consecutiveErrors = 0;
+      setRefs(next);
+      const outcome = resolveDocumentSourceRunPendingOutcome(pending, next);
+      if (!outcome.stop) {
+        schedule();
+        return;
+      }
+      stop(outcome.notice ?? null);
+    };
+
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [sourceRunPending]);
 
   useEffect(() => {
     if (user?.role !== "admin") {
@@ -253,6 +330,59 @@ export default function FileDetailPanel({
     }
   }
 
+  async function handleRetryDocumentSourceRun(documentId: string) {
+    setActionLoading("document-source-run-retry");
+    setSourceRunNotice(null);
+    try {
+      const result = await retryDocumentSourceRun(documentId);
+      toast.success(
+        result.already_active
+          ? "这份文档的原文处理已经在进行中。"
+          : "已重新提交原文解析。",
+      );
+      // `already_active` and a brand new attempt enter the same waiting window:
+      // in both cases something is running and the page has to watch it settle.
+      setSourceRunPending({
+        fileId: file.file_id,
+        documentId,
+        runId: result.run_id ?? null,
+        jobId: result.job_id ?? null,
+        startedAt: Date.now(),
+      });
+    } catch (e) {
+      const status = e instanceof ApiRequestError ? e.status : 0;
+      const detail = e instanceof Error && e.message ? e.message : "";
+      const message =
+        status === 409
+          ? detail || "当前状态不能直接重试，请刷新后查看这份文档的处理记录。"
+          : status === 503
+            ? detail || "暂时无法提交原文解析，请稍后再试。"
+            : detail || "恢复文档知识处理失败。";
+      toast.error(message);
+      // The file detail stays open with a stable error: nothing was enqueued, so
+      // there is nothing to wait for.
+      setSourceRunNotice(message);
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
+  function handleDocumentKnowledgeAction(action: DocumentKnowledgeFileAction) {
+    const navigation = resolveDocumentKnowledgeNavigation(action, {
+      status: refs?.document_knowledge_relationship_status ?? null,
+      documentId: refs?.document_knowledge_document_id ?? null,
+      runId: refs?.document_knowledge_run_id ?? null,
+      runState: refs?.document_knowledge_run_state ?? null,
+    });
+    if (navigation.kind === "retry_run") {
+      void handleRetryDocumentSourceRun(navigation.documentId);
+      return;
+    }
+    // open / inspect / intake stay with the page, which owns routing and the
+    // existing-file intake dialog.
+    onOpenDocumentKnowledge?.(action, refs);
+  }
+
   async function handleDownload() {
     setActionLoading("download");
     try {
@@ -356,6 +486,11 @@ export default function FileDetailPanel({
     knowledgeAction?.hint
     ?? (knowledgeStatus === "ready" ? "原文已处理，可用于问答和按目标整理。" : undefined);
   const knowledgeDocumentId = refs?.document_knowledge_document_id ?? null;
+  // Disabled while the POST is in flight *and* while a submitted recovery is
+  // still converging: repeated `recoverable_run/needs_verification` reads are the
+  // normal waiting state, not an invitation to submit again.
+  const documentKnowledgeActionBusy =
+    actionLoading === "document-source-run-retry" || sourceRunPending !== null;
   // The 原文切片 are the document's processed source text — what 文档问答 reads.
   // Readiness, not the upload channel, decides whether they can be opened: a
   // 文档知识 built from an ordinary 资料库 upload has exactly the same slices.
@@ -560,13 +695,32 @@ export default function FileDetailPanel({
                 variant={knowledgeAction.kind === "create" ? "default" : "outline"}
                 size="sm"
                 className="w-full"
-                disabled={knowledgeAction.disabled}
+                disabled={knowledgeAction.disabled || documentKnowledgeActionBusy}
                 data-testid="document-knowledge-action"
                 data-action-kind={knowledgeAction.kind}
-                onClick={() => onOpenDocumentKnowledge?.(knowledgeAction, refs)}
+                onClick={() => handleDocumentKnowledgeAction(knowledgeAction)}
               >
+                {actionLoading === "document-source-run-retry" ? (
+                  <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                ) : null}
                 {knowledgeAction.label}
               </Button>
+              {sourceRunPending ? (
+                <div
+                  className="text-xs leading-5 text-muted-foreground"
+                  data-testid="document-source-run-pending"
+                >
+                  正在等待原文处理完成，页面会自动刷新状态。
+                </div>
+              ) : null}
+              {sourceRunNotice ? (
+                <div
+                  className="text-xs leading-5 text-muted-foreground"
+                  data-testid="document-source-run-notice"
+                >
+                  {sourceRunNotice}
+                </div>
+              ) : null}
               {sourceChunksAvailable ? (
                 <Button
                   variant="outline"

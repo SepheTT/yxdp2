@@ -603,6 +603,15 @@ PHASE_B_ERROR_MESSAGES = {
     "targeted_model_route_drift": "文档定向整理模型路由已经变化，请刷新范围并重新授权。",
     "document_source_run_not_found": "这份文档还没有可用的原文处理结果，请先完成或重试原文解析。",
     "document_source_index_unavailable": "原文切片索引当前不可用，请先重试原文索引后再查看。",
+    # 队列归属与提交补偿：一律说明"本次没有开始处理"，绝不把排队写入当成已完成。
+    "queue_identity_mismatch": "这个任务属于另一个运行实例，当前实例不会执行它，请确认后端与文档处理进程使用同一运行实例。",
+    "queue_identity_invalid": "这个任务的队列归属记录不完整，无法安全重试，请先检查该任务的运行记录。",
+    "legacy_job_not_drained": "这份文档还有旧版本队列中的任务没有处理完，请先等待或按受控流程处理后再重试。",
+    "legacy_job_may_be_active": "这份文档的旧任务可能仍在执行，请稍后再重试。",
+    "legacy_identity_unproven": "无法确认这份文档旧任务的归属和状态，已停止自动处理，请人工确认后再重试。",
+    "job_enqueue_orphaned": "任务提交没有成功，当前没有任何进程在处理它，请重新提交。",
+    "job_attempt_failed": "上一次处理已经失败，请重新提交原文解析。",
+    "enqueue_status_unknown": "无法确认任务是否提交成功，系统会在下次重试时先复核这次提交，请稍后再试。",
     "target_result_conflict": "这个目标的保存结果已被更新，请刷新审核页面后重新保存。",
     "target_result_document_mismatch": "该保存结果不属于这份文档。",
     "target_result_no_retained_items": "至少保留一条内容后才能保存这个目标。",
@@ -879,6 +888,17 @@ def _map_exception(exc: Exception) -> HTTPException:
         if text.endswith("_not_found"):
             return _api_error(404, text)
         return _api_error(409, text)
+    if isinstance(exc, DocumentDistillationError) and exc.code in {
+        # Nothing is running and nothing was proven: the caller may retry, but
+        # the request itself did not enqueue work, so it must not read as 409
+        # "your input was wrong".
+        "job_enqueue_orphaned",
+        "job_attempt_failed",
+        "enqueue_status_unknown",
+        "legacy_job_not_drained",
+        "legacy_job_may_be_active",
+    }:
+        return _api_error(503, exc.code, PHASE_B_ERROR_MESSAGES.get(exc.code))
     if isinstance(exc, DocumentDistillationError):
         status = 404 if exc.code.endswith("_not_found") or exc.code.endswith("_missing") else 409
         if exc.code in {

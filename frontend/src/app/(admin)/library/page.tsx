@@ -260,10 +260,12 @@ export default function LibraryPage() {
       entry: "library" as const,
       libraryFileId: selectedFile.file_id,
     };
-    const nav = resolveDocumentKnowledgeNavigation(
-      action,
-      refs?.document_knowledge_document_id ?? null,
-    );
+    const nav = resolveDocumentKnowledgeNavigation(action, {
+      status: refs?.document_knowledge_relationship_status ?? null,
+      documentId: refs?.document_knowledge_document_id ?? null,
+      runId: refs?.document_knowledge_run_id ?? null,
+      runState: refs?.document_knowledge_run_state ?? null,
+    });
     if (nav.kind === "inspect") {
       router.push(nav.href);
       return;
@@ -272,9 +274,14 @@ export default function LibraryPage() {
       router.push(buildDocumentWorkbenchDocumentUrl(nav.documentId, source));
       return;
     }
-    // Recovery and creation both go through intake: it owns document/run
-    // creation and the idempotent re-enqueue. Navigating instead would leave a
-    // stalled run untouched while claiming to have recovered it.
+    if (nav.kind === "retry_run") {
+      // Owned by the file detail panel, which holds the pending window and the
+      // references refresh. Reaching here means the panel already handled it.
+      return;
+    }
+    // Creation and the recovery cases with no run to retry (`no_run_artifact`,
+    // identity-only orphan) go through intake: it owns the file-scoped
+    // idempotent path and keeps the original document.
     setIntakeFileId(selectedFile.file_id);
   }
 

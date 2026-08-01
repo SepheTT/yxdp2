@@ -143,8 +143,34 @@ def _sync_kb_background() -> None:
     pass
 
 
+def _publish_document_distillation_producer_identity() -> None:
+    """Record which document-distillation namespace *this* API process submits to.
+
+    Written after settings resolution, from the resolver the producer actually
+    uses, so `status` can prove backend and worker agree instead of trusting the
+    start script's intent or an open port.
+    """
+    try:
+        from app.services.document_distillation_process_identity import (
+            write_backend_process_identity_receipt,
+        )
+        from app.services.document_distillation_queue_identity import (
+            get_document_distillation_queue_identity,
+        )
+
+        identity = get_document_distillation_queue_identity()
+        write_backend_process_identity_receipt(identity=identity)
+        logger.info(
+            "document_distillation_queue_identity",
+            extra={"event": "document_distillation_queue_identity", **identity.receipt()},
+        )
+    except Exception as exc:  # noqa: BLE001 - a receipt must never block startup
+        logger.warning("document distillation identity receipt not written: %s", exc)
+
+
 @app.on_event("startup")
 async def startup() -> None:
+    _publish_document_distillation_producer_identity()
     init_pool()
     with get_conn() as conn:
         logger.info("Waiting for startup bootstrap lock")

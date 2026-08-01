@@ -274,6 +274,29 @@ class ResolveDocumentKnowledgeForFileTests(unittest.TestCase):
         self.assertEqual("doc-1", result["document_id"])
         self.assertEqual("run-1", result["run_id"])
 
+    def test_enqueue_unknown_run_projects_as_recoverable_enqueue_unknown(self) -> None:
+        """An unproven enqueue must reach the user as its own recoverable state.
+
+        Folding it into `terminal_not_recoverable` would hide the only endpoint
+        that can safely re-check the preserved job id; calling it
+        `retryable_failed` would invite a rival attempt for a job that may well
+        be alive.
+        """
+        result = self._resolve_with_run(
+            run_stage="enqueue_unknown",
+            run_state={
+                "stage": "enqueue_unknown",
+                "status": "failed",
+                "job_id": "document-distillation:local-aaaa:run-1:2",
+                "error_code": "enqueue_unknown",
+                "retryable": True,
+            },
+        )
+
+        self.assertEqual("recoverable_run", result["relationship_status"])
+        self.assertEqual("enqueue_unknown", result["run_state"])
+        self.assertEqual("run-1", result["run_id"])
+
     def test_retryable_failed_run_is_recoverable(self) -> None:
         result = self._resolve_with_run(
             run_stage="failed",

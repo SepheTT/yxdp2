@@ -151,6 +151,83 @@ canonical_path() {
   fi
 }
 
+# ── document-distillation queue identity ───────────────────────────────────
+#
+# Two worktrees running the same code used to share one hard-coded ARQ queue, so
+# a stale worker from another checkout could claim a job this backend submitted
+# and then abandon it. The run instance is the *path*, not the branch: branches
+# move between checkouts, the filesystem location is what actually separates two
+# running stacks.
+#
+# Frozen rule: runtime_id = "local-" + first 20 hex of SHA-256(realpath(ROOT_DIR)).
+# Python never re-derives this; it only reads and validates what is injected
+# here, so there is exactly one implementation of the local id.
+
+document_distillation_runtime_id_for_path() {
+  local path="$1"
+  local canonical digest
+  canonical="$(cd "$path" && pwd -P)"
+  digest="$(printf '%s' "$canonical" | shasum -a 256 | cut -d' ' -f1 | cut -c1-20)"
+  printf 'local-%s\n' "$digest"
+}
+
+document_distillation_runtime_id() {
+  document_distillation_runtime_id_for_path "$ROOT_DIR"
+}
+
+document_distillation_queue_name_for_runtime_id() {
+  printf 'arq:document_distillation:%s\n' "$1"
+}
+
+document_distillation_queue_name() {
+  document_distillation_queue_name_for_runtime_id "$(document_distillation_runtime_id)"
+}
+
+document_distillation_job_prefix() {
+  printf 'document-distillation:%s\n' "$(document_distillation_runtime_id)"
+}
+
+DOCUMENT_WORKER_PROCESS_PATTERN='app.document_distillation_worker.DocumentDistillationWorkerSettings'
+
+# Read-only: enumerate every document worker on this machine, whichever worktree
+# it belongs to. Never kills, never touches Redis.
+document_distillation_worker_pids() {
+  pgrep -f "$DOCUMENT_WORKER_PROCESS_PATTERN" 2>/dev/null | sort -un || true
+}
+
+process_cwd() {
+  local pid="$1"
+  lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' | head -1 || true
+}
+
+document_distillation_identity_receipt() {
+  local role="$1"
+  printf '%s\n' "$PIDS_DIR/$role.identity.json"
+}
+
+# Reads one non-sensitive field out of a live identity receipt. Uses the system
+# python3 and stdlib only, so doctor/status keep working without the backend
+# virtualenv.
+identity_receipt_field() {
+  local file="$1"
+  local field="$2"
+  [[ -f "$file" ]] || return 1
+  python3 - "$file" "$field" <<'PY' 2>/dev/null || return 1
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        payload = json.load(handle)
+except Exception:
+    raise SystemExit(1)
+value = payload.get(sys.argv[2])
+if value is None:
+    raise SystemExit(1)
+print(value)
+PY
+}
+
 check_colima_external_guard() {
   if [[ -e "$HOME/.colima" ]]; then
     local actual
@@ -466,10 +543,15 @@ assert_sentinel_skill() {
   check_sentinel_skill || die "refusing to start against the wrong/old DB"
 }
 
-common_env='set -a; source .env; source backend/.env; set +a; export PATH="/opt/homebrew/opt/postgresql@16/bin:/opt/homebrew/opt/redis/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; export PYTHONPATH=backend'
+# DOCUMENT_DISTILLATION_RUNTIME_ID is exported *last*, after both .env files are
+# sourced: a checked-in or leftover value in .env would otherwise silently put
+# this stack back on the shared legacy queue — or on another worktree's — while
+# every script still reports the canonical path-derived namespace.
+common_env='set -a; source .env; source backend/.env; set +a; export PATH="/opt/homebrew/opt/postgresql@16/bin:/opt/homebrew/opt/redis/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; export PYTHONPATH=backend; export DOCUMENT_DISTILLATION_RUNTIME_ID='"$(document_distillation_runtime_id)"
 
 start_host_apps() {
   stop_host_apps
+  log "document distillation namespace: $(document_distillation_queue_name)"
   start_daemon ocr-adapter 'cd '"$ROOT_DIR"' && set -a; source .env; set +a; export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; cd ocr-adapter && exec ../backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8090'
   start_daemon backend 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload'
   start_daemon review-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.worker.WorkerSettings'
@@ -530,6 +612,125 @@ print_infra_status() {
   else
     printf '  qdrant: not-ready (127.0.0.1:6333)\n'
   fi
+}
+
+# Read-only. Reports queue ownership; never kills a process, never writes Redis,
+# never deletes a pidfile or a stale receipt.
+print_document_distillation_status() {
+  local runtime_id queue_name job_prefix canonical_root problems=()
+  runtime_id="$(document_distillation_runtime_id)"
+  queue_name="$(document_distillation_queue_name)"
+  job_prefix="$(document_distillation_job_prefix)"
+  canonical_root="$(cd "$ROOT_DIR" && pwd -P)"
+
+  log "Document distillation queue identity:"
+  printf '  worktree:   %s\n' "$canonical_root"
+  printf '  runtime_id: %s\n' "$runtime_id"
+  printf '  queue:      %s\n' "$queue_name"
+  printf '  job_prefix: %s\n' "$job_prefix"
+
+  local pid cwd class canonical_count=0 unknown_count=0 foreign_count=0
+  local managed_pid canonical_pids=""
+  managed_pid="$(pid_for document-distillation-worker)"
+  printf '  document workers on this machine:\n'
+  local any_worker=false
+  for pid in $(document_distillation_worker_pids); do
+    any_worker=true
+    cwd="$(process_cwd "$pid")"
+    if [[ -z "$cwd" ]]; then
+      class="unknown"
+      unknown_count=$((unknown_count + 1))
+    elif [[ "$cwd" == "$canonical_root" ]]; then
+      class="canonical"
+      canonical_count=$((canonical_count + 1))
+      canonical_pids="$canonical_pids $pid"
+    else
+      class="foreign"
+      foreign_count=$((foreign_count + 1))
+    fi
+    printf '    pid=%-7s class=%-9s cwd=%s\n' "$pid" "$class" "${cwd:-<unreadable>}"
+  done
+  [[ "$any_worker" == true ]] || printf '    (none running)\n'
+  if (( foreign_count > 0 )); then
+    warn "$foreign_count document worker(s) from another worktree are running; namespaced isolation keeps them off $queue_name, but they are not managed here"
+  fi
+  if (( unknown_count > 0 )); then
+    problems+=("document_worker_cwd_unreadable")
+  fi
+  if (( canonical_count > 1 )); then
+    # One namespace, one managed worker. Two workers on the same queue means the
+    # receipt can only bind to one of them and ownership is unproven.
+    problems+=("multiple_canonical_document_workers")
+  fi
+  if [[ -n "$managed_pid" ]] && ! process_running "$managed_pid"; then
+    problems+=("managed_document_worker_not_running")
+  fi
+  if [[ -n "$managed_pid" ]] && (( canonical_count > 0 )) \
+    && [[ " $canonical_pids " != *" $managed_pid "* ]]; then
+    problems+=("managed_document_worker_pid_not_attributable")
+  fi
+
+  # ARQ's own health key proves the queue is being served; it carries no pid,
+  # cwd or commit, so it is supplementary evidence and never an identity proof.
+  if redis_ready; then
+    local backlog health_ttl
+    backlog="$("$(redis_cli_bin)" -h 127.0.0.1 -p 6379 ZCARD "$queue_name" 2>/dev/null || echo "?")"
+    health_ttl="$("$(redis_cli_bin)" -h 127.0.0.1 -p 6379 TTL "$queue_name:health-check" 2>/dev/null || echo "?")"
+    printf '  queued jobs: %s    health-check ttl: %s\n' "$backlog" "$health_ttl"
+    if [[ "$health_ttl" == "-2" ]]; then
+      printf '  note: no live worker health key for this namespace\n'
+    fi
+  else
+    printf '  queued jobs: (redis not ready)\n'
+  fi
+
+  local backend_pids backend_pid=""
+  backend_pids="$(lsof -tiTCP:8000 -sTCP:LISTEN 2>/dev/null | sort -un | tr '\n' ' ' || true)"
+  # `uvicorn --reload` keeps the listening socket open in both the reloader and
+  # the app child; the receipt is written by whichever one runs the app, so the
+  # receipt pid must be *one of* the current listeners.
+  local receipt_backend_pid
+  receipt_backend_pid="$(identity_receipt_field "$(document_distillation_identity_receipt backend)" pid || true)"
+  if [[ -n "$receipt_backend_pid" && " $backend_pids " == *" $receipt_backend_pid "* ]]; then
+    backend_pid="$receipt_backend_pid"
+  elif [[ -n "$backend_pids" ]]; then
+    problems+=("backend_receipt_not_bound_to_port_8000_listener")
+  fi
+
+  _print_identity_receipt_verdict backend "$backend_pid" "$runtime_id" "$queue_name" "$canonical_root" || problems+=("backend_receipt_unhealthy")
+  _print_identity_receipt_verdict document-distillation-worker "$managed_pid" "$runtime_id" "$queue_name" "$canonical_root" || problems+=("worker_receipt_unhealthy")
+
+  local backend_commit worker_commit
+  backend_commit="$(identity_receipt_field "$(document_distillation_identity_receipt backend)" git_commit || true)"
+  worker_commit="$(identity_receipt_field "$(document_distillation_identity_receipt document-distillation-worker)" git_commit || true)"
+  if [[ -n "$backend_commit" && -n "$worker_commit" && "$backend_commit" != "$worker_commit" ]]; then
+    problems+=("producer_worker_code_commit_mismatch")
+  fi
+
+  if (( ${#problems[@]} == 0 )); then
+    printf '  verdict: healthy (producer and worker share %s)\n' "$queue_name"
+    return 0
+  fi
+  printf '  verdict: unhealthy (%s)\n' "${problems[*]}"
+  return 1
+}
+
+# Delegates to the same Python verifier the unit tests exercise, so the shell and
+# the tests cannot drift on what makes a receipt trustworthy. Uses the system
+# python3: the verifier is stdlib-only by design.
+_print_identity_receipt_verdict() {
+  local role="$1" pid="$2" runtime_id="$3" queue_name="$4" cwd="$5"
+  local args=(--role "$role" --runtime-id "$runtime_id" --queue-name "$queue_name" --cwd "$cwd" --receipt-dir "$PIDS_DIR")
+  [[ -n "$pid" ]] && args+=(--pid "$pid")
+  local output status
+  output="$(cd "$ROOT_DIR" && PYTHONPATH=backend python3 -m app.services.document_distillation_process_identity verify "${args[@]}" 2>/dev/null)"
+  status=$?
+  if [[ -z "$output" ]]; then
+    printf '  %s receipt: unverifiable (verifier unavailable)\n' "$role"
+    return 1
+  fi
+  printf '  %s receipt: %s\n' "$role" "$(printf '%s' "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("ok" if d["ok"] else "PROBLEMS " + ",".join(d["problems"]))' 2>/dev/null || printf '%s' "$output")"
+  return $status
 }
 
 print_health_status() {

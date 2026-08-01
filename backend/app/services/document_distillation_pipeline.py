@@ -30,6 +30,14 @@ from app.services import document_source_coverage_service as source_coverage_eng
 from app.services import document_source_retrieval_service as source_retrieval_engine
 from app.services import document_table_knowledge_schema as table_knowledge_schema
 from app.services import document_distillation_workbench as workbench
+from app.services.document_distillation_queue_identity import (
+    LEGACY_QUEUE_NAME,
+    MODE_LEGACY,
+    QueueIdentity,
+    classify_persisted_identity,
+    get_document_distillation_queue_identity,
+    identity_matches,
+)
 from app.services.llm_registry_service import get_config_version
 
 
@@ -47,7 +55,16 @@ PROMPT_VERSION = "document_distillation_extract/v3c.3"
 SCOPE_PROMPT_VERSION = "document_distillation_extract/scope-driven-v1.4"
 REVIEW_PROMPT_VERSION = "document_distillation_review/v3c"
 DOCUMENT_DISTILLATION_EXTRACT_TASK = "document_distillation_extract"
-DOCUMENT_DISTILLATION_QUEUE = "arq:document_distillation"
+#: Kept only as the *historical* queue name, for legacy liveness probes and
+#: rollback checks. Business paths must ask the resolver, never this constant:
+#: hard-coding it is what let two worktrees share one queue.
+DOCUMENT_DISTILLATION_LEGACY_QUEUE = LEGACY_QUEUE_NAME
+#: Stage recorded when ARQ could neither confirm nor deny that a job exists.
+#: Distinct from ``orphaned_job`` on purpose: the exact job id must be re-checked
+#: before anything increments the attempt, or a live job gets a rival.
+ENQUEUE_UNKNOWN_STAGE = "enqueue_unknown"
+#: Worker results that prove the pipeline did *not* run for this attempt.
+NON_EXECUTION_RESULT_STATUSES = {"stale_job_ignored", "queue_identity_mismatch"}
 SCOPE_ITEMS_PER_CALL = 3
 MAX_TABLE_SCOPE_CALLS = 12
 MAX_SCOPE_VALIDATION_REPAIR_CALLS = 3
@@ -3194,66 +3211,535 @@ def execute_pipeline_sync(run_id: str) -> dict[str, Any]:
         raise
 
 
+def current_queue_identity() -> QueueIdentity:
+    """The one identity producer, worker and liveness probes must agree on."""
+    return get_document_distillation_queue_identity()
+
+
+LEGACY_LIVENESS_NOT_DRAINED = "legacy_job_not_drained"
+LEGACY_LIVENESS_MAY_BE_ACTIVE = "legacy_job_may_be_active"
+LEGACY_LIVENESS_RESULT_AVAILABLE = "legacy_result_available"
+LEGACY_LIVENESS_NOT_FOUND = "legacy_job_not_found"
+LEGACY_LIVENESS_UNPROVEN = "legacy_identity_unproven"
+
+
+async def probe_legacy_job_liveness(redis: Any, job_id: str) -> str:
+    """Is an unscoped, pre-namespace job still alive?
+
+    ``Job.status()`` cannot answer this once the producer is namespaced: ARQ's
+    result and in-progress keys are global (``arq:result:<job_id>``), so asking
+    with the *new* queue name would happily read another namespace's keys and
+    call a foreign job "ours". This reads the legacy queue plus the global keys
+    explicitly, and every combination the table below does not cover — an
+    in-progress key with no positive TTL, a result and an in-progress marker at
+    once, an undecodable result, a result whose job/queue identity disagrees —
+    is ``legacy_identity_unproven`` rather than a guess.
+    """
+    from arq.constants import in_progress_key_prefix, result_key_prefix
+    from arq.jobs import Job
+
+    try:
+        score = await redis.zscore(LEGACY_QUEUE_NAME, job_id)
+    except Exception:  # noqa: BLE001 - an unreadable queue proves nothing
+        return LEGACY_LIVENESS_UNPROVEN
+    if score is not None:
+        # Still queued for a legacy worker: migrating now would create a rival.
+        return LEGACY_LIVENESS_NOT_DRAINED
+
+    in_progress_key = f"{in_progress_key_prefix}{job_id}"
+    try:
+        in_progress = bool(await redis.exists(in_progress_key))
+        has_result = bool(await redis.exists(f"{result_key_prefix}{job_id}"))
+    except Exception:  # noqa: BLE001
+        return LEGACY_LIVENESS_UNPROVEN
+    if in_progress and has_result:
+        return LEGACY_LIVENESS_UNPROVEN
+    if in_progress:
+        try:
+            pttl = await redis.pttl(in_progress_key)
+        except Exception:  # noqa: BLE001
+            return LEGACY_LIVENESS_UNPROVEN
+        if pttl is None or int(pttl) <= 0:
+            # -1 (no expiry) and -2 (vanished mid-probe) are both unproven: a
+            # never-expiring marker cannot be waited out, and a key that just
+            # disappeared means the snapshot is already stale.
+            return LEGACY_LIVENESS_UNPROVEN
+        return LEGACY_LIVENESS_MAY_BE_ACTIVE
+    if not has_result:
+        return LEGACY_LIVENESS_NOT_FOUND
+
+    try:
+        info = await Job(job_id, redis, _queue_name=LEGACY_QUEUE_NAME).result_info()
+    except Exception:  # noqa: BLE001
+        return LEGACY_LIVENESS_UNPROVEN
+    if info is None:
+        return LEGACY_LIVENESS_UNPROVEN
+    if str(getattr(info, "job_id", "") or "") != job_id:
+        return LEGACY_LIVENESS_UNPROVEN
+    if str(getattr(info, "queue_name", "") or "") != LEGACY_QUEUE_NAME:
+        return LEGACY_LIVENESS_UNPROVEN
+    return LEGACY_LIVENESS_RESULT_AVAILABLE
+
+
+def _guarded_state_write(
+    run_dir: Path,
+    *,
+    expected_job_id: str,
+    expected_attempt_no: int,
+    expected_queue_identity: Any,
+    **changes: Any,
+) -> bool:
+    """Write only while the run still carries the identity we inspected.
+
+    A compensation decision is made from a snapshot; by the time it is written a
+    newer attempt may already own the run. Overwriting it would resurrect the
+    stale-attempt bug the ``worker_attempt``/``run_lock`` guards exist to close.
+    """
+    current = load_state(run_dir)
+    if str(current.get("job_id") or "") != expected_job_id:
+        return False
+    if int(current.get("attempt_no") or 0) != int(expected_attempt_no):
+        return False
+    if (current.get("queue_identity") or None) != (expected_queue_identity or None):
+        return False
+    write_state(run_dir, **changes)
+    return True
+
+
+RESULT_BUSINESS_SUCCESS = "business_success"
+RESULT_BUSINESS_FAILED = "business_failed"
+RESULT_NOT_EXECUTED = "not_executed"
+RESULT_UNKNOWN = "unknown"
+
+
+def _result_agrees_with_persisted_facts(
+    run_dir: Path, run_id: str, result: dict[str, Any]
+) -> tuple[str, str]:
+    """Does a successful ARQ result match what the run actually persisted?
+
+    An ARQ ``complete`` only proves a result key exists. Treating that as
+    business completion is how a run that never parsed anything gets reported as
+    done, so the persisted stage — and, for a 原文 ingest, the current source
+    binding — has to corroborate it.
+    """
+    try:
+        state = load_state(run_dir)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return RESULT_UNKNOWN, "state_unreadable"
+    stage = str(state.get("stage") or "")
+    if stage in ACTIVE_STAGES or stage in {"prepared", ENQUEUE_UNKNOWN_STAGE}:
+        return RESULT_UNKNOWN, "result_contradicts_state"
+    if stage in {"failed", "blocked", "orphaned_job"}:
+        return RESULT_UNKNOWN, "result_contradicts_state"
+    try:
+        manifest = load_manifest(run_dir)
+    except (DocumentDistillationError, OSError, ValueError, json.JSONDecodeError):
+        return RESULT_UNKNOWN, "manifest_unreadable"
+    if manifest.get("run_kind") != "source_ingest":
+        return RESULT_BUSINESS_SUCCESS, "completed"
+    if not result.get("source_ready"):
+        return RESULT_UNKNOWN, "result_contradicts_state"
+    from app.services.document_distillation_lifecycle_service import (
+        resolve_current_source_run,
+    )
+
+    document_id = str(
+        (manifest.get("document_governance") or {}).get("document_id")
+        or manifest.get("document_id")
+        or ""
+    )
+    if not document_id:
+        return RESULT_UNKNOWN, "current_source_unproven"
+    try:
+        with get_conn() as conn:
+            current_source = resolve_current_source_run(conn, document_id)
+            conn.rollback()
+    except Exception:  # noqa: BLE001 - unproven, never optimistic
+        return RESULT_UNKNOWN, "current_source_unproven"
+    if str(current_source.get("source_run_id") or "") != run_id:
+        return RESULT_UNKNOWN, "current_source_unproven"
+    return RESULT_BUSINESS_SUCCESS, "completed"
+
+
+async def classify_job_result(
+    redis: Any,
+    *,
+    run_dir: Path,
+    run_id: str,
+    job_id: str,
+    expected_queue_name: str,
+) -> tuple[str, str]:
+    """Turn an ARQ ``complete`` into a business verdict. Fails closed."""
+    from arq.jobs import Job
+
+    try:
+        info = await Job(job_id, redis, _queue_name=expected_queue_name).result_info()
+    except Exception:  # noqa: BLE001
+        return RESULT_UNKNOWN, "result_undecodable"
+    if info is None:
+        return RESULT_UNKNOWN, "result_missing"
+    if str(getattr(info, "job_id", "") or "") != job_id:
+        return RESULT_UNKNOWN, "result_job_id_mismatch"
+    if str(getattr(info, "queue_name", "") or "") != expected_queue_name:
+        return RESULT_UNKNOWN, "result_queue_identity_mismatch"
+    if not getattr(info, "success", False):
+        return RESULT_BUSINESS_FAILED, "job_failed"
+    result = getattr(info, "result", None)
+    if not isinstance(result, dict):
+        return RESULT_UNKNOWN, "result_shape_unknown"
+    status = str(result.get("status") or "")
+    if status in NON_EXECUTION_RESULT_STATUSES:
+        # The worker returned successfully *because* it refused to run.
+        return RESULT_NOT_EXECUTED, status
+    if str(result.get("run_id") or "") != run_id:
+        return RESULT_UNKNOWN, "result_run_id_mismatch"
+    return _result_agrees_with_persisted_facts(run_dir, run_id, result)
+
+
+def _already_complete_payload(run_dir: Path, run_id: str, job_id: str, attempt_no: int) -> dict[str, Any]:
+    current = load_state(run_dir)
+    return {
+        "run_id": run_id,
+        "job_id": job_id,
+        "attempt_no": int(current.get("attempt_no") or attempt_no),
+        "status": str(current.get("status") or ""),
+        "already_active": False,
+        "already_complete": True,
+    }
+
+
+async def _converge_complete_result(
+    redis: Any,
+    *,
+    run_dir: Path,
+    run_id: str,
+    job_id: str,
+    attempt_no: int,
+    queue_identity_block: Any,
+    expected_queue_name: str,
+) -> dict[str, Any] | None:
+    """Apply the frozen business-result convergence matrix.
+
+    Returns a caller result when the run is already settled, ``None`` when the
+    caller may create the next attempt. Never reports "done" from ARQ alone.
+    """
+    verdict, detail = await classify_job_result(
+        redis,
+        run_dir=run_dir,
+        run_id=run_id,
+        job_id=job_id,
+        expected_queue_name=expected_queue_name,
+    )
+    guard = {
+        "expected_job_id": job_id,
+        "expected_attempt_no": attempt_no,
+        "expected_queue_identity": queue_identity_block,
+    }
+    if verdict == RESULT_BUSINESS_SUCCESS:
+        return _already_complete_payload(run_dir, run_id, job_id, attempt_no)
+    if verdict == RESULT_NOT_EXECUTED:
+        _guarded_state_write(
+            run_dir,
+            **guard,
+            stage="orphaned_job",
+            status="failed",
+            error_code="orphaned_job",
+            retryable=True,
+            job_id="",
+        )
+        return None
+    if verdict == RESULT_BUSINESS_FAILED:
+        _guarded_state_write(
+            run_dir,
+            **guard,
+            stage="failed",
+            status="failed",
+            error_code=detail,
+            retryable=True,
+        )
+        return None
+    _guarded_state_write(
+        run_dir,
+        **guard,
+        stage=ENQUEUE_UNKNOWN_STAGE,
+        status="failed",
+        error_code=ENQUEUE_UNKNOWN_STAGE,
+        retryable=True,
+    )
+    raise DocumentDistillationError("enqueue_status_unknown", retryable=True)
+
+
+async def _recheck_existing_job(
+    redis: Any,
+    *,
+    run_dir: Path,
+    run_id: str,
+    state: dict[str, Any],
+    identity: QueueIdentity,
+    persisted: Any,
+) -> dict[str, Any] | None:
+    """Re-verify the persisted job before anything increments the attempt."""
+    from arq.jobs import Job, JobStatus
+
+    job_id = str(state.get("job_id") or "")
+    attempt_no = int(state.get("attempt_no") or 0)
+    queue_identity_block = state.get("queue_identity") or None
+    guard = {
+        "expected_job_id": job_id,
+        "expected_attempt_no": attempt_no,
+        "expected_queue_identity": queue_identity_block,
+    }
+
+    if not identity_matches(persisted, identity) and identity.namespaced and persisted.kind == MODE_LEGACY:
+        # The one sanctioned cross-mode path: an unscoped historical job being
+        # lazily converged onto this namespace, one run at a time.
+        verdict = await probe_legacy_job_liveness(redis, job_id)
+        if verdict == LEGACY_LIVENESS_NOT_DRAINED:
+            raise DocumentDistillationError(LEGACY_LIVENESS_NOT_DRAINED, retryable=True)
+        if verdict == LEGACY_LIVENESS_MAY_BE_ACTIVE:
+            raise DocumentDistillationError(LEGACY_LIVENESS_MAY_BE_ACTIVE, retryable=True)
+        if verdict == LEGACY_LIVENESS_UNPROVEN:
+            raise DocumentDistillationError(LEGACY_LIVENESS_UNPROVEN, retryable=False)
+        if verdict == LEGACY_LIVENESS_RESULT_AVAILABLE:
+            return await _converge_complete_result(
+                redis,
+                run_dir=run_dir,
+                run_id=run_id,
+                job_id=job_id,
+                attempt_no=attempt_no,
+                queue_identity_block=queue_identity_block,
+                expected_queue_name=LEGACY_QUEUE_NAME,
+            )
+        _guarded_state_write(
+            run_dir,
+            **guard,
+            stage="orphaned_job",
+            status="failed",
+            error_code="orphaned_job",
+            retryable=True,
+            job_id="",
+        )
+        return None
+
+    if not identity_matches(persisted, identity):
+        # Namespaced state under a foreign/legacy producer, or a half-written
+        # identity: refuse rather than enqueue into the wrong namespace.
+        raise DocumentDistillationError("queue_identity_mismatch", retryable=False)
+
+    status = await Job(job_id, redis, _queue_name=identity.queue_name).status()
+    if status in {JobStatus.queued, JobStatus.deferred, JobStatus.in_progress}:
+        return {"run_id": run_id, "job_id": job_id, "status": str(status), "already_active": True}
+    if status == JobStatus.complete:
+        return await _converge_complete_result(
+            redis,
+            run_dir=run_dir,
+            run_id=run_id,
+            job_id=job_id,
+            attempt_no=attempt_no,
+            queue_identity_block=queue_identity_block,
+            expected_queue_name=identity.queue_name,
+        )
+    _guarded_state_write(
+        run_dir,
+        **guard,
+        stage="orphaned_job",
+        status="failed",
+        error_code="orphaned_job",
+        retryable=True,
+        job_id="",
+    )
+    return None
+
+
+async def _compensate_failed_enqueue(
+    redis: Any,
+    *,
+    run_dir: Path,
+    run_id: str,
+    identity: QueueIdentity,
+    job_id: str,
+    attempt_no: int,
+) -> dict[str, Any]:
+    """`create_pool` succeeding does not mean `enqueue_job` did.
+
+    The run has already been written as ``queued`` with this job id (deliberately
+    — the worker must never see an attempt the state does not know about), so a
+    failed or ambiguous enqueue would otherwise leave a run queued forever with
+    no job behind it. Always returns via a decided state or a raised error.
+    """
+    from arq.jobs import Job, JobStatus
+
+    queue_identity_block = identity.state_block()
+    guard = {
+        "expected_job_id": job_id,
+        "expected_attempt_no": attempt_no,
+        "expected_queue_identity": queue_identity_block,
+    }
+    try:
+        status = await Job(job_id, redis, _queue_name=identity.queue_name).status()
+    except Exception as exc:  # noqa: BLE001
+        _guarded_state_write(
+            run_dir,
+            **guard,
+            stage=ENQUEUE_UNKNOWN_STAGE,
+            status="failed",
+            error_code=ENQUEUE_UNKNOWN_STAGE,
+            retryable=True,
+        )
+        raise DocumentDistillationError("enqueue_status_unknown", retryable=True) from exc
+
+    if status in {JobStatus.queued, JobStatus.deferred, JobStatus.in_progress}:
+        current = load_state(run_dir)
+        return {
+            "run_id": run_id,
+            "job_id": job_id,
+            "attempt_no": attempt_no,
+            "status": str(current.get("status") or "queued"),
+            "already_active": True,
+        }
+    if status == JobStatus.complete:
+        verdict, detail = await classify_job_result(
+            redis,
+            run_dir=run_dir,
+            run_id=run_id,
+            job_id=job_id,
+            expected_queue_name=identity.queue_name,
+        )
+        if verdict == RESULT_BUSINESS_SUCCESS:
+            return _already_complete_payload(run_dir, run_id, job_id, attempt_no)
+        if verdict == RESULT_NOT_EXECUTED:
+            _guarded_state_write(
+                run_dir,
+                **guard,
+                stage="orphaned_job",
+                status="failed",
+                error_code="orphaned_job",
+                retryable=True,
+                job_id="",
+            )
+            raise DocumentDistillationError("job_enqueue_orphaned", retryable=True)
+        if verdict == RESULT_BUSINESS_FAILED:
+            _guarded_state_write(
+                run_dir,
+                **guard,
+                stage="failed",
+                status="failed",
+                error_code=detail,
+                retryable=True,
+            )
+            raise DocumentDistillationError("job_attempt_failed", retryable=True)
+        _guarded_state_write(
+            run_dir,
+            **guard,
+            stage=ENQUEUE_UNKNOWN_STAGE,
+            status="failed",
+            error_code=ENQUEUE_UNKNOWN_STAGE,
+            retryable=True,
+        )
+        raise DocumentDistillationError("enqueue_status_unknown", retryable=True)
+
+    _guarded_state_write(
+        run_dir,
+        **guard,
+        stage="orphaned_job",
+        status="failed",
+        error_code="orphaned_job",
+        retryable=True,
+        job_id="",
+    )
+    raise DocumentDistillationError("job_enqueue_orphaned", retryable=True)
+
+
 async def enqueue_document_distillation(run_id: str, *, retry: bool = False) -> dict[str, Any]:
     from arq.connections import create_pool
-    from arq.jobs import Job, JobStatus
 
     from app.services.sandbox_arq_utils import get_arq_redis_settings
 
+    identity = current_queue_identity()
     run_dir = resolve_run_dir(run_id)
     with run_lock(run_dir):
         state = load_state(run_dir)
+        persisted = classify_persisted_identity(state)
+        if not persisted.valid:
+            # A half-written or self-contradictory identity is exactly the case
+            # where guessing re-opens the cross-worktree bug.
+            raise DocumentDistillationError("queue_identity_invalid", retryable=False)
         existing_job_id = str(state.get("job_id") or "")
-        if existing_job_id and state.get("stage") in ACTIVE_STAGES:
-            redis = await create_pool(get_arq_redis_settings())
-            try:
-                job = Job(existing_job_id, redis, _queue_name=DOCUMENT_DISTILLATION_QUEUE)
-                status = await job.status()
-                if status in {JobStatus.queued, JobStatus.deferred, JobStatus.in_progress}:
-                    return {"run_id": run_id, "job_id": existing_job_id, "status": str(status), "already_active": True}
-                write_state(run_dir, stage="orphaned_job", status="failed", error_code="orphaned_job", retryable=True, job_id="")
-            finally:
-                await redis.close()
-        attempt_no = int(state.get("attempt_no") or 1)
-        if retry or state.get("stage") in TERMINAL_STAGES | {"orphaned_job"}:
-            attempt_no += 1
-        job_id = f"document-distillation:{run_id}:{attempt_no}"
+        stage = str(state.get("stage") or "")
+        # `enqueue_unknown` is not an active stage, but it still holds an exact
+        # job id that must be re-checked before a rival attempt is created.
+        needs_recheck = bool(existing_job_id) and (
+            stage in ACTIVE_STAGES or stage == ENQUEUE_UNKNOWN_STAGE
+        )
         # The connection comes first on purpose: a Redis that is down must leave
         # the run exactly as it was (prepared, same attempt_no, no job_id), or the
         # API fails while the workspace keeps reading the run as active forever.
         redis = await create_pool(get_arq_redis_settings())
         try:
+            if needs_recheck:
+                settled = await _recheck_existing_job(
+                    redis,
+                    run_dir=run_dir,
+                    run_id=run_id,
+                    state=state,
+                    identity=identity,
+                    persisted=persisted,
+                )
+                if settled is not None:
+                    return settled
+                state = load_state(run_dir)
+
+            attempt_no = int(state.get("attempt_no") or 1)
+            if retry or str(state.get("stage") or "") in TERMINAL_STAGES | {"orphaned_job"}:
+                attempt_no += 1
+            job_id = identity.job_id(run_id, attempt_no)
             state = write_state(
                 run_dir,
                 job_id=job_id,
                 attempt_no=attempt_no,
+                queue_identity=identity.state_block(),
                 stage="queued",
                 status="queued",
                 error_code="",
                 retryable=False,
                 progress_percent=max(1, int(state.get("progress_percent") or 0)),
             )
-            enqueued = await redis.enqueue_job(
-                "run_document_distillation_job",
-                run_id,
-                attempt_no,
-                job_id,
-                _job_id=job_id,
-                _queue_name=DOCUMENT_DISTILLATION_QUEUE,
-            )
+            job_kwargs: dict[str, Any] = {"_job_id": job_id, "_queue_name": identity.queue_name}
+            if identity.namespaced:
+                # v2 payload only ever travels on a namespaced queue, so a legacy
+                # worker can never be handed keywords it does not accept.
+                job_kwargs["runtime_id"] = identity.runtime_id
+                job_kwargs["payload_version"] = identity.payload_version
+            enqueue_failed = False
+            enqueued: Any = None
+            try:
+                enqueued = await redis.enqueue_job(
+                    "run_document_distillation_job",
+                    run_id,
+                    attempt_no,
+                    job_id,
+                    **job_kwargs,
+                )
+            except Exception:  # noqa: BLE001 - the run is already queued on disk
+                enqueue_failed = True
+            if enqueue_failed or enqueued is None:
+                return await _compensate_failed_enqueue(
+                    redis,
+                    run_dir=run_dir,
+                    run_id=run_id,
+                    identity=identity,
+                    job_id=job_id,
+                    attempt_no=attempt_no,
+                )
+            return {
+                "run_id": run_id,
+                "job_id": job_id,
+                "attempt_no": attempt_no,
+                "status": state["status"],
+                "already_active": False,
+            }
         finally:
             await redis.close()
-        if enqueued is None:
-            write_state(
-                run_dir,
-                job_id="",
-                stage="failed",
-                status="failed",
-                error_code="job_enqueue_conflict",
-                retryable=True,
-            )
-            raise DocumentDistillationError("job_enqueue_conflict", retryable=True)
-        return {"run_id": run_id, "job_id": job_id, "attempt_no": attempt_no, "status": state["status"], "already_active": False}
 
 
 @contextlib.contextmanager
@@ -3288,6 +3774,9 @@ def redacted_status(run_dir: Path) -> dict[str, Any]:
         "blocked": "retry",
         "failed": "retry",
         "orphaned_job": "retry",
+        # The retry path re-checks the preserved job id before creating a rival
+        # attempt; the caller never increments anything itself.
+        ENQUEUE_UNKNOWN_STAGE: "retry",
         "completed": "done",
         "source_ready": "ask_document",
         "source_index_failed": "retry_source_index",

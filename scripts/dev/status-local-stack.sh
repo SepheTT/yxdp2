@@ -12,6 +12,7 @@ main() {
   print_port_status
   log "Host process PIDs:"
   print_pid_status
+  print_document_distillation_status || true
   check_sentinel_skill || true
   print_health_status
 }

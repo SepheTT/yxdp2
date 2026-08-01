@@ -324,6 +324,28 @@ export type DocumentKnowledgeFileAction = {
   href?: string;
 };
 
+/**
+ * Run states whose recovery is a *retry of one exact run*.
+ *
+ * Mirrors what `resolve_document_knowledge_for_file` projects and what
+ * `/documents/{id}/source-run/retry` will accept. Every one of them names a real
+ * run that the backend can re-verify and re-enqueue, so sending the user to the
+ * intake dialog ("建立文档知识") would describe the wrong action — and, worse,
+ * suggest a second document is about to be created.
+ */
+export const DOCUMENT_KNOWLEDGE_RETRYABLE_RUN_STATES = new Set([
+  "needs_verification",
+  "prepared_no_job",
+  "orphaned_job",
+  "retryable_failed",
+  // Enqueue outcome unproven: still recoverable, but only via the backend, which
+  // re-checks the preserved job id before creating the next attempt.
+  "enqueue_unknown",
+]);
+
+/** Bound to a document by a parse row alone: there is no run to retry. */
+export const DOCUMENT_KNOWLEDGE_NO_RUN_ARTIFACT_STATE = "no_run_artifact";
+
 export function getDocumentKnowledgeFileAction(input: {
   status: DocumentKnowledgeRelationshipStatus;
   runState?: string | null;
@@ -414,7 +436,7 @@ export function getDocumentKnowledgeFileAction(input: {
     }
     case "active_run":
       return { label: "查看文档知识处理进度", kind: "open", disabled: false };
-    case "recoverable_run":
+    case "recoverable_run": {
       if (runState === "terminal_not_recoverable") {
         return {
           label: "查看文档知识失败原因",
@@ -423,12 +445,35 @@ export function getDocumentKnowledgeFileAction(input: {
           hint: "上一次处理已失败且不能直接重试，请在文档详情中查看原因。",
         };
       }
+      // No run artefact left to retry: the document is real, but recovery has to
+      // rebuild its 原文 through the existing file-scoped intake instead of
+      // re-enqueuing a run that does not exist.
+      if (runState === DOCUMENT_KNOWLEDGE_NO_RUN_ARTIFACT_STATE) {
+        return {
+          label: "恢复文档知识处理",
+          kind: "recover",
+          disabled: false,
+          hint: "上一次处理没有留下可重试的记录，将在原文档上重新解析，不会新建文档。",
+        };
+      }
+      if (DOCUMENT_KNOWLEDGE_RETRYABLE_RUN_STATES.has(String(runState ?? ""))) {
+        return {
+          label: "恢复文档知识处理",
+          kind: "recover",
+          disabled: false,
+          hint: "上一次处理没有完成，将重试同一次原文解析，不会新建文档。",
+        };
+      }
+      // An unknown or missing run state proves nothing about what a retry would
+      // do. Sending a POST on a guess is how a live run gets a rival attempt.
       return {
-        label: "恢复文档知识处理",
-        kind: "recover",
+        label: "查看任务",
+        kind: "inspect",
         disabled: false,
-        hint: "上一次处理没有完成，将继续使用同一份文档知识，不会新建。",
+        href: "/document-distillation",
+        hint: "无法确认这次处理的状态，请先在任务列表中核对后再决定是否恢复。",
       };
+    }
     case "identity_only_orphan":
       return {
         label: "恢复文档知识",
@@ -468,19 +513,37 @@ export function getDocumentKnowledgeFileAction(input: {
  * What clicking the 文档知识 action must actually do.
  *
  * Kept separate from the label mapping so the two cannot drift: a button
- * reading "恢复文档知识处理" has to reach the intake endpoint and re-enqueue.
- * Routing recovery straight to the document page would leave the run stalled
- * while telling the user it was being recovered.
+ * reading "恢复文档知识处理" has to actually recover. Routing recovery straight to
+ * the document page would leave the run stalled while telling the user it was
+ * being recovered.
+ *
+ * Recovery is two different actions, not one. A file whose document still has an
+ * exact, retryable run must re-run *that* run through the document-scoped retry
+ * endpoint; opening the "建立文档知识" intake dialog there describes creating a
+ * document that already exists. Only the cases with no run to retry
+ * (`no_run_artifact`, `identity_only_orphan`) belong in intake, whose job is to
+ * make sure the file's canonical source ingest exists and stays wired to the
+ * original document.
  */
 export type DocumentKnowledgeNavigation =
   | { kind: "open"; documentId: string }
+  | { kind: "retry_run"; documentId: string }
   | { kind: "intake" }
   | { kind: "inspect"; href: string };
 
+export type DocumentKnowledgeNavigationContext = {
+  status?: DocumentKnowledgeRelationshipStatus | string | null;
+  documentId: string | null;
+  /** Server-projected run id. The client never invents or forwards a run id. */
+  runId?: string | null;
+  runState?: string | null;
+};
+
 export function resolveDocumentKnowledgeNavigation(
   action: DocumentKnowledgeFileAction,
-  documentId: string | null,
+  context: DocumentKnowledgeNavigationContext,
 ): DocumentKnowledgeNavigation {
+  const { documentId, runId = null, runState = null, status = null } = context;
   if (action.kind === "inspect") {
     return { kind: "inspect", href: action.href || "/document-distillation" };
   }
@@ -489,11 +552,107 @@ export function resolveDocumentKnowledgeNavigation(
   if (action.kind === "open" && documentId) {
     return { kind: "open", documentId };
   }
-  // create, recover, orphan recovery, and any open with nothing to open:
-  // all of these go through intake, which owns document/run creation and the
-  // idempotent re-enqueue.
+  if (
+    action.kind === "recover"
+    && status === "recoverable_run"
+    && documentId
+    && runId
+    && DOCUMENT_KNOWLEDGE_RETRYABLE_RUN_STATES.has(String(runState ?? ""))
+  ) {
+    // Only the document id is submitted; the backend re-resolves and re-verifies
+    // the document's own exact run, so a client can never aim this elsewhere.
+    return { kind: "retry_run", documentId };
+  }
+  // create, `no_run_artifact` recovery, identity-only orphan recovery, and any
+  // open with nothing to open: all of these go through intake, which owns the
+  // file-scoped idempotent path.
   return { kind: "intake" };
 }
+
+export type DocumentSourceRunPending = {
+  fileId: string;
+  documentId: string;
+  runId: string | null;
+  jobId: string | null;
+  /** ms epoch of the POST that opened this pending window. */
+  startedAt: number;
+};
+
+export type DocumentSourceRunPendingOutcome =
+  | { stop: false }
+  | {
+      stop: true;
+      reason: "ready" | "recoverable" | "terminal" | "identity_changed";
+      notice?: string;
+    };
+
+export type DocumentKnowledgeRefsProjection = {
+  document_knowledge_relationship_status?: string | null;
+  document_knowledge_document_id?: string | null;
+  document_knowledge_run_id?: string | null;
+  document_knowledge_run_state?: string | null;
+};
+
+/**
+ * Should the page keep waiting for a submitted 原文 recovery?
+ *
+ * The read-only references projection never reaches Redis, so it reports a
+ * genuinely queued run as `recoverable_run/needs_verification`. That is *not* a
+ * stop condition and must never trigger a second POST — treating it as one is
+ * how one click becomes a stream of duplicate attempts. Waiting ends only on a
+ * ready document, a state that offers its own recovery action, a terminal
+ * failure, or an identity that no longer matches what was submitted.
+ */
+export function resolveDocumentSourceRunPendingOutcome(
+  pending: Pick<DocumentSourceRunPending, "documentId" | "runId">,
+  refs: DocumentKnowledgeRefsProjection | null,
+): DocumentSourceRunPendingOutcome {
+  if (!refs) {
+    return {
+      stop: true,
+      reason: "identity_changed",
+      notice: "无法读取这份文件的关联状态，已停止自动刷新。",
+    };
+  }
+  const status = String(refs.document_knowledge_relationship_status ?? "");
+  if (status === "ready") return { stop: true, reason: "ready" };
+  if (status === "ambiguous" || status === "identity_unproven") {
+    return {
+      stop: true,
+      reason: "identity_changed",
+      notice: "这份文件的文档知识关联已经变化，已停止自动刷新，请重新核对。",
+    };
+  }
+  const documentId = refs.document_knowledge_document_id ?? null;
+  if (documentId !== pending.documentId) {
+    return {
+      stop: true,
+      reason: "identity_changed",
+      notice: "这份文件的文档知识关联已经变化，已停止自动刷新，请重新核对。",
+    };
+  }
+  const runId = refs.document_knowledge_run_id ?? null;
+  if (pending.runId && runId !== pending.runId) {
+    // The run we submitted was cleared or replaced by another one. Acting on the
+    // new object without the user asking would retry something they never chose.
+    return {
+      stop: true,
+      reason: "identity_changed",
+      notice: "这次处理的任务记录已经变化，已停止自动刷新，请重新核对后再恢复。",
+    };
+  }
+  const runState = String(refs.document_knowledge_run_state ?? "");
+  if (runState === "terminal_not_recoverable") return { stop: true, reason: "terminal" };
+  if (DOCUMENT_KNOWLEDGE_RETRYABLE_RUN_STATES.has(runState) && runState !== "needs_verification") {
+    return { stop: true, reason: "recoverable" };
+  }
+  return { stop: false };
+}
+
+/** Frozen client pending-window parameters. */
+export const DOCUMENT_SOURCE_RUN_POLL_INTERVAL_MS = 5_000;
+export const DOCUMENT_SOURCE_RUN_POLL_DEADLINE_MS = 30 * 60 * 1_000;
+export const DOCUMENT_SOURCE_RUN_POLL_MAX_CONSECUTIVE_ERRORS = 3;
 
 /**
  * The one pipeline stage set that means "a worker is still moving this run".

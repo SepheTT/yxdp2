@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 if str(_BACKEND_DIR) not in sys.path:
@@ -14,8 +15,10 @@ if str(_BACKEND_DIR) not in sys.path:
 
 from app.llm.registry_runtime import ChatCompletionReceipt, ChatCompletionTarget
 from app.services import document_distillation_pipeline as pipeline
+from app.services import document_distillation_queue_identity as queue_identity
 from app.services import document_distillation_workbench as workbench
 from app.services.llm_registry_service import ResolvedProvider
+from tests.support.isolated_redis import IsolatedRedis, redis_server_available
 
 
 def _target(model_id: str = "model-distiller", *, bypass_outbound_gate: bool = False) -> ChatCompletionTarget:
@@ -1817,6 +1820,620 @@ class EnqueueDocumentDistillationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("prepared", state["status"])
         self.assertEqual("", state["job_id"])
         self.assertEqual(1, state["attempt_no"])
+
+
+class _StubJobStatus:
+    """Enough of ``arq.jobs.Job`` to drive the compensation matrix."""
+
+    def __init__(self, status=None, *, raises: Exception | None = None, result_info=None):
+        self._status = status
+        self._raises = raises
+        self._result_info = result_info
+
+    def __call__(self, job_id, redis, _queue_name=None):
+        self.job_id = job_id
+        self.queue_name = _queue_name
+        return self
+
+    async def status(self):
+        if self._raises is not None:
+            raise self._raises
+        return self._status
+
+    async def result_info(self):
+        if isinstance(self._result_info, Exception):
+            raise self._result_info
+        return self._result_info
+
+
+def _job_result(
+    *,
+    job_id: str,
+    queue_name: str,
+    success: bool = True,
+    result: object = None,
+):
+    from datetime import datetime, timezone
+
+    from arq.jobs import JobResult
+
+    now = datetime.now(timezone.utc)
+    return JobResult(
+        function="run_document_distillation_job",
+        args=(),
+        kwargs={},
+        job_try=1,
+        enqueue_time=now,
+        score=None,
+        job_id=job_id,
+        success=success,
+        result=result,
+        start_time=now,
+        finish_time=now,
+        queue_name=queue_name,
+    )
+
+
+class EnqueueCompensationTests(unittest.IsolatedAsyncioTestCase):
+    """`create_pool` succeeding is not `enqueue_job` succeeding.
+
+    The run is deliberately written as ``queued`` *before* the job is submitted,
+    so the worker can never see an attempt the state does not know about. That
+    ordering makes a failed or ambiguous enqueue dangerous in the other
+    direction: without compensation the run stays ``queued`` forever with nothing
+    behind it, which is precisely how the field case ended up showing "排队中"
+    with no current source. Every branch below must end in a decided state.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.run_dir = Path(self.tmp.name) / "run-compensate"
+        self.run_dir.mkdir()
+        pipeline.write_state(self.run_dir, attempt_no=1, stage="prepared", status="prepared")
+        self.identity = pipeline.current_queue_identity()
+        self.job_id = self.identity.job_id(self.run_dir.name, 1)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _pool(self, *, enqueue_result=None, enqueue_error: Exception | None = None):
+        pool = AsyncMock()
+        if enqueue_error is not None:
+            pool.enqueue_job.side_effect = enqueue_error
+        else:
+            pool.enqueue_job.return_value = enqueue_result
+        return pool
+
+    async def _enqueue(self, pool, job_stub):
+        with patch.object(pipeline, "resolve_run_dir", return_value=self.run_dir), patch(
+            "arq.connections.create_pool", AsyncMock(return_value=pool)
+        ), patch("arq.jobs.Job", job_stub):
+            return await pipeline.enqueue_document_distillation(self.run_dir.name)
+
+    async def test_enqueue_exception_but_job_is_actually_queued_is_reported_active(self):
+        from arq.jobs import JobStatus
+
+        result = await self._enqueue(
+            self._pool(enqueue_error=RuntimeError("connection reset")),
+            _StubJobStatus(JobStatus.queued),
+        )
+        self.assertTrue(result["already_active"])
+        self.assertEqual(result["job_id"], self.job_id)
+        state = pipeline.load_state(self.run_dir)
+        self.assertEqual(state["stage"], "queued")
+        self.assertEqual(state["job_id"], self.job_id)
+
+    async def test_enqueue_returning_none_with_no_job_behind_it_is_orphaned_not_queued(self):
+        from arq.jobs import JobStatus
+
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._enqueue(self._pool(enqueue_result=None), _StubJobStatus(JobStatus.not_found))
+        self.assertEqual(caught.exception.code, "job_enqueue_orphaned")
+        state = pipeline.load_state(self.run_dir)
+        # The decisive assertion: never left as a queued run with no job.
+        self.assertEqual(state["stage"], "orphaned_job")
+        self.assertEqual(state["job_id"], "")
+        self.assertTrue(state["retryable"])
+
+    async def test_unqueryable_status_is_recorded_as_unknown_and_keeps_the_exact_job_id(self):
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._enqueue(
+                self._pool(enqueue_error=RuntimeError("boom")),
+                _StubJobStatus(raises=RuntimeError("redis went away")),
+            )
+        self.assertEqual(caught.exception.code, "enqueue_status_unknown")
+        state = pipeline.load_state(self.run_dir)
+        self.assertEqual(state["stage"], pipeline.ENQUEUE_UNKNOWN_STAGE)
+        # The job id survives on purpose: the next recovery must re-check *this*
+        # job before it is allowed to create a rival attempt.
+        self.assertEqual(state["job_id"], self.job_id)
+        self.assertEqual(state["attempt_no"], 1)
+        self.assertTrue(state["retryable"])
+
+    async def test_complete_but_stale_job_ignored_is_not_business_success(self):
+        from arq.jobs import JobStatus
+
+        stub = _StubJobStatus(
+            JobStatus.complete,
+            result_info=_job_result(
+                job_id=self.job_id,
+                queue_name=self.identity.queue_name,
+                success=True,
+                result={"run_id": self.run_dir.name, "status": "stale_job_ignored"},
+            ),
+        )
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._enqueue(self._pool(enqueue_result=None), stub)
+        self.assertEqual(caught.exception.code, "job_enqueue_orphaned")
+        state = pipeline.load_state(self.run_dir)
+        self.assertEqual(state["stage"], "orphaned_job")
+
+    async def test_complete_with_queue_identity_mismatch_is_not_business_success(self):
+        from arq.jobs import JobStatus
+
+        stub = _StubJobStatus(
+            JobStatus.complete,
+            result_info=_job_result(
+                job_id=self.job_id,
+                queue_name=self.identity.queue_name,
+                success=True,
+                result={"run_id": self.run_dir.name, "status": "queue_identity_mismatch"},
+            ),
+        )
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._enqueue(self._pool(enqueue_result=None), stub)
+        self.assertEqual(caught.exception.code, "job_enqueue_orphaned")
+        self.assertEqual(pipeline.load_state(self.run_dir)["stage"], "orphaned_job")
+
+    async def test_complete_with_failed_result_is_retryable_failure(self):
+        from arq.jobs import JobStatus
+
+        stub = _StubJobStatus(
+            JobStatus.complete,
+            result_info=_job_result(
+                job_id=self.job_id,
+                queue_name=self.identity.queue_name,
+                success=False,
+                result=RuntimeError("pipeline blew up"),
+            ),
+        )
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._enqueue(self._pool(enqueue_result=None), stub)
+        self.assertEqual(caught.exception.code, "job_attempt_failed")
+        state = pipeline.load_state(self.run_dir)
+        self.assertEqual(state["stage"], "failed")
+        self.assertTrue(state["retryable"])
+
+    async def test_complete_with_an_unknown_result_shape_is_unknown_not_success(self):
+        from arq.jobs import JobStatus
+
+        stub = _StubJobStatus(
+            JobStatus.complete,
+            result_info=_job_result(
+                job_id=self.job_id,
+                queue_name=self.identity.queue_name,
+                success=True,
+                result="a string, not a run result",
+            ),
+        )
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._enqueue(self._pool(enqueue_result=None), stub)
+        self.assertEqual(caught.exception.code, "enqueue_status_unknown")
+        self.assertEqual(pipeline.load_state(self.run_dir)["stage"], pipeline.ENQUEUE_UNKNOWN_STAGE)
+
+    async def test_complete_result_from_another_queue_is_never_trusted(self):
+        from arq.jobs import JobStatus
+
+        stub = _StubJobStatus(
+            JobStatus.complete,
+            result_info=_job_result(
+                job_id=self.job_id,
+                # ARQ's result key is global, so a result written by a worker on
+                # another queue is readable here. It proves nothing about us.
+                queue_name="arq:document_distillation:local-someone-else",
+                success=True,
+                result={"run_id": self.run_dir.name, "source_ready": True},
+            ),
+        )
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._enqueue(self._pool(enqueue_result=None), stub)
+        self.assertEqual(caught.exception.code, "enqueue_status_unknown")
+
+    async def test_complete_result_contradicting_the_persisted_state_is_unknown(self):
+        from arq.jobs import JobStatus
+
+        stub = _StubJobStatus(
+            JobStatus.complete,
+            result_info=_job_result(
+                job_id=self.job_id,
+                queue_name=self.identity.queue_name,
+                success=True,
+                # Claims completion while the run is still persisted as queued.
+                result={"run_id": self.run_dir.name, "source_ready": True},
+            ),
+        )
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._enqueue(self._pool(enqueue_result=None), stub)
+        self.assertEqual(caught.exception.code, "enqueue_status_unknown")
+
+    async def test_compensation_never_overwrites_a_newer_attempt(self):
+        from arq.jobs import JobStatus
+
+        superseding_job_id = self.identity.job_id(self.run_dir.name, 7)
+
+        async def enqueue_job(*_args, **_kwargs):
+            # A concurrent producer commits a newer attempt between our write and
+            # our compensation decision.
+            pipeline.write_state(
+                self.run_dir, job_id=superseding_job_id, attempt_no=7, stage="queued", status="queued"
+            )
+            return None
+
+        pool = AsyncMock()
+        pool.enqueue_job.side_effect = enqueue_job
+        with self.assertRaises(pipeline.DocumentDistillationError):
+            await self._enqueue(pool, _StubJobStatus(JobStatus.not_found))
+        state = pipeline.load_state(self.run_dir)
+        self.assertEqual(state["job_id"], superseding_job_id)
+        self.assertEqual(state["attempt_no"], 7)
+        self.assertEqual(state["stage"], "queued")
+
+    async def test_enqueue_unknown_recovery_recognises_a_live_job_instead_of_bumping(self):
+        from arq.jobs import JobStatus
+
+        pipeline.write_state(
+            self.run_dir,
+            job_id=self.job_id,
+            attempt_no=1,
+            queue_identity=self.identity.state_block(),
+            stage=pipeline.ENQUEUE_UNKNOWN_STAGE,
+            status="failed",
+            retryable=True,
+        )
+        pool = AsyncMock()
+        with patch.object(pipeline, "resolve_run_dir", return_value=self.run_dir), patch(
+            "arq.connections.create_pool", AsyncMock(return_value=pool)
+        ), patch("arq.jobs.Job", _StubJobStatus(JobStatus.in_progress)):
+            result = await pipeline.enqueue_document_distillation(self.run_dir.name, retry=True)
+        self.assertTrue(result["already_active"])
+        self.assertEqual(result["job_id"], self.job_id)
+        # A user pressing 恢复 must never create a rival for a job that is running.
+        pool.enqueue_job.assert_not_awaited()
+        self.assertEqual(pipeline.load_state(self.run_dir)["attempt_no"], 1)
+
+    async def test_enqueue_unknown_recovery_creates_the_next_attempt_once_the_job_is_gone(self):
+        from arq.jobs import JobStatus
+
+        pipeline.write_state(
+            self.run_dir,
+            job_id=self.job_id,
+            attempt_no=1,
+            queue_identity=self.identity.state_block(),
+            stage=pipeline.ENQUEUE_UNKNOWN_STAGE,
+            status="failed",
+            retryable=True,
+        )
+        pool = AsyncMock()
+        pool.enqueue_job.return_value = object()
+        with patch.object(pipeline, "resolve_run_dir", return_value=self.run_dir), patch(
+            "arq.connections.create_pool", AsyncMock(return_value=pool)
+        ), patch("arq.jobs.Job", _StubJobStatus(JobStatus.not_found)):
+            result = await pipeline.enqueue_document_distillation(self.run_dir.name, retry=True)
+        self.assertFalse(result["already_active"])
+        self.assertEqual(result["attempt_no"], 2)
+        pool.enqueue_job.assert_awaited_once()
+
+
+class NamespacedEnqueuePayloadTests(unittest.IsolatedAsyncioTestCase):
+    """A namespaced producer must namespace queue, job id, payload and state."""
+
+    async def test_namespaced_producer_writes_all_four_identity_carriers(self):
+        identity = queue_identity.resolve_queue_identity("local-aaaa")
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run-ns"
+            run_dir.mkdir()
+            pipeline.write_state(run_dir, attempt_no=1, stage="prepared", status="prepared")
+            pool = AsyncMock()
+            pool.enqueue_job.return_value = object()
+            with patch.object(pipeline, "resolve_run_dir", return_value=run_dir), patch.object(
+                pipeline, "current_queue_identity", return_value=identity
+            ), patch("arq.connections.create_pool", AsyncMock(return_value=pool)):
+                result = await pipeline.enqueue_document_distillation(run_dir.name)
+
+            state = pipeline.load_state(run_dir)
+
+        expected_job_id = identity.job_id(run_dir.name, 1)
+        self.assertEqual(result["job_id"], expected_job_id)
+        self.assertEqual(state["job_id"], expected_job_id)
+        self.assertEqual(state["queue_identity"], identity.state_block())
+        _args, kwargs = pool.enqueue_job.await_args
+        self.assertEqual(kwargs["_queue_name"], identity.queue_name)
+        self.assertEqual(kwargs["_job_id"], expected_job_id)
+        self.assertEqual(kwargs["runtime_id"], "local-aaaa")
+        self.assertEqual(kwargs["payload_version"], 2)
+
+    async def test_legacy_producer_sends_the_historical_three_argument_payload(self):
+        identity = queue_identity.resolve_queue_identity(None)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run-legacy"
+            run_dir.mkdir()
+            pipeline.write_state(run_dir, attempt_no=1, stage="prepared", status="prepared")
+            pool = AsyncMock()
+            pool.enqueue_job.return_value = object()
+            with patch.object(pipeline, "resolve_run_dir", return_value=run_dir), patch.object(
+                pipeline, "current_queue_identity", return_value=identity
+            ), patch("arq.connections.create_pool", AsyncMock(return_value=pool)):
+                result = await pipeline.enqueue_document_distillation(run_dir.name)
+            state = pipeline.load_state(run_dir)
+
+        self.assertEqual(result["job_id"], f"document-distillation:{run_dir.name}:1")
+        self.assertIsNone(state.get("queue_identity"))
+        args, kwargs = pool.enqueue_job.await_args
+        self.assertEqual(args, ("run_document_distillation_job", run_dir.name, 1, result["job_id"]))
+        self.assertEqual(kwargs["_queue_name"], "arq:document_distillation")
+        self.assertNotIn("runtime_id", kwargs)
+        self.assertNotIn("payload_version", kwargs)
+
+    async def test_a_foreign_namespaced_run_is_refused_rather_than_re_enqueued(self):
+        ours = queue_identity.resolve_queue_identity("local-aaaa")
+        theirs = queue_identity.resolve_queue_identity("local-bbbb")
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run-foreign"
+            run_dir.mkdir()
+            pipeline.write_state(
+                run_dir,
+                job_id=theirs.job_id("run-foreign", 1),
+                attempt_no=1,
+                queue_identity=theirs.state_block(),
+                stage="queued",
+                status="queued",
+            )
+            pool = AsyncMock()
+            with patch.object(pipeline, "resolve_run_dir", return_value=run_dir), patch.object(
+                pipeline, "current_queue_identity", return_value=ours
+            ), patch("arq.connections.create_pool", AsyncMock(return_value=pool)):
+                with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+                    await pipeline.enqueue_document_distillation(run_dir.name)
+            pool.enqueue_job.assert_not_awaited()
+        self.assertEqual(caught.exception.code, "queue_identity_mismatch")
+
+    async def test_a_half_written_identity_is_refused(self):
+        ours = queue_identity.resolve_queue_identity("local-aaaa")
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run-broken"
+            run_dir.mkdir()
+            # Namespaced job id with no identity block: the halves disagree.
+            pipeline.write_state(
+                run_dir,
+                job_id=ours.job_id("run-broken", 1),
+                attempt_no=1,
+                stage="queued",
+                status="queued",
+            )
+            with patch.object(pipeline, "resolve_run_dir", return_value=run_dir), patch.object(
+                pipeline, "current_queue_identity", return_value=ours
+            ):
+                with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+                    await pipeline.enqueue_document_distillation(run_dir.name)
+        self.assertEqual(caught.exception.code, "queue_identity_invalid")
+
+
+@unittest.skipUnless(redis_server_available(), "redis-server binary not available in this environment")
+class LegacyGlobalKeyLivenessTests(unittest.IsolatedAsyncioTestCase):
+    """Legacy liveness must be read from the legacy queue *plus* the global keys.
+
+    ``Job.status()`` cannot be used once the producer is namespaced: ARQ's
+    result/in-progress keys are keyed by job id alone, so asking with the new
+    queue name would read another namespace's keys and call a foreign job "ours".
+    Every combination the frozen table does not list has to fail closed.
+    """
+
+    LEGACY_JOB_ID = "document-distillation:distill-legacy:4"
+
+    async def asyncSetUp(self) -> None:
+        self.redis_box = IsolatedRedis()
+        self.redis_box.start()
+        # Registered immediately: a failure anywhere below skips asyncTearDown,
+        # and a leaked throwaway redis-server outlives the whole test run.
+        self.addCleanup(self.redis_box.stop)
+        from arq.connections import create_pool
+
+        self.redis = await create_pool(self.redis_box.redis_settings())
+
+    async def asyncTearDown(self) -> None:
+        with contextlib.suppress(Exception):
+            await self.redis.close()
+
+    async def _probe(self):
+        return await pipeline.probe_legacy_job_liveness(self.redis, self.LEGACY_JOB_ID)
+
+    async def test_nothing_anywhere_is_not_found(self):
+        self.assertEqual(await self._probe(), pipeline.LEGACY_LIVENESS_NOT_FOUND)
+
+    async def test_still_in_the_legacy_queue_blocks_migration(self):
+        await self.redis.zadd(pipeline.LEGACY_QUEUE_NAME, {self.LEGACY_JOB_ID: 1})
+        self.assertEqual(await self._probe(), pipeline.LEGACY_LIVENESS_NOT_DRAINED)
+
+    async def test_in_progress_with_a_positive_ttl_may_still_be_running(self):
+        await self.redis.set(f"arq:in-progress:{self.LEGACY_JOB_ID}", b"1", px=60_000)
+        self.assertEqual(await self._probe(), pipeline.LEGACY_LIVENESS_MAY_BE_ACTIVE)
+
+    async def test_in_progress_without_an_expiry_is_unproven_not_dead(self):
+        # A marker that never expires cannot be waited out, so it can neither be
+        # declared active nor declared finished.
+        await self.redis.set(f"arq:in-progress:{self.LEGACY_JOB_ID}", b"1")
+        self.assertEqual(await self._probe(), pipeline.LEGACY_LIVENESS_UNPROVEN)
+
+    async def test_result_and_in_progress_together_are_unproven(self):
+        await self.redis.set(f"arq:in-progress:{self.LEGACY_JOB_ID}", b"1", px=60_000)
+        await self.redis.set(f"arq:result:{self.LEGACY_JOB_ID}", self._serialized_result())
+        self.assertEqual(await self._probe(), pipeline.LEGACY_LIVENESS_UNPROVEN)
+
+    async def test_matching_legacy_result_is_readable(self):
+        await self.redis.set(f"arq:result:{self.LEGACY_JOB_ID}", self._serialized_result())
+        self.assertEqual(await self._probe(), pipeline.LEGACY_LIVENESS_RESULT_AVAILABLE)
+
+    async def test_result_from_another_queue_is_unproven(self):
+        await self.redis.set(
+            f"arq:result:{self.LEGACY_JOB_ID}",
+            self._serialized_result(queue_name="arq:document_distillation:local-aaaa"),
+        )
+        self.assertEqual(await self._probe(), pipeline.LEGACY_LIVENESS_UNPROVEN)
+
+    async def test_result_naming_another_job_is_unproven(self):
+        await self.redis.set(
+            f"arq:result:{self.LEGACY_JOB_ID}",
+            self._serialized_result(job_id="document-distillation:someone-else:1"),
+        )
+        self.assertEqual(await self._probe(), pipeline.LEGACY_LIVENESS_UNPROVEN)
+
+    async def test_undecodable_result_is_unproven(self):
+        await self.redis.set(f"arq:result:{self.LEGACY_JOB_ID}", b"not a pickle")
+        self.assertEqual(await self._probe(), pipeline.LEGACY_LIVENESS_UNPROVEN)
+
+    async def test_an_unreadable_redis_is_unproven_not_absent(self):
+        broken = MagicMock()
+
+        async def boom(*_args, **_kwargs):
+            raise OSError("connection reset")
+
+        broken.zscore = boom
+        self.assertEqual(
+            await pipeline.probe_legacy_job_liveness(broken, self.LEGACY_JOB_ID),
+            pipeline.LEGACY_LIVENESS_UNPROVEN,
+        )
+
+    def _serialized_result(self, *, job_id: str | None = None, queue_name: str | None = None) -> bytes:
+        from arq.jobs import serialize_result
+
+        return serialize_result(
+            function="run_document_distillation_job",
+            args=(),
+            kwargs={},
+            job_try=1,
+            enqueue_time_ms=0,
+            success=True,
+            result={"run_id": "distill-legacy", "status": "stale_job_ignored"},
+            start_ms=0,
+            finished_ms=1,
+            ref="ref",
+            queue_name=queue_name or pipeline.LEGACY_QUEUE_NAME,
+            job_id=job_id or self.LEGACY_JOB_ID,
+        )
+
+
+@unittest.skipUnless(redis_server_available(), "redis-server binary not available in this environment")
+class LegacyRunConvergenceTests(unittest.IsolatedAsyncioTestCase):
+    """A namespaced producer converging one historical unscoped run at a time."""
+
+    async def asyncSetUp(self) -> None:
+        self.redis_box = IsolatedRedis()
+        self.redis_box.start()
+        self.addCleanup(self.redis_box.stop)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.run_dir = Path(self.tmp.name) / "distill-legacy"
+        self.run_dir.mkdir()
+        self.identity = queue_identity.resolve_queue_identity("local-aaaa")
+        self.legacy_job_id = f"document-distillation:{self.run_dir.name}:4"
+        pipeline.write_state(
+            self.run_dir,
+            run_id=self.run_dir.name,
+            job_id=self.legacy_job_id,
+            attempt_no=4,
+            stage="queued",
+            status="queued",
+        )
+
+    async def _retry(self):
+        from arq.connections import create_pool
+
+        redis = await create_pool(self.redis_box.redis_settings())
+        try:
+            with patch.object(pipeline, "resolve_run_dir", return_value=self.run_dir), patch.object(
+                pipeline, "current_queue_identity", return_value=self.identity
+            ), patch("arq.connections.create_pool", AsyncMock(return_value=redis)):
+                return await pipeline.enqueue_document_distillation(self.run_dir.name, retry=True)
+        finally:
+            with contextlib.suppress(Exception):
+                await redis.close()
+
+    async def test_a_drained_legacy_job_converges_to_a_namespaced_attempt(self):
+        result = await self._retry()
+        state = pipeline.load_state(self.run_dir)
+        self.assertEqual(result["job_id"], self.identity.job_id(self.run_dir.name, 5))
+        self.assertEqual(state["queue_identity"], self.identity.state_block())
+        # History is preserved, not rewritten: only a new attempt is added.
+        self.assertEqual(state["attempt_no"], 5)
+
+    async def test_an_undrained_legacy_job_blocks_migration(self):
+        from arq.connections import create_pool
+
+        redis = await create_pool(self.redis_box.redis_settings())
+        try:
+            await redis.zadd(pipeline.LEGACY_QUEUE_NAME, {self.legacy_job_id: 1})
+        finally:
+            await redis.close()
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._retry()
+        self.assertEqual(caught.exception.code, pipeline.LEGACY_LIVENESS_NOT_DRAINED)
+        # Nothing may be created while a legacy worker could still pick it up.
+        self.assertEqual(pipeline.load_state(self.run_dir)["job_id"], self.legacy_job_id)
+
+    async def test_a_possibly_running_legacy_job_blocks_migration(self):
+        from arq.connections import create_pool
+
+        redis = await create_pool(self.redis_box.redis_settings())
+        try:
+            await redis.set(f"arq:in-progress:{self.legacy_job_id}", b"1", px=60_000)
+        finally:
+            await redis.close()
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._retry()
+        self.assertEqual(caught.exception.code, pipeline.LEGACY_LIVENESS_MAY_BE_ACTIVE)
+
+    async def test_an_unproven_legacy_identity_fails_closed(self):
+        from arq.connections import create_pool
+
+        redis = await create_pool(self.redis_box.redis_settings())
+        try:
+            await redis.set(f"arq:result:{self.legacy_job_id}", b"not a pickle")
+        finally:
+            await redis.close()
+        with self.assertRaises(pipeline.DocumentDistillationError) as caught:
+            await self._retry()
+        self.assertEqual(caught.exception.code, pipeline.LEGACY_LIVENESS_UNPROVEN)
+
+    async def test_a_legacy_stale_job_ignored_result_is_not_treated_as_success(self):
+        from arq.connections import create_pool
+        from arq.jobs import serialize_result
+
+        redis = await create_pool(self.redis_box.redis_settings())
+        try:
+            await redis.set(
+                f"arq:result:{self.legacy_job_id}",
+                serialize_result(
+                    function="run_document_distillation_job",
+                    args=(),
+                    kwargs={},
+                    job_try=1,
+                    enqueue_time_ms=0,
+                    success=True,
+                    # This is the field case: an old worker "succeeded" by
+                    # refusing to run. It must not close the run as done.
+                    result={"run_id": self.run_dir.name, "status": "stale_job_ignored"},
+                    start_ms=0,
+                    finished_ms=1,
+                    ref="ref",
+                    queue_name=pipeline.LEGACY_QUEUE_NAME,
+                    job_id=self.legacy_job_id,
+                ),
+            )
+        finally:
+            await redis.close()
+        result = await self._retry()
+        self.assertEqual(result["job_id"], self.identity.job_id(self.run_dir.name, 5))
+        self.assertFalse(result["already_active"])
 
 
 if __name__ == "__main__":

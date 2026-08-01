@@ -19,6 +19,7 @@ if str(_BACKEND_DIR) not in sys.path:
 
 from app import document_distillation_worker as worker
 from app.services import document_distillation_pipeline as pipeline
+from app.services import document_distillation_queue_identity as queue_identity
 
 
 class DocumentDistillationWorkerTests(unittest.TestCase):
@@ -67,16 +68,16 @@ class DocumentDistillationWorkerTests(unittest.TestCase):
     def test_stale_worker_identity_is_ignored(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "run"
-            pipeline.write_state(run_dir, run_id="run", job_id="current", attempt_no=2, stage="queued", status="queued")
+            pipeline.write_state(run_dir, run_id="run", job_id="document-distillation:run:2", attempt_no=2, stage="queued", status="queued")
             with patch.object(worker, "resolve_run_dir", return_value=run_dir), patch.object(worker, "execute_pipeline_sync") as execute:
-                result = asyncio.run(worker.run_document_distillation_job({}, "run", 1, "old"))
+                result = asyncio.run(worker.run_document_distillation_job({}, "run", 1, "document-distillation:run:1"))
             self.assertEqual(result["status"], "stale_job_ignored")
             execute.assert_not_called()
 
     def test_worker_is_only_async_wrapper(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "run"
-            pipeline.write_state(run_dir, run_id="run", job_id="job", attempt_no=1, stage="queued", status="queued")
+            pipeline.write_state(run_dir, run_id="run", job_id="document-distillation:run:1", attempt_no=1, stage="queued", status="queued")
             def execute_pipeline(run_id: str):
                 pipeline.write_state(
                     run_dir,
@@ -89,7 +90,7 @@ class DocumentDistillationWorkerTests(unittest.TestCase):
             with patch.object(worker, "resolve_run_dir", return_value=run_dir), patch.object(
                 worker, "execute_pipeline_sync", side_effect=execute_pipeline
             ) as execute:
-                result = asyncio.run(worker.run_document_distillation_job({}, "run", 1, "job"))
+                result = asyncio.run(worker.run_document_distillation_job({}, "run", 1, "document-distillation:run:1"))
             execute.assert_called_once_with("run")
             self.assertEqual(result["item_count"], 2)
             self.assertEqual(pipeline.load_state(run_dir)["stage"], "awaiting_human_review")
@@ -104,7 +105,7 @@ class DocumentDistillationWorkerTests(unittest.TestCase):
                 pipeline.write_state(
                     run_dir,
                     run_id="run",
-                    job_id="job",
+                    job_id="document-distillation:run:1",
                     attempt_no=1,
                     stage="queued",
                     status="queued",
@@ -128,7 +129,7 @@ class DocumentDistillationWorkerTests(unittest.TestCase):
                             {},
                             "run",
                             1,
-                            "job",
+                            "document-distillation:run:1",
                         )
                     )
                 terminal = pipeline.load_state(run_dir)
@@ -149,6 +150,195 @@ class DocumentDistillationWorkerTests(unittest.TestCase):
             self.assertEqual(state["error_code"], "internal_pipeline_error")
             self.assertTrue(state["retryable"])
             self.assertNotIn("private provider detail", json.dumps(state))
+
+
+class WorkerQueueIdentityFailClosedTests(unittest.TestCase):
+    """A worker must refuse anything it cannot prove belongs to its namespace.
+
+    This is the exact defect being closed: a worker from another worktree picked
+    up a job the canonical backend had submitted and returned a "success"-shaped
+    result without running the pipeline. Every refusal here must leave the run
+    completely untouched — no stage change, no attempt change, no pipeline call —
+    and must be reported as `queue_identity_mismatch`, never as work done.
+    """
+
+    NAMESPACE_A = "local-aaaa"
+    NAMESPACE_B = "local-bbbb"
+
+    def _identity(self, runtime_id):
+        return queue_identity.resolve_queue_identity(runtime_id)
+
+    def _state_for(self, run_dir, identity, attempt_no=1):
+        job_id = identity.job_id("run", attempt_no)
+        pipeline.write_state(
+            run_dir,
+            run_id="run",
+            job_id=job_id,
+            attempt_no=attempt_no,
+            queue_identity=identity.state_block(),
+            stage="queued",
+            status="queued",
+        )
+        return job_id
+
+    def _run_refused(self, *, worker_runtime_id, state_runtime_id, payload_runtime_id, payload_version):
+        worker_identity = self._identity(worker_runtime_id)
+        state_identity = self._identity(state_runtime_id)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            job_id = self._state_for(run_dir, state_identity)
+            before = pipeline.load_state(run_dir)
+            kwargs = {}
+            if payload_version == 2:
+                kwargs = {"runtime_id": payload_runtime_id, "payload_version": 2}
+            with patch.object(worker, "current_queue_identity", return_value=worker_identity), patch.object(
+                worker, "resolve_run_dir", return_value=run_dir
+            ), patch.object(worker, "execute_pipeline_sync") as execute:
+                result = asyncio.run(
+                    worker.run_document_distillation_job({}, "run", 1, job_id, **kwargs)
+                )
+            after = pipeline.load_state(run_dir)
+            execute.assert_not_called()
+        return result, before, after
+
+    def test_foreign_runtime_payload_is_refused_without_touching_the_run(self) -> None:
+        result, before, after = self._run_refused(
+            worker_runtime_id=self.NAMESPACE_A,
+            state_runtime_id=self.NAMESPACE_A,
+            payload_runtime_id=self.NAMESPACE_B,
+            payload_version=2,
+        )
+        self.assertEqual(result["status"], "queue_identity_mismatch")
+        self.assertEqual(result["reason"], "payload_runtime_id_mismatch")
+        self.assertEqual(before, after, "a refused job must not change the run at all")
+
+    def test_foreign_namespace_state_is_refused(self) -> None:
+        result, before, after = self._run_refused(
+            worker_runtime_id=self.NAMESPACE_A,
+            state_runtime_id=self.NAMESPACE_B,
+            payload_runtime_id=self.NAMESPACE_B,
+            payload_version=2,
+        )
+        self.assertEqual(result["status"], "queue_identity_mismatch")
+        self.assertEqual(before, after)
+
+    def test_namespaced_worker_refuses_a_legacy_three_argument_payload(self) -> None:
+        worker_identity = self._identity(self.NAMESPACE_A)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            job_id = self._state_for(run_dir, worker_identity)
+            before = pipeline.load_state(run_dir)
+            with patch.object(worker, "current_queue_identity", return_value=worker_identity), patch.object(
+                worker, "resolve_run_dir", return_value=run_dir
+            ), patch.object(worker, "execute_pipeline_sync") as execute:
+                result = asyncio.run(worker.run_document_distillation_job({}, "run", 1, job_id))
+            self.assertEqual(pipeline.load_state(run_dir), before)
+            execute.assert_not_called()
+        self.assertEqual(result["status"], "queue_identity_mismatch")
+        self.assertEqual(result["reason"], "legacy_payload_on_namespaced_worker")
+
+    def test_legacy_worker_refuses_a_v2_payload(self) -> None:
+        legacy = self._identity(None)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            job_id = legacy.job_id("run", 1)
+            pipeline.write_state(
+                run_dir, run_id="run", job_id=job_id, attempt_no=1, stage="queued", status="queued"
+            )
+            before = pipeline.load_state(run_dir)
+            with patch.object(worker, "current_queue_identity", return_value=legacy), patch.object(
+                worker, "resolve_run_dir", return_value=run_dir
+            ), patch.object(worker, "execute_pipeline_sync") as execute:
+                result = asyncio.run(
+                    worker.run_document_distillation_job(
+                        {}, "run", 1, job_id, runtime_id="local-aaaa", payload_version=2
+                    )
+                )
+            self.assertEqual(pipeline.load_state(run_dir), before)
+            execute.assert_not_called()
+        self.assertEqual(result["status"], "queue_identity_mismatch")
+        self.assertEqual(result["reason"], "namespaced_payload_on_legacy_worker")
+
+    def test_legacy_worker_still_accepts_the_historical_three_argument_payload(self) -> None:
+        """v1 -> new worker must keep working on the legacy queue, unchanged."""
+        legacy = self._identity(None)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            job_id = "document-distillation:run:1"
+            pipeline.write_state(
+                run_dir, run_id="run", job_id=job_id, attempt_no=1, stage="queued", status="queued"
+            )
+            with patch.object(worker, "current_queue_identity", return_value=legacy), patch.object(
+                worker, "resolve_run_dir", return_value=run_dir
+            ), patch.object(worker, "execute_pipeline_sync", return_value={"run_id": "run", "ok": True}) as execute:
+                result = asyncio.run(worker.run_document_distillation_job({}, "run", 1, job_id))
+            execute.assert_called_once_with("run")
+            self.assertEqual(pipeline.load_state(run_dir)["stage"], "parsing")
+        self.assertTrue(result["ok"])
+
+    def test_namespaced_worker_accepts_its_own_v2_payload(self) -> None:
+        identity = self._identity(self.NAMESPACE_A)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            job_id = self._state_for(run_dir, identity)
+            with patch.object(worker, "current_queue_identity", return_value=identity), patch.object(
+                worker, "resolve_run_dir", return_value=run_dir
+            ), patch.object(worker, "execute_pipeline_sync", return_value={"run_id": "run", "ok": True}) as execute:
+                result = asyncio.run(
+                    worker.run_document_distillation_job(
+                        {}, "run", 1, job_id, runtime_id=self.NAMESPACE_A, payload_version=2
+                    )
+                )
+            execute.assert_called_once_with("run")
+        self.assertTrue(result["ok"])
+
+    def test_unsupported_payload_version_is_refused(self) -> None:
+        identity = self._identity(self.NAMESPACE_A)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            job_id = self._state_for(run_dir, identity)
+            with patch.object(worker, "current_queue_identity", return_value=identity), patch.object(
+                worker, "resolve_run_dir", return_value=run_dir
+            ), patch.object(worker, "execute_pipeline_sync") as execute:
+                result = asyncio.run(
+                    worker.run_document_distillation_job(
+                        {}, "run", 1, job_id, runtime_id=self.NAMESPACE_A, payload_version=99
+                    )
+                )
+            execute.assert_not_called()
+        self.assertEqual(result["reason"], "payload_version_unsupported")
+
+    def test_half_written_persisted_identity_is_refused(self) -> None:
+        identity = self._identity(self.NAMESPACE_A)
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            job_id = identity.job_id("run", 1)
+            # Namespaced job id, no identity block: the two halves disagree, so
+            # ownership is unproven and must not be guessed either way.
+            pipeline.write_state(
+                run_dir, run_id="run", job_id=job_id, attempt_no=1, stage="queued", status="queued"
+            )
+            with patch.object(worker, "current_queue_identity", return_value=identity), patch.object(
+                worker, "resolve_run_dir", return_value=run_dir
+            ), patch.object(worker, "execute_pipeline_sync") as execute:
+                result = asyncio.run(
+                    worker.run_document_distillation_job(
+                        {}, "run", 1, job_id, runtime_id=self.NAMESPACE_A, payload_version=2
+                    )
+                )
+            execute.assert_not_called()
+        self.assertEqual(result["status"], "queue_identity_mismatch")
+
+    def test_refusal_diagnostic_carries_no_document_or_path_data(self) -> None:
+        result, _before, _after = self._run_refused(
+            worker_runtime_id=self.NAMESPACE_A,
+            state_runtime_id=self.NAMESPACE_B,
+            payload_runtime_id=self.NAMESPACE_B,
+            payload_version=2,
+        )
+        serialized = json.dumps(result)
+        for forbidden in ("/Users/", "/tmp", "source_title", "api_key", "token"):
+            self.assertNotIn(forbidden, serialized)
 
 
 class DocumentDistillationWorkerControlledInterleavingTests(unittest.TestCase):
@@ -178,7 +368,7 @@ class DocumentDistillationWorkerControlledInterleavingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "run"
             pipeline.write_state(
-                run_dir, run_id="run", job_id="job-old", attempt_no=1, stage="queued", status="queued"
+                run_dir, run_id="run", job_id="document-distillation:run:1", attempt_no=1, stage="queued", status="queued"
             )
 
             producer_ready = threading.Event()
@@ -203,7 +393,7 @@ class DocumentDistillationWorkerControlledInterleavingTests(unittest.TestCase):
                     # this is expected to time out for the fixed shape.
                     read_captured.wait(timeout=2)
                     pipeline.write_state(
-                        run_dir, job_id="job-new", attempt_no=2, stage="queued", status="queued"
+                        run_dir, job_id="document-distillation:run:2", attempt_no=2, stage="queued", status="queued"
                     )
                 producer_committed.set()
 
@@ -214,10 +404,10 @@ class DocumentDistillationWorkerControlledInterleavingTests(unittest.TestCase):
             results: dict[str, dict] = {}
 
             def run_new_attempt():
-                results["new"] = asyncio.run(worker.run_document_distillation_job({}, "run", 2, "job-new"))
+                results["new"] = asyncio.run(worker.run_document_distillation_job({}, "run", 2, "document-distillation:run:2"))
 
             def run_old_attempt():
-                results["old"] = asyncio.run(worker.run_document_distillation_job({}, "run", 1, "job-old"))
+                results["old"] = asyncio.run(worker.run_document_distillation_job({}, "run", 1, "document-distillation:run:1"))
 
             with patch.object(worker, "resolve_run_dir", return_value=run_dir), patch.object(
                 worker, "load_state", side_effect=synced_load_state
@@ -247,7 +437,7 @@ class DocumentDistillationWorkerControlledInterleavingTests(unittest.TestCase):
             self.assertEqual(results["old"]["status"], "stale_job_ignored")
 
             final_state = pipeline.load_state(run_dir)
-            self.assertEqual(final_state["job_id"], "job-new")
+            self.assertEqual(final_state["job_id"], "document-distillation:run:2")
             self.assertEqual(final_state["attempt_no"], 2)
 
 
@@ -261,7 +451,7 @@ class WorkerAttemptGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp) / "run"
             pipeline.write_state(
-                run_dir, run_id="run", job_id="job-old", attempt_no=1, stage="queued", status="queued"
+                run_dir, run_id="run", job_id="document-distillation:run:1", attempt_no=1, stage="queued", status="queued"
             )
 
             worker_claimed = threading.Event()
@@ -277,7 +467,7 @@ class WorkerAttemptGuardTests(unittest.TestCase):
                 self.assertTrue(worker_claimed.wait(timeout=5), "worker never claimed the run")
                 with pipeline.run_lock(run_dir):
                     pipeline.write_state(
-                        run_dir, job_id="job-new", attempt_no=2, stage="queued", status="queued"
+                        run_dir, job_id="document-distillation:run:2", attempt_no=2, stage="queued", status="queued"
                     )
                 producer_done.set()
 
@@ -286,7 +476,7 @@ class WorkerAttemptGuardTests(unittest.TestCase):
             def run_worker():
                 try:
                     outcome["result"] = asyncio.run(
-                        worker.run_document_distillation_job({}, "run", 1, "job-old")
+                        worker.run_document_distillation_job({}, "run", 1, "document-distillation:run:1")
                     )
                 except pipeline.DocumentDistillationError as exc:
                     outcome["error"] = exc
@@ -306,7 +496,7 @@ class WorkerAttemptGuardTests(unittest.TestCase):
             self.assertNotIn("result", outcome)
 
             final_state = pipeline.load_state(run_dir)
-            self.assertEqual(final_state["job_id"], "job-new")
+            self.assertEqual(final_state["job_id"], "document-distillation:run:2")
             self.assertEqual(final_state["attempt_no"], 2)
             self.assertEqual(final_state["stage"], "queued")
 
@@ -393,7 +583,7 @@ class DocumentDistillationWorkerRealArqTests(unittest.TestCase):
                 async def run_burst():
                     arq_worker = ArqWorker(
                         functions=[worker.run_document_distillation_job],
-                        queue_name=pipeline.DOCUMENT_DISTILLATION_QUEUE,
+                        queue_name=pipeline.current_queue_identity().queue_name,
                         redis_settings=redis_settings,
                         burst=True,
                         handle_signals=False,

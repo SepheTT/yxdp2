@@ -122,6 +122,10 @@ class Settings:
     document_distillation_max_verified_quote_chars: int
     document_distillation_max_structure_units: int
     document_distillation_worker_timeout_seconds: int
+    # Which local run instance owns the document-distillation queue. Empty keeps
+    # the pre-namespace queue/job/payload surface byte for byte; see
+    # `app.services.document_distillation_queue_identity`.
+    document_distillation_runtime_id: str
     langfuse_enabled: bool
     langfuse_public_key: str
     langfuse_secret_key: str
@@ -586,6 +590,7 @@ def _get_settings_cached() -> Settings:
         document_distillation_max_verified_quote_chars=int(os.getenv("DOCUMENT_DISTILLATION_MAX_VERIFIED_QUOTE_CHARS", "1600")),
         document_distillation_max_structure_units=int(os.getenv("DOCUMENT_DISTILLATION_MAX_STRUCTURE_UNITS", "256")),
         document_distillation_worker_timeout_seconds=int(os.getenv("DOCUMENT_DISTILLATION_WORKER_TIMEOUT_SECONDS", "3600")),
+        document_distillation_runtime_id=(os.getenv("DOCUMENT_DISTILLATION_RUNTIME_ID", "") or "").strip(),
         pg_pool_min_size=int(os.getenv("PG_POOL_MIN_SIZE", "2")),
         pg_pool_max_size=int(os.getenv("PG_POOL_MAX_SIZE", "10")),
         langfuse_enabled=os.getenv("LANGFUSE_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
@@ -762,6 +767,7 @@ def _get_settings_cached() -> Settings:
 
     _validate_linearrag_general(s)
     _validate_forbidden_models(s)
+    _validate_document_distillation_runtime_id(s)
 
     return s
 
@@ -783,6 +789,18 @@ def reset_runtime_caches() -> None:
 
 
 get_settings.cache_clear = reset_runtime_caches  # type: ignore[assignment]
+
+
+def _validate_document_distillation_runtime_id(s: "Settings") -> None:
+    """An explicit runtime id must be usable, or startup fails.
+
+    Falling back to the shared legacy queue on a malformed value is what the
+    namespace exists to prevent: the producer would keep submitting to
+    ``arq:document_distillation`` while the operator believes it is isolated.
+    """
+    from app.services.document_distillation_queue_identity import normalize_runtime_id
+
+    normalize_runtime_id(s.document_distillation_runtime_id)
 
 
 def _validate_linearrag_general(s: "Settings") -> None:

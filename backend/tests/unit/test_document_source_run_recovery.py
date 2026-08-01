@@ -194,6 +194,28 @@ class ResolveDocumentSourceRecoveryTests(unittest.TestCase):
         self.assertFalse(result["retryable"])
         self.assertEqual("no_exact_source_run", result["reason"])
 
+    def test_enqueue_unknown_is_recoverable_not_terminal(self) -> None:
+        """An enqueue whose outcome Redis could neither confirm nor deny.
+
+        Projecting it as terminal would strand the run: nothing is executing it,
+        yet the only endpoint that can safely re-check its preserved job id would
+        be hidden from the user.
+        """
+        result = self._resolve(
+            documents=[_document()],
+            file_rows=[_file_row()],
+            runs=[_run()],
+            run_state={
+                "stage": "enqueue_unknown",
+                "job_id": "document-distillation:local-aaaa:run-1:2",
+                "retryable": True,
+            },
+        )
+
+        self.assertTrue(result["retryable"])
+        self.assertEqual("enqueue_unknown", result["run_state"])
+        self.assertEqual("recoverable_source_run", result["reason"])
+
     def test_terminal_run_is_not_retryable(self) -> None:
         result = self._resolve(
             documents=[_document()],

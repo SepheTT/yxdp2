@@ -20,6 +20,7 @@ main() {
   print_port_status
   log "Host process PIDs:"
   print_pid_status
+  print_document_distillation_status || true
   log "Sandbox orphan report:"
   "$SCRIPT_DIR/list-orphan-skill-sandboxes.sh" --summary-only || true
   check_sentinel_skill || true

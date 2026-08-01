@@ -11,6 +11,7 @@ from app.services.document_distillation_lifecycle_service import (
 )
 from app.services.document_distillation_pipeline import (
     ACTIVE_STAGES,
+    ENQUEUE_UNKNOWN_STAGE,
     DocumentDistillationError,
     human_decision_progress,
     load_manifest,
@@ -776,6 +777,11 @@ def resolve_document_source_recovery(
         run_state = "prepared_no_job" if not job_id else "needs_verification"
     elif stage == "orphaned_job":
         run_state = "orphaned_job"
+    elif stage == ENQUEUE_UNKNOWN_STAGE:
+        # An enqueue whose outcome Redis could neither confirm nor deny. It is
+        # recoverable, but only through the retry endpoint, which re-checks the
+        # preserved job id first — never by incrementing the attempt blindly.
+        run_state = ENQUEUE_UNKNOWN_STAGE
     elif stage == "failed" and state.get("retryable"):
         run_state = "retryable_failed"
     else:
@@ -1174,6 +1180,10 @@ def resolve_document_knowledge_for_file(
         run_state = "prepared_no_job" if not job_id else "needs_verification"
     elif stage == "orphaned_job":
         run_state = "orphaned_job"
+    elif stage == ENQUEUE_UNKNOWN_STAGE:
+        # Recoverable, not terminal: the retry endpoint re-checks the preserved
+        # exact job id before it is allowed to create the next attempt.
+        run_state = ENQUEUE_UNKNOWN_STAGE
     elif stage == "failed" and state.get("retryable"):
         run_state = "retryable_failed"
     else:

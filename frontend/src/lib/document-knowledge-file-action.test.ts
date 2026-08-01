@@ -13,9 +13,13 @@
 import assert from "node:assert/strict";
 
 import {
+  DOCUMENT_SOURCE_RUN_POLL_DEADLINE_MS,
+  DOCUMENT_SOURCE_RUN_POLL_INTERVAL_MS,
+  DOCUMENT_SOURCE_RUN_POLL_MAX_CONSECUTIVE_ERRORS,
   getDocumentKnowledgeFileAction,
   landingTabForCounts,
   resolveDocumentKnowledgeNavigation,
+  resolveDocumentSourceRunPendingOutcome,
 } from "./document-distillation-workbench";
 
 function run() {
@@ -87,11 +91,24 @@ function run() {
     "查看文档知识处理进度",
   );
 
-  assert.equal(
-    getDocumentKnowledgeFileAction({ status: "recoverable_run" }).label,
-    "恢复文档知识处理",
-  );
-  assert.equal(getDocumentKnowledgeFileAction({ status: "recoverable_run" }).kind, "recover");
+  for (const runState of [
+    "needs_verification",
+    "prepared_no_job",
+    "orphaned_job",
+    "retryable_failed",
+    "enqueue_unknown",
+  ]) {
+    const recover = getDocumentKnowledgeFileAction({ status: "recoverable_run", runState });
+    assert.equal(recover.label, "恢复文档知识处理", runState);
+    assert.equal(recover.kind, "recover", runState);
+  }
+  // A run state the client does not recognise proves nothing about what a retry
+  // would do, so it must not offer one.
+  for (const runState of [undefined, null, "", "some_new_backend_state"]) {
+    const unknown = getDocumentKnowledgeFileAction({ status: "recoverable_run", runState });
+    assert.equal(unknown.kind, "inspect", String(runState));
+    assert.equal(unknown.label, "查看任务", String(runState));
+  }
 
   // identity-only orphan still recovers onto the existing document, so it must
   // not be worded as creating something new.
@@ -149,53 +166,106 @@ function run() {
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({ status: "ready", knowledgeAvailability: "available" }),
-      "doc-1",
+      { status: "ready", documentId: "doc-1" },
     ),
     { kind: "open", documentId: "doc-1" },
   );
 
-  // Recovery must reach the intake endpoint even though a document already
-  // exists — that is the whole point of the state.
+  // An exact, retryable run must re-run *that* run. Opening the "建立文档知识"
+  // intake dialog here describes creating a document that already exists — the
+  // wording the user sees and the request the app sends would not match.
+  for (const runState of [
+    "needs_verification",
+    "prepared_no_job",
+    "orphaned_job",
+    "retryable_failed",
+    "enqueue_unknown",
+  ]) {
+    assert.deepEqual(
+      resolveDocumentKnowledgeNavigation(
+        getDocumentKnowledgeFileAction({ status: "recoverable_run", runState }),
+        { status: "recoverable_run", documentId: "doc-1", runId: "distill-1", runState },
+      ),
+      { kind: "retry_run", documentId: "doc-1" },
+      runState,
+    );
+  }
+
+  // No run artefact to retry: recovery has to rebuild the 原文 through the
+  // existing file-scoped intake, which keeps the original document.
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
-      getDocumentKnowledgeFileAction({ status: "recoverable_run" }),
-      "doc-1",
+      getDocumentKnowledgeFileAction({ status: "recoverable_run", runState: "no_run_artifact" }),
+      {
+        status: "recoverable_run",
+        documentId: "doc-1",
+        runId: null,
+        runState: "no_run_artifact",
+      },
     ),
     { kind: "intake" },
-    "recoverable_run must run a recovery, not merely navigate",
   );
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({ status: "identity_only_orphan" }),
-      "doc-1",
+      { status: "identity_only_orphan", documentId: "doc-1", runId: null, runState: null },
+    ),
+    { kind: "intake" },
+  );
+
+  // A whitelisted run state with no run id is still not a retry target: the
+  // client never invents a run id, and the backend has nothing to re-verify.
+  assert.deepEqual(
+    resolveDocumentKnowledgeNavigation(
+      getDocumentKnowledgeFileAction({ status: "recoverable_run", runState: "orphaned_job" }),
+      { status: "recoverable_run", documentId: "doc-1", runId: null, runState: "orphaned_job" },
     ),
     { kind: "intake" },
   );
 
   // A terminal failure is *not* recoverable: it only opens the document so the
-  // user can read why it failed. Routing it to intake would guarantee a 409.
+  // user can read why it failed. Routing it to a retry would guarantee a 409.
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({
         status: "recoverable_run",
         runState: "terminal_not_recoverable",
       }),
-      "doc-1",
+      {
+        status: "recoverable_run",
+        documentId: "doc-1",
+        runId: "distill-1",
+        runState: "terminal_not_recoverable",
+      },
     ),
     { kind: "open", documentId: "doc-1" },
+  );
+
+  // An unknown run state sends nothing at all.
+  assert.deepEqual(
+    resolveDocumentKnowledgeNavigation(
+      getDocumentKnowledgeFileAction({ status: "recoverable_run", runState: "brand_new_state" }),
+      {
+        status: "recoverable_run",
+        documentId: "doc-1",
+        runId: "distill-1",
+        runState: "brand_new_state",
+      },
+    ),
+    { kind: "inspect", href: "/document-distillation" },
   );
 
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({ status: "unlinked" }),
-      null,
+      { status: "unlinked", documentId: null },
     ),
     { kind: "intake" },
   );
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({ status: "identity_unproven" }),
-      null,
+      { status: "identity_unproven", documentId: null },
     ),
     { kind: "inspect", href: "/document-distillation" },
   );
@@ -203,10 +273,78 @@ function run() {
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({ status: "ready", knowledgeAvailability: "available" }),
-      null,
+      { status: "ready", documentId: null },
     ),
     { kind: "intake" },
   );
+
+  // ─── the client pending window ───────────────────────────────────────
+  //
+  // The read-only references projection never reaches Redis, so a genuinely
+  // queued run keeps reading back as `recoverable_run/needs_verification`.
+  // Treating that as a stop condition is how one click becomes a stream of
+  // duplicate attempts.
+  const pending = { documentId: "doc-1", runId: "distill-1" };
+  const refs = (overrides: Record<string, unknown> = {}) => ({
+    document_knowledge_relationship_status: "recoverable_run",
+    document_knowledge_document_id: "doc-1",
+    document_knowledge_run_id: "distill-1",
+    document_knowledge_run_state: "needs_verification",
+    ...overrides,
+  });
+
+  assert.deepEqual(
+    resolveDocumentSourceRunPendingOutcome(pending, refs()),
+    { stop: false },
+    "needs_verification is the normal waiting state, not a terminal one",
+  );
+  assert.deepEqual(
+    resolveDocumentSourceRunPendingOutcome(
+      pending,
+      refs({
+        document_knowledge_relationship_status: "ready",
+        document_knowledge_run_id: null,
+        document_knowledge_run_state: null,
+      }),
+    ),
+    { stop: true, reason: "ready" },
+  );
+  for (const runState of ["retryable_failed", "orphaned_job", "prepared_no_job", "enqueue_unknown"]) {
+    assert.deepEqual(
+      resolveDocumentSourceRunPendingOutcome(pending, refs({ document_knowledge_run_state: runState })),
+      { stop: true, reason: "recoverable" },
+      runState,
+    );
+  }
+  assert.deepEqual(
+    resolveDocumentSourceRunPendingOutcome(
+      pending,
+      refs({ document_knowledge_run_state: "terminal_not_recoverable" }),
+    ),
+    { stop: true, reason: "terminal" },
+  );
+  for (const drift of [
+    { document_knowledge_run_id: null },
+    { document_knowledge_run_id: "another-run" },
+    { document_knowledge_document_id: "doc-2" },
+    { document_knowledge_relationship_status: "ambiguous" },
+    { document_knowledge_relationship_status: "identity_unproven" },
+  ]) {
+    const outcome = resolveDocumentSourceRunPendingOutcome(pending, refs(drift));
+    assert.equal(outcome.stop, true, JSON.stringify(drift));
+    assert.equal(
+      outcome.stop && outcome.reason,
+      "identity_changed",
+      `${JSON.stringify(drift)} must never be acted on automatically`,
+    );
+  }
+  const missing = resolveDocumentSourceRunPendingOutcome(pending, null);
+  assert.equal(missing.stop, true);
+
+  // The frozen pending-window parameters.
+  assert.equal(DOCUMENT_SOURCE_RUN_POLL_INTERVAL_MS, 5000);
+  assert.equal(DOCUMENT_SOURCE_RUN_POLL_DEADLINE_MS, 30 * 60 * 1000);
+  assert.equal(DOCUMENT_SOURCE_RUN_POLL_MAX_CONSECUTIVE_ERRORS, 3);
 
 
   // ─── 活动计数与点击落点必须一致 ────────────────────────────────────

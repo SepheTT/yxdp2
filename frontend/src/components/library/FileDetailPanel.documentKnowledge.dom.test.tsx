@@ -536,10 +536,12 @@ async function run() {
           onOpenDocumentKnowledge={(action, panelRefs) => {
             seen.push({
               label: action.label,
-              nav: resolveDocumentKnowledgeNavigation(
-                action,
-                panelRefs?.document_knowledge_document_id ?? null,
-              ),
+              nav: resolveDocumentKnowledgeNavigation(action, {
+                status: panelRefs?.document_knowledge_relationship_status ?? null,
+                documentId: panelRefs?.document_knowledge_document_id ?? null,
+                runId: panelRefs?.document_knowledge_run_id ?? null,
+                runState: panelRefs?.document_knowledge_run_state ?? null,
+              }),
             });
           }}
         />,
@@ -553,19 +555,26 @@ async function run() {
       return seen.pop()!;
     }
 
-    const recoverable = await clickAction({
+    // A run with no artefact to retry still recovers onto *this* document
+    // through the existing file-scoped intake, never a second document.
+    const noRunArtifact = await clickAction({
       document_knowledge_count: 1,
       document_knowledge_document_id: "doc-1",
       document_knowledge_relationship_status: "recoverable_run",
-      document_knowledge_run_id: "run-1",
-      document_knowledge_run_state: "prepared_no_job",
+      document_knowledge_run_id: null,
+      document_knowledge_run_state: "no_run_artifact",
     });
-    assert.equal(recoverable.label, "恢复文档知识处理");
-    assert.deepEqual(
-      recoverable.nav,
-      { kind: "intake" },
-      "a stalled run must be re-enqueued through intake, not just navigated to",
-    );
+    assert.equal(noRunArtifact.label, "恢复文档知识处理");
+    assert.deepEqual(noRunArtifact.nav, { kind: "intake" });
+
+    const orphan = await clickAction({
+      document_knowledge_count: 1,
+      document_knowledge_document_id: "doc-1",
+      document_knowledge_relationship_status: "identity_only_orphan",
+      document_knowledge_run_id: null,
+      document_knowledge_run_state: null,
+    });
+    assert.deepEqual(orphan.nav, { kind: "intake" });
 
     const terminal = await clickAction({
       document_knowledge_count: 1,
