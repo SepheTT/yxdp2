@@ -1,7 +1,7 @@
 "use client";
 
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, FileText, Loader2, Search } from "lucide-react";
+import { AlertTriangle, FileText, Loader2, Search, ZoomIn, ZoomOut } from "lucide-react";
 
 import {
   ApiRequestError,
@@ -26,8 +26,17 @@ const PAGE_SIZE = 20;
 const MIN_WORKSPACE_HEIGHT = 420;
 /** Breathing room under the workspace so it does not sit on the viewport edge. */
 const WORKSPACE_BOTTOM_GUTTER = 24;
-/** The page-control row and the surface's own padding, above the rendered page. */
+/** The page/zoom control rows and the surface's own padding, above the rendered page. */
 const PDF_CHROME_HEIGHT = 84;
+/** The default favors readable text; `适页` returns to a full-page view. */
+const DEFAULT_PDF_ZOOM = 1.5;
+const MIN_PDF_ZOOM = 0.5;
+const MAX_PDF_ZOOM = 2.5;
+const PDF_ZOOM_STEP = 0.25;
+
+function clampPdfZoom(value: number): number {
+  return Math.max(MIN_PDF_ZOOM, Math.min(MAX_PDF_ZOOM, Math.round(value * 100) / 100));
+}
 
 type DocumentSourceWorkspaceProps = {
   documentId: string;
@@ -112,6 +121,7 @@ export function DocumentSourceWorkspace({
   const [pdfPage, setPdfPage] = useState(1);
   const [pageDraft, setPageDraft] = useState("1");
   const [pdfTotalPages, setPdfTotalPages] = useState<number | null>(null);
+  const [pdfZoom, setPdfZoom] = useState(DEFAULT_PDF_ZOOM);
   const [file, setFile] = useState<LibraryFile | null>(null);
   const [sourceKind, setSourceKind] = useState<SourceKind>("pending");
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -200,6 +210,7 @@ export function DocumentSourceWorkspace({
     let created = "";
     setPdfError(null);
     setPdfTotalPages(null);
+    setPdfZoom(DEFAULT_PDF_ZOOM);
     setSourceKind("pending");
     void (async () => {
       try {
@@ -281,6 +292,10 @@ export function DocumentSourceWorkspace({
   const rangeStart = shown > 0 ? offset + 1 : 0;
   const hasPrev = offset > 0;
   const hasNext = offset + PAGE_SIZE < matchedTotal;
+  const hasChunkPager = matchedTotal > PAGE_SIZE;
+  const chunkRange = pageSyncEnabled && !query
+    ? `本页切片第 ${rangeStart}-${offset + shown} 条 / 共 ${matchedTotal} 条`
+    : `第 ${rangeStart}-${offset + shown} 条 / 共 ${matchedTotal} 条`;
 
   return (
     <div
@@ -337,6 +352,41 @@ export function DocumentSourceWorkspace({
               <span className="text-xs text-muted-foreground" data-testid="document-source-pdf-page">
                 第 {pdfPage} 页{pdfTotalPages ? ` / 共 ${pdfTotalPages} 页` : ""}
               </span>
+              <div className="flex items-center gap-1" role="group" aria-label="PDF 缩放">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pdfZoom <= MIN_PDF_ZOOM}
+                  data-testid="document-source-pdf-zoom-out"
+                  aria-label="缩小 PDF"
+                  onClick={() => setPdfZoom((current) => clampPdfZoom(current - PDF_ZOOM_STEP))}
+                >
+                  <ZoomOut className="size-4" />
+                  缩小
+                </Button>
+                <span className="min-w-12 text-center text-xs text-muted-foreground" aria-live="polite" data-testid="document-source-pdf-zoom">
+                  {Math.round(pdfZoom * 100)}%
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pdfZoom >= MAX_PDF_ZOOM}
+                  data-testid="document-source-pdf-zoom-in"
+                  aria-label="放大 PDF"
+                  onClick={() => setPdfZoom((current) => clampPdfZoom(current + PDF_ZOOM_STEP))}
+                >
+                  <ZoomIn className="size-4" />
+                  放大
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="document-source-pdf-zoom-fit"
+                  onClick={() => setPdfZoom(1)}
+                >
+                  适页
+                </Button>
+              </div>
             </div>
             <div
               className="mt-2 flex min-h-0 flex-1 justify-center overflow-auto rounded-lg bg-white p-3"
@@ -348,6 +398,7 @@ export function DocumentSourceWorkspace({
                     url={blobUrl}
                     pageNumber={pdfPage}
                     fitHeight={Math.max(MIN_WORKSPACE_HEIGHT - PDF_CHROME_HEIGHT, workspaceHeight - PDF_CHROME_HEIGHT)}
+                    zoom={pdfZoom}
                     title={`${documentTitle} 原文`}
                     onLoadSuccess={(numPages) => setPdfTotalPages(numPages)}
                     onLoadError={(cause) => setPdfError(cause.message)}
@@ -512,30 +563,36 @@ export function DocumentSourceWorkspace({
               ))
             : null}
 
-          {!error && page ? (
+          {!error && page && hasChunkPager ? (
             <div className="flex items-center justify-between pt-1 text-xs text-muted-foreground">
               <Button
                 variant="outline"
                 size="sm"
                 disabled={loading || !hasPrev}
                 data-testid="document-source-chunk-prev"
+                aria-label="上一组原文切片"
                 onClick={() => void load(Math.max(0, offset - PAGE_SIZE), query, pageFilter)}
               >
-                上一页
+                上一组切片
               </Button>
               <span data-testid="document-source-chunk-range">
-                第 {rangeStart}-{offset + shown} 条 / 共 {matchedTotal} 条
+                {chunkRange}
               </span>
               <Button
                 variant="outline"
                 size="sm"
                 disabled={loading || !hasNext}
                 data-testid="document-source-chunk-next"
+                aria-label="下一组原文切片"
                 onClick={() => void load(offset + PAGE_SIZE, query, pageFilter)}
               >
-                下一页
+                下一组切片
               </Button>
             </div>
+          ) : !error && page && pageSyncEnabled && !query && matchedTotal > 0 ? (
+            <p className="pt-1 text-right text-xs text-muted-foreground" data-testid="document-source-chunk-page-total">
+              本页共 {matchedTotal} 条原文切片
+            </p>
           ) : null}
         </div>
       </section>

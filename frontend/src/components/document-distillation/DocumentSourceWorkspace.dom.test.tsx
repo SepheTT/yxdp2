@@ -89,6 +89,7 @@ const SOURCE_CHUNKS: Chunk[] = [
   { chunk_id: "c2", page_no: 12, paragraph_id: "block:b2:window:1", chunk_text: "监测要求：每 3 个月复查血药浓度。" },
   { chunk_id: "c9", page_no: null, paragraph_id: "block:b9:window:1", chunk_text: "页码未知的补充说明。" },
 ];
+let sourceChunksOverride: Chunk[] | null = null;
 
 const sourceChunkRequests: string[] = [];
 let sourceChunkFailure: "none" | "index_unavailable" = "none";
@@ -297,11 +298,12 @@ Object.defineProperty(globalThis, "fetch", {
       // Mirrors the backend contract: a search is cross-page and drops the page
       // filter; without a search the page filter selects one printed page and a
       // chunk whose page is unknown belongs to none of them.
+      const sourceChunks = sourceChunksOverride || SOURCE_CHUNKS;
       const matched = q
-        ? SOURCE_CHUNKS.filter((chunk) => chunk.chunk_text.includes(q))
+        ? sourceChunks.filter((chunk) => chunk.chunk_text.includes(q))
         : rawPageNo
-          ? SOURCE_CHUNKS.filter((chunk) => String(chunk.page_no) === rawPageNo)
-          : SOURCE_CHUNKS;
+          ? sourceChunks.filter((chunk) => String(chunk.page_no) === rawPageNo)
+          : sourceChunks;
       const filtered = Boolean(q || rawPageNo);
       const offset = Number(url.searchParams.get("offset") || 0);
       const limit = Number(url.searchParams.get("limit") || 20);
@@ -476,8 +478,9 @@ require.cache[canvasPath] = {
       url,
       pageNumber,
       fitHeight,
+      zoom,
       onLoadSuccess,
-    }: { url: string; pageNumber: number; fitHeight: number; onLoadSuccess: (n: number) => void }) => {
+    }: { url: string; pageNumber: number; fitHeight: number; zoom: number; onLoadSuccess: (n: number) => void }) => {
       // A real document reports its length once, when it loads.
       React.useEffect(() => { onLoadSuccess(REPORTED_PAGE_COUNT); }, []); // eslint-disable-line react-hooks/exhaustive-deps
       return (
@@ -486,6 +489,7 @@ require.cache[canvasPath] = {
           data-page={String(pageNumber)}
           data-url={url}
           data-fit-height={String(fitHeight)}
+          data-zoom={String(zoom)}
         />
       );
     },
@@ -495,6 +499,10 @@ require.cache[canvasPath] = {
 /** The single page the app is showing, as the viewer actually received it. */
 function renderedPdfPage(view: { getByTestId: (id: string) => HTMLElement }): string {
   return view.getByTestId("source-pdf-canvas").getAttribute("data-page") || "";
+}
+
+function renderedPdfZoom(view: { getByTestId: (id: string) => HTMLElement }): string {
+  return view.getByTestId("source-pdf-canvas").getAttribute("data-zoom") || "";
 }
 
 /**
@@ -582,6 +590,7 @@ function resetPageState() {
   sourceRunRetryCalls = 0;
   sourceRunRetryAlreadyActive = false;
   sourceRunRetryShouldFail = false;
+  sourceChunksOverride = null;
   currentDerived = { document_id: "doc-1", document_title: "妊娠期用药共识", current_version: null, objective: null, source: null, item_count: 0, sections: [] };
 }
 
@@ -622,6 +631,8 @@ async function run() {
     assert.ok(sourceChunkRequests[0].includes("offset=0"));
     assert.equal((view.container.textContent || "").includes("第三页：治疗方案"), false, "another page's slices must not be listed");
     assert.ok(view.getByText("正在显示第 1 页的原文切片"));
+    assert.ok(view.getByText("本页共 1 条原文切片"), "a short page must explain that no second slice group exists");
+    assertAbsent(view.queryByTestId("document-source-chunk-next"), "the slice pager must not impersonate document paging when this page has one chunk group");
 
     // Typing alone must not query the backend; only the explicit search does.
     const requestsBeforeTyping = sourceChunkRequests.length;
@@ -658,6 +669,14 @@ async function run() {
     // The count is the document's, not an invention of the workspace.
     assert.equal((view.getByTestId("document-source-pdf-page").textContent || "").trim(), `第 1 页 / 共 ${REPORTED_PAGE_COUNT} 页`);
     assert.equal((view.getByTestId("document-source-pdf-prev") as HTMLButtonElement).disabled, true, "page 1 has no previous page");
+    assert.equal(renderedPdfZoom(view), "1.5", "the reading view must start larger than a full-page thumbnail");
+    fireEvent.click(view.getByTestId("document-source-pdf-zoom-out"));
+    await waitFor(() => assert.equal(renderedPdfZoom(view), "1.25"));
+    assert.equal((view.getByTestId("document-source-pdf-zoom").textContent || "").trim(), "125%");
+    fireEvent.click(view.getByTestId("document-source-pdf-zoom-fit"));
+    await waitFor(() => assert.equal(renderedPdfZoom(view), "1"));
+    fireEvent.click(view.getByTestId("document-source-pdf-zoom-in"));
+    await waitFor(() => assert.equal(renderedPdfZoom(view), "1.25"));
 
     // 下一页: the viewer and the list move together, from the top.
     const listBox = view.getByTestId("document-source-chunk-scroll");
@@ -722,6 +741,34 @@ async function run() {
     await waitFor(() => assert.ok(view.getByText("妊娠期癫痫的诊断标准与评估量表。")));
     assert.equal(view.getByTestId("document-source-workspace").getAttribute("style"), styleOnEmptyPage);
 
+    cleanup();
+  }
+
+  // A printed page can legitimately contain more than 20 source chunks. Those
+  // controls stay available, but are explicitly groups *within this page*, not
+  // a second way to turn the PDF page.
+  resetPageState();
+  sourceChunksOverride = Array.from({ length: 21 }, (_, index) => ({
+    chunk_id: `page-1-${index + 1}`,
+    page_no: 1,
+    paragraph_id: `block:page-1:window:${index + 1}`,
+    chunk_text: `第 1 页切片 ${index + 1}`,
+  }));
+  {
+    const view = render(
+      <DocumentSourceWorkspace documentId="doc-1" sourceFileId="file-1" documentTitle="妊娠期用药共识" />,
+    );
+    await waitFor(() => assert.equal(view.getAllByTestId("document-source-chunk-item").length, 20));
+    assert.equal((view.getByTestId("document-source-chunk-range").textContent || "").trim(), "本页切片第 1-20 条 / 共 21 条");
+    assert.equal((view.getByTestId("document-source-chunk-prev") as HTMLButtonElement).disabled, true);
+    assert.equal((view.getByTestId("document-source-chunk-next") as HTMLButtonElement).disabled, false);
+    assert.equal((view.getByTestId("document-source-chunk-next").textContent || "").trim(), "下一组切片");
+
+    fireEvent.click(view.getByTestId("document-source-chunk-next"));
+    await waitFor(() => assert.ok(sourceChunkRequests.at(-1)?.includes("offset=20")));
+    await waitFor(() => assert.equal((view.getByTestId("document-source-chunk-range").textContent || "").trim(), "本页切片第 21-21 条 / 共 21 条"));
+    assert.equal((view.getByTestId("document-source-chunk-prev") as HTMLButtonElement).disabled, false);
+    assert.equal((view.getByTestId("document-source-chunk-next") as HTMLButtonElement).disabled, true);
     cleanup();
   }
 
