@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   documentAnswerCopyText,
   documentAnswerEnvelopeFromMessage,
+  documentInteractionModeForContextType,
   isDocumentAnswerDataPart,
 } from "./document-grounded-chat";
 
@@ -54,6 +55,24 @@ test("copy text preserves both reviewed conclusion and verified source", () => {
   const text = documentAnswerCopyText(answer);
   assert.ok(text.includes("苯妥英钠过量时需进行心脏监测"));
   assert.ok(text.includes("完整证据原文"));
+});
+
+test("contract validation failure is never copied as document not found", () => {
+  const text = documentAnswerCopyText({
+    answer_status: "evidence_validation_failed",
+    decision_status: "contract_invalid",
+    knowledge_citations: [],
+    raw_block_matches: [],
+  });
+  assert.ok(text.includes("证据引用校验未通过"));
+  assert.equal(text.includes("未检索到足够依据"), false);
+});
+
+test("source-only document sessions keep the document answer rendering path", () => {
+  assert.equal(documentInteractionModeForContextType("document_source_qa"), "single_document_source");
+  assert.equal(documentInteractionModeForContextType("distilled_document_validation"), "single_document_validation");
+  assert.equal(documentInteractionModeForContextType("distilled_document_set_qa"), "multi_document_qa");
+  assert.equal(documentInteractionModeForContextType("ordinary_chat"), "none");
 });
 
 test("multi-document answers preserve document and version grouping", () => {

@@ -454,8 +454,19 @@ def _format_dual_layer_answer(
     answer_text = str(result.get("answer_text") or "").strip()
     clarification = str(result.get("clarifying_question") or "").strip()
     missing = str(result.get("missing_information") or "").strip()
+    decision_status = str(result.get("decision_status") or "").strip()
+    evidence_validation_failed = decision_status in {
+        "schema_invalid",
+        "model_error",
+        "contract_invalid",
+    }
     multi_document = selected_document_count is not None
-    if answerability == "partial":
+    if evidence_validation_failed:
+        answer_markdown = (
+            "已检索到候选内容，但证据引用校验未通过。"
+            "本次未生成可引用答案，请重试。"
+        )
+    elif answerability == "partial":
         answer_markdown = answer_text + (f"\n\n尚不能确定：{missing}" if missing else "")
     elif answerability == "needs_clarification":
         answer_markdown = clarification or "这个问题还需要明确具体药物或人群后才能可靠回答。"
@@ -467,7 +478,9 @@ def _format_dual_layer_answer(
         target = "当前所选文档" if multi_document else "当前文档"
         answer_markdown = f"{target}未检索到足够依据。这不代表文档一定没有相关内容；可以换一种问法，或明确具体药物和人群。"
     answer_status = str(result.get("answer_status") or "not_found_in_document")
-    if multi_document and answer_status == "not_found_in_document":
+    if evidence_validation_failed:
+        answer_status = "evidence_validation_failed"
+    elif multi_document and answer_status == "not_found_in_document":
         answer_status = "not_found_in_selected_documents"
     return {
         **result,

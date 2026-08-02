@@ -329,20 +329,20 @@ def _v2_question_unit_limit(question: str) -> int:
     return max(1, min(len(_v2_question_units(question)), 6))
 
 
-def _v2_quote_supports_question_unit(unit_text: str, exact_quote: str) -> bool:
+def _v2_quote_supports_question_unit(
+    unit_text: str,
+    exact_quote: str,
+    *,
+    source_context: str = "",
+) -> bool:
     analysis = analyze_source_grounding_text(unit_text)
-    details = score_source_grounding_text(
+    quote_details = score_source_grounding_text(
         analysis,
         exact_quote,
         coverage_floor=0.50,
     )
-    if not bool(details.get("admitted")):
-        return False
     query_anchors = {
         term.primary for term in analysis.terms if term.clinical_anchor
-    }
-    matched_anchors = {
-        term.primary for term in details.get("matched_anchors") or []
     }
     distinctive_anchors = {
         term.primary
@@ -351,11 +351,47 @@ def _v2_quote_supports_question_unit(unit_text: str, exact_quote: str) -> bool:
         and float(term.weight) >= 3.0
         and not str(term.primary).isdigit()
     }
-    return (
-        len(matched_anchors) >= min(2, max(1, len(query_anchors)))
-        and len(matched_anchors & distinctive_anchors)
-        >= min(2, len(distinctive_anchors))
+
+    def passes_anchor_floor(details: dict[str, Any]) -> bool:
+        if not bool(details.get("admitted")):
+            return False
+        matched_anchors = {
+            term.primary for term in details.get("matched_anchors") or []
+        }
+        return (
+            len(matched_anchors) >= min(2, max(1, len(query_anchors)))
+            and len(matched_anchors & distinctive_anchors)
+            >= min(2, len(distinctive_anchors))
+        )
+
+    if passes_anchor_floor(quote_details):
+        return True
+
+    # A source title may establish the scoped clinical entity while the exact
+    # extractive quote uses a document-local abbreviation (for example, ICA).
+    # It may not supply the whole answer or conceal a different user entity:
+    # the quote itself must still match the question, and the source context
+    # must add at least one distinctive clinical anchor.
+    context = canonicalize_extractive_text(source_context)
+    if not context:
+        return False
+    contextual_details = score_source_grounding_text(
+        analysis,
+        f"{context}\n{exact_quote}",
+        coverage_floor=0.50,
     )
+    if not passes_anchor_floor(contextual_details):
+        return False
+    quote_matched_anchors = {
+        term.primary for term in quote_details.get("matched_anchors") or []
+    }
+    contextual_matched_anchors = {
+        term.primary for term in contextual_details.get("matched_anchors") or []
+    }
+    context_added_distinctive = (
+        contextual_matched_anchors - quote_matched_anchors
+    ) & distinctive_anchors
+    return bool(quote_matched_anchors) and bool(context_added_distinctive)
 
 
 def _v2_constrained_response_schema(
@@ -1390,6 +1426,7 @@ def assess_answerability_v2(
                 if not _v2_quote_supports_question_unit(
                     unit_text,
                     support.exact_quote,
+                    source_context=str(candidate.get("doc_title") or ""),
                 ):
                     raise ValueError("quote_not_relevant_to_question_unit")
                 group = claim_groups.setdefault(

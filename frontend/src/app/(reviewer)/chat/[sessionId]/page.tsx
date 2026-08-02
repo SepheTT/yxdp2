@@ -27,7 +27,7 @@ import {
   type PendingFirstTurn,
 } from "@/components/chat/first-turn";
 import { DocumentSetPickerDialog } from "@/components/document-distillation/DocumentSetPickerDialog";
-import type { DocumentInteractionMode } from "@/lib/document-grounded-chat";
+import { documentInteractionModeForContextType } from "@/lib/document-grounded-chat";
 
 export default function ChatSessionPage() {
   const params = useParams();
@@ -171,11 +171,7 @@ export default function ChatSessionPage() {
     try { documentContext = JSON.parse(session.document_context_json) as Record<string, unknown>; } catch { documentContext = null; }
   }
   const contextType = String(documentContext?.context_type || "");
-  const documentInteractionMode: DocumentInteractionMode = contextType === "distilled_document_validation"
-    ? "single_document_validation"
-    : contextType === "distilled_document_set_qa"
-      ? "multi_document_qa"
-      : "none";
+  const documentInteractionMode = documentInteractionModeForContextType(contextType);
   const pinnedDocument = documentInteractionMode === "single_document_validation"
     ? documents.find((item) => item.document_id === documentContext?.document_id)
     : null;

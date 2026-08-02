@@ -18,6 +18,7 @@ import { getDocumentChatSource, setDocumentChatFeedback } from "@/lib/api";
 import {
   DOCUMENT_FEEDBACK_ISSUES,
   documentAnswerCopyText,
+  documentAnswerFailureText,
   type DocumentAnswerEnvelope,
   type DocumentFeedbackState,
   type DocumentRawMatch,
@@ -327,12 +328,23 @@ export function DocumentGroundedAnswerCard({
   feedbackCaseHrefBase?: string;
 }) {
   const { answer } = envelope;
-  const modern = Boolean(answer.answerability || answer.answer_text || answer.evidence_tier);
+  const failureText = documentAnswerFailureText(answer);
+  const evidenceValidationFailed = Boolean(failureText);
+  const modern = Boolean(
+    evidenceValidationFailed
+    || answer.answerability
+    || answer.answer_text
+    || answer.evidence_tier,
+  );
   const approved = !modern && answer.answer_status === "covered_by_approved_knowledge";
   const multiApproved = answer.answer_status === "covered_by_approved_multi_document_knowledge";
   const gap = !modern && answer.answer_status === "possible_distillation_gap";
   const heading = modern
-    ? answer.answer_status === "partial"
+    ? evidenceValidationFailed
+      ? answer.decision_status === "contract_invalid"
+        ? "证据引用校验失败"
+        : "回答生成未完成"
+      : answer.answer_status === "partial"
       ? "文档只能回答部分内容"
       : answer.answer_status === "needs_clarification"
         ? "需要进一步明确"
@@ -356,7 +368,9 @@ export function DocumentGroundedAnswerCard({
         : answer.answer_status === "not_found_in_selected_documents"
           ? "所选文档暂未检索到依据"
           : "文档内暂未检索到依据";
-  const headerTone = approved || multiApproved || answer.evidence_tier === "approved_knowledge"
+  const headerTone = evidenceValidationFailed
+    ? "text-warning-fg"
+    : approved || multiApproved || answer.evidence_tier === "approved_knowledge"
     ? "text-success-fg"
     : gap || answer.evidence_tier === "source_document"
       ? "text-primary"
@@ -374,14 +388,16 @@ export function DocumentGroundedAnswerCard({
         {modern && answer.evidence_tier === "source_document" ? (
           <span className="text-xs text-muted-foreground">尚未整理为已审核知识</span>
         ) : null}
-        {(approved || multiApproved || modern) && answer.evidence_tier !== "none" ? (
+        {!evidenceValidationFailed && (approved || multiApproved || modern) && answer.evidence_tier !== "none" ? (
           <span className="text-xs text-muted-foreground">不替代患者个体化临床判断。</span>
         ) : null}
       </div>
 
       {modern ? (
         <div className="mt-3">
-          {answer.answer_text ? (
+          {failureText ? (
+            <p className="text-sm leading-7 text-warning-fg">{failureText}</p>
+          ) : answer.answer_text ? (
             <p className="whitespace-pre-wrap text-[15px] leading-7 text-foreground">{answer.answer_text}</p>
           ) : answer.answer_status === "needs_clarification" && answer.clarifying_question ? (
             <p className="text-[15px] leading-7 text-foreground">{answer.clarifying_question}</p>

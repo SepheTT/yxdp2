@@ -1148,6 +1148,74 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             "quote_not_relevant_to_question_unit",
         )
 
+    def test_v2_accepts_document_title_scope_for_a_distinctive_entity(self) -> None:
+        quote = "ICA 的诊断依赖于对患者易感因素、临床表现及化验检查的全面评估。"
+        decision, _meta = assess_answerability_v2(
+            question="颅内曲霉菌病相关的诊断内容",
+            candidates=[{
+                "candidate_id": "ica-diagnosis",
+                "evidence_tier": "source_document",
+                "doc_title": "颅内曲霉菌病诊治中国专家共识",
+                "text": quote,
+            }],
+            call_fn=lambda _context: (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{
+                            "candidate_id": "ica-diagnosis",
+                            "exact_quote": quote,
+                        }],
+                    }],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            ),
+        )
+
+        self.assertEqual(decision["decision_status"], "ok")
+        self.assertEqual(decision["answerability"], "direct")
+        self.assertEqual(decision["resolved_claims"][0]["text"], quote)
+
+    def test_v2_document_title_scope_does_not_hide_an_unmatched_entity(self) -> None:
+        quote = "ICA 的诊断依赖于对患者易感因素、临床表现及化验检查的全面评估。"
+        decision, _meta = assess_answerability_v2(
+            question="颅内曲霉素相关的诊断内容",
+            candidates=[{
+                "candidate_id": "ica-diagnosis",
+                "evidence_tier": "source_document",
+                "doc_title": "颅内曲霉菌病诊治中国专家共识",
+                "text": quote,
+            }],
+            call_fn=lambda _context: (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{
+                            "candidate_id": "ica-diagnosis",
+                            "exact_quote": quote,
+                        }],
+                    }],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            ),
+        )
+
+        self.assertEqual(decision["decision_status"], "contract_invalid")
+        self.assertEqual(
+            decision["audit"]["validation_error_kind"],
+            "quote_not_relevant_to_question_unit",
+        )
+
     def test_v2_rejects_incomplete_multi_question_unit_coverage(self) -> None:
         quote = "奥美拉唑静滴可使用100mL 5%葡萄糖。"
         decision, _meta = assess_answerability_v2(

@@ -214,6 +214,25 @@ async function run() {
     assert.equal(view.queryByText("查看依据"), null);
   });
 
+  await test("contract validation failure is distinct from document not found", () => {
+    const validationFailure: Envelope = {
+      messageId: "assistant-validation-failure-1",
+      answer: {
+        answer_status: "evidence_validation_failed",
+        decision_status: "contract_invalid",
+        knowledge_citations: [],
+        raw_block_matches: [],
+      },
+    };
+    const view = render(
+      <DocumentGroundedAnswerCard sessionId="session-1" envelope={validationFailure} />,
+    );
+    assert.ok(view.getByText("证据引用校验失败"));
+    assert.ok(view.getByText(/证据引用校验未通过/));
+    assert.equal(view.queryByText(/未检索到足够依据/), null);
+    assert.equal(view.queryByText(/不替代患者个体化临床判断/), null);
+  });
+
   await test("multi-document answers stay grouped and never expose validation feedback or source reload", () => {
     const multi: Envelope = {
       messageId: "assistant-multi-1",
