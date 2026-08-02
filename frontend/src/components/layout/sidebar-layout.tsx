@@ -8,14 +8,34 @@ import { getFeatureFlagsResult } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { cn } from '@/lib/utils'
 
+export type SidebarShellVariant = 'standard' | 'workspace'
+
 /**
  * Client Component wrapper that provides the sidebar context.
  * Needed because SidebarProvider uses React hooks, but layout.tsx is a Server Component.
+ *
+ * `workspace` is the full-width variant used by 资料库 and 文档知识任务: the same
+ * navigation, but collapsed by default and pulled out as a drawer, so a
+ * three-pane page gets the whole viewport. It is *not* "no navigation" — the
+ * header's SidebarTrigger still opens the identical AppSidebar.
  */
-export function SidebarLayout({ children }: { children: React.ReactNode }) {
+export function SidebarLayout({
+  children,
+  variant = 'standard',
+  /** Route identity. Re-entering a workspace route re-collapses the drawer. */
+  routeKey,
+}: {
+  children: React.ReactNode
+  variant?: SidebarShellVariant
+  routeKey?: string
+}) {
   const { user } = useAuth()
   const [productShellEnabled, setProductShellEnabled] = useState(false)
   const [chatEnabled, setChatEnabled] = useState(false)
+  // Workspace routes own their open state instead of reading the cookie.
+  // `defaultOpen` alone is not enough: the existing `sidebar_state=true` cookie
+  // would override it, and the page would load with the dark rail expanded.
+  const [workspaceOpen, setWorkspaceOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -28,14 +48,25 @@ export function SidebarLayout({ children }: { children: React.ReactNode }) {
     return () => { active = false }
   }, [])
 
+  // Every entry into a workspace route starts collapsed, including a move from
+  // 资料库 to 文档知识任务 while the drawer happened to be open.
+  useEffect(() => {
+    if (variant === 'workspace') setWorkspaceOpen(false)
+  }, [variant, routeKey])
+
   const mobileNavEnabled = Boolean(
     productShellEnabled
     && user?.access_profile !== 'chat_first'
     && user?.role !== 'admin'
   )
+  const isWorkspace = variant === 'workspace'
   return (
-    <SidebarProvider>
-      <AppSidebar />
+    <SidebarProvider
+      {...(isWorkspace
+        ? { open: workspaceOpen, onOpenChange: setWorkspaceOpen, defaultOpen: false, persistState: false }
+        : {})}
+    >
+      <AppSidebar {...(isWorkspace ? { collapsible: 'offcanvas' as const } : {})} />
       <SidebarInset className={cn(mobileNavEnabled && 'pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0')}>
         {children}
       </SidebarInset>

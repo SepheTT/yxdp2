@@ -29,7 +29,11 @@ import { useAuth } from "@/lib/auth-context";
 import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
 import { DocumentSourceChunkDrawer } from "@/components/document-distillation/DocumentSourceChunkDrawer";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
-import { getStorageBackendLabel, getStorageStatusMeta } from "@/components/library/storage-status";
+import {
+  getFileAvailabilityLabel,
+  getStorageBackendLabel,
+  getStorageStatusMeta,
+} from "@/components/library/storage-status";
 import {
   DOCUMENT_SOURCE_RUN_POLL_DEADLINE_MS,
   DOCUMENT_SOURCE_RUN_POLL_INTERVAL_MS,
@@ -79,10 +83,30 @@ type FileDetailPanelProps = {
     action: DocumentKnowledgeFileAction,
     refs: FileReferences | null,
   ) => void;
+  /** 问答 on this document's 原文. Only offered while the knowledge can answer. */
+  onAskDocument?: (documentId: string) => void;
+  /** 按目标整理: the single-document workbench with a one-shot new-target intent. */
+  onOrganizeByTarget?: (documentId: string) => void;
+  askDocumentBusy?: boolean;
 };
 
 /** Source formats the document pipeline can parse. */
 const SOURCE_EXTENSIONS = [".pdf", ".docx", ".md", ".txt"];
+
+/** 文档知识 availability, as one badge. Mirrors the file table's first line. */
+const KNOWLEDGE_BADGE_LABEL: Record<string, string> = {
+  none: "未建立",
+  building: "构建中",
+  available: "可用",
+  failed: "需要处理",
+};
+
+const KNOWLEDGE_BADGE_VARIANT: Record<string, "secondary" | "info" | "success" | "warning"> = {
+  none: "secondary",
+  building: "info",
+  available: "success",
+  failed: "warning",
+};
 
 const PARSE_STRATEGY_LABELS: Record<string, string> = {
   fast: "快速文本解析",
@@ -114,6 +138,9 @@ export default function FileDetailPanel({
   onClose,
   onFileChanged,
   onOpenDocumentKnowledge,
+  onAskDocument,
+  onOrganizeByTarget,
+  askDocumentBusy = false,
 }: FileDetailPanelProps) {
   const { user } = useAuth();
   const [refs, setRefs] = useState<FileReferences | null>(null);
@@ -453,6 +480,9 @@ export default function FileDetailPanel({
   // parsed, sliced and answerable.
   const showLibraryIndexFacts = !isDocumentKnowledgeSourceFile;
   const storageMeta = getStorageStatusMeta(file);
+  // The same single sentence the file table's 状态 column shows, so the row and
+  // the detail can never disagree about whether a file is usable.
+  const fileAvailability = getFileAvailabilityLabel(file);
 
   // 文档知识 is admin-only and only meaningful for one's own active source files.
   const documentKnowledgeSupported = SOURCE_EXTENSIONS.some((ext) =>
@@ -485,7 +515,14 @@ export default function FileDetailPanel({
   const knowledgeHint =
     knowledgeAction?.hint
     ?? (knowledgeStatus === "ready" ? "原文已处理，可用于问答和按目标整理。" : undefined);
-  const knowledgeDocumentId = refs?.document_knowledge_document_id ?? null;
+  const knowledgeDocumentId =
+    refs?.document_knowledge_document_id ?? file.document_knowledge_summary?.document_id ?? null;
+  // Server-resolved answerability of the *document knowledge*. This is the one
+  // positive gate for 问答 / 查看文档知识 / 按目标整理: all three fail on click for a
+  // document that cannot answer, so they are offered only on `available` — never
+  // merely on the absence of a failure.
+  const knowledgeAvailability = file.document_knowledge_summary?.availability ?? "none";
+  const knowledgeReady = knowledgeAvailability === "available" && !!knowledgeDocumentId;
   // Disabled while the POST is in flight *and* while a submitted recovery is
   // still converging: repeated `recoverable_run/needs_verification` reads are the
   // normal waiting state, not an invitation to submit again.
@@ -516,6 +553,360 @@ export default function FileDetailPanel({
         </Button>
       </div>
 
+      {/* ── 1. 可用性摘要 ─────────────────────────────────────────────
+          What this file is good for right now, and — when 文档知识 is not yet
+          answerable — the one action that moves it forward. The 原文 recovery
+          feedback lives here too: a submitted recovery is a waiting state on
+          *this* file, not a toast that disappears. */}
+      <div className="file-detail-summary" data-testid="file-detail-availability-summary">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={fileAvailability.tone} className="text-badge px-1.5 py-0 h-5" data-testid="file-availability-badge">
+            {fileAvailability.label}
+          </Badge>
+          {showDocumentKnowledge ? (
+            <Badge
+              variant={KNOWLEDGE_BADGE_VARIANT[knowledgeAvailability] ?? "secondary"}
+              className="text-badge px-1.5 py-0 h-5"
+              data-testid="file-detail-knowledge-badge"
+            >
+              文档知识：{KNOWLEDGE_BADGE_LABEL[knowledgeAvailability] ?? "未建立"}
+            </Badge>
+          ) : null}
+        </div>
+        <p className="text-xs leading-5 text-muted-foreground">{fileAvailability.detail}</p>
+        {showDocumentKnowledge ? (
+          <div className="flex flex-col gap-2" data-testid="document-knowledge-section">
+            {loadingRefs || !knowledgeAction ? (
+              <span className="text-muted-foreground text-caption-light">正在确认关联…</span>
+            ) : knowledgeReady ? (
+              knowledgeHint ? (
+                <div className="text-xs leading-5 text-muted-foreground">{knowledgeHint}</div>
+              ) : null
+            ) : (
+              <>
+                {/* building / failed / none: only the action that can actually
+                    succeed. 问答 and 按目标整理 are deliberately absent — both
+                    error on click for a document that cannot answer. */}
+                <Button
+                  variant={knowledgeAction.kind === "create" ? "default" : "outline"}
+                  size="sm"
+                  className="w-full"
+                  disabled={knowledgeAction.disabled || documentKnowledgeActionBusy}
+                  data-testid="document-knowledge-action"
+                  data-action-kind={knowledgeAction.kind}
+                  onClick={() => handleDocumentKnowledgeAction(knowledgeAction)}
+                >
+                  {actionLoading === "document-source-run-retry" ? (
+                    <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+                  ) : null}
+                  {knowledgeAction.label}
+                </Button>
+                {knowledgeHint ? (
+                  <div className="text-xs leading-5 text-muted-foreground">{knowledgeHint}</div>
+                ) : null}
+              </>
+            )}
+            {sourceRunPending ? (
+              <div
+                className="text-xs leading-5 text-muted-foreground"
+                data-testid="document-source-run-pending"
+              >
+                正在等待原文处理完成，页面会自动刷新状态。
+              </div>
+            ) : null}
+            {sourceRunNotice ? (
+              <div
+                className="text-xs leading-5 text-muted-foreground"
+                data-testid="document-source-run-notice"
+              >
+                {sourceRunNotice}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {/* ── 2. 查看 ─────────────────────────────────────────────────── */}
+      <div className="file-detail-section">
+        <div className="file-detail-section-title">查看</div>
+        <div className="flex flex-col gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            disabled={!sourceFileAvailable}
+            onClick={() => setPreviewOpen(true)}
+          >
+            <Eye className="mr-2 h-4 w-4" />
+            预览
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            disabled={!sourceFileAvailable || actionLoading === "download"}
+            onClick={() => void handleDownload()}
+          >
+            {actionLoading === "download" ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
+            下载原文件
+          </Button>
+          {showLibraryIndexFacts ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start text-muted-foreground"
+                disabled={!chunkPreviewAvailable}
+                onClick={() => setChunkPreviewOpen(true)}
+              >
+                <Eye className="mr-2 h-4 w-4" />
+                查看资料库索引切片
+              </Button>
+              <div className="text-xs leading-5 text-muted-foreground">
+                这里展示资料库通用索引切片；文档问答和按目标整理使用文档知识的原文处理结果。
+              </div>
+            </>
+          ) : null}
+          {sourceChunksAvailable ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start text-muted-foreground"
+                data-testid="document-source-chunks-action"
+                onClick={() => setSourceChunksOpen(true)}
+              >
+                <Eye className="mr-2 h-4 w-4" />
+                查看原文切片
+              </Button>
+              <div className="text-xs leading-5 text-muted-foreground">
+                原文切片是文档问答的基础；知识摘要是在原文之上的可选整理结果。
+              </div>
+            </>
+          ) : null}
+          {sourceFileKnownUnavailable ? (
+            <div className="text-xs leading-5 text-muted-foreground">
+              {file.stored_file_error === "FILE_PROBE_FAILED"
+                ? "当前环境暂时无法确认原始文件状态，可能是权限、挂载或文件系统异常；请先处理存储环境问题后再预览或下载。"
+                : file.stored_file_error
+                  ? "这条记录仍依赖旧路径引用或缺少 storage_key，strict 模式下暂时不能直接预览或下载原文件。"
+                  : "这条记录的原始文件已不在本地磁盘，当前只能保留元信息，无法预览或下载。"}
+            </div>
+          ) : null}
+          {showLibraryIndexFacts && !chunkPreviewAvailable ? (
+            <div className="text-xs leading-5 text-muted-foreground">
+              该文件还没有建立资料库索引，暂时不能查看资料库索引切片。
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* ── 3. 文档知识 ─────────────────────────────────────────────── */}
+      {showDocumentKnowledge && knowledgeReady ? (
+        <div className="file-detail-section" data-testid="document-knowledge-actions">
+          <div className="file-detail-section-title">文档知识</div>
+          <div className="flex flex-col gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full"
+              disabled={askDocumentBusy}
+              data-testid="document-knowledge-ask"
+              onClick={() => onAskDocument?.(knowledgeDocumentId as string)}
+            >
+              {askDocumentBusy ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}
+              问答
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full"
+              data-testid="document-knowledge-open"
+              onClick={() => (knowledgeAction ? handleDocumentKnowledgeAction(knowledgeAction) : undefined)}
+            >
+              查看文档知识
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* ── 4. 文件操作 ─────────────────────────────────────────────── */}
+      {canWriteFile ? (
+        <div className="file-detail-section">
+          <div className="file-detail-section-title">文件操作</div>
+          <div className="flex w-full flex-col gap-2">
+            {renaming ? (
+              <div className="flex">
+                <Input
+                  className="h-7 text-xs rounded-r-none flex-1"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void handleRename();
+                  }}
+                  placeholder="新文件名"
+                />
+                <Button
+                  size="sm"
+                  className="h-7 rounded-none px-2"
+                  disabled={actionLoading === "rename"}
+                  onClick={() => void handleRename()}
+                >
+                  {actionLoading === "rename" ? <Loader2 className="h-3 w-3 animate-spin" /> : "确定"}
+                </Button>
+                <Button variant="outline" size="sm" className="h-7 rounded-l-none px-2" onClick={() => setRenaming(false)}>
+                  取消
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => { setRenaming(true); setNewName(file.original_name); }}
+              >
+                重命名
+              </Button>
+            )}
+
+            {moving ? (
+              <div className="flex">
+                <Select
+                  value={targetFolder ?? "__root__"}
+                  onValueChange={(v) => setTargetFolder(v === "__root__" ? null : v)}
+                >
+                  <SelectTrigger className="h-7 text-xs rounded-r-none flex-1">
+                    <SelectValue placeholder="选择目标文件夹" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {moveOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  size="sm"
+                  className="h-7 rounded-none px-2"
+                  disabled={actionLoading === "move"}
+                  onClick={() => void handleMove()}
+                >
+                  {actionLoading === "move" ? <Loader2 className="h-3 w-3 animate-spin" /> : "移动"}
+                </Button>
+                <Button variant="outline" size="sm" className="h-7 rounded-l-none px-2" onClick={() => setMoving(false)}>
+                  取消
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => { setMoving(true); setTargetFolder(file.folder_id); }}
+              >
+                移动到文件夹
+              </Button>
+            )}
+
+            {supportsArchive && file.lifecycle_status === "active" && (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    disabled={actionLoading === "archive"}
+                  >
+                    {actionLoading === "archive" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                    归档
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>确定归档此文件？</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      归档后文件将不会出现在默认列表中。{nonCascadeNotice}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>取消</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => void handleLifecycle("archive")}>归档</AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+            {supportsArchive && file.lifecycle_status === "archived" && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                disabled={actionLoading === "restore"}
+                onClick={() => void handleLifecycle("restore")}
+              >
+                {actionLoading === "restore" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                恢复
+              </Button>
+            )}
+
+            {file.lifecycle_status !== "deleted" && (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    className="w-full"
+                    disabled={actionLoading === "delete"}
+                  >
+                    {actionLoading === "delete" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                    删除
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>确定删除此文件？</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      删除后文件将被标记为已删除。当前引用：技能 {refs?.skill_count ?? 0}、对话 {refs?.chat_count ?? 0}、分析 {refs?.review_count ?? 0}、文档知识 {refs?.document_knowledge_count ?? 0}。{nonCascadeNotice}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>取消</AlertDialogCancel>
+                    <AlertDialogAction
+                      className="bg-destructive text-destructive-foreground hover:bg-danger-fg"
+                      onClick={() => void handleDelete()}
+                    >
+                      删除
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {/* ── 5. 底部主动作 ───────────────────────────────────────────── */}
+      {showDocumentKnowledge && knowledgeReady ? (
+        <div className="file-detail-primary-action">
+          <Button
+            variant="ghost"
+            className="w-full"
+            data-testid="document-knowledge-new-target"
+            onClick={() => onOrganizeByTarget?.(knowledgeDocumentId as string)}
+          >
+            按目标整理
+          </Button>
+        </div>
+      ) : null}
+
+      {/* ── 6. 更多元数据 ───────────────────────────────────────────── */}
+      <details className="file-detail-metadata" data-testid="file-detail-metadata">
+        <summary className="file-detail-metadata-summary">更多元数据</summary>
+        <div className="file-detail-metadata-body">
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-caption-light">
         <dt className="text-muted-foreground text-badge">文件大小</dt>
         <dd className="text-caption-light">{formatBytes(file.file_size_bytes)}</dd>
@@ -668,362 +1059,87 @@ export default function FileDetailPanel({
         <dd className="text-caption-light">{file.created_at}</dd>
       </dl>
 
-      {/* References */}
-      <div className="file-detail-section">
-        <div className="file-detail-section-title">引用统计</div>
-        {loadingRefs ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : refs ? (
-          <div className="flex gap-3 text-caption-light">
-            <span>技能: <strong>{refs.skill_count}</strong></span>
-            <span>对话: <strong>{refs.chat_count}</strong></span>
-            <span>分析: <strong>{refs.review_count}</strong></span>
+          <div className="file-detail-subsection">
+            <div className="file-detail-section-title">引用统计</div>
+            {loadingRefs ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : refs ? (
+              <div className="flex gap-3 text-caption-light">
+                <span>技能: <strong>{refs.skill_count}</strong></span>
+                <span>对话: <strong>{refs.chat_count}</strong></span>
+                <span>分析: <strong>{refs.review_count}</strong></span>
+              </div>
+            ) : (
+              <span className="text-muted-foreground text-caption-light">加载失败</span>
+            )}
           </div>
-        ) : (
-          <span className="text-muted-foreground text-caption-light">加载失败</span>
-        )}
-      </div>
 
-      {showDocumentKnowledge ? (
-        <div className="file-detail-section" data-testid="document-knowledge-section">
-          <div className="file-detail-section-title">文档知识</div>
-          {loadingRefs || !knowledgeAction ? (
-            <span className="text-muted-foreground text-caption-light">正在确认关联…</span>
-          ) : (
-            <div className="flex flex-col gap-2">
-              <Button
-                variant={knowledgeAction.kind === "create" ? "default" : "outline"}
-                size="sm"
-                className="w-full"
-                disabled={knowledgeAction.disabled || documentKnowledgeActionBusy}
-                data-testid="document-knowledge-action"
-                data-action-kind={knowledgeAction.kind}
-                onClick={() => handleDocumentKnowledgeAction(knowledgeAction)}
-              >
-                {actionLoading === "document-source-run-retry" ? (
-                  <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+          {/* Index rebuilds are technical maintenance, not everyday file
+              operations. They keep working — they simply moved in here with the
+              raw parse/index/storage facts they act on. */}
+          {canWriteFile && (supportsReprocess || supportsMineruRebuild) ? (
+            <div className="file-detail-subsection">
+              <div className="file-detail-section-title">索引维护</div>
+              <div className="flex w-full flex-col gap-2">
+                {supportsReprocess ? (
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full"
+                        disabled={actionLoading === "reprocess"}
+                      >
+                        {actionLoading === "reprocess" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                        重建资料库索引
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>确定重建资料库索引？</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          将重新解析并重建这份文件的资料库通用索引，不影响文档知识的原文处理结果。
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>取消</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => void handleReprocess()}>确定</AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 ) : null}
-                {knowledgeAction.label}
-              </Button>
-              {sourceRunPending ? (
-                <div
-                  className="text-xs leading-5 text-muted-foreground"
-                  data-testid="document-source-run-pending"
-                >
-                  正在等待原文处理完成，页面会自动刷新状态。
-                </div>
-              ) : null}
-              {sourceRunNotice ? (
-                <div
-                  className="text-xs leading-5 text-muted-foreground"
-                  data-testid="document-source-run-notice"
-                >
-                  {sourceRunNotice}
-                </div>
-              ) : null}
-              {sourceChunksAvailable ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-full"
-                  data-testid="document-source-chunks-action"
-                  onClick={() => setSourceChunksOpen(true)}
-                >
-                  <Eye className="mr-2 h-4 w-4" />
-                  查看原文切片
-                </Button>
-              ) : null}
-              {knowledgeHint ? (
-                <div className="text-xs leading-5 text-muted-foreground">
-                  {knowledgeHint}
-                </div>
-              ) : null}
-              {sourceChunksAvailable ? (
-                <div className="text-xs leading-5 text-muted-foreground">
-                  原文切片是文档问答的基础；知识摘要是在原文之上的可选整理结果。
-                </div>
-              ) : null}
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      <div className="file-detail-section">
-        <div className="file-detail-section-title">查看</div>
-        <div className="flex flex-col gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full"
-            disabled={!sourceFileAvailable}
-            onClick={() => setPreviewOpen(true)}
-          >
-            <Eye className="mr-2 h-4 w-4" />
-            预览
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full"
-            disabled={!sourceFileAvailable || actionLoading === "download"}
-            onClick={() => void handleDownload()}
-          >
-            {actionLoading === "download" ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="mr-2 h-4 w-4" />
-            )}
-            下载原文件
-          </Button>
-          {showLibraryIndexFacts ? (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full justify-start text-muted-foreground"
-                disabled={!chunkPreviewAvailable}
-                onClick={() => setChunkPreviewOpen(true)}
-              >
-                <Eye className="mr-2 h-4 w-4" />
-                查看资料库索引切片
-              </Button>
-              <div className="text-xs leading-5 text-muted-foreground">
-                这里展示资料库通用索引切片；文档问答和按目标整理使用文档知识的原文处理结果。
+                {supportsMineruRebuild ? (
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full"
+                        disabled={actionLoading === "mineru-rebuild"}
+                      >
+                        {actionLoading === "mineru-rebuild" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
+                        使用 MinerU 精确重建
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>使用 MinerU 精确重建资料库索引？</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          将以 MinerU 精确解析（表格优先）创建新的解析版本。只有结构化内容、页覆盖和投影校验全部通过后，才会切换为当前可检索版本；现有可用版本不会被提前替换。
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>取消</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => void handleMineruRebuild()}>确定重建</AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                ) : null}
               </div>
-            </>
-          ) : null}
-          {sourceFileKnownUnavailable ? (
-            <div className="text-xs leading-5 text-muted-foreground">
-              {file.stored_file_error === "FILE_PROBE_FAILED"
-                ? "当前环境暂时无法确认原始文件状态，可能是权限、挂载或文件系统异常；请先处理存储环境问题后再预览或下载。"
-                : file.stored_file_error
-                  ? "这条记录仍依赖旧路径引用或缺少 storage_key，strict 模式下暂时不能直接预览或下载原文件。"
-                  : "这条记录的原始文件已不在本地磁盘，当前只能保留元信息，无法预览或下载。"}
-            </div>
-          ) : null}
-          {showLibraryIndexFacts && !chunkPreviewAvailable ? (
-            <div className="text-xs leading-5 text-muted-foreground">
-              该文件还没有建立资料库索引，暂时不能查看资料库索引切片。
             </div>
           ) : null}
         </div>
-      </div>
-
-      {/* Actions — only shown for writable files (system=admin, user=owner) */}
-      {canWriteFile && (
-        <div className="file-detail-section">
-          <div className="file-detail-section-title">操作</div>
-          <div className="flex flex-col gap-2 w-full">
-            {/* Rename */}
-            {renaming ? (
-              <div className="flex">
-                <Input
-                  className="h-7 text-xs rounded-r-none flex-1"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void handleRename();
-                  }}
-                  placeholder="新文件名"
-                />
-                <Button
-                  size="sm"
-                  className="h-7 rounded-none px-2"
-                  disabled={actionLoading === "rename"}
-                  onClick={() => void handleRename()}
-                >
-                  {actionLoading === "rename" ? <Loader2 className="h-3 w-3 animate-spin" /> : "确定"}
-                </Button>
-                <Button variant="outline" size="sm" className="h-7 rounded-l-none px-2" onClick={() => setRenaming(false)}>
-                  取消
-                </Button>
-              </div>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => { setRenaming(true); setNewName(file.original_name); }}
-              >
-                重命名
-              </Button>
-            )}
-
-            {/* Move */}
-            {moving ? (
-              <div className="flex">
-                <Select
-                  value={targetFolder ?? "__root__"}
-                  onValueChange={(v) => setTargetFolder(v === "__root__" ? null : v)}
-                >
-                  <SelectTrigger className="h-7 text-xs rounded-r-none flex-1">
-                    <SelectValue placeholder="选择目标文件夹" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {moveOptions.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  size="sm"
-                  className="h-7 rounded-none px-2"
-                  disabled={actionLoading === "move"}
-                  onClick={() => void handleMove()}
-                >
-                  {actionLoading === "move" ? <Loader2 className="h-3 w-3 animate-spin" /> : "移动"}
-                </Button>
-                <Button variant="outline" size="sm" className="h-7 rounded-l-none px-2" onClick={() => setMoving(false)}>
-                  取消
-                </Button>
-              </div>
-            ) : (
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => { setMoving(true); setTargetFolder(file.folder_id); }}
-              >
-                移动到文件夹
-              </Button>
-            )}
-
-            {/* Archive / Restore */}
-            {supportsArchive && file.lifecycle_status === "active" && (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full"
-                    disabled={actionLoading === "archive"}
-                  >
-                    {actionLoading === "archive" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
-                    归档
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>确定归档此文件？</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      归档后文件将不会出现在默认列表中。{nonCascadeNotice}
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>取消</AlertDialogCancel>
-                    <AlertDialogAction onClick={() => void handleLifecycle("archive")}>归档</AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
-            {supportsArchive && file.lifecycle_status === "archived" && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                disabled={actionLoading === "restore"}
-                onClick={() => void handleLifecycle("restore")}
-              >
-                {actionLoading === "restore" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
-                恢复
-              </Button>
-            )}
-
-            {/* Reprocess */}
-            {supportsReprocess ? (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full"
-                    disabled={actionLoading === "reprocess"}
-                  >
-                    {actionLoading === "reprocess" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
-                    重建资料库索引
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>确定重建资料库索引？</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      将重新解析并重建这份文件的资料库通用索引，不影响文档知识的原文处理结果。
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>取消</AlertDialogCancel>
-                    <AlertDialogAction onClick={() => void handleReprocess()}>确定</AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            ) : null}
-
-            {supportsMineruRebuild ? (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="w-full"
-                    disabled={actionLoading === "mineru-rebuild"}
-                  >
-                    {actionLoading === "mineru-rebuild" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
-                    使用 MinerU 精确重建
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>使用 MinerU 精确重建资料库索引？</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      将以 MinerU 精确解析（表格优先）创建新的解析版本。只有结构化内容、页覆盖和投影校验全部通过后，才会切换为当前可检索版本；现有可用版本不会被提前替换。
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>取消</AlertDialogCancel>
-                    <AlertDialogAction onClick={() => void handleMineruRebuild()}>确定重建</AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            ) : null}
-
-            {/* Delete */}
-            {file.lifecycle_status !== "deleted" && (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    className="w-full"
-                    disabled={actionLoading === "delete"}
-                  >
-                    {actionLoading === "delete" && <Loader2 className="mr-2 h-3 w-3 animate-spin" />}
-                    删除
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>确定删除此文件？</AlertDialogTitle>
-	                <AlertDialogDescription>
-	                  删除后文件将被标记为已删除。当前引用：技能 {refs?.skill_count ?? 0}、对话 {refs?.chat_count ?? 0}、分析 {refs?.review_count ?? 0}、文档知识 {refs?.document_knowledge_count ?? 0}。{nonCascadeNotice}
-	                </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>取消</AlertDialogCancel>
-                    <AlertDialogAction
-                      className="bg-destructive text-destructive-foreground hover:bg-danger-fg"
-                      onClick={() => void handleDelete()}
-                    >
-                      删除
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
-          </div>
-        </div>
-      )}
+      </details>
 
       <LibraryFilePreviewDialog
         open={previewOpen}

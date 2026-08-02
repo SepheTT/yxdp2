@@ -51,7 +51,17 @@ export function isEmbeddedTaskListVisible(input: {
     && (input.isMobile || input.sidebarState === 'expanded')
 }
 
-export function AppSidebar() {
+export function AppSidebar({
+  collapsible = 'icon',
+}: {
+  /**
+   * How the sidebar collapses. `icon` — a permanent 48px rail — is what every
+   * standard route has always used and stays the default. The full-width
+   * workspace routes pass `offcanvas` so the collapsed state occupies no width
+   * at all and the same navigation is pulled out as a drawer instead.
+   */
+  collapsible?: 'offcanvas' | 'icon' | 'none'
+} = {}) {
   const { user, logout } = useAuth()
   const { branding } = useBranding()
   const { isMobile, setOpen, setOpenMobile, state } = useSidebar()
@@ -110,7 +120,7 @@ export function AppSidebar() {
   const brandHref = productShellEnabled && chatEnabled ? '/chat' : '/'
 
   return (
-    <Sidebar collapsible='icon'>
+    <Sidebar collapsible={collapsible}>
       <SidebarHeader>
         <div className='flex items-center gap-2 px-2 py-1.5'>
           <Link href={brandHref} className="flex min-w-0 items-center gap-2" onClick={() => setOpenMobile(false)}>

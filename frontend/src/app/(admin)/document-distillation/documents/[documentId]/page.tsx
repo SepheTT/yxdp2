@@ -74,6 +74,11 @@ export default function DocumentDistillationDocumentPage() {
   const tableId = searchParams.get("table") || undefined;
   const caseId = searchParams.get("case") || undefined;
   const itemId = searchParams.get("item") || undefined;
+  // 资料库's 按目标整理 deep link. A one-shot intent, not a mode: it opens the one
+  // existing TargetedDerivationDialog and is then stripped from the URL, so a
+  // refresh or a back navigation does not re-open the drawer.
+  const newTargetIntent = searchParams.get("intent") === "new-target";
+  const [newTargetIntentPending, setNewTargetIntentPending] = useState(newTargetIntent);
   const [detail, setDetail] = useState<DocumentWorkspaceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -321,6 +326,18 @@ export default function DocumentDistillationDocumentPage() {
     }
   }
 
+  /** Consume the one-shot intent: drop it from the URL, keep everything else. */
+  const clearNewTargetIntent = useCallback(() => {
+    setNewTargetIntentPending(false);
+    const query = new URLSearchParams(searchParams.toString());
+    if (!query.has("intent")) return;
+    query.delete("intent");
+    const suffix = query.toString();
+    router.replace(
+      `/document-distillation/documents/${encodeURIComponent(documentId)}${suffix ? `?${suffix}` : ""}`,
+    );
+  }, [documentId, router, searchParams]);
+
   /**
    * The one 新建整理目标 entry. The review page renders it in the left column
    * and only renames the trigger — same drawer, same scope preview, same
@@ -340,6 +357,8 @@ export default function DocumentDistillationDocumentPage() {
         triggerLabel={options?.triggerLabel}
         triggerVariant={options?.triggerVariant}
         triggerSize={options?.triggerSize}
+        openSignal={newTargetIntentPending}
+        onOpenSignalConsumed={clearNewTargetIntent}
         onStarted={async () => {
           setError("");
           await refresh();

@@ -457,6 +457,12 @@ require.cache[navigationPath] = {
   },
 } as never;
 
+// Next handles CSS imports; the plain tsx runner must not try to parse one.
+for (const cssPath of ["../../app/(admin)/document-distillation/tasks.css"]) {
+  const resolved = require.resolve(cssPath);
+  require.cache[resolved] = { id: resolved, filename: resolved, loaded: true, exports: {} } as never;
+}
+
 async function chooseSelectOption(trigger: HTMLElement, label: string) {
   const { fireEvent, waitFor, within } = await import("@testing-library/react");
   fireEvent.pointerDown(trigger, { button: 0, buttons: 1, ctrlKey: false, pointerType: "mouse" });
@@ -782,40 +788,45 @@ async function run() {
   assert.ok(!(currentDerived.container.textContent || "").includes("[object Object]"));
   cleanup();
 
-  // ── 文档知识任务：只有未完成工作、三个 tab、旧 filter URL 仍可用 ──
+  // ── 文档知识任务：三栏、真实分页、复合选择键、按任务类型的阶段线 ──
   const { default: DocumentKnowledgeTaskPage } = await import("../../app/(admin)/document-distillation/page");
+
+  const REVIEW_TASK = {
+    task_kind: "target",
+    document_id: "doc-review",
+    document_title: "待审核共识",
+    run_id: "run-review",
+    queue_tab: "review",
+    queue_reason: "review_pending",
+    stage: "awaiting_human_review",
+    progress_percent: 100,
+    objective_text: "目标 A",
+    updated_at: "2026-07-20T00:00:00Z",
+    created_at: "2026-07-19T02:03:00Z",
+    created_at_source: "manifest",
+  };
+  const SOURCE_TASK = {
+    task_kind: "source",
+    document_id: "doc-building",
+    document_title: "构建中的共识",
+    run_id: "run-source",
+    queue_tab: "running",
+    queue_reason: "source_building",
+    stage: "parsing",
+    progress_percent: 40,
+    objective_text: null,
+    updated_at: "2026-07-21T00:00:00Z",
+    created_at: "2026-07-21T09:15:00Z",
+    created_at_source: "manifest",
+  };
+
   listSearch = "";
   routerReplaces.length = 0;
   routerPushes.length = 0;
   // A saved-and-unchanged target and a fully answerable document produce no
   // rows at all — they belong to 资料库, not to the queue.
   workspaceListPayload = {
-    tasks: [
-      {
-        task_kind: "target",
-        document_id: "doc-review",
-        document_title: "待审核共识",
-        run_id: "run-review",
-        queue_tab: "review",
-        queue_reason: "review_pending",
-        stage: "awaiting_human_review",
-        progress_percent: 100,
-        objective_text: "目标 A",
-        updated_at: "2026-07-20T00:00:00Z",
-      },
-      {
-        task_kind: "source",
-        document_id: "doc-building",
-        document_title: "构建中的共识",
-        run_id: "run-source",
-        queue_tab: "running",
-        queue_reason: "source_building",
-        stage: "parsing",
-        progress_percent: 40,
-        objective_text: null,
-        updated_at: "2026-07-21T00:00:00Z",
-      },
-    ],
+    tasks: [REVIEW_TASK, SOURCE_TASK],
     counts: { running: 1, review: 1, attention: 0 },
     total: 2,
   };
@@ -823,20 +834,63 @@ async function run() {
   const queue = render(<DocumentKnowledgeTaskPage />);
   await waitFor(() => assert.ok(queue.getByTestId("document-task-table")));
 
+  // Three real columns, not a bare table.
+  assert.ok(queue.getByTestId("document-task-overview"), "left column: 任务概览");
+  assert.ok(queue.getByTestId("document-task-main"), "middle column: 任务列表");
+  assert.ok(queue.getByTestId("document-task-detail"), "right column: 任务详情");
+  assert.ok(queue.getByTestId("document-task-back-to-library"));
+
   // Default tab is 进行中, so only the source task shows.
   assert.ok(queue.queryByTestId("document-task-row-doc-building"), "running tab shows the building source");
   assert.equal(queue.queryByTestId("document-task-row-doc-review"), null, "a review task must not leak into 进行中");
-  assert.match(queue.getByTestId("document-task-tab-review").textContent || "", /等待审核\s*1/);
+  assert.equal(queue.getByTestId("document-task-count-review").textContent, "1");
+  assert.equal(queue.getByTestId("document-task-count-running").textContent, "1");
+  assert.equal(queue.getByTestId("document-task-count-attention").textContent, "0");
 
-  // The queue is not a document index: no search, no source filter, no 问答.
+  // The queue is not a document index: no search, no source filter, no 问答, and
+  // — as of this change — no upload entry either.
   assert.equal(queue.container.querySelector('[data-testid="document-workspace-filter-all"]'), null);
   assert.equal(queue.container.querySelector('[data-testid^="document-objective-"]'), null);
   assert.match(queue.getByTestId("document-task-table").textContent || "", /原文构建中/);
   assert.doesNotMatch(queue.getByTestId("document-task-table").textContent || "", /问这份文档/);
+  assert.doesNotMatch(queue.container.textContent || "", /上传并建立文档知识/, "intake belongs to 资料库");
   assert.ok(pollHandlers.some((entry) => entry.delay === 5000), "a running task keeps the queue refreshing");
+
+  // The first row of the tab is selected by default and its detail is real.
+  await waitFor(() => assert.ok(queue.getByTestId("document-task-detail-id")));
+  {
+    const detail = queue.getByTestId("document-task-detail");
+    assert.match(within(detail).getByTestId("document-task-detail-kind").textContent || "", /构建文档知识/);
+    assert.equal(within(detail).getByTestId("document-task-detail-id").textContent, "run-source");
+    // Real creation time, never `updated_at`.
+    const createdAt = within(detail).getByTestId("document-task-detail-created-at").textContent || "";
+    // Compact `MM/DD HH:mm`, from the manifest's own creation time.
+    assert.match(createdAt, /^\d{2}\/\d{2}\s+\d{2}:\d{2}/);
+    assert.doesNotMatch(createdAt, /文档创建时间/, "a manifest time must not be labelled a fallback");
+    // A 原文 task uses the 原文 stage model — never a spliced pipeline that runs
+    // on into 生成候选/等待审核.
+    const stages = [...within(detail).getByTestId("document-task-stages").querySelectorAll("li")]
+      .map((item) => (item.querySelector(".task-stage-label")?.textContent || "").trim());
+    assert.deepEqual(stages, ["已创建", "解析原文", "建立切片索引", "原文可用"]);
+    assert.equal(
+      within(detail).getByTestId("document-task-stage-created").getAttribute("data-stage-state"),
+      "done",
+    );
+    assert.equal(
+      within(detail).getByTestId("document-task-stage-parse").getAttribute("data-stage-state"),
+      "current",
+    );
+    assert.equal(
+      within(detail).getByTestId("document-task-stage-ready").getAttribute("data-stage-state"),
+      "waiting",
+    );
+    // 取消任务 has no safe backend contract and must not be rendered.
+    assert.doesNotMatch(detail.textContent || "", /取消任务/);
+  }
   cleanup();
 
-  // 等待审核 tab shows the review task and opens the workbench for its run.
+  // 等待审核 tab shows the review task, its own stage model, and opens the
+  // workbench for that run.
   listSearch = "tab=review";
   pollHandlers.length = 0;
   routerPushes.length = 0;
@@ -844,6 +898,16 @@ async function run() {
   await waitFor(() => assert.ok(reviewQueue.getByTestId("document-task-row-doc-review")));
   assert.equal(reviewQueue.queryByTestId("document-task-row-doc-building"), null);
   assert.match(reviewQueue.getByTestId("document-task-open-doc-review").textContent || "", /打开审核/);
+  {
+    const detail = reviewQueue.getByTestId("document-task-detail");
+    const stages = [...within(detail).getByTestId("document-task-stages").querySelectorAll("li")]
+      .map((item) => (item.querySelector(".task-stage-label")?.textContent || "").trim());
+    assert.deepEqual(stages, ["已创建", "定位范围", "生成候选结果", "等待审核", "独立保存"]);
+    assert.equal(
+      within(detail).getByTestId("document-task-stage-review").getAttribute("data-stage-state"),
+      "current",
+    );
+  }
   fireEvent.click(reviewQueue.getByTestId("document-task-open-doc-review"));
   assert.ok(
     routerPushes.some((url) => url.includes("/document-distillation/documents/doc-review") && url.includes("run=run-review")),
@@ -855,19 +919,119 @@ async function run() {
   );
   cleanup();
 
-  // The retired `?filter=running` URL still resolves to the running tab.
-  listSearch = "filter=running";
-  const legacyUrlQueue = render(<DocumentKnowledgeTaskPage />);
-  await waitFor(() => assert.ok(legacyUrlQueue.getByTestId("document-task-row-doc-building")));
-  assert.equal(legacyUrlQueue.getByTestId("document-task-tab-running").getAttribute("aria-selected"), "true");
+  // A source task with no run falls back to its document id rather than
+  // inventing an id, and its creation time is labelled as the document's.
+  listSearch = "tab=attention";
+  workspaceListPayload = {
+    tasks: [{
+      task_kind: "source",
+      document_id: "doc-norun",
+      document_title: "没有运行记录的文档",
+      run_id: null,
+      queue_tab: "attention",
+      queue_reason: "source_run_not_ready",
+      stage: "prepared",
+      progress_percent: 0,
+      objective_text: null,
+      updated_at: "2026-07-22T00:00:00Z",
+      created_at: "2026-07-01T00:00:00Z",
+      created_at_source: "document_fallback",
+    }],
+    counts: { running: 0, review: 0, attention: 1 },
+    total: 1,
+  };
+  const noRunQueue = render(<DocumentKnowledgeTaskPage />);
+  await waitFor(() => assert.ok(noRunQueue.getByTestId("document-task-row-doc-norun")));
+  assert.equal(noRunQueue.getByTestId("document-task-detail-id").textContent, "doc-norun");
+  assert.match(
+    noRunQueue.getByTestId("document-task-detail-created-at").textContent || "",
+    /文档创建时间/,
+    "a fallback creation time must say so",
+  );
+  assert.match(noRunQueue.getByTestId("document-task-open-doc-norun").textContent || "", /处理/);
   cleanup();
 
-  // Nothing unfinished → an empty queue that points back at 资料库.
+  // ── 真实前端分页：25 条 running 任务 ────────────────────────────────
+  const many = Array.from({ length: 25 }, (_unused, index) => ({
+    task_kind: "target",
+    document_id: `doc-${String(index).padStart(2, "0")}`,
+    document_title: `文档 ${index}`,
+    run_id: `run-${String(index).padStart(2, "0")}`,
+    queue_tab: "running",
+    queue_reason: "running",
+    stage: "distilling",
+    progress_percent: 10 + index,
+    objective_text: `目标 ${index}`,
+    // Descending time, so index 0 is first and index 24 is last.
+    updated_at: `2026-07-${String(25 - index).padStart(2, "0")}T00:00:00Z`,
+    created_at: `2026-07-01T00:00:00Z`,
+    created_at_source: "manifest",
+  }));
+  listSearch = "tab=running";
+  workspaceListPayload = { tasks: many, counts: { running: 25, review: 0, attention: 0 }, total: 25 };
+  pollHandlers.length = 0;
+  const paged = render(<DocumentKnowledgeTaskPage />);
+  await waitFor(() => assert.ok(paged.getByTestId("document-task-table")));
+  const rowIds = () =>
+    [...paged.getByTestId("document-task-table").querySelectorAll("tbody tr")].map((row) =>
+      row.getAttribute("data-testid"),
+    );
+  assert.equal(rowIds().length, 20, "default page size is 20");
+  assert.match(paged.getByTestId("document-task-pager").textContent || "", /共 25 条/);
+  assert.equal(paged.getByTestId("document-task-page-indicator").textContent, "1/2");
+  assert.equal((paged.getByTestId("document-task-page-prev") as HTMLButtonElement).disabled, true);
+  assert.equal((paged.getByTestId("document-task-page-next") as HTMLButtonElement).disabled, false);
+
+  fireEvent.click(paged.getByTestId("document-task-page-next"));
+  await waitFor(() => assert.equal(rowIds().length, 5));
+  assert.equal(paged.getByTestId("document-task-page-indicator").textContent, "2/2");
+  assert.equal((paged.getByTestId("document-task-page-next") as HTMLButtonElement).disabled, true);
+
+  // Selecting on page 2 and then losing that task must clamp *and* re-select,
+  // not strand the user on a page that no longer exists.
+  fireEvent.click(paged.getByTestId("document-task-row-doc-22"));
+  await waitFor(() =>
+    assert.equal(paged.getByTestId("document-task-detail-id").textContent, "run-22"),
+  );
+
+  // A silent refresh that removes the last five tasks: the page clamps to 1 and
+  // the selection moves to a task that still exists.
+  workspaceListPayload = {
+    tasks: many.slice(0, 20),
+    counts: { running: 20, review: 0, attention: 0 },
+    total: 20,
+  };
+  await act(async () => {
+    for (const entry of pollHandlers.filter((item) => item.delay === 5000)) entry.handler();
+    await Promise.resolve();
+  });
+  await waitFor(() => assert.equal(paged.getByTestId("document-task-page-indicator").textContent, "1/1"));
+  assert.notEqual(paged.getByTestId("document-task-detail-id").textContent, "run-22");
+  assert.equal(rowIds().length, 20);
+  cleanup();
+
+  // Nothing unfinished → a per-tab empty state that still keeps the three
+  // columns and points back at 资料库.
   workspaceListPayload = { tasks: [], counts: { running: 0, review: 0, attention: 0 }, total: 0 };
   listSearch = "";
   const emptyQueue = render(<DocumentKnowledgeTaskPage />);
   await waitFor(() => assert.ok(emptyQueue.getByTestId("document-task-empty")));
+  assert.match(emptyQueue.getByTestId("document-task-empty").textContent || "", /当前没有进行中的任务/);
   assert.match(emptyQueue.getByTestId("document-task-empty").textContent || "", /资料库/);
+  assert.ok(emptyQueue.getByTestId("document-task-overview"), "the left column survives an empty tab");
+  assert.ok(emptyQueue.getByTestId("document-task-detail-empty"), "so does the right one");
+  cleanup();
+
+  // The retired `?filter=running` URL still resolves to the running tab.
+  workspaceListPayload = {
+    tasks: [REVIEW_TASK, SOURCE_TASK],
+    counts: { running: 1, review: 1, attention: 0 },
+    total: 2,
+  };
+  listSearch = "filter=running";
+  const legacyUrlQueue = render(<DocumentKnowledgeTaskPage />);
+  await waitFor(() => assert.ok(legacyUrlQueue.getByTestId("document-task-row-doc-building")));
+  assert.equal(legacyUrlQueue.getByTestId("document-task-tab-running").getAttribute("aria-selected"), "true");
   cleanup();
 
   console.log("DocumentDistillationProductUx DOM test: passed");

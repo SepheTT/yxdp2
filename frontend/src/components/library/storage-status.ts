@@ -142,3 +142,37 @@ export function getStorageStatusMeta(file: StorageLike): {
 export function getStorageBadgeVariant(file: StorageLike) {
   return statusBadgeVariant(getStorageStatusMeta(file).tone);
 }
+
+type AvailabilityLike = StorageLike & Pick<LibraryFile, "lifecycle_status">;
+
+/**
+ * One user-facing sentence for the file table's 状态 column.
+ *
+ * The row used to flatten four technical tokens into one cell — `active`,
+ * `索引:success`, `源文件正常`, `本地` — which reads as debug output and is
+ * unreadable at a glance. This collapses them into the single question a person
+ * actually asks of a row: can I use this file right now?
+ *
+ * It changes *display* only. 生命周期 / 存储状态 / 索引状态 stay three independent
+ * filters, and every raw value is still shown in the detail panel's 更多元数据.
+ */
+export function getFileAvailabilityLabel(file: AvailabilityLike): {
+  label: string;
+  tone: "success" | "warning" | "danger" | "secondary";
+  detail: string;
+} {
+  if (file.lifecycle_status === "deleted") {
+    return { label: "已删除", tone: "secondary", detail: "这条记录已被标记删除，不再出现在默认列表中。" };
+  }
+  if (file.lifecycle_status === "archived") {
+    return { label: "已归档", tone: "secondary", detail: "这份文件已归档，可在生命周期筛选中查看或恢复。" };
+  }
+  const storage = getStorageStatusMeta(file);
+  if (storage.tone === "missing") {
+    return { label: "源文件缺失", tone: "danger", detail: storage.detail };
+  }
+  if (storage.tone === "warning" || storage.tone === "unknown") {
+    return { label: "待确认", tone: "warning", detail: storage.detail };
+  }
+  return { label: "可用", tone: "success", detail: storage.detail };
+}

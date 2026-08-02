@@ -114,6 +114,37 @@ export function documentDistillationStageLabel(value: string | null | undefined)
   return DOCUMENT_DISTILLATION_STAGE_LABELS[String(value || "")] || "需要检查";
 }
 
+/**
+ * A queue row's own refusal reason, in Chinese.
+ *
+ * Shared by the 文档知识任务 table and the 资料库 文档知识 column on purpose: these
+ * are the chat resolver's vocabulary, and translating them twice is how the same
+ * failed document would read "原文构建中" on one page and "整理结果索引不可用" on the
+ * other.
+ */
+const DOCUMENT_KNOWLEDGE_QUEUE_REASON_LABELS: Record<string, string> = {
+  source_building: "原文构建中",
+  source_index_failed: "原文构建失败",
+  running: "整理中",
+  prepared: "待开始",
+  review_pending: "等待审核",
+  failed: "需要处理",
+  source_run_not_ready: "原文尚未解析成功",
+  document_source_index_unavailable: "原文索引建立中",
+  distilled_document_projection_unavailable: "整理结果索引不可用",
+  distilled_version_no_consumable_items: "整理结果无可用条目",
+  distilled_version_collection_unavailable: "整理结果内容缺失",
+  distilled_version_content_hash_drift: "整理结果内容已变化",
+  distilled_version_coverage_blocked: "覆盖检查未通过",
+  probe_failed: "状态检查失败",
+};
+
+export function documentKnowledgeQueueReasonLabel(value: string | null | undefined): string {
+  const normalized = String(value || "").trim();
+  if (!normalized) return "进行中";
+  return DOCUMENT_KNOWLEDGE_QUEUE_REASON_LABELS[normalized] || normalized;
+}
+
 export function documentDistillationTaskLabel(value: string | null | undefined): string {
   const normalized = String(value || "").trim();
   if (!normalized) return "查看文档";
@@ -130,6 +161,20 @@ export function formatDocumentDistillationTime(value: string | null | undefined)
   if (!value) return "时间未知";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "时间未知" : date.toLocaleString("zh-CN", { hour12: false });
+}
+
+/** `MM/DD HH:mm` for dense table and detail rows. Same value, less width. */
+export function formatDocumentDistillationTimeCompact(value: string | null | undefined): string {
+  if (!value) return "时间未知";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "时间未知";
+  return date.toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }
 
 export type DocumentDistillationActionKind =
@@ -853,6 +898,141 @@ export function hasPollableDocumentKnowledgeTasks(
 ): boolean {
   if (tab !== "running") return false;
   return tasks.some((task) => String(task.queue_tab || "") === "running");
+}
+
+/**
+ * A task's stable identity across silent refreshes.
+ *
+ * `run_id` alone is not enough: a 原文 task may have no run at all (a document
+ * bound by a parse row, or one whose manifest is gone), and every such task would
+ * then share the key `null` and select each other. `task_kind` is part of the key
+ * because one document can hold a 原文 task *and* a target task simultaneously.
+ */
+export function documentKnowledgeTaskKey(
+  task: { task_kind?: string | null; run_id?: string | null; document_id?: string | null } | null | undefined,
+): string {
+  if (!task) return "";
+  const kind = String(task.task_kind || "");
+  const runId = String(task.run_id || "").trim();
+  return runId ? `${kind}:run:${runId}` : `${kind}:document:${String(task.document_id || "")}`;
+}
+
+/** Page sizes offered by the task table. Real options, not decoration. */
+export const DOCUMENT_KNOWLEDGE_TASK_PAGE_SIZES = [20, 50, 100] as const;
+export const DOCUMENT_KNOWLEDGE_TASK_DEFAULT_PAGE_SIZE = 20;
+
+export function documentKnowledgeTaskPageCount(total: number, pageSize: number): number {
+  const size = Math.max(1, Number(pageSize) || DOCUMENT_KNOWLEDGE_TASK_DEFAULT_PAGE_SIZE);
+  return Math.max(1, Math.ceil(Math.max(0, Number(total) || 0) / size));
+}
+
+/**
+ * Keep a page number inside the table that exists *now*.
+ *
+ * A silent refresh can finish tasks. Without clamping, the user is left staring
+ * at page 3 of a two-page table and concludes the queue is empty.
+ */
+export function clampDocumentKnowledgeTaskPage(page: number, total: number, pageSize: number): number {
+  const maxPage = documentKnowledgeTaskPageCount(total, pageSize);
+  return Math.min(Math.max(1, Math.floor(Number(page) || 1)), maxPage);
+}
+
+/** Which page the given task currently sits on, or `null` if it is gone. */
+export function documentKnowledgeTaskPageOf<T extends { task_kind?: string | null; run_id?: string | null; document_id?: string | null }>(
+  tasks: T[],
+  key: string,
+  pageSize: number,
+): number | null {
+  if (!key) return null;
+  const index = tasks.findIndex((task) => documentKnowledgeTaskKey(task) === key);
+  if (index < 0) return null;
+  const size = Math.max(1, Number(pageSize) || DOCUMENT_KNOWLEDGE_TASK_DEFAULT_PAGE_SIZE);
+  return Math.floor(index / size) + 1;
+}
+
+export type DocumentKnowledgeTaskStageState = "done" | "current" | "waiting";
+
+export type DocumentKnowledgeTaskStage = {
+  key: string;
+  label: string;
+  state: DocumentKnowledgeTaskStageState;
+  /** Only ever set for 已创建, and only from a real creation time. */
+  timestamp?: string | null;
+};
+
+/**
+ * Per-task-kind stage models.
+ *
+ * Deliberately two lists, not one pipeline. The production contract has two
+ * independent kinds of work (`task_kind=source|target`); splicing them into a
+ * single 已创建 → 解析 → 生成 → 审核 → 保存 line would render a run record that
+ * does not exist, and would imply a 原文 task is on its way to producing a target.
+ */
+const SOURCE_TASK_STAGES: Array<[string, string]> = [
+  ["created", "已创建"],
+  ["parse", "解析原文"],
+  ["index", "建立切片索引"],
+  ["ready", "原文可用"],
+];
+
+const TARGET_TASK_STAGES: Array<[string, string]> = [
+  ["created", "已创建"],
+  ["scope", "定位范围"],
+  ["candidates", "生成候选结果"],
+  ["review", "等待审核"],
+  ["saved", "独立保存"],
+];
+
+/** Which stage index a task currently occupies, from its own real state. */
+function currentSourceStageIndex(task: { stage?: string | null; queue_reason?: string | null }): number {
+  const stage = String(task.stage || "");
+  const reason = String(task.queue_reason || "");
+  if (reason === "document_source_index_unavailable" || stage === "source_index_failed") return 2;
+  if (stage === "source_ready") return 2;
+  if (stage === "prepared" || stage === "queued" || stage === "parsing") return 1;
+  // A published version that stopped being consumable leaves the source run at
+  // 原文可用 while chat still refuses: the work sits at the last stage.
+  return reason && reason !== "source_building" ? 3 : 1;
+}
+
+function currentTargetStageIndex(task: { stage?: string | null; queue_reason?: string | null }): number {
+  const stage = String(task.stage || "");
+  const reason = String(task.queue_reason || "");
+  if (reason === "review_pending" || stage === "awaiting_human_review" || stage === "staging_ready") return 3;
+  if (stage === "prepared" || reason === "prepared") return 1;
+  if (stage === "unitizing" || stage === "ingestion_gate" || stage === "queued") return 1;
+  if (stage === "distilling" || stage === "reviewer_suggestion" || stage === "validating" || stage === "parsing") return 2;
+  return 2;
+}
+
+export function documentKnowledgeTaskStages(
+  task: {
+    task_kind?: string | null;
+    stage?: string | null;
+    queue_reason?: string | null;
+    queue_tab?: string | null;
+    created_at?: string | null;
+  } | null | undefined,
+): DocumentKnowledgeTaskStage[] {
+  if (!task) return [];
+  const isSource = String(task.task_kind || "") === "source";
+  const model = isSource ? SOURCE_TASK_STAGES : TARGET_TASK_STAGES;
+  const currentIndex = isSource ? currentSourceStageIndex(task) : currentTargetStageIndex(task);
+  return model.map(([key, label], index) => ({
+    key,
+    label,
+    state: index < currentIndex ? "done" : index === currentIndex ? "current" : "waiting",
+    // 已创建 is the only stage with a recorded time. Stamping the others with
+    // `updated_at` would invent per-stage events the pipeline never wrote.
+    timestamp: key === "created" ? task.created_at ?? null : null,
+  }));
+}
+
+/** The action label a task's tab implies. */
+export function documentKnowledgeTaskActionLabel(tab: string | null | undefined): string {
+  if (tab === "review") return "打开审核";
+  if (tab === "attention") return "处理";
+  return "查看进度";
 }
 
 /** Progress copy for one derivation run, from real counters only. */
