@@ -13,8 +13,10 @@ type SourcePdfCanvasProps = {
   url: string;
   /** The single page to render. The app owns it; nothing here changes it. */
   pageNumber: number;
-  /** Fit height in CSS pixels; the page is scaled to it. */
+  /** Base fit height in CSS pixels; the page is scaled from it. */
   fitHeight: number;
+  /** App-owned zoom multiplier. It never changes the selected PDF page. */
+  zoom: number;
   title: string;
   onLoadSuccess: (numPages: number) => void;
   onLoadError: (error: Error) => void;
@@ -40,6 +42,7 @@ export function SourcePdfCanvas({
   url,
   pageNumber,
   fitHeight,
+  zoom,
   title,
   onLoadSuccess,
   onLoadError,
@@ -60,7 +63,7 @@ export function SourcePdfCanvas({
     >
       <Page
         pageNumber={pageNumber}
-        height={fitHeight}
+        height={Math.round(fitHeight * zoom)}
         renderAnnotationLayer={false}
         renderTextLayer={false}
         loading={<div className="py-10 text-center text-sm text-muted-foreground">正在渲染页面…</div>}
