@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { statusBadgeVariant } from "@/lib/badge-styles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -24,9 +23,25 @@ import {
 } from "@/components/ui/table";
 import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { toast } from "sonner";
-import type { LibraryFile, LibraryFileCategory, LibraryFileQuery } from "@/lib/api";
-import { listLibraryFiles, type DocumentKnowledgeFilter } from "@/lib/api";
-import { getStorageBackendLabel, getStorageStatusMeta } from "@/components/library/storage-status";
+import type {
+  DocumentTargetActivitySummary,
+  LibraryDocumentProjection,
+  LibraryFile,
+  LibraryFileCategory,
+  LibraryFileQuery,
+} from "@/lib/api";
+import {
+  LIBRARY_PROJECTION_MAX_DOCUMENT_IDS,
+  getLibraryDocumentProjection,
+  listLibraryFiles,
+  type DocumentKnowledgeFilter,
+} from "@/lib/api";
+import {
+  libraryProjectionDocumentIds,
+  resolveLibraryDocumentKnowledgeCell,
+  type LibraryDocumentKnowledgeCell,
+} from "@/lib/library-document-knowledge-column";
+import { getFileAvailabilityLabel } from "@/components/library/storage-status";
 
 type FileTableProps = {
   category?: LibraryFileCategory;
@@ -38,6 +53,18 @@ type FileTableProps = {
   /** Seeds the 文档知识 filter from the URL so a deep link lands filtered. */
   initialDocumentKnowledge?: DocumentKnowledgeFilter;
   refreshKey: number;
+  /**
+   * Whether to request the admin-only 文档知识 projection at all.
+   *
+   * `false` for member/viewer: they must not fire a request that can only 403.
+   * The column still shows the availability the file list already returned.
+   */
+  enableDocumentKnowledgeProjection?: boolean;
+  /**
+   * The global unfinished-task counts that came back with the same projection,
+   * handed to the page so the 管理 badge does not need a second workbench scan.
+   */
+  onDocumentTaskActivity?: (activity: DocumentTargetActivitySummary | null) => void;
 };
 
 function formatBytes(bytes: number): string {
@@ -52,6 +79,74 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
+const PRIMARY_TONE_VARIANT = {
+  none: "secondary",
+  building: "info",
+  failed: "warning",
+  available: "success",
+} as const;
+
+/** One row's 文档知识 cell. Structure is fixed so the two lines never jump. */
+function DocumentKnowledgeCell({ cell }: { cell: LibraryDocumentKnowledgeCell }) {
+  return (
+    <div className="flex min-h-[38px] flex-col justify-center gap-1" data-testid="document-knowledge-cell">
+      <div className="flex items-center gap-1.5">
+        {cell.primary.tone === "none" ? (
+          <span className="text-caption-light text-muted-foreground" data-testid="document-knowledge-primary">
+            {cell.primary.label}
+          </span>
+        ) : (
+          <Badge
+            variant={PRIMARY_TONE_VARIANT[cell.primary.tone]}
+            className="text-[11px] px-1.5 py-0 h-5"
+            data-testid="document-knowledge-primary"
+          >
+            {cell.primary.label}
+          </Badge>
+        )}
+        {cell.primary.progressPercent !== null ? (
+          <span className="text-[11px] tabular-nums text-muted-foreground" data-testid="document-knowledge-primary-progress">
+            {cell.primary.progressPercent}%
+          </span>
+        ) : null}
+      </div>
+      {cell.primary.progressPercent !== null ? (
+        <div className="h-1 w-16 overflow-hidden rounded-full bg-secondary">
+          <div
+            className="h-full rounded-full bg-primary"
+            style={{ width: `${Math.min(100, cell.primary.progressPercent)}%` }}
+          />
+        </div>
+      ) : null}
+      {cell.secondary.kind === "skeleton" ? (
+        <div className="h-4 w-20 animate-pulse rounded bg-secondary" data-testid="document-knowledge-secondary-skeleton" />
+      ) : cell.secondary.kind === "empty" ? (
+        <div className="h-4" aria-hidden="true" />
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <span
+            className={cn(
+              "whitespace-nowrap text-[11px] leading-4",
+              cell.secondary.kind === "unavailable" ? "text-muted-foreground italic" : "text-muted-foreground",
+            )}
+            data-testid="document-knowledge-secondary"
+          >
+            {cell.secondary.label}
+          </span>
+          {cell.secondary.kind === "text" && cell.secondary.progressPercent !== null ? (
+            <div className="h-1 w-12 overflow-hidden rounded-full bg-secondary">
+              <div
+                className="h-full rounded-full bg-primary"
+                style={{ width: `${Math.min(100, cell.secondary.progressPercent)}%` }}
+              />
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function FileTable({
   category,
   folderId,
@@ -61,6 +156,8 @@ export default function FileTable({
   initialSearchText,
   initialDocumentKnowledge,
   refreshKey,
+  enableDocumentKnowledgeProjection = false,
+  onDocumentTaskActivity,
 }: FileTableProps) {
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [total, setTotal] = useState(0);
@@ -76,6 +173,14 @@ export default function FileTable({
   // actually resolve the document, which no client-side pass over the current
   // page could decide without breaking pagination and the count.
   const [documentKnowledgeFilter, setDocumentKnowledgeFilter] = useState<DocumentKnowledgeFilter | undefined>(initialDocumentKnowledge);
+  const [projections, setProjections] = useState<Record<string, LibraryDocumentProjection>>({});
+  const [projectionLoading, setProjectionLoading] = useState(false);
+  const [projectionFailed, setProjectionFailed] = useState(false);
+  // Incremented once per completed file load. It is what makes the projection
+  // follow the file list exactly: no request before the first page exists (which
+  // would scan the workbench twice per page load), and one request when the user
+  // presses 刷新 even though the document ids did not change.
+  const [fileLoadToken, setFileLoadToken] = useState(0);
 
   useEffect(() => {
     setSearchText(initialSearchText ?? "");
@@ -120,6 +225,7 @@ export default function FileTable({
       toast.error(err?.status === 403 ? "没有权限查看此文件夹的内容" : "加载文件列表失败");
     } finally {
       setLoading(false);
+      setFileLoadToken((token) => token + 1);
     }
   }, [page, pageSize, category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, documentKnowledgeFilter, refreshKey]);
 
@@ -132,20 +238,83 @@ export default function FileTable({
     setPage(1);
   }, [category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, documentKnowledgeFilter]);
 
+  // The document ids on *this* page, sorted so the key is stable across renders.
+  // Deliberately not derived from the selected file: selecting a row must never
+  // re-fire the projection.
+  const projectionIds = useMemo(
+    () =>
+      enableDocumentKnowledgeProjection
+        ? libraryProjectionDocumentIds(files, LIBRARY_PROJECTION_MAX_DOCUMENT_IDS)
+        : [],
+    [files, enableDocumentKnowledgeProjection],
+  );
+  const projectionKey = projectionIds.join(",");
+  const activityCallback = useRef(onDocumentTaskActivity);
+  activityCallback.current = onDocumentTaskActivity;
+
+  useEffect(() => {
+    if (!enableDocumentKnowledgeProjection) {
+      setProjections({});
+      setProjectionLoading(false);
+      setProjectionFailed(false);
+      return;
+    }
+    // Nothing has been listed yet: requesting now would walk the workbench once
+    // for the empty first render and again for the real page.
+    if (fileLoadToken === 0) return;
+    let cancelled = false;
+    setProjectionLoading(true);
+    setProjectionFailed(false);
+    void getLibraryDocumentProjection(projectionKey ? projectionKey.split(",") : [])
+      .then((result) => {
+        // A response for a page the user has already left must never overwrite
+        // the current one — that is how page 1's counts ended up on page 2.
+        if (cancelled) return;
+        setProjections(result.documents || {});
+        setProjectionLoading(false);
+        activityCallback.current?.(result.activity ?? null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // The file list, its pagination, the selection and the detail panel all
+        // keep working; only the second line of this column degrades.
+        setProjections({});
+        setProjectionLoading(false);
+        setProjectionFailed(true);
+        activityCallback.current?.(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enableDocumentKnowledgeProjection, projectionKey, fileLoadToken]);
+
   return (
     <div className="file-table-container">
       <div className="file-table-toolbar">
         <Input
           placeholder="搜索文件名"
-          className="h-8 w-[180px] text-caption-light"
+          className="h-8 w-[160px] text-caption-light"
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
         />
         <Select
+          value={documentKnowledgeFilter ?? "all"}
+          onValueChange={(v) => setDocumentKnowledgeFilter(v === "all" ? undefined : (v as DocumentKnowledgeFilter))}
+        >
+          <SelectTrigger className="h-8 w-[130px] text-caption-light" data-testid="library-document-knowledge-filter">
+            <SelectValue placeholder="文档知识" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">文档知识：全部</SelectItem>
+            <SelectItem value="available">具备文档知识</SelectItem>
+            <SelectItem value="none">未建立</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
           value={lifecycleFilter}
           onValueChange={setLifecycleFilter}
         >
-          <SelectTrigger className="h-8 w-[110px] text-caption-light">
+          <SelectTrigger className="h-8 w-[100px] text-caption-light" data-testid="library-lifecycle-filter">
             <SelectValue placeholder="生命周期" />
           </SelectTrigger>
           <SelectContent>
@@ -159,7 +328,7 @@ export default function FileTable({
           value={storageStatusFilter}
           onValueChange={setStorageStatusFilter}
         >
-          <SelectTrigger className="h-8 w-[110px] text-caption-light">
+          <SelectTrigger className="h-8 w-[100px] text-caption-light" data-testid="library-storage-filter">
             <SelectValue placeholder="源文件" />
           </SelectTrigger>
           <SelectContent>
@@ -174,7 +343,7 @@ export default function FileTable({
           value={indexFilter ?? "__all__"}
           onValueChange={(v) => setIndexFilter(v === "__all__" ? undefined : v)}
         >
-          <SelectTrigger className="h-8 w-[110px] text-caption-light">
+          <SelectTrigger className="h-8 w-[100px] text-caption-light" data-testid="library-index-filter">
             <SelectValue placeholder="索引状态" />
           </SelectTrigger>
           <SelectContent>
@@ -188,7 +357,7 @@ export default function FileTable({
           value={docTypeFilter ?? "__all__"}
           onValueChange={(v) => setDocTypeFilter(v === "__all__" ? undefined : v)}
         >
-          <SelectTrigger className="h-8 w-[110px] text-caption-light">
+          <SelectTrigger className="h-8 w-[100px] text-caption-light" data-testid="library-doc-type-filter">
             <SelectValue placeholder="文档类型" />
           </SelectTrigger>
           <SelectContent>
@@ -197,20 +366,7 @@ export default function FileTable({
             <SelectItem value="paper">医疗文献</SelectItem>
           </SelectContent>
         </Select>
-        <Select
-          value={documentKnowledgeFilter ?? "all"}
-          onValueChange={(v) => setDocumentKnowledgeFilter(v === "all" ? undefined : (v as DocumentKnowledgeFilter))}
-        >
-          <SelectTrigger className="h-8 w-[130px] text-caption-light" data-testid="library-document-knowledge-filter">
-            <SelectValue placeholder="文档知识" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">文档知识：全部</SelectItem>
-            <SelectItem value="available">具备文档知识</SelectItem>
-            <SelectItem value="none">未建立</SelectItem>
-          </SelectContent>
-        </Select>
-        <Button variant="outline" size="sm" onClick={() => void loadFiles()}>
+        <Button variant="outline" size="sm" className="h-8" onClick={() => void loadFiles()}>
           刷新
         </Button>
       </div>
@@ -225,72 +381,80 @@ export default function FileTable({
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto">
-            <Table className="text-caption-light min-w-[500px]">
+          <div className="file-table-scroll">
+            <Table className="text-caption-light min-w-[600px]">
               <TableHeader>
                 <TableRow>
                   <TableHead>文件名</TableHead>
-                  <TableHead className="w-[80px]">类型</TableHead>
-                  <TableHead className="w-[90px]">大小</TableHead>
-                  <TableHead className="w-[220px]">状态</TableHead>
-                  <TableHead className="w-[120px]">时间</TableHead>
+                  <TableHead className="w-[92px]">类型</TableHead>
+                  <TableHead className="w-[80px]">大小</TableHead>
+                  <TableHead className="w-[86px] whitespace-nowrap">状态</TableHead>
+                  <TableHead className="w-[124px] whitespace-nowrap">文档知识</TableHead>
+                  <TableHead className="w-[104px] whitespace-nowrap">时间</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {files.map((file) => {
-                  const storageMeta = getStorageStatusMeta(file);
+                  const availabilityLabel = getFileAvailabilityLabel(file);
+                  const documentId = file.document_knowledge_summary?.document_id || "";
+                  const cell = resolveLibraryDocumentKnowledgeCell({
+                    availability: file.document_knowledge_summary?.availability,
+                    projection: documentId ? projections[documentId] : null,
+                    projectionEnabled: enableDocumentKnowledgeProjection,
+                    projectionLoading,
+                    projectionFailed,
+                  });
                   return (
                   <TableRow
                     key={file.file_id}
+                    data-testid={`library-file-row-${file.file_id}`}
                     className={cn(
                       "cursor-pointer hover:bg-secondary",
                       file.file_id === selectedFileId && "bg-secondary"
                     )}
                     onClick={() => onSelectFile(file)}
                   >
-                    <TableCell className="max-w-[200px] truncate">
-                      <span className="cursor-pointer">
-                        {file.original_name}
+                    <TableCell className="max-w-[240px]">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate" title={file.original_name}>
+                          {file.original_name}
+                        </span>
                         {file.visibility_scope === "system" && (
-                          <Badge variant="info" className="ml-1.5 text-[10px] px-1 py-0 h-4">
+                          <Badge variant="info" className="shrink-0 text-[10px] px-1 py-0 h-4">
                             系统
                           </Badge>
                         )}
                       </span>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
                       {file.doc_type === "paper" ? (
-                        <Badge variant="accent" className="text-[11px] px-1.5 py-0 h-5">
+                        <Badge variant="accent" className="whitespace-nowrap text-[11px] px-1.5 py-0 h-5">
                           医疗文献
                         </Badge>
                       ) : (
-                        <Badge variant="secondary" className="text-[11px] px-1.5 py-0 h-5">
-                          {file.doc_type === "other" ? "通用" : file.doc_type || "-"}
-                        </Badge>
+                        <span className="text-muted-foreground">-</span>
                       )}
                     </TableCell>
-                    <TableCell>{formatBytes(file.file_size_bytes)}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        <Badge variant={statusBadgeVariant(file.lifecycle_status)} className="text-[11px] px-1.5 py-0 h-5">
-                          {file.lifecycle_status}
-                        </Badge>
-                        {file.index_status && (
-                          <Badge variant={statusBadgeVariant(file.index_status)} className="text-[11px] px-1.5 py-0 h-5">
-                            索引:{file.index_status}
-                          </Badge>
-                        )}
-                        <Badge variant={statusBadgeVariant(storageMeta.tone)} className="text-[11px] px-1.5 py-0 h-5">
-                          {storageMeta.label}
-                        </Badge>
-                        {file.storage_backend ? (
-                          <Badge variant={statusBadgeVariant(file.storage_backend)} className="text-[11px] px-1.5 py-0 h-5">
-                            {getStorageBackendLabel(file.storage_backend)}
-                          </Badge>
-                        ) : null}
-                      </div>
+                    <TableCell className="whitespace-nowrap tabular-nums">{formatBytes(file.file_size_bytes)}</TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {/* One user-facing sentence about whether the file itself is
+                          usable. The raw lifecycle / index / storage tokens are
+                          not flattened into the row any more; they remain
+                          separate *filters*, and the detail panel's 更多元数据
+                          still carries every original value. */}
+                      <Badge
+                        variant={availabilityLabel.tone}
+                        className="text-[11px] px-1.5 py-0 h-5"
+                        data-testid="library-file-status"
+                        title={availabilityLabel.detail}
+                      >
+                        {availabilityLabel.label}
+                      </Badge>
                     </TableCell>
-                    <TableCell>{formatDate(file.created_at)}</TableCell>
+                    <TableCell>
+                      <DocumentKnowledgeCell cell={cell} />
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">{formatDate(file.created_at)}</TableCell>
                   </TableRow>
                   );
                 })}

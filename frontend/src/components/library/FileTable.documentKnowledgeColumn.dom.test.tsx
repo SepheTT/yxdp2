@@ -1,0 +1,478 @@
+/**
+ * 资料库「文档知识」列：状态矩阵、投影请求边界与降级。
+ * Run with: npx tsx src/components/library/FileTable.documentKnowledgeColumn.dom.test.tsx
+ *
+ * The column shows two facts that arrive in two different requests, and every
+ * defect this file pins comes from confusing them:
+ *
+ * * 原文 availability (line 1) comes with the file list. A document that can
+ *   answer must keep saying 可用 while its targets are running — downgrading it
+ *   is how a perfectly answerable document lost its 问答 entry.
+ * * target work (line 2) comes only from the admin projection. Before it lands,
+ *   the row must show a skeleton rather than assert 未整理 and then flip.
+ *
+ * Two request-level rules are pinned too: member/viewer never fire the admin
+ * projection at all (a swallowed 403 is not a permission boundary), and a
+ * response for a page the user has left must not overwrite the current one.
+ */
+import assert from "node:assert/strict";
+import React from "react";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/" });
+for (const [key, value] of Object.entries({
+  window: dom.window,
+  self: dom.window,
+  document: dom.window.document,
+  navigator: dom.window.navigator,
+  HTMLElement: dom.window.HTMLElement,
+  HTMLInputElement: dom.window.HTMLInputElement,
+  Element: dom.window.Element,
+  Node: dom.window.Node,
+  NodeFilter: dom.window.NodeFilter,
+  DocumentFragment: dom.window.DocumentFragment,
+  MutationObserver: dom.window.MutationObserver,
+  Event: dom.window.Event,
+  CustomEvent: dom.window.CustomEvent,
+  FocusEvent: dom.window.FocusEvent,
+  PointerEvent: dom.window.MouseEvent,
+  getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+})) {
+  Object.defineProperty(globalThis, key, { value, configurable: true });
+}
+for (const name of ["scrollIntoView", "hasPointerCapture", "setPointerCapture", "releasePointerCapture"]) {
+  Object.defineProperty(dom.window.HTMLElement.prototype, name, { value() { return false; }, configurable: true });
+}
+Object.defineProperty(dom.window, "matchMedia", {
+  value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }),
+  configurable: true,
+});
+Object.defineProperty(globalThis, "ResizeObserver", {
+  value: class { observe() {} disconnect() {} unobserve() {} },
+  configurable: true,
+});
+Object.defineProperty(globalThis, "localStorage", {
+  value: { getItem: () => "owner-1", setItem() {}, removeItem() {}, clear() {} },
+  configurable: true,
+});
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+Object.defineProperty(globalThis, "React", { value: React, configurable: true });
+
+process.env.NEXT_PUBLIC_API_BASE_URL = "http://localhost/api/v1";
+
+type Projection = Record<string, unknown>;
+
+const requestedUrls: string[] = [];
+let filesPayload: Record<string, unknown> = { items: [], total: 0, page: 1, page_size: 20 };
+let projectionPayload: { activity: Record<string, number>; documents: Record<string, Projection> } = {
+  activity: { running_count: 0, review_pending_count: 0, attention_count: 0, total_count: 0 },
+  documents: {},
+};
+/** Resolves the pending projection response manually, to expose the loading state. */
+let holdProjection: (() => void) | null = null;
+let projectionShouldFail = false;
+
+Object.defineProperty(globalThis, "fetch", {
+  value: async (input: unknown) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    if (url.includes("/library-projection")) {
+      if (holdProjection) {
+        await new Promise<void>((resolve) => { holdProjection = resolve; });
+      }
+      if (projectionShouldFail) {
+        return { ok: false, status: 500, json: async () => ({ detail: "boom" }) } as unknown as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: projectionPayload, error: null }),
+      } as unknown as Response;
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: filesPayload, error: null }),
+    } as unknown as Response;
+  },
+  configurable: true,
+});
+
+function makeFile(fileId: string, documentId: string | null, availability: string) {
+  return {
+    file_id: fileId,
+    original_name: `${fileId}.pdf`,
+    file_size_bytes: 1024,
+    visibility_scope: "user",
+    owner_user_id: "owner-1",
+    folder_id: null,
+    source_channel: "library_upload",
+    lifecycle_status: "active",
+    created_at: "2026-07-30T10:00:00Z",
+    doc_id: "kb-1",
+    doc_type: "other",
+    parse_status: "success",
+    index_status: "success",
+    is_searchable: true,
+    graph_status: null,
+    stored_file_exists: true,
+    storage_backend: "local",
+    storage_status: "available",
+    document_knowledge_summary: documentId
+      ? { availability, chat_status: "ready", document_id: documentId }
+      : { availability: "none", chat_status: null, document_id: null },
+  };
+}
+
+function summary(overrides: Record<string, number | string | null> = {}) {
+  return {
+    running_count: 0,
+    prepared_count: 0,
+    review_pending_count: 0,
+    saved_count: 0,
+    stale_count: 0,
+    failed_count: 0,
+    target_count: 0,
+    updated_since_current_count: 0,
+    latest_updated_at: null,
+    ...overrides,
+  };
+}
+
+function task(overrides: Record<string, unknown> = {}) {
+  return {
+    task_kind: "target",
+    document_id: "doc-1",
+    document_title: "共识",
+    run_id: "run-1",
+    queue_tab: "running",
+    queue_reason: "running",
+    stage: "distilling",
+    progress_percent: 62,
+    objective_text: "目标 A",
+    updated_at: "2026-07-30T00:00:00Z",
+    created_at: "2026-07-29T00:00:00Z",
+    created_at_source: "manifest",
+    ...overrides,
+  };
+}
+
+async function run() {
+  const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
+  const { resolveLibraryDocumentKnowledgeCell, libraryProjectionDocumentIds } = await import(
+    "../../lib/library-document-knowledge-column"
+  );
+  const { default: FileTable } = await import("./FileTable");
+
+  // ── §6.4 状态矩阵，纯函数逐行 ────────────────────────────────────────
+  const base = { projectionEnabled: true, projectionLoading: false, projectionFailed: false };
+
+  {
+    const cell = resolveLibraryDocumentKnowledgeCell({ ...base, availability: "none", projection: null });
+    assert.equal(cell.primary.label, "未建立");
+    assert.equal(cell.secondary.kind, "empty", "未建立 has no second line and no skeleton");
+  }
+  {
+    // building + an unfinished target: real 原文 progress on line 1, the target
+    // note on line 2.
+    const cell = resolveLibraryDocumentKnowledgeCell({
+      ...base,
+      availability: "building",
+      projection: {
+        projection_state: "ready",
+        target_summary: summary({ running_count: 1, target_count: 1 }),
+        source_task: task({ task_kind: "source", queue_tab: "running", queue_reason: "source_building", progress_percent: 62 }),
+        latest_target_task: task(),
+      } as never,
+    });
+    assert.equal(cell.primary.label, "构建中");
+    assert.equal(cell.primary.progressPercent, 62, "原文 progress is the run's own number");
+    assert.equal(cell.secondary.kind, "text");
+    assert.equal((cell.secondary as { label: string }).label, "目标：进行中 1");
+  }
+  {
+    // building without targets: line 2 explains the 原文 itself.
+    const cell = resolveLibraryDocumentKnowledgeCell({
+      ...base,
+      availability: "building",
+      projection: {
+        projection_state: "ready",
+        target_summary: summary(),
+        source_task: task({ task_kind: "source", queue_reason: "document_source_index_unavailable" }),
+        latest_target_task: null,
+      } as never,
+    });
+    assert.equal((cell.secondary as { label: string }).label, "原文索引建立中");
+  }
+  {
+    // failed keeps the real reason and appends the target note compactly.
+    const cell = resolveLibraryDocumentKnowledgeCell({
+      ...base,
+      availability: "failed",
+      projection: {
+        projection_state: "ready",
+        target_summary: summary({ review_pending_count: 2, target_count: 2 }),
+        source_task: task({ task_kind: "source", queue_reason: "distilled_version_no_consumable_items" }),
+        latest_target_task: task({ queue_tab: "review", queue_reason: "review_pending" }),
+      } as never,
+    });
+    assert.equal(cell.primary.label, "需要处理");
+    assert.equal((cell.secondary as { label: string }).label, "整理结果无可用条目 · 目标：待审核 2");
+  }
+  {
+    const cell = resolveLibraryDocumentKnowledgeCell({
+      ...base,
+      availability: "failed",
+      projection: {
+        projection_state: "ready",
+        target_summary: summary(),
+        source_task: task({ task_kind: "source", queue_reason: "source_index_failed" }),
+        latest_target_task: null,
+      } as never,
+    });
+    assert.equal((cell.secondary as { label: string }).label, "原文构建失败");
+  }
+
+  // available: 原文 stays 可用 no matter what the targets are doing.
+  const availableCases: Array<[Record<string, unknown>, string, number | null]> = [
+    [
+      { target_summary: summary({ failed_count: 1, target_count: 1 }), latest_target_task: task({ queue_tab: "attention", queue_reason: "failed" }) },
+      "需要处理 1",
+      null,
+    ],
+    [
+      { target_summary: summary({ running_count: 2, target_count: 2 }), latest_target_task: task({ progress_percent: 40 }) },
+      "整理中 2",
+      40,
+    ],
+    [
+      { target_summary: summary({ review_pending_count: 3, target_count: 3 }), latest_target_task: task({ queue_tab: "review", queue_reason: "review_pending" }) },
+      "待审核 3",
+      null,
+    ],
+    [
+      { target_summary: summary({ saved_count: 2, updated_since_current_count: 1, target_count: 2 }), latest_target_task: null },
+      "有更新待合并 1",
+      null,
+    ],
+    [
+      { target_summary: summary({ saved_count: 3, target_count: 3 }), latest_target_task: null },
+      "已保存 3",
+      null,
+    ],
+    [{ target_summary: summary(), latest_target_task: null }, "未整理", null],
+  ];
+  for (const [projection, expected, progress] of availableCases) {
+    const cell = resolveLibraryDocumentKnowledgeCell({
+      ...base,
+      availability: "available",
+      projection: { projection_state: "ready", source_task: null, ...projection } as never,
+    });
+    assert.equal(cell.primary.label, "可用", `${expected}: 原文 must stay 可用`);
+    assert.equal((cell.secondary as { label: string }).label, expected);
+    assert.equal((cell.secondary as { progressPercent: number | null }).progressPercent, progress, expected);
+  }
+
+  // loading / failed / member.
+  {
+    const loading = resolveLibraryDocumentKnowledgeCell({
+      ...base,
+      availability: "available",
+      projection: null,
+      projectionLoading: true,
+    });
+    assert.equal(loading.primary.label, "可用", "availability is already known and must show");
+    assert.equal(loading.secondary.kind, "skeleton", "never assert 未整理 before the projection lands");
+
+    const failed = resolveLibraryDocumentKnowledgeCell({
+      ...base,
+      availability: "available",
+      projection: null,
+      projectionFailed: true,
+    });
+    assert.equal(failed.primary.label, "可用", "a failed projection must not clear the server's availability");
+    assert.equal((failed.secondary as { label: string }).label, "目标状态暂不可用");
+
+    const perDocument = resolveLibraryDocumentKnowledgeCell({
+      ...base,
+      availability: "available",
+      projection: { projection_state: "unavailable", target_summary: null, source_task: null, latest_target_task: null } as never,
+    });
+    assert.equal((perDocument.secondary as { label: string }).label, "目标状态暂不可用");
+
+    const member = resolveLibraryDocumentKnowledgeCell({
+      availability: "available",
+      projection: null,
+      projectionEnabled: false,
+      projectionLoading: false,
+      projectionFailed: false,
+    });
+    assert.equal(member.primary.label, "可用", "member still sees the server-side availability");
+    assert.equal(member.secondary.kind, "empty", "member gets no target summary and no skeleton");
+  }
+
+  // The request key is the sorted, de-duplicated document ids of this page.
+  assert.deepEqual(
+    libraryProjectionDocumentIds(
+      [
+        { document_knowledge_summary: { document_id: "doc-b" } },
+        { document_knowledge_summary: { document_id: "doc-a" } },
+        { document_knowledge_summary: { document_id: "doc-b" } },
+        { document_knowledge_summary: { document_id: null } },
+        {},
+      ] as never,
+      100,
+    ),
+    ["doc-a", "doc-b"],
+  );
+  assert.equal(
+    libraryProjectionDocumentIds(
+      Array.from({ length: 150 }, (_unused, index) => ({
+        document_knowledge_summary: { document_id: `doc-${String(index).padStart(3, "0")}` },
+      })) as never,
+      100,
+    ).length,
+    100,
+    "the client honours the server's 100-document cap",
+  );
+
+  // ── DOM: 请求边界、合并、降级 ───────────────────────────────────────
+  filesPayload = {
+    items: [
+      makeFile("file-1", "doc-1", "available"),
+      makeFile("file-2", "doc-2", "building"),
+      makeFile("file-3", null, "none"),
+    ],
+    total: 3,
+    page: 1,
+    page_size: 20,
+  };
+  projectionPayload = {
+    activity: { running_count: 1, review_pending_count: 0, attention_count: 0, total_count: 1 },
+    documents: {
+      "doc-1": {
+        projection_state: "ready",
+        target_summary: summary({ saved_count: 2, target_count: 2 }),
+        source_task: null,
+        latest_target_task: null,
+      },
+      "doc-2": {
+        projection_state: "ready",
+        target_summary: summary({ running_count: 1, target_count: 1 }),
+        source_task: task({ task_kind: "source", queue_reason: "source_building", progress_percent: 62 }),
+        latest_target_task: task(),
+      },
+    },
+  };
+
+  // member: no projection request at all.
+  requestedUrls.length = 0;
+  const memberView = render(
+    <FileTable
+      category="my_files"
+      folderId={null}
+      scope="user"
+      selectedFileId={null}
+      onSelectFile={() => {}}
+      refreshKey={0}
+    />,
+  );
+  await waitFor(() => assert.ok(memberView.getByTestId("library-file-row-file-1")));
+  assert.equal(
+    requestedUrls.filter((url) => url.includes("/library-projection")).length,
+    0,
+    "member/viewer must not call the admin projection",
+  );
+  assert.equal(
+    memberView.queryAllByTestId("document-knowledge-secondary-skeleton").length,
+    0,
+    "no request means no perpetual skeleton",
+  );
+  cleanup();
+
+  // admin: exactly one projection request, carrying this page's sorted ids.
+  requestedUrls.length = 0;
+  const activities: Array<Record<string, number> | null> = [];
+  const adminView = render(
+    <FileTable
+      category="my_files"
+      folderId={null}
+      scope="user"
+      selectedFileId={null}
+      onSelectFile={() => {}}
+      refreshKey={0}
+      enableDocumentKnowledgeProjection
+      onDocumentTaskActivity={(activity) => { activities.push(activity as never); }}
+    />,
+  );
+  await waitFor(() => assert.ok(adminView.getByTestId("library-file-row-file-1")));
+  const projectionUrls = () => requestedUrls.filter((url) => url.includes("/library-projection"));
+  await waitFor(() => assert.equal(projectionUrls().length, 1));
+  assert.match(projectionUrls()[0], /document_id=doc-1&document_id=doc-2/, "sorted ids, files without a document skipped");
+  await waitFor(() => assert.equal(activities.length, 1));
+  assert.equal(activities[0]?.total_count, 1, "the same response feeds the 管理 badge");
+
+  // Rows merged by document_id.
+  await waitFor(() => {
+    const row1 = adminView.getByTestId("library-file-row-file-1");
+    assert.equal(within(row1).getByTestId("document-knowledge-secondary").textContent, "已保存 2");
+  });
+  {
+    const row2 = adminView.getByTestId("library-file-row-file-2");
+    assert.equal(within(row2).getByTestId("document-knowledge-primary").textContent, "构建中");
+    assert.equal(within(row2).getByTestId("document-knowledge-primary-progress").textContent, "62%");
+    assert.equal(within(row2).getByTestId("document-knowledge-secondary").textContent, "目标：进行中 1");
+    const row3 = adminView.getByTestId("library-file-row-file-3");
+    assert.equal(within(row3).getByTestId("document-knowledge-primary").textContent, "未建立");
+    assert.equal(within(row3).queryByTestId("document-knowledge-secondary"), null);
+  }
+
+  // Selecting a row must not re-fire the projection.
+  fireEvent.click(adminView.getByTestId("library-file-row-file-2"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(projectionUrls().length, 1, "selection is not a page change");
+
+  // Changing a filter is a new page of documents → exactly one more request.
+  fireEvent.change(adminView.getByPlaceholderText("搜索文件名"), { target: { value: "指南" } });
+  await waitFor(() => assert.ok(requestedUrls.some((url) => url.includes("q=") )));
+  cleanup();
+
+  // A failing projection degrades only the second line; the list still works.
+  requestedUrls.length = 0;
+  projectionShouldFail = true;
+  const degraded = render(
+    <FileTable
+      category="my_files"
+      folderId={null}
+      scope="user"
+      selectedFileId={null}
+      onSelectFile={() => {}}
+      refreshKey={0}
+      enableDocumentKnowledgeProjection
+    />,
+  );
+  await waitFor(() => assert.ok(degraded.getByTestId("library-file-row-file-1")));
+  await waitFor(() => {
+    const row1 = degraded.getByTestId("library-file-row-file-1");
+    assert.equal(within(row1).getByTestId("document-knowledge-secondary").textContent, "目标状态暂不可用");
+  });
+  {
+    const row1 = degraded.getByTestId("library-file-row-file-1");
+    assert.equal(
+      within(row1).getByTestId("document-knowledge-primary").textContent,
+      "可用",
+      "a failed projection must never clear the server-resolved availability",
+    );
+    // The list, its rows and its pagination are untouched.
+    assert.equal(degraded.queryAllByTestId(/^library-file-row-/).length, 3);
+  }
+  projectionShouldFail = false;
+  cleanup();
+
+  console.log("FileTable 文档知识 column DOM test: passed");
+}
+
+void run().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

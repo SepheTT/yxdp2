@@ -18,7 +18,10 @@ from app.services.document_distillation_pipeline import (
     redacted_status,
 )
 from app.services.document_distillation_publish_service import reviewed_decisions_hash
-from app.services.document_target_merge_service import current_version_merge_refs
+from app.services.document_target_merge_service import (
+    current_version_merge_refs,
+    current_version_merge_refs_by_document,
+)
 from app.services.document_target_result_service import (
     apply_source_anchor_rule,
     list_all_target_results,
@@ -157,6 +160,11 @@ def _read_run(run_dir: Path) -> dict[str, Any]:
         "current_scope_hash": _current_scope_hash(run_dir),
         "current_decisions_hash": _current_decisions_hash(run_dir, manifest),
         "updated_at": str(status.get("updated_at") or manifest.get("created_at") or ""),
+        # Creation time as the manifest recorded it. Deliberately *not* defaulted
+        # to `updated_at`: a task detail that shows the last touch under 创建时间
+        # is a fabricated fact, so an old manifest without the field reports
+        # nothing here and the caller falls back to the document row instead.
+        "created_at": str(manifest.get("created_at") or "") or None,
         "needs_attention": False,
     }
 
@@ -222,6 +230,7 @@ def _scan_runs(workbench_root: Path) -> list[dict[str, Any]]:
                     "decided_count": 0,
                     "accepted_count": 0,
                     "updated_at": "",
+                    "created_at": None,
                     "needs_attention": True,
                 }
             )
@@ -432,6 +441,255 @@ def _source_run_failed(source_run: dict[str, Any] | None) -> bool:
     )
 
 
+CREATED_AT_SOURCE_MANIFEST = "manifest"
+CREATED_AT_SOURCE_DOCUMENT_FALLBACK = "document_fallback"
+
+# The one place a projection may drop a single document without failing the page.
+PROJECTION_STATE_READY = "ready"
+PROJECTION_STATE_UNAVAILABLE = "unavailable"
+
+LIBRARY_PROJECTION_MAX_DOCUMENT_IDS = 100
+
+# Ordered by what a person has to do about it. A document may hold several
+# unfinished targets at once, and the library row can only name one, so 需要处理
+# outranks 等待审核 outranks 进行中 — never the other way round, which would hide
+# a failed target behind a running one.
+_LATEST_TARGET_TAB_PRIORITY = (QUEUE_TAB_ATTENTION, QUEUE_TAB_REVIEW, QUEUE_TAB_RUNNING)
+
+
+def _task_created_at(
+    run: dict[str, Any] | None, document: dict[str, Any]
+) -> tuple[str, str]:
+    """Real creation time plus where it came from.
+
+    `updated_at` is never used here. A manifest that recorded `created_at` is the
+    truth; anything else falls back to the document row and says so, because a
+    task detail claiming a creation time it does not have is exactly the kind of
+    invented fact the queue is not allowed to render.
+    """
+    manifest_created_at = str((run or {}).get("created_at") or "").strip()
+    if manifest_created_at:
+        return manifest_created_at, CREATED_AT_SOURCE_MANIFEST
+    return str(document.get("created_at") or ""), CREATED_AT_SOURCE_DOCUMENT_FALLBACK
+
+
+def _document_snapshot(
+    conn: Any,
+    document: dict[str, Any],
+    *,
+    document_runs: list[dict[str, Any]],
+    results: list[dict[str, Any]],
+    merge_refs: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """One document's queue rows and target summary, from one set of judgements.
+
+    Both `/workspace` and the library projection read this. Two implementations of
+    "is this document's 原文 a task?" would let the two surfaces disagree about the
+    same run, which is precisely the split this function exists to prevent.
+    """
+    document_id = str(document["document_id"])
+    try:
+        source_identity: dict[str, Any] | None = resolve_current_source_run(conn, document_id)
+    except ValueError:
+        source_identity = None
+
+    tasks: list[dict[str, Any]] = []
+    # 原文 is a task only while it cannot answer — judged by the same predicate
+    # the library uses for 具备文档知识, so a document cannot fall through both
+    # surfaces.
+    availability_state, availability_reason = _document_availability(conn, document_id)
+    if availability_state != "available":
+        source_run = next(
+            (row for row in document_runs if row.get("run_kind") == "source_ingest"),
+            None,
+        )
+        # The tab comes from *why* chat refused, not from the source run's own
+        # status. A published version whose collection, coverage, consumable
+        # items or KB projection went bad leaves the source run sitting at
+        # `source_ready`; deriving the tab from that would file an unactionable
+        # problem under 进行中 and have the page poll every 5s for a background
+        # job that does not exist.
+        stalled = availability_state == AVAILABILITY_FAILED or _source_run_failed(source_run)
+        created_at, created_at_source = _task_created_at(source_run, document)
+        tasks.append(
+            {
+                "task_kind": "source",
+                "document_id": document_id,
+                "document_title": document.get("title"),
+                "run_id": str((source_run or {}).get("run_id") or "") or None,
+                "queue_tab": QUEUE_TAB_ATTENTION if stalled else QUEUE_TAB_RUNNING,
+                # Carry the resolver's own reason so the row can say what is
+                # actually wrong instead of always claiming 原文构建中.
+                "queue_reason": availability_reason or ("source_index_failed" if stalled else "source_building"),
+                "stage": str((source_run or {}).get("stage") or "prepared"),
+                "progress_percent": int((source_run or {}).get("progress_percent") or 0),
+                "objective_text": None,
+                "updated_at": str((source_run or {}).get("updated_at") or document.get("updated_at") or ""),
+                "created_at": created_at,
+                "created_at_source": created_at_source,
+            }
+        )
+
+    derivations = [row for row in document_runs if row.get("run_kind") == "targeted_derivation"]
+    # Read-only: the anchor rule is applied by the single-document workspace,
+    # not here, so the queue never writes while rendering a list.
+    projection = build_document_target_projection(
+        runs=derivations,
+        results=results,
+        source=source_identity,
+        merge_refs=merge_refs,
+    )
+    for pair in projection["pairs"]:
+        tab = _queue_tab_for_target(str(pair["status"]))
+        if tab is None:
+            continue
+        run = pair["run"]
+        created_at, created_at_source = _task_created_at(run, document)
+        tasks.append(
+            {
+                "task_kind": "target",
+                "document_id": document_id,
+                "document_title": document.get("title"),
+                "run_id": str(run.get("run_id") or ""),
+                "queue_tab": tab,
+                "queue_reason": str(pair["status"]),
+                "stage": str(run.get("stage") or ""),
+                "progress_percent": int(run.get("progress_percent") or 0),
+                "objective_text": str(run.get("objective_text") or ""),
+                "updated_at": str(run.get("updated_at") or ""),
+                "created_at": created_at,
+                "created_at_source": created_at_source,
+            }
+        )
+
+    return {"tasks": tasks, "target_summary": projection["target_summary"]}
+
+
+def _workspace_snapshot(
+    conn: Any,
+    workbench_root: Path,
+    *,
+    projection_document_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """One workbench walk behind every cross-document read.
+
+    `_scan_runs` is called exactly once per request here, and the same run /
+    result / source judgements produce the public task list, the global counts and
+    — for the document ids the library asked about — their target summaries.
+
+    A single document whose projection blows up is dropped to
+    `projection_state=unavailable` *only* when it was explicitly requested. The
+    queue keeps failing loudly, because there a missing document is a missing row
+    of work, not a degraded cell in a table.
+    """
+    runs = _scan_runs(workbench_root)
+    runs_by_document: dict[str, list[dict[str, Any]]] = {}
+    for row in runs:
+        if row.get("document_id"):
+            runs_by_document.setdefault(str(row["document_id"]), []).append(row)
+
+    documents = fetch_all(
+        conn,
+        """SELECT document_id, title, source_authority, created_at, updated_at
+             FROM distilled_documents
+            WHERE status='active'
+            ORDER BY updated_at DESC, document_id""",
+    )
+    results_by_document = list_all_target_results(conn)
+    requested = [str(value) for value in dict.fromkeys(projection_document_ids or [])]
+    requested_set = set(requested)
+    # One batched read for the whole page. Per-document `current_version_merge_refs`
+    # here would be an N+1 hidden behind a table render.
+    merge_refs_by_document = (
+        current_version_merge_refs_by_document(conn, requested) if requested else {}
+    )
+
+    tasks: list[dict[str, Any]] = []
+    projections: dict[str, dict[str, Any]] = {}
+    for document in documents:
+        document_id = str(document["document_id"])
+        wanted = document_id in requested_set
+        try:
+            snapshot = _document_snapshot(
+                conn,
+                document,
+                document_runs=list(runs_by_document.get(document_id) or []),
+                results=results_by_document.get(document_id) or [],
+                merge_refs=merge_refs_by_document.get(document_id) if wanted else None,
+            )
+        except Exception:  # noqa: BLE001 - one bad document must not blank the table
+            if not wanted:
+                raise
+            projections[document_id] = {
+                "target_summary": None,
+                "source_task": None,
+                "latest_target_task": None,
+                "projection_state": PROJECTION_STATE_UNAVAILABLE,
+            }
+            continue
+        tasks.extend(snapshot["tasks"])
+        if wanted:
+            projections[document_id] = {
+                "target_summary": snapshot["target_summary"],
+                "source_task": _source_task_of(snapshot["tasks"]),
+                "latest_target_task": _latest_target_task_of(snapshot["tasks"]),
+                "projection_state": PROJECTION_STATE_READY,
+            }
+
+    tasks.sort(key=lambda row: (str(row.get("updated_at") or ""), str(row.get("run_id") or "")), reverse=True)
+    counts = {tab: sum(1 for row in tasks if row["queue_tab"] == tab) for tab in QUEUE_TABS}
+    return {
+        "tasks": tasks,
+        "counts": counts,
+        "total": len(tasks),
+        "documents": projections,
+    }
+
+
+def _source_task_of(tasks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """This document's own unfinished 原文 task, if it has one."""
+    return next((row for row in tasks if row["task_kind"] == "source"), None)
+
+
+def _latest_target_task_of(tasks: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The one unfinished target the library row is allowed to name.
+
+    Chosen from the queue's own eligibility, never re-derived: a saved target is
+    already absent from `tasks`, so it can never be dressed back up as work in
+    progress. Within the same tab, the most recently touched one wins.
+    """
+    targets = [row for row in tasks if row["task_kind"] == "target"]
+    if not targets:
+        return None
+    return min(
+        targets,
+        key=lambda row: (
+            _LATEST_TARGET_TAB_PRIORITY.index(row["queue_tab"])
+            if row["queue_tab"] in _LATEST_TARGET_TAB_PRIORITY
+            else len(_LATEST_TARGET_TAB_PRIORITY),
+            # Newest first inside a tab; string dates are ISO, so reversing the
+            # comparison is enough and no parsing is needed.
+            _descending(str(row.get("updated_at") or "")),
+            str(row.get("run_id") or ""),
+        ),
+    )
+
+
+class _descending:
+    """Sort one string field in reverse inside an otherwise ascending key."""
+
+    __slots__ = ("value",)
+
+    def __init__(self, value: str) -> None:
+        self.value = value
+
+    def __lt__(self, other: "_descending") -> bool:
+        return self.value > other.value
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _descending) and self.value == other.value
+
+
 def list_workspace_tasks(conn: Any, workbench_root: Path) -> dict[str, Any]:
     """Unfinished work only — one row per task, never per document.
 
@@ -444,97 +702,40 @@ def list_workspace_tasks(conn: Any, workbench_root: Path) -> dict[str, Any]:
     documents, so anchor drift is converged lazily by the single-document
     workspace, save-result and merge preview instead.
     """
-    runs = _scan_runs(workbench_root)
-    runs_by_document: dict[str, list[dict[str, Any]]] = {}
-    for row in runs:
-        if row.get("document_id"):
-            runs_by_document.setdefault(str(row["document_id"]), []).append(row)
+    snapshot = _workspace_snapshot(conn, workbench_root)
+    return {
+        "tasks": snapshot["tasks"],
+        "counts": snapshot["counts"],
+        "total": snapshot["total"],
+    }
 
-    documents = fetch_all(
-        conn,
-        """SELECT document_id, title, source_authority, updated_at
-             FROM distilled_documents
-            WHERE status='active'
-            ORDER BY updated_at DESC, document_id""",
-    )
-    results_by_document = list_all_target_results(conn)
-    tasks: list[dict[str, Any]] = []
 
-    for document in documents:
-        document_id = str(document["document_id"])
-        document_runs = list(runs_by_document.get(document_id) or [])
-        try:
-            source_identity: dict[str, Any] | None = resolve_current_source_run(conn, document_id)
-        except ValueError:
-            source_identity = None
+def build_library_projection(
+    conn: Any, workbench_root: Path, document_ids: list[str]
+) -> dict[str, Any]:
+    """The 资料库 file table's read-only 文档知识 column, plus the 管理 counts.
 
-        # 原文 is a task only while it cannot answer — judged by the same predicate
-        # the library uses for 具备文档知识, so a document cannot fall through both
-        # surfaces.
-        availability_state, availability_reason = _document_availability(conn, document_id)
-        if availability_state != "available":
-            source_run = next(
-                (row for row in document_runs if row.get("run_kind") == "source_ingest"),
-                None,
-            )
-            # The tab comes from *why* chat refused, not from the source run's own
-            # status. A published version whose collection, coverage, consumable
-            # items or KB projection went bad leaves the source run sitting at
-            # `source_ready`; deriving the tab from that would file an unactionable
-            # problem under 进行中 and have the page poll every 5s for a background
-            # job that does not exist.
-            stalled = availability_state == AVAILABILITY_FAILED or _source_run_failed(source_run)
-            tasks.append(
-                {
-                    "task_kind": "source",
-                    "document_id": document_id,
-                    "document_title": document.get("title"),
-                    "run_id": str((source_run or {}).get("run_id") or "") or None,
-                    "queue_tab": QUEUE_TAB_ATTENTION if stalled else QUEUE_TAB_RUNNING,
-                    # Carry the resolver's own reason so the row can say what is
-                    # actually wrong instead of always claiming 原文构建中.
-                    "queue_reason": availability_reason or ("source_index_failed" if stalled else "source_building"),
-                    "stage": str((source_run or {}).get("stage") or "prepared"),
-                    "progress_percent": int((source_run or {}).get("progress_percent") or 0),
-                    "objective_text": None,
-                    "updated_at": str((source_run or {}).get("updated_at") or document.get("updated_at") or ""),
-                }
-            )
-
-        derivations = [row for row in document_runs if row.get("run_kind") == "targeted_derivation"]
-        if not derivations:
-            continue
-        # Read-only: the anchor rule is applied by the single-document workspace,
-        # not here, so the queue never writes while rendering a list.
-        projection = build_document_target_projection(
-            runs=derivations,
-            results=results_by_document.get(document_id) or [],
-            source=source_identity,
-            merge_refs=None,
-        )
-        for pair in projection["pairs"]:
-            tab = _queue_tab_for_target(str(pair["status"]))
-            if tab is None:
-                continue
-            run = pair["run"]
-            tasks.append(
-                {
-                    "task_kind": "target",
-                    "document_id": document_id,
-                    "document_title": document.get("title"),
-                    "run_id": str(run.get("run_id") or ""),
-                    "queue_tab": tab,
-                    "queue_reason": str(pair["status"]),
-                    "stage": str(run.get("stage") or ""),
-                    "progress_percent": int(run.get("progress_percent") or 0),
-                    "objective_text": str(run.get("objective_text") or ""),
-                    "updated_at": str(run.get("updated_at") or ""),
-                }
-            )
-
-    tasks.sort(key=lambda row: (str(row.get("updated_at") or ""), str(row.get("run_id") or "")), reverse=True)
-    counts = {tab: sum(1 for row in tasks if row["queue_tab"] == tab) for tab in QUEUE_TABS}
-    return {"tasks": tasks, "counts": counts, "total": len(tasks)}
+    Deliberately payload-free: target *counts* and the two task identities the row
+    needs, never `result_items_json`, never a candidate, never a review decision.
+    A document id that is unknown, inactive or not requested simply does not
+    appear — the library never learns about a document from this endpoint that it
+    could not already see.
+    """
+    requested = [
+        str(value).strip()
+        for value in dict.fromkeys(document_ids or [])
+        if str(value or "").strip()
+    ]
+    snapshot = _workspace_snapshot(conn, workbench_root, projection_document_ids=requested)
+    return {
+        "activity": {
+            "running_count": int(snapshot["counts"].get(QUEUE_TAB_RUNNING) or 0),
+            "review_pending_count": int(snapshot["counts"].get(QUEUE_TAB_REVIEW) or 0),
+            "attention_count": int(snapshot["counts"].get(QUEUE_TAB_ATTENTION) or 0),
+            "total_count": int(snapshot.get("total") or 0),
+        },
+        "documents": snapshot["documents"],
+    }
 
 
 def scan_unfinished_task_counts(conn: Any, workbench_root: Path) -> dict[str, Any]:

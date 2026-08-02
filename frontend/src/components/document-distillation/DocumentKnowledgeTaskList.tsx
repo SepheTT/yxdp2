@@ -1,8 +1,25 @@
 "use client";
 
-import type { DocumentKnowledgeTask } from "@/lib/api";
-import { formatDocumentDistillationTime } from "@/lib/document-distillation-workbench";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, RefreshCw } from "lucide-react";
+
+import type { DocumentKnowledgeTask, DocumentKnowledgeTaskTab } from "@/lib/api";
+import {
+  DOCUMENT_KNOWLEDGE_TASK_PAGE_SIZES,
+  documentKnowledgeQueueReasonLabel,
+  documentKnowledgeTaskActionLabel,
+  documentKnowledgeTaskKey,
+  documentKnowledgeTaskPageCount,
+  formatDocumentDistillationTimeCompact,
+} from "@/lib/document-distillation-workbench";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 
 /**
  * The 文档知识任务 table: 文档名 / 当前阶段 / 进度 / 时间 / 操作.
@@ -11,110 +28,195 @@ import { Button } from "@/components/ui/button";
  * filename search, source filter or 问答 entry here, because a document that can
  * answer questions is not a task. Every row is one unfinished piece of work, so
  * a document with two unfinished targets appears twice, by design.
+ *
+ * Paging is real: the backend returns every unfinished task in one response and
+ * this table pages *within the visible tab*. A `1/1` control that can never move
+ * would be a decoration; the buttons here are disabled exactly when there is no
+ * such page.
  */
-const QUEUE_REASON_LABELS: Record<string, string> = {
-  source_building: "原文构建中",
-  source_index_failed: "原文构建失败",
-  running: "整理中",
-  prepared: "待开始",
-  review_pending: "等待审核",
-  failed: "需要处理",
-  // The queue carries the chat resolver's own refusal reason so a row can say
-  // what is actually wrong. These are its vocabulary, translated once here
-  // rather than being flattened into a generic "构建中" upstream.
-  source_run_not_ready: "原文尚未解析成功",
-  document_source_index_unavailable: "原文索引建立中",
-  distilled_document_projection_unavailable: "整理结果索引不可用",
-  distilled_version_no_consumable_items: "整理结果无可用条目",
-  distilled_version_collection_unavailable: "整理结果内容缺失",
-  distilled_version_content_hash_drift: "整理结果内容已变化",
-  distilled_version_coverage_blocked: "覆盖检查未通过",
-  probe_failed: "状态检查失败",
-};
-
-function reasonLabel(task: DocumentKnowledgeTask): string {
-  return QUEUE_REASON_LABELS[task.queue_reason] || task.queue_reason || "进行中";
-}
-
-function progressLabel(task: DocumentKnowledgeTask): string {
+function progressCell(task: DocumentKnowledgeTask) {
   const percent = Number(task.progress_percent || 0);
-  return percent > 0 ? `${percent}%` : "—";
+  if (!(percent > 0)) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="flex items-center gap-2">
+      <span className="task-progress-track">
+        <span className="task-progress-fill" style={{ width: `${Math.min(100, percent)}%` }} />
+      </span>
+      <span className="tabular-nums text-xs text-muted-foreground">{percent}%</span>
+    </span>
+  );
 }
 
 export function DocumentKnowledgeTaskList({
+  tab,
   tasks,
-  selectedRunId,
+  page,
+  pageSize,
+  selectedKey,
+  refreshing,
   onSelect,
   onOpen,
+  onPageChange,
+  onPageSizeChange,
+  onRefresh,
 }: {
+  tab: DocumentKnowledgeTaskTab;
+  /** All tasks of the visible tab, already ordered. */
   tasks: DocumentKnowledgeTask[];
-  selectedRunId?: string | null;
-  onSelect?: (runId: string | null) => void;
-  onOpen?: (task: DocumentKnowledgeTask) => void;
+  page: number;
+  pageSize: number;
+  selectedKey: string | null;
+  refreshing?: boolean;
+  onSelect: (task: DocumentKnowledgeTask) => void;
+  onOpen: (task: DocumentKnowledgeTask) => void;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
+  onRefresh: () => void;
 }) {
-  if (!tasks.length) {
-    return (
-      <div className="px-5 py-12 text-center text-sm text-muted-foreground" data-testid="document-task-empty">
-        没有未完成的任务。已完成的文档在
-        <a className="mx-1 underline" href="/library?document_knowledge=available">资料库</a>
-        中查看和使用。
-      </div>
-    );
-  }
+  const total = tasks.length;
+  const pageCount = documentKnowledgeTaskPageCount(total, pageSize);
+  const start = (page - 1) * pageSize;
+  const visible = tasks.slice(start, start + pageSize);
+  const emptyCopy = {
+    running: "当前没有进行中的任务。",
+    review: "当前没有等待审核的任务。",
+    attention: "当前没有需要处理的任务。",
+  }[tab];
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm" data-testid="document-task-table">
-        <thead className="border-b text-left text-xs text-muted-foreground border-faint">
-          <tr>
-            <th className="px-5 py-2 font-medium">文档</th>
-            <th className="px-5 py-2 font-medium">当前阶段</th>
-            <th className="px-5 py-2 font-medium">进度</th>
-            <th className="px-5 py-2 font-medium">更新时间</th>
-            <th className="px-5 py-2 font-medium">操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tasks.map((task) => {
-            const key = `${task.task_kind}:${task.run_id || task.document_id}`;
-            const selected = Boolean(task.run_id && selectedRunId === task.run_id);
-            return (
-              <tr
-                key={key}
-                data-testid={`document-task-row-${task.document_id}`}
-                data-task-kind={task.task_kind}
-                data-queue-tab={task.queue_tab}
-                aria-selected={selected}
-                className={`border-b border-faint ${selected ? "bg-muted/40" : ""}`}
-                onClick={() => onSelect?.(task.run_id ?? null)}
-              >
-                <td className="max-w-[22rem] truncate px-5 py-3">
-                  <span className="font-medium">{task.document_title || task.document_id}</span>
-                  {task.objective_text ? (
-                    <span className="ml-2 text-xs text-muted-foreground">{task.objective_text}</span>
-                  ) : null}
-                </td>
-                <td className="px-5 py-3">{reasonLabel(task)}</td>
-                <td className="px-5 py-3 tabular-nums">{progressLabel(task)}</td>
-                <td className="px-5 py-3 text-muted-foreground">{formatDocumentDistillationTime(task.updated_at)}</td>
-                <td className="px-5 py-3">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    data-testid={`document-task-open-${task.document_id}`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onOpen?.(task);
-                    }}
-                  >
-                    {task.queue_tab === "review" ? "打开审核" : "查看进度"}
-                  </Button>
-                </td>
+    <section className="task-pane task-pane--main" data-testid="document-task-main">
+      <div className="task-pane-header">
+        <div>
+          <div className="task-pane-title">任务列表</div>
+          <p className="task-pane-description">仅显示未完成任务</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={onRefresh} data-testid="document-task-refresh">
+          <RefreshCw className={cn("mr-2 size-3.5", refreshing && "animate-spin")} />
+          刷新
+        </Button>
+      </div>
+
+      {total === 0 ? (
+        <div className="task-empty" data-testid="document-task-empty">
+          {emptyCopy}已完成的文档在
+          <a className="mx-1 underline" href="/library?document_knowledge=available">资料库</a>
+          中查看和使用。
+        </div>
+      ) : (
+        <div className="task-table-scroll">
+          <table className="task-table" data-testid="document-task-table">
+            <thead>
+              <tr>
+                <th className="w-[38%]">文档名</th>
+                <th className="w-[18%]">当前阶段</th>
+                <th className="w-[18%]">进度</th>
+                <th className="w-[16%]">时间</th>
+                <th className="w-[10%]">操作</th>
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+            </thead>
+            <tbody>
+              {visible.map((task) => {
+                const key = documentKnowledgeTaskKey(task);
+                const selected = selectedKey === key;
+                return (
+                  <tr
+                    key={key}
+                    data-testid={`document-task-row-${task.document_id}`}
+                    data-task-key={key}
+                    data-task-kind={task.task_kind}
+                    data-queue-tab={task.queue_tab}
+                    aria-selected={selected}
+                    className={cn("task-row", selected && "task-row--selected")}
+                    onClick={() => onSelect(task)}
+                  >
+                    <td className="max-w-0">
+                      <span className="block truncate font-medium" title={task.document_title || task.document_id}>
+                        {task.document_title || task.document_id}
+                      </span>
+                      {task.objective_text ? (
+                        <span className="block truncate text-xs text-muted-foreground">{task.objective_text}</span>
+                      ) : null}
+                    </td>
+                    <td>{documentKnowledgeQueueReasonLabel(task.queue_reason)}</td>
+                    <td>{progressCell(task)}</td>
+                    <td className="text-muted-foreground">{formatDocumentDistillationTimeCompact(task.updated_at)}</td>
+                    <td>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-primary"
+                        data-testid={`document-task-open-${task.document_id}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpen(task);
+                        }}
+                      >
+                        {documentKnowledgeTaskActionLabel(task.queue_tab)}
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="task-pager" data-testid="document-task-pager">
+        <span className="text-sm text-muted-foreground">共 {total} 条</span>
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-muted-foreground">每页</span>
+          <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
+            <SelectTrigger className="h-8 w-[76px]" data-testid="document-task-page-size">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DOCUMENT_KNOWLEDGE_TASK_PAGE_SIZES.map((size) => (
+                <SelectItem key={size} value={String(size)}>{size}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            variant="outline" size="icon" className="size-8"
+            data-testid="document-task-page-first"
+            disabled={page <= 1}
+            aria-label="第一页"
+            onClick={() => onPageChange(1)}
+          >
+            <ChevronsLeft className="size-4" />
+          </Button>
+          <Button
+            variant="outline" size="icon" className="size-8"
+            data-testid="document-task-page-prev"
+            disabled={page <= 1}
+            aria-label="上一页"
+            onClick={() => onPageChange(page - 1)}
+          >
+            <ChevronLeft className="size-4" />
+          </Button>
+          <span className="min-w-[52px] text-center text-sm tabular-nums" data-testid="document-task-page-indicator">
+            {page}/{pageCount}
+          </span>
+          <Button
+            variant="outline" size="icon" className="size-8"
+            data-testid="document-task-page-next"
+            disabled={page >= pageCount}
+            aria-label="下一页"
+            onClick={() => onPageChange(page + 1)}
+          >
+            <ChevronRight className="size-4" />
+          </Button>
+          <Button
+            variant="outline" size="icon" className="size-8"
+            data-testid="document-task-page-last"
+            disabled={page >= pageCount}
+            aria-label="最后一页"
+            onClick={() => onPageChange(pageCount)}
+          >
+            <ChevronsRight className="size-4" />
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }

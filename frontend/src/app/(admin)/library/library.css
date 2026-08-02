@@ -1,74 +1,50 @@
 /* ─── Library Page Layout ─────────────────────────────────────────── */
 
-.library-hero {
+/*
+ * One compact row: 标题 + 来源 tabs on the left, 管理 + 上传文件 on the right.
+ * The old hero stacked a title, a paragraph, a tab row and up to six status
+ * chips — two to three rows of chrome above a three-pane workspace.
+ */
+.library-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  padding: 18px 20px;
+  gap: 16px;
+  padding: 10px 16px;
   border: 1px solid var(--border-faint, rgba(0, 0, 0, 0.06));
   border-radius: var(--radius, 12px);
+  background: var(--card);
   box-shadow: var(--shadow-sm);
   flex-shrink: 0;
 }
 
-.library-hero-copy {
+.library-topbar-lead {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  align-items: center;
+  gap: 20px;
   min-width: 0;
 }
 
-.library-hero-badge {
-  width: fit-content;
-  background: var(--card);
-}
-
-.library-hero-title {
+.library-topbar-title {
   margin: 0;
-  font-size: clamp(24px, 3vw, 30px);
-  line-height: 1.05;
-  letter-spacing: -0.02em;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
-.library-hero-description {
-  margin: 0;
-  max-width: 900px;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--text-secondary, #5b6473);
-}
-
-.library-chip-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.library-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-faint, rgba(0, 0, 0, 0.06));
-  background: var(--secondary, hsl(var(--muted)));
-  font-size: 12px;
-  color: var(--text-secondary, #5b6473);
-}
-
-.library-hero-actions {
+.library-topbar-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
   flex-shrink: 0;
 }
 
 .library-page {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr) 280px;
+  grid-template-columns: 320px minmax(0, 1fr) 310px;
   gap: 16px;
   flex: 1;
   min-height: 0;
@@ -76,7 +52,7 @@
 }
 
 .library-page--flat {
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 310px;
 }
 
 .library-sidebar,
@@ -247,6 +223,58 @@
   letter-spacing: 0.5px;
 }
 
+.file-detail-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.file-detail-subsection {
+  margin-top: 12px;
+}
+
+.file-detail-primary-action {
+  border-top: 1px solid var(--border-faint, rgba(0, 0, 0, 0.06));
+  padding-top: 12px;
+}
+
+.file-detail-metadata {
+  border-top: 1px solid var(--border-faint, rgba(0, 0, 0, 0.06));
+  padding-top: 12px;
+}
+
+.file-detail-metadata-summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary, #6b6b65);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  list-style: none;
+}
+
+.file-detail-metadata-summary::-webkit-details-marker {
+  display: none;
+}
+
+.file-detail-metadata-summary::before {
+  content: "▸ ";
+}
+
+.file-detail-metadata[open] .file-detail-metadata-summary::before {
+  content: "▾ ";
+}
+
+.file-detail-metadata-body {
+  margin-top: 10px;
+}
+
+.file-table-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
 .file-detail-empty {
   display: flex;
   align-items: center;
@@ -260,39 +288,51 @@
 
 /* ─── Responsive ─────────────────────────────────────────────────── */
 
-@media (max-width: 1279px) {
+/*
+ * 1280 keeps all three panes. Dropping the detail here — as the old rule did at
+ * 1279 — removes a third of the page's meaning at a laptop width the reference
+ * layout explicitly covers. Only below 1100 do the side panes become sheets.
+ */
+@media (max-width: 1439px) {
   .library-page {
-    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-columns: 240px minmax(0, 1fr) 268px;
   }
 
   .library-page--flat {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 268px;
   }
 
-  .library-detail {
-    display: none;
+  .file-table-container {
+    padding: 12px 12px 14px;
+  }
+}
+
+@media (max-width: 1099px) {
+  .library-page,
+  .library-page--flat {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 767px) {
-  .library-hero {
+  .library-topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .library-topbar-lead {
     flex-direction: column;
     align-items: flex-start;
-    gap: 14px;
-    padding: 16px;
+    gap: 10px;
   }
 
-  .library-page {
-    grid-template-columns: 1fr;
-    min-height: 0;
-  }
-
-  .library-sidebar {
-    display: none;
+  .library-topbar-actions {
+    justify-content: flex-start;
   }
 
   .library-main {
     min-height: 0;
   }
-
 }

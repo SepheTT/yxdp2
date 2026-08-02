@@ -78,6 +78,68 @@ class DocumentDistillationApiTests(unittest.TestCase):
             403,
             client.post("/api/v1/document-distillation/documents/doc-1/target-merge/publish", json={}).status_code,
         )
+        # The library's read-only 文档知识 projection is admin-only too. The page
+        # must simply not request it as a member; a 403 in the console would be a
+        # broken page, not a working permission boundary.
+        self.assertEqual(
+            403, client.get("/api/v1/document-distillation/library-projection").status_code
+        )
+
+
+class LibraryProjectionApiTests(unittest.TestCase):
+    """The 资料库 file table's 文档知识 column: read-only, bounded, payload-free."""
+
+    def _get(self, query: str = "", **projection_kwargs):
+        conn = MagicMock()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        ctx.__exit__.return_value = False
+        captured: dict[str, list[str]] = {}
+
+        def _build(_conn, _root, document_ids):
+            captured["document_ids"] = list(document_ids)
+            return projection_kwargs.get(
+                "payload", {"activity": {"running_count": 0, "review_pending_count": 0,
+                                         "attention_count": 0, "total_count": 0}, "documents": {}}
+            )
+
+        with patch.object(api, "get_conn", return_value=ctx), \
+             patch.object(api, "build_library_projection", side_effect=_build):
+            response = _client().get(f"/api/v1/document-distillation/library-projection{query}")
+        return response, captured, conn
+
+    def test_document_ids_are_deduplicated_and_trimmed(self) -> None:
+        response, captured, _ = self._get(
+            "?document_id=doc-1&document_id=doc-1&document_id=+doc-2+&document_id="
+        )
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(["doc-1", "doc-2"], captured["document_ids"])
+
+    def test_more_than_one_hundred_documents_is_refused(self) -> None:
+        query = "?" + "&".join(f"document_id=doc-{index}" for index in range(101))
+        response, captured, _ = self._get(query)
+        self.assertEqual(400, response.status_code)
+        self.assertEqual("too_many_document_ids", response.json()["detail"]["code"])
+        self.assertNotIn("document_ids", captured, "the refused request must not reach the service")
+
+    def test_exactly_one_hundred_documents_is_allowed(self) -> None:
+        query = "?" + "&".join(f"document_id=doc-{index}" for index in range(100))
+        response, captured, _ = self._get(query)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(100, len(captured["document_ids"]))
+
+    def test_empty_request_still_returns_activity_and_an_empty_map(self) -> None:
+        response, captured, _ = self._get()
+        self.assertEqual(200, response.status_code)
+        self.assertEqual([], captured["document_ids"])
+        body = response.json()["data"]
+        self.assertEqual(0, body["activity"]["total_count"])
+        self.assertEqual({}, body["documents"])
+
+    def test_rendering_the_library_column_never_commits(self) -> None:
+        _, _, conn = self._get("?document_id=doc-1")
+        conn.rollback.assert_called_once()
+        conn.commit.assert_not_called()
 
     def test_save_result_requires_the_full_server_side_snapshot(self) -> None:
         """No partial snapshot: every drift hash must come back from the client."""

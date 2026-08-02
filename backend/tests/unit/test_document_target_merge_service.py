@@ -404,6 +404,56 @@ class DocumentTargetMergeServiceTest(unittest.TestCase):
         self.assertEqual(1, projection["target_summary"]["updated_since_current_count"])
         self.assertEqual([left], projection["updated_since_current_target_result_ids"])
 
+        # 资料库 reads the same fact for a whole page of documents, and must read it
+        # through the *same* row parser — a second interpretation here is how one
+        # surface would say 有更新待合并 while the other said 已保存.
+        batched = merge.current_version_merge_refs_by_document(
+            self.conn, [self.document_id, f"absent-{self.token}", self.document_id]
+        )
+        self.assertEqual({self.document_id, f"absent-{self.token}"}, set(batched))
+        self.assertEqual(refs, batched[self.document_id])
+        self.assertIsNone(
+            batched[f"absent-{self.token}"],
+            "a document with no current version reports None, not a missing key",
+        )
+        library_projection = build_document_target_projection(
+            runs=[],
+            results=fetch_all(
+                self.conn,
+                "SELECT * FROM document_target_results WHERE document_id=%s",
+                (self.document_id,),
+            ),
+            source=self.source,
+            merge_refs=batched[self.document_id],
+        )
+        self.assertEqual(
+            1, library_projection["target_summary"]["updated_since_current_count"]
+        )
+
+    def test_batched_merge_refs_use_exactly_one_query(self) -> None:
+        """Per-document `current_version_merge_refs` behind a 100-row table render
+        is an N+1; the batch helper must stay a single `ANY(%s)` read."""
+        statements: list[str] = []
+        real_fetch_all = merge.fetch_all
+
+        def _record(conn, sql, params=()):
+            statements.append(" ".join(str(sql).split()))
+            return real_fetch_all(conn, sql, params)
+
+        with patch.object(merge, "fetch_all", side_effect=_record), \
+             patch.object(merge, "fetch_one", side_effect=AssertionError("per-document read")):
+            merge.current_version_merge_refs_by_document(
+                self.conn, [self.document_id, f"absent-{self.token}"]
+            )
+        self.assertEqual(1, len(statements), statements)
+        self.assertIn("ANY(%s)", statements[0])
+        self.assertIn("lifecycle_status='current'", statements[0])
+
+    def test_batched_merge_refs_short_circuit_on_an_empty_page(self) -> None:
+        with patch.object(merge, "fetch_all", side_effect=AssertionError("queried nothing")):
+            self.assertEqual({}, merge.current_version_merge_refs_by_document(self.conn, []))
+            self.assertEqual({}, merge.current_version_merge_refs_by_document(self.conn, ["", "  "]))
+
     def test_current_version_cas_conflict_writes_nothing(self) -> None:
         left = self._insert_result("a", [self._item("a1", claim="妊娠期应使用最低有效剂量。")])
         preview = self._preview([left])

@@ -10,13 +10,32 @@ import { AppThemeProvider } from "@/context/theme-provider";
 import { AuthProvider, AuthGuard, useAuth } from "@/lib/auth-context";
 import { BrandingProvider } from "@/lib/branding-context";
 
+/**
+ * 全宽 workspace 壳层只覆盖这两条精确路由。
+ *
+ * 精确匹配是刻意的：`/document-distillation/documents/[documentId]` 是既有的单文档
+ * 三栏审核工作台，把它顺带纳入就等于在本次范围外重做一个已经上线的页面。
+ */
+const WORKSPACE_SHELL_ROUTES = new Set(["/library", "/document-distillation"]);
+
+export function resolveShellVariant(pathname: string | null | undefined): "standard" | "workspace" {
+    return WORKSPACE_SHELL_ROUTES.has(String(pathname || "")) ? "workspace" : "standard";
+}
+
 function AppShell({ children }: { children: React.ReactNode }) {
     const { user } = useAuth();
-    // chat_first 用户不套全局工作台 sidebar；chat layout 自带 ChatShellHeader + 会话列表
+    const pathname = usePathname();
+    // chat_first 用户不套全局工作台 sidebar；chat layout 自带 ChatShellHeader + 会话列表。
+    // 这条分支的优先级不变：它仍然直接渲染 children，不因为访问这两条路由而被套上
+    // workspace 壳层。
     if (user?.access_profile === "chat_first") {
         return <>{children}</>;
     }
-    return <SidebarLayout>{children}</SidebarLayout>;
+    return (
+        <SidebarLayout variant={resolveShellVariant(pathname)} routeKey={pathname ?? ""}>
+            {children}
+        </SidebarLayout>
+    );
 }
 
 export function ClientLayout({ children }: { children: React.ReactNode }) {

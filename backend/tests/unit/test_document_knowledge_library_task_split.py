@@ -12,6 +12,7 @@ Three contracts are pinned here, each of which was a real way to get this wrong:
 """
 from __future__ import annotations
 
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -195,6 +196,272 @@ class ScanBoundaryTests(unittest.TestCase):
         self.assertEqual(items[1]["document_knowledge_summary"]["availability"], "none")
         for item in items:
             self.assertNotIn("result_items_json", item["document_knowledge_summary"])
+
+
+class LibraryProjectionTests(unittest.TestCase):
+    """The 资料库 row's 文档知识 column, and the boundaries that keep it cheap.
+
+    Three failure modes are pinned here, each of which the plain queue could not
+    catch: a second workbench walk per request, a per-document merge-refs query
+    behind a table render, and a single broken document blanking the whole column.
+    """
+
+    _DOCUMENTS = [
+        {
+            "document_id": "doc-1",
+            "title": "共识",
+            "created_at": "2026-07-01T00:00:00Z",
+            "updated_at": "2026-07-30T00:00:00Z",
+        },
+        {
+            "document_id": "doc-2",
+            "title": "指南",
+            "created_at": "2026-07-02T00:00:00Z",
+            "updated_at": "2026-07-29T00:00:00Z",
+        },
+    ]
+
+    def _project(
+        self,
+        document_ids,
+        *,
+        runs=(),
+        results=None,
+        merge_refs=None,
+        availability=("available", "ready"),
+        scan_calls=None,
+        merge_calls=None,
+        documents=None,
+    ):
+        conn = MagicMock()
+
+        def _scan(_root):
+            if scan_calls is not None:
+                scan_calls.append(1)
+            return list(runs)
+
+        def _merge(_conn, ids):
+            if merge_calls is not None:
+                merge_calls.append(list(ids))
+            return dict(merge_refs or {})
+
+        with patch.object(workspace, "_scan_runs", side_effect=_scan), \
+             patch.object(workspace, "fetch_all", return_value=list(documents or self._DOCUMENTS)), \
+             patch.object(workspace, "list_all_target_results", return_value=dict(results or {})), \
+             patch.object(workspace, "resolve_current_source_run", return_value=dict(_SOURCE)), \
+             patch.object(workspace, "current_version_merge_refs_by_document", side_effect=_merge), \
+             patch.object(workspace, "_document_availability", return_value=availability):
+            return workspace.build_library_projection(conn, Path("/unused"), list(document_ids))
+
+    def test_one_request_walks_the_workbench_exactly_once(self):
+        calls: list[int] = []
+        self._project(["doc-1", "doc-2"], scan_calls=calls)
+        self.assertEqual(1, len(calls), "a per-file scan would be an N+1 directory walk")
+
+    def test_merge_refs_are_read_in_one_batch_for_the_whole_page(self):
+        calls: list[list[str]] = []
+        self._project(["doc-1", "doc-2"], merge_calls=calls)
+        self.assertEqual(1, len(calls), "per-document merge refs would be an N+1 query")
+        self.assertEqual(["doc-1", "doc-2"], calls[0])
+
+    def test_only_requested_active_documents_appear(self):
+        result = self._project(["doc-1", "doc-unknown"])
+        self.assertEqual({"doc-1"}, set(result["documents"]))
+
+    def test_empty_request_returns_activity_and_no_documents(self):
+        calls: list[list[str]] = []
+        result = self._project([], merge_calls=calls)
+        self.assertEqual({}, result["documents"])
+        self.assertIn("total_count", result["activity"])
+        self.assertEqual([], calls, "nothing was asked about, so nothing may be queried")
+
+    def test_saved_revision_above_the_current_merge_refs_counts_as_updated(self):
+        """The regression this batch helper exists for.
+
+        A merged version records `revision 1`; the saved result has since been
+        re-saved at `revision 2`. With `merge_refs=None` — the queue's branch —
+        that difference is invisible and the row would claim 已保存 forever.
+        """
+        run = _run(run_id="trun_1", targeted_status="saved", stage="done", status="completed")
+        result = self._project(
+            ["doc-1"],
+            runs=[dict(run, document_id="doc-1", run_kind="targeted_derivation")],
+            results={
+                "doc-1": [
+                    {
+                        "target_run_id": "trun_1",
+                        "target_result_id": "res_1",
+                        "document_id": "doc-1",
+                        "status": "saved",
+                        "scope_hash": "scope_1",
+                        "decisions_hash": "dec_1",
+                        "revision": 2,
+                        "updated_at": "2026-07-30T00:00:00Z",
+                    }
+                ]
+            },
+            merge_refs={
+                "doc-1": {
+                    "version_id": "v1",
+                    "version_number": 1,
+                    "merge_hash": "sha256:merge",
+                    "input_refs": [{"target_result_id": "res_1", "revision": 1}],
+                }
+            },
+        )
+        summary = result["documents"]["doc-1"]["target_summary"]
+        self.assertEqual(1, summary["saved_count"])
+        self.assertEqual(1, summary["updated_since_current_count"])
+
+    def test_source_and_target_tasks_are_projected_separately(self):
+        """A document can be 原文 building *and* hold a running target at once.
+
+        Collapsing both into one `latest_task` is what would make the row claim
+        the 原文 is fine because a target happens to be newer.
+        """
+        source_run = {
+            "run_id": "srun_live", "run_kind": "source_ingest", "document_id": "doc-1",
+            "stage": "parsing", "status": "running", "progress_percent": 62,
+            "updated_at": "2026-07-30T01:00:00Z", "created_at": "2026-07-30T00:00:00Z",
+        }
+        target_run = dict(
+            _run(run_id="trun_live", targeted_status="running", stage="distilling", status="running"),
+            document_id="doc-1",
+            created_at="2026-07-30T00:30:00Z",
+            updated_at="2026-07-30T02:00:00Z",
+        )
+        result = self._project(
+            ["doc-1"],
+            runs=[source_run, target_run],
+            availability=("building", "document_source_index_unavailable"),
+        )
+        projected = result["documents"]["doc-1"]
+        self.assertEqual("source", projected["source_task"]["task_kind"])
+        self.assertEqual("srun_live", projected["source_task"]["run_id"])
+        self.assertEqual(62, projected["source_task"]["progress_percent"])
+        self.assertEqual("target", projected["latest_target_task"]["task_kind"])
+        self.assertEqual("trun_live", projected["latest_target_task"]["run_id"])
+        self.assertEqual(1, projected["target_summary"]["running_count"])
+
+    def test_attention_outranks_review_and_running_for_the_row(self):
+        runs = [
+            dict(_run(run_id="trun_run", targeted_status="running", stage="distilling", status="running"),
+                 document_id="doc-1", updated_at="2026-07-30T09:00:00Z"),
+            dict(_run(run_id="trun_review"), document_id="doc-1", updated_at="2026-07-30T08:00:00Z"),
+            dict(_run(run_id="trun_failed", targeted_status="partially_failed", stage="failed", status="failed"),
+                 document_id="doc-1", updated_at="2026-07-30T01:00:00Z"),
+        ]
+        result = self._project(["doc-1"], runs=runs)
+        latest = result["documents"]["doc-1"]["latest_target_task"]
+        self.assertEqual("trun_failed", latest["run_id"], "需要处理 must not hide behind a newer running target")
+        self.assertEqual(workspace.QUEUE_TAB_ATTENTION, latest["queue_tab"])
+
+    def test_a_saved_target_is_never_dressed_back_up_as_a_task(self):
+        result = self._project(
+            ["doc-1"],
+            runs=[dict(_run(), document_id="doc-1")],
+            results={"doc-1": [{"target_run_id": "trun_1", "target_result_id": "res_1",
+                                "document_id": "doc-1", "status": "saved", "scope_hash": "scope_1",
+                                "decisions_hash": "dec_1", "revision": 1,
+                                "updated_at": "2026-07-30T00:00:00Z"}]},
+        )
+        projected = result["documents"]["doc-1"]
+        self.assertIsNone(projected["latest_target_task"])
+        self.assertEqual(1, projected["target_summary"]["saved_count"])
+
+    def test_created_at_comes_from_the_manifest_never_from_updated_at(self):
+        run = {
+            "run_id": "srun_1", "run_kind": "source_ingest", "document_id": "doc-1",
+            "stage": "parsing", "status": "running",
+            "created_at": "2026-07-28T10:00:00Z", "updated_at": "2026-07-30T11:00:00Z",
+        }
+        projected = self._project(
+            ["doc-1"], runs=[run], availability=("building", "source_building")
+        )["documents"]["doc-1"]["source_task"]
+        self.assertEqual("2026-07-28T10:00:00Z", projected["created_at"])
+        self.assertEqual(workspace.CREATED_AT_SOURCE_MANIFEST, projected["created_at_source"])
+        self.assertNotEqual(projected["created_at"], projected["updated_at"])
+
+    def test_a_run_without_a_manifest_created_at_falls_back_to_the_document(self):
+        run = {
+            "run_id": "srun_1", "run_kind": "source_ingest", "document_id": "doc-1",
+            "stage": "parsing", "status": "running", "created_at": None,
+            "updated_at": "2026-07-30T11:00:00Z",
+        }
+        projected = self._project(
+            ["doc-1"], runs=[run], availability=("building", "source_building")
+        )["documents"]["doc-1"]["source_task"]
+        self.assertEqual("2026-07-01T00:00:00Z", projected["created_at"])
+        self.assertEqual(
+            workspace.CREATED_AT_SOURCE_DOCUMENT_FALLBACK, projected["created_at_source"]
+        )
+
+    def test_the_projection_carries_no_result_payload(self):
+        result = self._project(
+            ["doc-1"],
+            runs=[dict(_run(), document_id="doc-1")],
+            results={"doc-1": [{"target_run_id": "trun_1", "target_result_id": "res_1",
+                                "document_id": "doc-1", "status": "saved", "scope_hash": "scope_1",
+                                "decisions_hash": "dec_1", "revision": 1,
+                                "result_items_json": "[{\"claim\":\"secret\"}]",
+                                "updated_at": "2026-07-30T00:00:00Z"}]},
+        )
+        serialized = json.dumps(result, default=str)
+        for forbidden in ("result_items_json", "secret", "decisions_hash", "scope_hash"):
+            self.assertNotIn(forbidden, serialized, forbidden)
+
+    def test_one_broken_document_degrades_only_its_own_cell(self):
+        real = workspace._document_snapshot
+
+        def _explode(conn, document, **kwargs):
+            if str(document["document_id"]) == "doc-2":
+                raise RuntimeError("unreadable run")
+            return real(conn, document, **kwargs)
+
+        with patch.object(workspace, "_document_snapshot", side_effect=_explode):
+            result = self._project(["doc-1", "doc-2"])
+        self.assertEqual(
+            workspace.PROJECTION_STATE_READY, result["documents"]["doc-1"]["projection_state"]
+        )
+        self.assertEqual(
+            workspace.PROJECTION_STATE_UNAVAILABLE,
+            result["documents"]["doc-2"]["projection_state"],
+        )
+        self.assertIsNone(result["documents"]["doc-2"]["target_summary"])
+
+    def test_the_task_queue_still_fails_loudly_on_a_broken_document(self):
+        """Degradation is the library column's contract, not the queue's: a task
+        the queue cannot read is missing work, not a greyed-out cell."""
+        conn = MagicMock()
+        with patch.object(workspace, "_scan_runs", return_value=[]), \
+             patch.object(workspace, "fetch_all", return_value=list(self._DOCUMENTS)), \
+             patch.object(workspace, "list_all_target_results", return_value={}), \
+             patch.object(workspace, "_document_snapshot", side_effect=RuntimeError("unreadable run")):
+            with self.assertRaises(RuntimeError):
+                workspace.list_workspace_tasks(conn, Path("/unused"))
+
+
+class ProjectionScanBoundaryTests(unittest.TestCase):
+    """Only the new, independently failing admin endpoint may walk the workbench."""
+
+    def test_availability_resolver_never_scans_the_workbench(self):
+        """The resolver runs on every file list. A workbench walk added here would
+        be paid for by every page load, invisibly, and would take the file list
+        down with it whenever the workbench is unreadable."""
+        with patch.object(workspace, "_scan_runs", side_effect=AssertionError("_scan_runs called")), \
+             patch.object(availability, "fetch_all", return_value=[]):
+            self.assertEqual({}, availability.resolve_document_knowledge_availability(MagicMock()))
+
+    def test_the_projection_endpoint_is_the_one_place_that_scans(self):
+        import inspect
+
+        from app.api.v1 import document_distillation as api
+
+        source = inspect.getsource(api.api_document_library_projection)
+        self.assertIn("build_library_projection", source)
+        # Read-only: a library column render must not commit.
+        self.assertIn("rollback", source)
+        self.assertNotIn("commit", source)
 
 
 class ExactBindingTests(unittest.TestCase):

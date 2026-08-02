@@ -54,6 +54,7 @@ function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
+  persistState = true,
   className,
   style,
   children,
@@ -62,6 +63,17 @@ function SidebarProvider({
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /**
+   * Whether this provider participates in the global `sidebar_state` cookie.
+   *
+   * Defaults to `true`, which is the behaviour every existing call site keeps
+   * verbatim. The two full-width workspace routes pass `false`: they need to
+   * open collapsed regardless of what the rest of the app last saved, and — just
+   * as importantly — pulling their drawer open must not rewrite the cookie the
+   * standard pages read back. Reading it would defeat `defaultOpen`; writing it
+   * would leak a workspace-only decision onto every other page.
+   */
+  persistState?: boolean
 }) {
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
@@ -70,6 +82,7 @@ function SidebarProvider({
   // We use openProp and setOpenProp for control from outside the component.
   // Read the saved cookie to restore sidebar state across page refreshes.
   const [_open, _setOpen] = React.useState(() => {
+    if (!persistState) return defaultOpen
     if (typeof document === 'undefined') return defaultOpen
     const cookie = document.cookie
       .split('; ')
@@ -89,10 +102,11 @@ function SidebarProvider({
         _setOpen(openState)
       }
 
+      if (!persistState) return
       // This sets the cookie to keep the sidebar state.
       document.cookie = `${SIDEBAR_COOKIE_NAME}=${openState}; path=/; max-age=${SIDEBAR_COOKIE_MAX_AGE}`
     },
-    [setOpenProp, open]
+    [setOpenProp, open, persistState]
   )
 
   // Helper to toggle the sidebar.

@@ -74,6 +74,8 @@ from app.services.document_parse_orchestrator_service import (
     build_parse_plan,
 )
 from app.services.document_distillation_workspace_service import (
+    LIBRARY_PROJECTION_MAX_DOCUMENT_IDS,
+    build_library_projection,
     get_document_workspace,
     list_document_remediation_cases,
     list_workspace_tasks,
@@ -1031,6 +1033,39 @@ def api_document_target_activity_summary(
     try:
         with get_conn() as conn:
             result = scan_unfinished_task_counts(conn, WORKBENCH_ROOT)
+            conn.rollback()
+        return _ok(result)
+    except Exception as exc:  # noqa: BLE001
+        raise _map_exception(exc) from exc
+
+
+@router.get("/library-projection")
+def api_document_library_projection(
+    document_id: list[str] = Query(default=[]),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    """The 资料库 file table's 文档知识 column, for one page of files.
+
+    Read-only, payload-free and admin-only. It returns target *counts* and the two
+    task identities a library row needs — never a candidate, a review decision or
+    `result_items_json`.
+
+    This is the one cross-document read allowed to walk the workbench, and it does
+    so once per request. `list_library_files` and the availability resolver stay
+    forbidden from scanning it, so a failure here degrades one column instead of
+    taking the file list down with it.
+    """
+    del _current_user
+    requested = [value.strip() for value in dict.fromkeys(document_id or []) if value and value.strip()]
+    if len(requested) > LIBRARY_PROJECTION_MAX_DOCUMENT_IDS:
+        raise _api_error(
+            400,
+            "too_many_document_ids",
+            f"一次最多查询 {LIBRARY_PROJECTION_MAX_DOCUMENT_IDS} 个文档。",
+        )
+    try:
+        with get_conn() as conn:
+            result = build_library_projection(conn, WORKBENCH_ROOT, requested)
             conn.rollback()
         return _ok(result)
     except Exception as exc:  # noqa: BLE001

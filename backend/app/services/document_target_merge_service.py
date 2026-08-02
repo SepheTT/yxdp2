@@ -22,7 +22,7 @@ import hashlib
 import json
 from typing import Any
 
-from app.core.database import execute, fetch_one, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.services.document_distillation_lifecycle_service import (
     activate_version,
     get_document,
@@ -862,15 +862,19 @@ def publish_target_merge(
     }
 
 
-def current_version_merge_refs(conn: Any, document_id: str) -> dict[str, Any] | None:
-    """Which saved target results, at which revision, produced today's current 版本."""
-    row = fetch_one(
-        conn,
-        """SELECT version_id,version_number,merge_hash,merge_target_result_refs_json
-           FROM distilled_document_versions
-           WHERE document_id=%s AND lifecycle_status='current'""",
-        (document_id,),
-    )
+_CURRENT_VERSION_MERGE_REF_COLUMNS = (
+    "version_id,version_number,merge_hash,merge_target_result_refs_json"
+)
+
+
+def _merge_refs_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The single interpretation of one `lifecycle_status='current'` version row.
+
+    Both the single-document read and the batch read go through here on purpose.
+    A second copy of these rules is how "有更新待合并" would mean one thing in the
+    document workspace and another in the library: empty refs, unparsable JSON and
+    a non-list `input_refs` all have to keep failing closed to `None`/`[]`.
+    """
     if not row or not str(row.get("merge_target_result_refs_json") or "").strip():
         return None
     try:
@@ -883,3 +887,43 @@ def current_version_merge_refs(conn: Any, document_id: str) -> dict[str, Any] | 
         "merge_hash": str(row.get("merge_hash") or ""),
         "input_refs": refs if isinstance(refs, list) else [],
     }
+
+
+def current_version_merge_refs(conn: Any, document_id: str) -> dict[str, Any] | None:
+    """Which saved target results, at which revision, produced today's current 版本."""
+    row = fetch_one(
+        conn,
+        f"""SELECT {_CURRENT_VERSION_MERGE_REF_COLUMNS}
+           FROM distilled_document_versions
+           WHERE document_id=%s AND lifecycle_status='current'""",
+        (document_id,),
+    )
+    return _merge_refs_from_row(row)
+
+
+def current_version_merge_refs_by_document(
+    conn: Any, document_ids: list[str]
+) -> dict[str, dict[str, Any] | None]:
+    """The same answer for a whole page of documents, in exactly one query.
+
+    The library projection needs `updated_since_current_count` for up to 100
+    documents at once. Calling `current_version_merge_refs` per document would be
+    a hidden N+1 behind a page render, so the row parser is shared and only the
+    read is batched.
+    """
+    unique = [str(value) for value in dict.fromkeys(document_ids) if str(value or "").strip()]
+    if not unique:
+        return {}
+    rows = fetch_all(
+        conn,
+        f"""SELECT document_id,{_CURRENT_VERSION_MERGE_REF_COLUMNS}
+           FROM distilled_document_versions
+           WHERE document_id = ANY(%s) AND lifecycle_status='current'""",
+        (unique,),
+    )
+    resolved: dict[str, dict[str, Any] | None] = {document_id: None for document_id in unique}
+    for row in rows:
+        document_id = str(row.get("document_id") or "")
+        if document_id in resolved:
+            resolved[document_id] = _merge_refs_from_row(row)
+    return resolved

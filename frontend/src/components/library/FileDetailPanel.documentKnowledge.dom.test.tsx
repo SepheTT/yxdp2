@@ -205,11 +205,20 @@ async function run() {
     },
     );
     await waitFor(() => {
-      assert.ok(view.getByTestId("document-knowledge-action"));
+      assert.ok(view.getByTestId("document-knowledge-open"));
     });
     const text = view.container.textContent || "";
 
-    assert.match(text, /打开文档知识/, "an established document must be openable");
+    // An answerable document offers the three real actions, and no longer the
+    // generic "one button" that had to stand in for all of them.
+    assert.ok(view.getByTestId("document-knowledge-ask"), "问答 is offered on an answerable document");
+    assert.ok(view.getByTestId("document-knowledge-new-target"), "按目标整理 is offered too");
+    assert.equal(
+      view.queryByTestId("document-knowledge-action"),
+      null,
+      "the recovery/creation action is not shown for a document that can already answer",
+    );
+    assert.match(text, /查看文档知识/, "an established document must be openable");
     assert.match(
       text,
       /原文已处理，可用于问答和按目标整理。/,
@@ -546,10 +555,18 @@ async function run() {
           }}
         />,
       );
-      await waitFor(() => {
-        assert.ok(view.getByTestId("document-knowledge-action"));
+      // An answerable document exposes 查看文档知识 instead of the generic
+      // recovery/creation action; both resolve through the same navigation.
+      const actionTestId = await waitFor(() => {
+        const found = view.queryByTestId("document-knowledge-action")
+          ? "document-knowledge-action"
+          : view.queryByTestId("document-knowledge-open")
+            ? "document-knowledge-open"
+            : null;
+        assert.ok(found, "the panel must offer exactly one 文档知识 navigation");
+        return found as string;
       });
-      fireEvent.click(view.getByTestId("document-knowledge-action"));
+      fireEvent.click(view.getByTestId(actionTestId));
       await waitFor(() => assert.equal(seen.length, 1));
       cleanup();
       return seen.pop()!;

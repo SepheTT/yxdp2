@@ -9709,6 +9709,16 @@ function documentDistillationPath(runId: string, suffix = ""): string {
 
 export type DocumentKnowledgeTaskTab = "running" | "review" | "attention";
 
+/**
+ * Where a task's 创建时间 came from.
+ *
+ * `manifest` is the run's own recorded creation time. `document_fallback` means
+ * the run had none (an old manifest, or no run at all) and the document row was
+ * used instead. The distinction is shown, never smoothed over: `updated_at` is
+ * not an acceptable stand-in for a creation time.
+ */
+export type DocumentKnowledgeTaskCreatedAtSource = "manifest" | "document_fallback";
+
 /** One row of unfinished work. `/document-distillation` is a queue, not a
  *  document index — a fully saved, answerable document produces no task at all. */
 export type DocumentKnowledgeTask = {
@@ -9722,7 +9732,50 @@ export type DocumentKnowledgeTask = {
   progress_percent: number;
   objective_text?: string | null;
   updated_at: string;
+  created_at?: string | null;
+  created_at_source?: DocumentKnowledgeTaskCreatedAtSource | null;
 };
+
+/**
+ * One document's read-only 文档知识 projection for a 资料库 row.
+ *
+ * `source_task` and `latest_target_task` are deliberately separate: a document
+ * can be 原文 building *and* hold a running target at the same time, and one
+ * collapsed "latest task" would hide whichever of the two happened to be older.
+ *
+ * `projection_state = "unavailable"` is a per-document degradation. The file
+ * list, its pagination and its selection keep working; only this row's target
+ * summary is unknown.
+ */
+export type LibraryDocumentProjection = {
+  target_summary: DocumentTargetSummary | null;
+  source_task: DocumentKnowledgeTask | null;
+  latest_target_task: DocumentKnowledgeTask | null;
+  projection_state: "ready" | "unavailable";
+};
+
+export type LibraryDocumentProjectionResponse = {
+  activity: DocumentTargetActivitySummary;
+  documents: Record<string, LibraryDocumentProjection>;
+};
+
+/** Documents per `library-projection` request, mirroring the backend cap. */
+export const LIBRARY_PROJECTION_MAX_DOCUMENT_IDS = 100;
+
+/**
+ * The 资料库 file table's 文档知识 column, for the document ids on this page.
+ *
+ * Admin-only by contract. The library page must simply not call it for
+ * member/viewer rather than calling it and swallowing a 403.
+ */
+export async function getLibraryDocumentProjection(
+  documentIds: string[],
+): Promise<LibraryDocumentProjectionResponse> {
+  const params = new URLSearchParams();
+  for (const documentId of documentIds) params.append("document_id", documentId);
+  const query = params.toString();
+  return requestJson(`/document-distillation/library-projection${query ? `?${query}` : ""}`);
+}
 
 export async function getDocumentDistillationWorkspace(): Promise<{
   tasks: DocumentKnowledgeTask[];

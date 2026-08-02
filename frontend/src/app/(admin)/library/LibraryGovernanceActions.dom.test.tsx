@@ -1,11 +1,19 @@
 /**
- * 知识工作区页头「知识治理」入口的角色可见性.
+ * 资料库页头「管理」菜单的角色可见性与计数入口.
  * Run with: npx tsx "src/app/(admin)/library/LibraryGovernanceActions.dom.test.tsx"
  *
- * 资料提交与审批 and 规则工作台 are member-visible in the registry. Moving them
- * out of the management directory into an admin-only page header would have
- * silently taken them away from member, so visibility here is asserted per role
- * against the real component, not against a source pattern.
+ * The header's five competing buttons became one 管理 menu. Merging them is a
+ * layout change; *losing* an entry for a role would be a permission change, so
+ * visibility is still asserted per role against the real component:
+ *
+ * * 资料提交与审批 and 规则工作台 are member-visible in the capability registry.
+ *   An admin-only menu would have silently taken them away from member.
+ * * 文档知识任务 and 存储完整性 stay admin-only; 重复文件管理 stays admin/member.
+ * * viewer manages nothing and must not get an empty trigger.
+ *
+ * The unfinished-task count moved onto the trigger as a badge. It has to link to
+ * the tab that actually has rows — a fixed `tab=running` shows an empty table
+ * whenever the outstanding work is review or attention.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -64,12 +72,28 @@ require.cache[linkPath] = {
 
 async function run() {
   const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
-  const { LibraryGovernanceActions } = await import("./LibraryGovernanceActions");
+  const { LibraryManagementMenu } = await import("./LibraryManagementMenu");
 
-  async function openMenu(role: string): Promise<string[] | null> {
-    const view = render(<LibraryGovernanceActions role={role} />);
-    const trigger = view.queryByLabelText("知识治理");
-    if (!trigger) return null;
+  const taskOpens: string[] = [];
+  let storageOpens = 0;
+  let duplicateOpens = 0;
+
+  function mount(role: string, taskActivity: Record<string, number> | null = null) {
+    return render(
+      <LibraryManagementMenu
+        role={role}
+        taskActivity={taskActivity as never}
+        onOpenStorageIntegrity={() => { storageOpens += 1; }}
+        onOpenDuplicateManager={() => { duplicateOpens += 1; }}
+        onOpenDocumentTasks={(tab: string) => { taskOpens.push(tab); }}
+      />,
+    );
+  }
+
+  async function openMenu(role: string, taskActivity: Record<string, number> | null = null) {
+    const view = mount(role, taskActivity);
+    const trigger = view.queryByLabelText("管理");
+    if (!trigger) return { view, items: null as string[] | null };
     fireEvent.pointerDown(trigger, { button: 0, buttons: 1, ctrlKey: false, pointerType: "mouse" });
     fireEvent.keyDown(trigger, { key: "ArrowDown", code: "ArrowDown" });
     const menu = await waitFor(() => {
@@ -77,38 +101,97 @@ async function run() {
       assert.ok(found, "menu should open");
       return found as HTMLElement;
     });
-    return [...within(menu).getAllByRole("menuitem")].map((item) => (
-      `${item.textContent?.trim()} ${item.getAttribute("href") ?? (item as HTMLElement).querySelector("a")?.getAttribute("href")}`
-    ));
+    const items = [...within(menu).getAllByRole("menuitem")].map((item) => {
+      const href = item.getAttribute("href") ?? (item as HTMLElement).querySelector("a")?.getAttribute("href");
+      return href ? `${item.textContent?.trim()} ${href}` : String(item.textContent?.trim());
+    });
+    return { view, items };
   }
 
-  // viewer: read-only, no governance entry at all.
-  assert.equal(await openMenu("viewer"), null, "viewer must not see 知识治理");
-  cleanup();
+  // viewer: read-only, nothing to manage, no trigger at all.
+  {
+    const { view, items } = await openMenu("viewer");
+    assert.equal(items, null, "viewer must not see 管理");
+    assert.equal(view.queryByTestId("library-management-trigger"), null);
+    cleanup();
+  }
 
-  assert.deepEqual(await openMenu("member"), [
-    "资料提交与审批 /kb-submissions",
-    "规则工作台 /rule-assets",
-  ], "member keeps the two registry-audience entries");
-  cleanup();
+  // member: keeps its two registry-audience governance entries and 重复文件管理,
+  // and must not be shown the two admin-only ones.
+  {
+    const { items } = await openMenu("member");
+    assert.deepEqual(items, [
+      "资料提交与审批 /kb-submissions",
+      "规则工作台 /rule-assets",
+      "重复文件管理",
+    ]);
+    cleanup();
+  }
 
-  assert.deepEqual(await openMenu("admin"), [
-    "资料提交与审批 /kb-submissions",
-    "规则工作台 /rule-assets",
-    "知识库管理 /kb",
-  ], "admin adds 知识库管理");
-  cleanup();
+  // admin: everything, with 文档知识任务 first.
+  {
+    const { items } = await openMenu("admin");
+    assert.deepEqual(items, [
+      "文档知识任务",
+      "资料提交与审批 /kb-submissions",
+      "规则工作台 /rule-assets",
+      "知识库管理 /kb",
+      "存储完整性",
+      "重复文件管理",
+    ]);
+    cleanup();
+  }
 
-  // Owner wiring: the real 知识 page renders this action and keeps the existing
-  // admin 文档知识 button, which stays a direct entry rather than a menu item.
+  // No unfinished work → no badge and no counts line.
+  {
+    const view = mount("admin", { running_count: 0, review_pending_count: 0, attention_count: 0, total_count: 0 });
+    assert.equal(view.queryByTestId("library-management-task-badge"), null);
+    cleanup();
+  }
+
+  // Unfinished work → a compact badge, a per-tab breakdown, and a link into the
+  // tab that actually has rows.
+  {
+    const { view } = await openMenu("admin", {
+      running_count: 0,
+      review_pending_count: 2,
+      attention_count: 1,
+      total_count: 3,
+    });
+    assert.equal(view.getByTestId("library-management-task-badge").textContent, "3");
+    const menu = dom.window.document.querySelector('[role="menu"]') as HTMLElement;
+    assert.match(
+      within(menu).getByTestId("library-management-task-counts").textContent || "",
+      /进行中 0 · 等待审核 2 · 需要处理 1/,
+    );
+    fireEvent.click(within(menu).getByTestId("library-management-document-tasks"));
+    await waitFor(() => assert.equal(taskOpens.length, 1));
+    assert.equal(taskOpens[0], "review", "nothing is running, so 进行中 would be an empty table");
+    cleanup();
+  }
+
+  // Member never sees the count, because member never receives the projection.
+  {
+    const view = mount("member", { running_count: 3, review_pending_count: 0, attention_count: 0, total_count: 3 });
+    assert.equal(view.queryByTestId("library-management-task-badge"), null);
+    cleanup();
+  }
+
+  // Owner wiring: the 资料库 page renders this menu, the superseded standalone
+  // buttons are gone, and 上传文件 stays a first-class action beside it.
   const page = readFileSync(resolve(process.cwd(), "src/app/(admin)/library/page.tsx"), "utf8");
-  assert.match(page, /<LibraryGovernanceActions role=\{user\?\.role\} \/>/);
-  assert.match(page, /router\.push\("\/document-distillation"\)/);
-  assert.match(page, /文档知识/);
-  const actions = readFileSync(resolve(process.cwd(), "src/app/(admin)/library/LibraryGovernanceActions.tsx"), "utf8");
-  assert.doesNotMatch(actions, /document-distillation/, "文档知识 must not be duplicated into the menu");
+  assert.match(page, /<LibraryManagementMenu/);
+  assert.match(page, /role=\{user\?\.role\}/);
+  assert.match(page, /library-upload-action/);
+  assert.doesNotMatch(page, /LibraryGovernanceActions/, "the replaced component must not linger");
+  assert.doesNotMatch(page, /library-target-activity-count/, "the standalone activity button is now a badge");
+  assert.doesNotMatch(
+    page,
+    /getDocumentTargetActivitySummary/,
+    "the counts arrive with the file table's projection, not a second workbench scan",
+  );
 
-  console.log("LibraryGovernanceActions DOM test: passed");
+  console.log("LibraryManagementMenu DOM test: passed");
 }
 
 void run().catch((error) => {

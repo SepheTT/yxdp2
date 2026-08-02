@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FileSearch, Loader2, Play } from "lucide-react";
 
 import {
@@ -30,6 +30,8 @@ export function TargetedDerivationDialog({
   triggerSize,
   onStarted,
   onCreatedButNotStarted,
+  openSignal,
+  onOpenSignalConsumed,
 }: {
   documentId: string;
   hasCurrentDerived: boolean;
@@ -45,6 +47,14 @@ export function TargetedDerivationDialog({
    * run's own 开始整理/重试; this drawer must not create a second draft.
    */
   onCreatedButNotStarted?: (runId: string) => Promise<void>;
+  /**
+   * A one-shot request to open this drawer, from 资料库's 按目标整理 deep link
+   * (`intent=new-target`). It is a *signal*, not controlled state: the drawer
+   * keeps owning its own open/close, so the user can close it without the URL
+   * re-opening it. The parent clears the intent through `onOpenSignalConsumed`.
+   */
+  openSignal?: boolean;
+  onOpenSignalConsumed?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [objective, setObjective] = useState("");
@@ -150,6 +160,14 @@ export function TargetedDerivationDialog({
     setOpen(false);
     await onStarted(runId);
   }
+
+  // Consumed exactly once, and only while the drawer may actually be used: a
+  // disabled entry must not be forced open by a URL.
+  useEffect(() => {
+    if (!openSignal || disabled) return;
+    setOpen(true);
+    onOpenSignalConsumed?.();
+  }, [openSignal, disabled, onOpenSignalConsumed]);
 
   const triggerLabel = triggerLabelOverride || (hasCurrentDerived ? "重新按目标整理" : "按目标整理");
 
