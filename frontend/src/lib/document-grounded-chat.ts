@@ -37,7 +37,18 @@ export type DocumentAnswerGroup = {
   knowledge_citations: DocumentKnowledgeCitation[];
 };
 
-export type DocumentInteractionMode = "none" | "single_document_validation" | "multi_document_qa";
+export type DocumentInteractionMode =
+  | "none"
+  | "single_document_source"
+  | "single_document_validation"
+  | "multi_document_qa";
+
+export function documentInteractionModeForContextType(contextType: string): DocumentInteractionMode {
+  if (contextType === "document_source_qa") return "single_document_source";
+  if (contextType === "distilled_document_validation") return "single_document_validation";
+  if (contextType === "distilled_document_set_qa") return "multi_document_qa";
+  return "none";
+}
 
 export type DocumentRawMatch = {
   source_key: string;
@@ -63,11 +74,13 @@ export type DocumentGroundedAnswer = {
     | "covered_by_approved_knowledge"
     | "covered_by_approved_multi_document_knowledge"
     | "possible_distillation_gap"
+    | "evidence_validation_failed"
     | "not_found_in_document"
     | "not_found_in_selected_documents";
   answer_markdown?: string;
   answer_text?: string;
   answerability?: "direct" | "partial" | "none" | "needs_clarification" | "conflict";
+  decision_status?: "ok" | "schema_invalid" | "model_error" | "contract_invalid";
   evidence_tier?: "approved_knowledge" | "source_document" | "mixed" | "none";
   clarifying_question?: string;
   missing_information?: string;
@@ -126,6 +139,7 @@ export function isDocumentGroundedAnswer(value: unknown): value is DocumentGroun
     && status !== "evidence_conflict"
     && status !== "covered_by_approved_multi_document_knowledge"
     && status !== "possible_distillation_gap"
+    && status !== "evidence_validation_failed"
     && status !== "not_found_in_document"
     && status !== "not_found_in_selected_documents"
   ) return false;
@@ -162,6 +176,8 @@ export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAns
 }
 
 export function documentAnswerCopyText(answer: DocumentGroundedAnswer): string {
+  const failureText = documentAnswerFailureText(answer);
+  if (failureText) return failureText;
   if (answer.answer_text) return answer.answer_text;
   if (answer.answer_status === "needs_clarification" && answer.clarifying_question) {
     return answer.clarifying_question;
@@ -190,4 +206,14 @@ export function documentAnswerCopyText(answer: DocumentGroundedAnswer): string {
     return "已审核知识未覆盖该问题，原文中存在可能相关段落，需进一步审核。";
   }
   return "当前版本未检索到足够依据；这不代表文档一定没有相关内容。";
+}
+
+export function documentAnswerFailureText(answer: DocumentGroundedAnswer): string | null {
+  const failed = answer.answer_status === "evidence_validation_failed"
+    || Boolean(answer.decision_status && answer.decision_status !== "ok");
+  if (!failed) return null;
+  if (answer.decision_status === "contract_invalid") {
+    return "已检索到候选内容，但证据引用校验未通过。本次未生成可引用答案，请重试。";
+  }
+  return "本次回答生成或证据校验未完成，暂时不能提供可靠答案，请重试。";
 }

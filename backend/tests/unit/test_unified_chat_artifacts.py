@@ -278,6 +278,36 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
         self.assertNotIn("documentGroundedAnswer", out[0])
         self.assertIn("documentGroundedAnswer", out[1])
 
+    def test_evidence_validation_failure_survives_history_adapter(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        answer = {
+            "answer_status": "evidence_validation_failed",
+            "decision_status": "contract_invalid",
+            "answer_markdown": "已检索到候选内容，但证据引用校验未通过。",
+            "knowledge_citations": [],
+            "raw_block_matches": [],
+        }
+        rows = [{
+            "message_id": "doc-validation-failure",
+            "seq": 1,
+            "role": "assistant",
+            "message_type": "text",
+            "content": answer["answer_markdown"],
+            "artifact_json": json.dumps({"document_grounded_answer": answer}),
+        }]
+
+        out = core_to_ui_messages(rows, artifacts_enabled=True)
+
+        self.assertEqual(
+            out[0]["documentGroundedAnswer"]["answer_status"],
+            "evidence_validation_failed",
+        )
+        self.assertEqual(
+            out[0]["documentGroundedAnswer"]["decision_status"],
+            "contract_invalid",
+        )
+
 
 class TestSessionArtifactServiceHelpers(unittest.TestCase):
     def test_normalize_content_type_whitelist(self):

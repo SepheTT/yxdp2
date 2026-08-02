@@ -394,6 +394,32 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual(answer["answer_interpretation"], "selected_evidence_only")
         self.assertIn("不代表文档一定没有", answer["answer_markdown"])
 
+    def test_contract_invalid_is_not_rendered_as_document_not_found(self) -> None:
+        with patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={
+                "contract_version": "default_agent_kb_decision_v2",
+                "decision_status": "contract_invalid",
+                "answerability": None,
+                "audit": {
+                    "validation_status": "contract_invalid",
+                    "validation_error_kind": "quote_not_relevant_to_question_unit",
+                },
+                "candidate_records": [{"candidate_id": "candidate-1"}],
+            },
+        ):
+            answer = build_document_grounded_answer(
+                object(),
+                {"collection_id": "c1"},
+                "颅内曲霉菌病相关的诊断内容",
+                self.run_dir,
+            )
+
+        self.assertEqual(answer["answer_status"], "evidence_validation_failed")
+        self.assertEqual(answer["decision_status"], "contract_invalid")
+        self.assertIn("证据引用校验未通过", answer["answer_markdown"])
+        self.assertNotIn("未检索到足够依据", answer["answer_markdown"])
+
     def test_multi_document_answer_uses_one_joint_dual_layer_decision(self) -> None:
         approved = {
             "candidate_id": "approved-a",
