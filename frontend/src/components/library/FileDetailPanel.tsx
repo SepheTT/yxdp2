@@ -674,9 +674,9 @@ export default function FileDetailPanel({
           {sourceChunksAvailable ? (
             <>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                className="w-full justify-start text-muted-foreground"
+                className="w-full"
                 data-testid="document-source-chunks-action"
                 onClick={() => setSourceChunksOpen(true)}
               >

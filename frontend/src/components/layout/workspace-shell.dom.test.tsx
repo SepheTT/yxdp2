@@ -1,13 +1,13 @@
 /**
- * 全宽 workspace 壳层：精确路由 + `sidebar_state` cookie 隔离。
+ * 工作台壳层：精确路由 + `sidebar_state` cookie 隔离。
  * Run with: npx tsx src/components/layout/workspace-shell.dom.test.tsx
  *
  * Two separate defects are pinned here.
  *
- * 1. Route creep. Only `/library` and `/document-distillation` may lose the
- *    permanent dark rail. `/document-distillation/documents/[id]` is the existing
- *    single-document review workbench; pulling it in would silently re-shell a
- *    page this change is not allowed to touch.
+ * 1. Route creep. `/library` keeps the permanent compact dark rail while
+ *    `/document-distillation` alone may lose it. `/document-distillation/documents/[id]`
+ *    is the existing single-document review workbench; pulling it in would silently
+ *    re-shell a page this change is not allowed to touch.
  * 2. Cookie leakage. `sidebar_state` is global. A workspace route that *read* it
  *    would open expanded whenever the user last left a standard page expanded —
  *    defeating `defaultOpen` — and a workspace route that *wrote* it would push a
@@ -116,8 +116,8 @@ async function run() {
   const { resolveShellVariant } = await import("../../app/client-layout");
   const { SidebarLayout } = await import("./sidebar-layout");
 
-  // ── 1. exactly two routes ───────────────────────────────────────────
-  assert.equal(resolveShellVariant("/library"), "workspace");
+  // ── 1. exact workspace policies ─────────────────────────────────────
+  assert.equal(resolveShellVariant("/library"), "workspace_rail");
   assert.equal(resolveShellVariant("/document-distillation"), "workspace");
   for (const standard of [
     "/document-distillation/documents/doc-1",
@@ -138,25 +138,25 @@ async function run() {
     );
   }
 
-  // ── 2. a preset cookie must not expand a workspace route ────────────
+  // ── 2. a preset cookie must not expand the library icon rail ─────────
   setSidebarCookie("true");
   assert.equal(readSidebarCookie(), "true");
   const workspace = render(
-    <SidebarLayout variant="workspace" routeKey="/library">
+    <SidebarLayout variant="workspace_rail" routeKey="/library">
       <div data-testid="page">资料库</div>
     </SidebarLayout>,
   );
   await waitFor(() => assert.ok(workspace.getByTestId("app-sidebar-probe")));
   const probe = workspace.getByTestId("app-sidebar-probe");
-  assert.equal(probe.getAttribute("data-collapsible"), "offcanvas", "workspace routes use offcanvas");
+  assert.equal(probe.getAttribute("data-collapsible"), "icon", "资料库 keeps the compact icon rail");
   assert.equal(
     probe.getAttribute("data-state"),
     "collapsed",
-    "sidebar_state=true must not expand a workspace route",
+    "sidebar_state=true must not expand the library icon rail",
   );
   assert.equal(readSidebarCookie(), "true", "mounting a workspace route must not touch the cookie");
 
-  // The trigger still opens the same navigation — this is a drawer, not a removal.
+  // The trigger still expands the same navigation from the compact rail.
   fireEvent.click(workspace.getByTestId("toggle-sidebar"));
   await waitFor(() =>
     assert.equal(workspace.getByTestId("app-sidebar-probe").getAttribute("data-state"), "expanded"),
@@ -191,7 +191,7 @@ async function run() {
   await waitFor(() => assert.equal(readSidebarCookie(), "false"));
   cleanup();
 
-  // ── 4. a collapsed standard cookie also survives a workspace visit ──
+  // ── 4. 文档知识任务 still uses the full-width drawer ──────────────────
   setSidebarCookie("false");
   const secondWorkspace = render(
     <SidebarLayout variant="workspace" routeKey="/document-distillation">
@@ -199,6 +199,11 @@ async function run() {
     </SidebarLayout>,
   );
   await waitFor(() => assert.ok(secondWorkspace.getByTestId("app-sidebar-probe")));
+  assert.equal(
+    secondWorkspace.getByTestId("app-sidebar-probe").getAttribute("data-collapsible"),
+    "offcanvas",
+    "文档知识任务 remains a full-width drawer",
+  );
   fireEvent.click(secondWorkspace.getByTestId("toggle-sidebar"));
   await waitFor(() =>
     assert.equal(secondWorkspace.getByTestId("app-sidebar-probe").getAttribute("data-state"), "expanded"),

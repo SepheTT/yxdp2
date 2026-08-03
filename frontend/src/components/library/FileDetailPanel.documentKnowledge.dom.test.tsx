@@ -301,6 +301,8 @@ async function run() {
     const entry = view.getByTestId("document-source-chunks-action");
     assert.match(entry.textContent || "", /查看原文切片/);
     assert.ok(!entry.hasAttribute("disabled"), "a ready document's slices are readable");
+    assert.match(entry.className, /\bborder\b/, "the source-slice action keeps the standard outlined button affordance");
+    assert.doesNotMatch(entry.className, /justify-start/, "the source-slice action is aligned with the other view buttons");
     assert.match(
       view.container.textContent || "",
       /原文切片是文档问答的基础；知识摘要是在原文之上的可选整理结果。/,
