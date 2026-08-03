@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -1105,8 +1106,21 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             call_fn=answerability,
         )
 
+        from app.services.document_dual_layer_rag_service import (
+            V2_UNIT_SPAN_LIMIT,
+            canonicalize_extractive_text,
+        )
+
         self.assertEqual(decision["decision_status"], "ok")
-        self.assertEqual(len(captured["candidates"][0]["extractive_spans"]), 1)
+        offered = captured["candidates"][0]["extractive_spans"]
+        self.assertTrue(offered)
+        # The model receives the bounded per-unit span set, never the raw
+        # candidate text, and every offered span stays an exact substring.
+        self.assertLessEqual(len(offered), V2_UNIT_SPAN_LIMIT)
+        candidate_text = canonicalize_extractive_text(f"前文。{quote}后文。")
+        for span in offered:
+            self.assertIn(canonicalize_extractive_text(span), candidate_text)
+        self.assertIn(quote, offered)
         self.assertNotIn("text", captured["candidates"][0])
         self.assertNotIn("canonical_text_chars", captured["candidates"][0])
 
@@ -1541,6 +1555,1201 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(scope["distilled_kb_doc_ids"], ["distilled-readable"])
         self.assertEqual(scope["document_source_run_ids"], ["run-readable"])
         self.assertEqual(summary["source_run_count"], 1)
+
+
+class DocumentGroundedQuestionUnitCoverageTests(unittest.TestCase):
+    """§4.5: every independently requested unit is covered, or nothing is."""
+
+    def test_high_confidence_respective_compound_splits_into_two_units(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            _v2_question_unitization,
+        )
+
+        first = _v2_question_unitization("ICA 的诊断级别和首选药物分别是什么？")
+        self.assertEqual(first["status"], "ready")
+        self.assertEqual(
+            [unit["text"] for unit in first["units"]],
+            ["ICA 的诊断级别是什么", "ICA 的首选药物是什么"],
+        )
+        self.assertEqual(
+            [unit["question_unit_id"] for unit in first["units"]], ["q1", "q2"]
+        )
+
+        second = _v2_question_unitization("ICA 的诊断级别以及首选药物分别有哪些？")
+        self.assertEqual(second["status"], "ready")
+        self.assertEqual(
+            [unit["text"] for unit in second["units"]],
+            ["ICA 的诊断级别有哪些", "ICA 的首选药物有哪些"],
+        )
+
+    def test_unsplittable_respective_request_asks_for_clarification(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            _v2_question_unitization,
+        )
+
+        result = _v2_question_unitization("ICA 的诊断、治疗和预防分别应注意什么？")
+        self.assertEqual(result["status"], "needs_clarification")
+        self.assertEqual(result["reason"], "ambiguous_compound_question")
+        self.assertEqual(result["units"], [])
+
+    def test_medical_concepts_joined_by_he_or_ji_are_never_split(self) -> None:
+        from app.services.document_dual_layer_rag_service import _v2_question_units
+
+        self.assertEqual(_v2_question_units("症状和体征是什么？"), ["症状和体征是什么"])
+        self.assertEqual(
+            _v2_question_units("安全性及有效性如何？"), ["安全性及有效性如何"]
+        )
+
+    def test_host_clarification_runs_no_retrieval_and_no_model_call(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            V2_AMBIGUOUS_COMPOUND_CLARIFICATION,
+            run_dual_layer_rag_v2,
+        )
+
+        calls: list[dict] = []
+
+        def answerability(context):
+            calls.append(context)
+            raise AssertionError("the model must not be called before clarification")
+
+        with patch(
+            "app.services.document_dual_layer_rag_service."
+            "retrieve_dual_layer_candidates_v2",
+            side_effect=AssertionError("retrieval must not start"),
+        ):
+            result = run_dual_layer_rag_v2(
+                object(),
+                question="ICA 的诊断、治疗和预防分别应注意什么？",
+                retrieval_query=None,
+                scope={},
+                answerability_call=answerability,
+            )
+
+        self.assertEqual(calls, [])
+        self.assertEqual(result["decision_status"], "ok")
+        self.assertEqual(result["answerability"], "needs_clarification")
+        self.assertEqual(
+            result["clarifying_question"], V2_AMBIGUOUS_COMPOUND_CLARIFICATION
+        )
+        self.assertEqual(result["audit"]["llm_mode"], "not_called")
+        self.assertEqual(result["audit"]["validation_status"], "valid")
+        self.assertEqual(result["audit"]["model_name"], "")
+        self.assertEqual(result["audit"]["prompt_hash"], "")
+        self.assertEqual(result["candidate_records"], [])
+        self.assertEqual(result["checked_candidate_ids"], [])
+        self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 0)
+        self.assertEqual(
+            result["retrieval_meta"]["question_unitization_status"],
+            "needs_clarification",
+        )
+        self.assertEqual(
+            result["retrieval_meta"]["question_unitization_reason"],
+            "ambiguous_compound_question",
+        )
+
+    def test_one_covered_unit_of_a_compound_question_is_partial_not_direct(self) -> None:
+        diagnosis = "ICA 的诊断分为确诊、临床诊断和临床拟诊 3 个级别。"
+        decision, _meta = assess_answerability_v2(
+            question="ICA 的诊断级别和首选药物分别是什么？",
+            candidates=[{
+                "candidate_id": "diagnosis",
+                "evidence_tier": "source_document",
+                "text": diagnosis,
+            }],
+            call_fn=lambda _context: (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "partial",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{
+                            "candidate_id": "diagnosis",
+                            "exact_quote": diagnosis,
+                        }],
+                    }],
+                    "unresolved_claims": [{
+                        "question_unit_id": "q2",
+                        "text": "ICA 的首选药物是什么",
+                        "reason": "not_found",
+                    }],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            ),
+        )
+
+        self.assertEqual(decision["decision_status"], "ok")
+        self.assertEqual(decision["answerability"], "partial")
+        self.assertEqual(
+            [claim["question_unit_id"] for claim in decision["resolved_claims"]], ["q1"]
+        )
+        self.assertEqual(
+            [claim["question_unit_id"] for claim in decision["unresolved_claims"]], ["q2"]
+        )
+
+    def test_q10_direct_carries_two_covered_units_into_the_document_view(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            project_v2_document_answer,
+        )
+
+        diagnosis = "ICA 的诊断分为确诊、临床诊断和临床拟诊 3 个级别。"
+        drug = "伏立康唑是治疗 ICA 的首选药物。"
+        candidates = [
+            {
+                "candidate_id": "diagnosis",
+                "evidence_tier": "source_document",
+                "source_bucket": "document_source",
+                "run_id": "run-source",
+                "chunk_id": "chunk-diagnosis",
+                "paragraph_id": "block:blk-1:window:0",
+                "page_no": 3,
+                "text": diagnosis,
+            },
+            {
+                "candidate_id": "drug",
+                "evidence_tier": "source_document",
+                "source_bucket": "document_source",
+                "run_id": "run-source",
+                "chunk_id": "chunk-drug",
+                "paragraph_id": "block:blk-2:window:0",
+                "page_no": 5,
+                "text": drug,
+            },
+        ]
+        decision, _meta = assess_answerability_v2(
+            question="ICA 的诊断级别和首选药物分别是什么？",
+            candidates=candidates,
+            call_fn=lambda _context: (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [
+                        {
+                            "question_unit_id": "q1",
+                            "supports": [{
+                                "candidate_id": "diagnosis",
+                                "exact_quote": diagnosis,
+                            }],
+                        },
+                        {
+                            "question_unit_id": "q2",
+                            "supports": [{"candidate_id": "drug", "exact_quote": drug}],
+                        },
+                    ],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            ),
+        )
+
+        self.assertEqual(decision["decision_status"], "ok")
+        self.assertEqual(decision["answerability"], "direct")
+        self.assertEqual(
+            [claim["question_unit_id"] for claim in decision["resolved_claims"]],
+            ["q1", "q2"],
+        )
+
+        answer = project_v2_document_answer(
+            {**decision, "candidate_records": candidates},
+            document_contexts=[{
+                "context_type": "document_source_qa",
+                "document_id": "doc-source",
+                "document_title": "源文档",
+                "source_run_id": "run-source",
+                "parse_run_id": "parse-source",
+                "document_ir_hash": "sha256:ir",
+                "source_file_id": "file-1",
+                "source_file_sha256": "sha256:file",
+            }],
+        )
+
+        self.assertEqual(answer["answer_status"], "possible_distillation_gap")
+        # A compound request must never collapse into a single-claim answer.
+        self.assertEqual(answer["answer_text"], f"1. {diagnosis}\n2. {drug}")
+        self.assertEqual(len(answer["raw_block_matches"]), 2)
+        self.assertEqual(
+            sorted(match["page_no"] for match in answer["raw_block_matches"]), [3, 5]
+        )
+
+    def test_one_quote_cannot_silently_cover_both_generated_units(self) -> None:
+        diagnosis = "ICA 的诊断分为确诊、临床诊断和临床拟诊 3 个级别。"
+        decision, _meta = assess_answerability_v2(
+            question="ICA 的诊断级别和首选药物分别是什么？",
+            candidates=[{
+                "candidate_id": "diagnosis",
+                "evidence_tier": "source_document",
+                "text": diagnosis,
+            }],
+            call_fn=lambda _context: (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{
+                            "candidate_id": "diagnosis",
+                            "exact_quote": diagnosis,
+                        }],
+                    }],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            ),
+        )
+
+        self.assertEqual(decision["decision_status"], "contract_invalid")
+        self.assertIn(
+            decision["audit"]["validation_error_kind"],
+            {"ValidationError", "question_unit_coverage_incomplete"},
+        )
+
+
+class DocumentGroundedCardinalCoverageTests(unittest.TestCase):
+    """An explicit `哪 N <classifier>` request cannot be answered incompletely.
+
+    Real defect this pins: Q04 (`曲霉菌通过哪两种途径侵入颅内导致 ICA`) was
+    answered `direct` from a topically adjacent paragraph that describes only
+    the nasal-sinus route and states neither required term nor the count.
+    """
+
+    QUESTION = "曲霉菌通过哪两种途径侵入颅内导致 ICA？"
+    INCOMPLETE_TEXT = (
+        "ICA可累及脑血管、脑实质、脑膜（硬脑膜为主)及颅底结构，导致坏死、化脓及慢性肉芽肿。"
+        "经鼻窦浸润进入颅内的曲霉菌可引起颅底骨质破坏、眶尖-眶后-海绵窦内肉芽肿、"
+        "硬脑膜肥厚、硬膜下或大脑镰脓肿等。"
+    )
+    COMPLETE_TEXT = (
+        "当机体免疫力降低时,曲霉菌在组织、器官或血液中生长、繁殖,"
+        "导致炎性反应及组织损伤,可经两种途径即局部浸润及血行播散侵入颅内导致ICA。"
+    )
+
+    def _decide(self, candidates, chosen_id, chosen_quote):
+        return assess_answerability_v2(
+            question=self.QUESTION,
+            candidates=candidates,
+            call_fn=lambda _context: (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{
+                            "candidate_id": chosen_id,
+                            "exact_quote": chosen_quote,
+                        }],
+                    }],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            ),
+        )
+
+    def _candidate(self, candidate_id, text):
+        return {
+            "candidate_id": candidate_id,
+            "evidence_tier": "source_document",
+            "source_bucket": "document_source",
+            "chunk_id": candidate_id,
+            "run_id": "run-source",
+            "page_no": 2,
+            "text": text,
+        }
+
+    def _accepted_quote(self, unit_text, candidate):
+        """The quote the host validator itself would accept for this unit."""
+        from app.services.document_dual_layer_rag_service import (
+            V2_UNIT_SPAN_LIMIT,
+            _extractive_quote_spans,
+        )
+
+        spans = _extractive_quote_spans(unit_text, candidate, limit=V2_UNIT_SPAN_LIMIT)
+        self.assertTrue(spans, f"no eligible span for {unit_text!r}")
+        return spans[0]
+
+    def test_an_incomplete_quote_can_never_be_direct(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            _extractive_quote_spans,
+            _v2_quote_supports_question_unit,
+        )
+
+        candidate = self._candidate("incomplete", self.INCOMPLETE_TEXT)
+        spans = _extractive_quote_spans(self.QUESTION, candidate, limit=3)
+        self.assertTrue(spans, "the adversarial quote must still be span-eligible")
+        quote = spans[0]
+        # The pre-existing relevance guard alone accepts it — that is exactly
+        # why the incomplete answer reached the user as `direct`.
+        self.assertTrue(
+            _v2_quote_supports_question_unit(self.QUESTION, quote, source_context="")
+        )
+
+        decision, _meta = self._decide([candidate], "incomplete", quote)
+
+        self.assertEqual(decision["decision_status"], "ok")
+        self.assertEqual(decision["answerability"], "none")
+        self.assertEqual(decision["resolved_claims"], [])
+        self.assertEqual(
+            [claim["question_unit_id"] for claim in decision["unresolved_claims"]], ["q1"]
+        )
+        self.assertEqual(decision["audit"]["incomplete_cardinal_units"], ["q1"])
+        self.assertEqual(decision["audit"]["validation_status"], "valid")
+
+    def test_the_fully_supported_paragraph_is_direct(self) -> None:
+        candidate = self._candidate("complete", self.COMPLETE_TEXT)
+        quote = self._accepted_quote(self.QUESTION, candidate)
+        self.assertIn("两种", quote)
+
+        decision, _meta = self._decide([candidate], "complete", quote)
+
+        self.assertEqual(decision["decision_status"], "ok")
+        self.assertEqual(decision["answerability"], "direct")
+        self.assertEqual(decision["resolved_claims"][0]["text"], quote)
+        self.assertIn("局部浸润", decision["resolved_claims"][0]["text"])
+        self.assertIn("血行播散", decision["resolved_claims"][0]["text"])
+        self.assertEqual(decision["audit"]["incomplete_cardinal_units"], [])
+
+    def test_the_incomplete_fast_answer_drives_the_bounded_deep_path(self) -> None:
+        """The demotion must reach the exact supported candidate, not stop at none."""
+        from app.services.document_dual_layer_rag_service import run_dual_layer_rag_v2
+
+        fast = [self._candidate("incomplete", self.INCOMPLETE_TEXT)]
+        omitted = [self._candidate("complete", self.COMPLETE_TEXT)]
+        complete_quote = self._accepted_quote(self.QUESTION, omitted[0])
+        incomplete_quote = self._accepted_quote(self.QUESTION, fast[0])
+        paths: list[str] = []
+
+        def answerability(context):
+            paths.append(str(context.get("retrieval_path")))
+            if context.get("retrieval_path") == "fast":
+                return (
+                    {
+                        "contract_version": "default_agent_kb_decision_v2",
+                        "decision_status": "ok",
+                        "answerability": "direct",
+                        "resolved_claims": [{
+                            "question_unit_id": "q1",
+                            "supports": [{
+                                "candidate_id": "incomplete",
+                                "exact_quote": incomplete_quote,
+                            }],
+                        }],
+                        "unresolved_claims": [],
+                        "clarifying_question": "",
+                    },
+                    {"llm_mode": "remote"},
+                )
+            return (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{
+                            "candidate_id": "complete",
+                            "exact_quote": complete_quote,
+                        }],
+                    }],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            )
+
+        with patch(
+            "app.services.document_dual_layer_rag_service."
+            "retrieve_dual_layer_candidates_v2",
+            return_value=(fast, fast + omitted, {"retrieval_mode": "lexical_only"}),
+        ):
+            result = run_dual_layer_rag_v2(
+                object(),
+                question=self.QUESTION,
+                retrieval_query=None,
+                scope={},
+                answerability_call=answerability,
+            )
+
+        self.assertEqual(paths, ["fast", "deep"])
+        self.assertEqual(result["decision_status"], "ok")
+        self.assertEqual(result["answerability"], "direct")
+        self.assertEqual(result["resolved_claims"][0]["text"], complete_quote)
+        self.assertIn("局部浸润", result["resolved_claims"][0]["text"])
+        self.assertIn("血行播散", result["resolved_claims"][0]["text"])
+        self.assertEqual(result["retrieval_path"], "deep")
+        # The bounded path is reused; no extra model call is introduced.
+        self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 2)
+
+    def test_a_degraded_query_embedding_does_not_veto_the_bounded_deep_call(self) -> None:
+        """Live P1: a transient embedding 502 turned a repeatable Q04 into `none`.
+
+        The deep candidates are selected locally from candidates already in
+        hand, so a degraded query embedding says nothing about their validity.
+        """
+        from app.services.document_dual_layer_rag_service import run_dual_layer_rag_v2
+
+        fast = [self._candidate("incomplete", self.INCOMPLETE_TEXT)]
+        omitted = [self._candidate("complete", self.COMPLETE_TEXT)]
+        complete_quote = self._accepted_quote(self.QUESTION, omitted[0])
+        incomplete_quote = self._accepted_quote(self.QUESTION, fast[0])
+        paths: list[str] = []
+
+        def answerability(context):
+            paths.append(str(context.get("retrieval_path")))
+            candidate_id, quote = (
+                ("incomplete", incomplete_quote)
+                if context.get("retrieval_path") == "fast"
+                else ("complete", complete_quote)
+            )
+            return (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{
+                            "candidate_id": candidate_id,
+                            "exact_quote": quote,
+                        }],
+                    }],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            )
+
+        with patch(
+            "app.services.document_dual_layer_rag_service."
+            "retrieve_dual_layer_candidates_v2",
+            return_value=(
+                fast,
+                fast + omitted,
+                {
+                    "retrieval_mode": "lexical_only",
+                    "semantic_degraded": True,
+                    "semantic_degradation_reason": "query_embedding_error",
+                    "retrieval_deadline_exceeded": False,
+                },
+            ),
+        ) as retrieve:
+            result = run_dual_layer_rag_v2(
+                object(),
+                question=self.QUESTION,
+                retrieval_query=None,
+                scope={},
+                answerability_call=answerability,
+                rerank_fn=lambda *_a, **_kw: self.fail(
+                    "the deep path must not start a reranker"
+                ),
+            )
+
+        self.assertTrue(result["retrieval_meta"]["semantic_degraded"])
+        self.assertEqual(paths, ["fast", "deep"])
+        self.assertEqual(result["answerability"], "direct")
+        self.assertIn("局部浸润", result["resolved_claims"][0]["text"])
+        self.assertIn("血行播散", result["resolved_claims"][0]["text"])
+        self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 2)
+        # No new candidates and no second retrieval were introduced.
+        retrieve.assert_called_once()
+        self.assertEqual(result["timings_ms"]["rerank"], 0)
+
+    def test_a_degraded_embedding_without_deep_candidates_stays_fast_only(self) -> None:
+        from app.services.document_dual_layer_rag_service import run_dual_layer_rag_v2
+
+        fast = [self._candidate("incomplete", self.INCOMPLETE_TEXT)]
+        # Present in the pool but not span-eligible for this question, so the
+        # local selector yields nothing to deep-check.
+        omitted = [self._candidate("unrelated", "本节介绍医院感染管理的组织架构与职责分工。")]
+        calls: list[str] = []
+
+        def answerability(context):
+            calls.append(str(context.get("retrieval_path")))
+            return (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "none",
+                    "resolved_claims": [],
+                    "unresolved_claims": [{
+                        "question_unit_id": "q1",
+                        "text": "曲霉菌通过哪两种途径侵入颅内导致 ICA",
+                        "reason": "not_found",
+                    }],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            )
+
+        with patch(
+            "app.services.document_dual_layer_rag_service."
+            "retrieve_dual_layer_candidates_v2",
+            return_value=(
+                fast,
+                fast + omitted,
+                {
+                    "retrieval_mode": "lexical_only",
+                    "semantic_degraded": True,
+                    "semantic_degradation_reason": "query_embedding_error",
+                    "retrieval_deadline_exceeded": False,
+                },
+            ),
+        ):
+            result = run_dual_layer_rag_v2(
+                object(),
+                question=self.QUESTION,
+                retrieval_query=None,
+                scope={},
+                answerability_call=answerability,
+            )
+
+        self.assertEqual(calls, ["fast"])
+        self.assertEqual(result["retrieval_path"], "fast")
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 1)
+        self.assertEqual(result["deep_checked_candidate_ids"], [])
+
+    def test_an_exceeded_deadline_still_vetoes_the_deep_call(self) -> None:
+        """The deadline veto is unchanged: it bounds real remaining work."""
+        from app.services.document_dual_layer_rag_service import run_dual_layer_rag_v2
+
+        fast = [self._candidate("incomplete", self.INCOMPLETE_TEXT)]
+        omitted = [self._candidate("complete", self.COMPLETE_TEXT)]
+        calls: list[str] = []
+
+        def answerability(context):
+            calls.append(str(context.get("retrieval_path")))
+            return (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "none",
+                    "resolved_claims": [],
+                    "unresolved_claims": [{
+                        "question_unit_id": "q1",
+                        "text": "曲霉菌通过哪两种途径侵入颅内导致 ICA",
+                        "reason": "not_found",
+                    }],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            )
+
+        with patch(
+            "app.services.document_dual_layer_rag_service."
+            "retrieve_dual_layer_candidates_v2",
+            return_value=(
+                fast,
+                fast + omitted,
+                {
+                    "retrieval_mode": "lexical_only",
+                    "semantic_degraded": True,
+                    "retrieval_deadline_exceeded": True,
+                },
+            ),
+        ):
+            result = run_dual_layer_rag_v2(
+                object(),
+                question=self.QUESTION,
+                retrieval_query=None,
+                scope={},
+                answerability_call=answerability,
+            )
+
+        self.assertEqual(calls, ["fast"])
+        self.assertEqual(result["retrieval_path"], "fast")
+        self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 1)
+
+    def test_a_still_incomplete_deep_answer_stays_fail_closed(self) -> None:
+        from app.services.document_dual_layer_rag_service import run_dual_layer_rag_v2
+
+        fast = [self._candidate("incomplete", self.INCOMPLETE_TEXT)]
+        omitted = [self._candidate(
+            "other",
+            "ICA可累及脑血管、脑实质及颅底结构。"
+            "经鼻窦浸润进入颅内的曲霉菌可引起颅底骨质破坏及硬脑膜肥厚。",
+        )]
+        quotes = {
+            "incomplete": self._accepted_quote(self.QUESTION, fast[0]),
+            "other": self._accepted_quote(self.QUESTION, omitted[0]),
+        }
+
+        def answerability(context):
+            candidate_id = "incomplete" if context.get("retrieval_path") == "fast" else "other"
+            return (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{
+                            "candidate_id": candidate_id,
+                            "exact_quote": quotes[candidate_id],
+                        }],
+                    }],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            )
+
+        with patch(
+            "app.services.document_dual_layer_rag_service."
+            "retrieve_dual_layer_candidates_v2",
+            return_value=(fast, fast + omitted, {"retrieval_mode": "lexical_only"}),
+        ):
+            result = run_dual_layer_rag_v2(
+                object(),
+                question=self.QUESTION,
+                retrieval_query=None,
+                scope={},
+                answerability_call=answerability,
+            )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(result["resolved_claims"], [])
+        self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 2)
+
+    def test_only_explicit_multi_item_requests_are_constrained(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            _v2_quote_states_requested_cardinal,
+            _v2_requested_cardinal,
+        )
+
+        self.assertEqual(_v2_requested_cardinal("曲霉菌通过哪两种途径侵入颅内"), 2)
+        self.assertEqual(_v2_requested_cardinal("ICA 的诊断分为哪三个级别"), 3)
+        self.assertEqual(_v2_requested_cardinal("影像学表现有哪三种模式"), 3)
+        # Indefinite or single-item requests constrain nothing.
+        self.assertIsNone(_v2_requested_cardinal("有哪几种模式"))
+        self.assertIsNone(_v2_requested_cardinal("哪一种药物是首选"))
+        self.assertIsNone(_v2_requested_cardinal("文中提到伏立康唑有哪些不良反应"))
+        self.assertIsNone(_v2_requested_cardinal("颅内曲霉菌病在文中被归为哪类疾病"))
+
+        # Chinese and Arabic numerals are the same claim.
+        self.assertTrue(_v2_quote_states_requested_cardinal("可经两种途径即局部浸润及血行播散", 2))
+        self.assertTrue(
+            _v2_quote_states_requested_cardinal(
+                "分为确诊、临床诊断和临床拟诊 3 个级别", 3
+            )
+        )
+        self.assertTrue(
+            _v2_quote_states_requested_cardinal("其影像学表现具有 3 种不同模式", 3)
+        )
+        self.assertFalse(
+            _v2_quote_states_requested_cardinal("经鼻窦浸润进入颅内的曲霉菌可引起颅底骨质破坏", 2)
+        )
+
+    def test_a_satisfied_cardinal_unit_still_resolves_alongside_a_plain_unit(self) -> None:
+        candidates = [
+            self._candidate(
+                "diagnosis", "ICA 的诊断分为确诊、临床诊断和临床拟诊 3 个级别。"
+            ),
+            self._candidate("drug", "伏立康唑是治疗 ICA 的首选药物。"),
+        ]
+        diagnosis_quote = self._accepted_quote("ICA 的诊断分为哪三个级别", candidates[0])
+        drug_quote = self._accepted_quote("治疗 ICA 的首选药物是什么", candidates[1])
+        decision, _meta = assess_answerability_v2(
+            question="ICA 的诊断分为哪三个级别？治疗 ICA 的首选药物是什么？",
+            candidates=candidates,
+            call_fn=lambda _context: (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [
+                        {
+                            "question_unit_id": "q1",
+                            "supports": [{
+                                "candidate_id": "diagnosis",
+                                "exact_quote": diagnosis_quote,
+                            }],
+                        },
+                        {
+                            "question_unit_id": "q2",
+                            "supports": [{
+                                "candidate_id": "drug",
+                                "exact_quote": drug_quote,
+                            }],
+                        },
+                    ],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            ),
+        )
+
+        self.assertEqual(decision["answerability"], "direct")
+        self.assertEqual(decision["audit"]["incomplete_cardinal_units"], [])
+
+    def test_one_incomplete_unit_makes_a_compound_answer_partial(self) -> None:
+        question = "曲霉菌通过哪两种途径侵入颅内？治疗 ICA 的首选药物是什么？"
+        candidates = [
+            self._candidate(
+                "routes", "经鼻窦浸润的曲霉菌可侵入颅内引起颅底骨质破坏及硬脑膜肥厚。"
+            ),
+            self._candidate("drug", "伏立康唑是治疗 ICA 的首选药物。"),
+        ]
+        routes_quote = self._accepted_quote("曲霉菌通过哪两种途径侵入颅内", candidates[0])
+        drug_quote = self._accepted_quote("治疗 ICA 的首选药物是什么", candidates[1])
+        decision, _meta = assess_answerability_v2(
+            question=question,
+            candidates=candidates,
+            call_fn=lambda _context: (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [
+                        {
+                            "question_unit_id": "q1",
+                            "supports": [{
+                                "candidate_id": "routes",
+                                "exact_quote": routes_quote,
+                            }],
+                        },
+                        {
+                            "question_unit_id": "q2",
+                            "supports": [{
+                                "candidate_id": "drug",
+                                "exact_quote": drug_quote,
+                            }],
+                        },
+                    ],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            ),
+        )
+
+        self.assertEqual(decision["answerability"], "partial")
+        self.assertEqual(
+            [claim["question_unit_id"] for claim in decision["resolved_claims"]], ["q2"]
+        )
+        self.assertEqual(
+            [claim["question_unit_id"] for claim in decision["unresolved_claims"]], ["q1"]
+        )
+        self.assertEqual(decision["audit"]["incomplete_cardinal_units"], ["q1"])
+
+
+class DocumentGroundedWireToleranceTests(unittest.TestCase):
+    """The support object is the only place unknown model keys are tolerated.
+
+    Live P1: a provider echoed `supports[0].ty` despite receiving
+    `additionalProperties: false`, and the whole decision failed closed as
+    `schema_invalid` even though every constrained field was present.
+    """
+
+    QUOTE = "奥美拉唑静滴可使用100mL 5%葡萄糖。"
+
+    def _candidates(self):
+        return [{
+            "candidate_id": "source",
+            "evidence_tier": "source_document",
+            "source_bucket": "document_source",
+            "text": self.QUOTE,
+        }]
+
+    def _decide(self, raw):
+        return assess_answerability_v2(
+            question="奥美拉唑和5%葡萄糖可以配伍吗？",
+            candidates=self._candidates(),
+            call_fn=lambda _context: (raw, {"llm_mode": "remote"}),
+        )
+
+    def _raw(self, *, support_extra=None, claim_extra=None, top_extra=None, support=None):
+        support_obj = dict(support if support is not None else {
+            "candidate_id": "source",
+            "exact_quote": self.QUOTE,
+        })
+        if support_extra:
+            support_obj.update(support_extra)
+        claim = {"question_unit_id": "q1", "supports": [support_obj]}
+        if claim_extra:
+            claim.update(claim_extra)
+        raw = {
+            "contract_version": "default_agent_kb_decision_v2",
+            "decision_status": "ok",
+            "answerability": "direct",
+            "resolved_claims": [claim],
+            "unresolved_claims": [],
+            "clarifying_question": "",
+        }
+        if top_extra:
+            raw.update(top_extra)
+        return raw
+
+    def test_an_unknown_support_key_is_discarded_not_fatal(self) -> None:
+        decision, _meta = self._decide(self._raw(support_extra={"ty": "quote"}))
+
+        self.assertEqual(decision["decision_status"], "ok")
+        self.assertEqual(decision["answerability"], "direct")
+        self.assertEqual(decision["audit"]["validation_status"], "valid")
+        self.assertFalse(decision["audit"]["fallback_used"])
+        claim = decision["resolved_claims"][0]
+        self.assertEqual(claim["text"], self.QUOTE)
+        self.assertEqual(
+            claim["supports"],
+            [{"candidate_id": "source", "exact_quote": self.QUOTE}],
+        )
+        # The unknown key must not survive anywhere in the persisted decision.
+        def keys(value):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    yield key
+                    yield from keys(item)
+            elif isinstance(value, list):
+                for item in value:
+                    yield from keys(item)
+
+        self.assertNotIn("ty", set(keys(decision)))
+        self.assertNotIn("ty", set(keys(json.loads(json.dumps(decision)))))
+
+    def test_the_wire_support_model_tolerates_while_the_final_one_forbids(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            DefaultAgentKbSupportV2,
+            DefaultAgentKbSupportWireV2,
+        )
+
+        payload = {"candidate_id": "source", "exact_quote": self.QUOTE, "ty": "quote"}
+        wire = DefaultAgentKbSupportWireV2.model_validate(payload)
+        self.assertEqual(
+            wire.model_dump(), {"candidate_id": "source", "exact_quote": self.QUOTE}
+        )
+        with self.assertRaises(Exception):
+            DefaultAgentKbSupportV2.model_validate(payload)
+
+    def test_required_support_fields_stay_mandatory(self) -> None:
+        for missing in ("candidate_id", "exact_quote"):
+            with self.subTest(missing=missing):
+                support = {"candidate_id": "source", "exact_quote": self.QUOTE}
+                support.pop(missing)
+                decision, _meta = self._decide(
+                    self._raw(support=support, support_extra={"ty": "quote"})
+                )
+                self.assertEqual(decision["decision_status"], "schema_invalid")
+                self.assertEqual(decision["resolved_claims"], [])
+
+    def test_unknown_top_level_and_claim_keys_still_fail_closed(self) -> None:
+        cases = {
+            "top_level": self._raw(top_extra={"reasoning": "模型解释"}),
+            "claim": self._raw(claim_extra={"confidence": 0.9}),
+            "unresolved_claim": {
+                **self._raw(),
+                "answerability": "partial",
+                "unresolved_claims": [{
+                    "question_unit_id": "q2",
+                    "text": "另一个问题",
+                    "reason": "not_found",
+                    "note": "多余字段",
+                }],
+            },
+        }
+        for name, raw in cases.items():
+            with self.subTest(case=name):
+                decision, _meta = self._decide(raw)
+                self.assertEqual(decision["decision_status"], "schema_invalid", name)
+                self.assertEqual(decision["answerability"], None)
+                self.assertEqual(decision["resolved_claims"], [])
+
+    def test_evidence_validation_still_rejects_a_wrong_support(self) -> None:
+        unknown_candidate = self._decide(
+            self._raw(
+                support={"candidate_id": "ghost", "exact_quote": self.QUOTE},
+                support_extra={"ty": "quote"},
+            )
+        )[0]
+        self.assertEqual(unknown_candidate["decision_status"], "contract_invalid")
+        self.assertEqual(
+            unknown_candidate["audit"]["validation_error_kind"], "unknown_candidate_id"
+        )
+
+        wrong_quote = self._decide(
+            self._raw(
+                support={
+                    "candidate_id": "source",
+                    "exact_quote": "这句话不在候选正文里。",
+                },
+                support_extra={"ty": "quote"},
+            )
+        )[0]
+        self.assertEqual(wrong_quote["decision_status"], "contract_invalid")
+        self.assertEqual(
+            wrong_quote["audit"]["validation_error_kind"], "exact_quote_not_in_candidate"
+        )
+
+    def test_the_provider_response_schema_stays_strict(self) -> None:
+        schema = _v2_constrained_response_schema(
+            [{"candidate_id": "source", "extractive_spans": [self.QUOTE]}],
+            question="奥美拉唑和5%葡萄糖可以配伍吗？",
+        )
+        support_schema = (
+            schema["properties"]["resolved_claims"]["items"]["properties"]["supports"]
+        )["items"]
+
+        # Tolerating an echoed key on the way in must not relax what we ask for.
+        self.assertIs(support_schema["additionalProperties"], False)
+        self.assertEqual(
+            sorted(support_schema["required"]), ["candidate_id", "exact_quote"]
+        )
+        self.assertIs(schema["additionalProperties"], False)
+
+
+class DocumentGroundedCandidatePoolTests(unittest.TestCase):
+    """§9.2: a deeper raw pool must not widen the model call."""
+
+    def test_source_pool_reaches_36_while_the_model_still_sees_12(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT,
+            ANSWERABILITY_V2_SOURCE_CANDIDATE_POOL_LIMIT,
+        )
+
+        buckets = {
+            "approved_knowledge": [],
+            "ordinary_kb": [],
+            "document_source": [
+                {"candidate_id": f"c{index}", "chunk_id": f"chunk-{index}", "run_id": "r"}
+                for index in range(60)
+            ],
+        }
+        fast, full, omitted = assemble_fast_candidate_pool(buckets, limit=12)
+
+        self.assertEqual(len(fast), ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT)
+        self.assertEqual(len(full), ANSWERABILITY_V2_SOURCE_CANDIDATE_POOL_LIMIT)
+        self.assertEqual(omitted, len(full) - len(fast))
+        self.assertEqual(
+            [candidate["candidate_id"] for candidate in fast],
+            [f"c{index}" for index in range(12)],
+        )
+
+    def test_ordinary_kb_and_approved_pools_are_not_widened(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT,
+        )
+
+        buckets = {
+            "approved_knowledge": [
+                {"candidate_id": f"a{index}", "chunk_id": f"a-{index}"}
+                for index in range(40)
+            ],
+            "ordinary_kb": [
+                {"candidate_id": f"o{index}", "chunk_id": f"o-{index}"}
+                for index in range(40)
+            ],
+            "document_source": [],
+        }
+        _fast, full, _omitted = assemble_fast_candidate_pool(buckets, limit=12)
+
+        self.assertEqual(len(full), 2 * ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT)
+
+    def test_answerability_call_count_is_one_on_the_fast_only_path(self) -> None:
+        from app.services.document_dual_layer_rag_service import run_dual_layer_rag_v2
+
+        calls: list[dict] = []
+
+        def answerability(context):
+            calls.append(context)
+            return (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{
+                            "candidate_id": "source",
+                            "exact_quote": "奥美拉唑静滴可使用100mL 5%葡萄糖。",
+                        }],
+                    }],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            )
+
+        candidates = [{
+            "candidate_id": "source",
+            "evidence_tier": "source_document",
+            "source_bucket": "document_source",
+            "text": "奥美拉唑静滴可使用100mL 5%葡萄糖。",
+        }]
+        with patch(
+            "app.services.document_dual_layer_rag_service."
+            "retrieve_dual_layer_candidates_v2",
+            return_value=(candidates, candidates, {"retrieval_mode": "lexical_only"}),
+        ):
+            result = run_dual_layer_rag_v2(
+                object(),
+                question="奥美拉唑和5%葡萄糖可以配伍吗？",
+                retrieval_query=None,
+                scope={},
+                answerability_call=answerability,
+            )
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 1)
+        self.assertEqual(result["retrieval_meta"]["question_unitization_status"], "ready")
+
+    def test_answerability_call_count_is_two_when_the_deep_path_runs(self) -> None:
+        from app.services.document_dual_layer_rag_service import run_dual_layer_rag_v2
+
+        deep_quote = "奥美拉唑静滴可使用100mL 5%葡萄糖。"
+        calls: list[dict] = []
+
+        def answerability(context):
+            calls.append(context)
+            if context.get("retrieval_path") == "fast":
+                return (
+                    {
+                        "contract_version": "default_agent_kb_decision_v2",
+                        "decision_status": "ok",
+                        "answerability": "none",
+                        "resolved_claims": [],
+                        "unresolved_claims": [{
+                            "question_unit_id": "q1",
+                            "text": "奥美拉唑和5%葡萄糖可以配伍吗",
+                            "reason": "not_found",
+                        }],
+                        "clarifying_question": "",
+                    },
+                    {"llm_mode": "remote"},
+                )
+            return (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{"candidate_id": "deep", "exact_quote": deep_quote}],
+                    }],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            )
+
+        fast = [{
+            "candidate_id": "fast",
+            "evidence_tier": "source_document",
+            "source_bucket": "document_source",
+            "chunk_id": "fast",
+            "text": "无关段落。",
+        }]
+        deep = [{
+            "candidate_id": "deep",
+            "evidence_tier": "source_document",
+            "source_bucket": "document_source",
+            "chunk_id": "deep",
+            "text": deep_quote,
+        }]
+        with patch(
+            "app.services.document_dual_layer_rag_service."
+            "retrieve_dual_layer_candidates_v2",
+            return_value=(fast, fast + deep, {"retrieval_mode": "lexical_only"}),
+        ):
+            result = run_dual_layer_rag_v2(
+                object(),
+                question="奥美拉唑和5%葡萄糖可以配伍吗？",
+                retrieval_query=None,
+                scope={},
+                answerability_call=answerability,
+            )
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(result["retrieval_path"], "deep")
+        self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 2)
+
+
+class DocumentGroundedSpanCaptureTests(unittest.TestCase):
+    """T3 row 2: a question frame must not hide a literally answering sentence."""
+
+    TITLE = "颅内曲霉菌病诊治中国专家共识"
+    DEFINITION = (
+        "颅内曲霉菌病又称中枢神经系统曲霉菌病，"
+        "是一种由曲霉菌侵袭感染引起的侵袭性真菌病。"
+    )
+    ADVERSE = (
+        "伏立康唑主要经肝代谢。"
+        "该药的不良反应包括肝毒性、短暂视觉障碍、皮疹、胃肠道反应及心律失常等。"
+    )
+
+    def test_document_reference_frames_do_not_block_the_answering_span(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            _extractive_quote_spans,
+            _v2_quote_supports_question_unit,
+        )
+
+        cases = [
+            ("文中提到伏立康唑有哪些不良反应", self.ADVERSE, "不良反应"),
+            ("颅内曲霉菌病在文中被归为哪类疾病", self.DEFINITION, "侵袭性真菌病"),
+        ]
+        for question, text, needle in cases:
+            with self.subTest(question=question):
+                spans = _extractive_quote_spans(
+                    question, {"doc_title": self.TITLE, "text": text}, limit=3
+                )
+                self.assertTrue(spans, question)
+                answering = [span for span in spans if needle in span]
+                self.assertTrue(answering, spans)
+                self.assertTrue(
+                    any(
+                        _v2_quote_supports_question_unit(
+                            question, span, source_context=self.TITLE
+                        )
+                        for span in answering
+                    ),
+                    spans,
+                )
+                for span in spans:
+                    self.assertIn(span.rstrip("。"), text)
+
+    def test_the_answering_sentence_outranks_a_shorter_topical_neighbour(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            _extractive_quote_spans,
+        )
+
+        text = (
+            "ICA的临床及影像学表现缺乏特异性,诊断困难。"
+            f"{self.DEFINITION}"
+        )
+        spans = _extractive_quote_spans(
+            "颅内曲霉菌病在文中被归为哪类疾病",
+            {"doc_title": self.TITLE, "text": text},
+            limit=3,
+        )
+
+        self.assertTrue(spans)
+        # The document title must not lend its anchors to every span and let
+        # the shortest unrelated sentence win.
+        self.assertIn("侵袭性真菌病", spans[0])
+
+    def test_a_different_entity_is_still_rejected_after_the_frame_strip(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            _v2_quote_supports_question_unit,
+        )
+
+        self.assertFalse(
+            _v2_quote_supports_question_unit(
+                "文中提到乳腺癌化疗有哪些心脏不良反应",
+                "抗癫痫药治疗期间应监测心脏不良反应并评估心电图。",
+                source_context=self.TITLE,
+            )
+        )
+        self.assertFalse(
+            _v2_quote_supports_question_unit(
+                "文中提到颅内曲霉素被归为哪类疾病",
+                self.DEFINITION,
+                source_context=self.TITLE,
+            )
+        )
 
 
 if __name__ == "__main__":

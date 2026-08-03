@@ -30,6 +30,17 @@ ANSWERABILITY_V2_TASK = "document_rag_answerability_v2"
 ANSWERABILITY_V2_MODEL = "qwen3.6-27b"
 ANSWERABILITY_V2_QUERY_EMBEDDING_TIMEOUT_SECONDS = 2.5
 ANSWERABILITY_V2_RETRIEVAL_DEADLINE_SECONDS = 3.5
+# Model calls always see at most 12 candidates. Only the source-document raw
+# bucket keeps a deeper pool so a literally supported paragraph that ranks
+# below 12 can still reach the deep check (T3 evidence: the frozen consensus
+# document ranks two supported paragraphs at 14).
+ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT = 12
+ANSWERABILITY_V2_SOURCE_CANDIDATE_POOL_LIMIT = 36
+# The offered and the accepted per-unit span set must be the same set.
+V2_UNIT_SPAN_LIMIT = 3
+V2_AMBIGUOUS_COMPOUND_CLARIFICATION = (
+    "这个问题包含多个需要分别回答的内容，但当前无法可靠拆分。请把各个问题分开提问。"
+)
 EvidenceTier = Literal["approved_knowledge", "source_document"]
 Answerability = Literal["direct", "partial", "none", "needs_clarification", "conflict"]
 DecisionStatus = Literal["ok", "schema_invalid", "model_error", "contract_invalid"]
@@ -61,6 +72,24 @@ class DefaultAgentKbResolvedClaimV2(BaseModel):
     supports: list[DefaultAgentKbSupportV2] = Field(min_length=1)
 
 
+class DefaultAgentKbSupportWireV2(BaseModel):
+    """Model-output boundary for one support, and only there.
+
+    A provider can echo an extra key inside a support object even though the
+    response schema it received declares `additionalProperties: false` — an
+    observed `ty` key failed the whole decision as `schema_invalid` and threw
+    away an otherwise valid, fully constrained answer. Unknown keys are
+    discarded here so they can never reach evidence validation or persisted
+    output; `candidate_id` and `exact_quote` stay mandatory, and the final
+    `DefaultAgentKbSupportV2` keeps `extra="forbid"` as the second gate.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    candidate_id: str
+    exact_quote: str
+
+
 class DefaultAgentKbResolvedClaimWireV2(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -69,7 +98,7 @@ class DefaultAgentKbResolvedClaimWireV2(BaseModel):
     # The production function schema intentionally omits this duplicate field;
     # the host derives final claim.text from the validated exact_quote.
     text: str = ""
-    supports: list[DefaultAgentKbSupportV2] = Field(min_length=1)
+    supports: list[DefaultAgentKbSupportWireV2] = Field(min_length=1)
 
 
 class DefaultAgentKbUnresolvedClaimV2(BaseModel):
@@ -87,11 +116,16 @@ class DefaultAgentKbDecisionAuditV2(BaseModel):
     model_name: str = ""
     model_id: str | None = None
     prompt_hash: str = ""
-    llm_mode: Literal["remote", "mock", "remote_fallback", "error"] = "error"
+    llm_mode: Literal[
+        "remote", "mock", "remote_fallback", "error", "not_called"
+    ] = "error"
     validation_status: Literal["valid", "schema_invalid", "model_error", "contract_invalid"] = "valid"
     validation_error_kind: str = ""
     candidate_ids_valid: bool = False
     extractive_claims_valid: bool = False
+    # Question units demoted because an explicit cardinal request was answered
+    # by a quote that does not state that count.
+    incomplete_cardinal_units: list[str] = Field(default_factory=list)
     fallback_used: bool = False
     duration_ms: int = 0
 
@@ -153,18 +187,168 @@ def _v2_grounding_query(question: str) -> str:
     return focused or normalized
 
 
-def _v2_question_units(question: str) -> list[str]:
+# The only compound grammar in scope: `X 的 A 和 B 分别 <predicate>`.
+# A general Chinese clause parser is explicitly out of scope; a bare `和/及`
+# split would corrupt medical concepts such as 症状和体征 or 安全性及有效性.
+_V2_COMPOUND_RESPECTIVE_RE = re.compile(
+    r"^(?P<x>.+?)\s*的\s*(?P<a>\S+?)\s*(?:和|以及)\s*(?P<b>\S+?)"
+    r"\s*分别\s*(?P<predicate>是什么|有哪些|为何)$"
+)
+_V2_UNIT_PUNCTUATION_RE = re.compile(
+    r"[，,、。．；;：:？?！!…～~（）()\[\]{}<>《》「」『』\"'“”‘’/\\|]"
+)
+
+# A question may frame itself against the document ("文中提到…", "…被归为哪类…").
+# Those tokens describe the act of asking, never the clinical content, and can
+# never appear in body prose. Leaving them in the span-scoring anchor set makes
+# a literally answering sentence fail the coverage floor, which is what hid the
+# supported Q06/Q08 answers. Removing them changes no floor and keeps every
+# clinical anchor required.
+_V2_QUESTION_FRAME_RE = re.compile(
+    r"本文|文中|文内|全文|原文|该文|本共识|本指南"
+    r"|提到|提及|说到|写到|讲到"
+    r"|被归为|归为"
+    r"|哪[一二三四五六七八九十两三几]?[类种个些]"
+)
+
+
+_V2_CARDINAL_NUMERALS = {
+    "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
+    "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
+}
+_V2_CARDINAL_CLASSIFIERS = "种个类项条"
+# An explicit cardinal request ("哪两种途径", "分为哪三个级别") names how many
+# items the answer must contain. `哪几种` is deliberately excluded: it asks an
+# indefinite count and constrains nothing.
+_V2_CARDINAL_REQUEST_RE = re.compile(
+    r"哪\s*([一二两三四五六七八九十]|\d{1,2})\s*[" + _V2_CARDINAL_CLASSIFIERS + r"]"
+)
+
+
+def _v2_requested_cardinal(unit_text: str) -> int | None:
+    """How many items this question unit explicitly asks for, if it does."""
+
+    match = _V2_CARDINAL_REQUEST_RE.search(canonicalize_extractive_text(unit_text))
+    if not match:
+        return None
+    token = match.group(1)
+    value = int(token) if token.isdigit() else _V2_CARDINAL_NUMERALS.get(token, 0)
+    # `哪一种` asks which single item applies; only a multi-item request can be
+    # answered incompletely in the way this guard exists to catch.
+    return value if value >= 2 else None
+
+
+def _v2_quote_states_requested_cardinal(quote: str, cardinal: int) -> bool:
+    """Does the exact quote itself state the requested count?
+
+    A source paragraph that genuinely answers "哪两种途径" says so
+    ("可经两种途径即局部浸润及血行播散"). A topically adjacent paragraph that
+    describes only one of the routes does not, and must not be accepted as a
+    complete `direct` answer.
+    """
+
+    normalized = canonicalize_extractive_text(quote)
+    forms = {str(cardinal)} | {
+        token for token, value in _V2_CARDINAL_NUMERALS.items() if value == cardinal
+    }
+    pattern = (
+        r"(?:"
+        + "|".join(re.escape(form) for form in sorted(forms))
+        + r")\s*["
+        + _V2_CARDINAL_CLASSIFIERS
+        + r"]"
+    )
+    return re.search(pattern, normalized) is not None
+
+
+def _v2_span_scoring_text(text: str) -> str:
+    """Question-unit text reduced to its clinical content for span scoring."""
+
+    stripped = _V2_QUESTION_FRAME_RE.sub(" ", canonicalize_extractive_text(text))
+    normalized = re.sub(r"\s+", " ", stripped).strip()
+    return normalized or canonicalize_extractive_text(text)
+
+
+def _v2_split_compound_respective_unit(unit: str) -> list[str] | None:
+    """Split one high-confidence `X 的 A 和 B 分别 …` request into two units."""
+
+    stripped = unit.strip()
+    match = _V2_COMPOUND_RESPECTIVE_RE.match(stripped)
+    if not match:
+        return None
+    subject = canonicalize_extractive_text(match.group("x"))
+    first = canonicalize_extractive_text(match.group("a"))
+    second = canonicalize_extractive_text(match.group("b"))
+    predicate = match.group("predicate")
+    if not subject or not first or not second:
+        return None
+    for part in (first, second):
+        if _V2_UNIT_PUNCTUATION_RE.search(part):
+            return None
+        if "和" in part or "以及" in part or "分别" in part:
+            return None
+    # Rebuild from the user's own wording so the generated units keep the
+    # original subject spelling and spacing; only the shared predicate is
+    # copied to both.
+    prefix = stripped[: match.start("a")]
+    return [
+        canonicalize_extractive_text(f"{prefix}{first}{predicate}"),
+        canonicalize_extractive_text(f"{prefix}{second}{predicate}"),
+    ]
+
+
+def _v2_question_unitization(question: str) -> dict[str, Any]:
+    """Frozen unitization result: every requested unit or a host clarification."""
+
     normalized = _v2_grounding_query(question)
-    units: list[str] = []
+    segments: list[str] = []
     for segment in re.split(r"[？?；;。]+", normalized):
         for item in re.split(r"(?:并|同时|另外)(?:请)?说明", segment):
             unit = item.strip(" ，,")
-            if unit and unit not in units:
-                units.append(unit)
-    return units or ([normalized] if normalized else [])
+            if unit and unit not in segments:
+                segments.append(unit)
+    if not segments and normalized:
+        segments = [normalized]
+
+    texts: list[str] = []
+    for segment in segments:
+        if "分别" in segment:
+            split = _v2_split_compound_respective_unit(segment)
+            if split is None:
+                return {
+                    "status": "needs_clarification",
+                    "units": [],
+                    "reason": "ambiguous_compound_question",
+                }
+            for unit in split:
+                if unit not in texts:
+                    texts.append(unit)
+            continue
+        if segment not in texts:
+            texts.append(segment)
+    return {
+        "status": "ready",
+        "units": [
+            {"question_unit_id": f"q{index}", "text": text}
+            for index, text in enumerate(texts, start=1)
+        ],
+        "reason": "",
+    }
+
+
+def _v2_question_units(question: str) -> list[str]:
+    unitization = _v2_question_unitization(question)
+    units = [item["text"] for item in unitization["units"]]
+    if units:
+        return units
+    normalized = _v2_grounding_query(question)
+    return [normalized] if normalized else []
 
 
 def _v2_question_unit_records(question: str) -> list[dict[str, str]]:
+    unitization = _v2_question_unitization(question)
+    if unitization["units"]:
+        return [dict(item) for item in unitization["units"]]
     return [
         {"question_unit_id": f"q{index}", "text": text}
         for index, text in enumerate(_v2_question_units(question), start=1)
@@ -274,33 +458,50 @@ def _extractive_quote_spans(
         return []
 
     analyses = [
-        analyze_source_grounding_text(unit)
+        analyze_source_grounding_text(_v2_span_scoring_text(unit))
         for unit in _v2_question_units(question)
     ]
-    ranked: list[tuple[float, int, bool, int, int, str]] = []
+    ranked: list[tuple[float, float, int, bool, int, int, str]] = []
     title = str(candidate.get("doc_title") or "")
     for index, span in enumerate(variants):
-        admitted_details = []
+        span_context = variant_score_context.get(span, span)
+        admitted: list[tuple[float, dict[str, Any]]] = []
         for analysis in analyses:
-            details = score_source_grounding_text(
+            # The span's own grounding decides the order; the document title
+            # may only widen admission (a source sentence is allowed to use a
+            # document-local abbreviation). Scoring the title into every span
+            # made all spans of one candidate tie on coverage, after which the
+            # shortest — not the answering — sentence won.
+            self_details = score_source_grounding_text(
                 analysis,
-                f"{title}\n{variant_score_context.get(span, span)}",
+                span_context,
                 coverage_floor=0.50,
             )
-            if bool(details.get("admitted")):
-                admitted_details.append(details)
-        if not admitted_details:
+            scoped_details = score_source_grounding_text(
+                analysis,
+                f"{title}\n{span_context}",
+                coverage_floor=0.50,
+            )
+            if bool(self_details.get("admitted")) or bool(
+                scoped_details.get("admitted")
+            ):
+                admitted.append(
+                    (float(self_details.get("coverage") or 0.0), scoped_details)
+                )
+        if not admitted:
             continue
-        details = max(
-            admitted_details,
+        self_coverage, details = max(
+            admitted,
             key=lambda item: (
-                float(item.get("coverage") or 0.0),
-                len(item.get("matched_anchors") or []),
-                bool(item.get("exact_phrase")),
+                item[0],
+                float(item[1].get("coverage") or 0.0),
+                len(item[1].get("matched_anchors") or []),
+                bool(item[1].get("exact_phrase")),
             ),
         )
         ranked.append(
             (
+                self_coverage,
                 float(details.get("coverage") or 0.0),
                 len(details.get("matched_anchors") or []),
                 bool(details.get("exact_phrase")),
@@ -335,7 +536,7 @@ def _v2_quote_supports_question_unit(
     *,
     source_context: str = "",
 ) -> bool:
-    analysis = analyze_source_grounding_text(unit_text)
+    analysis = analyze_source_grounding_text(_v2_span_scoring_text(unit_text))
     quote_details = score_source_grounding_text(
         analysis,
         exact_quote,
@@ -572,6 +773,10 @@ def _normalize_hit(hit: dict[str, Any], *, tier: EvidenceTier) -> dict[str, Any]
         "doc_id": hit.get("doc_id"),
         "doc_title": str(hit.get("doc_title") or "").strip(),
         "version_id": hit.get("version_id"),
+        # Legacy approved candidates have no projected version; their only
+        # owner identity is the collection they were built from.
+        "collection_id": hit.get("collection_id"),
+        "item_id": hit.get("item_id"),
         "run_id": hit.get("run_id"),
         "file_id": hit.get("file_id"),
         "page_no": hit.get("page_no"),
@@ -613,7 +818,12 @@ def _hydrate_approved_source_refs(conn: Any, candidates: list[dict[str, Any]]) -
     for candidate in candidates:
         if candidate.get("evidence_tier") != "approved_knowledge":
             continue
-        metadata = metadata_by_id.get(projection_asset_id(str(candidate.get("chunk_id") or "")), {})
+        asset_id = projection_asset_id(str(candidate.get("chunk_id") or ""))
+        if asset_id not in metadata_by_id:
+            # A legacy collection candidate has no projection asset; it already
+            # carries its own refs/item_id and must not be blanked.
+            continue
+        metadata = metadata_by_id[asset_id]
         candidate["source_refs"] = [
             ref for ref in metadata.get("source_refs") or [] if isinstance(ref, dict)
         ]
@@ -638,6 +848,7 @@ def _legacy_approved_candidates(conn: Any, collection_id: str, query: str, limit
         output.append(
             {
                 "chunk_id": f"legacy:{item.get('item_id')}",
+                "collection_id": collection_id,
                 "doc_title": "",
                 "page_no": first.get("page_no"),
                 "paragraph_id": first.get("paragraph_id") or first.get("source_chunk_id"),
@@ -836,8 +1047,15 @@ def assemble_fast_candidate_pool(
     """Round-robin source buckets without comparing cross-source raw scores."""
 
     ordered_bucket_names = ("approved_knowledge", "ordinary_kb", "document_source")
+    bucket_pool_limits = {
+        "approved_knowledge": ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT,
+        "ordinary_kb": ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT,
+        # Source-only raw evidence keeps a deeper pool; the fast/model slice
+        # below still stops at 12.
+        "document_source": ANSWERABILITY_V2_SOURCE_CANDIDATE_POOL_LIMIT,
+    }
     bounded_buckets = {
-        name: list(buckets.get(name) or [])[:12]
+        name: list(buckets.get(name) or [])[: bucket_pool_limits[name]]
         for name in ordered_bucket_names
     }
     full_pool: list[dict[str, Any]] = []
@@ -855,7 +1073,9 @@ def assemble_fast_candidate_pool(
             seen.add(dedupe_key)
             full_pool.append(candidate)
         rank += 1
-    fast_pool = full_pool[:max(1, min(int(limit), 12))]
+    fast_pool = full_pool[
+        : max(1, min(int(limit), ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT))
+    ]
     return fast_pool, full_pool, max(0, len(full_pool) - len(fast_pool))
 
 
@@ -947,7 +1167,8 @@ def retrieve_dual_layer_candidates_v2(
     distilled_ids = list(scope.get("distilled_kb_doc_ids") or [])
     source_run_ids = list(scope.get("document_source_run_ids") or [])
     legacy_collection_ids = list(scope.get("legacy_collection_ids") or [])
-    candidate_limit = 12
+    candidate_limit = ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT
+    source_candidate_limit = ANSWERABILITY_V2_SOURCE_CANDIDATE_POOL_LIMIT
     settings = get_settings()
     configured_retrieval_deadline_seconds = float(
         getattr(
@@ -1098,7 +1319,7 @@ def retrieve_dual_layer_candidates_v2(
             call=lambda: search_document_source_hybrid(
                 run_ids=source_run_ids,
                 query=query,
-                top_k=candidate_limit,
+                top_k=source_candidate_limit,
                 conn=conn,
                 query_vector=shared_query_vector,
                 query_vector_is_authoritative=semantic_enabled,
@@ -1149,7 +1370,7 @@ def retrieve_dual_layer_candidates_v2(
                 **_normalize_hit(hit, tier="source_document"),
                 "source_bucket": "document_source",
             }
-            for hit in source_hits[:candidate_limit]
+            for hit in source_hits[:source_candidate_limit]
         ],
     }
     if buckets["approved_knowledge"] and not _deadline_exceeded():
@@ -1270,15 +1491,18 @@ def assess_answerability_v2(
             {"llm_mode": "error"},
         )
     bounded: list[dict[str, Any]] = []
-    for candidate in candidates[:12]:
+    for candidate in candidates[:ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT]:
         candidate_id = str(candidate.get("candidate_id") or "")
         question_unit_spans = []
         spans: list[str] = []
         for unit in unit_records:
+            # The host validator accepts any of the top `V2_UNIT_SPAN_LIMIT`
+            # spans for this unit; offering the model fewer than that hid the
+            # answering sentence behind a topically similar neighbour.
             unit_spans = _extractive_quote_spans(
                 unit["text"],
                 candidate,
-                limit=1,
+                limit=V2_UNIT_SPAN_LIMIT,
             )
             question_unit_spans.append({
                 "question_unit_id": unit["question_unit_id"],
@@ -1382,7 +1606,7 @@ def assess_answerability_v2(
 
     candidate_by_id = {
         str(candidate.get("candidate_id") or ""): candidate
-        for candidate in candidates[:12]
+        for candidate in candidates[:ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT]
         if str(candidate.get("candidate_id") or "")
     }
     unit_by_id = {
@@ -1418,7 +1642,7 @@ def assess_answerability_v2(
                     for span in _extractive_quote_spans(
                         unit_text,
                         candidate,
-                        limit=3,
+                        limit=V2_UNIT_SPAN_LIMIT,
                     )
                 }
                 if normalized_quote not in unit_spans:
@@ -1476,10 +1700,51 @@ def assess_answerability_v2(
             meta,
         )
 
+    # An explicit multi-item request cannot be satisfied by a quote that does
+    # not state that count. Such a unit is demoted to unresolved rather than
+    # rejected outright: `partial`/`none` is exactly what lets the existing
+    # bounded deep path re-check the omitted candidates, where the fully
+    # supported paragraph usually sits.
+    unit_order = {item["question_unit_id"]: index for index, item in enumerate(unit_records)}
+    satisfied_unit_ids: set[str] = set()
+    for claim in finalized_resolved_claims:
+        claim_unit_id = str(claim["question_unit_id"])
+        cardinal = _v2_requested_cardinal(unit_by_id[claim_unit_id])
+        if cardinal is None or _v2_quote_states_requested_cardinal(
+            str(claim["text"]), cardinal
+        ):
+            satisfied_unit_ids.add(claim_unit_id)
+    incomplete_unit_ids = [
+        unit_id
+        for unit_id in dict.fromkeys(
+            str(claim["question_unit_id"]) for claim in finalized_resolved_claims
+        )
+        if unit_id not in satisfied_unit_ids
+    ]
+    answerability = parsed.answerability
+    if incomplete_unit_ids:
+        finalized_resolved_claims = [
+            claim
+            for claim in finalized_resolved_claims
+            if str(claim["question_unit_id"]) in satisfied_unit_ids
+        ]
+        finalized_unresolved_claims.extend(
+            {
+                "question_unit_id": unit_id,
+                "text": unit_by_id[unit_id],
+                "reason": "not_found",
+            }
+            for unit_id in incomplete_unit_ids
+        )
+        finalized_unresolved_claims.sort(
+            key=lambda item: unit_order.get(str(item["question_unit_id"]), 0)
+        )
+        answerability = "partial" if finalized_resolved_claims else "none"
+
     result = DefaultAgentKbDecisionV2(
         contract_version=parsed.contract_version,
         decision_status=parsed.decision_status,
-        answerability=parsed.answerability,
+        answerability=answerability,
         resolved_claims=finalized_resolved_claims,
         unresolved_claims=finalized_unresolved_claims,
         clarifying_question=parsed.clarifying_question,
@@ -1491,6 +1756,7 @@ def assess_answerability_v2(
             validation_status="valid",
             candidate_ids_valid=True,
             extractive_claims_valid=True,
+            incomplete_cardinal_units=list(incomplete_unit_ids),
             fallback_used=False,
             duration_ms=duration_ms,
         ),
@@ -1645,7 +1911,7 @@ def _v2_strong_extractive_candidates(
 ) -> list[dict[str, Any]]:
     analysis_requirements = []
     for unit in _v2_question_units(question):
-        analysis = analyze_source_grounding_text(unit)
+        analysis = analyze_source_grounding_text(_v2_span_scoring_text(unit))
         query_anchors = {
             term.primary for term in analysis.terms if term.clinical_anchor
         }
@@ -1721,6 +1987,77 @@ def _merge_v2_candidate_lists(
     return merged
 
 
+def _v2_host_clarification_result(
+    primary_query: str,
+    *,
+    reason: str,
+) -> dict[str, Any]:
+    """Pre-retrieval clarification: zero candidates, zero retrieval, zero calls."""
+
+    decision = DefaultAgentKbDecisionV2(
+        contract_version="default_agent_kb_decision_v2",
+        decision_status="ok",
+        answerability="needs_clarification",
+        resolved_claims=[],
+        unresolved_claims=[],
+        clarifying_question=V2_AMBIGUOUS_COMPOUND_CLARIFICATION,
+        audit=DefaultAgentKbDecisionAuditV2(
+            model_name="",
+            model_id=None,
+            prompt_hash="",
+            llm_mode="not_called",
+            validation_status="valid",
+            candidate_ids_valid=False,
+            extractive_claims_valid=False,
+            fallback_used=False,
+            duration_ms=0,
+        ),
+    ).model_dump()
+    retrieval_meta = {
+        "retrieval_mode": "lexical_only",
+        "reranker_applied": False,
+        "question_unitization_status": "needs_clarification",
+        "question_unitization_reason": reason,
+        "answerability_call_count": 0,
+        "retrieval_deadline_exceeded": False,
+        "semantic_degraded": False,
+        "semantic_degradation_reason": "",
+        "candidate_counts": {
+            "approved": 0,
+            "ordinary_source": 0,
+            "document_source": 0,
+        },
+        "fast_candidate_ids": [],
+        "raw_candidate_count": 0,
+        "omitted_candidate_count": 0,
+    }
+    return {
+        **decision,
+        "evidence_query": primary_query,
+        "retrieval_path": "host_clarification",
+        "retrieval_mode": "lexical_only",
+        "reranker_applied": False,
+        "retrieval_meta": retrieval_meta,
+        "candidate_records": [],
+        "conflict_candidates": [],
+        "conflict_scope": "fast_checked_candidates",
+        "checked_candidate_ids": [],
+        "fast_checked_candidate_ids": [],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 0,
+        "omitted_candidate_count": 0,
+        "corpus_conflict_exhaustive": False,
+        "timings_ms": {
+            "hybrid_retrieval_total": 0,
+            "fast_answerability": 0,
+            "rerank": 0,
+            "deep_answerability": 0,
+            "host_validation_and_render": 0,
+            "tool_total": 0,
+        },
+    }
+
+
 def run_dual_layer_rag_v2(
     conn: Any,
     *,
@@ -1735,7 +2072,16 @@ def run_dual_layer_rag_v2(
 ) -> dict[str, Any]:
     primary_query = str(question or "").strip() or str(retrieval_query or "").strip()
     supplemental_query = str(retrieval_query or "").strip()
-    question_unit_records = _v2_question_unit_records(question)
+    unitization = _v2_question_unitization(question)
+    if unitization["status"] == "needs_clarification":
+        # A compound request that cannot be split reliably must be clarified
+        # before retrieval; answering one of its parts as `direct` would be an
+        # incomplete answer that looks complete.
+        return _v2_host_clarification_result(
+            primary_query,
+            reason=str(unitization["reason"]),
+        )
+    question_unit_records = [dict(item) for item in unitization["units"]]
     retrieval_started = time.monotonic()
     fast_candidates, all_candidates, retrieval_meta = retrieve_dual_layer_candidates_v2(
         conn,
@@ -1851,6 +2197,7 @@ def run_dual_layer_rag_v2(
         or hybrid_retrieval_ms >= int(total_retrieval_budget_seconds * 1000)
     )
     required_model = _v2_registry_model_requirement()
+    answerability_call_count = 1
 
     fast_decision, _fast_meta = assess_answerability_v2(
         question=question,
@@ -1920,9 +2267,15 @@ def run_dual_layer_rag_v2(
         "deep_candidate_count": len(deep_candidates),
         "bge_reranker_skipped": True,
     }
+    # A degraded query embedding is not a reason to skip the deep check. The
+    # deep candidates above were already selected locally, by extractive-span
+    # eligibility over candidates that are already in hand — no embedding, no
+    # second retrieval, no new candidate. Vetoing on `semantic_degraded` threw
+    # away an exact supported paragraph that the fast slice did not contain,
+    # purely because the embedding endpoint had returned a transient error.
+    # The deadline veto stays: that one bounds real remaining work.
     should_deep = (
         fast_status == "ok"
-        and not bool(retrieval_meta.get("semantic_degraded"))
         and not bool(retrieval_meta.get("retrieval_deadline_exceeded"))
         and fast_answerability in {"partial", "none"}
         and bool(deep_candidates)
@@ -1930,6 +2283,7 @@ def run_dual_layer_rag_v2(
     if should_deep:
         checked_candidates = deep_candidates
         retrieval_path = "deep"
+        answerability_call_count += 1
         deep_decision, _deep_meta = assess_answerability_v2(
             question=deep_question,
             candidates=checked_candidates,
@@ -1982,6 +2336,9 @@ def run_dual_layer_rag_v2(
         "retrieval_meta": {
             **retrieval_meta,
             "reranker_applied": reranker_applied,
+            "question_unitization_status": "ready",
+            "question_unitization_reason": "",
+            "answerability_call_count": answerability_call_count,
         },
         "candidate_records": list(candidate_by_id.values()),
         "conflict_candidates": (

@@ -309,6 +309,116 @@ class TestCoreToUiMessagesInjection(unittest.TestCase):
         )
 
 
+    def test_every_modern_document_status_survives_reload(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        modern_statuses = [
+            "answered",
+            "partial",
+            "needs_clarification",
+            "evidence_conflict",
+            "possible_distillation_gap",
+            "not_found_in_document",
+            "not_found_in_selected_documents",
+            "evidence_validation_failed",
+        ]
+        for status in modern_statuses:
+            with self.subTest(status=status):
+                answer = {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "answer_status": status,
+                    "answer_text": "可见答案",
+                    "answer_markdown": "可见答案",
+                    "evidence_tier": "source_document",
+                    "knowledge_citations": [],
+                    "raw_block_matches": [],
+                }
+                rows = [{
+                    "message_id": f"doc-{status}",
+                    "seq": 1,
+                    "role": "assistant",
+                    "message_type": "text",
+                    "content": "可见答案",
+                    "artifact_json": json.dumps(answer_envelope := {
+                        "document_grounded_answer": answer
+                    }, ensure_ascii=False),
+                }]
+                del answer_envelope
+                out = core_to_ui_messages(rows, artifacts_enabled=True)
+                restored = out[0].get("documentGroundedAnswer")
+                self.assertIsNotNone(restored, status)
+                self.assertEqual(restored["answer_status"], status)
+                self.assertEqual(restored["answer_text"], "可见答案")
+                self.assertNotIn("hasArtifact", out[0])
+
+    def test_v2_source_keys_are_not_rewritten_on_reload(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+        from app.services.document_grounded_chat_service import (
+            project_v2_document_answer,
+        )
+
+        text = "颅内曲霉菌病又称中枢神经系统曲霉菌病。"
+        context = {
+            "context_type": "document_source_qa",
+            "document_id": "doc-source",
+            "document_title": "源文档",
+            "source_run_id": "run-source",
+            "parse_run_id": "parse-source",
+            "document_ir_hash": "sha256:ir",
+            "source_file_id": "file-1",
+            "source_file_sha256": "sha256:file",
+        }
+        answer = project_v2_document_answer(
+            {
+                "contract_version": "default_agent_kb_decision_v2",
+                "decision_status": "ok",
+                "answerability": "direct",
+                "resolved_claims": [{
+                    "question_unit_id": "q1",
+                    "text": text,
+                    "supports": [{"candidate_id": "c1", "exact_quote": text}],
+                }],
+                "unresolved_claims": [],
+                "clarifying_question": "",
+                "audit": {},
+                "candidate_records": [{
+                    "candidate_id": "c1",
+                    "evidence_tier": "source_document",
+                    "source_bucket": "document_source",
+                    "run_id": "run-source",
+                    "file_id": "file-1",
+                    "chunk_id": "chunk-1",
+                    "paragraph_id": "block:blk:window:0",
+                    "page_no": 1,
+                    "text": text,
+                }],
+            },
+            document_contexts=[context],
+        )
+        live_key = answer["raw_block_matches"][0]["source_key"]
+
+        rows = [{
+            "message_id": "doc-v2",
+            "seq": 1,
+            "role": "assistant",
+            "message_type": "text",
+            "content": answer["answer_markdown"],
+            "artifact_json": json.dumps(
+                {"document_grounded_answer": answer}, ensure_ascii=False
+            ),
+        }]
+        out = core_to_ui_messages(rows, artifacts_enabled=True)
+        restored = out[0]["documentGroundedAnswer"]
+
+        self.assertEqual(restored["raw_block_matches"][0]["source_key"], live_key)
+        # The persisted answer is the public allowlist, so reload is field-equal
+        # to the live envelope.
+        self.assertEqual(restored, answer)
+        self.assertNotIn("candidate_records", restored)
+
+
 class TestSessionArtifactServiceHelpers(unittest.TestCase):
     def test_normalize_content_type_whitelist(self):
         from app.services.session_artifact_service import normalize_content_type

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import inspect
 import hashlib
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -610,6 +611,1166 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertIn("document_distillation_remediation_cases", sql)
         self.assertNotIn("knowledge_items", sql)
         self.assertNotIn("evidence_capsules", sql)
+
+
+SOURCE_CONTEXT = {
+    "context_type": "document_source_qa",
+    "document_id": "doc-source",
+    "document_title": "源文档",
+    "source_title": "源文档",
+    "retrieval_mode": "document_source",
+    "source_run_id": "distill-run-source",
+    "parse_run_id": "parse-run-source",
+    "source_document_id": None,
+    "document_ir_hash": "sha256:ir-source",
+    "source_file_id": "file-source",
+    "source_file_sha256": "sha256:file-source",
+    "parse_status": "success",
+    "source_index_status": "ready",
+    "source_chunk_count": 12,
+}
+CANONICAL_CONTEXT = {
+    **SOURCE_CONTEXT,
+    "document_id": "doc-canonical",
+    "document_title": "已重建文档",
+    "source_run_id": "distill-run-canonical",
+    "parse_run_id": "parse-run-canonical",
+    "source_document_id": "kbdoc-canonical",
+}
+APPROVED_CONTEXT = {
+    "context_type": "distilled_document_validation",
+    "document_id": "doc-approved",
+    "document_title": "已审核文档",
+    "source_title": "已审核文档",
+    "version_id": "version-approved",
+    "version_number": 3,
+    "run_id": "workbench-run-approved",
+    "collection_id": "collection-approved",
+    "source_manifest_id": "manifest-approved",
+    "collection_content_hash": "sha256:collection-approved",
+    "kb_doc_id": "distilled_kb_doc_approved",
+    "retrieval_mode": "explicit_document_exact_kb_v2",
+}
+
+RAW_TEXT = "颅内曲霉菌病又称中枢神经系统曲霉菌病，是一种侵袭性真菌病。"
+RAW_EXCERPT = "颅内曲霉菌病又称中枢神经系统曲霉菌病"
+APPROVED_QUOTE = "伏立康唑是治疗 ICA 的首选药物。"
+APPROVED_EXCERPT = "伏立康唑是治疗 ICA 的首选药物"
+
+
+def _raw_candidate(**overrides: Any) -> dict[str, Any]:
+    candidate = {
+        "candidate_id": "cand-raw",
+        "evidence_tier": "source_document",
+        "source_bucket": "document_source",
+        "run_id": SOURCE_CONTEXT["source_run_id"],
+        "file_id": "file-source",
+        "chunk_id": "docsrc_1",
+        "doc_title": "源文档",
+        "page_no": 1,
+        "paragraph_id": "block:blk-1:window:0",
+        "source_type": "paragraph",
+        "text": RAW_TEXT,
+    }
+    candidate.update(overrides)
+    return candidate
+
+
+def _canonical_candidate(**overrides: Any) -> dict[str, Any]:
+    candidate = {
+        "candidate_id": "cand-canonical",
+        "evidence_tier": "source_document",
+        "source_bucket": "ordinary_kb",
+        "doc_id": CANONICAL_CONTEXT["source_document_id"],
+        "run_id": CANONICAL_CONTEXT["parse_run_id"],
+        "chunk_id": "kbchunk-1",
+        "doc_title": "已重建文档",
+        "page_no": 2,
+        "paragraph_id": "paragraph-1",
+        "source_type": "paragraph",
+        "text": RAW_TEXT,
+    }
+    candidate.update(overrides)
+    return candidate
+
+
+def _approved_candidate(**overrides: Any) -> dict[str, Any]:
+    candidate = {
+        "candidate_id": "cand-approved",
+        "evidence_tier": "approved_knowledge",
+        "source_bucket": "approved_knowledge",
+        "version_id": APPROVED_CONTEXT["version_id"],
+        "doc_id": APPROVED_CONTEXT["kb_doc_id"],
+        "item_id": "item-approved",
+        "page_no": 5,
+        "text": "伏立康唑是首选药物。",
+        "source_refs": [{
+            "source_chunk_id": "chunk-approved",
+            "quote_text": APPROVED_QUOTE,
+            "quote_hash": quote_hash(APPROVED_QUOTE),
+            "page_no": 5,
+            "section": "治疗",
+        }],
+    }
+    candidate.update(overrides)
+    return candidate
+
+
+def _v2_result(
+    *,
+    answerability: str = "direct",
+    resolved: list[dict[str, Any]] | None = None,
+    unresolved: list[dict[str, Any]] | None = None,
+    candidates: list[dict[str, Any]] | None = None,
+    decision_status: str = "ok",
+    clarifying_question: str = "",
+) -> dict[str, Any]:
+    return {
+        "contract_version": "default_agent_kb_decision_v2",
+        "decision_status": decision_status,
+        "answerability": answerability,
+        "resolved_claims": resolved or [],
+        "unresolved_claims": unresolved or [],
+        "clarifying_question": clarifying_question,
+        "audit": {
+            "task": "document_rag_answerability_v2",
+            "model_name": "qwen3.6-27b",
+            "prompt_hash": "hash",
+            "llm_mode": "remote",
+            "validation_status": "valid",
+            "validation_error_kind": "",
+        },
+        "candidate_records": candidates or [],
+        "conflict_candidates": [],
+        "checked_candidate_ids": ["cand-raw"],
+        "fast_checked_candidate_ids": ["cand-raw"],
+        "deep_checked_candidate_ids": [],
+        "checked_candidate_count": 1,
+        "omitted_candidate_count": 0,
+        "retrieval_path": "fast",
+        "retrieval_mode": "hybrid",
+        "reranker_applied": False,
+        "retrieval_meta": {"answerability_call_count": 1},
+        "timings_ms": {"hybrid_retrieval_total": 10},
+    }
+
+
+def _raw_claim(unit_id: str = "q1", candidate_id: str = "cand-raw") -> dict[str, Any]:
+    return {
+        "question_unit_id": unit_id,
+        "text": RAW_EXCERPT,
+        "supports": [{"candidate_id": candidate_id, "exact_quote": RAW_EXCERPT}],
+    }
+
+
+def _approved_claim(unit_id: str = "q1") -> dict[str, Any]:
+    return {
+        "question_unit_id": unit_id,
+        "text": APPROVED_EXCERPT,
+        "supports": [{"candidate_id": "cand-approved", "exact_quote": APPROVED_EXCERPT}],
+    }
+
+
+class DocumentViewV2ProjectionTests(unittest.TestCase):
+    """§4.1–4.4: a validated V2 decision becomes a bound, bounded answer view."""
+
+    def _project(self, result, contexts):
+        from app.services.document_grounded_chat_service import project_v2_document_answer
+
+        return project_v2_document_answer(result, document_contexts=contexts)
+
+    def test_direct_source_only_answer_is_visible_and_source_bound(self) -> None:
+        answer = self._project(
+            _v2_result(resolved=[_raw_claim()], candidates=[_raw_candidate()]),
+            [SOURCE_CONTEXT],
+        )
+        self.assertEqual(answer["answer_status"], "possible_distillation_gap")
+        self.assertEqual(answer["evidence_tier"], "source_document")
+        self.assertEqual(answer["answer_text"], RAW_EXCERPT)
+        self.assertEqual(answer["answer_markdown"], RAW_EXCERPT)
+        self.assertIs(answer["absence_proven"], False)
+        match = answer["raw_block_matches"][0]
+        # The immutable snapshot and its hash stay the source identity; only
+        # `matched_excerpt` previews the validated support.
+        self.assertEqual(match["quote_text"], RAW_TEXT)
+        self.assertEqual(match["matched_excerpt"], RAW_EXCERPT)
+        self.assertEqual(
+            match["raw_text_hash"],
+            "sha256:" + hashlib.sha256(RAW_TEXT.encode("utf-8")).hexdigest(),
+        )
+        self.assertEqual(match["document_id"], SOURCE_CONTEXT["document_id"])
+        self.assertEqual(match["block_id"], "blk-1")
+        self.assertRegex(match["source_key"], r"^raw_[0-9a-f]{32}$")
+        self.assertEqual(answer["knowledge_citations"], [])
+
+    def test_approved_and_mixed_supports_are_answered_not_gap(self) -> None:
+        approved = self._project(
+            _v2_result(resolved=[_approved_claim()], candidates=[_approved_candidate()]),
+            [APPROVED_CONTEXT],
+        )
+        self.assertEqual(approved["answer_status"], "answered")
+        self.assertEqual(approved["evidence_tier"], "approved_knowledge")
+        ref = approved["knowledge_citations"][0]["source_refs"][0]
+        self.assertEqual(ref["quote_text"], APPROVED_QUOTE)
+        self.assertEqual(ref["quote_hash"], quote_hash(APPROVED_QUOTE))
+        self.assertEqual(ref["matched_excerpt"], APPROVED_EXCERPT)
+        self.assertEqual(ref["document_id"], APPROVED_CONTEXT["document_id"])
+        self.assertRegex(ref["source_key"], r"^approved_[0-9a-f]{32}$")
+
+        mixed = self._project(
+            _v2_result(
+                resolved=[_approved_claim("q1"), _raw_claim("q2", "cand-raw")],
+                candidates=[
+                    _approved_candidate(),
+                    _raw_candidate(run_id=APPROVED_CONTEXT["run_id"]),
+                ],
+            ),
+            [{**APPROVED_CONTEXT, "source_run_id": APPROVED_CONTEXT["run_id"]}],
+        )
+        self.assertEqual(mixed["answer_status"], "answered")
+        self.assertEqual(mixed["evidence_tier"], "mixed")
+        self.assertEqual(
+            mixed["answer_text"],
+            f"1. {APPROVED_EXCERPT}\n2. {RAW_EXCERPT}",
+        )
+
+    def test_partial_keeps_resolved_answer_and_names_unresolved_units(self) -> None:
+        answer = self._project(
+            _v2_result(
+                answerability="partial",
+                resolved=[_raw_claim("q1")],
+                unresolved=[{
+                    "question_unit_id": "q2",
+                    "text": "ICA 的首选药物是什么",
+                    "reason": "not_found",
+                }],
+                candidates=[_raw_candidate()],
+            ),
+            [SOURCE_CONTEXT],
+        )
+        self.assertEqual(answer["answer_status"], "partial")
+        self.assertEqual(answer["answer_text"], RAW_EXCERPT)
+        self.assertEqual(answer["missing_information"], "ICA 的首选药物是什么")
+        self.assertIn("尚不能确定", answer["answer_markdown"])
+        # No internal reason code may reach the user-visible view.
+        self.assertNotIn("not_found", answer["missing_information"])
+
+    def test_non_conclusive_states_never_carry_citations(self) -> None:
+        clarification = self._project(
+            _v2_result(
+                answerability="needs_clarification",
+                clarifying_question="请把各个问题分开提问。",
+                candidates=[_raw_candidate()],
+            ),
+            [SOURCE_CONTEXT],
+        )
+        self.assertEqual(clarification["answer_status"], "needs_clarification")
+        self.assertEqual(clarification["answer_markdown"], "请把各个问题分开提问。")
+        self.assertEqual(clarification["knowledge_citations"], [])
+
+        conflict = self._project(
+            _v2_result(answerability="conflict", candidates=[_raw_candidate()]),
+            [SOURCE_CONTEXT],
+        )
+        self.assertEqual(conflict["answer_status"], "evidence_conflict")
+        self.assertEqual(conflict["raw_block_matches"], [])
+        self.assertIn("冲突", conflict["answer_markdown"])
+
+        single_none = self._project(_v2_result(answerability="none"), [SOURCE_CONTEXT])
+        self.assertEqual(single_none["answer_status"], "not_found_in_document")
+        multi_none = self._project(
+            _v2_result(answerability="none"), [SOURCE_CONTEXT, APPROVED_CONTEXT]
+        )
+        self.assertEqual(
+            multi_none["answer_status"], "not_found_in_selected_documents"
+        )
+
+    def test_every_error_decision_is_a_validation_failure_with_visible_text(self) -> None:
+        for status in ("schema_invalid", "model_error", "contract_invalid"):
+            with self.subTest(status=status):
+                answer = self._project(
+                    _v2_result(
+                        answerability=None,
+                        decision_status=status,
+                        candidates=[_raw_candidate()],
+                    ),
+                    [SOURCE_CONTEXT],
+                )
+                self.assertEqual(answer["answer_status"], "evidence_validation_failed")
+                self.assertTrue(answer["answer_text"].strip())
+                self.assertIn("证据引用校验未通过", answer["answer_markdown"])
+                self.assertNotIn("未检索到足够依据", answer["answer_markdown"])
+                self.assertEqual(answer["knowledge_citations"], [])
+                self.assertEqual(answer["raw_block_matches"], [])
+
+    def test_unbindable_support_fails_closed_without_citations(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            project_v2_document_answer,
+        )
+
+        cases = {
+            "document_view_candidate_unknown": (
+                _v2_result(
+                    resolved=[_raw_claim(candidate_id="ghost")],
+                    candidates=[_raw_candidate()],
+                ),
+                [SOURCE_CONTEXT],
+            ),
+            "document_view_source_owner_invalid": (
+                _v2_result(
+                    resolved=[_raw_claim()],
+                    candidates=[_raw_candidate(run_id="other-run")],
+                ),
+                [SOURCE_CONTEXT],
+            ),
+            "document_view_raw_excerpt_invalid": (
+                _v2_result(
+                    resolved=[{
+                        "question_unit_id": "q1",
+                        "text": "不在候选内的文字",
+                        "supports": [{
+                            "candidate_id": "cand-raw",
+                            "exact_quote": "不在候选内的文字",
+                        }],
+                    }],
+                    candidates=[_raw_candidate()],
+                ),
+                [SOURCE_CONTEXT],
+            ),
+            "document_view_approved_ref_invalid": (
+                _v2_result(
+                    resolved=[_approved_claim()],
+                    candidates=[_approved_candidate(source_refs=[{
+                        "source_chunk_id": "chunk-approved",
+                        "quote_text": APPROVED_QUOTE,
+                        "quote_hash": "sha256:tampered",
+                        "page_no": 5,
+                    }])],
+                ),
+                [APPROVED_CONTEXT],
+            ),
+        }
+        for kind, (result, contexts) in cases.items():
+            with self.subTest(kind=kind):
+                answer = project_v2_document_answer(result, document_contexts=contexts)
+                self.assertEqual(answer["answer_status"], "evidence_validation_failed")
+                self.assertEqual(answer["audit"]["validation_error_kind"], kind)
+                self.assertEqual(answer["knowledge_citations"], [])
+                self.assertEqual(answer["raw_block_matches"], [])
+                self.assertTrue(answer["answer_text"].strip())
+
+    def test_ambiguous_owner_is_rejected_even_across_valid_documents(self) -> None:
+        duplicate_owner = {**APPROVED_CONTEXT, "document_id": "doc-approved-twin"}
+        answer = self._project(
+            _v2_result(resolved=[_approved_claim()], candidates=[_approved_candidate()]),
+            [APPROVED_CONTEXT, duplicate_owner],
+        )
+        self.assertEqual(answer["answer_status"], "evidence_validation_failed")
+        self.assertEqual(
+            answer["audit"]["validation_error_kind"],
+            "document_view_source_owner_invalid",
+        )
+
+    def test_a_source_only_context_can_never_own_approved_evidence(self) -> None:
+        forged = _approved_candidate(
+            collection_id="collection-approved", version_id="", doc_id=""
+        )
+        answer = self._project(
+            _v2_result(resolved=[_approved_claim()], candidates=[forged]),
+            [{**SOURCE_CONTEXT, "collection_id": "collection-approved"}],
+        )
+        self.assertEqual(answer["answer_status"], "evidence_validation_failed")
+        self.assertEqual(
+            answer["audit"]["validation_error_kind"],
+            "document_view_source_owner_invalid",
+        )
+
+    def test_legacy_collection_and_canonical_raw_bind_to_their_own_owner(self) -> None:
+        legacy = self._project(
+            _v2_result(
+                resolved=[_approved_claim()],
+                candidates=[_approved_candidate(
+                    version_id="", doc_id="", collection_id="collection-approved"
+                )],
+            ),
+            [APPROVED_CONTEXT],
+        )
+        self.assertEqual(legacy["answer_status"], "answered")
+        self.assertEqual(
+            legacy["knowledge_citations"][0]["source_refs"][0]["document_id"],
+            APPROVED_CONTEXT["document_id"],
+        )
+
+        canonical = self._project(
+            _v2_result(
+                resolved=[_raw_claim(candidate_id="cand-canonical")],
+                candidates=[_canonical_candidate()],
+            ),
+            [CANONICAL_CONTEXT],
+        )
+        self.assertEqual(canonical["answer_status"], "possible_distillation_gap")
+        self.assertEqual(
+            canonical["raw_block_matches"][0]["document_id"],
+            CANONICAL_CONTEXT["document_id"],
+        )
+        self.assertEqual(canonical["raw_block_matches"][0]["source_bucket"], "ordinary_kb")
+
+        drifted = self._project(
+            _v2_result(
+                resolved=[_raw_claim(candidate_id="cand-canonical")],
+                candidates=[_canonical_candidate(run_id="superseded-parse-run")],
+            ),
+            [CANONICAL_CONTEXT],
+        )
+        self.assertEqual(drifted["answer_status"], "evidence_validation_failed")
+
+    def test_multi_document_groups_by_exact_owner_and_dedupes_sources(self) -> None:
+        answer = self._project(
+            _v2_result(
+                resolved=[
+                    _approved_claim("q1"),
+                    _raw_claim("q2"),
+                    # Same source identity as q2 with a different claim text.
+                    {
+                        "question_unit_id": "q3",
+                        "text": RAW_EXCERPT,
+                        "supports": [{
+                            "candidate_id": "cand-raw",
+                            "exact_quote": RAW_EXCERPT,
+                        }],
+                    },
+                ],
+                candidates=[_approved_candidate(), _raw_candidate()],
+            ),
+            [APPROVED_CONTEXT, SOURCE_CONTEXT],
+        )
+        self.assertEqual(answer["answer_status"], "answered")
+        self.assertEqual(answer["evidence_tier"], "mixed")
+        # Three claims are kept in question-unit order; the repeated source
+        # identity is emitted once.
+        self.assertEqual(
+            answer["answer_text"],
+            f"1. {APPROVED_EXCERPT}\n2. {RAW_EXCERPT}\n3. {RAW_EXCERPT}",
+        )
+        self.assertEqual(len(answer["raw_block_matches"]), 1)
+        groups = answer["document_groups"]
+        self.assertEqual([group["document_id"] for group in groups], ["doc-approved"])
+        self.assertEqual(groups[0]["version_id"], APPROVED_CONTEXT["version_id"])
+        self.assertEqual(
+            answer["raw_block_matches"][0]["document_id"], SOURCE_CONTEXT["document_id"]
+        )
+
+    def test_public_payload_is_an_allowlist_bounded_at_128_kib(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            V2_PUBLIC_ANSWER_FIELDS,
+        )
+
+        answer = self._project(
+            _v2_result(resolved=[_raw_claim()], candidates=[_raw_candidate()]),
+            [SOURCE_CONTEXT],
+        )
+        self.assertLessEqual(set(answer), set(V2_PUBLIC_ANSWER_FIELDS))
+        self.assertNotIn("candidate_records", answer)
+        self.assertNotIn("conflict_candidates", answer)
+        self.assertNotIn("resolved_claims", answer)
+        self.assertNotIn("unresolved_claims", answer)
+        self.assertEqual(answer["retrieval_meta"]["answerability_call_count"], 1)
+
+        # Worst case within the bound: 12 distinct supports still project.
+        big_candidates = []
+        big_claims = []
+        for index in range(12):
+            text = f"第{index}段：颅内曲霉菌病又称中枢神经系统曲霉菌病，是一种侵袭性真菌病。"
+            big_candidates.append(_raw_candidate(
+                candidate_id=f"cand-{index}",
+                chunk_id=f"docsrc_{index}",
+                paragraph_id=f"block:blk-{index}:window:0",
+                text=text,
+            ))
+            big_claims.append({
+                "question_unit_id": f"q{index}",
+                "text": text,
+                "supports": [{"candidate_id": f"cand-{index}", "exact_quote": text}],
+            })
+        bounded = self._project(
+            _v2_result(resolved=big_claims, candidates=big_candidates),
+            [SOURCE_CONTEXT],
+        )
+        self.assertEqual(bounded["answer_status"], "possible_distillation_gap")
+        self.assertEqual(len(bounded["raw_block_matches"]), 12)
+
+    def test_oversize_projection_fails_closed_without_leaking_candidate_text(self) -> None:
+        # Artificial: a real candidate snapshot is bounded far below this.
+        secret = "机密候选正文" * 10000
+        candidate = _raw_candidate(text=secret + RAW_EXCERPT)
+        answer = self._project(
+            _v2_result(
+                resolved=[_raw_claim()],
+                candidates=[candidate],
+            ),
+            [SOURCE_CONTEXT],
+        )
+        self.assertEqual(answer["answer_status"], "evidence_validation_failed")
+        self.assertEqual(
+            answer["audit"]["validation_error_kind"],
+            "document_view_payload_too_large",
+        )
+        self.assertEqual(answer["knowledge_citations"], [])
+        self.assertEqual(answer["raw_block_matches"], [])
+        self.assertNotIn(
+            "机密候选正文",
+            json.dumps(answer, ensure_ascii=False),
+        )
+
+    def test_the_fail_closed_envelope_itself_always_fits_the_bound(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            V2_ANSWER_MAX_BYTES,
+            _v2_answer_byte_size,
+        )
+
+        bloated = _v2_result(
+            answerability=None,
+            decision_status="contract_invalid",
+            candidates=[_raw_candidate()],
+        )
+        bloated["retrieval_meta"] = {"noise": "x" * 200_000}
+        bloated["checked_candidate_ids"] = [f"cand-{index}" for index in range(20_000)]
+
+        answer = self._project(bloated, [SOURCE_CONTEXT])
+
+        self.assertEqual(answer["answer_status"], "evidence_validation_failed")
+        self.assertTrue(answer["answer_text"].strip())
+        self.assertLessEqual(_v2_answer_byte_size(answer), V2_ANSWER_MAX_BYTES)
+
+
+class DocumentViewV2SourceDetailTests(unittest.TestCase):
+    """§4.2: a rehydrated source key reopens inside its own pinned owner."""
+
+    def setUp(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            project_v2_document_answer,
+        )
+
+        self.raw_answer = project_v2_document_answer(
+            _v2_result(resolved=[_raw_claim()], candidates=[_raw_candidate()]),
+            document_contexts=[SOURCE_CONTEXT],
+        )
+        self.canonical_answer = project_v2_document_answer(
+            _v2_result(
+                resolved=[_raw_claim(candidate_id="cand-canonical")],
+                candidates=[_canonical_candidate()],
+            ),
+            document_contexts=[CANONICAL_CONTEXT],
+        )
+        self.approved_answer = project_v2_document_answer(
+            _v2_result(resolved=[_approved_claim()], candidates=[_approved_candidate()]),
+            document_contexts=[APPROVED_CONTEXT],
+        )
+
+    def _load(self, answer, source_key, contexts, *, record=None):
+        message = {"artifact_json": json.dumps(
+            {"document_grounded_answer": answer}, ensure_ascii=False
+        )}
+        with patch(
+            "app.services.document_grounded_chat_service.fetch_one",
+            side_effect=lambda *args, **kwargs: (
+                message if "chat_messages" in str(args[1]) else record
+            ),
+        ):
+            return load_document_answer_source(
+                object(),
+                session_id="session-1",
+                message_id="message-1",
+                source_key=source_key,
+                run_dir=None,
+                document_contexts=contexts,
+            )
+
+    def test_legacy_raw_source_returns_the_complete_verified_chunk(self) -> None:
+        key = self.raw_answer["raw_block_matches"][0]["source_key"]
+        detail = self._load(
+            self.raw_answer,
+            key,
+            [SOURCE_CONTEXT],
+            record={"text": RAW_TEXT, "page_no": 1, "paragraph_id": "block:blk-1:window:0"},
+        )
+        self.assertEqual(detail["source_kind"], "raw_locator")
+        self.assertEqual(detail["source_text"], RAW_TEXT)
+        self.assertEqual(detail["matched_excerpt"], RAW_EXCERPT)
+        self.assertIn(detail["matched_excerpt"], detail["source_text"])
+        self.assertEqual(detail["document_id"], SOURCE_CONTEXT["document_id"])
+
+    def test_canonical_raw_source_requires_the_exact_active_chunk(self) -> None:
+        key = self.canonical_answer["raw_block_matches"][0]["source_key"]
+        detail = self._load(
+            self.canonical_answer,
+            key,
+            [CANONICAL_CONTEXT],
+            record={"text": RAW_TEXT, "page_no": 2, "paragraph_id": "paragraph-1"},
+        )
+        self.assertEqual(detail["source_text"], RAW_TEXT)
+        with self.assertRaisesRegex(ValueError, "document_source_not_found"):
+            self._load(self.canonical_answer, key, [CANONICAL_CONTEXT], record=None)
+
+    def test_approved_source_keeps_the_immutable_quote_and_its_excerpt(self) -> None:
+        key = self.approved_answer["knowledge_citations"][0]["source_refs"][0]["source_key"]
+        detail = self._load(self.approved_answer, key, [APPROVED_CONTEXT])
+        self.assertEqual(detail["source_kind"], "approved_evidence")
+        self.assertEqual(detail["source_text"], APPROVED_QUOTE)
+        self.assertEqual(detail["matched_excerpt"], APPROVED_EXCERPT)
+        self.assertEqual(detail["quote_hash"], quote_hash(APPROVED_QUOTE))
+
+    def test_a_source_key_cannot_be_opened_from_another_document(self) -> None:
+        key = self.raw_answer["raw_block_matches"][0]["source_key"]
+        with self.assertRaisesRegex(ValueError, "document_source_identity_mismatch"):
+            self._load(self.raw_answer, key, [APPROVED_CONTEXT], record={"text": RAW_TEXT})
+
+    def test_snapshot_hash_and_excerpt_drift_fail_closed(self) -> None:
+        key = self.raw_answer["raw_block_matches"][0]["source_key"]
+        with self.assertRaisesRegex(ValueError, "document_source_hash_mismatch"):
+            self._load(
+                self.raw_answer,
+                key,
+                [SOURCE_CONTEXT],
+                record={"text": RAW_TEXT + "篡改", "page_no": 1},
+            )
+        tampered = json.loads(json.dumps(self.raw_answer, ensure_ascii=False))
+        tampered["raw_block_matches"][0]["quote_text"] = RAW_TEXT + "篡改"
+        with self.assertRaisesRegex(ValueError, "document_source_hash_mismatch"):
+            self._load(tampered, key, [SOURCE_CONTEXT], record={"text": RAW_TEXT})
+
+    def test_a_forged_source_key_payload_is_rejected(self) -> None:
+        key = self.raw_answer["raw_block_matches"][0]["source_key"]
+        forged = json.loads(json.dumps(self.raw_answer, ensure_ascii=False))
+        forged["raw_block_matches"][0]["page_no"] = 99
+        with self.assertRaisesRegex(ValueError, "document_source_identity_mismatch"):
+            self._load(forged, key, [SOURCE_CONTEXT], record={"text": RAW_TEXT})
+
+
+class DocumentViewLegacyCompatibilityTests(unittest.TestCase):
+    """T1.6: results without the V2 contract keep every baseline field."""
+
+    LEGACY_APPROVED_REF = {
+        "source_chunk_id": "block-1",
+        "quote_text": "妊娠期使用抗癫痫药物时应监测血药浓度。",
+        "quote_hash": quote_hash("妊娠期使用抗癫痫药物时应监测血药浓度。"),
+        "page_no": 7,
+    }
+
+    def _legacy(self, **overrides: Any) -> dict[str, Any]:
+        base = {
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "妊娠期应监测血药浓度。",
+            "clarifying_question": "",
+            "missing_information": "",
+            "evidence_tier": "approved_knowledge",
+            "selected_candidates": [{
+                "item_id": "item-1",
+                "text": "妊娠期应监测血药浓度。",
+                "evidence_tier": "approved_knowledge",
+                "source_refs": [self.LEGACY_APPROVED_REF],
+            }],
+            "retrieval_mode": "hybrid",
+            "reranker_applied": True,
+        }
+        base.update(overrides)
+        return base
+
+    def test_legacy_results_are_byte_identical_on_the_legacy_branch(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            _format_dual_layer_answer,
+            _format_legacy_dual_layer_answer,
+        )
+
+        raw_candidate = {
+            "candidate_id": "source-1",
+            "text": "妊娠期使用抗癫痫药物时应监测血药浓度。",
+            "evidence_tier": "source_document",
+            "run_id": "run-legacy",
+            "file_id": "file-legacy",
+            "page_no": 7,
+            "paragraph_id": "block:block-1:window:1",
+        }
+        fixtures = {
+            "legacy_approved": self._legacy(),
+            "legacy_raw": self._legacy(
+                answer_status="possible_distillation_gap",
+                evidence_tier="source_document",
+                selected_candidates=[raw_candidate],
+            ),
+            "direct": self._legacy(),
+            "partial": self._legacy(
+                answer_status="partial",
+                answerability="partial",
+                missing_information="仍需明确剂量",
+            ),
+            "clarification": self._legacy(
+                answer_status="needs_clarification",
+                answerability="needs_clarification",
+                answer_text="",
+                clarifying_question="请明确具体药物。",
+                selected_candidates=[],
+                evidence_tier="none",
+            ),
+            "conflict": self._legacy(
+                answer_status="evidence_conflict",
+                answerability="conflict",
+                answer_text="",
+                selected_candidates=[],
+                evidence_tier="none",
+            ),
+            "single_none": self._legacy(
+                answer_status="not_found_in_document",
+                answerability="none",
+                answer_text="",
+                selected_candidates=[],
+                evidence_tier="none",
+            ),
+        }
+        compared_fields = (
+            "answer_status",
+            "answer_markdown",
+            "answer_text",
+            "evidence_tier",
+            "knowledge_citations",
+            "raw_block_matches",
+            "document_groups",
+        )
+        for name, result in fixtures.items():
+            with self.subTest(fixture=name):
+                dispatched = _format_dual_layer_answer(
+                    result, document_contexts=[SOURCE_CONTEXT]
+                )
+                baseline = _format_legacy_dual_layer_answer(result)
+                for field in compared_fields:
+                    self.assertEqual(
+                        dispatched.get(field), baseline.get(field), f"{name}.{field}"
+                    )
+                self.assertEqual(
+                    [
+                        ref.get("source_key")
+                        for citation in dispatched.get("knowledge_citations") or []
+                        for ref in citation.get("source_refs") or []
+                    ],
+                    [
+                        ref.get("source_key")
+                        for citation in baseline.get("knowledge_citations") or []
+                        for ref in citation.get("source_refs") or []
+                    ],
+                    name,
+                )
+                self.assertEqual(
+                    [match.get("source_key") for match in dispatched.get("raw_block_matches") or []],
+                    [match.get("source_key") for match in baseline.get("raw_block_matches") or []],
+                    name,
+                )
+
+    def test_multi_document_none_keeps_the_selected_document_wording(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            _format_dual_layer_answer,
+            _format_legacy_dual_layer_answer,
+        )
+
+        result = self._legacy(
+            answer_status="not_found_in_document",
+            answerability="none",
+            answer_text="",
+            selected_candidates=[],
+            evidence_tier="none",
+        )
+        dispatched = _format_dual_layer_answer(
+            result, selected_document_count=2, document_contexts=[SOURCE_CONTEXT]
+        )
+        baseline = _format_legacy_dual_layer_answer(result, selected_document_count=2)
+        self.assertEqual(dispatched["answer_status"], "not_found_in_selected_documents")
+        self.assertEqual(dispatched["answer_markdown"], baseline["answer_markdown"])
+
+    def test_legacy_source_keys_survive_the_reload_helper_unchanged(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            _format_legacy_dual_layer_answer,
+            attach_document_answer_source_keys,
+        )
+
+        legacy = _format_legacy_dual_layer_answer(self._legacy())
+        self.assertEqual(
+            attach_document_answer_source_keys(legacy)["knowledge_citations"],
+            legacy["knowledge_citations"],
+        )
+
+    def test_v2_source_keys_are_not_rewritten_by_the_reload_helper(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            attach_document_answer_source_keys,
+            project_v2_document_answer,
+        )
+
+        answer = project_v2_document_answer(
+            _v2_result(resolved=[_raw_claim()], candidates=[_raw_candidate()]),
+            document_contexts=[SOURCE_CONTEXT],
+        )
+        self.assertEqual(attach_document_answer_source_keys(answer), answer)
+
+
+def _retrieval_chunk_columns() -> set[str]:
+    """Column names retrieval_chunks actually has, read from its own DDL.
+
+    Derived rather than hardcoded so the guard tracks the schema instead of a
+    copy of it: `CREATE TABLE` columns plus every idempotent `ADD COLUMN`.
+    """
+    import inspect
+
+    from app.retrieval import pg_fts
+
+    source = inspect.getsource(pg_fts)
+    create = re.search(
+        r"CREATE TABLE IF NOT EXISTS \{table_name\} \((.*?)\n    \);",
+        source,
+        re.DOTALL,
+    )
+    columns = {
+        match.group(1)
+        for match in re.finditer(
+            r"^\s{6}([a-z_]+)\s+\S", create.group(1), re.MULTILINE
+        )
+    } if create else set()
+    columns.update(
+        re.findall(r"ADD COLUMN IF NOT EXISTS ([a-z_]+)", source)
+    )
+    return columns
+
+
+class _SchemaCheckedConnection:
+    """Fails a SELECT exactly the way PostgreSQL fails an unknown column.
+
+    No database, no model call: the stub resolves the select list against the
+    real DDL column set and returns rows keyed by the *output* names, so an
+    aliased projection and a plain column behave differently — which is what
+    the regression turns on.
+    """
+
+    def __init__(self, columns: set[str], stored_row: dict[str, Any]) -> None:
+        self._columns = columns
+        self._stored_row = stored_row
+        self.selected: list[list[str]] = []
+
+    def fetch_one(self, sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
+        del params
+        select_list = re.search(r"SELECT\s+(.*?)\s+FROM", sql, re.DOTALL | re.IGNORECASE)
+        if not select_list:
+            raise AssertionError(f"unparsable SELECT: {sql}")
+        row: dict[str, Any] = {}
+        chosen: list[str] = []
+        for item in select_list.group(1).split(","):
+            item = item.strip()
+            alias_match = re.match(r"^(\S+)\s+AS\s+(\S+)$", item, re.IGNORECASE)
+            column, output = (
+                (alias_match.group(1), alias_match.group(2))
+                if alias_match
+                else (item, item)
+            )
+            if column not in self._columns:
+                raise ValueError(
+                    f'UndefinedColumn: column "{column}" does not exist'
+                )
+            chosen.append(column)
+            row[output] = self._stored_row.get(column)
+        self.selected.append(chosen)
+        return row
+
+
+class RetrievalChunkColumnContractTests(unittest.TestCase):
+    """The stored column is `chunk_text`; the record contract is `text`.
+
+    Selecting a bare `text` column raised `UndefinedColumn` in PostgreSQL and
+    surfaced as HTTP 500 from the document-source route on an otherwise valid
+    answer.
+    """
+
+    CHUNK_TEXT = "颅内曲霉菌病又称中枢神经系统曲霉菌病，是一种侵袭性真菌病。"
+
+    def setUp(self) -> None:
+        self.columns = _retrieval_chunk_columns()
+        self.assertIn("chunk_text", self.columns)
+        self.assertNotIn(
+            "text", self.columns, "retrieval_chunks has no bare `text` column"
+        )
+        self.conn = _SchemaCheckedConnection(
+            self.columns,
+            {
+                "chunk_id": "docsrc_1",
+                "doc_id": "kbdoc-canonical",
+                "run_id": "parse-run-canonical",
+                "file_id": "file-source",
+                "page_no": 1,
+                "paragraph_id": "block:blk-1:window:0",
+                "chunk_text": self.CHUNK_TEXT,
+            },
+        )
+
+    def _patched_fetch_one(self):
+        return patch(
+            "app.services.document_grounded_chat_service.fetch_one",
+            side_effect=lambda _conn, sql, params: self.conn.fetch_one(sql, params),
+        )
+
+    def test_legacy_source_record_selects_chunk_text_and_returns_text(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            _document_source_record,
+        )
+
+        with self._patched_fetch_one():
+            record = _document_source_record(
+                object(),
+                source_run_id="distill-run-source",
+                paragraph_id="block:blk-1:window:0",
+                run_dir=None,
+            )
+
+        self.assertIsNotNone(record)
+        self.assertEqual(record["text"], self.CHUNK_TEXT)
+        self.assertIn("chunk_text", self.conn.selected[0])
+        self.assertNotIn("text", self.conn.selected[0])
+
+    def test_canonical_source_chunk_selects_chunk_text_and_returns_text(self) -> None:
+        from app.services.document_grounded_chat_service import (
+            _canonical_source_chunk,
+        )
+
+        with self._patched_fetch_one():
+            record = _canonical_source_chunk(
+                object(),
+                doc_id="kbdoc-canonical",
+                run_id="parse-run-canonical",
+                chunk_id="docsrc_1",
+            )
+
+        self.assertIsNotNone(record)
+        self.assertEqual(record["text"], self.CHUNK_TEXT)
+        self.assertIn("chunk_text", self.conn.selected[0])
+        self.assertNotIn("text", self.conn.selected[0])
+
+    def test_a_bare_text_projection_would_be_rejected_by_the_schema(self) -> None:
+        # Pins the stub itself: it must reproduce the PostgreSQL failure that
+        # caused the HTTP 500, otherwise the two tests above prove nothing.
+        with self.assertRaisesRegex(ValueError, "UndefinedColumn"):
+            self.conn.fetch_one(
+                "SELECT run_id,file_id,page_no,paragraph_id,text FROM t WHERE x=%s",
+                ("x",),
+            )
+
+    def test_opening_a_raw_source_key_returns_the_complete_chunk(self) -> None:
+        """End-to-end reproduction of the reported 500 on a valid answer."""
+        from app.services.document_grounded_chat_service import (
+            load_document_answer_source,
+            project_v2_document_answer,
+        )
+
+        candidate = _raw_candidate(text=self.CHUNK_TEXT)
+        answer = project_v2_document_answer(
+            _v2_result(
+                resolved=[{
+                    "question_unit_id": "q1",
+                    "text": self.CHUNK_TEXT,
+                    "supports": [{
+                        "candidate_id": "cand-raw",
+                        "exact_quote": self.CHUNK_TEXT,
+                    }],
+                }],
+                candidates=[candidate],
+            ),
+            document_contexts=[SOURCE_CONTEXT],
+        )
+        source_key = answer["raw_block_matches"][0]["source_key"]
+        message = {"artifact_json": json.dumps(
+            {"document_grounded_answer": answer}, ensure_ascii=False
+        )}
+
+        def fetch_one_router(_conn, sql, params):
+            if "chat_messages" in sql:
+                return message
+            return self.conn.fetch_one(sql, params)
+
+        with patch(
+            "app.services.document_grounded_chat_service.fetch_one",
+            side_effect=fetch_one_router,
+        ):
+            detail = load_document_answer_source(
+                object(),
+                session_id="session-1",
+                message_id="message-1",
+                source_key=source_key,
+                run_dir=None,
+                document_contexts=[SOURCE_CONTEXT],
+            )
+
+        self.assertEqual(detail["source_kind"], "raw_locator")
+        self.assertEqual(detail["source_text"], self.CHUNK_TEXT)
+        self.assertTrue(detail["complete_block_available"])
+
+
+def _load_acceptance_module():
+    import importlib.util
+
+    path = (
+        Path(__file__).resolve().parents[3]
+        / "scripts"
+        / "document_grounded_chat_v2_acceptance.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "document_grounded_chat_v2_acceptance", path
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class AcceptanceCompletenessContractTests(unittest.TestCase):
+    """§7: a list question is only satisfied by the complete list.
+
+    The acceptance runner is the only thing standing between a partial live
+    answer and a PASS receipt, so its anchor contract is tested like product
+    code.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.acceptance = _load_acceptance_module()
+        cls.fixture = json.loads(
+            (
+                Path(__file__).resolve().parents[1]
+                / "fixtures"
+                / "document_grounded_chat_v2_regression_2026_08_02.json"
+            ).read_text(encoding="utf-8")
+        )
+        cls.cases = {case["id"]: case for case in cls.fixture["cases"]}
+
+    def _answer(self, text: str, *, excerpt: str = "") -> dict[str, Any]:
+        return {
+            "contract_version": "default_agent_kb_decision_v2",
+            "decision_status": "ok",
+            "answerability": "direct",
+            "answer_status": "possible_distillation_gap",
+            "answer_text": text,
+            "answer_markdown": text,
+            "evidence_tier": "source_document",
+            "absence_proven": False,
+            "audit": {
+                "validation_status": "valid",
+                "llm_mode": "remote",
+                "model_name": "qwen3.6-27b",
+                "prompt_hash": "hash",
+            },
+            "retrieval_meta": {"answerability_call_count": 1},
+            "timings_ms": {"hybrid_retrieval_total": 100},
+            "knowledge_citations": [],
+            "raw_block_matches": [{
+                "source_key": "raw_" + "0" * 32,
+                "document_id": "doc_52a1fa2e7cd1158083339bb967528e08",
+                "quote_text": excerpt or text,
+                "matched_excerpt": excerpt or text,
+                "page_no": 5,
+            }],
+        }
+
+    def test_the_shipped_fixture_demands_the_complete_list(self) -> None:
+        expected = {
+            "Q06": ["肝毒性", "视觉障碍", "皮疹", "胃肠道反应", "心律失常"],
+            "Q09": ["脑血管", "脑实质", "鼻窦"],
+            "Q10": ["确诊", "临床诊断", "临床拟诊", "伏立康唑"],
+        }
+        for case_id, anchors in expected.items():
+            self.assertEqual(
+                self.cases[case_id].get("answer_all_anchors"), anchors, case_id
+            )
+
+    def test_no_case_can_pass_on_a_single_member_of_a_list(self) -> None:
+        for case in self.fixture["cases"]:
+            for key in self.acceptance.FORBIDDEN_CASE_KEYS:
+                self.assertNotIn(key, case, f"{case['id']} carries {key}")
+        self.acceptance.validate_fixture_schema(self.fixture)
+
+    def test_a_partial_answer_fails_every_completeness_case(self) -> None:
+        partial_answers = {
+            "Q06": "该药的不良反应包括肝毒性",
+            "Q09": "其影像学表现具有 3 种不同模式",
+            "Q10": "1. ICA 的诊断分为确诊、临床诊断和临床拟诊 3 个级别\n2. 尚不能确定",
+        }
+        for case_id, text in partial_answers.items():
+            with self.subTest(case=case_id):
+                with self.assertRaises(self.acceptance.AcceptanceError) as caught:
+                    self.acceptance.check_case(
+                        self._answer(text), self.cases[case_id], self.fixture
+                    )
+                self.assertIn("incomplete answer", str(caught.exception))
+
+    def test_the_complete_answer_passes_every_completeness_case(self) -> None:
+        complete_answers = {
+            "Q06": (
+                "该药的不良反应包括肝毒性、短暂视觉障碍 (闪光)、皮疹、"
+                "胃肠道反应及心律失常等"
+            ),
+            "Q09": (
+                "由于 ICA 病理特点的多样性, 其影像学表现具有 3 种不同模式。"
+                "其一, 曲霉菌侵及脑血管引起梗死或出血。"
+                "其二, 曲霉菌侵及脑实质引起慢性肉芽肿及脑脓肿。"
+                "其三, 曲霉菌经鼻窦侵入颅内可引起颅底、海绵窦及硬脑膜病变。"
+            ),
+            "Q10": (
+                "1. 结合国内外 IFD 诊断标准，我们将 ICA 的诊断分为确诊 (proven)、"
+                "临床诊断 (probable) 和临床拟诊 (possible) 3 个级别\n"
+                "2. 伏立康唑是治疗 ICA 的首选药物"
+            ),
+        }
+        for case_id, text in complete_answers.items():
+            with self.subTest(case=case_id):
+                answer = self._answer(text)
+                if case_id == "Q10":
+                    answer["answer_text"] = text
+                self.acceptance.check_case(answer, self.cases[case_id], self.fixture)
+
+    def test_a_completeness_anchor_may_be_satisfied_by_a_validated_support(self) -> None:
+        # The enumeration may live in the bound source rather than the claim
+        # text, but it must be present somewhere the user can actually see.
+        answer = self._answer(
+            "伏立康唑的不良反应",
+            excerpt=(
+                "该药的不良反应包括肝毒性、短暂视觉障碍 (闪光)、皮疹、"
+                "胃肠道反应及心律失常等"
+            ),
+        )
+        self.acceptance.check_case(answer, self.cases["Q06"], self.fixture)
+
+    def test_a_disjunctive_anchor_key_is_rejected_before_any_session(self) -> None:
+        weakened = json.loads(json.dumps(self.fixture, ensure_ascii=False))
+        target = next(case for case in weakened["cases"] if case["id"] == "Q06")
+        target["answer_all_anchors"] = []
+        target["answer_any_anchors"] = ["肝毒性"]
+        with self.assertRaises(self.acceptance.AcceptanceError) as caught:
+            self.acceptance.validate_fixture_schema(weakened)
+        self.assertIn("answer_any_anchors", str(caught.exception))
+
+    def test_unsupported_cases_still_reject_citations_and_anchors(self) -> None:
+        for case_id in ("Q11", "Q13", "Q14"):
+            with self.subTest(case=case_id):
+                case = self.cases[case_id]
+                self.assertFalse(case["requires_citation"])
+                self.assertFalse(case.get("answer_all_anchors"))
+                cited = self._answer("不该出现的引用")
+                cited["answer_status"] = "not_found_in_document"
+                cited["answerability"] = "none"
+                with self.assertRaises(self.acceptance.AcceptanceError) as caught:
+                    self.acceptance.check_case(cited, case, self.fixture)
+                self.assertIn("acquired a citation", str(caught.exception))
+
+    def test_a_fabricated_forbidden_anchor_still_fails(self) -> None:
+        case = self.cases["Q14"]
+        answer = self._answer("文中未建议氟康唑作为首选药物")
+        answer["answer_status"] = "not_found_in_document"
+        answer["answerability"] = "none"
+        answer["raw_block_matches"] = []
+        with self.assertRaises(self.acceptance.AcceptanceError) as caught:
+            self.acceptance.check_case(answer, case, self.fixture)
+        self.assertIn("fabricated anchor", str(caught.exception))
 
 
 if __name__ == "__main__":

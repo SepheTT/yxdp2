@@ -31,7 +31,15 @@ def _document_answer_from_artifact(value: Any) -> Optional[dict[str, Any]]:
     answer = payload.get("document_grounded_answer")
     if not isinstance(answer, dict):
         return None
+    # Must stay a superset-free mirror of the frontend type guard in
+    # `frontend/src/lib/document-grounded-chat.ts`: a status the live stream
+    # can render but this adapter drops would make an answer disappear on
+    # reload.
     if answer.get("answer_status") not in {
+        "answered",
+        "partial",
+        "needs_clarification",
+        "evidence_conflict",
         "covered_by_approved_knowledge",
         "covered_by_approved_multi_document_knowledge",
         "possible_distillation_gap",

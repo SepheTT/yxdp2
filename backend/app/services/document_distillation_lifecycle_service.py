@@ -621,6 +621,97 @@ def validate_pinned_source_context(conn: Any, context: dict[str, Any]) -> dict[s
     return resolved
 
 
+DOCUMENT_SET_ENTRY_TYPES = {"distilled_document_validation", "document_source_qa"}
+# Keys that only a validated distilled version may own. `source_document_id` is
+# deliberately absent: it names the canonical *raw* source document, not an
+# approved owner, so a source-only entry is allowed to carry it.
+DISTILLED_OWNER_KEYS = (
+    "version_id",
+    "version_number",
+    "run_id",
+    "collection_id",
+    "source_manifest_id",
+    "scope_hash",
+    "collection_content_hash",
+    "kb_doc_id",
+)
+VERSION_IDENTITY_KEYS = (
+    "document_id",
+    "version_id",
+    "run_id",
+    "collection_id",
+    "source_manifest_id",
+    "collection_content_hash",
+)
+SOURCE_IDENTITY_KEYS = (
+    "document_id",
+    "source_run_id",
+    "parse_run_id",
+    "document_ir_hash",
+    "source_file_id",
+    "source_file_sha256",
+)
+VERSION_PARSE_RUN_KEYS = (
+    "source_run_id",
+    "parse_run_id",
+    "document_ir_hash",
+    "source_file_id",
+    "source_file_sha256",
+    "kb_doc_id",
+)
+
+
+def _entry_value(entry: dict[str, Any], key: str) -> str:
+    return str(entry.get(key) or "").strip()
+
+
+def _has_complete_version_identity(entry: dict[str, Any]) -> bool:
+    if any(not _entry_value(entry, key) for key in VERSION_IDENTITY_KEYS):
+        return False
+    present = [key for key in VERSION_PARSE_RUN_KEYS if _entry_value(entry, key)]
+    if present and len(present) != len(VERSION_PARSE_RUN_KEYS):
+        return False
+    return True
+
+
+def _has_complete_source_identity(entry: dict[str, Any]) -> bool:
+    return all(_entry_value(entry, key) for key in SOURCE_IDENTITY_KEYS)
+
+
+def _has_no_distilled_owner_key(entry: dict[str, Any]) -> bool:
+    return not any(_entry_value(entry, key) for key in DISTILLED_OWNER_KEYS)
+
+
+def document_set_entry_type(entry: dict[str, Any]) -> str:
+    """Resolve one set entry to exactly one validated shape, or fail closed."""
+
+    if not isinstance(entry, dict):
+        raise ValueError("document_set_context_invalid")
+    declared = str(entry.get("context_type") or "").strip()
+    if declared and declared not in DOCUMENT_SET_ENTRY_TYPES:
+        raise ValueError("document_set_context_invalid")
+    if declared == "distilled_document_validation":
+        if not _has_complete_version_identity(entry):
+            raise ValueError("document_set_context_invalid")
+        return declared
+    if declared == "document_source_qa":
+        if _entry_value(entry, "version_id") or not _has_no_distilled_owner_key(entry):
+            raise ValueError("document_set_context_invalid")
+        if not _has_complete_source_identity(entry):
+            raise ValueError("document_set_context_invalid")
+        return declared
+    # Legacy entry with no inner type: infer only when exactly one shape is
+    # complete. There is no fallback from a failed distilled validation to
+    # source validation.
+    if _entry_value(entry, "version_id"):
+        if not _has_complete_version_identity(entry):
+            raise ValueError("document_set_context_invalid")
+        return "distilled_document_validation"
+    if _has_complete_source_identity(entry) and _has_no_distilled_owner_key(entry):
+        return "document_source_qa"
+    raise ValueError("document_set_context_invalid")
+
+
 def resolve_document_set_chat_context(conn: Any, document_ids: list[str]) -> dict[str, Any]:
     normalized = [str(value or "").strip() for value in document_ids]
     if not 1 <= len(normalized) <= 5 or any(not value for value in normalized):
@@ -629,8 +720,9 @@ def resolve_document_set_chat_context(conn: Any, document_ids: list[str]) -> dic
         raise ValueError("distilled_document_set_duplicate")
     documents: list[dict[str, Any]] = []
     for document_id in normalized:
-        context = resolve_chat_context(conn, document_id)
-        documents.append({key: value for key, value in context.items() if key != "context_type"})
+        # Keep the inner context_type: a source-only document and a validated
+        # distilled version need different pinned-identity validation.
+        documents.append(dict(resolve_chat_context(conn, document_id)))
     return {
         "context_type": "distilled_document_set_qa",
         "documents": documents,
@@ -711,14 +803,62 @@ def upgrade_legacy_pinned_context(conn: Any, context: dict[str, Any]) -> dict[st
     return upgraded
 
 
+def _upgrade_legacy_document_set_entry(conn: Any, entry: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(entry, dict):
+        return entry
+    if str(entry.get("context_type") or "").strip():
+        return entry
+    document_id = str(entry.get("document_id") or "").strip()
+    if not document_id:
+        return entry
+    # A pre-typing entry may also predate the projection-era pins; upgrade
+    # those first so shape inference sees the complete identity.
+    upgraded = (
+        entry
+        if str(entry.get("version_id") or "").strip() == ""
+        else upgrade_legacy_pinned_context(conn, entry)
+    )
+    try:
+        entry_type = document_set_entry_type(upgraded)
+    except ValueError:
+        return entry
+    upgraded = dict(upgraded)
+    upgraded["context_type"] = entry_type
+    if entry_type == "document_source_qa":
+        try:
+            fresh = resolve_chat_context(conn, document_id)
+        except ValueError:
+            return upgraded
+        if str(fresh.get("context_type") or "") != "document_source_qa":
+            return upgraded
+        for key in SOURCE_IDENTITY_KEYS + (
+            "source_document_id",
+            "retrieval_mode",
+            "document_title",
+            "source_title",
+        ):
+            if key in fresh and not upgraded.get(key):
+                upgraded[key] = fresh[key]
+    return upgraded
+
+
 def upgrade_legacy_document_set_context(conn: Any, context: dict[str, Any]) -> dict[str, Any]:
     documents = context.get("documents")
     if context.get("context_type") != "distilled_document_set_qa" or not isinstance(documents, list):
         return context
-    upgraded_documents = [
-        upgrade_legacy_pinned_context(conn, value) if isinstance(value, dict) else value
-        for value in documents
-    ]
+    upgraded_documents: list[Any] = []
+    for value in documents:
+        if not isinstance(value, dict):
+            upgraded_documents.append(value)
+            continue
+        if str(value.get("context_type") or "").strip():
+            upgraded_documents.append(
+                upgrade_legacy_pinned_context(conn, value)
+                if value.get("context_type") == "distilled_document_validation"
+                else value
+            )
+            continue
+        upgraded_documents.append(_upgrade_legacy_document_set_entry(conn, value))
     if upgraded_documents == documents:
         return context
     upgraded = dict(context)
@@ -735,7 +875,20 @@ def validate_document_set_context(conn: Any, context: dict[str, Any]) -> list[di
     document_ids = [str(value.get("document_id") or "") for value in documents]
     if any(not value for value in document_ids) or len(set(document_ids)) != len(document_ids):
         raise ValueError("document_set_context_invalid")
-    return [validate_pinned_context(conn, value) for value in documents]
+    # The set is validated as one unit: every entry must pass its own pinned
+    # contract before any of them is usable.
+    validated: list[dict[str, Any]] = []
+    for entry in documents:
+        entry_type = document_set_entry_type(entry)
+        if entry_type == "document_source_qa":
+            validated.append(
+                validate_pinned_source_context(
+                    conn, {**entry, "context_type": "document_source_qa"}
+                )
+            )
+        else:
+            validated.append(validate_pinned_context(conn, entry))
+    return validated
 
 
 def list_events(conn: Any, document_id: str) -> list[dict[str, Any]]:
