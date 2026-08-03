@@ -11,15 +11,19 @@ import { AuthProvider, AuthGuard, useAuth } from "@/lib/auth-context";
 import { BrandingProvider } from "@/lib/branding-context";
 
 /**
- * 全宽 workspace 壳层只覆盖这两条精确路由。
+ * 工作台壳层只覆盖这两条精确路由。
  *
- * 精确匹配是刻意的：`/document-distillation/documents/[documentId]` 是既有的单文档
- * 三栏审核工作台，把它顺带纳入就等于在本次范围外重做一个已经上线的页面。
+ * 资料库保留收缩后的全局图标轨道，避免进入三栏工作台时导航突然消失；文档知识任务
+ * 仍使用无轨道的全宽抽屉。`/document-distillation/documents/[documentId]` 是既有的
+ * 单文档三栏审核工作台，把它顺带纳入就等于在本次范围外重做一个已经上线的页面。
  */
-const WORKSPACE_SHELL_ROUTES = new Set(["/library", "/document-distillation"]);
+const WORKSPACE_SHELL_ROUTES: Record<string, "workspace" | "workspace_rail"> = {
+    "/library": "workspace_rail",
+    "/document-distillation": "workspace",
+};
 
-export function resolveShellVariant(pathname: string | null | undefined): "standard" | "workspace" {
-    return WORKSPACE_SHELL_ROUTES.has(String(pathname || "")) ? "workspace" : "standard";
+export function resolveShellVariant(pathname: string | null | undefined): "standard" | "workspace" | "workspace_rail" {
+    return WORKSPACE_SHELL_ROUTES[String(pathname || "")] ?? "standard";
 }
 
 function AppShell({ children }: { children: React.ReactNode }) {
