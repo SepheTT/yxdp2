@@ -48,8 +48,10 @@ function sourceLocator(source: DocumentSourceRef | DocumentRawMatch): string {
 }
 
 function sourcePreview(kind: "approved" | "raw", source: DocumentSourceRef | DocumentRawMatch): string {
-  if (kind === "approved" && "quote_text" in source) return source.quote_text || "";
-  if (kind === "raw" && "matched_excerpt" in source) return source.matched_excerpt || source.quote_text || "";
+  // Both kinds preview the validated support when the backend bound one, and
+  // fall back to the immutable source quote otherwise.
+  if (kind === "approved") return source.matched_excerpt || source.quote_text || "";
+  if (kind === "raw") return source.matched_excerpt || source.quote_text || "";
   return "";
 }
 

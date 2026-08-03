@@ -20,6 +20,18 @@ export type DocumentSourceRef = {
   section?: string | null;
   quote_text?: string;
   quote_hash?: string;
+  /**
+   * The validated support actually used by the answer. The immutable
+   * `quote_text`/`quote_hash` pair stays the source identity; this field is
+   * only the compact evidence preview.
+   */
+  matched_excerpt?: string;
+  item_id?: string;
+  /** Exact owning pinned document of this source. */
+  document_id?: string;
+  document_title?: string;
+  version_id?: string | null;
+  collection_id?: string | null;
 };
 
 export type DocumentKnowledgeCitation = {
@@ -54,6 +66,8 @@ export type DocumentRawMatch = {
   source_key: string;
   run_id?: string | null;
   file_id?: string | null;
+  doc_id?: string | null;
+  chunk_id?: string | null;
   doc_title?: string | null;
   block_id?: string;
   paragraph_id?: string | null;
@@ -62,7 +76,12 @@ export type DocumentRawMatch = {
   locator?: string | null;
   quote_text?: string;
   matched_excerpt?: string;
+  raw_text_hash?: string;
+  source_bucket?: string;
   locator_quality?: string;
+  /** Exact owning pinned document of this source. */
+  document_id?: string;
+  document_title?: string;
 };
 
 export type DocumentGroundedAnswer = {
@@ -81,6 +100,12 @@ export type DocumentGroundedAnswer = {
   answer_text?: string;
   answerability?: "direct" | "partial" | "none" | "needs_clarification" | "conflict";
   decision_status?: "ok" | "schema_invalid" | "model_error" | "contract_invalid";
+  /** Present on answers projected from the V2 evidence decision. */
+  contract_version?: string;
+  audit?: Record<string, unknown>;
+  retrieval_meta?: Record<string, unknown>;
+  retrieval_path?: string;
+  timings_ms?: Record<string, number>;
   evidence_tier?: "approved_knowledge" | "source_document" | "mixed" | "none";
   clarifying_question?: string;
   missing_information?: string;
@@ -114,6 +139,8 @@ export type DocumentSourceDetail = {
   source_role?: string | null;
   quote_hash?: string;
   raw_text_hash?: string;
+  matched_excerpt?: string;
+  document_id?: string;
 };
 
 export const DOCUMENT_FEEDBACK_ISSUES = [

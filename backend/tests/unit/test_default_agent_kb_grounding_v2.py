@@ -172,5 +172,91 @@ class DefaultAgentKbGroundingV2RunnerTests(unittest.TestCase):
         mock_create_session.assert_not_called()
 
 
+class DefaultAgentSharedUnitCoreTests(unittest.TestCase):
+    """The question-unit core is shared with the Default Agent KB path.
+
+    Tightening compound coverage for document chat must not start splitting or
+    refusing ordinary Default Agent questions.
+    """
+
+    def test_ordinary_default_agent_questions_stay_one_ready_unit(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            _v2_question_unitization,
+        )
+
+        for question in (
+            "奥美拉唑和5%葡萄糖可以配伍使用吗？",
+            "PPI 的适应证有哪些？",
+            "华法林治疗期间需要监测什么指标？请只依据当前可读正式知识库或文献原文回答。",
+            "安全性及有效性如何？",
+        ):
+            with self.subTest(question=question):
+                result = _v2_question_unitization(question)
+                self.assertEqual(result["status"], "ready", question)
+                self.assertEqual(len(result["units"]), 1, result["units"])
+
+    def test_explicit_multi_part_questions_keep_their_existing_split(self) -> None:
+        from app.services.document_dual_layer_rag_service import _v2_question_units
+
+        self.assertEqual(
+            _v2_question_units(
+                "配伍禁忌是什么意思？奥美拉唑和5%葡萄糖可以吗？并说明pH依据。"
+            ),
+            [
+                "配伍禁忌是什么意思",
+                "奥美拉唑和5%葡萄糖可以吗",
+                "pH依据",
+            ],
+        )
+
+    def test_the_model_receives_the_same_span_set_the_host_accepts(self) -> None:
+        from app.services.document_dual_layer_rag_service import (
+            V2_UNIT_SPAN_LIMIT,
+            _extractive_quote_spans,
+            assess_answerability_v2,
+        )
+
+        quote = "奥美拉唑静滴可使用100mL 5%葡萄糖。"
+        candidate = {
+            "candidate_id": "a",
+            "evidence_tier": "source_document",
+            "text": f"前文。{quote}后文。",
+        }
+        captured: dict = {}
+
+        def answerability(context):
+            captured.update(context)
+            return (
+                {
+                    "contract_version": "default_agent_kb_decision_v2",
+                    "decision_status": "ok",
+                    "answerability": "direct",
+                    "resolved_claims": [{
+                        "question_unit_id": "q1",
+                        "supports": [{"candidate_id": "a", "exact_quote": quote}],
+                    }],
+                    "unresolved_claims": [],
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            )
+
+        question = "奥美拉唑和5%葡萄糖可以吗？"
+        decision, _meta = assess_answerability_v2(
+            question=question,
+            candidates=[candidate],
+            call_fn=answerability,
+        )
+
+        self.assertEqual(decision["decision_status"], "ok")
+        offered = captured["candidates"][0]["question_unit_spans"][0]["extractive_spans"]
+        accepted = _extractive_quote_spans(
+            captured["question_units"][0]["text"],
+            candidate,
+            limit=V2_UNIT_SPAN_LIMIT,
+        )
+        self.assertEqual(offered, accepted)
+
+
 if __name__ == "__main__":
     unittest.main()

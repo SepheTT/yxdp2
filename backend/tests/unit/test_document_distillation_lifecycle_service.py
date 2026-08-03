@@ -265,5 +265,202 @@ class DocumentDistillationLifecycleServiceTest(unittest.TestCase):
             resolve_document_set_chat_context(self.conn, [str(index) for index in range(6)])
 
 
+DISTILLED_ENTRY = {
+    "context_type": "distilled_document_validation",
+    "document_id": "doc-a",
+    "version_id": "version-a",
+    "version_number": 2,
+    "run_id": "run-a",
+    "collection_id": "collection-a",
+    "source_manifest_id": "manifest-a",
+    "collection_content_hash": "sha256:collection-a",
+}
+SOURCE_ENTRY = {
+    "context_type": "document_source_qa",
+    "document_id": "doc-b",
+    "source_run_id": "distill-b",
+    "parse_run_id": "parse-b",
+    "document_ir_hash": "sha256:ir-b",
+    "source_file_id": "file-b",
+    "source_file_sha256": "sha256:file-b",
+    "source_document_id": None,
+}
+
+
+class DocumentSetEntryTypeTests(unittest.TestCase):
+    """§4.2: each set entry resolves to exactly one validated shape."""
+
+    def _type(self, entry):
+        from app.services.document_distillation_lifecycle_service import (
+            document_set_entry_type,
+        )
+
+        return document_set_entry_type(entry)
+
+    def test_declared_shapes_are_accepted_when_their_identity_is_complete(self) -> None:
+        self.assertEqual(self._type(DISTILLED_ENTRY), "distilled_document_validation")
+        self.assertEqual(self._type(SOURCE_ENTRY), "document_source_qa")
+
+    def test_a_source_entry_may_carry_its_canonical_raw_owner(self) -> None:
+        self.assertEqual(
+            self._type({**SOURCE_ENTRY, "source_document_id": "kbdoc-b"}),
+            "document_source_qa",
+        )
+
+    def test_legacy_entries_are_inferred_only_from_one_complete_shape(self) -> None:
+        legacy_distilled = {
+            key: value
+            for key, value in DISTILLED_ENTRY.items()
+            if key != "context_type"
+        }
+        legacy_source = {
+            key: value for key, value in SOURCE_ENTRY.items() if key != "context_type"
+        }
+        self.assertEqual(self._type(legacy_distilled), "distilled_document_validation")
+        self.assertEqual(self._type(legacy_source), "document_source_qa")
+
+    def test_partial_identity_and_unknown_types_fail_closed(self) -> None:
+        cases = {
+            "partial_version": {
+                key: value
+                for key, value in DISTILLED_ENTRY.items()
+                if key != "collection_content_hash"
+            },
+            "partial_source": {
+                key: value for key, value in SOURCE_ENTRY.items() if key != "parse_run_id"
+            },
+            "unknown_type": {**SOURCE_ENTRY, "context_type": "ordinary_chat"},
+            "no_shape": {"document_id": "doc-c"},
+            "partial_version_parse_run": {
+                **DISTILLED_ENTRY,
+                "source_run_id": "distill-a",
+            },
+        }
+        for name, entry in cases.items():
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(ValueError, "document_set_context_invalid"):
+                    self._type(entry)
+
+    def test_a_declared_type_that_contradicts_its_fields_is_rejected(self) -> None:
+        contradictions = {
+            "source_with_version": {**SOURCE_ENTRY, "version_id": "forged-version"},
+            "source_with_collection": {**SOURCE_ENTRY, "collection_id": "forged"},
+            "source_with_kb_doc": {**SOURCE_ENTRY, "kb_doc_id": "forged"},
+            "source_with_run": {**SOURCE_ENTRY, "run_id": "forged"},
+            "source_with_scope_hash": {**SOURCE_ENTRY, "scope_hash": "forged"},
+            "distilled_without_version": {
+                **DISTILLED_ENTRY,
+                "version_id": "",
+            },
+        }
+        for name, entry in contradictions.items():
+            with self.subTest(case=name):
+                with self.assertRaisesRegex(ValueError, "document_set_context_invalid"):
+                    self._type(entry)
+
+    def test_a_forged_approved_owner_never_downgrades_to_source_validation(self) -> None:
+        # There is no fallback from a failed distilled validation to source
+        # validation, even when the source identity happens to be complete.
+        forged = {
+            **SOURCE_ENTRY,
+            "context_type": "distilled_document_validation",
+            "version_id": "version-forged",
+        }
+        with self.assertRaisesRegex(ValueError, "document_set_context_invalid"):
+            self._type(forged)
+
+
+class DocumentSetContextValidationTests(DocumentDistillationLifecycleServiceTest):
+    """§4.2.6: the pinned set is validated as one unit."""
+
+    def _current_distilled_context(self, suffix: str):
+        document, version = self._document_and_version()
+        self._insert_consumable(self.collection_id, version["source_manifest_id"], suffix)
+        mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        activate_version(
+            self.conn,
+            document["document_id"],
+            version["version_id"],
+            actor="test",
+            reason="set typing",
+        )
+        return resolve_chat_context(self.conn, document["document_id"])
+
+    def test_resolved_set_entries_keep_their_inner_context_type(self) -> None:
+        context = self._current_distilled_context("-set-type")
+        document_set = resolve_document_set_chat_context(
+            self.conn, [context["document_id"]]
+        )
+        self.assertEqual(
+            document_set["documents"][0]["context_type"], "distilled_document_validation"
+        )
+        self.assertEqual(1, len(validate_document_set_context(self.conn, document_set)))
+
+    def test_a_source_only_entry_is_validated_by_the_source_contract(self) -> None:
+        from app.services.document_distillation_lifecycle_service import (
+            validate_document_set_context,
+        )
+
+        distilled = self._current_distilled_context("-mixed")
+        mixed = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [distilled, dict(SOURCE_ENTRY)],
+            "document_count": 2,
+            "retrieval_mode": "explicit_document_set_lexical_v1",
+        }
+        with patch(
+            "app.services.document_distillation_lifecycle_service."
+            "validate_pinned_source_context",
+            return_value={"document_id": SOURCE_ENTRY["document_id"]},
+        ) as source_validator:
+            validated = validate_document_set_context(self.conn, mixed)
+
+        source_validator.assert_called_once()
+        self.assertEqual(
+            source_validator.call_args.args[1]["context_type"], "document_source_qa"
+        )
+        self.assertEqual(2, len(validated))
+
+    def test_the_whole_set_fails_when_one_entry_is_untyped_and_incomplete(self) -> None:
+        from app.services.document_distillation_lifecycle_service import (
+            validate_document_set_context,
+        )
+
+        distilled = self._current_distilled_context("-unit-fail")
+        broken = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [distilled, {"document_id": "doc-broken"}],
+            "document_count": 2,
+            "retrieval_mode": "explicit_document_set_lexical_v1",
+        }
+        with self.assertRaisesRegex(ValueError, "document_set_context_invalid"):
+            validate_document_set_context(self.conn, broken)
+
+    def test_a_legacy_untyped_source_entry_is_upgraded_with_its_inner_type(self) -> None:
+        from app.services.document_distillation_lifecycle_service import (
+            upgrade_legacy_document_set_context,
+        )
+
+        legacy_entry = {
+            key: value for key, value in SOURCE_ENTRY.items() if key != "context_type"
+        }
+        context = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [legacy_entry],
+            "document_count": 1,
+            "retrieval_mode": "explicit_document_set_lexical_v1",
+        }
+        with patch(
+            "app.services.document_distillation_lifecycle_service.resolve_chat_context",
+            return_value={"context_type": "document_source_qa", **SOURCE_ENTRY},
+        ):
+            upgraded = upgrade_legacy_document_set_context(self.conn, context)
+
+        self.assertEqual(
+            upgraded["documents"][0]["context_type"], "document_source_qa"
+        )
+        self.assertEqual(context["retrieval_mode"], upgraded["retrieval_mode"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3974,28 +3974,48 @@ def api_get_document_answer_source(
             user_id=current_user.user_id,
             is_admin=(current_user.role or "").lower() == "admin",
         )
+        # Exactly one of the two shapes owns this session. A document-set
+        # session validates its whole pinned set before any source lookup, so
+        # a source key can never broaden the pinned scope.
         context = _document_context(session)
-        if not context:
+        set_context = _document_set_context(session)
+        if not context and not set_context:
             raise HTTPException(status_code=409, detail="document_context_required")
         from app.services.document_distillation_lifecycle_service import (
+            validate_document_set_context,
             validate_pinned_context,
             validate_pinned_source_context,
         )
 
         try:
-            if context.get("context_type") == "document_source_qa":
-                validate_pinned_source_context(conn, context)
+            if set_context:
+                validate_document_set_context(conn, set_context)
+                document_contexts = [
+                    document
+                    for document in set_context.get("documents") or []
+                    if isinstance(document, dict)
+                ]
+                run_dir = None
+                lookup_run_id = ""
             else:
-                validate_pinned_context(conn, context)
-            candidate_run_dir = _document_run_dir(context)
-            run_dir = candidate_run_dir if candidate_run_dir.is_dir() else None
+                if context.get("context_type") == "document_source_qa":
+                    validate_pinned_source_context(conn, context)
+                else:
+                    validate_pinned_context(conn, context)
+                document_contexts = [context]
+                candidate_run_dir = _document_run_dir(context)
+                run_dir = candidate_run_dir if candidate_run_dir.is_dir() else None
+                lookup_run_id = str(
+                    context.get("source_run_id") or context.get("run_id") or ""
+                )
             result = load_document_answer_source(
                 conn,
                 session_id=session_id,
                 message_id=message_id,
                 source_key=source_key,
                 run_dir=run_dir,
-                source_run_id=str(context.get("source_run_id") or context.get("run_id") or ""),
+                source_run_id=lookup_run_id,
+                document_contexts=document_contexts,
             )
         except ValueError as exc:
             if str(exc) == "document_version_superseded":

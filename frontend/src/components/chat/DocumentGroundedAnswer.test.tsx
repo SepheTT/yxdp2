@@ -292,6 +292,110 @@ async function run() {
     assert.equal(requests.length, 0);
   });
 
+  await test("approved evidence previews the validated excerpt and keeps the full quote openable", async () => {
+    const envelope: Envelope = {
+      messageId: "assistant-message-77",
+      answer: {
+        contract_version: "default_agent_kb_decision_v2",
+        decision_status: "ok",
+        answerability: "direct",
+        answer_status: "answered",
+        answer_text: "伏立康唑是治疗 ICA 的首选药物",
+        evidence_tier: "approved_knowledge",
+        knowledge_citations: [{
+          item_id: "item-9",
+          claim_text: "伏立康唑是治疗 ICA 的首选药物",
+          source_refs: [{
+            source_key: "approved_1234567890abcdef1234567890abcdef",
+            page_no: 5,
+            document_id: "doc_52a1fa2e",
+            quote_text: "第 5 页原始整段：伏立康唑是治疗 ICA 的首选药物，其余内容与本结论无关。",
+            quote_hash: "sha256:test",
+            matched_excerpt: "伏立康唑是治疗 ICA 的首选药物",
+          }],
+        }],
+        raw_block_matches: [],
+      },
+    };
+    const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={envelope} />);
+    fireEvent.click(view.getByText("查看依据"));
+    // The compact preview is the validated support, not the whole stored quote.
+    assert.ok(view.getByText(/“伏立康唑是治疗 ICA 的首选药物”/));
+    assert.equal(view.queryByText(/其余内容与本结论无关/), null);
+    // The immutable quote is still reachable through the source detail route.
+    fireEvent.click(view.getByRole("button", { name: "查看完整原文" }));
+    await waitFor(() => assert.ok(view.getByText(/服务端按消息和来源哈希校验/)));
+    assert.ok(requests[0].url.includes("approved_1234567890abcdef1234567890abcdef"));
+  });
+
+  await test("a raw source without a matched excerpt still previews its quote", () => {
+    const envelope: Envelope = {
+      messageId: "assistant-message-78",
+      answer: {
+        contract_version: "default_agent_kb_decision_v2",
+        decision_status: "ok",
+        answerability: "direct",
+        answer_status: "possible_distillation_gap",
+        answer_text: "颅内曲霉菌病又称中枢神经系统曲霉菌病",
+        evidence_tier: "source_document",
+        knowledge_citations: [],
+        raw_block_matches: [{
+          source_key: "raw_1234567890abcdef1234567890abcdef",
+          document_id: "doc_52a1fa2e",
+          page_no: 1,
+          quote_text: "颅内曲霉菌病又称中枢神经系统曲霉菌病，是一种侵袭性真菌病。",
+        }],
+      },
+    };
+    const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={envelope} />);
+    fireEvent.click(view.getByText("查看依据"));
+    assert.ok(view.getByTestId("raw-source-locator"));
+    assert.ok(view.getByText(/是一种侵袭性真菌病/));
+  });
+
+  await test("every modern status renders visible content", () => {
+    const base = {
+      contract_version: "default_agent_kb_decision_v2",
+      decision_status: "ok" as const,
+      knowledge_citations: [],
+      raw_block_matches: [],
+    };
+    const cases: Array<{ answer: Envelope["answer"]; expect: RegExp }> = [
+      {
+        answer: { ...base, answer_status: "answered", answerability: "direct", answer_text: "可见的直接答案", evidence_tier: "approved_knowledge" },
+        expect: /可见的直接答案/,
+      },
+      {
+        answer: { ...base, answer_status: "partial", answerability: "partial", answer_text: "已回答的部分", missing_information: "尚未覆盖的问题单元", evidence_tier: "source_document" },
+        expect: /尚未覆盖的问题单元/,
+      },
+      {
+        answer: { ...base, answer_status: "needs_clarification", answerability: "needs_clarification", clarifying_question: "请把各个问题分开提问。", evidence_tier: "none" },
+        expect: /请把各个问题分开提问。/,
+      },
+      {
+        answer: { ...base, answer_status: "evidence_conflict", answerability: "conflict", evidence_tier: "none" },
+        expect: /检索到的直接依据存在冲突/,
+      },
+      {
+        answer: { ...base, answer_status: "evidence_validation_failed", decision_status: "contract_invalid", evidence_tier: "none" },
+        expect: /证据引用校验未通过/,
+      },
+    ];
+    for (const { answer, expect } of cases) {
+      cleanup();
+      const view = render(
+        <DocumentGroundedAnswerCard
+          sessionId="session-1"
+          envelope={{ messageId: "assistant-message-79", answer }}
+        />,
+      );
+      const rendered = view.getByText(expect);
+      assert.ok(rendered, answer.answer_status);
+      assert.ok((rendered.textContent || "").trim().length > 0, answer.answer_status);
+    }
+  });
+
   cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

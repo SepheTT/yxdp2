@@ -101,6 +101,11 @@ def _workbench_run_dir(run_id: Any) -> Path | None:
 
 def attach_document_answer_source_keys(answer: dict[str, Any]) -> dict[str, Any]:
     """Add deterministic source identities to new and legacy stored answers."""
+    if str(answer.get("contract_version") or "") == V2_CONTRACT_VERSION:
+        # A V2 projection already owns its source identities and pins the
+        # document that owns each of them; recomputing legacy identities here
+        # would drop that owner and break the persisted keys on reload.
+        return dict(answer)
     copied = dict(answer)
     citations: list[dict[str, Any]] = []
     for citation in answer.get("knowledge_citations") or []:
@@ -403,7 +408,536 @@ def search_run_structural_blocks(run_dir: Path, query: str, *, limit: int = 5) -
     return [_raw_source_match(value[3]) for value in scored[: max(0, int(limit))]]
 
 
+V2_CONTRACT_VERSION = "default_agent_kb_decision_v2"
+V2_ANSWER_MAX_BYTES = 128 * 1024
+V2_PUBLIC_ANSWER_FIELDS = (
+    "contract_version",
+    "decision_status",
+    "answerability",
+    "answer_status",
+    "answer_text",
+    "answer_markdown",
+    "evidence_tier",
+    "clarifying_question",
+    "missing_information",
+    "knowledge_citations",
+    "raw_block_matches",
+    "document_groups",
+    "absence_proven",
+    "answer_interpretation",
+    "limitations",
+    "safe_actions",
+    "audit",
+    "retrieval_path",
+    "retrieval_mode",
+    "reranker_applied",
+    "retrieval_meta",
+    "timings_ms",
+    "checked_candidate_ids",
+    "fast_checked_candidate_ids",
+    "deep_checked_candidate_ids",
+    "checked_candidate_count",
+    "omitted_candidate_count",
+)
+V2_VALIDATION_FAILURE_TEXT = (
+    "已检索到候选内容，但证据引用校验未通过。本次未生成可引用答案，请重试。"
+)
+
+
+class DocumentViewProjectionError(Exception):
+    """A validated decision could not be bound to exactly one pinned source."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__(kind)
+        self.kind = kind
+
+
+def _v2_source_key(kind: str, payload: dict[str, Any]) -> str:
+    """Source identity for V2 projections.
+
+    Deliberately a separate namespace from the legacy `_source_key` payloads:
+    a V2 source additionally pins its owning document, and legacy answers must
+    keep byte-identical keys.
+    """
+    return _source_key(kind, {"identity_version": "document_view_v2", **payload})
+
+
+def _v2_approved_source_key(ref: dict[str, Any]) -> str:
+    return _v2_source_key(
+        "approved",
+        {
+            "owner_document_id": str(ref.get("document_id") or ""),
+            "owner_version_id": str(ref.get("version_id") or ""),
+            "owner_collection_id": str(ref.get("collection_id") or ""),
+            "item_id": str(ref.get("item_id") or ""),
+            "source_chunk_id": str(ref.get("source_chunk_id") or ""),
+            "quote_hash": str(ref.get("quote_hash") or ""),
+            "page_no": ref.get("page_no"),
+        },
+    )
+
+
+def _v2_raw_source_key(match: dict[str, Any]) -> str:
+    return _v2_source_key(
+        "raw",
+        {
+            "owner_document_id": str(match.get("document_id") or ""),
+            "source_bucket": str(match.get("source_bucket") or ""),
+            "doc_id": str(match.get("doc_id") or ""),
+            "run_id": str(match.get("run_id") or ""),
+            "file_id": str(match.get("file_id") or ""),
+            "chunk_id": str(match.get("chunk_id") or ""),
+            "block_id": str(match.get("block_id") or ""),
+            "paragraph_id": str(match.get("paragraph_id") or ""),
+            "page_no": match.get("page_no"),
+            "raw_text_hash": str(match.get("raw_text_hash") or ""),
+        },
+    )
+
+
+def _context_document_title(context: dict[str, Any]) -> str:
+    return str(context.get("document_title") or context.get("source_title") or "")
+
+
+def _v2_owner_context(
+    candidate: dict[str, Any],
+    document_contexts: list[dict[str, Any]],
+) -> tuple[dict[str, Any], str]:
+    """Bind one checked candidate to exactly one pinned document context."""
+
+    bucket = str(candidate.get("source_bucket") or "")
+    if not bucket:
+        bucket = (
+            "approved_knowledge"
+            if candidate.get("evidence_tier") == "approved_knowledge"
+            else "document_source"
+        )
+    candidate_version_id = str(candidate.get("version_id") or "")
+    candidate_collection_id = str(candidate.get("collection_id") or "")
+    candidate_doc_id = str(candidate.get("doc_id") or "")
+    candidate_run_id = str(candidate.get("run_id") or "")
+
+    owners: list[tuple[dict[str, Any], str]] = []
+    for context in document_contexts:
+        if not isinstance(context, dict):
+            continue
+        context_type = str(context.get("context_type") or "")
+        if bucket == "approved_knowledge":
+            # Approved evidence can only belong to a validated distilled
+            # version; a source-only session never owns approved knowledge.
+            if context_type != "distilled_document_validation":
+                continue
+            version_id = str(context.get("version_id") or "")
+            kb_doc_id = str(context.get("kb_doc_id") or "")
+            collection_id = str(context.get("collection_id") or "")
+            if version_id and candidate_version_id == version_id:
+                owners.append((context, "approved_projected"))
+            elif kb_doc_id and candidate_doc_id == kb_doc_id:
+                owners.append((context, "approved_projected"))
+            elif collection_id and candidate_collection_id == collection_id:
+                owners.append((context, "approved_legacy_collection"))
+            continue
+        if bucket == "document_source":
+            source_run_id = str(context.get("source_run_id") or "")
+            if source_run_id and candidate_run_id == source_run_id:
+                owners.append((context, "raw_document_source"))
+            continue
+        if bucket == "ordinary_kb":
+            source_document_id = str(context.get("source_document_id") or "")
+            parse_run_id = str(context.get("parse_run_id") or "")
+            if (
+                source_document_id
+                and parse_run_id
+                and candidate_doc_id == source_document_id
+                and candidate_run_id == parse_run_id
+            ):
+                owners.append((context, "raw_canonical_source"))
+            continue
+    if len(owners) != 1:
+        raise DocumentViewProjectionError("document_view_source_owner_invalid")
+    return owners[0]
+
+
+def _v2_approved_ref_for_support(
+    candidate: dict[str, Any],
+    exact_quote: str,
+) -> dict[str, Any]:
+    """Pick the single approved ref whose immutable quote holds this support."""
+
+    normalized_support = _normalized_source_text(exact_quote)
+    if not normalized_support:
+        raise DocumentViewProjectionError("document_view_approved_ref_invalid")
+    equal: list[dict[str, Any]] = []
+    containing: list[dict[str, Any]] = []
+    for ref in candidate.get("source_refs") or []:
+        if not isinstance(ref, dict):
+            continue
+        quote_text = str(ref.get("quote_text") or "")
+        stored_hash = str(ref.get("quote_hash") or "")
+        if not quote_text or not stored_hash or quote_hash(quote_text) != stored_hash:
+            continue
+        normalized_quote = _normalized_source_text(quote_text)
+        if normalized_quote == normalized_support:
+            equal.append(ref)
+        elif normalized_support in normalized_quote:
+            containing.append(ref)
+    if len(equal) == 1:
+        return equal[0]
+    if not equal and len(containing) == 1:
+        return containing[0]
+    raise DocumentViewProjectionError("document_view_approved_ref_invalid")
+
+
+def _v2_bound_source(
+    candidate: dict[str, Any],
+    exact_quote: str,
+    context: dict[str, Any],
+    owner_kind: str,
+) -> tuple[str, dict[str, Any]]:
+    """Build one public source entry from a validated support."""
+
+    document_id = str(context.get("document_id") or "")
+    document_title = _context_document_title(context)
+    if owner_kind.startswith("approved"):
+        ref = _v2_approved_ref_for_support(candidate, exact_quote)
+        entry = {
+            **{
+                key: value
+                for key, value in ref.items()
+                if key not in {"source_key", "matched_excerpt"}
+            },
+            "document_id": document_id,
+            "document_title": document_title,
+            "version_id": str(context.get("version_id") or ""),
+            "collection_id": str(context.get("collection_id") or ""),
+            "item_id": str(candidate.get("item_id") or ref.get("owner_id") or ""),
+            # The immutable ref quote/hash stay the detail identity; only this
+            # field previews the validated support.
+            "matched_excerpt": exact_quote,
+        }
+        entry["source_key"] = _v2_approved_source_key(entry)
+        return "approved", entry
+
+    snapshot = str(candidate.get("text") or "")
+    if not snapshot:
+        raise DocumentViewProjectionError("document_view_raw_snapshot_invalid")
+    if _normalized_source_text(exact_quote) not in _normalized_source_text(snapshot):
+        raise DocumentViewProjectionError("document_view_raw_excerpt_invalid")
+    entry = {
+        "document_id": document_id,
+        "document_title": document_title,
+        "source_bucket": str(candidate.get("source_bucket") or ""),
+        "doc_id": str(candidate.get("doc_id") or ""),
+        "doc_title": str(candidate.get("doc_title") or ""),
+        "run_id": str(candidate.get("run_id") or ""),
+        "file_id": str(candidate.get("file_id") or ""),
+        "chunk_id": str(candidate.get("chunk_id") or ""),
+        "block_id": "",
+        "paragraph_id": str(candidate.get("paragraph_id") or ""),
+        "page_no": candidate.get("page_no"),
+        "locator": str(candidate.get("paragraph_id") or ""),
+        "source_role": "source_document",
+        "source_type": candidate.get("source_type"),
+        "locator_quality": "selected_by_answerability",
+        # The complete bounded snapshot is what the hash covers; it is never
+        # replaced by the support substring.
+        "quote_text": snapshot,
+        "raw_text_hash": _raw_text_hash(snapshot),
+        "matched_excerpt": exact_quote,
+    }
+    block_match = re.match(r"block:([^:]+):window:\d+$", entry["paragraph_id"])
+    if block_match:
+        entry["block_id"] = block_match.group(1)
+    entry["source_key"] = _v2_raw_source_key(entry)
+    return "raw", entry
+
+
+def _v2_answer_text(claims: list[str]) -> str:
+    if len(claims) == 1:
+        return claims[0]
+    return "\n".join(f"{index}. {text}" for index, text in enumerate(claims, start=1))
+
+
+def _v2_evidence_tier(tiers: set[str]) -> str:
+    if not tiers:
+        return "none"
+    if len(tiers) > 1:
+        return "mixed"
+    return next(iter(tiers))
+
+
+def _v2_projection_failure(
+    result: dict[str, Any],
+    *,
+    kind: str,
+    multi_document: bool,
+) -> dict[str, Any]:
+    del multi_document
+    audit = dict(result.get("audit") or {})
+    audit["validation_status"] = "contract_invalid"
+    audit["validation_error_kind"] = kind
+    return _v2_public_answer(
+        {
+            **result,
+            "audit": audit,
+            "answer_status": "evidence_validation_failed",
+            "answer_text": V2_VALIDATION_FAILURE_TEXT,
+            "answer_markdown": V2_VALIDATION_FAILURE_TEXT,
+            "evidence_tier": "none",
+            "clarifying_question": "",
+            "missing_information": "",
+            "knowledge_citations": [],
+            "raw_block_matches": [],
+            "document_groups": [],
+        },
+        allow_truncation=False,
+    )
+
+
+def _v2_answer_byte_size(answer: dict[str, Any]) -> int:
+    return len(
+        json.dumps(
+            answer, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    )
+
+
+def _v2_public_answer(
+    answer: dict[str, Any],
+    *,
+    allow_truncation: bool = True,
+) -> dict[str, Any]:
+    """Reduce the projection to the public/audit whitelist and bound its size."""
+
+    public = {
+        key: answer[key] for key in V2_PUBLIC_ANSWER_FIELDS if key in answer
+    }
+    public.setdefault("absence_proven", False)
+    public.setdefault("answer_interpretation", "selected_evidence_only")
+    public.setdefault("limitations", ["document_scope_only"])
+    public.setdefault("safe_actions", ["clarify_question", "report_possible_omission"])
+    if _v2_answer_byte_size(public) <= V2_ANSWER_MAX_BYTES:
+        return public
+    if not allow_truncation:
+        # The failure envelope carries no evidence, so only the audit/telemetry
+        # fields can still be oversize. Drop them rather than losing the
+        # distinct fail-closed status.
+        for key in (
+            "retrieval_meta",
+            "timings_ms",
+            "checked_candidate_ids",
+            "fast_checked_candidate_ids",
+            "deep_checked_candidate_ids",
+        ):
+            public.pop(key, None)
+            if _v2_answer_byte_size(public) <= V2_ANSWER_MAX_BYTES:
+                return public
+        public["audit"] = {
+            "validation_status": "contract_invalid",
+            "validation_error_kind": "document_view_payload_too_large",
+        }
+        return public
+    return _v2_projection_failure(
+        answer,
+        kind="document_view_payload_too_large",
+        multi_document=False,
+    )
+
+
+def project_v2_document_answer(
+    result: dict[str, Any],
+    *,
+    document_contexts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Project a validated V2 decision onto the document answer view."""
+
+    multi_document = len(document_contexts) > 1
+    decision_status = str(result.get("decision_status") or "")
+    if decision_status != "ok":
+        return _v2_public_answer(
+            {
+                **result,
+                "answer_status": "evidence_validation_failed",
+                "answer_text": V2_VALIDATION_FAILURE_TEXT,
+                "answer_markdown": V2_VALIDATION_FAILURE_TEXT,
+                "evidence_tier": "none",
+                "clarifying_question": "",
+                "missing_information": "",
+                "knowledge_citations": [],
+                "raw_block_matches": [],
+                "document_groups": [],
+            },
+            allow_truncation=False,
+        )
+
+    answerability = str(result.get("answerability") or "none")
+    candidate_by_id = {
+        str(candidate.get("candidate_id") or ""): candidate
+        for candidate in result.get("candidate_records") or []
+        if isinstance(candidate, dict) and str(candidate.get("candidate_id") or "")
+    }
+    try:
+        claim_texts: list[str] = []
+        citations: list[dict[str, Any]] = []
+        raw_matches: list[dict[str, Any]] = []
+        groups_by_owner: dict[str, dict[str, Any]] = {}
+        seen_source_keys: set[str] = set()
+        tiers: set[str] = set()
+        for claim in result.get("resolved_claims") or []:
+            if not isinstance(claim, dict):
+                raise DocumentViewProjectionError("document_view_claim_invalid")
+            claim_text = str(claim.get("text") or "").strip()
+            if not claim_text:
+                raise DocumentViewProjectionError("document_view_claim_invalid")
+            claim_texts.append(claim_text)
+            for support in claim.get("supports") or []:
+                if not isinstance(support, dict):
+                    raise DocumentViewProjectionError("document_view_claim_invalid")
+                candidate = candidate_by_id.get(str(support.get("candidate_id") or ""))
+                if candidate is None:
+                    raise DocumentViewProjectionError("document_view_candidate_unknown")
+                context, owner_kind = _v2_owner_context(candidate, document_contexts)
+                kind, entry = _v2_bound_source(
+                    candidate,
+                    str(support.get("exact_quote") or ""),
+                    context,
+                    owner_kind,
+                )
+                tiers.add(
+                    "approved_knowledge" if kind == "approved" else "source_document"
+                )
+                source_key = str(entry["source_key"])
+                if source_key in seen_source_keys:
+                    continue
+                seen_source_keys.add(source_key)
+                if kind == "approved":
+                    citation = {
+                        "item_id": entry.get("item_id") or entry.get("source_chunk_id"),
+                        "claim_text": claim_text,
+                        "review_status": "approved",
+                        "source_refs": [entry],
+                    }
+                    citations.append(citation)
+                    owner_id = str(context.get("document_id") or "")
+                    group = groups_by_owner.setdefault(
+                        owner_id,
+                        {
+                            "document_id": owner_id,
+                            "document_title": _context_document_title(context),
+                            "version_id": context.get("version_id"),
+                            "version_number": context.get("version_number"),
+                            "knowledge_citations": [],
+                        },
+                    )
+                    group["knowledge_citations"].append(citation)
+                else:
+                    raw_matches.append(entry)
+    except DocumentViewProjectionError as exc:
+        return _v2_projection_failure(
+            result,
+            kind=exc.kind,
+            multi_document=multi_document,
+        )
+
+    unresolved_texts = [
+        str(claim.get("text") or "").strip()
+        for claim in result.get("unresolved_claims") or []
+        if isinstance(claim, dict) and str(claim.get("text") or "").strip()
+    ]
+    clarifying_question = str(result.get("clarifying_question") or "").strip()
+    evidence_tier = _v2_evidence_tier(tiers)
+    answer_text = _v2_answer_text(claim_texts)
+    missing_information = ""
+
+    if answerability in {"direct", "partial"}:
+        if not answer_text:
+            return _v2_projection_failure(
+                result,
+                kind="document_view_empty_answer_text",
+                multi_document=multi_document,
+            )
+        if answerability == "direct":
+            answer_status = (
+                "possible_distillation_gap"
+                if evidence_tier == "source_document"
+                else "answered"
+            )
+            answer_markdown = answer_text
+        else:
+            answer_status = "partial"
+            missing_information = "；".join(unresolved_texts)
+            answer_markdown = answer_text + (
+                f"\n\n尚不能确定：{missing_information}" if missing_information else ""
+            )
+    elif answerability == "needs_clarification":
+        answer_status = "needs_clarification"
+        answer_text = ""
+        answer_markdown = (
+            clarifying_question or "这个问题还需要明确具体药物或人群后才能可靠回答。"
+        )
+        citations, raw_matches, groups_by_owner = [], [], {}
+        evidence_tier = "none"
+    elif answerability == "conflict":
+        answer_status = "evidence_conflict"
+        answer_text = ""
+        answer_markdown = (
+            "检索到的直接证据存在冲突，当前不能合并为一个可靠结论，请先核对原文和适用条件。"
+        )
+        citations, raw_matches, groups_by_owner = [], [], {}
+        evidence_tier = "none"
+    else:
+        answer_status = (
+            "not_found_in_selected_documents"
+            if multi_document
+            else "not_found_in_document"
+        )
+        answer_text = ""
+        target = "当前所选文档" if multi_document else "当前文档"
+        answer_markdown = (
+            f"{target}未检索到足够依据。这不代表文档一定没有相关内容；"
+            "可以换一种问法，或明确具体药物和人群。"
+        )
+        citations, raw_matches, groups_by_owner = [], [], {}
+        evidence_tier = "none"
+
+    projected = {
+        **result,
+        "answer_status": answer_status,
+        "answer_text": answer_text,
+        "answer_markdown": answer_markdown,
+        "evidence_tier": evidence_tier,
+        "clarifying_question": clarifying_question,
+        "missing_information": missing_information,
+        "knowledge_citations": citations,
+        "raw_block_matches": raw_matches,
+        "absence_proven": False,
+        "answer_interpretation": "selected_evidence_only",
+        "limitations": ["document_scope_only"],
+        "safe_actions": ["clarify_question", "report_possible_omission"],
+    }
+    if multi_document:
+        projected["document_groups"] = list(groups_by_owner.values())
+    return _v2_public_answer(projected)
+
+
 def _format_dual_layer_answer(
+    result: dict[str, Any],
+    *,
+    selected_document_count: int | None = None,
+    document_contexts: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if str(result.get("contract_version") or "") == V2_CONTRACT_VERSION:
+        return project_v2_document_answer(
+            result,
+            document_contexts=list(document_contexts or []),
+        )
+    return _format_legacy_dual_layer_answer(
+        result,
+        selected_document_count=selected_document_count,
+    )
+
+
+def _format_legacy_dual_layer_answer(
     result: dict[str, Any],
     *,
     selected_document_count: int | None = None,
@@ -563,7 +1097,7 @@ def build_document_grounded_answer(
         scope=scope,
         collection_id=str(context.get("collection_id") or ""),
     )
-    return _format_dual_layer_answer(result)
+    return _format_dual_layer_answer(result, document_contexts=[context])
 
 
 def build_multi_document_grounded_answer(
@@ -618,7 +1152,13 @@ def build_multi_document_grounded_answer(
         },
         top_k=max(1, min(int(total_limit), max(1, int(per_document_limit)) * len(documents))),
     )
-    return _format_dual_layer_answer(result, selected_document_count=len(documents))
+    return _format_dual_layer_answer(
+        result,
+        selected_document_count=len(documents),
+        document_contexts=[
+            document for document in documents if isinstance(document, dict)
+        ],
+    )
 
 
 def _normalized_source_text(value: Any) -> str:
@@ -670,7 +1210,10 @@ def _document_source_record(
     table_name = get_retrieval_chunks_table()
     row = fetch_one(
         conn,
-        f"""SELECT run_id,file_id,page_no,paragraph_id,text
+        # The canonical column is `chunk_text`; the record contract this
+        # function returns — shared with the filesystem fallback below — is
+        # `text`. Alias so both return shapes stay identical.
+        f"""SELECT run_id,file_id,page_no,paragraph_id,chunk_text AS text
             FROM {table_name}
             WHERE run_id=%s AND source_scope='document_source'
               AND paragraph_id=%s AND is_searchable IS TRUE
@@ -698,6 +1241,169 @@ def _document_source_record(
     return next((chunk for chunk in chunks if str(chunk.get("paragraph_id") or "") == paragraph_id), None)
 
 
+def _v2_owner_context_for_source(
+    document_id: str,
+    document_contexts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    owners = [
+        context
+        for context in document_contexts
+        if isinstance(context, dict)
+        and str(context.get("document_id") or "") == document_id
+    ]
+    if len(owners) != 1:
+        raise ValueError("document_source_identity_mismatch")
+    return owners[0]
+
+
+def _canonical_source_chunk(
+    conn: Any,
+    *,
+    doc_id: str,
+    run_id: str,
+    chunk_id: str,
+) -> dict[str, Any] | None:
+    from app.retrieval.pg_fts import get_retrieval_chunks_table
+
+    table_name = get_retrieval_chunks_table()
+    return fetch_one(
+        conn,
+        # Same record contract as `_document_source_record`: alias the stored
+        # `chunk_text` column to `text`.
+        f"""SELECT chunk_id,doc_id,run_id,page_no,paragraph_id,chunk_text AS text
+            FROM {table_name}
+            WHERE source_scope='kb' AND doc_id=%s AND run_id=%s AND chunk_id=%s
+              AND is_searchable IS TRUE AND lifecycle_status='active'
+            LIMIT 1""",
+        (doc_id, run_id, chunk_id),
+    )
+
+
+def _load_v2_answer_source(
+    conn: Any,
+    *,
+    answer: dict[str, Any],
+    source_key: str,
+    document_contexts: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Resolve one V2 source identity inside its own pinned owner context."""
+
+    for citation in answer.get("knowledge_citations") or []:
+        if not isinstance(citation, dict):
+            continue
+        for ref in citation.get("source_refs") or []:
+            if not isinstance(ref, dict) or str(ref.get("source_key") or "") != source_key:
+                continue
+            if _v2_approved_source_key(ref) != source_key:
+                raise ValueError("document_source_identity_mismatch")
+            context = _v2_owner_context_for_source(
+                str(ref.get("document_id") or ""), document_contexts
+            )
+            quote_text = str(ref.get("quote_text") or "")
+            if not quote_text or quote_hash(quote_text) != str(ref.get("quote_hash") or ""):
+                raise ValueError("document_source_hash_mismatch")
+            excerpt = str(ref.get("matched_excerpt") or quote_text)
+            if _normalized_source_text(excerpt) not in _normalized_source_text(quote_text):
+                raise ValueError("document_source_hash_mismatch")
+            owner_run_dir = _workbench_run_dir(context.get("run_id"))
+            blocks = _scoped_structural_blocks(
+                owner_run_dir if owner_run_dir and owner_run_dir.is_dir() else None
+            )
+            block = blocks.get(str(ref.get("source_chunk_id") or ""))
+            if block:
+                block_text = str(block.get("text") or "")
+                stored_hash = str(block.get("raw_text_hash") or "")
+                if stored_hash and _raw_text_hash(block_text) != stored_hash:
+                    raise ValueError("document_source_hash_mismatch")
+                if _normalized_source_text(quote_text) in _normalized_source_text(block_text):
+                    return {
+                        "source_key": source_key,
+                        "source_kind": "approved_evidence",
+                        "trust_label": "原文证据",
+                        "source_text": block_text,
+                        "complete_block_available": True,
+                        "document_id": str(context.get("document_id") or ""),
+                        "page_no": block.get("page_no") or ref.get("page_no"),
+                        "paragraph_id": block.get("paragraph_id") or ref.get("paragraph_id"),
+                        "locator": block.get("locator") or ref.get("section"),
+                        "source_role": block.get("source_role"),
+                        "quote_hash": ref.get("quote_hash"),
+                        "matched_excerpt": excerpt,
+                    }
+            return {
+                "source_key": source_key,
+                "source_kind": "approved_evidence",
+                "trust_label": "原文证据",
+                "source_text": quote_text,
+                "complete_block_available": False,
+                "document_id": str(context.get("document_id") or ""),
+                "page_no": ref.get("page_no"),
+                "paragraph_id": ref.get("paragraph_id"),
+                "locator": ref.get("section"),
+                "quote_hash": ref.get("quote_hash"),
+                "matched_excerpt": excerpt,
+            }
+
+    for match in answer.get("raw_block_matches") or []:
+        if not isinstance(match, dict) or str(match.get("source_key") or "") != source_key:
+            continue
+        if _v2_raw_source_key(match) != source_key:
+            raise ValueError("document_source_identity_mismatch")
+        context = _v2_owner_context_for_source(
+            str(match.get("document_id") or ""), document_contexts
+        )
+        snapshot = str(match.get("quote_text") or "")
+        if not snapshot or _raw_text_hash(snapshot) != str(match.get("raw_text_hash") or ""):
+            raise ValueError("document_source_hash_mismatch")
+        excerpt = str(match.get("matched_excerpt") or "")
+        if not excerpt or _normalized_source_text(excerpt) not in _normalized_source_text(snapshot):
+            raise ValueError("document_source_hash_mismatch")
+        bucket = str(match.get("source_bucket") or "")
+        if bucket == "ordinary_kb":
+            if str(match.get("doc_id") or "") != str(
+                context.get("source_document_id") or ""
+            ) or str(match.get("run_id") or "") != str(context.get("parse_run_id") or ""):
+                raise ValueError("document_source_identity_mismatch")
+            record = _canonical_source_chunk(
+                conn,
+                doc_id=str(match.get("doc_id") or ""),
+                run_id=str(match.get("run_id") or ""),
+                chunk_id=str(match.get("chunk_id") or ""),
+            )
+        else:
+            if str(match.get("run_id") or "") != str(context.get("source_run_id") or ""):
+                raise ValueError("document_source_identity_mismatch")
+            owner_run_dir = _workbench_run_dir(context.get("source_run_id"))
+            record = _document_source_record(
+                conn,
+                source_run_id=str(match.get("run_id") or ""),
+                paragraph_id=str(match.get("paragraph_id") or ""),
+                run_dir=owner_run_dir if owner_run_dir and owner_run_dir.is_dir() else None,
+            )
+        if not record:
+            raise ValueError("document_source_not_found")
+        record_text = str(record.get("text") or "")
+        if _raw_text_hash(record_text) != str(match.get("raw_text_hash") or ""):
+            raise ValueError("document_source_hash_mismatch")
+        if _normalized_source_text(excerpt) not in _normalized_source_text(record_text):
+            raise ValueError("document_source_hash_mismatch")
+        return {
+            "source_key": source_key,
+            "source_kind": "raw_locator",
+            "trust_label": "文献原文",
+            "source_text": record_text,
+            "complete_block_available": True,
+            "document_id": str(context.get("document_id") or ""),
+            "page_no": record.get("page_no"),
+            "paragraph_id": record.get("paragraph_id"),
+            "locator": match.get("locator"),
+            "source_role": match.get("source_role"),
+            "raw_text_hash": str(match.get("raw_text_hash") or ""),
+            "matched_excerpt": excerpt,
+        }
+    raise ValueError("document_source_not_found")
+
+
 def load_document_answer_source(
     conn: Any,
     *,
@@ -706,6 +1412,7 @@ def load_document_answer_source(
     source_key: str,
     run_dir: Path | None,
     source_run_id: str = "",
+    document_contexts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     message = fetch_one(
         conn,
@@ -718,6 +1425,13 @@ def load_document_answer_source(
     answer = artifact.get("document_grounded_answer") if isinstance(artifact, dict) else None
     if not isinstance(answer, dict):
         raise ValueError("document_grounded_answer_required")
+    if str(answer.get("contract_version") or "") == V2_CONTRACT_VERSION:
+        return _load_v2_answer_source(
+            conn,
+            answer=answer,
+            source_key=source_key,
+            document_contexts=list(document_contexts or []),
+        )
     answer = attach_document_answer_source_keys(answer)
 
     blocks = _scoped_structural_blocks(run_dir)

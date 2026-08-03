@@ -107,5 +107,83 @@ test("reviewer page no longer contains the global latest-message feedback footer
   assert.equal(page.includes("谢谢，已确认当前回答"), false);
 });
 
+test("every modern V2 status survives the persisted-message type guard", () => {
+  const statuses = [
+    "answered",
+    "partial",
+    "needs_clarification",
+    "evidence_conflict",
+    "possible_distillation_gap",
+    "not_found_in_document",
+    "not_found_in_selected_documents",
+    "evidence_validation_failed",
+  ] as const;
+  for (const answer_status of statuses) {
+    const envelope = documentAnswerEnvelopeFromMessage({
+      id: `m-${answer_status}`,
+      documentGroundedAnswer: {
+        contract_version: "default_agent_kb_decision_v2",
+        decision_status: "ok",
+        answer_status,
+        knowledge_citations: [],
+        raw_block_matches: [],
+      },
+    });
+    assert.equal(envelope?.answer.answer_status, answer_status);
+  }
+});
+
+test("a V2 source ref carries its validated excerpt and owning document", () => {
+  const envelope = documentAnswerEnvelopeFromMessage({
+    id: "m-owner",
+    documentGroundedAnswer: {
+      contract_version: "default_agent_kb_decision_v2",
+      decision_status: "ok",
+      answerability: "direct",
+      answer_status: "answered",
+      answer_text: "伏立康唑是治疗 ICA 的首选药物",
+      evidence_tier: "approved_knowledge",
+      knowledge_citations: [{
+        item_id: "item-9",
+        claim_text: "伏立康唑是治疗 ICA 的首选药物",
+        source_refs: [{
+          source_key: "approved_abc",
+          document_id: "doc_52a1fa2e",
+          document_title: "颅内曲霉菌病诊治中国专家共识",
+          quote_text: "整段原文：伏立康唑是治疗 ICA 的首选药物。",
+          quote_hash: "sha256:test",
+          matched_excerpt: "伏立康唑是治疗 ICA 的首选药物",
+        }],
+      }],
+      raw_block_matches: [{
+        source_key: "raw_abc",
+        document_id: "doc_52a1fa2e",
+        source_bucket: "document_source",
+        quote_text: "整段原文快照。",
+        matched_excerpt: "整段原文快照",
+        raw_text_hash: "sha256:snapshot",
+      }],
+    },
+  });
+  const ref = envelope?.answer.knowledge_citations[0].source_refs[0];
+  assert.equal(ref?.matched_excerpt, "伏立康唑是治疗 ICA 的首选药物");
+  assert.equal(ref?.document_id, "doc_52a1fa2e");
+  assert.equal(envelope?.answer.raw_block_matches[0].document_id, "doc_52a1fa2e");
+});
+
+test("a modern direct answer copies its answer text, not the not-found copy", () => {
+  const text = documentAnswerCopyText({
+    contract_version: "default_agent_kb_decision_v2",
+    decision_status: "ok",
+    answerability: "direct",
+    answer_status: "answered",
+    answer_text: "伏立康唑是治疗 ICA 的首选药物",
+    knowledge_citations: [],
+    raw_block_matches: [],
+  });
+  assert.equal(text, "伏立康唑是治疗 ICA 的首选药物");
+  assert.equal(text.includes("未检索到足够依据"), false);
+});
+
 if (failed > 0) process.exit(1);
 console.log(`${passed} passed, ${failed} failed`);
