@@ -1,0 +1,7 @@
+{
+  "fixture_id": "workflow_retrieval_llm_output",
+  "object_type": "workflow",
+  "description": "创建 Workflow：接收问题，检索绑定制度资料，由模型根据检索内容回答，最后输出回答。",
+  "resource_requirements": ["reference"],
+  "expected": {"required_node_types": ["start_input", "knowledge_retrieval", "llm", "output"]}
+}

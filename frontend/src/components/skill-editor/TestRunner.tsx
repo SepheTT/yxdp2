@@ -7,18 +7,31 @@ import {
   Dialog,
   DialogContent,
 } from "@/components/ui/dialog";
-import { userHeaders } from "@/lib/api";
+import {
+  cancelSavedVersionPreview,
+  getSavedVersionPreview,
+  userHeaders,
+  type SavedVersionPreviewDetail,
+} from "@/lib/api";
+import {
+  savedVersionPreviewErrorMessage,
+  savedVersionPreviewHttpErrorMessage,
+} from "./saved-version-preview-error";
 import { Play, Square, Loader2 } from "lucide-react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import type { ModelConfig, StructuredDraftObject } from "./types";
+import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
+import { generalRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
+import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
 type TestRunnerProps = {
   promptTemplate: string;
   inputs: Record<string, string>;
+  inputFiles?: string[];
   modelConfig: ModelConfig;
   skillId?: string;
   skillVersionId?: string;
@@ -34,6 +47,22 @@ type TestRunnerProps = {
   runtimeErrorText?: string | null;
   /** When true, render artifacts inline instead of side panel */
   inlineArtifacts?: boolean;
+  /**
+   * Opt in to running the *saved* version through the real runtime
+   * (`POST /skill-editor/{skill_id}/versions/{version_id}/preview-stream`).
+   *
+   * Deliberately explicit and default-false: the historical editors test the
+   * unsaved draft (prompt template, model config, agent policy, structured
+   * drafts), and that route is owner-scoped to `general_flexible`, so deriving
+   * this from `skillId && skillVersionId` would silently swap the semantics for
+   * every existing editor and break `medical_strict` outright.
+   */
+  savedVersionPreview?: boolean;
+  onSavedVersionRunChange?: (snapshot: {
+    runId: string | null;
+    running: boolean;
+    detail: SavedVersionPreviewDetail | null;
+  }) => void;
 };
 
 const API_BASE = (
@@ -79,6 +108,7 @@ function detectArtifact(text: string): DetectedArtifact | null {
 export default function TestRunner({
   promptTemplate,
   inputs,
+  inputFiles = [],
   modelConfig,
   skillId,
   skillVersionId,
@@ -93,6 +123,8 @@ export default function TestRunner({
   runtimeStatus,
   runtimeErrorText,
   inlineArtifacts = false,
+  savedVersionPreview: savedVersionPreviewEnabled = false,
+  onSavedVersionRunChange,
 }: TestRunnerProps) {
   const [output, setOutput] = useState("");
   const [running, setRunning] = useState(false);
@@ -105,6 +137,9 @@ export default function TestRunner({
   const [showRendered, setShowRendered] = useState(true);
   const [ruleScopeText, setRuleScopeText] = useState("");
   const [ruleIdScopeText, setRuleIdScopeText] = useState("");
+  const [previewRunId, setPreviewRunId] = useState<string | null>(null);
+  const [knowledgeGrounding, setKnowledgeGrounding] = useState<KnowledgeGrounding | null>(null);
+  const [knowledgeGroundingState, setKnowledgeGroundingState] = useState<"idle" | "loading" | "loaded" | "unavailable">("idle");
 
   // Batched text append: accumulate deltas and flush on RAF
   const appendText = useCallback((text: string) => {
@@ -137,9 +172,23 @@ export default function TestRunner({
     setError(null);
     setRunning(true);
     setInlineArtifact(null);
+    setPreviewRunId(null);
+    setKnowledgeGrounding(null);
+
+    const savedVersionPreview = savedVersionPreviewEnabled && Boolean(skillId && skillVersionId);
+    if (savedVersionPreview) {
+      setKnowledgeGroundingState("loading");
+      onSavedVersionRunChange?.({ runId: null, running: true, detail: null });
+    } else {
+      setKnowledgeGroundingState("idle");
+    }
 
     const controller = new AbortController();
     abortRef.current = controller;
+    let activeRunId: string | null = null;
+    let latestDetail: SavedVersionPreviewDetail | null = null;
+    let pollActive = false;
+    let pollPromise: Promise<void> | null = null;
 
     try {
       const headers: Record<string, string> = {
@@ -147,14 +196,14 @@ export default function TestRunner({
         ...userHeaders(),
       };
 
-      if (runtimeMode === "deep_agent" && !skillId) {
+      if (!savedVersionPreview && runtimeMode === "deep_agent" && !skillId) {
         setError("Deep Agent 测试需要先保存 Skill，再绑定资料文件。");
         setRunning(false);
         return;
       }
 
       let agentPolicy: Record<string, unknown> | undefined;
-      if (runtimeMode === "deep_agent" && agentPolicyText?.trim()) {
+      if (!savedVersionPreview && runtimeMode === "deep_agent" && agentPolicyText?.trim()) {
         try {
           agentPolicy = JSON.parse(agentPolicyText);
         } catch {
@@ -164,29 +213,31 @@ export default function TestRunner({
         }
       }
 
-      const requestBody: Record<string, unknown> = {
-        prompt_template: promptTemplate,
-        inputs,
-        model_config: modelConfig,
-        skill_id: skillId,
-        skill_version_id: skillVersionId,
-        runtime_mode: runtimeMode,
-        execution_protocol: executionProtocol,
-        agent_policy: agentPolicy,
-      };
-      if (capabilityType !== undefined) {
+      const requestBody: Record<string, unknown> = savedVersionPreview
+        ? { inputs, input_files: inputFiles, runtime_options: {} }
+        : {
+            prompt_template: promptTemplate,
+            inputs,
+            model_config: modelConfig,
+            skill_id: skillId,
+            skill_version_id: skillVersionId,
+            runtime_mode: runtimeMode,
+            execution_protocol: executionProtocol,
+            agent_policy: agentPolicy,
+          };
+      if (!savedVersionPreview && capabilityType !== undefined) {
         requestBody.capability_type = capabilityType;
       }
-      if (sectionSchema !== undefined) {
+      if (!savedVersionPreview && sectionSchema !== undefined) {
         requestBody.section_schema = sectionSchema;
       }
-      if (factsContract !== undefined) {
+      if (!savedVersionPreview && factsContract !== undefined) {
         requestBody.facts_contract = factsContract;
       }
-      if (reportTemplate !== undefined) {
+      if (!savedVersionPreview && reportTemplate !== undefined) {
         requestBody.report_template = reportTemplate;
       }
-      if (authoringMeta !== undefined) {
+      if (!savedVersionPreview && authoringMeta !== undefined) {
         requestBody.authoring_meta = authoringMeta;
       }
       const ruleCollectionIds = ruleScopeText
@@ -197,14 +248,17 @@ export default function TestRunner({
         .split(",")
         .map((item) => item.trim())
         .filter(Boolean);
-      if (ruleCollectionIds.length > 0 || ruleIds.length > 0) {
+      if (!savedVersionPreview && (ruleCollectionIds.length > 0 || ruleIds.length > 0)) {
         requestBody.rule_scope = {
           ...(ruleCollectionIds.length > 0 ? { collection_ids: ruleCollectionIds } : {}),
           ...(ruleIds.length > 0 ? { rule_ids: ruleIds } : {}),
         };
       }
 
-      const response = await fetch(`${API_BASE}/skill-editor/test-prompt`, {
+      const previewUrl = savedVersionPreview
+        ? `${API_BASE}/skill-editor/${encodeURIComponent(skillId!)}/versions/${encodeURIComponent(skillVersionId!)}/preview-stream`
+        : `${API_BASE}/skill-editor/test-prompt`;
+      const response = await fetch(previewUrl, {
         method: "POST",
         headers,
         body: JSON.stringify(requestBody),
@@ -213,16 +267,29 @@ export default function TestRunner({
 
       if (!response.ok) {
         const text = await response.text();
-        let msg = `请求失败 (${response.status})`;
-        try {
-          const parsed = JSON.parse(text);
-          msg = parsed.error?.message || parsed.detail || msg;
-        } catch {
-          if (text) msg = text;
-        }
-        setError(msg);
+        setError(savedVersionPreviewHttpErrorMessage(response.status, text));
         setRunning(false);
         return;
+      }
+      const responseRunId = response.headers.get("X-Run-Id");
+      if (responseRunId) {
+        activeRunId = responseRunId;
+        setPreviewRunId(responseRunId);
+        if (savedVersionPreview) {
+          pollActive = true;
+          pollPromise = (async () => {
+            while (pollActive) {
+              try {
+                latestDetail = await getSavedVersionPreview(responseRunId);
+                onSavedVersionRunChange?.({ runId: responseRunId, running: true, detail: latestDetail });
+              } catch {
+                // The run row and detail projection can become visible a moment
+                // after the streaming response headers. Retry without guessing.
+              }
+              if (pollActive) await new Promise((resolve) => setTimeout(resolve, 600));
+            }
+          })();
+        }
       }
 
       // Parse AI SDK Data Stream format
@@ -296,6 +363,23 @@ export default function TestRunner({
 
       // Flush any remaining batched text
       flushPending();
+      if (savedVersionPreview && responseRunId) {
+        pollActive = false;
+        await pollPromise;
+        try {
+          const detail = await getSavedVersionPreview(responseRunId);
+          latestDetail = detail;
+          setKnowledgeGrounding(detail.knowledge_grounding ?? null);
+          setKnowledgeGroundingState("loaded");
+          if (detail.status === "failed") {
+            setError(savedVersionPreviewErrorMessage(detail.error_text));
+          }
+          onSavedVersionRunChange?.({ runId: responseRunId, running: false, detail });
+        } catch {
+          // A missing detail is not evidence that knowledge was unused.
+          setKnowledgeGroundingState("unavailable");
+        }
+      }
     } catch (err) {
       flushPending();
       if ((err as Error).name === "AbortError") {
@@ -304,12 +388,30 @@ export default function TestRunner({
         setError((err as Error).message || "运行失败");
       }
     } finally {
+      pollActive = false;
+      await pollPromise;
       setRunning(false);
       abortRef.current = null;
+      if (savedVersionPreview && (!latestDetail || latestDetail.status === "running")) {
+        if (activeRunId) {
+          try {
+            latestDetail = await getSavedVersionPreview(activeRunId);
+            setKnowledgeGrounding(latestDetail.knowledge_grounding ?? null);
+            setKnowledgeGroundingState("loaded");
+            if (latestDetail.status === "failed") {
+              setError(savedVersionPreviewErrorMessage(latestDetail.error_text));
+            }
+          } catch {
+            setKnowledgeGroundingState("unavailable");
+          }
+        }
+        onSavedVersionRunChange?.({ runId: activeRunId, running: false, detail: latestDetail });
+      }
     }
   }, [
     promptTemplate,
     inputs,
+    inputFiles,
     modelConfig,
     skillId,
     skillVersionId,
@@ -324,11 +426,18 @@ export default function TestRunner({
     ruleScopeText,
     appendText,
     flushPending,
+    onSavedVersionRunChange,
+    savedVersionPreviewEnabled,
   ]);
 
   const stop = useCallback(() => {
+    if (previewRunId && savedVersionPreviewEnabled && skillId && skillVersionId) {
+      void cancelSavedVersionPreview(previewRunId).catch((caught) => {
+        setError(caught instanceof Error ? caught.message : "取消 Preview 失败");
+      });
+    }
     abortRef.current?.abort();
-  }, []);
+  }, [previewRunId, savedVersionPreviewEnabled, skillId, skillVersionId]);
 
   // Auto-detect artifact from output when streaming finishes
   const prevRunningRef = useRef(running);
@@ -365,7 +474,10 @@ export default function TestRunner({
           <Button
             size="sm"
             onClick={run}
-            disabled={!promptTemplate.trim() || (runtimeMode === "deep_agent" && !skillId)}
+            disabled={
+              !(savedVersionPreviewEnabled && skillId && skillVersionId)
+              && (!promptTemplate.trim() || (runtimeMode === "deep_agent" && !skillId))
+            }
           >
             <Play className="h-3.5 w-3.5 mr-1.5" />
             测试运行
@@ -493,6 +605,23 @@ export default function TestRunner({
           )}
         </div>
       </div>
+
+      {savedVersionPreviewEnabled && skillId && skillVersionId && !running && output && !error ? (
+        knowledgeGroundingState === "loaded" && knowledgeGrounding?.sources?.length && previewRunId ? (
+          <AnswerSourcesWithPreview
+            grounding={knowledgeGrounding}
+            owner={generalRunKnowledgeSourceOwner(previewRunId)}
+          />
+        ) : knowledgeGroundingState === "loaded" ? (
+          <div className="rounded-lg border bg-secondary/30 px-4 py-3 text-xs text-muted-foreground">
+            本次输出未采用知识库资料，因此不展示引用来源。
+          </div>
+        ) : knowledgeGroundingState === "unavailable" ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+            暂时无法读取本次运行的来源状态，请从运行记录重试查看。
+          </div>
+        ) : null
+      ) : null}
 
       {/* Artifact side panel (non-inline mode, lg screens) */}
       {!inlineArtifacts && artifactOpen && isLargeScreen && artifactData && (

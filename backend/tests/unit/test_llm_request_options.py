@@ -9,6 +9,11 @@ class TestQwen36ModelMatch(unittest.TestCase):
         self.assertTrue(is_qwen36_model("Qwen3.6-27B"))
         self.assertTrue(is_qwen36_model("Qwen/Qwen3.6-27B"))
 
+    def test_matches_qwen36_35b_alias_and_provider_name(self):
+        self.assertTrue(is_qwen36_model("qwen3.6-35b"))
+        self.assertTrue(is_qwen36_model("Qwen3.6-35B-A3B"))
+        self.assertTrue(is_qwen36_model("Qwen/Qwen3.6-35B-A3B"))
+
     def test_does_not_match_other_models(self):
         self.assertFalse(is_qwen36_model("qwen3.5-27b"))
         self.assertFalse(is_qwen36_model("qwen3-32b"))

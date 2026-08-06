@@ -1507,7 +1507,9 @@ def create_skill_version(
 ) -> str:
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, execution_profile, skill_scope, capability_type, applicable_review_type FROM skills WHERE skill_id = %s",
+        """SELECT skill_id, execution_profile, skill_scope, capability_type,
+                  applicable_review_type, owner_user_id, updated_by, visibility_scope
+           FROM skills WHERE skill_id = %s""",
         (skill_id,),
     )
     if not skill_row:
@@ -1546,12 +1548,17 @@ def create_skill_version(
     prev_protocol = (prev_version or {}).get("execution_protocol", "code_block_v1")
     prev_bundle = (prev_version or {}).get("bundle_root_path")
     package_id = payload.get("package_id") if "package_id" in payload else (prev_version or {}).get("package_id")
+    # Host-only override for version-owned bundles (general authoring revise stages a
+    # fresh package instead of writing into the baseline's directory).  Callers that
+    # do not pass it keep the historical "inherit from published version" semantics.
+    explicit_bundle = str(payload.get("bundle_root_path") or "").strip() or None
+    effective_bundle = explicit_bundle or prev_bundle
 
     execution_protocol = payload.get("execution_protocol") or prev_protocol or "code_block_v1"
     if runtime_mode != "deep_agent" or execution_protocol not in ("code_block_v1", "tool_runtime_v1"):
         execution_protocol = "code_block_v1"
     # Block tool_runtime_v1 if no bundle exists (neither inherited nor new)
-    if execution_protocol == "tool_runtime_v1" and not prev_bundle:
+    if execution_protocol == "tool_runtime_v1" and not effective_bundle:
         execution_protocol = "code_block_v1"
 
     agent_policy = None if runtime_mode == "workflow" else payload.get("agent_policy")
@@ -1676,9 +1683,32 @@ def create_skill_version(
             "reasoning_schema": reasoning_schema,
         }
     compiled_dsl = {}
+    workflow_validation_result: str | None = None
+    workflow_validation_messages: list[str] | None = None
     if runtime_mode == "workflow":
-        from app.services.workflow_service import normalize_workflow_definition
-        compiled_dsl = normalize_workflow_definition(payload.get("workflow_definition"))
+        raw_workflow = payload.get("workflow_definition") or {}
+        workflow_format = str(raw_workflow.get("format") or "workflow_v1")
+        if workflow_format == "workflow_v1":
+            from app.services.workflow_service import normalize_workflow_definition
+
+            compiled_dsl = normalize_workflow_definition(raw_workflow)
+        elif workflow_format == "general_workflow_v1":
+            from app.services.general_workflow_service import validate_general_workflow_definition
+
+            workflow_validation_result, workflow_validation_messages, compiled_dsl = validate_general_workflow_definition(
+                conn,
+                parent_skill=dict(skill_row),
+                workflow_definition=raw_workflow,
+                user_id=str(skill_row.get("owner_user_id") or skill_row.get("updated_by") or ""),
+                is_admin=caller_is_admin,
+                freeze_versions=True,
+            )
+            if workflow_validation_result == "error":
+                raise ValueError(
+                    "general_workflow_invalid: " + "; ".join((workflow_validation_messages or [])[:8])
+                )
+        else:
+            raise ValueError("runtime_unsupported")
 
     # Auto-detect and normalize skill_meta for general_flexible skills
     output_schema = payload.get("output_schema", {})
@@ -1786,15 +1816,15 @@ def create_skill_version(
         and str(compiled_source_version.get("runtime_mode") or "default") == runtime_mode
     )
 
-    validation_result = "warn"
-    validation_messages: list[str] = ["not compiled"]
+    validation_result = workflow_validation_result or "warn"
+    validation_messages: list[str] = workflow_validation_messages or ["not compiled"]
     explicit_compiled_dsl = payload.get("compiled_dsl")
     if runtime_mode != "workflow" and isinstance(explicit_compiled_dsl, dict) and explicit_compiled_dsl:
         compiled_dsl = explicit_compiled_dsl
         validation_result = str(payload.get("validation_result") or "ok")
         raw_messages = payload.get("validation_messages")
         validation_messages = raw_messages if isinstance(raw_messages, list) else ["compiled_dsl_supplied"]
-    elif runtime_mode == "workflow":
+    elif runtime_mode == "workflow" and workflow_validation_result is None:
         validation_messages = ["workflow_not_validated"]
     elif compile_inputs_unchanged and previous_compiled_dsl:
         compiled_dsl = previous_compiled_dsl
@@ -1845,7 +1875,7 @@ def create_skill_version(
             runtime_mode,
             execution_protocol,
             agent_policy_json,
-            prev_bundle,  # inherit bundle_root_path from previous version
+            effective_bundle,  # explicit version-owned bundle, else inherit from previous version
             package_id,
             runtime_adapter,
             dumps_json(payload.get("runtime_bundle")) if isinstance(payload.get("runtime_bundle"), dict) else None,
@@ -2774,18 +2804,36 @@ def publish_version(
 
     runtime_mode = (version.get("runtime_mode") or "default")
     if runtime_mode == "workflow":
-        from app.services.workflow_service import (
-            freeze_workflow_definition,
-            normalize_workflow_definition,
-            validate_workflow_definition,
-        )
+        workflow_def = loads_json(version.get("compiled_dsl_json"), {})
+        workflow_format = str(workflow_def.get("format") or "") if isinstance(workflow_def, dict) else ""
+        if workflow_format == "workflow_v1":
+            from app.services.workflow_service import (
+                freeze_workflow_definition,
+                normalize_workflow_definition,
+                validate_workflow_definition,
+            )
 
-        workflow_def = normalize_workflow_definition(loads_json(version.get("compiled_dsl_json"), {}))
-        wf_result, wf_messages, normalized = validate_workflow_definition(
-            conn,
-            parent_skill=dict(skill_row or {}),
-            workflow_definition=workflow_def,
-        )
+            workflow_def = normalize_workflow_definition(workflow_def)
+            wf_result, wf_messages, normalized = validate_workflow_definition(
+                conn,
+                parent_skill=dict(skill_row or {}),
+                workflow_definition=workflow_def,
+            )
+            frozen = freeze_workflow_definition(conn, normalized) if wf_result != "error" else normalized
+        elif workflow_format == "general_workflow_v1":
+            from app.services.general_workflow_service import validate_general_workflow_definition
+
+            wf_result, wf_messages, frozen = validate_general_workflow_definition(
+                conn,
+                parent_skill=dict(skill_row or {}),
+                workflow_definition=workflow_def,
+                user_id=actor_user_id,
+                is_admin=actor_is_admin,
+                freeze_versions=False,
+            )
+            normalized = frozen
+        else:
+            raise ValueError("runtime_unsupported")
         execute(
             conn,
             """
@@ -2799,7 +2847,6 @@ def publish_version(
         )
         if wf_result == "error":
             raise ValueError("cannot publish: workflow validation failed")
-        frozen = freeze_workflow_definition(conn, normalized)
         execute(
             conn,
             """
@@ -2932,6 +2979,12 @@ def publish_version(
     ):
         warnings.append("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持")
     if preflight_error:
+        authoring_meta = loads_json(version.get("authoring_meta_json"), {})
+        if (
+            isinstance(authoring_meta, dict)
+            and authoring_meta.get("schema_version") == "general_authoring_apply_v1"
+        ):
+            raise ValueError(f"deep_agent preflight failed: {preflight_error}")
         warnings.append(f"deep_agent preflight 失败: {preflight_error}")
     hook_warning = _run_external_interface_profile_publish_hook(conn, skill_id, version_id)
     if hook_warning:

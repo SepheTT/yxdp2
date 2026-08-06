@@ -3,7 +3,7 @@
 Stateless multi-turn conversation — frontend sends full message history each request.
 Backend streams LLM response using the same Data Stream format as chat.py.
 LLM can call tools: propose_plan, confirm_requirements, preview_skill,
-create_skill_from_chat, test_skill_prompt, update_skill_prompt, eval_skill.
+create_skill_from_chat, test_skill_prompt.
 """
 
 from __future__ import annotations
@@ -67,10 +67,8 @@ TOOL_TIMEOUTS: dict[str, int | None] = {
     "propose_plan": 5,            # Pure computation, no I/O
     "confirm_requirements": 5,    # Pure computation, no I/O
     "preview_skill": 5,           # Pure computation, no I/O
-    "create_skill_from_chat": 30, # DB operations
-    "update_skill_prompt": 30,    # DB operations
+    "create_skill_from_chat": None, # Exact authoring model call + Redis CAS
     "test_skill_prompt": None,    # Derived from settings.llm_timeout_seconds + margin
-    "eval_skill": None,            # Derived from settings.llm_timeout_seconds + margin (same as test_skill_prompt)
 }
 
 # ─── System prompt ──────────────────────────────────────────────────
@@ -252,41 +250,8 @@ _STUDIO_SYSTEM_PROMPT = (
     "  - data_source → 建表存入 PG\n"
     "  - sample → 绑定到技能，运行时作为格式参考注入 prompt\n\n"
 
-    "### 阶段 3.5 — 验证（可选）\n\n"
-    "技能创建成功后，询问用户是否要测试效果。\n\n"
-    "如果用户同意且技能是 default 模式：\n"
-    "1. 从步骤 1.8 的样例输入构造 1 个测试输入\n"
-    "2. 调用 eval_skill 工具执行（真实运行时环境）\n"
-    "3. 展示执行结果，分析是否符合预期\n"
-    "4. 如果不满意，进入阶段 4 迭代优化\n\n"
-    "如果技能是 deep_agent 模式：\n"
-    "1. 同样调用 eval_skill 工具执行（真实运行时环境）\n"
-    "2. 展示执行结果、warnings 和关键产物\n"
-    "3. 如果运行失败，优先提示运行时依赖或绑定资料问题，再进入阶段 4 迭代优化\n\n"
-    "验证是 opt-in 的，用户可以跳过。\n\n"
-
-    "### 阶段 4 — 迭代优化\n\n"
-    "当用户对技能效果不满意时：\n\n"
-    "**4.1 定位问题**\n"
-    "让用户描述具体不满意的地方。如果用户说不清，主动分析：\n"
-    "- 输出格式对吗？\n"
-    "- 数据准确吗？\n"
-    "- 有遗漏还是多余内容？\n\n"
-    "**4.2 归纳根因并修改**\n"
-    "- prompt 指令不够具体 → 补充规则或示例\n"
-    "- 工具未被正确使用 → 加强 prompt 中的工具使用指令\n"
-    "- 数据关联关系遗漏 → 补充关联说明\n"
-    "- 输出格式不对 → 调整格式模板\n"
-    "修改后调用 update_skill_prompt，向用户说明改了什么。\n\n"
-    "**4.3 修改后验证（default / deep_agent / workflow 模式）**\n"
-    "调用 update_skill_prompt 修改后，可以用 eval_skill 重新测试相同输入，\n"
-    "基于当前会话中的上一次结果进行人工比较。\n"
-    "等用户反馈后决定是否继续优化。\n\n"
-    "**重要**：\n"
-    "- 不要用 test_skill_prompt 验证有工具依赖的技能——它不带运行时工具链，结果不真实。\n"
-    "- skill_name 无法在对话中修改（update_skill_prompt 不支持改名）。"
-    "如果匹配问题来自名称不合适，告诉用户：「技能名称无法在对话中修改，"
-    "请打开完整编辑器，在顶部名称输入框修改。」\n\n"
+    "### 阶段 3.5 — 后续验证\n\n"
+    "草稿应用后，用户在版本编辑器中使用真实 Preview；不要在本对话中修改或评估已应用版本。\n\n"
 
     "## Prompt 编写哲学\n\n"
     "### 解释 why，而不是堆 MUST\n"
@@ -347,7 +312,7 @@ _STUDIO_SYSTEM_PROMPT = (
     "- 如果技能需要代码执行、文件处理或沙箱操作，应使用 runtime_mode=deep_agent\n"
     "- deep_agent 的 agent_policy 至少要包含 sandbox_image、allow_code_execution、max_steps\n"
     "- 一次对话只创建一个技能\n"
-    "- update_skill_prompt 只能更新通过 create_skill_from_chat 创建的技能\n\n"
+    "- create_skill_from_chat 只生成临时草稿，不创建或发布 Skill\n\n"
 
     "## deep_agent 技能的 prompt 编写规范\n\n"
     "### 两种执行协议\n"
@@ -711,85 +676,6 @@ STUDIO_TOOLS: List[Dict[str, Any]] = [
                     },
                 },
                 "required": ["prompt_template", "inputs"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "update_skill_prompt",
-            "description": "更新已创建技能的 Prompt 模板或配置。只能更新当前对话中通过 create_skill_from_chat 创建的技能。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "prompt_template": {
-                        "type": "string",
-                        "description": "新的 Prompt 模板（可选，不传则保留原有）",
-                    },
-                    "input_fields": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "name": {"type": "string"},
-                                "label": {"type": "string"},
-                                "type": {
-                                    "type": "string",
-                                    "enum": ["text", "textarea", "select"],
-                                },
-                                "required": {"type": "boolean"},
-                                "options": {
-                                    "type": "array",
-                                    "items": {"type": "string"},
-                                },
-                            },
-                            "required": ["name", "label", "type"],
-                        },
-                        "description": "新的输入字段定义（可选，不传则保留原有）",
-                    },
-                    "clinical_intent": {
-                        "type": "string",
-                        "description": "新的技能用途说明（可选）",
-                    },
-                    "runtime_mode": {
-                        "type": "string",
-                        "enum": ["default", "deep_agent", "workflow"],
-                        "description": "新的运行模式（可选，不传则保留原有）",
-                    },
-                    "agent_policy": {
-                        "type": "object",
-                        "description": "新的 deep_agent 运行策略（可选，不传则保留原有）",
-                    },
-                    "patterns": {
-                        "type": "array",
-                        "items": {
-                            "type": "string",
-                            "enum": ["pipeline", "reviewer", "generator", "tool-wrapper", "inversion"],
-                        },
-                        "description": "更新技能的设计模式（可选）。不传则保持已有声明不变。传入空数组 [] 表示显式清除。",
-                    },
-                },
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "eval_skill",
-            "description": (
-                "用真实运行时环境测试已创建的技能。"
-                "支持 default / deep_agent / workflow 三种运行模式，"
-                "会自动走技能当前版本对应的真实执行链路。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "test_input": {
-                        "type": "string",
-                        "description": "测试输入文本",
-                    },
-                },
-                "required": ["test_input"],
             },
         },
     },
@@ -1396,8 +1282,13 @@ def _build_starter_workflow_definition() -> dict[str, Any]:
     }
 
 
-def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
+def _execute_create_skill_legacy_disabled(args: Dict[str, Any], *, context: Any = None) -> str:
     """Create a skill + initial version. Returns JSON with skill_id, creation_token, etc."""
+    raise RuntimeError("legacy_create_and_publish_disabled")
+
+    # Kept temporarily as unreachable rollback reference while the compatibility
+    # surface migrates. The public executor table points only at the transient
+    # draft adapter below, and this guard prevents direct accidental reuse.
     from app.services.skill_service import create_skill, create_skill_version, publish_version
 
     skill_name = args.get("skill_name", "").strip()
@@ -1638,6 +1529,75 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
             ),
             "warnings": warnings,
             "binding_results": binding_results,
+        },
+        ensure_ascii=False,
+    )
+
+
+def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
+    """Compatibility adapter: create a transient draft, never a Skill row."""
+    from app.schemas.general_authoring import (
+        AuthoringResource,
+        GenerateAuthoringDraftRequest,
+    )
+    from app.services.general_authoring_service import generate_authoring_draft
+
+    ctx = context or {}
+    user_id = str(ctx.get("user_id") or "system")
+    runtime_mode = str(args.get("runtime_mode") or "default").strip()
+    object_type = "workflow" if runtime_mode == "workflow" else "skill"
+    confirmed = _extract_confirmed_requirements(ctx.get("_llm_messages", []))
+    role_by_file = {
+        str(item.get("file_id") or ""): str(item.get("role") or "reference")
+        for item in ((confirmed or {}).get("file_roles") or [])
+        if str(item.get("file_id") or "")
+    }
+    resources = [
+        AuthoringResource(
+            file_id=str(file_id),
+            role=role_by_file.get(str(file_id), "reference"),
+        )
+        for file_id in (ctx.get("file_ids") or [])
+    ]
+    description = "\n".join(
+        item
+        for item in [
+            str(args.get("skill_name") or "").strip(),
+            str(args.get("clinical_intent") or "").strip(),
+            str(args.get("prompt_template") or "").strip(),
+        ]
+        if item
+    )
+    if not description:
+        return json.dumps({"ok": False, "error": "能力描述不能为空"}, ensure_ascii=False)
+    request_id = f"studio_{uuid.uuid4().hex}"
+    try:
+        with get_conn() as conn:
+            draft = generate_authoring_draft(
+                conn,
+                payload=GenerateAuthoringDraftRequest(
+                    request_id=request_id,
+                    object_type=object_type,
+                    description=description[:8000],
+                    resources=resources,
+                ),
+                user_id=user_id,
+                is_admin=bool(ctx.get("caller_is_admin")),
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("compatibility authoring draft generation failed")
+        return json.dumps(
+            {"ok": False, "error": f"草稿生成失败: {str(exc)[:200]}"},
+            ensure_ascii=False,
+        )
+    return json.dumps(
+        {
+            "ok": True,
+            "draft_id": draft["draft_id"],
+            "request_id": request_id,
+            "state": draft["state"],
+            "review_url": f"/skill-studio/ai-create?draft={draft['draft_id']}",
+            "message": "已生成临时草稿。确认并应用前不会创建或发布 Skill。",
         },
         ensure_ascii=False,
     )
@@ -1905,8 +1865,6 @@ STUDIO_TOOL_EXECUTORS = {
     "create_skill_from_chat": _execute_create_skill,
     "preview_skill": _execute_preview_skill,
     "test_skill_prompt": _execute_test_skill_prompt,
-    "update_skill_prompt": _execute_update_skill_prompt,
-    "eval_skill": _execute_eval_skill,
 }
 
 

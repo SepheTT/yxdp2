@@ -1633,21 +1633,47 @@ def run_skill_sync(
                 if isinstance(version.get("compiled_dsl"), dict)
                 else loads_json(version.get("compiled_dsl_json"), {})
             )
-            result = _execute_workflow(
-                conn,
-                workflow_def=workflow_definition,
-                input_text=input_text,
-                user_id=user_id,
-                is_admin=is_admin,
-                parent_run_id=run_id,
-                safe_mode=safe_mode,
-                runtime_file_ids=runtime_file_ids,
-                model_override=model_override,
-                temperature_override=temperature_override,
-                lifecycle_enforcement=lifecycle_enforcement,
-                run_purpose=effective_run_purpose,
-                progress_callback=_progress_callback,
-            )
+            workflow_format = str(workflow_definition.get("format") or "")
+            if workflow_format == "workflow_v1":
+                result = _execute_workflow(
+                    conn,
+                    workflow_def=workflow_definition,
+                    input_text=input_text,
+                    user_id=user_id,
+                    is_admin=is_admin,
+                    parent_run_id=run_id,
+                    safe_mode=safe_mode,
+                    runtime_file_ids=runtime_file_ids,
+                    model_override=model_override,
+                    temperature_override=temperature_override,
+                    lifecycle_enforcement=lifecycle_enforcement,
+                    run_purpose=effective_run_purpose,
+                    progress_callback=_progress_callback,
+                )
+            elif workflow_format == "general_workflow_v1":
+                from app.services.general_workflow_runtime import execute_general_workflow
+
+                result = execute_general_workflow(
+                    conn,
+                    parent_skill_id=skill_id,
+                    workflow_definition=workflow_definition,
+                    input_text=input_text,
+                    user_id=user_id,
+                    is_admin=is_admin,
+                    parent_run_id=run_id,
+                    safe_mode=safe_mode,
+                    runtime_file_ids=runtime_file_ids,
+                    model_override=model_override,
+                    temperature_override=temperature_override,
+                    lifecycle_enforcement=lifecycle_enforcement,
+                    run_purpose=effective_run_purpose,
+                    workflow_inputs=(options_override or {}).get("_workflow_inputs")
+                    if isinstance((options_override or {}).get("_workflow_inputs"), dict)
+                    else None,
+                    progress_callback=_progress_callback,
+                )
+            else:
+                raise ValueError("runtime_unsupported")
         elif runtime_mode == "deep_agent":
             result = _execute_deep_agent(
                 run_id,
@@ -1696,6 +1722,7 @@ def run_skill_sync(
                 receipt_registry=grounding_registry,
             )
 
+        _validate_general_authoring_result_contract(version, result)
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         ended_at = utc_now_iso()
 
@@ -2346,6 +2373,41 @@ def _attach_workflow_child_grounding(
         result["knowledge_grounding"] = aggregated
 
 
+def _validate_general_authoring_result_contract(version: dict[str, Any], result: dict[str, Any]) -> None:
+    """Enforce only the narrow result contract written by general authoring."""
+    authoring_meta = loads_json(version.get("authoring_meta_json"), {})
+    if not isinstance(authoring_meta, dict) or authoring_meta.get("schema_version") != "general_authoring_apply_v1":
+        return
+    if str(version.get("runtime_mode") or "default") == "workflow":
+        return
+    output_schema = loads_json(version.get("output_schema_json"), {})
+    contract = output_schema.get("result_contract") if isinstance(output_schema, dict) else None
+    if not isinstance(contract, dict):
+        raise ValueError("authoring_result_contract_missing")
+    kind = str(contract.get("kind") or "")
+    output = result.get("output")
+    if kind == "text":
+        if not str(output or "").strip():
+            raise ValueError("authoring_result_text_empty")
+        return
+    if kind == "json":
+        try:
+            parsed = output if isinstance(output, dict) else _json.loads(str(output or ""))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("authoring_result_json_invalid") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("authoring_result_json_invalid")
+        missing = [str(key) for key in contract.get("required_keys") or [] if str(key) not in parsed]
+        if missing:
+            raise ValueError("authoring_result_json_missing_keys:" + ",".join(missing))
+        return
+    if kind == "file":
+        if not result.get("artifacts"):
+            raise ValueError("authoring_result_file_missing")
+        return
+    raise ValueError("authoring_result_contract_invalid")
+
+
 def _execute_workflow(
     conn: Any,
     *,
@@ -2962,6 +3024,7 @@ def _build_skill_runtime_tools(
     is_admin: bool = False,
     runtime_options: dict[str, Any] | None = None,
     receipt_registry: HostReceiptRegistry | None = None,
+    receipt_runtime_owner: str = RUNTIME_OWNER_GENERAL_PROMPT,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict]]:
     """Build runtime tools for default-mode general skills.
 
@@ -3060,7 +3123,7 @@ def _build_skill_runtime_tools(
                     document_id=document_id,
                     document_name=document_name,
                     usage=USAGE_CITATION,
-                    runtime_owner=RUNTIME_OWNER_GENERAL_PROMPT,
+                    runtime_owner=receipt_runtime_owner,
                     locator_kind=LOCATOR_KIND_CHUNK,
                     chunk_id=chunk_id,
                     page_no=hit.get("page_no"),
@@ -3197,7 +3260,7 @@ def _build_skill_runtime_tools(
                         document_id=str(match.get("doc_id") or "").strip(),
                         document_name=str(match.get("original_name") or "").strip(),
                         usage=USAGE_CITATION,
-                        runtime_owner=RUNTIME_OWNER_GENERAL_PROMPT,
+                        runtime_owner=receipt_runtime_owner,
                         locator_kind=LOCATOR_KIND_REFERENCE_FILE,
                         channel="read_reference_file",
                     )
@@ -4689,19 +4752,46 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 
             if runtime_mode == "workflow":
                 workflow_definition = loads_json(version.get("compiled_dsl_json"), {})
-                result = _execute_workflow(
-                    conn,
-                    workflow_def=workflow_definition,
-                    input_text=user_message,
-                    user_id=task_user,
-                    is_admin=task_is_admin,
-                    parent_run_id=run_id,
-                    safe_mode=bool(payload.get("safe_mode", False)),
-                    runtime_file_ids=resolved_runtime_file_ids,
-                    lifecycle_enforcement=lifecycle_enforcement,
-                    run_purpose=run_purpose,
-                    progress_callback=_progress_callback,
-                )
+                workflow_format = str(workflow_definition.get("format") or "")
+                if workflow_format == "workflow_v1":
+                    result = _execute_workflow(
+                        conn,
+                        workflow_def=workflow_definition,
+                        input_text=user_message,
+                        user_id=task_user,
+                        is_admin=task_is_admin,
+                        parent_run_id=run_id,
+                        safe_mode=bool(payload.get("safe_mode", False)),
+                        runtime_file_ids=resolved_runtime_file_ids,
+                        lifecycle_enforcement=lifecycle_enforcement,
+                        run_purpose=run_purpose,
+                        progress_callback=_progress_callback,
+                    )
+                elif workflow_format == "general_workflow_v1":
+                    from app.services.general_workflow_runtime import execute_general_workflow
+
+                    result = execute_general_workflow(
+                        conn,
+                        parent_skill_id=str(version.get("skill_id") or (run_row or {}).get("skill_id") or ""),
+                        workflow_definition=workflow_definition,
+                        input_text=user_message,
+                        user_id=task_user,
+                        is_admin=task_is_admin,
+                        parent_run_id=run_id,
+                        safe_mode=bool(payload.get("safe_mode", False)),
+                        runtime_file_ids=resolved_runtime_file_ids,
+                        model_override=None,
+                        temperature_override=None,
+                        lifecycle_enforcement=lifecycle_enforcement,
+                        run_purpose=run_purpose,
+                        workflow_inputs=(payload.get("options") or {}).get("_workflow_inputs")
+                        if isinstance(payload.get("options"), dict)
+                        and isinstance((payload.get("options") or {}).get("_workflow_inputs"), dict)
+                        else None,
+                        progress_callback=_progress_callback,
+                    )
+                else:
+                    raise ValueError("runtime_unsupported")
             elif runtime_mode == "deep_agent":
                 snapshot = run_row.get("bound_files_snapshot_json") if run_row else None
                 result = _execute_deep_agent(
@@ -4743,6 +4833,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     receipt_registry=grounding_registry,
                 )
 
+            _validate_general_authoring_result_contract(version, result)
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()
 

@@ -178,7 +178,11 @@ function buildReadiness(
       nextAction: "重新验证运行时",
     };
   }
-  if (version.is_published || skill.status === "published") {
+  // Version-level readiness follows the *selected version* only.  A Skill whose
+  // status is "published" may well be opened on an unpublished version (that is
+  // exactly what Apply deep-links to), and labelling that version "已发布" would
+  // misreport what the editor and Preview are actually working on.
+  if (version.is_published) {
     return {
       status: "ready",
       label: "当前版本已发布",
@@ -188,7 +192,9 @@ function buildReadiness(
   return {
     status: "draft",
     label: "草稿未发布",
-    detail: "保存后可以继续做发布前验证。",
+    detail: skill.status === "published"
+      ? "当前查看的是未发布版本；该能力另有已发布版本在正式运行。保存后可以继续做发布前验证。"
+      : "保存后可以继续做发布前验证。",
     nextAction: "保存并发布",
   };
 }

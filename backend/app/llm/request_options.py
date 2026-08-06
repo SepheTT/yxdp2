@@ -26,7 +26,7 @@ def is_qwen36_model(model_name: str | None) -> bool:
     name = str(model_name or "").strip().lower()
     if "/" in name:
         name = name.rsplit("/", 1)[-1]
-    return name == "qwen3.6-27b"
+    return name in {"qwen3.6-27b", "qwen3.6-35b", "qwen3.6-35b-a3b"}
 
 
 def _ensure_dict(parent: dict[str, Any], key: str) -> dict[str, Any]:

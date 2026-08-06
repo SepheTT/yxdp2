@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   Boxes,
@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import {
+  listSkillVersions,
   type SkillItem,
   type SkillVersion,
   type EntryShellPolicy,
@@ -74,6 +75,8 @@ import { useWorkflowWorkspaceInteractions } from "./useWorkflowWorkspaceInteract
 import { cn } from "@/lib/utils";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { normalizeStudioReturnHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
+import { GeneralWorkflowEditorPage } from "./GeneralWorkflowEditorPage";
+import { resolveWorkflowEditorFormat, type WorkflowEditorFormat } from "./workflow-format-dispatch";
 
 type WorkflowEditorPageProps = {
   skillId?: string;
@@ -122,7 +125,7 @@ function buildWorkspaceGridTemplateColumns({
   return columns.join(" ");
 }
 
-export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entrySource = null, returnTo = null }: WorkflowEditorPageProps) {
+export function LegacyWorkflowEditorPage({ skillId, initialCreateScope = "user", entrySource = null, returnTo = null }: WorkflowEditorPageProps) {
   const router = useRouter();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
@@ -1376,6 +1379,44 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
       </AlertDialog>
     </>
   );
+}
+
+export function WorkflowEditorPage(props: WorkflowEditorPageProps) {
+  const searchParams = useSearchParams();
+  const requestedFormat = searchParams.get("format");
+  const [format, setFormat] = useState<WorkflowEditorFormat>(() => resolveWorkflowEditorFormat({
+    hasSkillId: Boolean(props.skillId),
+    requestedFormat,
+  }));
+
+  useEffect(() => {
+    if (!props.skillId || requestedFormat === "general_workflow_v1") {
+      setFormat(resolveWorkflowEditorFormat({ hasSkillId: Boolean(props.skillId), requestedFormat }));
+      return;
+    }
+    let alive = true;
+    void listSkillVersions(props.skillId)
+      .then((versions) => {
+        if (!alive) return;
+        const storedFormat = String(versions[0]?.compiled_dsl?.format ?? "workflow_v1");
+        setFormat(resolveWorkflowEditorFormat({
+          hasSkillId: true,
+          requestedFormat,
+          storedFormat,
+        }));
+      })
+      .catch(() => {
+        if (alive) setFormat("unsupported");
+      });
+    return () => { alive = false; };
+  }, [props.skillId, requestedFormat]);
+
+  if (format === "general") return <GeneralWorkflowEditorPage skillId={props.skillId} />;
+  if (format === "legacy") return <LegacyWorkflowEditorPage {...props} />;
+  if (format === "unsupported") {
+    return <Main><div className="mx-auto mt-20 max-w-xl rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">该 Workflow 使用了当前画布不支持的格式，已停止打开，未按旧格式降级。</div></Main>;
+  }
+  return <Main><div className="flex min-h-[60vh] items-center justify-center text-sm text-muted-foreground"><Loader2 className="mr-2 h-5 w-5 animate-spin" />正在识别 Workflow 格式…</div></Main>;
 }
 
 export default WorkflowEditorPage;

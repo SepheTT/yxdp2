@@ -1,0 +1,8 @@
+{
+  "fixture_id": "workflow_condition_skill",
+  "object_type": "workflow",
+  "description": "创建 Workflow：接收问题并由模型判断是否高风险；高风险时调用一个可用的已发布 Skill，非高风险时由模型直接回复；Yes 和 No 都必须汇入同一输出字段。",
+  "resource_requirements": [],
+  "requires_published_skill": true,
+  "expected": {"required_node_types": ["start_input", "llm", "condition", "skill", "output"]}
+}

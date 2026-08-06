@@ -622,6 +622,13 @@ class TestPublishWorkflowVersion(unittest.TestCase):
 
         mock_fetch_one.side_effect = [
             {
+                "skill_id": "workflow-skill",
+                "execution_profile": "general_flexible",
+                "visibility_scope": "user",
+                "owner_user_id": "user-1",
+                "updated_by": "user-1",
+            },
+            {
                 "validation_result": "pass",
                 "clinical_intent": "workflow skill",
                 "rule_templates_json": "[]",
@@ -634,13 +641,6 @@ class TestPublishWorkflowVersion(unittest.TestCase):
                     "nodes": [],
                     "edges": [],
                 }),
-            },
-            {
-                "skill_id": "workflow-skill",
-                "execution_profile": "general_flexible",
-                "visibility_scope": "user",
-                "owner_user_id": "user-1",
-                "updated_by": "user-1",
             },
             {"cnt": 0},
         ]

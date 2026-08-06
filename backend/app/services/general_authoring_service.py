@@ -1,0 +1,1102 @@
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+import shutil
+import uuid
+from copy import deepcopy
+from pathlib import PurePosixPath
+from typing import Any
+
+from app.core.config import get_settings
+from app.core.database import dumps_json, execute, fetch_one, loads_json
+from app.llm.client import LLMClient
+from app.schemas.general_authoring import (
+    GeneralAuthoringModelDraft,
+    GenerateAuthoringDraftRequest,
+    UpdateAuthoringDraftRequest,
+)
+from app.services.general_authoring_draft_store import (
+    DraftConflict,
+    GeneralAuthoringDraftStore,
+)
+from app.services.llm_registry_service import (
+    ProviderNotConfigured,
+    resolve_provider_for_exact_task_route,
+    resolve_provider_for_task,
+)
+
+logger = logging.getLogger(__name__)
+
+GENERAL_AUTHORING_TASK = "general_capability_authoring_v1"
+GENERAL_AUTHORING_SCHEMA = "general_authoring_apply_v1"
+_FORBIDDEN_PACKAGE_PARTS = {
+    ".env",
+    "credentials",
+    "credential",
+    "secrets",
+    "secret",
+    "token",
+    "tokens",
+    "id_rsa",
+    "id_ed25519",
+    "skill.pkg.json",
+    "checksums.json",
+}
+_FIXED_DEEP_AGENT_POLICY = {
+    "sandbox_image": "skill-runtime:latest",
+    "allow_code_execution": True,
+    "allowed_paths": ["/input", "/work", "/output"],
+    "max_steps": 10,
+    "timeout_seconds": 120,
+    "network_enabled": False,
+}
+
+
+def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None) -> dict[str, Any]:
+    try:
+        (store or GeneralAuthoringDraftStore()).ping()
+    except Exception:
+        return {"authoring_ready": False, "reason_code": "draft_store_unavailable"}
+    try:
+        resolved = resolve_provider_for_exact_task_route(
+            conn,
+            task_name=GENERAL_AUTHORING_TASK,
+            capability="chat",
+        )
+    except ProviderNotConfigured:
+        return {"authoring_ready": False, "reason_code": "route_unavailable"}
+    except Exception as exc:  # banned/decryption failures must remain distinct
+        return {"authoring_ready": False, "reason_code": _reason_code(exc)}
+    # Same gate as the session path: an exact route that has not passed the
+    # current six-case manual qualification is not ready.
+    from app.services.general_authoring_session_service import route_is_qualified
+
+    if not route_is_qualified(conn, resolved):
+        return {"authoring_ready": False, "reason_code": "authoring_model_unqualified"}
+    return {"authoring_ready": True, "reason_code": None}
+
+
+def _reason_code(exc: Exception) -> str:
+    value = str(exc).strip()
+    known = {
+        "draft_store_unavailable",
+        "route_unavailable",
+        "model_forbidden",
+        "provider_key_unavailable",
+        "request_cancelled",
+        "invalid_draft",
+        "resource_not_accessible",
+        "resource_not_ready",
+        "runtime_route_unavailable",
+        "deep_agent_preflight_failed",
+        "candidate_invalid",
+        "authoring_model_unqualified",
+    }
+    if value in known:
+        return value
+    if value.startswith("deep_agent_preflight_failed:"):
+        return "deep_agent_preflight_failed"
+    if value.startswith("candidate_invalid:"):
+        return "candidate_invalid"
+    if value.startswith("general_workflow_invalid:"):
+        return "invalid_draft"
+    name = type(exc).__name__
+    if name == "ForbiddenModelError":
+        return "model_forbidden"
+    if name == "ProviderTemporaryKeyCannotDecrypt":
+        return "provider_key_unavailable"
+    if name in {"ValidationError", "JSONDecodeError"}:
+        return "invalid_draft"
+    return "authoring_failed"
+
+
+def _resolve_resources(
+    conn,
+    *,
+    resources: list[dict[str, Any]],
+    user_id: str,
+    is_admin: bool,
+) -> list[dict[str, Any]]:
+    from app.services.visibility_policy import visibility_where_for_files
+
+    resolved: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    vis_sql, vis_params = visibility_where_for_files(
+        user_id=user_id,
+        is_admin=is_admin,
+        table_alias="f",
+    )
+    for resource in resources:
+        file_id = str(resource.get("file_id") or "").strip()
+        role = str(resource.get("role") or "").strip()
+        if not file_id or file_id in seen:
+            raise ValueError("resource_not_accessible")
+        seen.add(file_id)
+        row = fetch_one(
+            conn,
+            f"""
+            SELECT f.file_id, f.original_name, f.stored_path, f.storage_backend,
+                   f.storage_key, f.lifecycle_status, f.visibility_scope,
+                   f.owner_user_id, d.doc_id, d.doc_title, d.index_status,
+                   d.is_searchable
+            FROM files f
+            LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
+            WHERE f.file_id = %s
+              AND f.lifecycle_status = 'active'
+              AND COALESCE(f.source_channel, '') <> 'external_facade'
+              AND {vis_sql}
+            ORDER BY d.created_at DESC NULLS LAST
+            LIMIT 1
+            """,
+            (file_id, *vis_params),
+        )
+        if not row:
+            raise ValueError("resource_not_accessible")
+        suffix_source = str(row.get("original_name") or row.get("storage_key") or "")
+        suffix = PurePosixPath(suffix_source).suffix.lower()
+        searchable = bool(row.get("is_searchable")) and row.get("index_status") == "success"
+        if role == "reference" and not searchable:
+            raise ValueError("resource_not_ready")
+        if role == "data_source" and suffix not in {".csv", ".tsv", ".xlsx"}:
+            raise ValueError("resource_not_ready")
+        resolved.append({
+            "file_id": file_id,
+            "role": role,
+            "display_name": str(row.get("original_name") or ""),
+            "doc_id": row.get("doc_id"),
+            "collection_id": None,
+            "version_policy": "live_bound_document",
+            "readable": True,
+            "index_status": row.get("index_status"),
+            "searchable": searchable,
+        })
+    return resolved
+
+
+def _runtime_model_ready(conn) -> bool:
+    try:
+        resolve_provider_for_task(conn, task_name="general_task", capability="chat")
+        return True
+    except Exception:
+        return False
+
+
+def _workflow_skill_catalog(conn, *, user_id: str) -> list[dict[str, Any]]:
+    from app.services.workflow_service import list_available_skills_for_workflow
+
+    items = list_available_skills_for_workflow(conn, scope="user", user_id=user_id)
+    catalog: list[dict[str, Any]] = []
+    for item in items[:20]:
+        version_id = str(item.get("latest_published_version_id") or "")
+        version = fetch_one(
+            conn,
+            "SELECT input_schema_json FROM skill_versions WHERE skill_version_id = %s",
+            (version_id,),
+        ) if version_id else None
+        schema = loads_json((version or {}).get("input_schema_json"), {})
+        fields = schema.get("fields") if isinstance(schema, dict) and isinstance(schema.get("fields"), list) else []
+        catalog.append({
+            "skill_id": str(item.get("skill_id") or ""),
+            "skill_name": str(item.get("skill_name") or ""),
+            "input_fields": [
+                {"key": str(field.get("key") or ""), "required": bool(field.get("required"))}
+                for field in fields
+                if isinstance(field, dict) and str(field.get("key") or "")
+            ],
+        })
+    return catalog
+
+
+def generate_authoring_draft(
+    conn,
+    *,
+    payload: GenerateAuthoringDraftRequest,
+    user_id: str,
+    is_admin: bool,
+    store: GeneralAuthoringDraftStore | None = None,
+    llm_client: LLMClient | None = None,
+) -> dict[str, Any]:
+    draft_store = store or GeneralAuthoringDraftStore()
+    request = draft_store.create_request(
+        user_id=user_id,
+        request_id=payload.request_id,
+        object_type=payload.object_type,
+    )
+    if request.get("state") != "generating":
+        draft_id = str(request.get("draft_id") or "")
+        if draft_id:
+            return draft_store.get_draft(user_id=user_id, draft_id=draft_id)
+        return request
+
+    try:
+        resolved_resources = _resolve_resources(
+            conn,
+            resources=[item.model_dump() for item in payload.resources],
+            user_id=user_id,
+            is_admin=is_admin,
+        )
+        provider = resolve_provider_for_exact_task_route(
+            conn,
+            task_name=GENERAL_AUTHORING_TASK,
+            capability="chat",
+        )
+        # The compatibility one-shot adapter must pass the same gate as the
+        # session path: exact route *and* a current, complete six-case manual
+        # qualification for that exact provider/model/config_version.
+        from app.services.general_authoring_session_service import route_is_qualified
+
+        if not route_is_qualified(conn, provider):
+            raise ValueError("authoring_model_unqualified")
+        workflow_skill_catalog = (
+            _workflow_skill_catalog(conn, user_id=user_id)
+            if payload.object_type == "workflow"
+            else []
+        )
+        raw, llm_meta = (llm_client or LLMClient()).call_structured_exact(
+            task_name=GENERAL_AUTHORING_TASK,
+            context={
+                "description": payload.description,
+                "object_type": payload.object_type,
+                "resources": [
+                    {
+                        "file_id": item["file_id"],
+                        "doc_id": item.get("doc_id"),
+                        "role": item["role"],
+                        "display_name": item["display_name"],
+                    }
+                    for item in resolved_resources
+                ],
+                "available_published_skills": workflow_skill_catalog,
+                "runtime_context": {
+                    "source_kind": "sandbox",
+                    "source_id": f"general_authoring:{payload.request_id}",
+                    "user_id": user_id,
+                },
+            },
+            output_model=GeneralAuthoringModelDraft,
+            resolved=provider,
+            deterministic=True,
+        )
+        model_draft = GeneralAuthoringModelDraft.model_validate(raw)
+        if model_draft.object_type != payload.object_type:
+            raise ValueError("invalid_draft")
+        model_payload = model_draft.model_dump(by_alias=True)
+        if payload.object_type == "skill":
+            skill_spec = dict(model_payload.get("skill_spec") or {})
+            if (
+                skill_spec.get("runtime_mode") == "default"
+                and any(item.get("role") == "reference" for item in resolved_resources)
+                and not isinstance(skill_spec.get("knowledge_policy"), dict)
+            ):
+                raise ValueError("invalid_draft")
+        if payload.object_type == "workflow":
+            from app.services.general_workflow_service import validate_general_workflow_definition
+
+            workflow_spec = dict(model_payload.get("workflow_spec") or {})
+            workflow_definition = deepcopy(workflow_spec.get("workflow_definition") or {})
+            # Frozen child versions are host-owned and are minted only during
+            # Apply. Never retain model-supplied lineage in a transient draft.
+            workflow_definition["frozen_versions"] = None
+            start = next(
+                (
+                    node for node in workflow_definition.get("nodes", [])
+                    if isinstance(node, dict) and node.get("type") == "start_input"
+                ),
+                None,
+            )
+            if isinstance(start, dict):
+                start["data"] = {
+                    **(start.get("data") if isinstance(start.get("data"), dict) else {}),
+                    "fields": workflow_spec.get("input_schema") or [],
+                }
+            status, messages, normalized_workflow = validate_general_workflow_definition(
+                conn,
+                parent_skill={"skill_id": "", "owner_user_id": user_id, "visibility_scope": "user"},
+                workflow_definition=workflow_definition,
+                user_id=user_id,
+                is_admin=is_admin,
+                freeze_versions=False,
+                planned_doc_ids={
+                    str(item.get("doc_id") or "")
+                    for item in resolved_resources
+                    if item.get("role") == "reference" and item.get("doc_id")
+                },
+            )
+            if status != "pass":
+                logger.info(
+                    "authoring workflow rejected",
+                    extra={"event": "general_authoring_schema_rejected", "reason_count": len(messages)},
+                )
+                raise ValueError("invalid_draft")
+            workflow_spec["workflow_definition"] = normalized_workflow
+            model_payload["workflow_spec"] = workflow_spec
+        draft_id = f"gad_{uuid.uuid4().hex}"
+        draft = {
+            **model_payload,
+            "draft_id": draft_id,
+            "request_id": payload.request_id,
+            "resources": resolved_resources,
+            "runtime_model_ready": _runtime_model_ready(conn),
+            "authoring_model": {
+                key: llm_meta.get(key)
+                for key in ("model_id", "model_alias", "model_name", "provider_id", "config_version", "prompt_hash")
+            },
+            "generation_meta": {
+                "model_id": llm_meta.get("model_id"),
+                "config_version": llm_meta.get("config_version"),
+            },
+            "environment_defaults": {
+                str(item.get("name") or ""): str(item.get("default") or "")
+                for item in (model_payload.get("environment_requirements") or [])
+                if isinstance(item, dict) and item.get("default") is not None
+            },
+        }
+        draft["validation"] = {
+            "status": "pass" if draft["runtime_model_ready"] else "blocked",
+            "issues": [] if draft["runtime_model_ready"] else ["runtime_route_unavailable"],
+        }
+        return draft_store.complete_request(
+            user_id=user_id,
+            request_id=payload.request_id,
+            draft=draft,
+        )
+    except DraftConflict:
+        # A concurrent cancel won the CAS after the remote model returned.  Its
+        # result must never be persisted as a usable draft.
+        raise ValueError("request_cancelled")
+    except Exception as exc:
+        reason = _reason_code(exc)
+        try:
+            draft_store.fail_request(
+                user_id=user_id,
+                request_id=payload.request_id,
+                reason_code=reason,
+            )
+        except Exception:  # noqa: BLE001 - preserve the original failure
+            pass
+        raise
+
+
+def update_authoring_draft(
+    conn,
+    *,
+    draft_id: str,
+    payload: UpdateAuthoringDraftRequest,
+    user_id: str,
+    is_admin: bool,
+    store: GeneralAuthoringDraftStore | None = None,
+) -> dict[str, Any]:
+    patch: dict[str, Any] = {}
+    if payload.display_name is not None:
+        patch["display_name"] = payload.display_name.strip()
+    if payload.description is not None:
+        patch["description"] = payload.description.strip()
+    if payload.resources is not None:
+        patch["resources"] = _resolve_resources(
+            conn,
+            resources=[item.model_dump() for item in payload.resources],
+            user_id=user_id,
+            is_admin=is_admin,
+        )
+    if payload.environment_defaults is not None:
+        draft = (store or GeneralAuthoringDraftStore()).get_draft(
+            user_id=user_id,
+            draft_id=draft_id,
+        )
+        declared = {
+            str(item.get("name") or "")
+            for item in (draft.get("environment_requirements") or [])
+            if isinstance(item, dict)
+        }
+        normalized: dict[str, str] = {}
+        for key, value in payload.environment_defaults.items():
+            name = str(key or "").strip()
+            if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", name):
+                raise ValueError("invalid_environment_default_name")
+            if name not in declared or any(marker in name for marker in ("SECRET", "TOKEN", "PASSWORD", "API_KEY", "PRIVATE_KEY")):
+                raise ValueError("invalid_environment_default_name")
+            text = str(value or "")
+            if len(text) > 2000:
+                raise ValueError("environment_default_too_long")
+            normalized[name] = text
+        patch["environment_defaults"] = normalized
+    if not patch:
+        raise ValueError("empty_draft_update")
+    return (store or GeneralAuthoringDraftStore()).update_draft(
+        user_id=user_id,
+        draft_id=draft_id,
+        revision=payload.revision,
+        patch=patch,
+    )
+
+
+def _stable_skill_code(draft_id: str) -> str:
+    return f"ga_{hashlib.sha256(draft_id.encode('utf-8')).hexdigest()[:24]}"
+
+
+def _find_existing_apply(conn, *, draft_id: str, user_id: str) -> dict[str, str] | None:
+    row = fetch_one(
+        conn,
+        """
+        SELECT s.skill_id, sv.skill_version_id, sv.authoring_meta_json
+        FROM skills s
+        JOIN skill_versions sv ON sv.skill_id = s.skill_id
+        WHERE s.skill_code = %s
+          AND COALESCE(s.owner_user_id, s.updated_by) = %s
+        ORDER BY sv.created_at ASC
+        LIMIT 1
+        """,
+        (_stable_skill_code(draft_id), user_id),
+    )
+    if not row:
+        return None
+    meta = loads_json(row.get("authoring_meta_json"), {})
+    if not isinstance(meta, dict) or meta.get("general_authoring_draft_id") != draft_id:
+        raise ValueError("authoring_idempotency_conflict")
+    return {"skill_id": str(row["skill_id"]), "version_id": str(row["skill_version_id"])}
+
+
+def _input_schema(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return {
+            "source": "prompt_editor",
+            "fields": list(value.get("fields") or []),
+        }
+    return {"source": "prompt_editor", "fields": list(value or [])}
+
+
+def _output_schema(spec: dict[str, Any]) -> dict[str, Any]:
+    raw = spec.get("output_schema") if isinstance(spec.get("output_schema"), dict) else {}
+    return {
+        "source": "prompt_editor",
+        "fields": list(raw.get("fields") or []),
+        "model_config": dict(raw.get("model_config") or {}),
+        "result_contract": dict(raw.get("result_contract") or {}),
+    }
+
+
+def _environment_requirements_for_meta(draft: dict[str, Any]) -> list[dict[str, Any]]:
+    """Persist only non-sensitive declarations; secret-shaped values fail closed."""
+    from app.schemas.general_authoring import EnvironmentRequirement
+
+    persisted: list[dict[str, Any]] = []
+    for item in draft.get("environment_requirements") or []:
+        if not isinstance(item, dict):
+            continue
+        # Re-validate at the write boundary: a candidate could have been produced
+        # before the current rules, and nothing secret may reach a Version row.
+        parsed = EnvironmentRequirement.model_validate(item)
+        persisted.append(parsed.model_dump())
+    return persisted
+
+
+def _authoring_meta(draft: dict[str, Any]) -> dict[str, Any]:
+    model = draft.get("authoring_model") if isinstance(draft.get("authoring_model"), dict) else {}
+    return {
+        "schema_version": GENERAL_AUTHORING_SCHEMA,
+        "general_authoring_draft_id": draft["draft_id"],
+        "general_authoring_session_id": draft.get("general_authoring_session_id"),
+        "request_id": draft["request_id"],
+        "model_id": model.get("model_id"),
+        "model_alias": model.get("model_alias"),
+        "provider_id": model.get("provider_id"),
+        "config_version": model.get("config_version"),
+        "prompt_hash": model.get("prompt_hash"),
+        "environment_requirements": _environment_requirements_for_meta(draft),
+    }
+
+
+def _create_skill_record(conn, *, draft: dict[str, Any], user_id: str, skill_kind: str) -> str:
+    from app.services.skill_service import create_skill
+
+    return create_skill(conn, {
+        "skill_name": draft["display_name"],
+        "skill_code": _stable_skill_code(str(draft["draft_id"])),
+        "skill_category": "general",
+        "applicable_review_type": "general_task",
+        "execution_profile": "general_flexible",
+        "skill_scope": "general",
+        "capability_type": "general_prompt",
+        "skill_kind": skill_kind,
+        "domain_engine": "general",
+        "capability_family": "general_authoring",
+        "updated_by": user_id,
+        "owner_user_id": user_id,
+        "visibility_scope": "user",
+    })
+
+
+def _bind_resources(conn, *, skill_id: str, draft: dict[str, Any], user_id: str, is_admin: bool) -> None:
+    from app.services.file_binding_service import create_file_binding
+
+    for resource in draft.get("resources") or []:
+        file_id = str(resource.get("file_id") or "")
+        role = str(resource.get("role") or "")
+        if role in {"reference", "sample"}:
+            create_file_binding(
+                conn,
+                skill_id=skill_id,
+                file_id=file_id,
+                user_id=user_id,
+                is_admin=is_admin,
+                binding_role=role,
+            )
+            continue
+        if role != "data_source":
+            raise ValueError("invalid_resource_role")
+        from app.services.general_task_service import _resolve_runtime_files
+
+        file_row = _resolve_runtime_files(conn, [file_id], user_id, is_admin=is_admin)[0]
+        original_name = str(file_row.get("original_name") or file_id)
+        suffix = PurePosixPath(original_name).suffix.lower()
+        if suffix in {".csv", ".tsv"}:
+            from app.services.data_table_service import import_csv_as_table
+
+            imported = import_csv_as_table(
+                conn,
+                skill_id,
+                file_id,
+                file_row,
+                original_name,
+                owner_user_id=user_id,
+            )
+        elif suffix == ".xlsx":
+            from app.services.data_table_service import import_excel_as_table
+
+            imported = import_excel_as_table(
+                conn,
+                skill_id,
+                file_id,
+                file_row,
+                original_name,
+                owner_user_id=user_id,
+            )
+        else:
+            raise ValueError("resource_not_ready")
+        if not imported:
+            raise ValueError("resource_not_ready")
+
+
+def _apply_default_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
+    from app.services.skill_service import create_skill_version
+
+    spec = dict(draft.get("skill_spec") or {})
+    skill_id = _create_skill_record(conn, draft=draft, user_id=user_id, skill_kind="prompt")
+    version_id = create_skill_version(
+        conn,
+        skill_id,
+        {
+            "version_label": "authoring-draft-v1",
+            "clinical_intent": draft.get("description"),
+            "logic_notes": spec.get("prompt_template"),
+            "input_schema": _input_schema(spec.get("input_schema") or {}),
+            "output_schema": _output_schema(spec),
+            "skill_config": {},
+            "authoring_meta": _authoring_meta(draft),
+            "runtime_mode": "default",
+            "runtime_adapter": "prompt",
+            "rule_templates": [],
+            "risk_mapping_rules": [],
+        },
+        caller_is_admin=is_admin,
+    )
+    _bind_resources(conn, skill_id=skill_id, draft=draft, user_id=user_id, is_admin=is_admin)
+    return {"skill_id": skill_id, "version_id": version_id}
+
+
+def _validate_bundle_files(bundle_files: list[dict[str, Any]]) -> None:
+    seen: set[str] = set()
+    total = 0
+    for item in bundle_files:
+        raw_path = str(item.get("path") or "").replace("\\", "/").strip()
+        path = PurePosixPath(raw_path)
+        if not raw_path or path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+            raise ValueError("invalid_bundle_path")
+        lowered = {part.lower() for part in path.parts}
+        if lowered & _FORBIDDEN_PACKAGE_PARTS or any(part.startswith(".env") for part in lowered):
+            raise ValueError("forbidden_bundle_file")
+        normalized = str(path)
+        if normalized in seen or normalized.lower() == "skill.md":
+            raise ValueError("duplicate_bundle_path")
+        seen.add(normalized)
+        size = len(str(item.get("content") or "").encode("utf-8"))
+        if size > 262_144:
+            raise ValueError("bundle_file_too_large")
+        total += size
+    if len(bundle_files) > 32 or total > 1_048_576:
+        raise ValueError("bundle_too_large")
+
+
+def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
+    from app.services.local_skill_package_service import (
+        LocalPackageUpload,
+        import_local_skill_package,
+        materialize_local_skill_package,
+    )
+    from app.services.skill_service import _run_deep_agent_preflight
+
+    spec = dict(draft.get("skill_spec") or {})
+    bundle_files = [dict(item) for item in (spec.get("bundle_files") or [])]
+    _validate_bundle_files(bundle_files)
+    skill_md = "\n".join([
+        "---",
+        f"name: {draft['display_name']}",
+        "execution_profile: general_flexible",
+        "runtime_mode: deep_agent",
+        f"execution_protocol: {spec.get('execution_protocol') or 'code_block_v1'}",
+        "---",
+        "",
+        str(spec.get("system_prompt") or "").strip(),
+        "",
+    ])
+    uploads = [LocalPackageUpload(filename="SKILL.md", relative_path="SKILL.md", content=skill_md.encode("utf-8"))]
+    uploads.extend(
+        LocalPackageUpload(
+            filename=PurePosixPath(str(item["path"])).name,
+            relative_path=str(item["path"]),
+            content=str(item.get("content") or "").encode("utf-8"),
+        )
+        for item in bundle_files
+    )
+    package_id: str | None = None
+    try:
+        imported = import_local_skill_package(conn, owner_user_id=user_id, files=uploads)
+        package_id = str(imported["package_id"])
+        result = materialize_local_skill_package(
+            conn,
+            package_id=package_id,
+            owner_user_id=user_id,
+            is_admin=is_admin,
+            creation_overrides={
+                "skill_code": _stable_skill_code(str(draft["draft_id"])),
+                "skill_name": draft["display_name"],
+                "clinical_intent": draft.get("description"),
+                "runtime_mode": "deep_agent",
+                "execution_protocol": spec.get("execution_protocol") or "code_block_v1",
+                "agent_policy": dict(_FIXED_DEEP_AGENT_POLICY),
+                "input_schema": _input_schema(spec.get("input_schema") or {}),
+                "output_schema": _output_schema(spec),
+                "authoring_meta": _authoring_meta(draft),
+            },
+        )
+        skill_id = str(result["skill_id"])
+        version_id = str(result["version_id"])
+        execute(
+            conn,
+            """
+            UPDATE skill_versions
+            SET input_schema_json = %s,
+                output_schema_json = %s,
+                authoring_meta_json = %s,
+                clinical_intent = %s,
+                agent_policy_json = %s,
+                is_published = 0
+            WHERE skill_id = %s AND skill_version_id = %s
+            """,
+            (
+                dumps_json(_input_schema(spec.get("input_schema") or {})),
+                dumps_json(_output_schema(spec)),
+                dumps_json(_authoring_meta(draft)),
+                draft.get("description"),
+                dumps_json(_FIXED_DEEP_AGENT_POLICY),
+                skill_id,
+                version_id,
+            ),
+        )
+        _bind_resources(conn, skill_id=skill_id, draft=draft, user_id=user_id, is_admin=is_admin)
+        version = fetch_one(
+            conn,
+            """
+            SELECT skill_version_id, runtime_mode, execution_protocol, agent_policy_json,
+                   bundle_root_path, package_id
+            FROM skill_versions
+            WHERE skill_id = %s AND skill_version_id = %s
+            """,
+            (skill_id, version_id),
+        )
+        status, error_text = _run_deep_agent_preflight(conn, version_id, dict(version or {}))
+        if status != "ready":
+            raise ValueError(f"deep_agent_preflight_failed:{error_text or 'unknown'}")
+        return {"skill_id": skill_id, "version_id": version_id}
+    except Exception:
+        if package_id:
+            package_root = get_settings().uploads_dir / "skill_packages" / package_id
+            try:
+                shutil.rmtree(package_root)
+            except FileNotFoundError:
+                pass
+            except Exception as cleanup_exc:  # noqa: BLE001
+                logger.warning(
+                    "authoring package cleanup failed",
+                    extra={"event": "general_authoring_cleanup_failed", "package_id": package_id, "error_kind": type(cleanup_exc).__name__},
+                )
+        raise
+
+
+def _session_draft_payload(session: dict[str, Any]) -> dict[str, Any]:
+    """Adapt a session snapshot to the shape the existing Apply helpers expect."""
+    snapshot = session.get("current_valid_snapshot") or {}
+    provenance = session.get("authoring_model_provenance") if isinstance(
+        session.get("authoring_model_provenance"), dict
+    ) else {}
+    return {
+        "draft_id": str(session.get("session_id") or ""),
+        "request_id": str(session.get("request_id") or ""),
+        "display_name": str(snapshot.get("display_name") or ""),
+        "description": str(snapshot.get("description") or ""),
+        "skill_spec": snapshot.get("skill_spec"),
+        "workflow_spec": snapshot.get("workflow_spec"),
+        "environment_requirements": snapshot.get("environment_requirements") or [],
+        "resources": (
+            snapshot.get("resources")
+            if isinstance(snapshot.get("resources"), list)
+            else session.get("resources") or []
+        ),
+        "object_type": str(session.get("object_type") or ""),
+        "authoring_model": {
+            "model_id": provenance.get("model_id"),
+            "provider_id": provenance.get("provider_id"),
+            "config_version": provenance.get("config_version"),
+            "model_alias": None,
+            "prompt_hash": None,
+        },
+        "general_authoring_session_id": str(session.get("session_id") or ""),
+    }
+
+
+def _editor_url(object_type: str, skill_id: str, version_id: str = "") -> str:
+    """Deep-link to the *exact* Version this Apply created.
+
+    Both editors default to the published row when no version is requested, so
+    revising a published object would otherwise land on - and Preview - the old
+    version instead of the new unpublished one.
+    """
+    from urllib.parse import quote
+
+    suffix = f"&version_id={quote(str(version_id), safe='')}" if version_id else ""
+    if object_type == "workflow":
+        return f"/skill-studio/flow/{skill_id}?format=general_workflow_v1&from=general_authoring{suffix}"
+    return f"/skill-studio/prompt/{skill_id}?from=general_authoring{suffix}"
+
+
+def _stage_deep_agent_package(
+    conn,
+    *,
+    draft: dict[str, Any],
+    user_id: str,
+) -> tuple[str, str]:
+    """Stage a fresh, version-owned package/bundle directory.
+
+    Deliberately does NOT call ``materialize_local_skill_package``: materialize
+    always creates a *new* Skill, which would violate the revise contract.  The
+    staged directory is new, so the baseline version's bundle is never touched.
+    """
+    from app.services.local_skill_package_service import LocalPackageUpload, import_local_skill_package
+
+    spec = dict(draft.get("skill_spec") or {})
+    bundle_files = [dict(item) for item in (spec.get("bundle_files") or [])]
+    _validate_bundle_files(bundle_files)
+    skill_md = "\n".join([
+        "---",
+        f"name: {draft['display_name']}",
+        "execution_profile: general_flexible",
+        "runtime_mode: deep_agent",
+        f"execution_protocol: {spec.get('execution_protocol') or 'code_block_v1'}",
+        "---",
+        "",
+        str(spec.get("system_prompt") or "").strip(),
+        "",
+    ])
+    uploads = [LocalPackageUpload(filename="SKILL.md", relative_path="SKILL.md", content=skill_md.encode("utf-8"))]
+    uploads.extend(
+        LocalPackageUpload(
+            filename=PurePosixPath(str(item["path"])).name,
+            relative_path=str(item["path"]),
+            content=str(item.get("content") or "").encode("utf-8"),
+        )
+        for item in bundle_files
+    )
+    imported = import_local_skill_package(conn, owner_user_id=user_id, files=uploads)
+    package_id = str(imported["package_id"])
+    row = fetch_one(
+        conn,
+        "SELECT bundle_root_path FROM skill_packages WHERE package_id = %s",
+        (package_id,),
+    )
+    bundle_root = str((row or {}).get("bundle_root_path") or "").strip()
+    if not bundle_root:
+        raise ValueError("invalid_draft")
+    return package_id, bundle_root
+
+
+def _revise_default_skill(conn, *, draft: dict[str, Any], base: dict[str, Any], is_admin: bool) -> dict[str, str]:
+    from app.services.skill_service import create_skill_version
+
+    spec = dict(draft.get("skill_spec") or {})
+    skill_id = str(base["skill_id"])
+    version_id = create_skill_version(
+        conn,
+        skill_id,
+        {
+            "version_label": "authoring-revise",
+            "clinical_intent": draft.get("description"),
+            "logic_notes": spec.get("prompt_template"),
+            "input_schema": _input_schema(spec.get("input_schema") or {}),
+            "output_schema": _output_schema(spec),
+            "skill_config": {},
+            "authoring_meta": _authoring_meta(draft),
+            "runtime_mode": "default",
+            "runtime_adapter": "prompt",
+            "rule_templates": [],
+            "risk_mapping_rules": [],
+        },
+        caller_is_admin=is_admin,
+    )
+    return {"skill_id": skill_id, "version_id": version_id}
+
+
+def _revise_deep_agent_skill(
+    conn,
+    *,
+    draft: dict[str, Any],
+    base: dict[str, Any],
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, str]:
+    from app.services.skill_service import _run_deep_agent_preflight, create_skill_version
+
+    spec = dict(draft.get("skill_spec") or {})
+    skill_id = str(base["skill_id"])
+    package_id: str | None = None
+    try:
+        package_id, bundle_root = _stage_deep_agent_package(conn, draft=draft, user_id=user_id)
+        version_id = create_skill_version(
+            conn,
+            skill_id,
+            {
+                "version_label": "authoring-revise",
+                "clinical_intent": draft.get("description"),
+                "logic_notes": spec.get("system_prompt"),
+                "input_schema": _input_schema(spec.get("input_schema") or {}),
+                "output_schema": _output_schema(spec),
+                "skill_config": {},
+                "authoring_meta": _authoring_meta(draft),
+                "runtime_mode": "deep_agent",
+                "runtime_adapter": "deep_agent",
+                "execution_protocol": spec.get("execution_protocol") or "code_block_v1",
+                "agent_policy": dict(_FIXED_DEEP_AGENT_POLICY),
+                # Version-owned bundle: never write into the baseline directory.
+                "package_id": package_id,
+                "bundle_root_path": bundle_root,
+                "rule_templates": [],
+                "risk_mapping_rules": [],
+            },
+            caller_is_admin=is_admin,
+        )
+        version = fetch_one(
+            conn,
+            """
+            SELECT skill_version_id, runtime_mode, execution_protocol, agent_policy_json,
+                   bundle_root_path, package_id
+            FROM skill_versions
+            WHERE skill_id = %s AND skill_version_id = %s
+            """,
+            (skill_id, version_id),
+        )
+        status, error_text = _run_deep_agent_preflight(conn, version_id, dict(version or {}))
+        if status != "ready":
+            raise ValueError(f"deep_agent_preflight_failed:{error_text or 'unknown'}")
+        return {"skill_id": skill_id, "version_id": version_id}
+    except Exception:
+        if package_id:
+            package_root = get_settings().uploads_dir / "skill_packages" / package_id
+            try:
+                shutil.rmtree(package_root)
+            except FileNotFoundError:
+                pass
+            except Exception as cleanup_exc:  # noqa: BLE001
+                logger.warning(
+                    "authoring revise package cleanup failed",
+                    extra={
+                        "event": "general_authoring_cleanup_failed",
+                        "package_id": package_id,
+                        "error_kind": type(cleanup_exc).__name__,
+                    },
+                )
+        raise
+
+
+def apply_session_candidate(
+    conn,
+    *,
+    session: dict[str, Any],
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, str]:
+    """Single transaction: create or revise, always unpublished, never publish."""
+    draft = _session_draft_payload(session)
+    object_type = str(session.get("object_type") or "")
+    operation = str(session.get("operation") or "create")
+    if object_type == "skill":
+        # The write boundary re-runs the host validator instead of trusting the
+        # Redis snapshot: a revise session's revision 1 is a projection that no
+        # turn has validated, and a stale session could outlive a contract change.
+        from app.services.general_authoring_session_service import validate_skill_candidate
+
+        blocking = validate_skill_candidate(draft)
+        if blocking:
+            raise ValueError("candidate_invalid: " + "; ".join(blocking[:5]))
+    with conn.transaction():
+        existing = _find_existing_apply(conn, draft_id=draft["draft_id"], user_id=user_id)
+        if existing:
+            # Idempotent replay must resolve to the same exact Version, not just
+            # the same Skill.
+            return {
+                **existing,
+                "editor_url": _editor_url(object_type, existing["skill_id"], existing["version_id"]),
+            }
+        if not _runtime_model_ready(conn):
+            raise ValueError("runtime_route_unavailable")
+        if operation == "create":
+            draft["resources"] = _resolve_resources(
+                conn,
+                resources=[
+                    {"file_id": item.get("file_id"), "role": item.get("role")}
+                    for item in (draft.get("resources") or [])
+                    if isinstance(item, dict) and item.get("file_id")
+                ],
+                user_id=user_id,
+                is_admin=is_admin,
+            )
+            if object_type == "workflow":
+                from app.services.general_workflow_service import apply_general_workflow_draft
+
+                result = apply_general_workflow_draft(
+                    conn, draft=draft, user_id=user_id, is_admin=is_admin
+                )
+            elif str((draft.get("skill_spec") or {}).get("runtime_mode")) == "deep_agent":
+                result = _apply_deep_agent_skill(conn, draft=draft, user_id=user_id, is_admin=is_admin)
+            else:
+                result = _apply_default_skill(conn, draft=draft, user_id=user_id, is_admin=is_admin)
+        else:
+            base = session.get("base") if isinstance(session.get("base"), dict) else {}
+            _assert_baseline_unchanged(conn, base=base, user_id=user_id, is_admin=is_admin)
+            # revise never writes skill-level bindings: they are shared with the
+            # currently published version.
+            if object_type == "workflow":
+                from app.services.general_workflow_service import revise_general_workflow_version
+
+                result = revise_general_workflow_version(
+                    conn, draft=draft, base=base, user_id=user_id, is_admin=is_admin
+                )
+            elif str((draft.get("skill_spec") or {}).get("runtime_mode")) == "deep_agent":
+                result = _revise_deep_agent_skill(
+                    conn, draft=draft, base=base, user_id=user_id, is_admin=is_admin
+                )
+            else:
+                result = _revise_default_skill(conn, draft=draft, base=base, is_admin=is_admin)
+    return {**result, "editor_url": _editor_url(object_type, result["skill_id"], result["version_id"])}
+
+
+def _assert_baseline_unchanged(conn, *, base: dict[str, Any], user_id: str, is_admin: bool) -> None:
+    """Re-check the baseline right before Apply; never auto-rebase."""
+    from app.services.general_authoring_session_service import (
+        AuthoringError,
+        project_baseline_snapshot,
+    )
+
+    try:
+        projected = project_baseline_snapshot(
+            conn,
+            skill_id=str(base.get("skill_id") or ""),
+            version_id=str(base.get("version_id") or ""),
+            user_id=user_id,
+            is_admin=is_admin,
+        )
+    except AuthoringError:
+        raise ValueError("base_version_conflict") from None
+    if projected["base"]["snapshot_hash"] != str(base.get("snapshot_hash") or ""):
+        raise ValueError("base_version_conflict")
+
+
+def apply_authoring_draft(
+    conn,
+    *,
+    draft_id: str,
+    revision: int,
+    user_id: str,
+    is_admin: bool,
+    store: GeneralAuthoringDraftStore | None = None,
+) -> dict[str, Any]:
+    draft_store = store or GeneralAuthoringDraftStore()
+    draft = draft_store.get_draft(user_id=user_id, draft_id=draft_id)
+    if draft.get("state") == "applied_unpublished":
+        return draft
+    leased = draft_store.acquire_apply(
+        user_id=user_id,
+        draft_id=draft_id,
+        revision=revision,
+    )
+    try:
+        with conn.transaction():
+            existing = _find_existing_apply(conn, draft_id=draft_id, user_id=user_id)
+            if existing:
+                result = existing
+            else:
+                leased["resources"] = _resolve_resources(
+                    conn,
+                    resources=[
+                        {"file_id": item.get("file_id"), "role": item.get("role")}
+                        for item in (leased.get("resources") or [])
+                        if isinstance(item, dict)
+                    ],
+                    user_id=user_id,
+                    is_admin=is_admin,
+                )
+                if not _runtime_model_ready(conn):
+                    raise ValueError("runtime_route_unavailable")
+            if existing:
+                pass
+            elif leased.get("object_type") == "skill":
+                spec = dict(leased.get("skill_spec") or {})
+                if spec.get("runtime_mode") == "deep_agent":
+                    result = _apply_deep_agent_skill(
+                        conn,
+                        draft=leased,
+                        user_id=user_id,
+                        is_admin=is_admin,
+                    )
+                else:
+                    result = _apply_default_skill(
+                        conn,
+                        draft=leased,
+                        user_id=user_id,
+                        is_admin=is_admin,
+                    )
+            else:
+                from app.services.general_workflow_service import apply_general_workflow_draft
+
+                result = apply_general_workflow_draft(
+                    conn,
+                    draft=leased,
+                    user_id=user_id,
+                    is_admin=is_admin,
+                )
+        return draft_store.finish_apply(
+            user_id=user_id,
+            draft_id=draft_id,
+            skill_id=result["skill_id"],
+            version_id=result["version_id"],
+        )
+    except Exception as exc:
+        try:
+            draft_store.fail_apply(
+                user_id=user_id,
+                draft_id=draft_id,
+                reason_code=_reason_code(exc),
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        raise

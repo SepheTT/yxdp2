@@ -60,6 +60,12 @@ import {
   normalizeStudioReturnHref,
   withStudioReturnTo,
 } from "@/lib/skill-studio-navigation";
+import { CapabilityAuthoringShell } from "@/components/skill-studio/authoring/CapabilityAuthoringShell";
+import { ReviseAuthoringEntry } from "@/components/skill-studio/authoring/ReviseAuthoringEntry";
+import {
+  buildClinicalChatDraftCreation,
+  buildClinicalProductCreation,
+} from "@/components/skill-studio/authoring/clinical-method-authoring-contract";
 
 // ─── Constants ────────────────────────────────────────────────────
 
@@ -269,34 +275,6 @@ function normalizeStudioMessages(messages: Message[]): StudioRequestMessage[] {
   });
 }
 
-function messageTextForSolidify(message: Message): string {
-  const parts: string[] = [];
-  if (typeof message.content === "string" && message.content.trim()) {
-    parts.push(message.content.trim());
-  }
-  if (Array.isArray(message.parts)) {
-    for (const part of message.parts) {
-      if (part.type === "text" && "text" in part && typeof part.text === "string" && part.text.trim()) {
-        parts.push(part.text.trim());
-      }
-    }
-  }
-  return Array.from(new Set(parts)).join("\n").trim();
-}
-
-function buildSolidifyDraftText(messages: Message[], input: string): string {
-  const lines = messages.flatMap((message) => {
-    const text = messageTextForSolidify(message);
-    if (!text) return [];
-    return [`${message.role === "assistant" ? "助手" : "用户"}：${text}`];
-  });
-  const pending = input.trim();
-  if (pending) {
-    lines.push(`用户：${pending}`);
-  }
-  return lines.join("\n\n").slice(0, 12000);
-}
-
 const SOLIDIFY_SPECIALTY_LABELS: Record<string, string> = {
   general_inpatient_pharmacy: "住院药学（通用）",
   neurology: "神经内科/卒中",
@@ -337,14 +315,51 @@ export default function AICreatePage() {
             </div>
           }
         >
-          <AICreatePageInner />
+          <AICreateEntry />
         </Suspense>
       </Main>
     </>
   );
 }
 
-function AICreatePageInner() {
+function AICreateEntry() {
+  const searchParams = useSearchParams();
+  const [clinicalMode, setClinicalMode] = useState(searchParams.get("mode") === "clinical");
+  if (clinicalMode) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <div>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setClinicalMode(false)}>
+            <ArrowLeft className="mr-2 h-4 w-4" />返回 Skill / Workflow 选择
+          </Button>
+        </div>
+        <ClinicalMethodAuthoringPanel />
+      </div>
+    );
+  }
+  // "用对话修改" deep-links here with an exact baseline version; revise skips
+  // steps 1-2 and starts a session directly on that version.
+  const reviseObjectType = searchParams.get("object_type");
+  const reviseSkillId = searchParams.get("skill_id");
+  const reviseVersionId = searchParams.get("version_id");
+  if (
+    searchParams.get("mode") === "revise" &&
+    (reviseObjectType === "skill" || reviseObjectType === "workflow") &&
+    reviseSkillId &&
+    reviseVersionId
+  ) {
+    return (
+      <ReviseAuthoringEntry
+        objectType={reviseObjectType}
+        skillId={reviseSkillId}
+        versionId={reviseVersionId}
+      />
+    );
+  }
+  return <CapabilityAuthoringShell onChooseClinical={() => setClinicalMode(true)} />;
+}
+
+function ClinicalMethodAuthoringPanel() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const router = useRouter();
@@ -444,30 +459,14 @@ function AICreatePageInner() {
     setStreamError(null);
     setCreatingBlueprintKind(option.artifactKind);
     try {
-      const result = option.productId
-        ? await createSkillPlatformDraft({
-            intent: option.title,
-            hint: { product_id: option.productId },
-            confirmation_answers: option.confirmationAnswers,
-          })
-        : option.archetype === "decision_tree"
-        ? await createSkillFromDecisionTreeTemplate({
-            template_id: option.templateId,
-            name: option.title,
-            description: option.description,
-          })
-        : option.archetype === "weighted_scoring"
-          ? await createSkillFromWeightedScoringTemplate({
-              template_id: option.templateId,
-              name: option.title,
-              description: option.description,
-            })
-          : await createSkillFromBlueprint({
-              target_artifact_kind: option.artifactKind,
-              name: option.title,
-              description: option.description,
-              template_parameters: option.templateParameters,
-            });
+      const creation = buildClinicalProductCreation(option);
+      const result = creation.owner === "product_registry"
+        ? await createSkillPlatformDraft(creation.payload)
+        : creation.owner === "decision_tree"
+          ? await createSkillFromDecisionTreeTemplate(creation.payload)
+          : creation.owner === "weighted_scoring"
+            ? await createSkillFromWeightedScoringTemplate(creation.payload)
+            : await createSkillFromBlueprint(creation.payload);
       updateSkillSession(result.skill_id);
       setSolidifySummary(
         option.productId
@@ -534,7 +533,8 @@ function AICreatePageInner() {
       setStreamError("固化为结构化临床方法仅管理员可用。普通用户请继续通过对话描述需求。");
       return;
     }
-    const conversationText = buildSolidifyDraftText(messages, input);
+    const creation = buildClinicalChatDraftCreation(option, messages, input);
+    const conversationText = creation.conversation_text;
     if (!conversationText.trim()) {
       setStreamError("请先输入一段创建目标，或先通过对话描述你想固化的 skill。");
       return;
@@ -542,11 +542,7 @@ function AICreatePageInner() {
     setStreamError(null);
     setCreatingBlueprintKind(`${option.artifactKind}:chat-draft`);
     try {
-      const result = await createSkillFromChatDraft({
-        target_artifact_kind: option.artifactKind,
-        conversation_text: conversationText,
-        template_parameters: option.templateParameters,
-      });
+      const result = await createSkillFromChatDraft(creation);
       updateSkillSession(result.skill_id);
       const summary = summarizeSolidifyDerivation(result.derived);
       setSolidifySummary(summary);

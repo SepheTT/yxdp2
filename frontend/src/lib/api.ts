@@ -3791,6 +3791,221 @@ export async function createSkillPlatformDraft(
   });
 }
 
+export type GeneralAuthoringResource = {
+  file_id: string;
+  role: "reference" | "sample" | "data_source";
+  display_name?: string | null;
+  doc_id?: string | null;
+  collection_id?: string | null;
+  version_policy?: "live_bound_document";
+  readable?: boolean | null;
+  index_status?: string | null;
+  searchable?: boolean | null;
+};
+
+export type GeneralAuthoringDraft = {
+  schema_version: "general_authoring_draft_v1";
+  draft_id: string;
+  request_id: string;
+  object_type: "skill" | "workflow";
+  display_name: string;
+  description: string;
+  state: "generating" | "generated" | "applying" | "applied_unpublished" | "discarded" | "cancelled" | "failed";
+  revision: number;
+  resources: GeneralAuthoringResource[];
+  runtime_model_ready: boolean;
+  validation?: { status: "pass" | "blocked"; issues: string[] };
+  generation_meta?: { model_id?: string | null; config_version?: number | null };
+  environment_requirements?: Array<{ name: string; purpose: string; required: boolean; default?: string | null }>;
+  environment_defaults?: Record<string, string>;
+  skill_spec?: Record<string, unknown> | null;
+  workflow_spec?: Record<string, unknown> | null;
+  skill_id?: string | null;
+  version_id?: string | null;
+  skill_version_id?: string | null;
+  editor_url?: string | null;
+  reason_code?: string | null;
+};
+
+export async function getGeneralAuthoringReadiness(): Promise<{ authoring_ready: boolean; reason_code?: string | null }> {
+  return requestJson<{ authoring_ready: boolean; reason_code?: string | null }>("/general-authoring/readiness");
+}
+
+export async function generateGeneralAuthoringDraft(payload: {
+  request_id: string;
+  object_type: "skill" | "workflow";
+  description: string;
+  resources: GeneralAuthoringResource[];
+}, signal?: AbortSignal): Promise<GeneralAuthoringDraft> {
+  return requestJson<GeneralAuthoringDraft>("/general-authoring/drafts/generate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function getGeneralAuthoringRequest(requestId: string): Promise<Record<string, unknown>> {
+  return requestJson<Record<string, unknown>>(`/general-authoring/requests/${encodeURIComponent(requestId)}`);
+}
+
+export async function cancelGeneralAuthoringRequest(requestId: string): Promise<Record<string, unknown>> {
+  return requestJson<Record<string, unknown>>(`/general-authoring/requests/${encodeURIComponent(requestId)}/cancel`, {
+    method: "POST",
+  });
+}
+
+export async function getGeneralAuthoringDraft(draftId: string): Promise<GeneralAuthoringDraft> {
+  return requestJson<GeneralAuthoringDraft>(`/general-authoring/drafts/${encodeURIComponent(draftId)}`);
+}
+
+export async function updateGeneralAuthoringDraft(
+  draftId: string,
+  payload: {
+    revision: number;
+    display_name?: string;
+    description?: string;
+    resources?: GeneralAuthoringResource[];
+    environment_defaults?: Record<string, string>;
+  },
+): Promise<GeneralAuthoringDraft> {
+  return requestJson<GeneralAuthoringDraft>(`/general-authoring/drafts/${encodeURIComponent(draftId)}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function discardGeneralAuthoringDraft(draftId: string, revision: number): Promise<GeneralAuthoringDraft> {
+  return requestJson<GeneralAuthoringDraft>(`/general-authoring/drafts/${encodeURIComponent(draftId)}/discard`, {
+    method: "POST",
+    body: JSON.stringify({ revision }),
+  });
+}
+
+export async function applyGeneralAuthoringDraft(draftId: string, revision: number): Promise<GeneralAuthoringDraft> {
+  return requestJson<GeneralAuthoringDraft>(`/general-authoring/drafts/${encodeURIComponent(draftId)}/apply`, {
+    method: "POST",
+    body: JSON.stringify({ revision }),
+  });
+}
+
+// --- general authoring session v2 -----------------------------------------
+// One server-owned revision per session: chat turns and manual canvas/right-column
+// submits share the same validator, CAS and undo history.
+
+export type GeneralAuthoringSessionBase = {
+  skill_id: string;
+  version_id: string;
+  snapshot_hash?: string;
+  runtime_mode?: string;
+  workflow_format?: string | null;
+  was_active_published?: boolean;
+  skill_name?: string;
+};
+
+export type GeneralAuthoringDiffEntry = {
+  kind: string;
+  path: string;
+  change?: string;
+  before?: unknown;
+  after?: unknown;
+  node_type?: string;
+  before_lines?: number;
+  after_lines?: number;
+};
+
+export type GeneralAuthoringSession = {
+  session_id: string;
+  request_id: string;
+  object_type: "skill" | "workflow";
+  operation: "create" | "revise";
+  state: "ready" | "modifying" | "applying" | "applied_unpublished" | "discarded";
+  revision: number;
+  base?: GeneralAuthoringSessionBase | null;
+  current?: Record<string, unknown> | null;
+  can_undo: boolean;
+  last_diff?: { kind: string; entries: GeneralAuthoringDiffEntry[]; entry_count?: number } | null;
+  validation?: { blocking: string[]; checked?: string } | null;
+  conversation: Array<{ role: string; content: string; tool_trace?: Array<{ tool: string; ok: boolean }> }>;
+  active_turn?: { turn_id: string; state: string; reason_code?: string | null } | null;
+  apply_result?: { skill_id: string; skill_version_id: string; editor_url: string } | null;
+  authoring_route_ready: boolean;
+  runtime_model_ready: boolean;
+  resources: GeneralAuthoringResource[];
+  available_resources: GeneralAuthoringResource[];
+  resource_mode: "editable" | "inherited_readonly";
+};
+
+export async function createGeneralAuthoringSession(payload: {
+  request_id: string;
+  object_type: "skill" | "workflow";
+  operation: "create" | "revise";
+  description?: string;
+  resources?: GeneralAuthoringResource[];
+  base?: { skill_id: string; version_id: string };
+}): Promise<GeneralAuthoringSession> {
+  return requestJson<GeneralAuthoringSession>("/general-authoring/sessions", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getGeneralAuthoringSession(sessionId: string): Promise<GeneralAuthoringSession> {
+  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}`);
+}
+
+export async function runGeneralAuthoringTurn(
+  sessionId: string,
+  payload: { turn_id: string; expected_revision: number; message: string },
+  signal?: AbortSignal,
+): Promise<GeneralAuthoringSession> {
+  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/turns`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
+export async function cancelGeneralAuthoringTurn(sessionId: string, turnId: string): Promise<GeneralAuthoringSession> {
+  return requestJson<GeneralAuthoringSession>(
+    `/general-authoring/sessions/${encodeURIComponent(sessionId)}/turns/${encodeURIComponent(turnId)}/cancel`,
+    { method: "POST" },
+  );
+}
+
+export async function submitGeneralAuthoringCandidate(
+  sessionId: string,
+  payload: { expected_revision: number; candidate: Record<string, unknown> },
+): Promise<GeneralAuthoringSession> {
+  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/candidate`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function undoGeneralAuthoringSession(sessionId: string, expectedRevision: number): Promise<GeneralAuthoringSession> {
+  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/undo`, {
+    method: "POST",
+    body: JSON.stringify({ expected_revision: expectedRevision }),
+  });
+}
+
+export async function discardGeneralAuthoringSession(sessionId: string, expectedRevision: number): Promise<GeneralAuthoringSession> {
+  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/discard`, {
+    method: "POST",
+    body: JSON.stringify({ expected_revision: expectedRevision }),
+  });
+}
+
+export async function applyGeneralAuthoringSession(
+  sessionId: string,
+  payload: { expected_revision: number; apply_request_id: string },
+): Promise<GeneralAuthoringSession> {
+  return requestJson<GeneralAuthoringSession>(`/general-authoring/sessions/${encodeURIComponent(sessionId)}/apply`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function createSkill(payload: CreateSkillPayload): Promise<{ skill_id: string }> {
   return requestJson<{ skill_id: string }>("/skills", {
     method: "POST",
@@ -6135,10 +6350,12 @@ export type GeneralTaskTrace = {
 
 export type WorkflowTraceStep = {
   node_id: string;
+  type?: string | null;
   skill_id?: string | null;
   skill_name?: string | null;
   output_key?: string | null;
   status: "success" | "failed" | string;
+  branch?: "yes" | "no" | boolean | null;
   output?: string | null;
   error?: string | null;
   child_run_id?: string | null;
@@ -6186,6 +6403,55 @@ export async function createGeneralTask(payload: {
 
 export async function getGeneralTask(runId: string): Promise<GeneralTaskDetail> {
   return requestJson<GeneralTaskDetail>(`/general-tasks/${runId}`);
+}
+
+export async function cancelSavedVersionPreview(runId: string): Promise<{
+  run_id: string;
+  status: string;
+  cancelled: boolean;
+}> {
+  return requestJson(`/skill-editor/previews/${encodeURIComponent(runId)}/cancel`, {
+    method: "POST",
+  });
+}
+
+/**
+ * Saved-version preview status.
+ *
+ * Preview runs are recorded with run_purpose=studio_eval, which
+ * `/general-tasks/{run_id}` cannot see (it reads a production-only view), so
+ * polling must use this owner-scoped Studio endpoint instead.
+ */
+export type SavedVersionPreviewDetail = {
+  run_id: string;
+  skill_id: string;
+  skill_version_id: string;
+  status: RunStatus;
+  runtime_mode: GeneralTaskDetail["runtime_mode"];
+  execution_protocol?: string | null;
+  run_purpose: "studio_eval";
+  output?: string | null;
+  /** Stable backend code (e.g. authoring_result_json_missing_keys) on failure. */
+  error_text?: string | null;
+  error_stage?: string | null;
+  artifacts: GeneralTaskArtifact[];
+  warnings: string[];
+  trace?: GeneralTaskTrace | null;
+  workflow_trace?: WorkflowTraceStep[] | null;
+  events?: Array<Record<string, unknown>>;
+  trace_version?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  duration_ms?: number | null;
+  created_at?: string | null;
+  cancel_requested_at?: string | null;
+  knowledge_grounding?: GeneralTaskDetail["knowledge_grounding"];
+};
+
+export async function getSavedVersionPreview(runId: string): Promise<SavedVersionPreviewDetail> {
+  return requestJson<SavedVersionPreviewDetail>(
+    `/skill-editor/previews/${encodeURIComponent(runId)}`,
+  );
 }
 
 export async function listAudits(

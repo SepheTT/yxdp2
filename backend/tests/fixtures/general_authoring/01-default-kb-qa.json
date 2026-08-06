@@ -1,0 +1,7 @@
+{
+  "fixture_id": "default_kb_qa",
+  "object_type": "skill",
+  "description": "创建一个员工制度问答 Skill。输入是员工问题；仅在相关时使用绑定的制度资料，输出简洁自然语言答案。不要生成脚本。",
+  "resource_requirements": ["reference"],
+  "expected": {"runtime_mode": "default", "result_kind": "text"}
+}

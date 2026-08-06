@@ -64,6 +64,31 @@ class _StructuredFakeHttp(_FakeHttp):
         return _StructuredFakeResponse()
 
 
+class _AuthoringStructuredFakeResponse(_FakeResponse):
+    def json(self) -> dict:
+        return {
+            "choices": [{
+                "message": {
+                    "content": "",
+                    "tool_calls": [{
+                        "type": "function",
+                        "function": {
+                            "name": "submit_general_authoring_draft_v1",
+                            "arguments": '{"ok": true}',
+                        },
+                    }],
+                },
+            }],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        }
+
+
+class _AuthoringStructuredFakeHttp(_FakeHttp):
+    def post(self, *args, **kwargs):
+        self.payload = kwargs.get("json")
+        return _AuthoringStructuredFakeResponse()
+
+
 def _settings() -> SimpleNamespace:
     return SimpleNamespace(
         llm_temperature=0.7,
@@ -237,6 +262,47 @@ class TestLLMClientDeterminism(unittest.TestCase):
         self.assertFalse(fake_http.payload["enable_thinking"])
         self.assertFalse(
             fake_http.payload["chat_template_kwargs"]["enable_thinking"]
+        )
+
+    def test_deepseek_authoring_structured_output_uses_supported_auto_choice(self) -> None:
+        from app.llm.client import LLMClient, _generation_controls
+
+        fake_http = _AuthoringStructuredFakeHttp()
+        client = LLMClient.__new__(LLMClient)
+        client.settings = _settings()
+        client._http = fake_http
+        response_schema = {
+            "type": "object",
+            "required": ["ok"],
+            "properties": {"ok": {"type": "boolean"}},
+        }
+
+        parsed, tool_calls, _ = client._remote_response(
+            task_name="general_capability_authoring_v1",
+            context={},
+            output_model=_SentinelModel,
+            response_json_schema=response_schema,
+            system_prompt="system",
+            task_prompt="task",
+            template_prompt="template",
+            allowed_tools=[],
+            model_override="deepseek-v4-flash",
+            generation_controls=_generation_controls(
+                client.settings,
+                deterministic=True,
+            ),
+        )
+
+        self.assertEqual(parsed, {"ok": True})
+        self.assertEqual(
+            tool_calls,
+            [{"name": "submit_general_authoring_draft_v1", "source": "remote"}],
+        )
+        assert fake_http.payload is not None
+        self.assertEqual(fake_http.payload["tool_choice"], "auto")
+        self.assertEqual(
+            fake_http.payload["tools"][0]["function"]["parameters"],
+            response_schema,
         )
 
     def test_remote_payload_can_use_per_call_overrides_without_deterministic_mode(self) -> None:

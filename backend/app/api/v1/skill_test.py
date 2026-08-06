@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import get_user_id, require_role
+from app.api.deps import get_db, get_user_id, require_role
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
 from app.core.database import execute, fetch_one, get_conn, utc_now_iso
@@ -26,6 +26,7 @@ from app.llm.data_stream_format import (
     format_text_delta,
 )
 from app.services.general_agent_runtime_service import resolve_bound_files, run_deep_agent
+from app.services.general_run_event_service import append_general_run_event
 from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
 from app.services.document_rule_citation_service import (
     load_rule_citation_registry_from_db,
@@ -96,6 +97,164 @@ class UpdateSkillRequest(BaseModel):
     capability_family: Optional[str] = None
     domain_profile: Optional[dict[str, object]] = None
     default_launch_contract: Optional[dict[str, object]] = None
+
+
+class SavedVersionPreviewRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    inputs: dict[str, str] = Field(default_factory=dict)
+    input_files: list[str] = Field(default_factory=list, max_length=8)
+    runtime_options: dict[str, object] = Field(default_factory=dict)
+
+
+def _saved_version_preview_headers(run_id: str) -> dict[str, str]:
+    from app.llm.data_stream_format import data_stream_headers
+
+    headers = data_stream_headers()
+    headers["X-Run-Id"] = run_id
+    # The local frontend and API use different origins in development. Expose
+    # only this feature-local identifier so polling/cancel/source preview work.
+    headers["Access-Control-Expose-Headers"] = "X-Run-Id"
+    return headers
+
+
+def _require_saved_version_preview() -> None:
+    # skill_test_router is mounted unconditionally. Keep this new surface hidden
+    # when Skill Studio is disabled without changing the historical test-prompt.
+    if not get_settings().feature_skill_studio:
+        raise HTTPException(status_code=404, detail="skill studio is disabled")
+
+
+def _cancel_saved_version_preview_run(
+    conn,
+    run_id: str,
+    *,
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, object]:
+    row = fetch_one(
+        conn,
+        "SELECT run_id, user_id, status, run_purpose FROM general_runs WHERE run_id = %s",
+        (run_id,),
+    )
+    if (
+        not row
+        or str(row.get("run_purpose") or "") != "studio_eval"
+        or (not is_admin and str(row.get("user_id") or "") != user_id)
+    ):
+        raise HTTPException(status_code=404, detail="Preview run not found")
+    status = str(row.get("status") or "")
+    if status != "running":
+        return {"run_id": run_id, "status": status, "cancelled": status == "cancelled"}
+    now = utc_now_iso()
+    updated = fetch_one(
+        conn,
+        """
+        UPDATE general_runs
+        SET status = 'cancelled', cancel_requested_at = %s, ended_at = %s,
+            error_text = COALESCE(error_text, 'user_stop')
+        WHERE run_id = %s AND status = 'running' AND run_purpose = 'studio_eval'
+        RETURNING run_id
+        """,
+        (now, now, run_id),
+    )
+    conn.commit()
+    if updated:
+        append_general_run_event(
+            conn,
+            run_id,
+            event_type="run_progress",
+            status="cancelled",
+            label="已取消 Preview",
+            detail="user_stop",
+            payload={"source": "skill_studio_preview"},
+        )
+        conn.commit()
+        return {"run_id": run_id, "status": "cancelled", "cancelled": True}
+    current = fetch_one(conn, "SELECT status FROM general_runs WHERE run_id = %s", (run_id,))
+    current_status = str((current or {}).get("status") or "")
+    return {"run_id": run_id, "status": current_status, "cancelled": current_status == "cancelled"}
+
+
+def _project_saved_version_preview(
+    conn,
+    run_id: str,
+    *,
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, object]:
+    """Safe status projection for one studio_eval preview run.
+
+    `/general-tasks/{run_id}` reads `production_skill_runs_view`, which filters
+    `run_purpose = 'production_review'`, so a Studio preview is structurally
+    invisible there and always 404s.  This reads `general_runs` directly, but
+    only for the caller's own `studio_eval` run, and only projects the fields
+    TestRunner needs.  studio_eval never enters the production view or list.
+    """
+    from app.services.chat_artifact_service import validate_knowledge_grounding
+    from app.services.trace_view_service import parse_general_run_trace_view
+
+    row = fetch_one(
+        conn,
+        """
+        SELECT run_id, skill_id, skill_version_id, user_id, status, runtime_mode,
+               execution_protocol, run_purpose, output, error_text, error_stage,
+               output_artifacts_json, warnings_json, workflow_trace_json,
+               agent_trace_json, trace_json, trace_version,
+               started_at, ended_at, duration_ms, created_at, cancel_requested_at
+        FROM general_runs
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+    if (
+        not row
+        or str(row.get("run_purpose") or "") != "studio_eval"
+        or (not is_admin and str(row.get("user_id") or "") != user_id)
+    ):
+        raise HTTPException(status_code=404, detail="Preview run not found")
+
+    agent_trace, workflow_trace, trace_version, _convergence, grounding = parse_general_run_trace_view(dict(row))
+
+    def _loads(field: str, fallback):
+        raw = row.get(field)
+        if not raw:
+            return fallback
+        try:
+            return json.loads(raw) if isinstance(raw, str) else raw
+        except (ValueError, TypeError):
+            return fallback
+
+    payload: dict[str, object] = {
+        "run_id": str(row.get("run_id") or ""),
+        "skill_id": str(row.get("skill_id") or ""),
+        "skill_version_id": str(row.get("skill_version_id") or ""),
+        "status": str(row.get("status") or ""),
+        "runtime_mode": str(row.get("runtime_mode") or "default"),
+        "execution_protocol": row.get("execution_protocol"),
+        "run_purpose": "studio_eval",
+        "output": row.get("output"),
+        "error_text": row.get("error_text"),
+        "error_stage": row.get("error_stage"),
+        "artifacts": _loads("output_artifacts_json", []),
+        "warnings": _loads("warnings_json", []),
+        "started_at": row.get("started_at"),
+        "ended_at": row.get("ended_at"),
+        "duration_ms": row.get("duration_ms"),
+        "created_at": row.get("created_at"),
+        "cancel_requested_at": row.get("cancel_requested_at"),
+        "trace_version": trace_version,
+    }
+    if agent_trace is not None:
+        payload["trace"] = agent_trace
+    if workflow_trace is not None:
+        payload["workflow_trace"] = workflow_trace
+    # Reuse the existing validator so an unverified grounding payload is dropped
+    # rather than shown as a real source.
+    validated = validate_knowledge_grounding(grounding)
+    if validated is not None:
+        payload["knowledge_grounding"] = validated
+    return payload
 
 
 def _resolve_prompt_template(
@@ -210,6 +369,98 @@ def _read_version_meta_object(version_meta: dict, field_name: str) -> dict | Non
 
 
 # ─── POST /skill-editor/test-prompt ──────────────────────────────────
+
+
+@router.post(
+    "/{skill_id}/versions/{version_id}/preview-stream",
+    dependencies=[Depends(_require_saved_version_preview)],
+)
+async def api_preview_saved_version(
+    skill_id: str,
+    version_id: str,
+    req: SavedVersionPreviewRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    from app.services.skill_run_service import stream_skill_run, validate_inputs
+
+    skill = fetch_one(
+        conn,
+        """
+        SELECT * FROM skills
+        WHERE skill_id = %s AND execution_profile = 'general_flexible'
+        """,
+        (skill_id,),
+    )
+    if not skill:
+        raise HTTPException(status_code=404, detail="Skill not found")
+    owner_id = str(skill.get("owner_user_id") or skill.get("updated_by") or "")
+    if current_user.role != "admin" and owner_id != current_user.user_id:
+        raise HTTPException(status_code=404, detail="Skill not found")
+    version = fetch_one(
+        conn,
+        "SELECT * FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
+        (skill_id, version_id),
+    )
+    if not version:
+        raise HTTPException(status_code=404, detail="Skill version not found")
+    missing = validate_inputs(dict(version), req.inputs)
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "missing_required_fields", "fields": missing},
+        )
+    try:
+        run_id, stream = await stream_skill_run(
+            conn,
+            dict(skill),
+            dict(version),
+            user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+            inputs=req.inputs,
+            input_files=req.input_files,
+            source="skill_studio_preview",
+            runtime_options=req.runtime_options,
+            lifecycle_enforcement="allow_non_active",
+            run_purpose="studio_eval",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return StreamingResponse(stream, headers=_saved_version_preview_headers(run_id))
+
+
+@router.post(
+    "/previews/{run_id}/cancel",
+    dependencies=[Depends(_require_saved_version_preview)],
+)
+def api_cancel_saved_version_preview(
+    run_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    return _cancel_saved_version_preview_run(
+        conn,
+        run_id,
+        user_id=current_user.user_id,
+        is_admin=current_user.role == "admin",
+    )
+
+
+@router.get(
+    "/previews/{run_id}",
+    dependencies=[Depends(_require_saved_version_preview)],
+)
+def api_get_saved_version_preview(
+    run_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    return _project_saved_version_preview(
+        conn,
+        run_id,
+        user_id=current_user.user_id,
+        is_admin=current_user.role == "admin",
+    )
 
 @router.post("/test-prompt")
 async def api_test_prompt(

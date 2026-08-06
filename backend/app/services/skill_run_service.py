@@ -32,6 +32,43 @@ _STREAM_LIFECYCLE_ERROR_CODES = {
 }
 
 
+class AuthoringResultContractError(ValueError):
+    """A general-authoring result violated its own declared output contract.
+
+    Carries the stable ``authoring_result_*`` code so the stream can report a
+    real failure instead of marking an unusable run as successful.
+    """
+
+
+def _requires_authoring_result_contract(version: dict) -> bool:
+    """True when this version declares a general_authoring_apply_v1 contract.
+
+    Workflow versions are excluded on purpose: ``run_skill_sync`` already owns
+    their validation, and we do not want a second validator for the same object.
+    """
+    from app.core.database import loads_json
+
+    if str(version.get("runtime_mode") or "default") == "workflow":
+        return False
+    meta = loads_json(version.get("authoring_meta_json"), {})
+    return isinstance(meta, dict) and meta.get("schema_version") == "general_authoring_apply_v1"
+
+
+def _assert_authoring_result_contract(version: dict, result: dict) -> None:
+    """Run the single existing validator over a streamed result.
+
+    Reuses ``general_task_service._validate_general_authoring_result_contract``
+    so the saved/public streaming path enforces exactly the same contract as the
+    synchronous runner; it is a no-op for non-authoring versions.
+    """
+    from app.services.general_task_service import _validate_general_authoring_result_contract
+
+    try:
+        _validate_general_authoring_result_contract(version, result)
+    except ValueError as exc:
+        raise AuthoringResultContractError(str(exc)) from exc
+
+
 # ─── Version resolution & permission check ────────────────────────────
 
 
@@ -405,6 +442,8 @@ async def stream_skill_run(
     source: str = "public_run",
     safe_mode: bool = False,
     runtime_options: dict[str, Any] | None = None,
+    lifecycle_enforcement: str = "active_published",
+    run_purpose: str = "production_review",
 ) -> tuple[str, AsyncGenerator[str, None]]:
     """Execute a formal skill run with audit trail, returning (run_id, stream).
 
@@ -515,6 +554,8 @@ async def stream_skill_run(
     from app.services.general_task_service import build_inputs_snapshot, build_skill_version_snapshot
 
     options_payload = {"_source": source, **runtime_payload}
+    if runtime_mode == "workflow":
+        options_payload["_workflow_inputs"] = dict(inputs)
     skill_version_snapshot_json = json.dumps(
         build_skill_version_snapshot(version), ensure_ascii=False
     )
@@ -555,7 +596,7 @@ async def stream_skill_run(
             file_role_context_snapshot,
             _run_dept,
             "user",
-            "production_review",
+            run_purpose,
             now,
         ),
     )
@@ -578,8 +619,8 @@ async def stream_skill_run(
                             safe_mode=safe_mode,
                             runtime_file_ids=runtime_file_ids,
                             run_id_override=run_id,
-                            lifecycle_enforcement="active_published",
-                            run_purpose="production_review",
+                            lifecycle_enforcement=lifecycle_enforcement,
+                            run_purpose=run_purpose,
                             # Pass the full payload so run_skill_sync's UPSERT does
                             # not overwrite inputs_json's kb_scope / data_source_scope
                             # / runtime options that were captured at INSERT time.
@@ -595,6 +636,9 @@ async def stream_skill_run(
                 _update_run_success(run_id)
                 yield format_finish(finish_reason="stop")
                 return
+            # Only the non-streaming branches produce a result object worth
+            # projecting; the no-tools branch streams raw text and stays as-is.
+            streamed_result: dict | None = None
             if runtime_mode == "deep_agent":
                 result = await asyncio.to_thread(
                     _execute_deep_agent,
@@ -607,9 +651,11 @@ async def stream_skill_run(
                     sample_data_context=frc.get("data", ""),
                     runtime_options=runtime_payload,
                 )
+                _assert_authoring_result_contract(version, result)
                 formatted = _format_result(result)
                 if formatted:
                     yield format_text_delta(formatted)
+                streamed_result = result
             else:
                 # Default mode: build tools and run
                 tools, executors, linearrag_trace = _build_skill_runtime_tools(
@@ -642,14 +688,27 @@ async def stream_skill_run(
                         file_role_context=frc.get("system", ""),
                         sample_data_context=frc.get("data", ""),
                     )
+                    _assert_authoring_result_contract(version, result)
                     output = result.get("output", "")
                     if output:
                         yield format_text_delta(output)
+                    streamed_result = result
 
             yield format_finish(finish_reason="stop")
 
             # Update audit record: success
-            _update_run_success(run_id)
+            _update_run_success(run_id, streamed_result, runtime_mode=runtime_mode)
+        except AuthoringResultContractError as exc:
+            # The model produced an answer that does not satisfy the version's own
+            # declared output contract.  Nothing valid was streamed, so the run is a
+            # real execution failure rather than a success with bad content.
+            code = str(exc)
+            logger.info(
+                "authoring result contract violated for run_id=%s: %s", run_id, code
+            )
+            yield format_finish(finish_reason="error")
+            _update_run_failed(run_id, error_text=code[:500], error_stage="execution")
+            return
         except ValueError as exc:
             code = str(exc)
             if code in _STREAM_LIFECYCLE_ERROR_CODES:
@@ -694,6 +753,13 @@ async def _stream_default_no_tools(
     temperature = mc.get("temperature")
     max_tokens = mc.get("max_tokens")
 
+    # A general-authoring version carries a declared result contract, so its raw
+    # text must be buffered and validated before anything reaches the client.
+    # Streaming tokens first would show an invalid answer that we then have to
+    # retract.  Every other version keeps true token-by-token streaming.
+    buffer_for_contract = _requires_authoring_result_contract(version)
+    buffered: list[str] = []
+
     async for event in stream_chat_completion(
         messages=[
             {"role": "system", "content": system_prompt},
@@ -711,7 +777,17 @@ async def _stream_default_no_tools(
         },
     ):
         if event.type == "text":
-            yield format_text_delta(event.data)
+            if buffer_for_contract:
+                buffered.append(event.data)
+            else:
+                yield format_text_delta(event.data)
+
+    if buffer_for_contract:
+        # Raises AuthoringResultContractError, which the caller turns into
+        # finishReason=error + general_runs.status=failed.
+        _assert_authoring_result_contract(version, {"output": "".join(buffered)})
+        for chunk in buffered:
+            yield format_text_delta(chunk)
 
 
 def _build_input_text(version: dict, inputs: dict[str, str]) -> str:
@@ -828,17 +904,73 @@ def _format_result(result: dict) -> str:
 # ─── Audit helpers ────────────────────────────────────────────────────
 
 
-def _update_run_success(run_id: str) -> None:
+def _update_run_success(
+    run_id: str,
+    result: dict[str, Any] | None = None,
+    *,
+    runtime_mode: str | None = None,
+) -> None:
+    """Finish one streamed run and persist the safe result projection we own.
+
+    Workflow runs are already persisted by ``run_skill_sync`` and call this
+    helper without a result.  Deep-agent and tool-backed default previews return
+    a complete result object here; storing that object lets the owner-scoped
+    Studio preview endpoint expose the real status, output and grounding without
+    admitting ``studio_eval`` rows into the production view.
+    """
     try:
         with get_conn() as conn:
             now = utc_now_iso()
-            execute(
-                conn,
-                """UPDATE general_runs
-                   SET status = 'success', ended_at = %s
-                   WHERE run_id = %s""",
-                (now, run_id),
-            )
+            if isinstance(result, dict):
+                from app.services.trace_view_service import (
+                    PHASE1_TRACE_VERSION,
+                    build_general_run_trace_payload,
+                )
+
+                output = result.get("output")
+                artifacts = result.get("artifacts") if isinstance(result.get("artifacts"), list) else []
+                warnings = result.get("warnings") if isinstance(result.get("warnings"), list) else []
+                agent_trace = result.get("trace")
+                workflow_trace = result.get("workflow_trace")
+                unified_trace = build_general_run_trace_payload(
+                    runtime_mode=str(runtime_mode or result.get("runtime_mode") or "default"),
+                    agent_trace=agent_trace,
+                    workflow_trace=workflow_trace,
+                    warnings=warnings,
+                    knowledge_grounding=result.get("knowledge_grounding"),
+                )
+                execute(
+                    conn,
+                    """UPDATE general_runs
+                       SET status = 'success', ended_at = %s,
+                           output = %s,
+                           output_artifacts_json = %s,
+                           warnings_json = %s,
+                           agent_trace_json = %s,
+                           workflow_trace_json = %s,
+                           trace_json = %s,
+                           trace_version = %s
+                       WHERE run_id = %s AND status = 'running'""",
+                    (
+                        now,
+                        str(output) if output is not None else None,
+                        json.dumps(artifacts, ensure_ascii=False) if artifacts else None,
+                        json.dumps(warnings, ensure_ascii=False) if warnings else None,
+                        json.dumps(agent_trace, ensure_ascii=False) if agent_trace is not None else None,
+                        json.dumps(workflow_trace, ensure_ascii=False) if workflow_trace is not None else None,
+                        json.dumps(unified_trace, ensure_ascii=False) if unified_trace is not None else None,
+                        PHASE1_TRACE_VERSION if unified_trace is not None else None,
+                        run_id,
+                    ),
+                )
+            else:
+                execute(
+                    conn,
+                    """UPDATE general_runs
+                       SET status = 'success', ended_at = %s
+                       WHERE run_id = %s AND status = 'running'""",
+                    (now, run_id),
+                )
             conn.commit()
     except Exception:
         logger.exception("Failed to update run %s to success", run_id)
@@ -858,7 +990,7 @@ def _update_run_failed(
                     conn,
                     """UPDATE general_runs
                        SET status = 'failed', ended_at = %s, error_text = %s, error_stage = %s
-                       WHERE run_id = %s""",
+                       WHERE run_id = %s AND status = 'running'""",
                     (now, error_text, error_stage, run_id),
                 )
             else:
@@ -866,7 +998,7 @@ def _update_run_failed(
                     conn,
                     """UPDATE general_runs
                        SET status = 'failed', ended_at = %s, error_text = %s
-                       WHERE run_id = %s""",
+                       WHERE run_id = %s AND status = 'running'""",
                     (now, error_text, run_id),
                 )
             conn.commit()
