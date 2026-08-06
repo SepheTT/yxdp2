@@ -315,6 +315,39 @@ class TestLocalSkillPackageService(unittest.TestCase):
             import_status="materialized",
         )
 
+    @patch("app.services.local_skill_package_service.create_skill_from_markdown")
+    @patch("app.services.local_skill_package_service.get_skill_package")
+    def test_authoring_creation_overrides_reject_publish_or_unknown_keys(
+        self,
+        mock_get_package,
+        mock_create_from_markdown,
+    ) -> None:
+        from app.services.local_skill_package_service import materialize_local_skill_package
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_root = Path(tmp) / "bundle"
+            bundle_root.mkdir(parents=True, exist_ok=True)
+            (bundle_root / "SKILL.md").write_text(_GENERAL_SKILL_MD, encoding="utf-8")
+            mock_get_package.return_value = {
+                "package_id": "pkg-1",
+                "bundle_root_path": str(bundle_root),
+                "pack_format": "prompt_md",
+                "compatibility_status": "compatible",
+                "compatibility_report": {"suggested_runtime_mode": "default"},
+                "manifest": {"entry": "SKILL.md"},
+                "materialized_skill_id": None,
+                "materialized_version_id": None,
+                "source_ref": "SKILL.md",
+            }
+            with self.assertRaisesRegex(ValueError, "unsupported local package creation overrides"):
+                materialize_local_skill_package(
+                    MagicMock(),
+                    package_id="pkg-1",
+                    owner_user_id="user-1",
+                    creation_overrides={"is_published": True},
+                )
+        mock_create_from_markdown.assert_not_called()
+
     @patch("app.services.local_skill_package_service.update_skill_package_materialization")
     @patch("app.services.local_skill_package_service.execute")
     @patch("app.services.local_skill_package_service.create_skill_from_markdown")

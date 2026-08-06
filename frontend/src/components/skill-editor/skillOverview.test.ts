@@ -130,6 +130,35 @@ void (async () => {
     assert.equal(overview.output.label, "对话答复");
   });
 
+  await test("an unpublished version of a published skill is never labelled published", () => {
+    // Apply deep-links to the new unpublished version of an already published
+    // Skill; readiness must describe that version, not the Skill's status.
+    const overview = skillVersionToOverview(
+      skill({ status: "published" }),
+      version({ skill_version_id: "e673e125-db72-4a5d-81d0-f7b93d5f3447", is_published: false }),
+    );
+
+    assert.equal(overview.readiness.status, "draft");
+    assert.equal(overview.readiness.label, "草稿未发布");
+    assert.equal(overview.readiness.nextAction, "保存并发布");
+    // The skill-level fact stays visible, it just cannot impersonate the version.
+    assert.match(overview.readiness.detail ?? "", /另有已发布版本/);
+  });
+
+  await test("a published version of a published skill still reads as published", () => {
+    const overview = skillVersionToOverview(skill({ status: "published" }), version({ is_published: true }));
+
+    assert.equal(overview.readiness.status, "ready");
+    assert.equal(overview.readiness.label, "当前版本已发布");
+  });
+
+  await test("an unpublished version of an unpublished skill keeps the plain draft copy", () => {
+    const overview = skillVersionToOverview(skill({ status: "draft" }), version({ is_published: false }));
+
+    assert.equal(overview.readiness.label, "草稿未发布");
+    assert.doesNotMatch(overview.readiness.detail ?? "", /另有已发布版本/);
+  });
+
   await test("null version maps to draft readiness without crashing", () => {
     const overview = skillVersionToOverview(skill({ status: "draft" }), null);
 

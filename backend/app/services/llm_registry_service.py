@@ -814,6 +814,51 @@ def resolve_provider_for_task(
     )
 
 
+def resolve_provider_for_exact_task_route(
+    conn,
+    *,
+    task_name: str,
+    capability: str = "chat",
+) -> ResolvedProvider:
+    """Resolve one explicit task route without falling back to the default.
+
+    This is intentionally separate from the normal runtime resolver.  Authoring
+    must fail closed when its stronger model route is absent; silently using the
+    default model would turn a configuration error into a low-quality draft.
+    """
+    normalized_task = str(task_name or "").strip()
+    if not normalized_task:
+        raise ProviderNotConfigured("exact_task_route_required")
+    if capability not in CAPABILITIES:
+        raise ProviderNotConfigured(f"unsupported capability: {capability}")
+    row = fetch_one(
+        conn,
+        """
+        SELECT p.*, m.model_id, m.model_alias, m.model_name, m.capabilities
+        FROM llm_task_routing r
+        JOIN llm_model_registry m ON m.model_id = r.model_id
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE r.task_name = %s
+          AND r.capability = %s
+          AND m.status = 'enabled'
+          AND p.status = 'enabled'
+        """,
+        (normalized_task, capability),
+    )
+    if not row:
+        raise ProviderNotConfigured(f"exact task route is not configured: {normalized_task}")
+    if capability not in _capability_json(row.get("capabilities")):
+        raise ProviderNotConfigured(
+            f"exact task route model does not support capability {capability}: {normalized_task}"
+        )
+    return _resolved_from_row(
+        row,
+        task_name=normalized_task,
+        capability=capability,
+        config_version=get_config_version(conn),
+    )
+
+
 def resolve_provider_for_model_name(
     conn,
     *,

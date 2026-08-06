@@ -386,6 +386,207 @@ class TestStreamSkillRun(unittest.TestCase):
         )
 
 
+class TestAuthoringResultContractInStream(unittest.TestCase):
+    """The streaming runner must enforce the same authoring result contract.
+
+    `/preview-stream` goes through `stream_skill_run`, which never called
+    `run_skill_sync` for default/deep_agent, so a version declaring
+    `general_authoring_apply_v1` used to return contract-violating output and
+    still record `general_runs.status = success`.
+    """
+
+    @staticmethod
+    def _authoring_version(runtime_mode: str = "default") -> dict:
+        return {
+            "skill_version_id": "v-auth",
+            "runtime_mode": runtime_mode,
+            "authoring_meta_json": json.dumps({"schema_version": "general_authoring_apply_v1"}),
+            "output_schema_json": json.dumps({
+                "result_contract": {
+                    "kind": "json",
+                    "description": "结构化会议纪要",
+                    "required_keys": ["summary", "decisions", "action_items"],
+                }
+            }),
+        }
+
+    def _run(self, version: dict) -> tuple[str, list[str]]:
+        conn = MagicMock()
+        skill = {"skill_id": "sk-auth", "skill_name": "Authoring Skill"}
+
+        async def _collect():
+            run_id, stream = await stream_skill_run(
+                conn,
+                skill,
+                version,
+                user_id=_TEST_USER_ID,
+                is_admin=False,
+                inputs={"query": "hello"},
+                source="skill_runs",
+            )
+            chunks = []
+            async for item in stream:
+                chunks.append(item)
+            return run_id, chunks
+
+        return asyncio.run(_collect())
+
+    def test_requires_contract_only_for_authoring_non_workflow_versions(self):
+        from app.services.skill_run_service import _requires_authoring_result_contract
+
+        self.assertTrue(_requires_authoring_result_contract(self._authoring_version()))
+        self.assertTrue(_requires_authoring_result_contract(self._authoring_version("deep_agent")))
+        # Workflow keeps its single owner in run_skill_sync.
+        self.assertFalse(_requires_authoring_result_contract(self._authoring_version("workflow")))
+        self.assertFalse(_requires_authoring_result_contract({"runtime_mode": "default"}))
+
+    @patch("app.services.skill_run_service._update_run_failed")
+    @patch("app.services.skill_run_service._update_run_success")
+    @patch("app.services.skill_run_service.get_conn")
+    @patch("app.services.skill_run_service.execute")
+    @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-auth-1")
+    @patch("app.services.general_task_service._build_skill_runtime_tools", return_value=([], {}, []))
+    @patch("app.services.general_task_service._build_file_role_context", return_value={})
+    def test_no_tools_invalid_output_fails_and_streams_nothing(
+        self,
+        _mock_frc,
+        _mock_tools,
+        _mock_uuid,
+        _mock_now,
+        _mock_execute,
+        mock_get_conn,
+        mock_update_success,
+        mock_update_failed,
+    ):
+        mock_get_conn.return_value = nullcontext(MagicMock())
+
+        async def _fake_stream(**_kwargs):
+            # Chinese keys: exactly the shape Codex observed in the real preview.
+            yield SimpleNamespace(type="text", data='{"摘要": "x", ')
+            yield SimpleNamespace(type="text", data='"决议": []}')
+
+        with patch("app.llm.chat_stream.stream_chat_completion", _fake_stream):
+            run_id, chunks = self._run(self._authoring_version())
+
+        self.assertEqual(run_id, "run-auth-1")
+        # No invalid text may reach the client before validation.
+        self.assertFalse(any(chunk.startswith("0:") for chunk in chunks))
+        self.assertTrue(any('"finishReason": "error"' in chunk for chunk in chunks))
+        mock_update_success.assert_not_called()
+        mock_update_failed.assert_called_once()
+        kwargs = mock_update_failed.call_args.kwargs
+        self.assertEqual(kwargs["error_stage"], "execution")
+        self.assertTrue(kwargs["error_text"].startswith("authoring_result_json_missing_keys"))
+
+    @patch("app.services.skill_run_service._update_run_failed")
+    @patch("app.services.skill_run_service._update_run_success")
+    @patch("app.services.skill_run_service.get_conn")
+    @patch("app.services.skill_run_service.execute")
+    @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-auth-2")
+    @patch("app.services.general_task_service._build_skill_runtime_tools", return_value=([], {}, []))
+    @patch("app.services.general_task_service._build_file_role_context", return_value={})
+    def test_no_tools_valid_output_streams_after_validation(
+        self,
+        _mock_frc,
+        _mock_tools,
+        _mock_uuid,
+        _mock_now,
+        _mock_execute,
+        mock_get_conn,
+        mock_update_success,
+        mock_update_failed,
+    ):
+        mock_get_conn.return_value = nullcontext(MagicMock())
+        valid = '{"summary": "s", "decisions": [], "action_items": []}'
+
+        async def _fake_stream(**_kwargs):
+            yield SimpleNamespace(type="text", data=valid[:20])
+            yield SimpleNamespace(type="text", data=valid[20:])
+
+        with patch("app.llm.chat_stream.stream_chat_completion", _fake_stream):
+            run_id, chunks = self._run(self._authoring_version())
+
+        streamed = "".join(chunks)
+        self.assertIn("summary", streamed)
+        self.assertIn("action_items", streamed)
+        self.assertTrue(any('"finishReason": "stop"' in chunk for chunk in chunks))
+        mock_update_success.assert_called_once_with("run-auth-2", None, runtime_mode="default")
+        mock_update_failed.assert_not_called()
+
+    @patch("app.services.skill_run_service._update_run_failed")
+    @patch("app.services.skill_run_service._update_run_success")
+    @patch("app.services.skill_run_service.get_conn")
+    @patch("app.services.skill_run_service.execute")
+    @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-auth-3")
+    @patch("app.services.general_task_service._execute_default")
+    @patch("app.services.general_task_service._build_skill_runtime_tools")
+    @patch("app.services.general_task_service._build_file_role_context", return_value={})
+    def test_with_tools_invalid_output_fails(
+        self,
+        _mock_frc,
+        mock_tools,
+        mock_execute_default,
+        _mock_uuid,
+        _mock_now,
+        _mock_execute,
+        mock_get_conn,
+        mock_update_success,
+        mock_update_failed,
+    ):
+        mock_get_conn.return_value = nullcontext(MagicMock())
+        mock_tools.return_value = ([{"name": "search_skill_kb"}], {}, [])
+        mock_execute_default.return_value = {"output": '{"摘要": "x"}'}
+
+        run_id, chunks = self._run(self._authoring_version())
+
+        self.assertEqual(run_id, "run-auth-3")
+        self.assertFalse(any(chunk.startswith("0:") for chunk in chunks))
+        self.assertTrue(any('"finishReason": "error"' in chunk for chunk in chunks))
+        mock_update_success.assert_not_called()
+        self.assertEqual(mock_update_failed.call_args.kwargs["error_stage"], "execution")
+
+    @patch("app.services.skill_run_service._update_run_failed")
+    @patch("app.services.skill_run_service._update_run_success")
+    @patch("app.services.skill_run_service.get_conn")
+    @patch("app.services.skill_run_service.execute")
+    @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-auth-4")
+    @patch("app.services.skill_run_service._has_deep_agent_resources", return_value=True)
+    @patch("app.services.general_agent_runtime_service.freeze_bound_files_snapshot", return_value={})
+    @patch("app.services.general_agent_runtime_service.resolve_bound_files", return_value=[{"file_id": "f1"}])
+    @patch("app.services.general_task_service._execute_deep_agent")
+    @patch("app.services.general_task_service._build_file_role_context", return_value={})
+    def test_deep_agent_invalid_output_fails(
+        self,
+        _mock_frc,
+        mock_deep_agent,
+        _mock_resolve_files,
+        _mock_freeze,
+        _mock_resources,
+        _mock_uuid,
+        _mock_now,
+        _mock_execute,
+        mock_get_conn,
+        mock_update_success,
+        mock_update_failed,
+    ):
+        mock_get_conn.return_value = nullcontext(MagicMock())
+        mock_deep_agent.return_value = {"output": '{"摘要": "x"}'}
+        version = self._authoring_version("deep_agent")
+        version["runtime_status"] = "ready"
+
+        run_id, chunks = self._run(version)
+
+        self.assertEqual(run_id, "run-auth-4")
+        self.assertFalse(any(chunk.startswith("0:") for chunk in chunks))
+        self.assertTrue(any('"finishReason": "error"' in chunk for chunk in chunks))
+        mock_update_success.assert_not_called()
+        self.assertEqual(mock_update_failed.call_args.kwargs["error_stage"], "execution")
+
+
 class TestSkillRunApiVisibility(unittest.TestCase):
     def setUp(self):
         from app.api.deps import get_current_user, get_db
@@ -690,3 +891,115 @@ class TestBatchRunSummary(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSavedVersionPreviewProjection(unittest.TestCase):
+    """`GET /skill-editor/previews/{run_id}` is the only reader for studio_eval.
+
+    `/general-tasks/{run_id}` reads production_skill_runs_view, whose definition
+    filters `run_purpose = 'production_review'`, so preview runs 404 there and
+    TestRunner could never read status/error/knowledge_grounding.
+    """
+
+    def _row(self, **overrides):
+        row = {
+            "run_id": "run-preview-1",
+            "skill_id": "sk-1",
+            "skill_version_id": "v-1",
+            "user_id": _TEST_USER_ID,
+            "status": "failed",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "code_block_v1",
+            "run_purpose": "studio_eval",
+            "output": "raw output",
+            "error_text": "authoring_result_json_missing_keys:summary",
+            "error_stage": "execution",
+            "output_artifacts_json": json.dumps([{"name": "a.md"}]),
+            "warnings_json": json.dumps(["w1"]),
+            "workflow_trace_json": None,
+            "agent_trace_json": None,
+            "trace_json": json.dumps({
+                "trace_version": "phase1",
+                "agent_trace": {"steps": []},
+                "knowledge_grounding": {
+                    "status": "used",
+                    "scope": "skill_kb",
+                    "sources": [{
+                        "source_ref": "s1",
+                        "source_kind": "kb",
+                        "document_id": "d1",
+                        "document_name": "指南",
+                        "chunk_id": "c1",
+                        "page_no": 3,
+                        "locator_kind": "chunk",
+                        "excerpt": "片段",
+                        "usage": "citation",
+                        "runtime_owner": "general_prompt",
+                        "origin_run_id": "run-preview-1",
+                    }],
+                },
+            }),
+            "trace_version": "phase1",
+            "started_at": "2026-04-01T00:00:00Z",
+            "ended_at": "2026-04-01T00:00:05Z",
+            "duration_ms": 5000,
+            "created_at": "2026-04-01T00:00:00Z",
+            "cancel_requested_at": None,
+        }
+        row.update(overrides)
+        return row
+
+    def _project(self, row, *, user_id=_TEST_USER_ID, is_admin=False):
+        from app.api.v1 import skill_test
+
+        with patch.object(skill_test, "fetch_one", return_value=row):
+            return skill_test._project_saved_version_preview(
+                MagicMock(), "run-preview-1", user_id=user_id, is_admin=is_admin
+            )
+
+    def test_projects_fields_test_runner_needs(self):
+        payload = self._project(self._row())
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["run_purpose"], "studio_eval")
+        self.assertEqual(payload["error_text"], "authoring_result_json_missing_keys:summary")
+        self.assertEqual(payload["error_stage"], "execution")
+        self.assertEqual(payload["warnings"], ["w1"])
+        self.assertEqual(payload["artifacts"], [{"name": "a.md"}])
+        self.assertEqual(payload["trace"], {"steps": []})
+        self.assertEqual(payload["duration_ms"], 5000)
+        self.assertIn("knowledge_grounding", payload)
+        self.assertEqual(payload["knowledge_grounding"]["sources"][0]["document_id"], "d1")
+
+    def test_rejects_production_review_runs(self):
+        from fastapi import HTTPException
+
+        with self.assertRaises(HTTPException) as ctx:
+            self._project(self._row(run_purpose="production_review"))
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_rejects_other_users_but_allows_admin(self):
+        from fastapi import HTTPException
+
+        with self.assertRaises(HTTPException) as ctx:
+            self._project(self._row(), user_id="someone-else")
+        self.assertEqual(ctx.exception.status_code, 404)
+        payload = self._project(self._row(), user_id="someone-else", is_admin=True)
+        self.assertEqual(payload["run_id"], "run-preview-1")
+
+    def test_missing_run_is_404(self):
+        from fastapi import HTTPException
+
+        with self.assertRaises(HTTPException):
+            self._project(None)
+
+    def test_unverified_grounding_is_dropped_and_internals_are_not_leaked(self):
+        row = self._row(trace_json=json.dumps({
+            "agent_trace": None,
+            "knowledge_grounding": {"sources": [{"document_id": "d1"}]},
+        }))
+        payload = self._project(row)
+        # The existing validator rejects an incomplete source rather than
+        # presenting it as a real citation.
+        self.assertNotIn("knowledge_grounding", payload)
+        for leaked in ("user_id", "skill_snapshot_json", "bound_files_snapshot_json", "inputs_json"):
+            self.assertNotIn(leaked, payload)

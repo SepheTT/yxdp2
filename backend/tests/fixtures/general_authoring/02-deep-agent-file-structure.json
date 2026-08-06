@@ -1,0 +1,7 @@
+{
+  "fixture_id": "deep_agent_file_structure",
+  "object_type": "skill",
+  "description": "创建一个读取用户运行时上传文件并生成结构化 JSON 摘要的 Skill。任务需要在隔离沙箱内执行最小脚本，禁止网络和密钥。输出必须包含 summary 和 items。",
+  "resource_requirements": [],
+  "expected": {"runtime_mode": "deep_agent", "result_kind": "json", "required_keys": ["summary", "items"]}
+}

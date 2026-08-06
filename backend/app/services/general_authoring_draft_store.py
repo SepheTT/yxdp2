@@ -1,0 +1,655 @@
+from __future__ import annotations
+
+import json
+import logging
+import time
+from typing import Any, Callable
+
+from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+AUTHORING_DRAFT_TTL_SECONDS = 24 * 60 * 60
+AUTHORING_APPLY_LEASE_SECONDS = 120
+AUTHORING_SESSION_TTL_SECONDS = 24 * 60 * 60
+AUTHORING_MAX_CONVERSATION_ENTRIES = 40
+AUTHORING_MAX_TURNS = 20
+AUTHORING_MAX_MESSAGE_CHARS = 8000
+
+
+class DraftStoreUnavailable(RuntimeError):
+    pass
+
+
+class DraftNotFound(ValueError):
+    pass
+
+
+class DraftAccessDenied(ValueError):
+    pass
+
+
+class DraftConflict(ValueError):
+    pass
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def _loads(raw: Any) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8")
+    try:
+        value = json.loads(str(raw))
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _dumps(value: dict[str, Any]) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _editor_url_for(object_type: str, skill_id: str, version_id: str) -> str:
+    """Single source for the post-Apply deep link (see general_authoring_service)."""
+    from app.services.general_authoring_service import _editor_url
+
+    return _editor_url(object_type, skill_id, version_id)
+
+
+class GeneralAuthoringDraftStore:
+    """Owner-scoped Redis store for transient authoring state.
+
+    No prompt or secret is logged.  All updates that depend on a prior state or
+    revision use WATCH/MULTI so concurrent tabs cannot silently overwrite each
+    other.
+    """
+
+    def __init__(self, client: Any | None = None) -> None:
+        self._client = client
+
+    def _redis(self) -> Any:
+        if self._client is not None:
+            return self._client
+        try:
+            import redis
+
+            self._client = redis.Redis.from_url(
+                get_settings().redis_url,
+                decode_responses=True,
+                socket_connect_timeout=1.5,
+                socket_timeout=2.0,
+            )
+            return self._client
+        except Exception as exc:  # noqa: BLE001
+            raise DraftStoreUnavailable("draft_store_unavailable") from exc
+
+    @staticmethod
+    def request_key(user_id: str, request_id: str) -> str:
+        return f"yxdp2:general-authoring:request:{user_id}:{request_id}"
+
+    @staticmethod
+    def draft_key(draft_id: str) -> str:
+        return f"yxdp2:general-authoring:draft:{draft_id}"
+
+    def ping(self) -> None:
+        try:
+            self._redis().ping()
+        except Exception as exc:  # noqa: BLE001
+            raise DraftStoreUnavailable("draft_store_unavailable") from exc
+
+    def _read(self, key: str) -> dict[str, Any] | None:
+        try:
+            return _loads(self._redis().get(key))
+        except Exception as exc:  # noqa: BLE001
+            raise DraftStoreUnavailable("draft_store_unavailable") from exc
+
+    def create_request(self, *, user_id: str, request_id: str, object_type: str) -> dict[str, Any]:
+        key = self.request_key(user_id, request_id)
+        payload = {
+            "request_id": request_id,
+            "owner_user_id": user_id,
+            "object_type": object_type,
+            "state": "generating",
+            "draft_id": None,
+            "reason_code": None,
+            "updated_at": _now_ms(),
+        }
+        try:
+            created = self._redis().set(key, _dumps(payload), ex=AUTHORING_DRAFT_TTL_SECONDS, nx=True)
+        except Exception as exc:  # noqa: BLE001
+            raise DraftStoreUnavailable("draft_store_unavailable") from exc
+        if not created:
+            existing = self._read(key)
+            if existing is None:
+                raise DraftConflict("request_conflict")
+            if str(existing.get("object_type") or "") != object_type:
+                raise DraftConflict("request_object_type_conflict")
+            return existing
+        return payload
+
+    def get_request(self, *, user_id: str, request_id: str) -> dict[str, Any]:
+        payload = self._read(self.request_key(user_id, request_id))
+        if payload is None:
+            raise DraftNotFound("request_not_found")
+        return payload
+
+    def _watch_update(
+        self,
+        *,
+        key: str,
+        mutate: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> dict[str, Any]:
+        client = self._redis()
+        try:
+            from redis.exceptions import WatchError
+        except Exception:  # pragma: no cover - redis dependency is required in production
+            WatchError = RuntimeError  # type: ignore[assignment,misc]
+        for _ in range(4):
+            try:
+                with client.pipeline() as pipe:
+                    pipe.watch(key)
+                    current = _loads(pipe.get(key))
+                    if current is None:
+                        raise DraftNotFound("draft_not_found")
+                    updated = mutate(dict(current))
+                    updated["updated_at"] = _now_ms()
+                    pipe.multi()
+                    pipe.set(key, _dumps(updated), ex=AUTHORING_DRAFT_TTL_SECONDS)
+                    pipe.execute()
+                    return updated
+            except (DraftNotFound, DraftAccessDenied, DraftConflict):
+                raise
+            except WatchError:
+                continue
+            except Exception as exc:  # noqa: BLE001
+                raise DraftStoreUnavailable("draft_store_unavailable") from exc
+        raise DraftConflict("concurrent_update")
+
+    def complete_request(
+        self,
+        *,
+        user_id: str,
+        request_id: str,
+        draft: dict[str, Any],
+    ) -> dict[str, Any]:
+        request_key = self.request_key(user_id, request_id)
+        draft_key = self.draft_key(str(draft["draft_id"]))
+        client = self._redis()
+        try:
+            from redis.exceptions import WatchError
+        except Exception:  # pragma: no cover
+            WatchError = RuntimeError  # type: ignore[assignment,misc]
+        for _ in range(4):
+            try:
+                with client.pipeline() as pipe:
+                    pipe.watch(request_key, draft_key)
+                    request = _loads(pipe.get(request_key))
+                    if request is None:
+                        raise DraftNotFound("request_not_found")
+                    if request.get("state") != "generating":
+                        raise DraftConflict(str(request.get("state") or "request_not_generating"))
+                    if pipe.get(draft_key) is not None:
+                        raise DraftConflict("draft_id_conflict")
+                    now = _now_ms()
+                    stored_draft = {
+                        **draft,
+                        "owner_user_id": user_id,
+                        "state": "generated",
+                        "revision": 1,
+                        "created_at": now,
+                        "updated_at": now,
+                    }
+                    stored_request = {
+                        **request,
+                        "state": "generated",
+                        "draft_id": draft["draft_id"],
+                        "reason_code": None,
+                        "updated_at": now,
+                    }
+                    pipe.multi()
+                    pipe.set(draft_key, _dumps(stored_draft), ex=AUTHORING_DRAFT_TTL_SECONDS)
+                    pipe.set(request_key, _dumps(stored_request), ex=AUTHORING_DRAFT_TTL_SECONDS)
+                    pipe.execute()
+                    return stored_draft
+            except (DraftNotFound, DraftAccessDenied, DraftConflict):
+                raise
+            except WatchError:
+                continue
+            except Exception as exc:  # noqa: BLE001
+                raise DraftStoreUnavailable("draft_store_unavailable") from exc
+        raise DraftConflict("concurrent_update")
+
+    def fail_request(self, *, user_id: str, request_id: str, reason_code: str) -> dict[str, Any]:
+        key = self.request_key(user_id, request_id)
+
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if current.get("state") == "cancelled":
+                return current
+            if current.get("state") != "generating":
+                raise DraftConflict("request_not_generating")
+            current.update({"state": "failed", "reason_code": reason_code})
+            return current
+
+        return self._watch_update(key=key, mutate=mutate)
+
+    def cancel_request(self, *, user_id: str, request_id: str) -> dict[str, Any]:
+        key = self.request_key(user_id, request_id)
+
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if current.get("state") in {"cancelled", "failed"}:
+                return current
+            if current.get("state") != "generating":
+                raise DraftConflict("request_not_cancellable")
+            current.update({"state": "cancelled", "reason_code": "cancelled_by_user"})
+            return current
+
+        return self._watch_update(key=key, mutate=mutate)
+
+    def get_draft(self, *, user_id: str, draft_id: str) -> dict[str, Any]:
+        payload = self._read(self.draft_key(draft_id))
+        if payload is None:
+            raise DraftNotFound("draft_not_found")
+        if str(payload.get("owner_user_id") or "") != user_id:
+            raise DraftAccessDenied("draft_access_denied")
+        return payload
+
+    def update_draft(
+        self,
+        *,
+        user_id: str,
+        draft_id: str,
+        revision: int,
+        patch: dict[str, Any],
+    ) -> dict[str, Any]:
+        key = self.draft_key(draft_id)
+
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if current.get("owner_user_id") != user_id:
+                raise DraftAccessDenied("draft_access_denied")
+            if current.get("state") != "generated":
+                raise DraftConflict("draft_not_editable")
+            if int(current.get("revision") or 0) != revision:
+                raise DraftConflict("revision_conflict")
+            current.update(patch)
+            current["revision"] = revision + 1
+            return current
+
+        return self._watch_update(key=key, mutate=mutate)
+
+    def discard_draft(self, *, user_id: str, draft_id: str, revision: int) -> dict[str, Any]:
+        key = self.draft_key(draft_id)
+
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if current.get("owner_user_id") != user_id:
+                raise DraftAccessDenied("draft_access_denied")
+            if int(current.get("revision") or 0) != revision:
+                raise DraftConflict("revision_conflict")
+            if current.get("state") == "discarded":
+                return current
+            if current.get("state") != "generated":
+                raise DraftConflict("draft_not_discardable")
+            current["state"] = "discarded"
+            current["revision"] = revision + 1
+            return current
+
+        return self._watch_update(key=key, mutate=mutate)
+
+    def acquire_apply(self, *, user_id: str, draft_id: str, revision: int) -> dict[str, Any]:
+        key = self.draft_key(draft_id)
+
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if current.get("owner_user_id") != user_id:
+                raise DraftAccessDenied("draft_access_denied")
+            if int(current.get("revision") or 0) != revision:
+                raise DraftConflict("revision_conflict")
+            state = str(current.get("state") or "")
+            lease_expires = int(current.get("apply_lease_expires_at") or 0)
+            if state == "applying" and lease_expires > _now_ms():
+                raise DraftConflict("apply_in_progress")
+            if state not in {"generated", "failed", "applying"}:
+                raise DraftConflict("draft_not_applicable")
+            current["state"] = "applying"
+            current["apply_lease_expires_at"] = _now_ms() + AUTHORING_APPLY_LEASE_SECONDS * 1000
+            current["revision"] = revision + 1
+            current["reason_code"] = None
+            return current
+
+        return self._watch_update(key=key, mutate=mutate)
+
+    def finish_apply(
+        self,
+        *,
+        user_id: str,
+        draft_id: str,
+        skill_id: str,
+        version_id: str,
+    ) -> dict[str, Any]:
+        key = self.draft_key(draft_id)
+
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if current.get("owner_user_id") != user_id:
+                raise DraftAccessDenied("draft_access_denied")
+            if current.get("state") not in {"applying", "applied_unpublished"}:
+                raise DraftConflict("draft_not_applying")
+            current.update({
+                "state": "applied_unpublished",
+                "skill_id": skill_id,
+                "version_id": version_id,
+                "skill_version_id": version_id,
+                # Same contract as the session Apply: the link must resolve to the
+                # exact Version, otherwise the editor opens the published row.
+                "editor_url": _editor_url_for(
+                    str(current.get("object_type") or ""), skill_id, version_id
+                ),
+                "apply_lease_expires_at": None,
+                "reason_code": None,
+            })
+            return current
+
+        return self._watch_update(key=key, mutate=mutate)
+
+    def fail_apply(self, *, user_id: str, draft_id: str, reason_code: str) -> dict[str, Any]:
+        key = self.draft_key(draft_id)
+
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if current.get("owner_user_id") != user_id:
+                raise DraftAccessDenied("draft_access_denied")
+            if current.get("state") != "applying":
+                return current
+            current.update({
+                "state": "generated",
+                "reason_code": reason_code,
+                "apply_lease_expires_at": None,
+            })
+            return current
+
+        return self._watch_update(key=key, mutate=mutate)
+
+    # ------------------------------------------------------------------
+    # general_authoring_session_v2
+    #
+    # One store owns every transient authoring write.  Chat turns, manual
+    # candidate submits (right column / canvas), undo and apply all go through
+    # the same WATCH/MULTI revision commit, so no surface can hold a second
+    # private copy of the draft.
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def session_key(session_id: str) -> str:
+        return f"yxdp2:general-authoring:session:{session_id}"
+
+    @staticmethod
+    def session_request_key(user_id: str, request_id: str) -> str:
+        return f"yxdp2:general-authoring:session-request:{user_id}:{request_id}"
+
+    def create_session(self, *, user_id: str, request_id: str, session: dict[str, Any]) -> dict[str, Any]:
+        """Create a session, or return the existing one for a repeated request_id."""
+        request_key = self.session_request_key(user_id, request_id)
+        session_id = str(session["session_id"])
+        client = self._redis()
+        try:
+            created = client.set(request_key, session_id, ex=AUTHORING_SESSION_TTL_SECONDS, nx=True)
+        except Exception as exc:  # noqa: BLE001
+            raise DraftStoreUnavailable("draft_store_unavailable") from exc
+        if not created:
+            existing_id = client.get(request_key)
+            existing = self._read(self.session_key(str(existing_id or "")))
+            if existing is None:
+                raise DraftConflict("request_conflict")
+            if existing.get("object_type") != session.get("object_type") or existing.get(
+                "operation"
+            ) != session.get("operation"):
+                raise DraftConflict("request_conflict")
+            return existing
+        payload = {**session, "owner_user_id": user_id, "created_at": _now_ms(), "updated_at": _now_ms()}
+        try:
+            client.set(self.session_key(session_id), _dumps(payload), ex=AUTHORING_SESSION_TTL_SECONDS)
+        except Exception as exc:  # noqa: BLE001
+            raise DraftStoreUnavailable("draft_store_unavailable") from exc
+        return payload
+
+    def get_session(self, *, user_id: str, session_id: str) -> dict[str, Any]:
+        payload = self._read(self.session_key(session_id))
+        if payload is None:
+            raise DraftNotFound("session_expired")
+        if payload.get("owner_user_id") != user_id:
+            raise DraftAccessDenied("resource_access_denied")
+        return payload
+
+    def _session_update(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        mutate: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> dict[str, Any]:
+        def guarded(current: dict[str, Any]) -> dict[str, Any]:
+            if current.get("owner_user_id") != user_id:
+                raise DraftAccessDenied("resource_access_denied")
+            return mutate(current)
+
+        try:
+            return self._watch_update(key=self.session_key(session_id), mutate=guarded)
+        except DraftNotFound:
+            raise DraftNotFound("session_expired") from None
+
+    def begin_turn(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        turn_id: str,
+        expected_revision: int,
+    ) -> dict[str, Any]:
+        """Take the single turn lease.  Concurrent turns on one session get 409."""
+
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            state = str(current.get("state") or "")
+            active = current.get("active_turn") if isinstance(current.get("active_turn"), dict) else None
+            if active and str(active.get("turn_id") or "") == turn_id and active.get("state") == "running":
+                raise DraftConflict("turn_in_progress")
+            if state == "modifying":
+                raise DraftConflict("turn_in_progress")
+            if state == "applying":
+                raise DraftConflict("apply_in_progress")
+            if state in {"discarded", "applied_unpublished"}:
+                raise DraftConflict("request_conflict")
+            if int(current.get("revision") or 0) != int(expected_revision):
+                raise DraftConflict("revision_conflict")
+            current["state"] = "modifying"
+            current["active_turn"] = {
+                "turn_id": turn_id,
+                "expected_revision": int(expected_revision),
+                "state": "running",
+                "reason_code": None,
+                "started_at": _now_ms(),
+            }
+            return current
+
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
+    def commit_turn(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        turn_id: str,
+        expected_revision: int,
+        candidate: dict[str, Any],
+        diff: dict[str, Any],
+        validation: dict[str, Any],
+        conversation_entries: list[dict[str, Any]] | None = None,
+        provenance: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Atomically promote a validated candidate to the new current revision."""
+
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            active = current.get("active_turn") if isinstance(current.get("active_turn"), dict) else {}
+            # A late model response must never overwrite a cancelled turn or a
+            # revision that moved on while it was in flight.
+            if str(active.get("turn_id") or "") != turn_id or active.get("state") != "running":
+                raise DraftConflict("cancelled_by_user")
+            if int(current.get("revision") or 0) != int(expected_revision):
+                raise DraftConflict("revision_conflict")
+            current["previous_valid_snapshot"] = current.get("current_valid_snapshot")
+            current["current_valid_snapshot"] = candidate
+            current["revision"] = int(expected_revision) + 1
+            current["last_diff"] = diff
+            current["validation"] = validation
+            current["state"] = "ready"
+            current["active_turn"] = {**active, "state": "succeeded", "reason_code": None}
+            if conversation_entries:
+                conversation = current.get("conversation") if isinstance(current.get("conversation"), list) else []
+                current["conversation"] = (conversation + conversation_entries)[-AUTHORING_MAX_CONVERSATION_ENTRIES:]
+            if provenance:
+                current["authoring_model_provenance"] = provenance
+            return current
+
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
+    def fail_turn(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        turn_id: str,
+        reason_code: str,
+        validation: dict[str, Any] | None = None,
+        conversation_entries: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Discard the whole candidate; current revision and snapshot stay put."""
+
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            active = current.get("active_turn") if isinstance(current.get("active_turn"), dict) else {}
+            if str(active.get("turn_id") or "") != turn_id:
+                return current
+            if active.get("state") == "cancelled":
+                # Keep the user-visible cancellation reason.
+                current["state"] = "ready"
+                return current
+            current["state"] = "ready"
+            current["active_turn"] = {**active, "state": "failed", "reason_code": reason_code}
+            # A failed round must never change the Apply eligibility of the last
+            # valid snapshot: its own validation stays authoritative.  Round
+            # blocking is carried by active_turn.reason_code instead.  Only a
+            # session that has no valid snapshot yet records this round's blocking.
+            if validation is not None and current.get("current_valid_snapshot") is None:
+                current["validation"] = validation
+            if conversation_entries:
+                conversation = current.get("conversation") if isinstance(current.get("conversation"), list) else []
+                current["conversation"] = (conversation + conversation_entries)[-AUTHORING_MAX_CONVERSATION_ENTRIES:]
+            return current
+
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
+    def cancel_turn(self, *, user_id: str, session_id: str, turn_id: str) -> dict[str, Any]:
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            active = current.get("active_turn") if isinstance(current.get("active_turn"), dict) else {}
+            if str(active.get("turn_id") or "") != turn_id:
+                raise DraftConflict("request_conflict")
+            if active.get("state") != "running":
+                return current
+            current["active_turn"] = {**active, "state": "cancelled", "reason_code": "cancelled_by_user"}
+            current["state"] = "ready"
+            return current
+
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
+    def undo_session(self, *, user_id: str, session_id: str, expected_revision: int) -> dict[str, Any]:
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if str(current.get("state") or "") != "ready":
+                raise DraftConflict("turn_in_progress")
+            if int(current.get("revision") or 0) != int(expected_revision):
+                raise DraftConflict("revision_conflict")
+            previous = current.get("previous_valid_snapshot")
+            if previous is None:
+                raise DraftConflict("candidate_invalid")
+            current["current_valid_snapshot"] = previous
+            current["previous_valid_snapshot"] = None
+            current["revision"] = int(expected_revision) + 1
+            current["last_diff"] = {"kind": "undo", "entries": []}
+            return current
+
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
+    def discard_session(self, *, user_id: str, session_id: str, expected_revision: int) -> dict[str, Any]:
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if str(current.get("state") or "") == "applied_unpublished":
+                raise DraftConflict("request_conflict")
+            if int(current.get("revision") or 0) != int(expected_revision):
+                raise DraftConflict("revision_conflict")
+            current["state"] = "discarded"
+            current["current_valid_snapshot"] = None
+            current["previous_valid_snapshot"] = None
+            return current
+
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
+    def acquire_session_apply(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        expected_revision: int,
+        apply_request_id: str,
+    ) -> dict[str, Any]:
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            state = str(current.get("state") or "")
+            if state == "applied_unpublished":
+                return current
+            if state == "modifying":
+                raise DraftConflict("turn_in_progress")
+            if state == "discarded":
+                raise DraftConflict("request_conflict")
+            lease_expires = int(current.get("apply_lease_expires_at") or 0)
+            if state == "applying" and lease_expires > _now_ms():
+                raise DraftConflict("apply_in_progress")
+            if int(current.get("revision") or 0) != int(expected_revision):
+                raise DraftConflict("revision_conflict")
+            if current.get("current_valid_snapshot") is None:
+                raise DraftConflict("candidate_invalid")
+            current["state"] = "applying"
+            current["apply_request_id"] = apply_request_id
+            current["apply_lease_expires_at"] = _now_ms() + AUTHORING_APPLY_LEASE_SECONDS * 1000
+            return current
+
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
+    def finish_session_apply(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        skill_id: str,
+        version_id: str,
+        editor_url: str,
+    ) -> dict[str, Any]:
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            current.update({
+                "state": "applied_unpublished",
+                "apply_result": {
+                    "skill_id": skill_id,
+                    "skill_version_id": version_id,
+                    "editor_url": editor_url,
+                },
+                "apply_lease_expires_at": None,
+            })
+            return current
+
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)
+
+    def fail_session_apply(self, *, user_id: str, session_id: str, reason_code: str) -> dict[str, Any]:
+        def mutate(current: dict[str, Any]) -> dict[str, Any]:
+            if str(current.get("state") or "") != "applying":
+                return current
+            current["state"] = "ready"
+            current["apply_lease_expires_at"] = None
+            validation = current.get("validation") if isinstance(current.get("validation"), dict) else {}
+            current["validation"] = {**validation, "blocking": [reason_code]}
+            return current
+
+        return self._session_update(user_id=user_id, session_id=session_id, mutate=mutate)

@@ -97,6 +97,153 @@ def _loads_jsonish_object(text: str) -> dict[str, Any]:
     raise json.JSONDecodeError("No JSON object found", content, 0)
 
 
+def _expand_local_json_schema_refs(
+    value: Any,
+    *,
+    definitions: dict[str, Any],
+    resolving: frozenset[str] = frozenset(),
+) -> Any:
+    """Expand local Pydantic refs and collapse nullable unions for tool APIs.
+
+    The current gateway serializes an object-valued property as a JSON string
+    when its tool schema is expressed as ``anyOf[$ref, null]``. Authoring
+    already models optional fields by omission, so an equivalent inline,
+    non-null property schema is both narrower for generation and still checked
+    by the original Pydantic model after the response returns.
+    """
+    if isinstance(value, list):
+        return [
+            _expand_local_json_schema_refs(
+                item,
+                definitions=definitions,
+                resolving=resolving,
+            )
+            for item in value
+        ]
+    if not isinstance(value, dict):
+        return value
+
+    ref = value.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/$defs/"):
+        name = ref.rsplit("/", 1)[-1]
+        if name in resolving or name not in definitions:
+            raise ValueError(f"unsupported recursive or missing JSON schema ref: {ref}")
+        expanded = _expand_local_json_schema_refs(
+            definitions[name],
+            definitions=definitions,
+            resolving=resolving | {name},
+        )
+        if not isinstance(expanded, dict):
+            raise ValueError(f"JSON schema ref is not an object: {ref}")
+        siblings = {
+            key: item
+            for key, item in value.items()
+            if key not in {"$ref", "default"}
+        }
+        return {
+            **expanded,
+            **_expand_local_json_schema_refs(
+                siblings,
+                definitions=definitions,
+                resolving=resolving,
+            ),
+        }
+
+    expanded = {
+        key: _expand_local_json_schema_refs(
+            item,
+            definitions=definitions,
+            resolving=resolving,
+        )
+        for key, item in value.items()
+        if key not in {"$defs", "default"}
+    }
+    any_of = expanded.get("anyOf")
+    if isinstance(any_of, list):
+        non_null = [
+            item
+            for item in any_of
+            if not (isinstance(item, dict) and item.get("type") == "null")
+        ]
+        if len(any_of) == 2 and len(non_null) == 1 and isinstance(non_null[0], dict):
+            metadata = {key: item for key, item in expanded.items() if key != "anyOf"}
+            return {**non_null[0], **metadata}
+    return expanded
+
+
+def _general_authoring_tool_schema(
+    schema: dict[str, Any],
+    *,
+    object_type: str,
+) -> dict[str, Any]:
+    if object_type not in {"skill", "workflow"}:
+        raise ValueError("general authoring object_type must be skill or workflow")
+    definitions = schema.get("$defs") if isinstance(schema.get("$defs"), dict) else {}
+    expanded = _expand_local_json_schema_refs(schema, definitions=definitions)
+    if not isinstance(expanded, dict) or not isinstance(expanded.get("properties"), dict):
+        raise ValueError("general authoring JSON schema is invalid")
+
+    properties = dict(expanded["properties"])
+    selected_spec = "skill_spec" if object_type == "skill" else "workflow_spec"
+    properties.pop("workflow_spec" if object_type == "skill" else "skill_spec", None)
+    object_type_schema = dict(properties.get("object_type") or {})
+    object_type_schema["const"] = object_type
+    object_type_schema["enum"] = [object_type]
+    properties["object_type"] = object_type_schema
+    expanded["properties"] = properties
+    required = [str(item) for item in expanded.get("required") or []]
+    if selected_spec not in required:
+        required.append(selected_spec)
+    expanded["required"] = [
+        item for item in required if item in properties
+    ]
+    return expanded
+
+
+def _workflow_node_builder_tool_schema(node_type: str) -> dict[str, Any]:
+    """Return one concrete node-data schema instead of an object union.
+
+    The current OpenAI-compatible gateway serializes object-valued ``anyOf``
+    properties as JSON strings.  The host already knows the planner node type,
+    so exposing only that type's contract is both narrower and transport-safe.
+    """
+    from app.schemas.general_authoring import (
+        WorkflowConditionNodeData,
+        WorkflowKnowledgeNodeData,
+        WorkflowLlmNodeData,
+        WorkflowOutputNodeData,
+        WorkflowSkillNodeData,
+        WorkflowStartNodeData,
+    )
+
+    data_models = {
+        "start_input": WorkflowStartNodeData,
+        "knowledge_retrieval": WorkflowKnowledgeNodeData,
+        "llm": WorkflowLlmNodeData,
+        "skill": WorkflowSkillNodeData,
+        "condition": WorkflowConditionNodeData,
+        "output": WorkflowOutputNodeData,
+    }
+    model = data_models.get(str(node_type or ""))
+    if model is None:
+        raise ValueError("unsupported workflow node builder type")
+    raw_data_schema = model.model_json_schema()
+    data_schema = _expand_local_json_schema_refs(
+        raw_data_schema,
+        definitions=raw_data_schema.get("$defs") if isinstance(raw_data_schema.get("$defs"), dict) else {},
+    )
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "client_ref": {"type": "string", "minLength": 1, "maxLength": 64},
+            "type": {"type": "string", "const": node_type, "enum": [node_type]},
+            "data": data_schema,
+        },
+        "required": ["client_ref", "type", "data"],
+    }
+
+
 def _task_max_tokens(task_name: str, default_value: int) -> int:
     # Some structured extraction tasks intentionally need more completion space
     # than the global default. Treat these as explicit per-task budgets rather
@@ -106,6 +253,7 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "chart_qc_0603_fact_extractor": 3000,
         "chart_qc_0603_review": 5000,
         "document_rag_answerability_v2": 2400,
+        "general_capability_authoring_v1": 8000,
     }
     if task_name in explicit_budgets:
         return max(200, explicit_budgets[task_name])
@@ -346,6 +494,255 @@ class LLMClient:
             meta["validation_error"] = validation_error
         return parsed, meta
 
+    def chat_tools_exact(
+        self,
+        *,
+        task_name: str,
+        resolved: ResolvedProvider,
+        messages: List[Dict[str, Any]],
+        tools: List[Dict[str, Any]],
+        source_context: dict[str, Any] | None = None,
+        deterministic: bool = True,
+    ) -> dict[str, Any]:
+        """Run one authoring tool-loop round against one pre-resolved route.
+
+        This is deliberately a single model round-trip: the loop, the budget and
+        the candidate mutations are owned by the authoring service, never by the
+        model.  There is no mock mode and no fallback route -- an authoring call
+        that cannot reach its exact strong model must fail closed rather than
+        silently produce a weak draft.
+        """
+        if resolved is None or resolved.task_name != task_name:
+            raise ProviderNotConfigured("exact_resolved_provider_required")
+        controls = _generation_controls(self.settings, deterministic=deterministic)
+        max_tokens = _task_max_tokens(task_name, self.settings.llm_max_tokens)
+        payload: Dict[str, Any] = {
+            "model": resolved.model_name,
+            "messages": messages,
+            "temperature": controls["temperature"],
+            "top_p": controls["top_p"],
+            "max_tokens": max_tokens,
+            "tools": tools,
+            "tool_choice": "auto",
+        }
+        if controls.get("seed") is not None:
+            payload["seed"] = controls["seed"]
+        qwen36_mode, qwen36_source = get_effective_qwen36_thinking_mode(settings=self.settings)
+        if is_qwen36_model(str(payload["model"])):
+            # Same gateway constraint as the structured path: thinking mode must
+            # be off before the provider accepts function tools reliably.
+            qwen36_mode = "disabled"
+            qwen36_source = "authoring_tool_loop"
+        apply_llm_request_options(
+            payload,
+            model_name=str(payload["model"]),
+            qwen36_thinking_mode=qwen36_mode,
+            reasoning_split=self.settings.llm_reasoning_split,
+            legacy_enable_thinking=getattr(self.settings, "llm_enable_thinking", False),
+        )
+        if is_qwen36_model(str(payload["model"])):
+            payload["enable_thinking"] = False
+        qwen36_meta = qwen36_thinking_metadata(
+            model_name=str(payload["model"]),
+            qwen36_thinking_mode=qwen36_mode,
+            qwen36_thinking_source=qwen36_source,
+        )
+        api_base = resolved.api_base
+        assert_model_allowed(payload.get("model"), where=f"llm request (task={task_name!r})")
+        assert_api_base_allowed(api_base, where=f"llm request (task={task_name!r})")
+        url = _chat_completions_url(api_base)
+        logical_call_id = f"llml_{hashlib.sha256((task_name + str(time.time_ns())).encode()).hexdigest()[:24]}"
+        source = source_context or {"source_kind": "unknown", "source_id": f"synthetic:{logical_call_id}"}
+        request_hash = hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        attempts = max(1, self.settings.llm_retry_attempts + 1)
+        body: Dict[str, Any] = {}
+        last_error: Optional[Exception] = None
+        for attempt in range(attempts):
+            started = time.monotonic()
+            status_code: int | None = None
+            usage: dict[str, Any] = {}
+            try:
+                resp = self._http.post(url, json=payload, headers={"Authorization": f"Bearer {resolved.api_key}"})
+                status_code = resp.status_code
+                resp.raise_for_status()
+                body = resp.json()
+                usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+                last_error = None
+            except (
+                httpx.TimeoutException,
+                httpx.ConnectError,
+                httpx.RemoteProtocolError,
+                httpx.ReadError,
+            ) as exc:
+                last_error = exc
+            except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code
+                if exc.response.status_code < 500:
+                    self._record_attempt_audit(
+                        source=source,
+                        resolved=resolved,
+                        task_name=task_name,
+                        logical_call_id=logical_call_id,
+                        retry_index=attempt,
+                        request_hash=request_hash,
+                        status_code=status_code,
+                        elapsed_ms=int((time.monotonic() - started) * 1000),
+                        usage=usage,
+                        error=exc,
+                        api_base=api_base,
+                        model_name=payload["model"],
+                        generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta},
+                        force_audit=True,
+                    )
+                    raise
+                last_error = exc
+            self._record_attempt_audit(
+                source=source,
+                resolved=resolved,
+                task_name=task_name,
+                logical_call_id=logical_call_id,
+                retry_index=attempt,
+                request_hash=request_hash,
+                status_code=status_code,
+                elapsed_ms=int((time.monotonic() - started) * 1000),
+                usage=usage,
+                error=last_error,
+                api_base=api_base,
+                model_name=payload["model"],
+                generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta},
+                force_audit=True,
+            )
+            if last_error is None:
+                break
+            if attempt >= attempts - 1:
+                break
+            backoff = max(0.2, self.settings.llm_retry_backoff_seconds) * float(attempt + 1)
+            time.sleep(min(backoff, 4.0))
+        if last_error is not None:
+            raise last_error
+        message = body.get("choices", [{}])[0].get("message", {})
+        raw_calls = message.get("tool_calls") or []
+        calls: List[dict[str, Any]] = []
+        for call in raw_calls:
+            if not isinstance(call, dict):
+                continue
+            function = call.get("function") if isinstance(call.get("function"), dict) else {}
+            calls.append({
+                "id": str(call.get("id") or ""),
+                "name": str(function.get("name") or ""),
+                "arguments": function.get("arguments"),
+            })
+        return {
+            "content": message.get("content"),
+            "tool_calls": calls,
+            "raw_tool_calls": raw_calls,
+        }
+
+    def call_structured_exact(
+        self,
+        *,
+        task_name: str,
+        context: Dict[str, Any],
+        output_model: Type[BaseModel],
+        resolved: ResolvedProvider,
+        temperature: float | None = None,
+        seed: int | None = None,
+        top_p: float | None = None,
+        deterministic: bool = False,
+        source_context: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Call one pre-resolved route with no mock or schema fallback.
+
+        The caller owns exact-route resolution.  Any transport, JSON or Pydantic
+        error is returned to the authoring API instead of being replaced with a
+        plausible-looking draft.
+        """
+        if resolved is None or resolved.task_name != task_name:
+            raise ProviderNotConfigured("exact_resolved_provider_required")
+        system_prompt = load_prompt("system", "base")
+        task_prompt = load_prompt("tasks", task_name)
+        template_prompt = load_prompt("templates", "json_output")
+        response_json_schema = output_model.model_json_schema()
+        structured_tool_name: str | None = None
+        if task_name == "general_capability_authoring_v1":
+            # The authoring route serves three different output contracts.  Only the
+            # full draft gets the draft-specific schema narrowing and tool name; the
+            # Workflow Planner / Node Builder must keep their own schemas intact.
+            from app.schemas.general_authoring import (
+                GeneralAuthoringModelDraft,
+                WorkflowNodeBuildResult,
+                WorkflowPlan,
+            )
+
+            if output_model is GeneralAuthoringModelDraft:
+                response_json_schema = _general_authoring_tool_schema(
+                    response_json_schema,
+                    object_type=str(context.get("object_type") or ""),
+                )
+            elif output_model is WorkflowPlan:
+                structured_tool_name = "submit_workflow_plan_v1"
+            elif output_model is WorkflowNodeBuildResult:
+                structured_tool_name = "submit_workflow_node_v1"
+                node = context.get("node") if isinstance(context.get("node"), dict) else {}
+                response_json_schema = _workflow_node_builder_tool_schema(str(node.get("type") or ""))
+            else:
+                raise ProviderNotConfigured("unsupported_authoring_output_model")
+        prompt_bundle = {
+            "system": system_prompt,
+            "task": task_prompt,
+            "template": template_prompt,
+            "context": context,
+            "allowed_tools": [],
+            "response_json_schema": response_json_schema,
+        }
+        prompt_hash = hashlib.sha256(
+            json.dumps(prompt_bundle, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        controls = _generation_controls(
+            self.settings,
+            deterministic=deterministic,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
+        )
+        raw, tool_calls, reasoning_details = self._remote_response(
+            task_name=task_name,
+            context=context,
+            output_model=output_model,
+            response_json_schema=response_json_schema,
+            system_prompt=system_prompt,
+            task_prompt=task_prompt,
+            template_prompt=template_prompt,
+            allowed_tools=[],
+            resolved=resolved,
+            source_context=source_context or infer_source_context(context),
+            generation_controls=controls,
+            force_audit=True,
+            structured_tool_name_override=structured_tool_name,
+        )
+        parsed = output_model.model_validate(raw).model_dump(by_alias=True)
+        return parsed, {
+            "task": task_name,
+            "model_name": resolved.model_name,
+            "model_id": resolved.model_id,
+            "model_alias": resolved.model_alias,
+            "provider_id": resolved.provider_id,
+            "config_version": resolved.config_version,
+            "prompt_hash": prompt_hash,
+            "tool_calls": tool_calls,
+            "reasoning_details": reasoning_details,
+            "llm_mode": "remote_exact",
+            "llm_generation_params": {
+                "temperature": controls["temperature"],
+                "top_p": controls["top_p"],
+                "seed": controls["seed"],
+                "deterministic": controls["deterministic"],
+                "max_tokens": _task_max_tokens(task_name, self.settings.llm_max_tokens),
+            },
+        }
+
     def _remote_response(
         self,
         *,
@@ -361,6 +758,8 @@ class LLMClient:
         resolved: ResolvedProvider | None = None,
         source_context: dict[str, Any] | None = None,
         generation_controls: dict[str, Any] | None = None,
+        force_audit: bool = False,
+        structured_tool_name_override: str | None = None,
     ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
@@ -399,20 +798,39 @@ class LLMClient:
         ):
             effective_response_schema = output_model.model_json_schema()
         if effective_response_schema is not None:
-            structured_output_tool_name = "submit_default_agent_kb_decision_v2"
+            if structured_tool_name_override:
+                # Workflow Planner / Node Builder share the authoring route but have
+                # their own output contracts; naming them "draft" would tell the model
+                # to submit a whole draft instead.
+                structured_output_tool_name = structured_tool_name_override
+                structured_output_description = (
+                    "必须调用此函数提交本阶段的结构化结果；"
+                    "函数参数根对象就是结果本身，禁止包裹 draft/result/data；"
+                    "不要在普通 content 中回答，参数必须严格满足给定 schema。"
+                )
+            elif task_name == "general_capability_authoring_v1":
+                structured_output_tool_name = "submit_general_authoring_draft_v1"
+                structured_output_description = (
+                    "必须调用此函数提交通用 Skill 或 Workflow 草稿；"
+                    "函数参数根对象就是草稿，禁止包裹 draft/result/data；"
+                    "不要在普通 content 中回答，参数必须严格满足给定 schema。"
+                )
+            else:
+                structured_output_tool_name = "submit_default_agent_kb_decision_v2"
+                structured_output_description = (
+                    "必须调用此函数提交 Default Agent KB v2 的唯一结构化证据判定；"
+                    "不要在普通 content 中回答，参数必须严格满足给定 schema。"
+                )
             tools.append({
                 "type": "function",
                 "function": {
                     "name": structured_output_tool_name,
-                    "description": (
-                        "必须调用此函数提交 Default Agent KB v2 的唯一结构化证据判定；"
-                        "不要在普通 content 中回答，参数必须严格满足给定 schema。"
-                    ),
+                    "description": structured_output_description,
                     "parameters": effective_response_schema,
                 },
             })
             payload["messages"][0]["content"] += (
-                "\n\n你必须调用 submit_default_agent_kb_decision_v2 函数提交结果；"
+                f"\n\n你必须调用 {structured_output_tool_name} 函数提交结果；"
                 "不要在普通消息 content 中输出答案。"
             )
             payload.pop("response_format", None)
@@ -420,13 +838,22 @@ class LLMClient:
             payload["seed"] = controls["seed"]
         if tools:
             payload["tools"] = tools
+            model_name = str(payload["model"] or "").strip().lower().rsplit("/", 1)[-1]
+            # This provider exposes deepseek-v4-flash in thinking mode. It
+            # accepts schema tools but rejects a directed function choice, so
+            # keep the tool mandatory in the prompt and validate the returned
+            # payload strictly while using the provider-supported auto mode.
+            deepseek_structured_auto = (
+                structured_output_tool_name is not None
+                and model_name == "deepseek-v4-flash"
+            )
             payload["tool_choice"] = (
-                {
+                "auto"
+                if deepseek_structured_auto or not structured_output_tool_name
+                else {
                     "type": "function",
                     "function": {"name": structured_output_tool_name},
                 }
-                if structured_output_tool_name
-                else "auto"
             )
         qwen36_mode, qwen36_source = get_effective_qwen36_thinking_mode(settings=self.settings)
         if structured_output_tool_name and is_qwen36_model(str(payload["model"])):
@@ -496,6 +923,7 @@ class LLMClient:
                     api_base=api_base,
                     model_name=payload["model"],
                     generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta},
+                    force_audit=force_audit,
                 )
                 last_error = None
                 break
@@ -520,6 +948,7 @@ class LLMClient:
                     api_base=api_base,
                     model_name=payload["model"],
                     generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta},
+                    force_audit=force_audit,
                 )
                 if attempt >= attempts - 1:
                     break
@@ -541,6 +970,7 @@ class LLMClient:
                     api_base=api_base,
                     model_name=payload["model"],
                     generation_controls={**controls, "max_tokens": max_tokens, **qwen36_meta},
+                    force_audit=force_audit,
                 )
                 if exc.response.status_code >= 500:
                     last_error = exc
@@ -612,8 +1042,12 @@ class LLMClient:
         api_base: str,
         model_name: str,
         generation_controls: dict[str, Any],
+        force_audit: bool = False,
     ) -> None:
-        if resolved is None or getattr(self.settings, "model_registry_enabled", "false") != "true":
+        if resolved is None or (
+            not force_audit
+            and getattr(self.settings, "model_registry_enabled", "false") != "true"
+        ):
             return
         source_kind = str(source.get("source_kind") or "unknown")
         try:

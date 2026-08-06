@@ -405,6 +405,7 @@ def materialize_local_skill_package(
     package_id: str,
     owner_user_id: str,
     is_admin: bool = False,
+    creation_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     item = get_skill_package(
         conn,
@@ -491,6 +492,24 @@ def materialize_local_skill_package(
         "agent_policy": agent_policy,
         "version_label": f"package-{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
     })
+    if creation_overrides is not None:
+        allowed_creation_overrides = {
+            "skill_code",
+            "skill_name",
+            "clinical_intent",
+            "runtime_mode",
+            "execution_protocol",
+            "agent_policy",
+            "input_schema",
+            "output_schema",
+            "authoring_meta",
+        }
+        unknown = set(creation_overrides) - allowed_creation_overrides
+        if unknown:
+            raise ValueError(
+                f"unsupported local package creation overrides: {sorted(unknown)}"
+            )
+        overrides.update(creation_overrides)
 
     # ECL: item["manifest"] is only a summary (drops evidence_convergence); re-parse the
     # persisted skill.pkg.json so runtime declarations survive the local-upload path.
@@ -514,6 +533,16 @@ def materialize_local_skill_package(
                     runtime_mode=runtime_mode,
                     execution_protocol=execution_protocol,
                 )
+
+    # Internal authoring may deliberately pin the generated package to a safer
+    # host-owned runtime policy.  Recompute the local variables used by the
+    # version metadata update so they match the values passed to creation.
+    runtime_mode = validate_runtime_override(str(overrides.get("runtime_mode") or runtime_mode), None)
+    execution_protocol = str(overrides.get("execution_protocol") or execution_protocol)
+    if runtime_mode != "deep_agent" or execution_protocol not in {"code_block_v1", "tool_runtime_v1"}:
+        execution_protocol = "code_block_v1"
+    agent_policy = overrides.get("agent_policy") if isinstance(overrides.get("agent_policy"), dict) else agent_policy
+    assert_network_policy_edit_allowed(agent_policy, caller_is_admin=is_admin)
 
     result = create_skill_from_markdown(
         conn,

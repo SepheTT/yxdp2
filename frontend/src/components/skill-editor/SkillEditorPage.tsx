@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -145,6 +146,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const allowHistoryLeaveRef = useRef(false);
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [versions, setVersions] = useState<SkillVersion[]>([]);
+  const router = useRouter();
   const [selectedVersionId, setSelectedVersionId] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -209,9 +211,12 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         setSkillScope(skillData.skill_scope === "general" ? "general" : "case");
         setCapabilityType(skillData.capability_type ?? "");
 
-        const targetVersion = nextVersionId
-          ? versionList.find((v) => v.skill_version_id === nextVersionId)
-          : versionList.find((v) => v.is_published) ?? versionList[0];
+        // A requested version wins, but an unknown/invisible one falls back to
+        // the historical default instead of blanking the editor.
+        const targetVersion =
+          (nextVersionId ? versionList.find((v) => v.skill_version_id === nextVersionId) : undefined)
+          ?? versionList.find((v) => v.is_published)
+          ?? versionList[0];
 
         if (targetVersion) {
           setSelectedVersionId(targetVersion.skill_version_id);
@@ -235,11 +240,15 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     [skillId, dispatch]
   );
 
+  // Apply deep-links to the exact new unpublished Version; without honouring it
+  // the editor would open (and Preview) the published row instead.
+  const requestedVersionId = searchParams.get("version_id");
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadData(requestedVersionId ?? undefined);
+  }, [loadData, requestedVersionId]);
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+  const [testTarget, setTestTarget] = useState<"draft" | "saved_version">("draft");
   const skillOverview = useMemo(
     () => (skill ? skillVersionToOverview(skill, selectedVersion ?? null) : null),
     [skill, selectedVersion],
@@ -561,6 +570,28 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const isMedicalStrict = skill?.execution_profile === "medical_strict";
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
 
+  // Explicit test target. The default always stays "the content in the editor":
+  // running the *saved* version goes through the real runtime owner and would
+  // silently ignore unsaved edits, so it must be a deliberate choice and never
+  // inferred from the presence of a skill/version id.
+  // Gated on the *saved* version's runtime, never the unsaved draft's: the run
+  // executes the persisted row, so an edited-but-unsaved runtime_mode must not
+  // decide whether this target is offered.
+  const savedVersionRunAvailable = Boolean(
+    isGeneralFlexible
+    && selectedVersion
+    && ["default", "deep_agent"].includes(String(selectedVersion?.runtime_mode ?? "default")),
+  );
+  const useSavedVersionRun = savedVersionRunAvailable && testTarget === "saved_version";
+  // Same reason for the form: a saved-version run must be filled in with the
+  // saved input contract, or unsaved field edits would build a request the
+  // persisted version cannot accept.
+  const previewFields = useSavedVersionRun ? baselineDraft.input_schema : draft.input_schema;
+  useEffect(() => {
+    // A version switch must not carry a saved-version selection to another row.
+    setTestTarget("draft");
+  }, [selectedVersionId]);
+
   function confirmVersionSwitch() {
     if (!pendingVersionId) {
       setVersionSwitchConfirmOpen(false);
@@ -749,6 +780,30 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 <div className="mt-1 text-xs text-muted-foreground">
                   右侧面板可以直接试跑当前草稿。
                 </div>
+                {skill.execution_profile === "general_flexible" &&
+                ["default", "deep_agent"].includes(String(draft.runtime_mode ?? "default")) &&
+                selectedVersion ? (
+                  <Button
+                    className="mt-3 w-full"
+                    size="sm"
+                    variant="outline"
+                    disabled={hasUnsavedDraftChanges}
+                    title={
+                      hasUnsavedDraftChanges
+                        ? "请先保存或放弃当前未保存修改，再用对话修改"
+                        : "以当前选中版本为基线开始对话；应用更改只会创建新的未发布版本"
+                    }
+                    onClick={() =>
+                      router.push(
+                        `/skill-studio/ai-create?mode=revise&object_type=skill&skill_id=${encodeURIComponent(
+                          skill.skill_id,
+                        )}&version_id=${encodeURIComponent(selectedVersion.skill_version_id)}`,
+                      )
+                    }
+                  >
+                    用对话修改
+                  </Button>
+                ) : null}
               </div>
               <div className="rounded-lg border border-success-border bg-success-bg px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">
@@ -1160,7 +1215,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   </CardHeader>
                   <CardContent>
                     <FormPreview
-                      fields={draft.input_schema}
+                      fields={previewFields}
                       values={previewValues}
                       onChange={setPreviewValues}
                     />
@@ -1363,12 +1418,42 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     <CardTitle className="text-sm">测试运行</CardTitle>
                   </CardHeader>
                   <CardContent>
+                    {savedVersionRunAvailable ? (
+                      <div className="mb-3 space-y-2" data-testid="skill-test-target">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs text-muted-foreground">测试目标</span>
+                          <Button
+                            size="sm"
+                            variant={useSavedVersionRun ? "outline" : "default"}
+                            onClick={() => setTestTarget("draft")}
+                          >
+                            当前编辑内容
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={useSavedVersionRun ? "default" : "outline"}
+                            onClick={() => setTestTarget("saved_version")}
+                          >
+                            已保存版本（真实 Runtime）
+                          </Button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {useSavedVersionRun
+                            ? `按真实运行时运行已保存版本 ${selectedVersion?.version_label ?? selectedVersionId}${
+                                hasUnsavedDraftChanges ? "；编辑区里未保存的修改不包含在这次运行中" : ""
+                              }。答案确实用到知识库时才会展示来源。`
+                            : "试跑编辑区当前内容，不加载运行时工具与知识库，也不写入运行记录。"}
+                        </p>
+                      </div>
+                    ) : null}
                     <TestRunner
+                      key={useSavedVersionRun ? `saved:${selectedVersionId}` : "draft"}
                       promptTemplate={draft.prompt_template}
                       inputs={previewValues}
                       modelConfig={draft.model_config}
                       skillId={skillId}
                       skillVersionId={selectedVersionId}
+                      savedVersionPreview={useSavedVersionRun}
                       runtimeMode={draft.runtime_mode ?? "default"}
                       executionProtocol={
                         (draft.execution_protocol === "tool_runtime_v1"
