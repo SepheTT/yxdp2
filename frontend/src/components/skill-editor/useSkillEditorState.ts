@@ -37,6 +37,11 @@ type Action =
   | { type: "SET_AUTHORING_META"; payload: EditorDraft["authoring_meta"] }
   | { type: "SET_RULES"; payload: RuleTemplate[] }
   | { type: "SET_RISK_MAPPING"; payload: Record<string, unknown>[] }
+  // Managed external operations are version-owned capability: they live in
+  // skill_config and therefore ride along with the ordinary create-version
+  // flow, which is what makes an edit to a published Skill produce a new
+  // unpublished version instead of rewriting the published one.
+  | { type: "SET_EXTERNAL_OPERATIONS"; payload: Array<{ connection_id: string; operation_id: string }> }
   | { type: "LOAD_FROM_VERSION"; payload: SkillVersion }
   | { type: "SET_CLINICAL_INTENT"; payload: string }
   | { type: "SET_CONTRAINDICATION"; payload: string }
@@ -427,6 +432,12 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
 
     case "SET_RISK_MAPPING":
       return { ...state, risk_mapping_rules: action.payload };
+
+    case "SET_EXTERNAL_OPERATIONS":
+      return {
+        ...state,
+        _rawSkillConfig: { ...state._rawSkillConfig, external_operations: action.payload },
+      };
 
     case "LOAD_FROM_VERSION":
       return versionToEditorDraft(action.payload);

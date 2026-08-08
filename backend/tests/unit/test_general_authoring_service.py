@@ -395,8 +395,11 @@ class TestApplyBoundaryValidation(unittest.TestCase):
             "skill_spec": _default_model_draft()["skill_spec"],
             "environment_requirements": [],
         }
+        # A revise commits its Version on the existing Skill, so the replay
+        # lookup is the revise-side one; the create-side stable skill_code could
+        # never find such a Version.
         with patch(
-            "app.services.general_authoring_service._find_existing_apply",
+            "app.services.general_authoring_service._find_existing_revise_apply",
             return_value={"skill_id": "skill-1", "version_id": "version-2"},
         ):
             result = apply_session_candidate(

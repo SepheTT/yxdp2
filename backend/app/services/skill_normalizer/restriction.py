@@ -417,6 +417,16 @@ def resolve_alert(
                 user_id=resolved_by,
                 is_admin=True,
             )
+            from app.services.skill_service import assert_workflow_v2_publish_route
+
+            # Promotion sets is_published directly, so a V2 Workflow must still
+            # satisfy the same saved-version test proof here.
+            assert_workflow_v2_publish_route(
+                conn,
+                skill_id=skill_id,
+                version_id=switched_to_version_id,
+                caller="alert_promote_to_published",
+            )
             execute(
                 conn,
                 "UPDATE skill_versions SET is_published = 1 WHERE skill_version_id = %s",

@@ -10,7 +10,7 @@
  * session API so chat and the canvas share one revision.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +24,13 @@ import {
 } from "@/lib/api";
 
 import {
+  authoringCollectionBlockers,
+  describeAuthoringCollection,
+} from "./authoring-collection-selection";
+import {
+  authoringBlockingEntries,
+  describeAuthoringDiffEntry,
+  describeResourceRole,
   authoringPrimaryActionLabels,
   authoringTurnNotice,
   canApplyAuthoringSession,
@@ -37,7 +44,20 @@ export type AuthoringSessionPanelProps = {
   onSessionChange: (session: GeneralAuthoringSession) => void;
   onApplied?: (session: GeneralAuthoringSession) => void;
   onDiscarded?: () => void;
-  renderCandidate?: (session: GeneralAuthoringSession) => React.ReactNode;
+  /**
+   * The candidate view.
+   *
+   * It is handed `onDirtyChange` because the panel owns Apply: a draft the user
+   * has edited on screen but not committed must not be applied, and only the
+   * candidate view knows that it has such an edit.
+   */
+  renderCandidate?: (
+    session: GeneralAuthoringSession,
+    api: {
+      onDirtyChange: (dirty: boolean) => void;
+      onApplyBlockerChange: (reason: string | null) => void;
+    },
+  ) => React.ReactNode;
 };
 
 function newId(prefix: string): string {
@@ -58,6 +78,36 @@ export function AuthoringSessionPanel({
   const [busy, setBusy] = useState<"turn" | "undo" | "apply" | "discard" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
+  /**
+   * Whether the candidate view is showing an edit it has not committed.
+   *
+   * Apply sends `session.revision`, so applying while this is true would create
+   * the object from the *previous* candidate and silently drop what the user is
+   * looking at — while the page moved on to 「已应用 · 未发布」.
+   */
+  const [candidateDirty, setCandidateDirty] = useState(false);
+  /**
+   * A reason Apply must not run that the *server session* cannot know.
+   *
+   * Kept apart from `candidateDirty` on purpose: the operation catalog being
+   * unread is not an unsaved edit, and telling the user to save a draft they
+   * never touched sends them looking in the wrong place. The server's own Apply
+   * gate is unchanged and still has the last word.
+   */
+  const [candidateApplyBlocker, setCandidateApplyBlocker] = useState<string | null>(null);
+
+  // Defence in depth: a new session, a new revision or a switch between object
+  // types must never carry the previous candidate's dirty flag. The candidate
+  // view reports `false` on the same transitions; this makes the panel safe even
+  // if a future view forgets to.
+  //
+  // The catalog blocker is deliberately *not* reset here. It is derived state,
+  // recomputed and re-reported by the candidate view on every relevant change
+  // (and cleared by its unmount), so zeroing it from the parent would only
+  // clobber the report the child just made — child effects run first.
+  useEffect(() => {
+    setCandidateDirty(false);
+  }, [session.session_id, session.revision, session.object_type]);
 
   const labels = useMemo(() => authoringPrimaryActionLabels(session.operation), [session.operation]);
   const view = useMemo(
@@ -75,7 +125,8 @@ export function AuthoringSessionPanel({
     [session],
   );
   const notice = useMemo(() => authoringTurnNotice(view), [view]);
-  const applyEnabled = canApplyAuthoringSession(view, busy !== null);
+  const applyEnabled =
+    canApplyAuthoringSession(view, busy !== null) && !candidateDirty && !candidateApplyBlocker;
   const undoEnabled = canUndoAuthoringSession(view, busy !== null);
 
   const guard = useCallback(
@@ -135,7 +186,11 @@ export function AuthoringSessionPanel({
     if (next) onDiscarded?.();
   }, [guard, onDiscarded, session.revision, session.session_id]);
 
-  const blocking = session.validation?.blocking ?? [];
+  const blocking = authoringBlockingEntries(session.validation?.blocking);
+  const collections = session.collections ?? [];
+  // The validator says *what* is wrong ("还在建立索引"); this says *which* folder,
+  // which is the part the author needs in order to go fix it.
+  const collectionBlockers = authoringCollectionBlockers(collections);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
@@ -178,7 +233,7 @@ export function AuthoringSessionPanel({
             className="h-20 w-full resize-none rounded-md border border-input bg-background px-3 py-2 text-sm"
             value={message}
             maxLength={8000}
-            placeholder="例如：把检索结果接到判断节点；或者把输出改成 JSON"
+            placeholder="例如：把找到的资料接到判断这一步；或者把最后的结果改成分项列出"
             onChange={(event) => setMessage(event.target.value)}
             disabled={busy !== null || session.state !== "ready"}
           />
@@ -199,22 +254,31 @@ export function AuthoringSessionPanel({
         <header className="space-y-1 border-b border-border px-4 py-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-medium">
-              {session.object_type === "workflow" ? "当前 Workflow 草稿" : "当前 Skill 草稿"}
+              {session.object_type === "workflow" ? "当前流程草稿" : "当前能力草稿"}
             </h3>
+            {/* 修订号 is an internal counter; the user only needs to know whether
+                this round has been applied and that nothing is published yet. */}
             <span className="text-xs text-muted-foreground" data-testid="authoring-revision">
-              修订 {session.revision} · {session.state === "applied_unpublished" ? "已应用 · 未发布" : "未应用 · 未发布"}
+              {session.state === "applied_unpublished" ? "已应用 · 未发布" : "未应用 · 未发布"}
             </span>
           </div>
           {session.base ? (
             <p className="text-xs text-muted-foreground" data-testid="authoring-baseline">
-              基线版本：{session.base.skill_name || session.base.skill_id} · {session.base.version_id}
+              {/* The internal version id is used to locate the object, never
+                  shown; the name and its publish state are what a user needs. */}
+              基于：{session.base.skill_name || "当前草稿"}
               {session.base.was_active_published ? "（当前发布版本）" : "（未发布版本）"}
             </p>
           ) : null}
         </header>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3">
-          {renderCandidate ? renderCandidate(session) : null}
+          {renderCandidate
+            ? renderCandidate(session, {
+              onDirtyChange: setCandidateDirty,
+              onApplyBlockerChange: setCandidateApplyBlocker,
+            })
+            : null}
 
           <div>
             <h4 className="text-xs font-medium text-muted-foreground">本轮变更</h4>
@@ -225,8 +289,9 @@ export function AuthoringSessionPanel({
               <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
                 {session.last_diff.entries.slice(0, 12).map((entry, index) => (
                   <li key={`${entry.kind}-${entry.path}-${index}`}>
-                    {entry.kind} · {entry.path}
-                    {entry.change ? ` · ${entry.change}` : ""}
+                    {/* Business wording only: the raw diff kind and the internal
+                        path are used to locate the change, not to describe it. */}
+                    {describeAuthoringDiffEntry(entry)}
                   </li>
                 ))}
               </ul>
@@ -237,11 +302,11 @@ export function AuthoringSessionPanel({
             <h4 className="text-xs font-medium text-muted-foreground">文件与知识</h4>
             {session.resource_mode === "inherited_readonly" ? (
               <p className="mt-1 text-xs text-muted-foreground" data-testid="authoring-resource-mode">
-                继承当前 Skill 资源（只读）。资源是 Skill 级绑定，如需不同资源请新建 Skill / Workflow，
-                以免改变正在发布的版本。
+                沿用这个能力已经绑定的文件和知识（只读）。绑定属于整个能力，需要换一套资料时请新建一个能力或流程，
+                以免影响正在使用的版本。
               </p>
             ) : (
-              <p className="mt-1 text-xs text-muted-foreground">新建场景可在描述步骤调整绑定计划。</p>
+              <p className="mt-1 text-xs text-muted-foreground">新建时可以在描述这一步里调整要用哪些资料。</p>
             )}
             <ul className="mt-2 space-y-1 text-xs">
               {session.resources.length === 0 ? (
@@ -249,27 +314,62 @@ export function AuthoringSessionPanel({
               ) : (
                 session.resources.map((item, index) => (
                   <li key={`${item.file_id ?? item.doc_id ?? index}`}>
-                    {item.display_name || item.doc_id || item.file_id} · {item.role}
-                    {item.searchable === false ? " · 未完成索引" : ""}
+                    {/* An id is a last resort only when the resource has no
+                        readable name at all. */}
+                    {item.display_name || "未命名资料"} · {describeResourceRole(item.role)}
+                    {item.searchable === false ? " · 还在建立索引" : ""}
                   </li>
                 ))
               )}
             </ul>
+            {/* 资料库 is a whole-folder scope, so it is listed apart from the
+                individually attached files rather than mixed in with them. Name,
+                usability and document count are all the host's own facts, and
+                the wording says *when* the folder is captured: applying freezes
+                the documents that are readable then, not the folder itself. */}
+            {collections.length > 0 ? (
+              <>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  应用这一版时，会把下面资料库里当时可用的文档整批纳入检索
+                </p>
+                <ul className="mt-1 space-y-1 text-xs" data-testid="authoring-collections">
+                  {collections.map((item, index) => (
+                    <li
+                      key={`${item.collection_id || index}`}
+                      className={item.ready === false ? "text-destructive" : undefined}
+                      data-collection-ready={item.ready === false ? "false" : "true"}
+                    >
+                      {describeAuthoringCollection(item)}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
           </div>
 
           <div>
             <h4 className="text-xs font-medium text-muted-foreground">验证</h4>
             {blocking.length === 0 ? (
               <p className="mt-1 text-xs text-muted-foreground" data-testid="authoring-validation">
-                结构校验通过。应用前尚未真实运行。
+                流程检查通过。应用前还没有真正运行过。
               </p>
             ) : (
               <ul className="mt-1 space-y-1 text-xs text-destructive" data-testid="authoring-validation">
                 {blocking.map((item, index) => (
-                  <li key={`${item}-${index}`}>{generalAuthoringSessionReasonMessage(item)}</li>
+                  <li key={`${item.code}-${index}`}>{item.message}</li>
                 ))}
               </ul>
             )}
+            {blocking.length > 0 && collectionBlockers.length > 0 ? (
+              <ul
+                className="mt-1 space-y-1 text-xs text-muted-foreground"
+                data-testid="authoring-collection-blockers"
+              >
+                {collectionBlockers.map((item, index) => (
+                  <li key={`${item.collection_id}-${index}`}>{item.message}</li>
+                ))}
+              </ul>
+            ) : null}
           </div>
         </div>
 
@@ -277,6 +377,16 @@ export function AuthoringSessionPanel({
           {session.runtime_model_ready === false ? (
             <p className="text-xs text-destructive" data-testid="authoring-runtime-blocked">
               运行模型未配置，暂时无法应用。请先在模型配置中启用运行模型。
+            </p>
+          ) : null}
+          {candidateDirty ? (
+            <p className="text-xs text-amber-700" data-testid="authoring-apply-dirty">
+              画布上还有没保存的修改。先点「保存到草稿」，校验通过后才能应用。
+            </p>
+          ) : null}
+          {candidateApplyBlocker ? (
+            <p className="text-xs text-amber-700" data-testid="authoring-apply-blocked">
+              {candidateApplyBlocker}
             </p>
           ) : null}
           {labels.note ? (

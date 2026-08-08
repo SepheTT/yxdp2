@@ -162,6 +162,22 @@ def normalize_skill_config(
         "empty_state_hint": str(raw_ui_manifest.get("empty_state_hint") or "").strip(),
     }
 
+    # Managed external operations are a controlled field, not free passthrough:
+    # only deduplicated {connection_id, operation_id} references survive. Live
+    # existence / status / readiness is resolved separately against the single
+    # connection owner at create, test, publish and run time.
+    from app.services.managed_external_connection_service import (
+        ManagedConnectionError,
+        normalize_external_operation_bindings,
+    )
+
+    try:
+        external_operations = normalize_external_operation_bindings(data.get("external_operations"))
+    except ManagedConnectionError as exc:
+        if strict:
+            raise ValueError(f"{exc.code}: {exc.message}") from exc
+        external_operations = []
+
     passthrough = {
         key: value
         for key, value in data.items()
@@ -177,11 +193,13 @@ def normalize_skill_config(
             "evidence_policy",
             "ui_manifest",
             "launch_contract",
+            "external_operations",
         }
     }
 
     return {
         **passthrough,
+        "external_operations": external_operations,
         "launch_contract": dict(launch_contract) if launch_contract else {},
         "clinical_domains": clinical_domains,
         "required_case_views": required_case_views,

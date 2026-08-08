@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, fetch_one, loads_json
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json
 from app.llm.client import LLMClient
 from app.schemas.general_authoring import (
     GeneralAuthoringModelDraft,
@@ -171,6 +171,53 @@ def _resolve_resources(
             "readable": True,
             "index_status": row.get("index_status"),
             "searchable": searchable,
+        })
+    return resolved
+
+
+def _resolve_collections(
+    conn,
+    *,
+    collections: list[dict[str, Any]],
+    user_id: str,
+    is_admin: bool,
+) -> list[dict[str, Any]]:
+    """Authorise picked 资料库 folders through the existing folder ACL owner.
+
+    Visibility is decided by ``library_folder_service.list_folders`` — the same
+    owner the library UI uses — and readiness by the M3 dependency resolver that
+    will freeze the scope.  A folder that is not visible is refused outright; a
+    visible folder that is not retrievable yet is kept with its stable reason so
+    the author sees why, and the compiler blocks Apply with the same code.
+    """
+    from app.services.general_workflow_v2_service import workflow_v2_collection_readiness
+    from app.services.library_folder_service import list_folders
+
+    if not collections:
+        return []
+    visible = {
+        str(folder.get("folder_id")): folder
+        for folder in list_folders(conn, user_id=user_id, is_admin=is_admin)
+        if folder.get("folder_id")
+    }
+    resolved: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for entry in collections:
+        collection_id = str(entry.get("collection_id") or "").strip()
+        folder = visible.get(collection_id)
+        if not collection_id or folder is None:
+            raise ValueError("resource_not_accessible")
+        if collection_id in seen:
+            continue
+        seen.add(collection_id)
+        readiness = workflow_v2_collection_readiness(
+            conn, collection_id=collection_id, user_id=user_id, is_admin=is_admin
+        )
+        resolved.append({
+            "collection_id": collection_id,
+            "display_name": str(folder.get("folder_name") or ""),
+            "editable": True,
+            **readiness,
         })
     return resolved
 
@@ -458,6 +505,48 @@ def _find_existing_apply(conn, *, draft_id: str, user_id: str) -> dict[str, str]
     return {"skill_id": str(row["skill_id"]), "version_id": str(row["skill_version_id"])}
 
 
+def _find_existing_revise_apply(
+    conn, *, draft_id: str, skill_id: str, user_id: str, is_admin: bool = False
+) -> dict[str, str] | None:
+    """The Version an interrupted *revise* Apply already committed, if any.
+
+    A revise never creates a Skill, so the create-side stable ``skill_code`` can
+    never find it.  Without this, an Apply that committed the Version and then
+    lost the Redis ``finish`` would create a second Version on replay.  The
+    Version's own ``authoring_meta`` already records the session that produced
+    it, so the exact row is identifiable without a new table or a new column.
+
+    The owner predicate mirrors ``project_baseline_snapshot``: an admin may
+    revise a Skill they do not own, so keying the replay lookup on ownership
+    alone would make every admin retry create a second Version.  A plain member
+    still only ever sees their own Skill, and the exact session id is what
+    actually identifies the row either way.
+    """
+    if not draft_id or not skill_id:
+        return None
+    owner_clause = "" if is_admin else "\n          AND COALESCE(s.owner_user_id, s.updated_by) = %s"
+    params: tuple[Any, ...] = (skill_id,) if is_admin else (skill_id, user_id)
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT sv.skill_id, sv.skill_version_id, sv.authoring_meta_json
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s{owner_clause}
+        ORDER BY sv.created_at ASC, sv.skill_version_id ASC
+        """,
+        params,
+    )
+    for row in rows or []:
+        meta = loads_json(row.get("authoring_meta_json"), {})
+        if not isinstance(meta, dict):
+            continue
+        if meta.get("general_authoring_session_id") != draft_id:
+            continue
+        return {"skill_id": str(row["skill_id"]), "version_id": str(row["skill_version_id"])}
+    return None
+
+
 def _input_schema(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
         return {
@@ -579,6 +668,20 @@ def _bind_resources(conn, *, skill_id: str, draft: dict[str, Any], user_id: str,
             raise ValueError("resource_not_ready")
 
 
+def _draft_external_operations(draft: dict[str, Any]) -> list[dict[str, str]]:
+    """The managed binding this draft carries, normalized to ids only.
+
+    Validity is not decided here: `create_skill_version` (and, for the package
+    path, `set_version_external_operations`) re-resolves every id against the
+    live connection owner and re-derives runtime eligibility, so a stale or
+    forged entry fails there rather than being written.
+    """
+
+    from app.services.general_authoring_session_service import candidate_external_operations
+
+    return candidate_external_operations(draft)
+
+
 def _apply_default_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin: bool) -> dict[str, str]:
     from app.services.skill_service import create_skill_version
 
@@ -593,7 +696,10 @@ def _apply_default_skill(conn, *, draft: dict[str, Any], user_id: str, is_admin:
             "logic_notes": spec.get("prompt_template"),
             "input_schema": _input_schema(spec.get("input_schema") or {}),
             "output_schema": _output_schema(spec),
-            "skill_config": {},
+            # The one write path for a managed binding: `create_skill_version`
+            # re-resolves every operation and re-derives runtime eligibility
+            # before it stores this, so nothing here is taken on trust.
+            "skill_config": {"external_operations": _draft_external_operations(draft)},
             "authoring_meta": _authoring_meta(draft),
             "runtime_mode": "default",
             "runtime_adapter": "prompt",
@@ -706,6 +812,16 @@ def _apply_deep_agent_skill(conn, *, draft: dict[str, Any], user_id: str, is_adm
             ),
         )
         _bind_resources(conn, skill_id=skill_id, draft=draft, user_id=user_id, is_admin=is_admin)
+        # The package importer refuses to carry a binding — a third-party package
+        # must never self-authorize — so the author's own choice is written here,
+        # through the same gate `create_skill_version` applies.
+        bindings = _draft_external_operations(draft)
+        if bindings:
+            from app.services.skill_service import set_version_external_operations
+
+            set_version_external_operations(
+                conn, skill_id=skill_id, version_id=version_id, bindings=bindings
+            )
         version = fetch_one(
             conn,
             """
@@ -755,6 +871,7 @@ def _session_draft_payload(session: dict[str, Any]) -> dict[str, Any]:
             else session.get("resources") or []
         ),
         "object_type": str(session.get("object_type") or ""),
+        "workflow_format": str(session.get("workflow_format") or ""),
         "authoring_model": {
             "model_id": provenance.get("model_id"),
             "provider_id": provenance.get("provider_id"),
@@ -766,19 +883,182 @@ def _session_draft_payload(session: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _editor_url(object_type: str, skill_id: str, version_id: str = "") -> str:
+def _editor_url(object_type: str, skill_id: str, version_id: str = "", workflow_format: str = "") -> str:
     """Deep-link to the *exact* Version this Apply created.
 
     Both editors default to the published row when no version is requested, so
     revising a published object would otherwise land on - and Preview - the old
-    version instead of the new unpublished one.
+    version instead of the new unpublished one.  The format is carried too: a V2
+    graph must not open in the V1 canvas.
     """
     from urllib.parse import quote
 
     suffix = f"&version_id={quote(str(version_id), safe='')}" if version_id else ""
     if object_type == "workflow":
-        return f"/skill-studio/flow/{skill_id}?format=general_workflow_v1&from=general_authoring{suffix}"
+        fmt = quote(str(workflow_format or "general_workflow_v1"), safe="")
+        return f"/skill-studio/flow/{skill_id}?format={fmt}&from=general_authoring{suffix}"
     return f"/skill-studio/prompt/{skill_id}?from=general_authoring{suffix}"
+
+
+# -- general_workflow_v2 apply owner ---------------------------------------
+
+
+def _v2_workflow_definition(draft: dict[str, Any]) -> dict[str, Any]:
+    spec = draft.get("workflow_spec") if isinstance(draft.get("workflow_spec"), dict) else {}
+    definition = deepcopy(spec.get("workflow_definition") or {})
+    # A candidate never carries a frozen manifest; freezing happens here, from
+    # the graph's own config, against live rows.
+    definition["frozen_dependencies"] = None
+    return definition
+
+
+def _v2_version_payload(draft: dict[str, Any], *, label: str, frozen: dict[str, Any]) -> dict[str, Any]:
+    """V2 keeps its whole contract in the graph.
+
+    The start step owns the run form and the output step owns the returned
+    fields, so nothing is invented here either: both schemas are *projected*
+    from the compiled graph that is about to be stored. Leaving them empty is
+    what made a published V2 fall back to the generic run form, because the run
+    page could not see the inputs the start step declares.
+    """
+    from app.services.general_workflow_v2_service import project_workflow_v2_io_schema
+
+    projected = project_workflow_v2_io_schema(frozen)
+    return {
+        "version_label": label,
+        "clinical_intent": draft.get("description"),
+        "logic_notes": draft.get("description"),
+        "input_schema": projected["input_schema"],
+        "output_schema": projected["output_schema"],
+        "skill_config": {},
+        "authoring_meta": _authoring_meta(draft),
+        "runtime_mode": "workflow",
+        "runtime_adapter": "workflow",
+        "workflow_definition": frozen,
+        "rule_templates": [],
+        "risk_mapping_rules": [],
+    }
+
+
+def _freeze_v2_definition(
+    conn,
+    *,
+    parent_skill: dict[str, Any],
+    definition: dict[str, Any],
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    from app.services.general_workflow_v2_service import compile_workflow_v2_for_version
+
+    status, messages, frozen = compile_workflow_v2_for_version(
+        conn,
+        parent_skill=parent_skill,
+        workflow_definition=definition,
+        user_id=user_id,
+        is_admin=is_admin,
+        freeze_dependencies=True,
+    )
+    if status == "error":
+        raise ValueError(
+            "general_workflow_v2_invalid: "
+            + "; ".join(str(item.get("code")) for item in (messages or [])[:8])
+        )
+    return frozen
+
+
+def apply_general_workflow_v2_draft(
+    conn,
+    *,
+    draft: dict[str, Any],
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, str]:
+    """Create one new Skill plus one unpublished ``general_workflow_v2`` Version."""
+    from app.core.database import dumps_json, execute
+    from app.services.skill_service import create_skill_version
+
+    skill_id = _create_skill_record(conn, draft=draft, user_id=user_id, skill_kind="workflow")
+    _bind_resources(conn, skill_id=skill_id, draft=draft, user_id=user_id, is_admin=is_admin)
+    parent_skill = {"skill_id": skill_id, "visibility_scope": "user", "owner_user_id": user_id}
+    frozen = _freeze_v2_definition(
+        conn,
+        parent_skill=parent_skill,
+        definition=_v2_workflow_definition(draft),
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+    version_id = create_skill_version(
+        conn,
+        skill_id,
+        _v2_version_payload(draft, label="authoring-draft-v1", frozen=frozen),
+        caller_is_admin=is_admin,
+    )
+    execute(
+        conn,
+        """
+        UPDATE skill_versions
+        SET compiled_dsl_json = %s,
+            validation_result = 'pass',
+            validation_messages_json = '[]',
+            is_published = 0
+        WHERE skill_id = %s AND skill_version_id = %s
+        """,
+        (dumps_json(frozen), skill_id, version_id),
+    )
+    return {"skill_id": skill_id, "version_id": version_id}
+
+
+def revise_general_workflow_v2_version(
+    conn,
+    *,
+    draft: dict[str, Any],
+    base: dict[str, Any],
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, str]:
+    """Create a new unpublished V2 Version of an existing Workflow Skill.
+
+    No second Skill, no resource-binding write and no baseline UPDATE: the
+    published Version's row, its publish state and its compiled DSL are left
+    exactly as they were.
+    """
+    from app.core.database import dumps_json, execute, fetch_one
+    from app.services.skill_service import create_skill_version
+
+    skill_id = str(base.get("skill_id") or "")
+    skill_row = fetch_one(
+        conn,
+        "SELECT skill_id, visibility_scope, owner_user_id, updated_by FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
+    if not skill_row:
+        raise ValueError("base_version_conflict")
+    frozen = _freeze_v2_definition(
+        conn,
+        parent_skill=dict(skill_row),
+        definition=_v2_workflow_definition(draft),
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+    version_id = create_skill_version(
+        conn,
+        skill_id,
+        _v2_version_payload(draft, label="authoring-revise", frozen=frozen),
+        caller_is_admin=is_admin,
+    )
+    execute(
+        conn,
+        """
+        UPDATE skill_versions
+        SET compiled_dsl_json = %s,
+            validation_result = 'pass',
+            validation_messages_json = '[]',
+            is_published = 0
+        WHERE skill_id = %s AND skill_version_id = %s
+        """,
+        (dumps_json(frozen), skill_id, version_id),
+    )
+    return {"skill_id": skill_id, "version_id": version_id}
 
 
 def _stage_deep_agent_package(
@@ -845,7 +1125,10 @@ def _revise_default_skill(conn, *, draft: dict[str, Any], base: dict[str, Any], 
             "logic_notes": spec.get("prompt_template"),
             "input_schema": _input_schema(spec.get("input_schema") or {}),
             "output_schema": _output_schema(spec),
-            "skill_config": {},
+            # The one write path for a managed binding: `create_skill_version`
+            # re-resolves every operation and re-derives runtime eligibility
+            # before it stores this, so nothing here is taken on trust.
+            "skill_config": {"external_operations": _draft_external_operations(draft)},
             "authoring_meta": _authoring_meta(draft),
             "runtime_mode": "default",
             "runtime_adapter": "prompt",
@@ -881,7 +1164,7 @@ def _revise_deep_agent_skill(
                 "logic_notes": spec.get("system_prompt"),
                 "input_schema": _input_schema(spec.get("input_schema") or {}),
                 "output_schema": _output_schema(spec),
-                "skill_config": {},
+                "skill_config": {"external_operations": _draft_external_operations(draft)},
                 "authoring_meta": _authoring_meta(draft),
                 "runtime_mode": "deep_agent",
                 "runtime_adapter": "deep_agent",
@@ -936,9 +1219,26 @@ def apply_session_candidate(
     is_admin: bool,
 ) -> dict[str, str]:
     """Single transaction: create or revise, always unpublished, never publish."""
+    from app.services.general_authoring_session_service import session_workflow_format
+
     draft = _session_draft_payload(session)
     object_type = str(session.get("object_type") or "")
     operation = str(session.get("operation") or "create")
+    workflow_format = session_workflow_format(session) if object_type == "workflow" else ""
+    if object_type == "workflow":
+        # The write boundary re-runs the same host validator the turns used, so
+        # a stale session or a contract change cannot slip a graph past Apply.
+        from app.services.general_authoring_session_service import validate_candidate_for_session
+
+        blocking = validate_candidate_for_session(
+            conn,
+            session=session,
+            candidate=session.get("current_valid_snapshot") or {},
+            user_id=user_id,
+            is_admin=is_admin,
+        )
+        if blocking:
+            raise ValueError("candidate_invalid: " + "; ".join(blocking[:5]))
     if object_type == "skill":
         # The write boundary re-runs the host validator instead of trusting the
         # Redis snapshot: a revise session's revision 1 is a projection that no
@@ -948,14 +1248,29 @@ def apply_session_candidate(
         blocking = validate_skill_candidate(draft)
         if blocking:
             raise ValueError("candidate_invalid: " + "; ".join(blocking[:5]))
+    base_for_replay = session.get("base") if isinstance(session.get("base"), dict) else {}
     with conn.transaction():
-        existing = _find_existing_apply(conn, draft_id=draft["draft_id"], user_id=user_id)
+        if operation == "revise":
+            # A revise commits its Version on an existing Skill, so the replay
+            # lookup has to be keyed by that Skill plus this session — not by the
+            # create-only stable skill_code, which such a Version never carries.
+            existing = _find_existing_revise_apply(
+                conn,
+                draft_id=draft["draft_id"],
+                skill_id=str(base_for_replay.get("skill_id") or ""),
+                user_id=user_id,
+                is_admin=is_admin,
+            )
+        else:
+            existing = _find_existing_apply(conn, draft_id=draft["draft_id"], user_id=user_id)
         if existing:
             # Idempotent replay must resolve to the same exact Version, not just
             # the same Skill.
             return {
                 **existing,
-                "editor_url": _editor_url(object_type, existing["skill_id"], existing["version_id"]),
+                "editor_url": _editor_url(
+                    object_type, existing["skill_id"], existing["version_id"], workflow_format
+                ),
             }
         if not _runtime_model_ready(conn):
             raise ValueError("runtime_route_unavailable")
@@ -970,7 +1285,11 @@ def apply_session_candidate(
                 user_id=user_id,
                 is_admin=is_admin,
             )
-            if object_type == "workflow":
+            if object_type == "workflow" and workflow_format == "general_workflow_v2":
+                result = apply_general_workflow_v2_draft(
+                    conn, draft=draft, user_id=user_id, is_admin=is_admin
+                )
+            elif object_type == "workflow":
                 from app.services.general_workflow_service import apply_general_workflow_draft
 
                 result = apply_general_workflow_draft(
@@ -985,7 +1304,11 @@ def apply_session_candidate(
             _assert_baseline_unchanged(conn, base=base, user_id=user_id, is_admin=is_admin)
             # revise never writes skill-level bindings: they are shared with the
             # currently published version.
-            if object_type == "workflow":
+            if object_type == "workflow" and workflow_format == "general_workflow_v2":
+                result = revise_general_workflow_v2_version(
+                    conn, draft=draft, base=base, user_id=user_id, is_admin=is_admin
+                )
+            elif object_type == "workflow":
                 from app.services.general_workflow_service import revise_general_workflow_version
 
                 result = revise_general_workflow_version(
@@ -997,7 +1320,12 @@ def apply_session_candidate(
                 )
             else:
                 result = _revise_default_skill(conn, draft=draft, base=base, is_admin=is_admin)
-    return {**result, "editor_url": _editor_url(object_type, result["skill_id"], result["version_id"])}
+    return {
+        **result,
+        "editor_url": _editor_url(
+            object_type, result["skill_id"], result["version_id"], workflow_format
+        ),
+    }
 
 
 def _assert_baseline_unchanged(conn, *, base: dict[str, Any], user_id: str, is_admin: bool) -> None:

@@ -6,6 +6,12 @@ from typing import Any
 TOOL_RUNTIME_TOOLS_SCHEMA_VERSION = "tool_runtime_tools_v1"
 SUPPORTED_TOOL_RUNTIME_HOST_TOOLS = frozenset({"search_skill_kb", "read_case_context"})
 
+# Server-owned tools that a package or version may never self-declare. They are
+# assembled by the host from the exact version's managed external operation
+# binding, so naming them here is a hard rejection rather than a silent drop:
+# a manifest asking for external write access must fail loudly.
+SERVER_OWNED_TOOL_RUNTIME_TOOLS = frozenset({"read_external_data", "write_external_data"})
+
 
 def normalize_tool_runtime_tools(
     raw: Any,
@@ -46,6 +52,8 @@ def normalize_tool_runtime_tools(
         name = item.strip()
         if not name:
             continue
+        if name in SERVER_OWNED_TOOL_RUNTIME_TOOLS:
+            raise ValueError(f"server_owned_tool_runtime_tool:{name}")
         if name not in SUPPORTED_TOOL_RUNTIME_HOST_TOOLS:
             raise ValueError(f"unsupported_tool_runtime_tool:{name}")
         if name not in seen:
@@ -86,7 +94,7 @@ def load_tool_runtime_tools(raw_json: Any) -> dict[str, Any] | None:
     normalized = [
         item
         for item in (str(value or "").strip() for value in enabled)
-        if item in SUPPORTED_TOOL_RUNTIME_HOST_TOOLS
+        if item in SUPPORTED_TOOL_RUNTIME_HOST_TOOLS and item not in SERVER_OWNED_TOOL_RUNTIME_TOOLS
     ]
     if not normalized:
         return None

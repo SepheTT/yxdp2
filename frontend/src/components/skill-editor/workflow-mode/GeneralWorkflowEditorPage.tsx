@@ -16,11 +16,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  ApiRequestError,
   createSkillVersion,
+  getFeatureFlags,
   getSkillDetail,
   type SavedVersionPreviewDetail,
   listSkillVersions,
   publishSkillVersion,
+  upgradeWorkflowV1ToV2,
   type SkillItem,
   type SkillVersion,
 } from "@/lib/api";
@@ -55,6 +58,39 @@ export function GeneralWorkflowEditorPage({ skillId }: { skillId?: string }) {
   } | null>(null);
 
   const selectedVersion = versions.find((version) => version.skill_version_id === selectedVersionId) ?? null;
+  const [workflowV2Enabled, setWorkflowV2Enabled] = useState(false);
+  const [upgrading, setUpgrading] = useState(false);
+  const [upgradeConfirmOpen, setUpgradeConfirmOpen] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void getFeatureFlags()
+      .then((flags) => { if (alive) setWorkflowV2Enabled(Boolean(flags.general_workflow_v2)); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
+  async function upgradeToV2() {
+    if (!skillId || !selectedVersion) return;
+    setUpgrading(true);
+    setError(null);
+    try {
+      const result = await upgradeWorkflowV1ToV2(skillId, selectedVersion.skill_version_id);
+      setUpgradeConfirmOpen(false);
+      toast.success("已创建新的未发布新版流程草稿，请先测试再发布");
+      // Open the new draft explicitly by its own version id, so the editor
+      // dispatches on that version's format rather than the newest one's.
+      router.push(`/skill-studio/flow/${skillId}?version_id=${encodeURIComponent(result.version_id)}`);
+    } catch (caught) {
+      const detail = caught instanceof ApiRequestError
+        ? (caught.detail as { message?: string; error?: string } | undefined)
+        : undefined;
+      setError(detail?.message || detail?.error || (caught instanceof Error ? caught.message : "升级没有完成"));
+      setUpgradeConfirmOpen(false);
+    } finally {
+      setUpgrading(false);
+    }
+  }
   const issues = useMemo(() => definition ? validateGeneralWorkflowForCanvas(definition) : ["未加载 Workflow 定义"], [definition]);
   const dirty = definition ? JSON.stringify(definition) !== savedDefinitionText : false;
   const inputFields = useMemo(() => {
@@ -185,6 +221,20 @@ export function GeneralWorkflowEditorPage({ skillId }: { skillId?: string }) {
             >
               <MessageSquare className="mr-2 h-4 w-4" />用对话修改
             </Button>
+            {/* Explicit upgrade. It creates a *new unpublished* 新版流程 version;
+                this version and its published state are not touched, and the
+                new one has to be tested on its own before it can be published. */}
+            {workflowV2Enabled ? (
+              <Button
+                variant="outline"
+                data-action="upgrade-to-v2"
+                disabled={upgrading || !selectedVersion}
+                title="以当前选中版本为蓝本，创建一个新的未发布新版流程；当前版本保持不变"
+                onClick={() => setUpgradeConfirmOpen(true)}
+              >
+                {upgrading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}升级为新版流程
+              </Button>
+            ) : null}
             <Button variant="outline" onClick={() => { if (dirty) return setError("请先保存当前画布，再运行 Preview。"); setPreviewOpen(true); }}><Play className="mr-2 h-4 w-4" />Preview</Button>
             <Button variant="outline" disabled={!dirty || saving || issues.length > 0} onClick={() => void saveVersion()}>{saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}保存新版本</Button>
             <Button disabled={dirty || publishing || issues.length > 0 || selectedVersion.is_published} onClick={() => void publish()}>{publishing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}发布</Button>
@@ -207,6 +257,23 @@ export function GeneralWorkflowEditorPage({ skillId }: { skillId?: string }) {
           } : null}
         />
       </Main>
+
+      <Dialog open={upgradeConfirmOpen} onOpenChange={setUpgradeConfirmOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader><DialogTitle>升级为新版流程</DialogTitle></DialogHeader>
+          <div className="space-y-2 text-sm text-muted-foreground">
+            <p>会以当前选中的版本为蓝本，创建一个<strong className="text-foreground">新的未发布</strong>新版流程草稿。</p>
+            <p>当前版本和它的发布状态保持不变，之前的测试记录也不会带过去；新草稿需要重新完整测试后才能发布。</p>
+            <p>如果这个流程里有条件分支，或者输出会根据分支取不同来源，需要在新版里重新搭一次那一段。</p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setUpgradeConfirmOpen(false)}>取消</Button>
+            <Button disabled={upgrading} onClick={() => void upgradeToV2()}>
+              {upgrading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}创建新版流程草稿
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
         <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">

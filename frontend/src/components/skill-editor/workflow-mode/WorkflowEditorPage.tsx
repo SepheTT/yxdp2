@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import {
+  getFeatureFlags,
   listSkillVersions,
   type SkillItem,
   type SkillVersion,
@@ -76,7 +77,14 @@ import { cn } from "@/lib/utils";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { normalizeStudioReturnHref, withStudioReturnTo } from "@/lib/skill-studio-navigation";
 import { GeneralWorkflowEditorPage } from "./GeneralWorkflowEditorPage";
-import { resolveWorkflowEditorFormat, type WorkflowEditorFormat } from "./workflow-format-dispatch";
+import GeneralWorkflowV2EditorPage from "./v2/GeneralWorkflowV2EditorPage";
+import WorkflowV2ReadOnlyHistory from "./v2/WorkflowV2ReadOnlyHistory";
+import {
+  WORKFLOW_FORMAT_UNSUPPORTED_MESSAGE,
+  resolveWorkflowEditorFormat,
+  storedFormatForRequestedVersion,
+  type WorkflowEditorFormat,
+} from "./workflow-format-dispatch";
 
 type WorkflowEditorPageProps = {
   skillId?: string;
@@ -1384,39 +1392,61 @@ export function LegacyWorkflowEditorPage({ skillId, initialCreateScope = "user",
 export function WorkflowEditorPage(props: WorkflowEditorPageProps) {
   const searchParams = useSearchParams();
   const requestedFormat = searchParams.get("format");
-  const [format, setFormat] = useState<WorkflowEditorFormat>(() => resolveWorkflowEditorFormat({
-    hasSkillId: Boolean(props.skillId),
-    requestedFormat,
-  }));
+  const requestedVersionId = searchParams.get("version_id");
+  const [storedFormat, setStoredFormat] = useState<string | null | undefined>(undefined);
+  // `undefined` while unknown. A fetch failure resolves to `false`, which
+  // hides V2 rather than falling back to a V1 editor.
+  const [workflowV2Enabled, setWorkflowV2Enabled] = useState<boolean | undefined>(undefined);
 
   useEffect(() => {
-    if (!props.skillId || requestedFormat === "general_workflow_v1") {
-      setFormat(resolveWorkflowEditorFormat({ hasSkillId: Boolean(props.skillId), requestedFormat }));
+    let alive = true;
+    void getFeatureFlags()
+      .then((flags) => { if (alive) setWorkflowV2Enabled(Boolean(flags.general_workflow_v2)); })
+      .catch(() => { if (alive) setWorkflowV2Enabled(false); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!props.skillId || requestedFormat === "general_workflow_v1" || requestedFormat === "general_workflow_v2") {
+      setStoredFormat(null);
       return;
     }
     let alive = true;
     void listSkillVersions(props.skillId)
       .then((versions) => {
         if (!alive) return;
-        const storedFormat = String(versions[0]?.compiled_dsl?.format ?? "workflow_v1");
-        setFormat(resolveWorkflowEditorFormat({
-          hasSkillId: true,
-          requestedFormat,
-          storedFormat,
-        }));
+        // Dispatch on the *requested* version's own format. A Skill with mixed
+        // V1/V2 history has more than one format, and `versions[0]` would open
+        // the wrong editor for every version but the newest.
+        setStoredFormat(storedFormatForRequestedVersion(versions, requestedVersionId));
       })
       .catch(() => {
-        if (alive) setFormat("unsupported");
+        if (alive) setStoredFormat("__unreadable__");
       });
     return () => { alive = false; };
-  }, [props.skillId, requestedFormat]);
+  }, [props.skillId, requestedFormat, requestedVersionId]);
 
+  const format: WorkflowEditorFormat = resolveWorkflowEditorFormat({
+    hasSkillId: Boolean(props.skillId),
+    requestedFormat,
+    storedFormat: props.skillId && requestedFormat !== "general_workflow_v1" && requestedFormat !== "general_workflow_v2"
+      ? storedFormat
+      : null,
+    workflowV2Enabled,
+  });
+
+  if (format === "general_v2") return <GeneralWorkflowV2EditorPage skillId={props.skillId} />;
   if (format === "general") return <GeneralWorkflowEditorPage skillId={props.skillId} />;
   if (format === "legacy") return <LegacyWorkflowEditorPage {...props} />;
-  if (format === "unsupported") {
-    return <Main><div className="mx-auto mt-20 max-w-xl rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">该 Workflow 使用了当前画布不支持的格式，已停止打开，未按旧格式降级。</div></Main>;
+  if (format === "v2_disabled") {
+    // Fail-closed on every action, but the published history stays readable —
+    // and it is still rendered as V2, never handed to the V1 editor.
+    return <WorkflowV2ReadOnlyHistory skillId={props.skillId} />;
   }
-  return <Main><div className="flex min-h-[60vh] items-center justify-center text-sm text-muted-foreground"><Loader2 className="mr-2 h-5 w-5 animate-spin" />正在识别 Workflow 格式…</div></Main>;
+  if (format === "unsupported") {
+    return <Main><div className="mx-auto mt-20 max-w-xl rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">{WORKFLOW_FORMAT_UNSUPPORTED_MESSAGE}</div></Main>;
+  }
+  return <Main><div className="flex min-h-[60vh] items-center justify-center text-sm text-muted-foreground"><Loader2 className="mr-2 h-5 w-5 animate-spin" />正在识别流程格式…</div></Main>;
 }
 
 export default WorkflowEditorPage;

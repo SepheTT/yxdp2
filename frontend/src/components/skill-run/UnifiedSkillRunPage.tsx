@@ -27,10 +27,24 @@ import {
   uploadCaseFiles,
 } from "@/lib/api";
 import type { FieldSchema } from "@/components/skill-editor/types";
+import { versionLabelDisplay } from "@/lib/version-label";
 import {
   filterRuleCollectionsForSkill,
   pruneSelectedRuleCollectionIds,
 } from "./ruleCollectionFilters";
+import {
+  isWorkflowV2RunConfig,
+  workflowV2DefaultValues,
+  workflowV2FileFields,
+  workflowV2InvalidNumberFields,
+  workflowV2MissingFields,
+  workflowV2RunFields,
+  workflowV2RunInput,
+  workflowV2UploadPlan,
+  workflowV2ValueFields,
+  type WorkflowV2FileSelection,
+  type WorkflowV2FormValues,
+} from "./workflow-v2-run-form";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -405,7 +419,18 @@ function groupKbBindingsByCollection(bindings: KbBinding[]): KbBindingCollection
     .sort((left, right) => left.label.localeCompare(right.label, "zh-CN"));
 }
 
-export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Element {
+export function UnifiedSkillRunPage({
+  skillId,
+  versionId = null,
+}: {
+  skillId: string;
+  /**
+   * Exact published version this page was opened on (publish handoff).
+   * It reaches the host on both the config read and the run submit, so the
+   * form the user fills in and the version that executes are the same one.
+   */
+  versionId?: string | null;
+}): JSX.Element {
   const router = useRouter();
   const { user } = useAuth();
   const [config, setConfig] = useState<SkillRunConfigV2 | null>(null);
@@ -426,6 +451,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const [safeMode, setSafeMode] = useState(false);
   const [rebuildMedicalRecordMap, setRebuildMedicalRecordMap] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [workflowValues, setWorkflowValues] = useState<WorkflowV2FormValues>({});
+  const [workflowFiles, setWorkflowFiles] = useState<WorkflowV2FileSelection>({});
   const [ruleCollections, setRuleCollections] = useState<RuleCollectionOption[]>([]);
   const [ruleCollectionsLoading, setRuleCollectionsLoading] = useState(false);
   const [ruleCollectionsError, setRuleCollectionsError] = useState<string | null>(null);
@@ -460,7 +487,34 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     [config, currentUserRole],
   );
 
-  const generalFields = useMemo(() => parseInputFields(config?.input_schema), [config?.input_schema]);
+  // Only a version the host actually resolved may be submitted. If the pin did
+  // not resolve, `can_run` is already false and the page shows the host's block
+  // message instead of silently running the currently published version.
+  const pinnedVersionId = config?.version_pinned ? config.selected_version_id ?? null : null;
+
+  // A flow is a flow because the host said so, and it brings its own run form:
+  // the start step's fields. None of the generic Skill surfaces below apply to
+  // it — a flow has no rule set, no free knowledge narrowing, no data tables
+  // and no deep-agent safe mode to offer.
+  const isWorkflowRun = isWorkflowV2RunConfig(config);
+  const workflowFields = useMemo(() => workflowV2RunFields(config), [config]);
+  const workflowValueFields = useMemo(() => workflowV2ValueFields(workflowFields), [workflowFields]);
+  const workflowFileFields = useMemo(() => workflowV2FileFields(workflowFields), [workflowFields]);
+  const workflowMissingFields = useMemo(
+    () => workflowV2MissingFields(workflowFields, workflowValues, workflowFiles),
+    [workflowFields, workflowFiles, workflowValues],
+  );
+  const workflowInvalidNumberFields = useMemo(
+    () => workflowV2InvalidNumberFields(workflowFields, workflowValues),
+    [workflowFields, workflowValues],
+  );
+  // The flow's own fields are rendered by the flow form below, never by the
+  // generic Skill form: they carry the flow's type vocabulary, which the
+  // generic renderer would flatten into text boxes.
+  const generalFields = useMemo(
+    () => (isWorkflowRun ? [] : parseInputFields(config?.input_schema)),
+    [config?.input_schema, isWorkflowRun],
+  );
   const skillConfig = useMemo(() => asRecord(config?.skill_config_json), [config]);
   const runContract = useMemo(() => asRecord(skillConfig.run_contract), [skillConfig]);
   const launchContract = useMemo(() => asRecord(config?.launch_contract), [config?.launch_contract]);
@@ -512,17 +566,17 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   );
   const needsDataSource = config?.skill_scope === "case" && Boolean(runContract.needs_data_source);
   const ruleScopeKey = config?.capability_family || config?.capability_type || null;
-  const supportsRuleScope = Boolean(ruleScopeKey) && (
+  const supportsRuleScope = !isWorkflowRun && Boolean(ruleScopeKey) && (
     config?.skill_scope === "general"
       ? true
       : (needsRuleSelector || requiredAssets.includes("rule_assets"))
   );
-  const supportsKbScope = Boolean(config) && (
+  const supportsKbScope = !isWorkflowRun && Boolean(config) && (
     config?.skill_scope === "general"
       ? true
       : (needsKbSelector || requiredAssets.includes("reference_kb"))
   );
-  const supportsDataSourceScope = Boolean(config) && (
+  const supportsDataSourceScope = !isWorkflowRun && Boolean(config) && (
     config?.skill_scope === "general"
       ? true
       : (needsDataSource || requiredAssets.includes("data_source"))
@@ -573,10 +627,13 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     setLoading(true);
     setLoadError(null);
     try {
-      const v2 = await getSkillRunConfigV2(skillId);
+      const v2 = await getSkillRunConfigV2(skillId, versionId);
       setConfig(v2);
-      const defaults = buildGeneralDefaults(parseInputFields(v2.input_schema));
+      const workflowRun = isWorkflowV2RunConfig(v2);
+      const defaults = buildGeneralDefaults(workflowRun ? [] : parseInputFields(v2.input_schema));
       setGeneralInputs(defaults);
+      setWorkflowValues(workflowV2DefaultValues(workflowV2RunFields(v2)));
+      setWorkflowFiles({});
       setGeneralFallbackText("");
       setRunDetail(null);
       setRunEvents([]);
@@ -607,7 +664,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     } finally {
       setLoading(false);
     }
-  }, [skillId]);
+  }, [skillId, versionId]);
 
   useEffect(() => {
     void loadConfig();
@@ -889,6 +946,42 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     });
   }, []);
 
+  /**
+   * A flow run goes through the same Skill Run API as everything else.
+   *
+   * The only difference is what it sends: the start step's own fields as
+   * structured input, and each file field bound to the ids its own files were
+   * uploaded as. No rule set, no knowledge narrowing, no data tables, no safe
+   * mode — none of those exist for a flow.
+   */
+  const buildWorkflowPayload = useCallback(async () => {
+    if (workflowMissingFields.length > 0) {
+      throw new Error(`请先填写：${workflowMissingFields.map((field) => field.label).join("、")}`);
+    }
+    if (workflowInvalidNumberFields.length > 0) {
+      throw new Error(`请填写数字：${workflowInvalidNumberFields.map((field) => field.label).join("、")}`);
+    }
+
+    const plan = workflowV2UploadPlan(workflowFields, workflowFiles);
+    const uploadedFileIds = plan.files.length > 0 ? await uploadCaseFiles(plan.files) : [];
+
+    return {
+      skill_id: skillId,
+      skill_version_id: pinnedVersionId ?? undefined,
+      input_files: uploadedFileIds.length > 0 ? uploadedFileIds : undefined,
+      general_input: workflowV2RunInput(workflowFields, workflowValues, workflowFiles, uploadedFileIds),
+      runtime_options: { safe_mode: false, options: {} },
+    };
+  }, [
+    pinnedVersionId,
+    skillId,
+    workflowFields,
+    workflowFiles,
+    workflowInvalidNumberFields,
+    workflowMissingFields,
+    workflowValues,
+  ]);
+
   const buildGeneralPayload = useCallback(async () => {
     validateFilesForLaunchContract(selectedFiles);
 
@@ -914,6 +1007,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
 
     return {
       skill_id: skillId,
+      skill_version_id: pinnedVersionId ?? undefined,
       input_files: uploadedFileIds.length > 0 ? uploadedFileIds : undefined,
       general_input: hasNormalizedInputs ? normalizedInputs : undefined,
       input_text: !hasNormalizedInputs && trimmedFallbackText ? trimmedFallbackText : undefined,
@@ -937,7 +1031,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         options: {},
       },
     };
-  }, [generalFallbackText, generalFields, generalInputs, missingGeneralFields, requiresRuntimeUpload, safeMode, selectedFiles, selectedKbCollectionIds, selectedKbDocIds, selectedRuleCollectionIds, selectedRuleIds, selectedTableIds, skillId, validateFilesForLaunchContract]);
+  }, [generalFallbackText, generalFields, generalInputs, missingGeneralFields, pinnedVersionId, requiresRuntimeUpload, safeMode, selectedFiles, selectedKbCollectionIds, selectedKbDocIds, selectedRuleCollectionIds, selectedRuleIds, selectedTableIds, skillId, validateFilesForLaunchContract]);
 
   const buildCasePayload = useCallback(async () => {
     const normalizedInputs = supportsInlineCaseInput
@@ -1050,16 +1144,24 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
 
     setSubmitting(true);
     try {
-      const payload = config.skill_scope === "general"
-        ? await buildGeneralPayload()
-        : await buildCasePayload();
+      const payload = isWorkflowRun
+        ? await buildWorkflowPayload()
+        : config.skill_scope === "general"
+          ? await buildGeneralPayload()
+          : await buildCasePayload();
 
       const result = await createUnifiedSkillRun(payload);
       setActiveRunId(result.run_id);
       setRunDetail(null);
       setRunEvents([]);
       setRefreshTick((current) => current + 1);
-      toast.success(config.skill_scope === "case" ? "病例运行已创建" : "通用任务已提交");
+      toast.success(
+        isWorkflowRun
+          ? "流程已开始运行"
+          : config.skill_scope === "case"
+            ? "病例运行已创建"
+            : "通用任务已提交",
+      );
     } catch (error) {
       if (
         error instanceof ApiRequestError
@@ -1074,7 +1176,15 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     } finally {
       setSubmitting(false);
     }
-  }, [buildCasePayload, buildGeneralPayload, config, currentUserCanCreateRun, router]);
+  }, [
+    buildCasePayload,
+    buildGeneralPayload,
+    buildWorkflowPayload,
+    config,
+    currentUserCanCreateRun,
+    isWorkflowRun,
+    router,
+  ]);
 
   const refreshRun = useCallback(() => {
     if (!activeRunId) {
@@ -1428,24 +1538,38 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const traceFlags = runTrace && isObjectRecord(runTrace.flags) ? runTrace.flags : null;
   const unitOutcomes = runTrace && Array.isArray(runTrace.unit_outcomes) ? runTrace.unit_outcomes as CheckpointOutcome[] : null;
   const outcomeSummary = runTrace && isObjectRecord(runTrace.outcome_summary) ? runTrace.outcome_summary as unknown as OutcomeSummary : null;
-  const runPrefersWorkspace = config.preferred_entry_shell === "chat";
+  // A flow has one entry — this page — so the chat-first hint never applies.
+  const runPrefersWorkspace = !isWorkflowRun && config.preferred_entry_shell === "chat";
   const generalPrimaryInputLabel = generalFields[0]?.label || "输入内容";
   const generalUploadTypeLabel = acceptsFileTypes.length > 0 ? acceptsFileTypes.join(", ") : "文件";
-  const preparationItems = [
-    needsCase ? "病例资料" : null,
-    supportsInlineCaseInput ? "处方或病例 JSON" : null,
-    requiresTableUpload ? "数据表文件" : null,
-    generalFields.length > 0
-      ? (missingGeneralFields.length > 0 ? "必填输入内容" : "可按需填写输入内容")
-      : null,
-    needsRuleSelector ? "规则范围（可选）" : null,
-    needsKbSelector ? "知识库范围（可选）" : null,
-  ].filter((item): item is string => Boolean(item));
-  const uploadReadinessItems = [
-    acceptsFileTypes.length > 0 ? `支持 ${acceptsFileTypes.map((item) => item.toUpperCase()).join(" / ")}` : null,
-    maxFilesPerRun ? `最多 ${maxFilesPerRun} 个文件` : null,
-    maxFileSizeMb ? `单个不超过 ${maxFileSizeMb} MB` : null,
-  ].filter((item): item is string => Boolean(item));
+  const preparationItems = isWorkflowRun
+    ? [
+      workflowValueFields.length > 0 ? `填写 ${workflowValueFields.length} 项内容` : null,
+      workflowFileFields.length > 0 ? `为 ${workflowFileFields.length} 处选择文件` : null,
+    ].filter((item): item is string => Boolean(item))
+    : [
+      needsCase ? "病例资料" : null,
+      supportsInlineCaseInput ? "处方或病例 JSON" : null,
+      requiresTableUpload ? "数据表文件" : null,
+      generalFields.length > 0
+        ? (missingGeneralFields.length > 0 ? "必填输入内容" : "可按需填写输入内容")
+        : null,
+      needsRuleSelector ? "规则范围（可选）" : null,
+      needsKbSelector ? "知识库范围（可选）" : null,
+    ].filter((item): item is string => Boolean(item));
+  // What a flow returns is its output step's own fields, projected by the host.
+  const workflowResultItems = isWorkflowRun
+    ? asRecordArray(asRecord(config.output_schema_json).fields)
+      .map((field) => String(field.label ?? field.key ?? "").trim())
+      .filter(Boolean)
+    : [];
+  const uploadReadinessItems = isWorkflowRun
+    ? workflowFileFields.map((field) => field.label)
+    : [
+      acceptsFileTypes.length > 0 ? `支持 ${acceptsFileTypes.map((item) => item.toUpperCase()).join(" / ")}` : null,
+      maxFilesPerRun ? `最多 ${maxFilesPerRun} 个文件` : null,
+      maxFileSizeMb ? `单个不超过 ${maxFileSizeMb} MB` : null,
+    ].filter((item): item is string => Boolean(item));
   const scopeOptionItems = [
     supportsRuleScope ? "可收窄规则范围" : null,
     supportsKbScope ? "可收窄知识库范围" : null,
@@ -1529,10 +1653,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     variant={config.skill_scope === "case" ? "warning" : "info"}
                     data-testid="skill-scope-badge"
                   >
-                    {config.skill_scope === "case" ? "病例运行" : "通用运行"}
+                    {isWorkflowRun ? "流程运行" : config.skill_scope === "case" ? "病例运行" : "通用运行"}
                   </Badge>
                   {config.selected_version_label ? (
-                    <Badge variant="outline">版本 {config.selected_version_label}</Badge>
+                    <Badge variant="outline">版本 {versionLabelDisplay(config.selected_version_label)}</Badge>
                   ) : null}
                   {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
                 </div>
@@ -1559,6 +1683,25 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
               </div>
               <div className="min-w-[240px] rounded-md border border-faint bg-surface-subtle px-4 py-4">
                 <div className="text-sm font-medium">运行需求</div>
+                {isWorkflowRun ? (
+                  // A flow's requirements are its own start step's, not the
+                  // generic Skill ones: no case, no data tables, no launch
+                  // contract file types.
+                  <div className="mt-3 space-y-2 text-sm text-muted-foreground" data-testid="workflow-run-requirements">
+                    <div className="flex items-center justify-between gap-3">
+                      <span>需要填写</span>
+                      <Badge variant={workflowValueFields.length > 0 ? "info" : "secondary"}>
+                        {workflowValueFields.length > 0 ? `${workflowValueFields.length} 项` : "无"}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span>需要文件</span>
+                      <Badge variant={workflowFileFields.length > 0 ? "info" : "secondary"}>
+                        {workflowFileFields.length > 0 ? `${workflowFileFields.length} 处` : "否"}
+                      </Badge>
+                    </div>
+                  </div>
+                ) : (
                 <div className="mt-3 space-y-2 text-sm text-muted-foreground">
                   <div className="flex items-center justify-between gap-3">
                     <span>需要病例</span>
@@ -1585,6 +1728,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     </Badge>
                   </div>
                 </div>
+                )}
               </div>
             </div>
           </section>
@@ -1614,7 +1758,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
 
                 <div className="space-y-2">
                   <Label>运行后会得到</Label>
-                  {listLabel([resultSurfaceLabel(config.launch_contract?.result_surface)], "结果摘要和必要的产出文件")}
+                  {isWorkflowRun
+                    ? listLabel(workflowResultItems, "流程完成后的结果")
+                    : listLabel([resultSurfaceLabel(config.launch_contract?.result_surface)], "结果摘要和必要的产出文件")}
                 </div>
 
                 {scopeOptionItems.length > 0 ? (
@@ -1666,17 +1812,109 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
               <CardHeader>
                 <CardTitle>发起运行</CardTitle>
                 <CardDescription>
-                  {supportsInlineCaseInput
-                    ? "填写处方 JSON 后创建点评运行。"
-                    : config.skill_scope === "case"
-                      ? "可以复用已有病例，也可以上传新病例文件。"
-                      : generalInputCanUseFile
-                        ? `${generalPrimaryInputLabel} 与上传 ${generalUploadTypeLabel} 文件可任选其一。`
-                        : "填写必要输入后创建通用任务运行。"}
+                  {isWorkflowRun
+                    ? (workflowFields.length > 0
+                      ? "填写流程开始时需要的内容，然后运行整个流程。"
+                      : "这个流程不需要填写内容，直接运行即可。")
+                    : supportsInlineCaseInput
+                      ? "填写处方 JSON 后创建点评运行。"
+                      : config.skill_scope === "case"
+                        ? "可以复用已有病例，也可以上传新病例文件。"
+                        : generalInputCanUseFile
+                          ? `${generalPrimaryInputLabel} 与上传 ${generalUploadTypeLabel} 文件可任选其一。`
+                          : "填写必要输入后创建通用任务运行。"}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
-                {config.skill_scope === "general" ? (
+                {isWorkflowRun ? (
+                  <div className="space-y-4" data-testid="workflow-input-fields">
+                    {workflowFields.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">这个流程不需要填写内容。</p>
+                    ) : null}
+                    {workflowValueFields.map((field) => (
+                      <div key={field.key} className="space-y-2">
+                        <Label htmlFor={`workflow-input-${field.key}`}>
+                          {field.label}
+                          {field.required ? " *" : ""}
+                        </Label>
+                        {field.type === "boolean" ? (
+                          <Select
+                            value={workflowValues[field.key] ?? "false"}
+                            onValueChange={(value) =>
+                              setWorkflowValues((current) => ({ ...current, [field.key]: value }))}
+                          >
+                            <SelectTrigger id={`workflow-input-${field.key}`}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="true">是</SelectItem>
+                              <SelectItem value="false">否</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        ) : field.type === "enum" ? (
+                          <Select
+                            value={workflowValues[field.key] ?? ""}
+                            onValueChange={(value) =>
+                              setWorkflowValues((current) => ({ ...current, [field.key]: value }))}
+                          >
+                            <SelectTrigger id={`workflow-input-${field.key}`}>
+                              <SelectValue placeholder="请选择" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {field.options.map((option) => (
+                                <SelectItem key={option} value={option}>{option}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        ) : field.type === "number" ? (
+                          <Input
+                            id={`workflow-input-${field.key}`}
+                            type="number"
+                            value={workflowValues[field.key] ?? ""}
+                            onChange={(event) =>
+                              setWorkflowValues((current) => ({ ...current, [field.key]: event.target.value }))}
+                          />
+                        ) : (
+                          <Textarea
+                            id={`workflow-input-${field.key}`}
+                            rows={3}
+                            value={workflowValues[field.key] ?? ""}
+                            onChange={(event) =>
+                              setWorkflowValues((current) => ({ ...current, [field.key]: event.target.value }))}
+                          />
+                        )}
+                        {field.description ? (
+                          <p className="text-xs leading-5 text-muted-foreground">{field.description}</p>
+                        ) : null}
+                      </div>
+                    ))}
+                    {/* One picker per file input, so a flow that takes two
+                        different documents can say which is which — and a flow
+                        that takes none shows no upload control at all. */}
+                    {workflowFileFields.map((field) => (
+                      <div key={field.key} className="space-y-2">
+                        <Label htmlFor={`workflow-file-${field.key}`}>
+                          {field.label}
+                          {field.required ? " *" : ""}
+                        </Label>
+                        <Input
+                          id={`workflow-file-${field.key}`}
+                          type="file"
+                          multiple={field.type === "list<file>"}
+                          onChange={(event) => {
+                            const picked = Array.from(event.target.files || []);
+                            setWorkflowFiles((current) => ({ ...current, [field.key]: picked }));
+                          }}
+                        />
+                        {(workflowFiles[field.key] ?? []).length > 0 ? (
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            已选择 {(workflowFiles[field.key] ?? []).map((file) => file.name).join("、")}
+                          </p>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : config.skill_scope === "general" ? (
                   <>
                     {generalFields.length > 0 ? (
                       <div className="grid gap-4 md:grid-cols-2" data-testid="general-input-fields">
@@ -2067,7 +2305,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     disabled={submitting || Boolean(createRunBlockedMessage)}
                   >
                     {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
-                    创建运行
+                    {isWorkflowRun ? "运行流程" : "创建运行"}
                   </Button>
                   <Button variant="outline" onClick={() => void loadConfig()} disabled={submitting}>
                     <RefreshCw className="mr-2 h-4 w-4" />

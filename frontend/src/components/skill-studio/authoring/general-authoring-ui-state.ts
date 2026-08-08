@@ -57,7 +57,16 @@ export function generalAuthoringReasonMessage(reason: string | null | undefined)
 
 // --- session v2 view model -------------------------------------------------
 
+/**
+ * The one sentence shown wherever流程 creation is currently switched off —
+ * the hidden AI-create entry and a V2 revise link the host refuses both say
+ * exactly this, so a user never sees a raw code like `workflow_v2_disabled`.
+ */
+export const WORKFLOW_ENTRY_DISABLED_TEXT =
+  "流程创建已暂时关闭，现在只能创建 Skill；已发布的流程仍可查看。";
+
 const SESSION_REASON_MESSAGES: Record<string, string> = {
+  workflow_v2_disabled: WORKFLOW_ENTRY_DISABLED_TEXT,
   authoring_model_unqualified: "创建模型尚未通过资格测试",
   authoring_route_changed: "创建模型配置已变化，请重新开始一个会话",
   authoring_turn_budget_exceeded: "本轮超出构建预算",
@@ -74,11 +83,37 @@ const SESSION_REASON_MESSAGES: Record<string, string> = {
   session_expired: "会话已过期",
   feature_disabled: "该能力当前未开放",
   runtime_route_unavailable: "运行模型未配置，应用后无法真实运行",
+  needs_configuration: "本轮用到的知识范围或外部操作当前不可用，请先在平台里配置好再重试",
+  external_operation_id_ambiguous:
+    "有多个系统使用了同一个操作名称，平台无法确定该调用哪一个；请让信息中心区分开后再选择",
 };
 
 export function generalAuthoringSessionReasonMessage(reason: string | null | undefined): string {
   const key = String(reason || "");
   return SESSION_REASON_MESSAGES[key] ?? generalAuthoringReasonMessage(reason);
+}
+
+/**
+ * One blocking item, whichever shape the session published.
+ *
+ * Skill / workflow_v1 sessions publish the validator's own strings.
+ * general_workflow_v2 publishes host-owned `{code, message}` pairs so an
+ * untrusted candidate value can never be echoed back. Readers normalize both
+ * here instead of each screen guessing.
+ */
+export type AuthoringBlockingItem = string | { code: string; message?: string };
+
+export function authoringBlockingEntries(
+  blocking: AuthoringBlockingItem[] | null | undefined,
+): Array<{ code: string; message: string }> {
+  return (blocking ?? []).map((item) => {
+    if (typeof item === "string") {
+      return { code: item, message: generalAuthoringSessionReasonMessage(item) };
+    }
+    const code = String(item?.code ?? "");
+    const message = String(item?.message ?? "").trim();
+    return { code, message: message || generalAuthoringSessionReasonMessage(code) };
+  });
 }
 
 export type AuthoringSessionView = {
@@ -88,7 +123,7 @@ export type AuthoringSessionView = {
   operation: "create" | "revise";
   canUndo: boolean;
   current?: unknown;
-  validation?: { blocking: string[] } | null;
+  validation?: { blocking: AuthoringBlockingItem[] } | null;
   activeTurn?: { state: string; reason_code?: string | null } | null;
   applyResult?: unknown;
 };
@@ -151,17 +186,52 @@ export function summarizeAuthoringDiff(
     acc[entry.kind] = (acc[entry.kind] ?? 0) + 1;
     return acc;
   }, {});
-  const labels: Record<string, string> = {
-    field: "配置",
-    schema: "输入输出",
-    environment: "环境变量",
-    bundle_file: "包内文件",
-    workflow_node: "节点",
-    workflow_edge: "连线",
-  };
   return Object.entries(counts)
-    .map(([kind, count]) => `${labels[kind] ?? kind} ${count} 处`)
+    .map(([kind, count]) => `${DIFF_KIND_LABELS[kind] ?? "内容"} ${count} 处`)
     .join("，");
+}
+
+/** Business wording for a diff kind. Unknown kinds read as 内容, never raw. */
+const DIFF_KIND_LABELS: Record<string, string> = {
+  field: "配置",
+  schema: "输入输出",
+  environment: "环境变量",
+  bundle_file: "包内文件",
+  workflow_node: "步骤",
+  workflow_edge: "步骤顺序",
+};
+
+const DIFF_CHANGE_LABELS: Record<string, string> = {
+  added: "新增",
+  removed: "将删除",
+  modified: "调整",
+  changed: "调整",
+};
+
+/**
+ * One diff line, in business language.
+ *
+ * The raw `kind` and the internal `path` are how the host locates the change;
+ * neither is something a normal user should read, so this renders the change
+ * type and the kind and drops the path entirely.
+ */
+export function describeAuthoringDiffEntry(entry: {
+  kind: string;
+  path: string;
+  change?: string;
+}): string {
+  const kind = DIFF_KIND_LABELS[entry.kind] ?? "内容";
+  const change = DIFF_CHANGE_LABELS[String(entry.change ?? "")] ?? "调整";
+  return `${change}${kind}`;
+}
+
+/** Business wording for a bound resource's role. */
+export function describeResourceRole(role: string | null | undefined): string {
+  const value = String(role ?? "").trim();
+  if (value === "reference") return "参考资料";
+  if (value === "sample") return "样例";
+  if (value === "input") return "输入文件";
+  return value ? "已绑定" : "已绑定";
 }
 
 

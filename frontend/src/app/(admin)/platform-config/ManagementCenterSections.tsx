@@ -14,6 +14,7 @@ import {
   Network,
   Plug,
   Settings,
+  Share2,
   Stethoscope,
   User,
 } from "lucide-react";
@@ -37,7 +38,8 @@ const ENTRY_ICONS: Record<string, LucideIcon> = {
   "people.departments": Network,
   "platform.branding": AppWindow,
   "platform.settings": Settings,
-  "platform.external_apis": Plug,
+  "platform.external_connections": Plug,
+  "platform.external_apis": Share2,
   "platform.external_tenants": KeyRound,
   "platform.nanobot": MessagesSquare,
   "operations.audits": FileSearch,
@@ -61,6 +63,7 @@ const REGISTRY_GROUPS: { id: string; title: string; entryIds: string[] }[] = [
     entryIds: [
       "platform.branding",
       "platform.settings",
+      "platform.external_connections",
       "platform.external_apis",
       "platform.external_tenants",
       "platform.nanobot",

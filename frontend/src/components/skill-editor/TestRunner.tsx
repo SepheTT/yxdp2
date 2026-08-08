@@ -58,6 +58,43 @@ type TestRunnerProps = {
    * every existing editor and break `medical_strict` outright.
    */
   savedVersionPreview?: boolean;
+  /**
+   * Extra saved-version run options (currently only
+   * `external_write_test_mode`). Ignored for the draft test-prompt route, which
+   * has no run to attach options to.
+   */
+  runtimeOptions?: Record<string, unknown>;
+  /**
+   * Veto a run before it starts. Returning `false` cancels it and leaves the
+   * panel untouched, so the caller can open its own confirmation first.
+   */
+  beforeRun?: () => boolean;
+  /**
+   * Headless mode: the caller renders the whole workbench (single run entry,
+   * step list, step detail, final output) from the persisted preview run, so
+   * TestRunner contributes only the streaming request and the owner-scoped
+   * polling. Its own controls would otherwise be a second "重新运行" on the
+   * same page.
+   */
+  hideControls?: boolean;
+  /**
+   * Changing this number starts a run; `0` never runs, so a freshly opened
+   * panel stays idle. Headless callers use it as their only run entry; a caller
+   * that keeps the controls uses it to resume a run its own confirmation just
+   * vetoed through `beforeRun`.
+   */
+  autoRunToken?: number;
+  /**
+   * Skip the 600 ms whole-detail poll while the run is in flight.
+   *
+   * The Workflow V2 workbench reads progress incrementally through
+   * `after_seq` events instead, so re-downloading the entire trace on every
+   * tick would be exactly the redundant read the frozen plan forbids. The
+   * terminal read still happens here, so the final output and its verified
+   * sources come from one owner. Default `false` keeps every existing caller
+   * byte-for-byte unchanged.
+   */
+  suppressDetailPolling?: boolean;
   onSavedVersionRunChange?: (snapshot: {
     runId: string | null;
     running: boolean;
@@ -124,6 +161,11 @@ export default function TestRunner({
   runtimeErrorText,
   inlineArtifacts = false,
   savedVersionPreview: savedVersionPreviewEnabled = false,
+  runtimeOptions,
+  beforeRun,
+  hideControls = false,
+  autoRunToken = 0,
+  suppressDetailPolling = false,
   onSavedVersionRunChange,
 }: TestRunnerProps) {
   const [output, setOutput] = useState("");
@@ -167,6 +209,11 @@ export default function TestRunner({
   }, []);
 
   const run = useCallback(async () => {
+    // A caller that owns a precondition for this run gets to stop it before any
+    // request leaves the browser. Used for the external-write confirmation: a
+    // saved-version run of a Skill bound to a write operation must not start
+    // until the user has said whether this is a sample or a real write.
+    if (beforeRun && beforeRun() === false) return;
     // Reset state
     setOutput("");
     setError(null);
@@ -214,7 +261,7 @@ export default function TestRunner({
       }
 
       const requestBody: Record<string, unknown> = savedVersionPreview
-        ? { inputs, input_files: inputFiles, runtime_options: {} }
+        ? { inputs, input_files: inputFiles, runtime_options: { ...(runtimeOptions ?? {}) } }
         : {
             prompt_template: promptTemplate,
             inputs,
@@ -275,7 +322,7 @@ export default function TestRunner({
       if (responseRunId) {
         activeRunId = responseRunId;
         setPreviewRunId(responseRunId);
-        if (savedVersionPreview) {
+        if (savedVersionPreview && !suppressDetailPolling) {
           pollActive = true;
           pollPromise = (async () => {
             while (pollActive) {
@@ -428,7 +475,21 @@ export default function TestRunner({
     flushPending,
     onSavedVersionRunChange,
     savedVersionPreviewEnabled,
+    suppressDetailPolling,
+    runtimeOptions,
+    beforeRun,
   ]);
+
+  // A token change is a run request from the caller: the only run entry for a
+  // headless workbench, and the "now you may proceed" for a caller whose
+  // confirmation just vetoed one. Callers that never pass a token are
+  // unaffected, because 0 never runs.
+  const lastAutoRunRef = useRef(0);
+  useEffect(() => {
+    if (autoRunToken <= 0 || autoRunToken === lastAutoRunRef.current) return;
+    lastAutoRunRef.current = autoRunToken;
+    void run();
+  }, [autoRunToken, run]);
 
   const stop = useCallback(() => {
     if (previewRunId && savedVersionPreviewEnabled && skillId && skillVersionId) {
@@ -457,6 +518,9 @@ export default function TestRunner({
     }
     prevRunningRef.current = running;
   }, [running, output, error, inlineArtifacts]);
+
+  // Headless: the caller renders the workbench from the persisted run.
+  if (hideControls) return null;
 
   return (
     <div className="space-y-3">

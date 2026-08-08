@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   CalendarClock,
@@ -194,6 +194,12 @@ function SummaryCard({
 export default function ScheduledTasksPage() {
   const { user } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  // 「创建定时任务」 on the publish success page hands over an exact published
+  // version. The dialog opens pre-selected on it and submits it, so the schedule
+  // is bound to that version rather than to "whatever is published later".
+  const presetSkillId = searchParams.get("skill_id");
+  const presetSkillVersionId = searchParams.get("skill_version_id");
 
   // Feature + role gate
   const [featureOk, setFeatureOk] = useState<boolean | null>(null);
@@ -220,6 +226,15 @@ export default function ScheduledTasksPage() {
   // Dialog
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<ScheduledTask | null>(null);
+  const [handoffConsumed, setHandoffConsumed] = useState(false);
+
+  // Open the creation dialog once when arriving from the publish handoff.
+  useEffect(() => {
+    if (!presetSkillId || handoffConsumed) return;
+    setEditingTask(null);
+    setDialogOpen(true);
+    setHandoffConsumed(true);
+  }, [handoffConsumed, presetSkillId]);
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<ScheduledTask | null>(null);
@@ -674,6 +689,8 @@ export default function ScheduledTasksPage() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         task={editingTask}
+        presetSkillId={presetSkillId}
+        presetSkillVersionId={presetSkillVersionId}
         onSuccess={() => { setDialogOpen(false); fetchData(); }}
       />
 

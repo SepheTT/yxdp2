@@ -1,0 +1,1171 @@
+{
+  "catalog_schema_version": 1,
+  "error_policy_modes": [
+    "retry_then_stop",
+    "stop"
+  ],
+  "format": "general_workflow_v2",
+  "graph_limits": {
+    "max_edges": 40,
+    "max_iteration_body_nodes": 10,
+    "max_iteration_concurrency": 4,
+    "max_iteration_items": 50,
+    "max_node_executions": 500,
+    "max_nodes": 20,
+    "max_run_seconds": 600,
+    "max_value_path_depth": 8
+  },
+  "nodes": [
+    {
+      "category": "input",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "fields": {
+            "item_fields": {
+              "description": {
+                "kind": "text",
+                "required": false
+              },
+              "key": {
+                "kind": "identifier",
+                "required": true
+              },
+              "label": {
+                "kind": "text",
+                "required": true
+              },
+              "options": {
+                "kind": "text_list",
+                "only_for_type": "enum",
+                "required": false
+              },
+              "required": {
+                "kind": "boolean",
+                "required": true
+              },
+              "type": {
+                "kind": "enum",
+                "options": [
+                  "boolean",
+                  "enum",
+                  "file",
+                  "list<file>",
+                  "number",
+                  "text"
+                ],
+                "required": true
+              }
+            },
+            "kind": "form_field_list",
+            "max_items": 20,
+            "min_items": 1,
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_input_invalid",
+        "workflow_input_file_unreadable"
+      ],
+      "input_ports": [],
+      "limits": {
+        "max_fields": 20
+      },
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "start_fields",
+      "output_schema": [],
+      "retryable_error_codes": [],
+      "side_effect": "none",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "start_input",
+      "user_description": "收集本次运行需要用户填写或上传的内容。",
+      "user_label": "开始"
+    },
+    {
+      "category": "document",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "file_ref": {
+            "kind": "value_ref",
+            "required": true,
+            "value_types": [
+              "file",
+              "list<file>"
+            ]
+          },
+          "input_mode": {
+            "kind": "enum",
+            "options": [
+              "single",
+              "list"
+            ],
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_document_unreadable",
+        "workflow_document_not_parsed",
+        "workflow_document_extract_failed"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {
+        "max_files": 50
+      },
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "extract_mode",
+      "output_schema": [],
+      "retryable_error_codes": [],
+      "side_effect": "read",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "document_extract",
+      "user_description": "读取上传的文件并取出可用文本。",
+      "user_label": "读取文档"
+    },
+    {
+      "category": "knowledge",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "query_ref": {
+            "kind": "value_ref",
+            "required": true,
+            "value_types": [
+              "text"
+            ]
+          },
+          "scope_refs": {
+            "item_fields": {
+              "id": {
+                "kind": "opaque_ref",
+                "required": true
+              },
+              "kind": {
+                "kind": "enum",
+                "options": [
+                  "document",
+                  "collection"
+                ],
+                "required": true
+              }
+            },
+            "kind": "resource_ref_list",
+            "min_items": 1,
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_knowledge_scope_empty",
+        "workflow_knowledge_unreadable",
+        "workflow_knowledge_not_indexed",
+        "workflow_retrieval_unavailable",
+        "workflow_retrieval_failed"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {},
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "static",
+      "output_schema": [
+        {
+          "key": "text",
+          "nullable": false,
+          "type": "text",
+          "user_label": "文本内容"
+        },
+        {
+          "key": "hits",
+          "nullable": false,
+          "type": "list<object>",
+          "user_label": "找到的资料"
+        },
+        {
+          "key": "source_refs",
+          "nullable": false,
+          "type": "list<text>",
+          "user_label": "可引用的来源"
+        }
+      ],
+      "retryable_error_codes": [
+        "workflow_retrieval_unavailable"
+      ],
+      "side_effect": "read",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "knowledge_retrieval",
+      "user_description": "在选定的知识文档或知识集合内查找相关内容。",
+      "user_label": "知识检索"
+    },
+    {
+      "category": "generate",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "generation": {
+            "item_fields": {
+              "max_tokens": {
+                "kind": "integer",
+                "maximum": 4096,
+                "minimum": 200,
+                "required": true
+              },
+              "temperature": {
+                "kind": "number",
+                "maximum": 2,
+                "minimum": 0,
+                "required": true
+              }
+            },
+            "kind": "object",
+            "required": true
+          },
+          "inputs": {
+            "kind": "value_ref_map",
+            "max_items": 30,
+            "min_items": 1,
+            "required": true
+          },
+          "output": {
+            "item_fields": {
+              "json_schema": {
+                "kind": "restricted_json_schema",
+                "required": false
+              },
+              "mode": {
+                "kind": "enum",
+                "options": [
+                  "text",
+                  "object"
+                ],
+                "required": true
+              }
+            },
+            "kind": "object",
+            "required": true
+          },
+          "prompt_template": {
+            "kind": "template_text",
+            "max_length": 8000,
+            "min_length": 1,
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_llm_route_unavailable",
+        "workflow_llm_failed",
+        "workflow_llm_output_invalid",
+        "workflow_llm_source_ref_invalid"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {
+        "max_inputs": 30,
+        "max_prompt_chars": 8000,
+        "max_schema_depth": 4,
+        "max_schema_fields": 50
+      },
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "llm_mode",
+      "output_schema": [],
+      "retryable_error_codes": [
+        "workflow_llm_failed"
+      ],
+      "side_effect": "none",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "llm",
+      "user_description": "让模型根据上游内容生成文本或结构化结果。",
+      "user_label": "生成或判断"
+    },
+    {
+      "category": "content",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "inputs": {
+            "kind": "value_ref_map",
+            "max_items": 30,
+            "min_items": 1,
+            "required": true
+          },
+          "template": {
+            "kind": "template_text",
+            "max_length": 16000,
+            "min_length": 1,
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_template_invalid",
+        "workflow_template_value_missing"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {
+        "max_template_chars": 16000
+      },
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "static",
+      "output_schema": [
+        {
+          "key": "text",
+          "nullable": false,
+          "type": "text",
+          "user_label": "文本内容"
+        }
+      ],
+      "retryable_error_codes": [],
+      "side_effect": "none",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "template_transform",
+      "user_description": "把多个步骤的结果按固定模板拼成一段文本。",
+      "user_label": "组合内容"
+    },
+    {
+      "category": "content",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "filter": {
+            "item_fields": {
+              "operator": {
+                "kind": "enum",
+                "options": [
+                  "exists",
+                  "equals",
+                  "not_equals",
+                  "contains",
+                  "gt",
+                  "gte",
+                  "lt",
+                  "lte"
+                ],
+                "required": true
+              },
+              "path": {
+                "kind": "value_path",
+                "required": true
+              },
+              "value": {
+                "kind": "literal",
+                "required": false
+              }
+            },
+            "kind": "object",
+            "required": false
+          },
+          "list_ref": {
+            "kind": "value_ref",
+            "required": true,
+            "value_types": [
+              "list<*>"
+            ]
+          },
+          "slice": {
+            "item_fields": {
+              "limit": {
+                "kind": "integer",
+                "maximum": 50,
+                "minimum": 1,
+                "required": true
+              },
+              "offset": {
+                "kind": "integer",
+                "maximum": 499,
+                "minimum": 0,
+                "required": true
+              }
+            },
+            "kind": "object",
+            "required": false
+          },
+          "sort": {
+            "item_fields": {
+              "direction": {
+                "kind": "enum",
+                "options": [
+                  "asc",
+                  "desc"
+                ],
+                "required": true
+              },
+              "path": {
+                "kind": "value_path",
+                "required": true
+              }
+            },
+            "kind": "object",
+            "required": false
+          },
+          "unique_by": {
+            "item_fields": {
+              "path": {
+                "kind": "value_path",
+                "required": true
+              }
+            },
+            "kind": "object",
+            "required": false
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_list_input_invalid",
+        "workflow_list_rule_invalid",
+        "workflow_list_value_missing"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {
+        "max_limit": 50,
+        "max_offset": 499
+      },
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "list_element",
+      "output_schema": [],
+      "retryable_error_codes": [],
+      "side_effect": "none",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "list_operator",
+      "user_description": "对一组数据做筛选、去重、排序和截取。",
+      "user_label": "处理列表"
+    },
+    {
+      "category": "capability",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "input_mapping": {
+            "kind": "value_ref_map",
+            "max_items": 30,
+            "min_items": 0,
+            "required": true
+          },
+          "skill_id": {
+            "kind": "opaque_ref",
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_skill_unavailable",
+        "workflow_skill_version_drift",
+        "workflow_skill_input_invalid",
+        "workflow_skill_run_failed",
+        "workflow_skill_source_invalid"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {},
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "static",
+      "output_schema": [
+        {
+          "key": "text",
+          "nullable": true,
+          "type": "text",
+          "user_label": "文本内容"
+        },
+        {
+          "key": "object",
+          "nullable": true,
+          "type": "object",
+          "user_label": "结构化结果"
+        },
+        {
+          "key": "artifacts",
+          "nullable": false,
+          "type": "list<artifact>",
+          "user_label": "生成的文件"
+        },
+        {
+          "key": "source_refs",
+          "nullable": false,
+          "type": "list<text>",
+          "user_label": "可引用的来源"
+        }
+      ],
+      "retryable_error_codes": [],
+      "side_effect": "read",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "skill",
+      "user_description": "调用一个已发布的能力并使用它的结果。",
+      "user_label": "调用能力"
+    },
+    {
+      "category": "control",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "cases": {
+            "item_fields": {
+              "case_id": {
+                "kind": "identifier",
+                "required": true
+              },
+              "label": {
+                "kind": "text",
+                "required": true
+              },
+              "operator": {
+                "kind": "enum",
+                "options": [
+                  "exists",
+                  "is_empty",
+                  "equals",
+                  "not_equals",
+                  "contains",
+                  "gt",
+                  "gte",
+                  "lt",
+                  "lte"
+                ],
+                "required": true
+              },
+              "right": {
+                "kind": "literal",
+                "required": false
+              }
+            },
+            "kind": "case_list",
+            "max_items": 10,
+            "min_items": 1,
+            "required": true
+          },
+          "else_label": {
+            "kind": "text",
+            "required": true
+          },
+          "left_ref": {
+            "kind": "value_ref",
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": true,
+      "error_codes": [
+        "workflow_condition_input_missing",
+        "workflow_condition_type_mismatch",
+        "workflow_condition_invalid"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {
+        "max_cases": 10
+      },
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "else"
+      ],
+      "output_resolution": "static",
+      "output_schema": [
+        {
+          "key": "matched_case",
+          "nullable": false,
+          "type": "text",
+          "user_label": "命中的分支"
+        },
+        {
+          "key": "matched",
+          "nullable": false,
+          "type": "boolean",
+          "user_label": "是否命中"
+        }
+      ],
+      "retryable_error_codes": [],
+      "side_effect": "none",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "condition",
+      "user_description": "按业务条件把流程分到不同分支。",
+      "user_label": "条件判断"
+    },
+    {
+      "category": "control",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "inputs": {
+            "item_fields": {
+              "key": {
+                "kind": "identifier",
+                "required": true
+              },
+              "value_ref": {
+                "kind": "value_ref",
+                "required": true
+              }
+            },
+            "kind": "merge_input_list",
+            "max_items": 10,
+            "min_items": 2,
+            "required": true
+          },
+          "mode": {
+            "kind": "enum",
+            "options": [
+              "first_active",
+              "wait_all"
+            ],
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_merge_invalid",
+        "workflow_merge_no_active_input",
+        "workflow_merge_multiple_active_inputs",
+        "workflow_merge_upstream_failed"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {
+        "max_inputs": 10
+      },
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "merge_mode",
+      "output_schema": [],
+      "retryable_error_codes": [],
+      "side_effect": "none",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "merge",
+      "user_description": "把多个分支或多个独立步骤的结果汇到一起。",
+      "user_label": "汇总分支"
+    },
+    {
+      "category": "control",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "body": {
+            "item_fields": {
+              "edges": {
+                "kind": "edge_list",
+                "required": true
+              },
+              "nodes": {
+                "kind": "node_list",
+                "max_items": 10,
+                "min_items": 1,
+                "required": true
+              },
+              "output_ref": {
+                "kind": "value_ref",
+                "required": true
+              }
+            },
+            "kind": "sub_graph",
+            "required": true
+          },
+          "items_ref": {
+            "kind": "value_ref",
+            "required": true,
+            "value_types": [
+              "list<*>"
+            ]
+          },
+          "max_concurrency": {
+            "kind": "integer",
+            "maximum": 4,
+            "minimum": 1,
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_iteration_input_invalid",
+        "workflow_iteration_limit_exceeded",
+        "workflow_iteration_body_invalid",
+        "workflow_iteration_item_failed"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {
+        "max_body_nodes": 10,
+        "max_concurrency": 4,
+        "max_items": 50
+      },
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "iteration_element",
+      "output_schema": [],
+      "retryable_error_codes": [],
+      "side_effect": "none",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "iteration",
+      "user_description": "对列表中的每一项执行同一组步骤。",
+      "user_label": "逐项处理"
+    },
+    {
+      "category": "external",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "connection_id": {
+            "kind": "opaque_ref",
+            "required": true
+          },
+          "effect": {
+            "kind": "enum",
+            "options": [
+              "read",
+              "write"
+            ],
+            "required": true
+          },
+          "input_mapping": {
+            "kind": "value_ref_map",
+            "max_items": 30,
+            "min_items": 0,
+            "required": true
+          },
+          "operation_id": {
+            "kind": "opaque_ref",
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {},
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "static",
+      "output_schema": [
+        {
+          "key": "data",
+          "nullable": false,
+          "type": "object",
+          "user_label": "返回的数据"
+        },
+        {
+          "key": "status",
+          "nullable": false,
+          "type": "text",
+          "user_label": "执行结果"
+        },
+        {
+          "key": "operation_record",
+          "nullable": false,
+          "type": "object",
+          "user_label": "操作记录"
+        }
+      ],
+      "retryable_error_codes": [],
+      "side_effect": "write",
+      "side_effect_from_config": true,
+      "supports_sample_test": true,
+      "type": "external_action",
+      "user_description": "调用信息中心配置好的外部系统操作。",
+      "user_label": "获取外部数据或写入外部系统"
+    },
+    {
+      "category": "output",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "fields": {
+            "item_fields": {
+              "key": {
+                "kind": "identifier",
+                "required": true
+              },
+              "label": {
+                "kind": "text",
+                "required": true
+              },
+              "nullable": {
+                "kind": "boolean",
+                "required": true
+              },
+              "primary": {
+                "kind": "boolean",
+                "required": true
+              },
+              "value_ref": {
+                "kind": "value_ref",
+                "required": true
+              }
+            },
+            "kind": "output_field_list",
+            "max_items": 20,
+            "min_items": 1,
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_output_missing",
+        "workflow_output_type_invalid",
+        "workflow_output_source_invalid"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {
+        "max_fields": 20
+      },
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [],
+      "output_resolution": "static",
+      "output_schema": [],
+      "retryable_error_codes": [],
+      "side_effect": "none",
+      "side_effect_from_config": false,
+      "supports_sample_test": false,
+      "type": "output",
+      "user_description": "决定这个流程最终返回什么内容。",
+      "user_label": "输出"
+    }
+  ],
+  "schema_version": 1,
+  "types": [
+    "artifact",
+    "boolean",
+    "enum",
+    "file",
+    "number",
+    "object",
+    "text",
+    "list<T>"
+  ]
+}

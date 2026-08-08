@@ -1122,6 +1122,23 @@
       "backendPolicyRef": "authenticated_admin"
     },
     {
+      "id": "platform.external_connections",
+      "label": "外部系统连接",
+      "description": "统一配置院内系统连接与可用操作",
+      "route": "/platform-config/external-connections",
+      "sourceFile": "src/app/(admin)/platform-config/external-connections/page.tsx",
+      "ownerDomain": "platform",
+      "audience": ["admin"],
+      "accessProfiles": ["standard"],
+      "searchableKeywords": ["外部系统连接", "连接", "操作", "工单", "接口"],
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": true,
+      "managementGroup": "platform",
+      "showInGlobalSearch": true,
+      "entrySurface": "management_directory",
+      "backendPolicyRef": "authenticated_admin"
+    },
+    {
       "id": "platform.external_apis",
       "label": "外部 API",
       "description": "管理对外 API 暴露和访问配置",

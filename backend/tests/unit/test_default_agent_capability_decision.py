@@ -290,6 +290,9 @@ class PublishMutationLockOrderTests(unittest.TestCase):
         mock_fetch_one.side_effect = [
             {"skill_id": "skill-1", "status": "published", "archived_at": None},
             {"skill_version_id": "version-1"},
+            # Rollback also re-runs the V2 publish gate before flipping
+            # is_published; a non-workflow version makes it a no-op.
+            {"runtime_mode": "default"},
         ]
 
         rollback_skill(object(), "skill-1", "v1")

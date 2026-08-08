@@ -126,6 +126,21 @@ class BundleFile(BaseModel):
     content: str = Field(max_length=262_144)
 
 
+class AuthoringExternalOperation(BaseModel):
+    """One managed external operation this Skill may call.
+
+    Ids only.  The address, the auth method and the request contract belong to
+    the information centre's connection, and the host re-resolves both ids
+    against the live catalog at every turn, at Apply and at publish — so a model
+    can name an operation but can never describe one.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    connection_id: str = Field(min_length=1, max_length=160)
+    operation_id: str = Field(min_length=1, max_length=160)
+
+
 class SkillDraftSpec(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -137,6 +152,30 @@ class SkillDraftSpec(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=8000)
     execution_protocol: Literal["code_block_v1", "tool_runtime_v1"] | None = None
     bundle_files: list[BundleFile] = Field(default_factory=list, max_length=32)
+    external_operations: list[AuthoringExternalOperation] = Field(
+        default_factory=list, max_length=50
+    )
+
+    @model_validator(mode="after")
+    def validate_external_operations(self) -> "SkillDraftSpec":
+        """Same runtime rule the version gate and the runtime assembly apply.
+
+        Duplicated here only so an ineligible draft is refused while it is still
+        a draft; the host re-derives eligibility from the live rows at Apply, so
+        a candidate that got past this could still never reach a live system.
+        """
+        if not self.external_operations:
+            return self
+        if self.runtime_mode == "deep_agent" and self.execution_protocol != "tool_runtime_v1":
+            raise ValueError(
+                "external_operations require runtime_mode=default or deep_agent+tool_runtime_v1"
+            )
+        seen = {
+            (item.connection_id, item.operation_id) for item in self.external_operations
+        }
+        if len(seen) != len(self.external_operations):
+            raise ValueError("external_operations must be unique")
+        return self
 
     @model_validator(mode="after")
     def validate_runtime_shape(self) -> "SkillDraftSpec":
@@ -235,6 +274,18 @@ class EnvironmentRequirement(BaseModel):
         return self
 
 
+#: The editable business envelope every authoring candidate shares, declared
+#: once.  Both the model-facing draft contract and the manual-submit contract
+#: reuse these, so a hand-written candidate can never carry a longer name or a
+#: bigger environment list than the natural-language tools allow.
+AuthoringDisplayName = Annotated[str, Field(min_length=1, max_length=120)]
+AuthoringDescription = Annotated[str, Field(min_length=1, max_length=1000)]
+AuthoringEnvironmentList = Annotated[
+    list[EnvironmentRequirement], Field(default_factory=list, max_length=32)
+]
+AuthoringResourceList = Annotated[list[AuthoringResource], Field(default_factory=list, max_length=8)]
+
+
 class GeneralAuthoringModelDraft(BaseModel):
     """Strict output contract for the authoring model.
 
@@ -246,11 +297,11 @@ class GeneralAuthoringModelDraft(BaseModel):
 
     schema_version: Literal["general_authoring_draft_v1"]
     object_type: AuthoringObjectType
-    display_name: str = Field(min_length=1, max_length=120)
-    description: str = Field(min_length=1, max_length=1000)
+    display_name: AuthoringDisplayName
+    description: AuthoringDescription
     skill_spec: SkillDraftSpec | None = None
     workflow_spec: WorkflowDraftSpec | None = None
-    environment_requirements: list[EnvironmentRequirement] = Field(default_factory=list, max_length=32)
+    environment_requirements: AuthoringEnvironmentList
 
     @model_validator(mode="after")
     def validate_object_spec(self) -> "GeneralAuthoringModelDraft":
@@ -546,6 +597,19 @@ class AuthoringSessionBase(BaseModel):
     version_id: str = Field(min_length=1, max_length=160)
 
 
+class AuthoringCollection(BaseModel):
+    """One existing 资料库 folder the author picked as a knowledge scope.
+
+    ``collection_id`` is a ``library_folders.folder_id``.  There is no Workflow
+    knowledge store: the folder's readable membership is expanded into canonical
+    documents by the existing dependency resolver when the Version is frozen.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    collection_id: str = Field(min_length=1, max_length=160)
+
+
 class CreateAuthoringSessionRequest(BaseModel):
     model_config = {"extra": "forbid"}
 
@@ -554,6 +618,7 @@ class CreateAuthoringSessionRequest(BaseModel):
     operation: Literal["create", "revise"] = "create"
     description: str = Field(default="", max_length=8000)
     resources: list[AuthoringResource] = Field(default_factory=list, max_length=8)
+    collections: list[AuthoringCollection] = Field(default_factory=list, max_length=8)
     base: AuthoringSessionBase | None = None
 
     @model_validator(mode="after")
@@ -565,6 +630,10 @@ class CreateAuthoringSessionRequest(BaseModel):
         if self.operation == "revise" and self.resources:
             # skill_kb_bindings are skill-level; a revise session inherits them read-only.
             raise ValueError("resource_change_requires_new_object")
+        if self.operation == "revise" and self.collections:
+            # A revise session may only keep the baseline's own knowledge scope;
+            # widening it here would grow the published Skill's reach.
+            raise ValueError("resource_change_requires_new_object")
         return self
 
 
@@ -574,6 +643,42 @@ class AuthoringTurnRequest(BaseModel):
     turn_id: str = Field(min_length=8, max_length=96, pattern=r"^[A-Za-z0-9_-]+$")
     expected_revision: int = Field(ge=0)
     message: str = Field(min_length=1, max_length=8000)
+
+
+class WorkflowV2DraftSpec(BaseModel):
+    """The ``workflow_spec`` a ``general_workflow_v2`` candidate may carry.
+
+    V2 keeps its whole contract inside the graph — the start step owns the run
+    form and the output step owns the returned fields — so there is deliberately
+    no second input/output schema here.  ``format`` is host-owned: it is checked
+    against the session and rewritten, never taken as the candidate's word.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    format: Literal["general_workflow_v2"] | None = None
+    workflow_definition: dict[str, Any]
+
+
+class WorkflowV2ManualCandidate(BaseModel):
+    """Strict contract for a hand-written / canvas ``PUT /candidate``.
+
+    The graph validator only ever sees ``workflow_definition``, so without this
+    the rest of the envelope — name, description, environment declarations and
+    the resource plan — would reach Redis, the public session and the diff
+    unvalidated.  Reusing :class:`EnvironmentRequirement` is the point: it is
+    already the owner of "no secret-shaped default reaches Redis, a diff or a
+    Version", and a manual submit must not be a way around it.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    object_type: Literal["workflow"]
+    display_name: AuthoringDisplayName
+    description: AuthoringDescription
+    workflow_spec: WorkflowV2DraftSpec
+    environment_requirements: AuthoringEnvironmentList
+    resources: AuthoringResourceList
 
 
 class AuthoringCandidateRequest(BaseModel):

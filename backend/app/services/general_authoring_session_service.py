@@ -75,6 +75,7 @@ QUALIFICATION_CASES = frozenset({
 })
 ALLOWED_RUNTIME_MODES = frozenset({"default", "deep_agent"})
 GENERAL_WORKFLOW_FORMAT = "general_workflow_v1"
+GENERAL_WORKFLOW_V2_FORMAT = "general_workflow_v2"
 
 _SECRET_MARKERS = ("SECRET", "TOKEN", "PASSWORD", "API_KEY", "PRIVATE_KEY", "CREDENTIAL")
 _REDACTED = "***"
@@ -176,17 +177,31 @@ def route_is_qualified(conn, resolved: Any) -> bool:
 
 
 def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None) -> dict[str, Any]:
+    # Host-owned: whether a *new* 流程 created right now would be the format
+    # whose knowledge step accepts a whole 资料库 folder as its scope.  The step-2
+    # picker is gated on this instead of on the object type, so a build with the
+    # flag off never offers a choice ``create_session`` would then refuse.  It is
+    # reported with every outcome, including the unready ones, because it
+    # describes the build rather than the route.
+    from app.services.general_workflow_v2_service import workflow_v2_enabled
+
+    scope = {"workflow_knowledge_scope_supported": bool(workflow_v2_enabled())}
     try:
         (store or GeneralAuthoringDraftStore()).ping()
     except Exception:  # noqa: BLE001
-        return {"authoring_ready": False, "reason_code": "draft_store_unavailable"}
+        return {"authoring_ready": False, "reason_code": "draft_store_unavailable", **scope}
     try:
         resolved = _resolve_route(conn)
     except AuthoringError as exc:
-        return {"authoring_ready": False, "reason_code": exc.reason_code}
+        return {"authoring_ready": False, "reason_code": exc.reason_code, **scope}
     if not route_is_qualified(conn, resolved):
-        return {"authoring_ready": False, "reason_code": "authoring_model_unqualified"}
-    return {"authoring_ready": True, "reason_code": None, "route": route_provenance(resolved)}
+        return {"authoring_ready": False, "reason_code": "authoring_model_unqualified", **scope}
+    return {
+        "authoring_ready": True,
+        "reason_code": None,
+        "route": route_provenance(resolved),
+        **scope,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -392,6 +407,130 @@ def build_diff(previous: dict[str, Any] | None, current: dict[str, Any] | None) 
 # ---------------------------------------------------------------------------
 
 
+def skill_operation_catalog_index(catalog: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
+    """`(connection_id, operation_id)` → the business projection of that operation.
+
+    One index built from ``build_operation_catalog`` and shared by the tool, the
+    per-turn validator and the Apply gate, so "which operations exist" is
+    answered the same way in all three.
+    """
+
+    index: dict[tuple[str, str], dict[str, Any]] = {}
+    for connection in catalog.get("connections") or []:
+        connection_id = str(connection.get("connection_id") or "")
+        if not connection_id:
+            continue
+        for operation in connection.get("operations") or []:
+            operation_id = str(operation.get("operation_id") or "")
+            if not operation_id:
+                continue
+            index[(connection_id, operation_id)] = {
+                "connection_id": connection_id,
+                "connection_display_name": str(connection.get("display_name") or ""),
+                "operation_id": operation_id,
+                "operation_display_name": str(operation.get("display_name") or ""),
+                "effect": str(operation.get("effect") or ""),
+            }
+    return index
+
+
+def candidate_external_operations(candidate: Any) -> list[dict[str, str]]:
+    """The normalized binding a Skill candidate carries, or an empty list.
+
+    Shape only — existence, ACL and readiness are re-resolved against the live
+    catalog by :func:`_assert_skill_operations_from_catalog` and, at Apply, by
+    the version gate.
+    """
+
+    spec = (candidate or {}).get("skill_spec") if isinstance(candidate, dict) else None
+    raw = spec.get("external_operations") if isinstance(spec, dict) else None
+    bindings: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in raw or []:
+        if not isinstance(item, dict):
+            continue
+        connection_id = str(item.get("connection_id") or "").strip()
+        operation_id = str(item.get("operation_id") or "").strip()
+        if not connection_id or not operation_id:
+            continue
+        key = (connection_id, operation_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        bindings.append({"connection_id": connection_id, "operation_id": operation_id})
+    return sorted(bindings, key=lambda item: (item["connection_id"], item["operation_id"]))
+
+
+def _assert_skill_operations_from_catalog(
+    conn,
+    candidate: dict[str, Any],
+    *,
+    session: dict[str, Any],
+) -> list[str]:
+    """Every bound operation must be in the live member-safe catalog, and usable.
+
+    Run on every turn, on ``PUT /candidate`` and at Apply — because a connection
+    can be disabled, an operation deleted or a contract edited between the round
+    that chose it and the moment the Version is written. A binding that cannot be
+    resolved becomes ``needs_configuration`` and blocks Apply rather than being
+    dropped, which would silently ship a Skill that cannot do what it says.
+    """
+
+    bindings = candidate_external_operations(candidate)
+    if not bindings:
+        return []
+
+    from app.services.external_operation_skill_tools import external_operations_runtime_eligible
+    from app.services.managed_external_connection_service import build_operation_catalog
+
+    blocking: list[str] = []
+    spec = candidate.get("skill_spec") if isinstance(candidate.get("skill_spec"), dict) else {}
+    runtime_mode = str(spec.get("runtime_mode") or "default")
+    # The same rule the version gate, the runtime assembly and the publish gate
+    # apply. `general_flexible` is the only profile this whole surface creates.
+    if not external_operations_runtime_eligible(
+        execution_profile="general_flexible",
+        runtime_mode=runtime_mode,
+        execution_protocol=str(spec.get("execution_protocol") or ""),
+        skill_id=str((session.get("base") or {}).get("skill_id") or ""),
+        runtime_adapter="",
+    ):
+        blocking.append(
+            "candidate_invalid: 当前运行方式不支持调用外部操作（默认模式，或隔离执行且使用工具运行协议才可以）"
+        )
+        return blocking
+
+    index = skill_operation_catalog_index(build_operation_catalog(conn))
+    resolved: list[tuple[str, str, str]] = []
+    for binding in bindings:
+        key = (binding["connection_id"], binding["operation_id"])
+        entry = index.get(key)
+        if entry is None:
+            blocking.append(
+                "needs_configuration: 该外部操作当前不可用，请在信息中心配置并检查连接后再使用"
+            )
+            continue
+        resolved.append((str(entry.get("effect") or ""), binding["operation_id"], binding["connection_id"]))
+
+    # The same ambiguity rule the version gate and the publish gate apply, run
+    # here independently of the tool that chose the binding: a baseline, a
+    # hand-written `PUT /candidate` payload or a future tool must all hit it.
+    #
+    # The runtime tool signature is `operation_id + inputs` — it carries no
+    # connection — so one id bound in two systems is unrunnable, and picking one
+    # of them would choose a target system on the user's behalf. The message is
+    # host-authored and carries no id: the candidate's own values are untrusted
+    # input and this string is published to the session verbatim.
+    from app.services.external_operation_skill_tools import (
+        AMBIGUOUS_OPERATION_ID_CODE,
+        find_ambiguous_operation_ids,
+    )
+
+    if find_ambiguous_operation_ids(resolved):
+        blocking.append(AMBIGUOUS_OPERATION_ID_CODE)
+    return blocking
+
+
 def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
     """Full host validator for a Skill candidate.  Returns blocking messages."""
     blocking: list[str] = []
@@ -419,6 +558,213 @@ def validate_skill_candidate(candidate: dict[str, Any]) -> list[str]:
             _validate_bundle_files([dict(item) for item in (spec.get("bundle_files") or [])])
         except ValueError as exc:
             blocking.append(str(exc))
+    return blocking[:20]
+
+
+def candidate_workflow_format(candidate: Any) -> str:
+    """Which Workflow contract a candidate snapshot belongs to.
+
+    V1 and V2 are never merged into one permissive superset: every schema, tool
+    set, validator and Apply owner is selected from this one explicit fact, and
+    a snapshot that does not say ``general_workflow_v2`` stays V1.
+    """
+    spec = (candidate or {}).get("workflow_spec") if isinstance(candidate, dict) else None
+    if not isinstance(spec, dict):
+        return GENERAL_WORKFLOW_FORMAT
+    declared = str(spec.get("format") or "")
+    if declared:
+        return declared
+    definition = spec.get("workflow_definition")
+    if isinstance(definition, dict) and str(definition.get("format") or "") == GENERAL_WORKFLOW_V2_FORMAT:
+        return GENERAL_WORKFLOW_V2_FORMAT
+    return GENERAL_WORKFLOW_FORMAT
+
+
+def _v2_nodes_of_type(definition: Any, node_type: str) -> list[dict[str, Any]]:
+    """Every node of one type, iteration bodies included."""
+    found: list[dict[str, Any]] = []
+
+    def scan(nodes: Any) -> None:
+        for node in nodes or []:
+            if not isinstance(node, dict):
+                continue
+            config = node.get("config") if isinstance(node.get("config"), dict) else {}
+            if str(node.get("type") or "") == node_type:
+                found.append(node)
+            if str(node.get("type") or "") == "iteration":
+                body = config.get("body") if isinstance(config.get("body"), dict) else {}
+                scan(body.get("nodes"))
+
+    scan((definition or {}).get("nodes") if isinstance(definition, dict) else None)
+    return found
+
+
+def _assert_v2_refs_from_catalog(
+    conn,
+    definition: dict[str, Any],
+    *,
+    session: dict[str, Any],
+    user_id: str,
+    is_admin: bool,
+) -> list[str]:
+    """Every opaque ref in the graph must come from a host catalog.
+
+    The V2 compiler already re-resolves ACL, index readiness and connection
+    readiness.  This adds the *authoring* half of the contract: a knowledge
+    document has to be one the session actually authorised (otherwise Apply
+    would never bind it and the published Workflow would retrieve nothing), an
+    external operation has to be in the member-safe catalog, and a capability
+    has to be one M3 will really run.
+    """
+    from app.services.general_workflow_v2_service import (
+        build_workflow_v2_skill_catalog,
+        workflow_v2_write_capable_skill_ids,
+    )
+    from app.services.managed_external_connection_service import build_operation_catalog
+
+    blocking: list[str] = []
+
+    allowed_docs = _planned_doc_ids(session)
+    allowed_collections = _planned_collection_ids(session)
+    inherited_scope = str(session.get("operation") or "create") != "create"
+    for node in _v2_nodes_of_type(definition, "knowledge_retrieval"):
+        config = node.get("config") if isinstance(node.get("config"), dict) else {}
+        for ref in config.get("scope_refs") or []:
+            if not isinstance(ref, dict):
+                blocking.append("candidate_invalid: 知识范围格式不正确")
+                continue
+            kind = str(ref.get("kind") or "")
+            ref_id = str(ref.get("id") or "")
+            if kind == "document":
+                if ref_id not in allowed_docs:
+                    blocking.append(f"resource_access_denied: {ref_id or '<empty>'}")
+                continue
+            if kind == "collection":
+                # create picks collections explicitly; revise may only keep the
+                # scope the baseline already had, so a revise session can neither
+                # be blocked for a legal inherited folder nor quietly widen the
+                # published Skill's knowledge reach.
+                if ref_id not in allowed_collections:
+                    blocking.append(
+                        "needs_configuration: "
+                        + (
+                            f"这个流程原本就没有引用该知识集合（{node.get('id')}）"
+                            if inherited_scope
+                            else f"知识集合需要先在资源里选好再使用（{node.get('id')}）"
+                        )
+                    )
+                continue
+            blocking.append(f"candidate_invalid: 不支持的知识范围类型（{kind or '<empty>'}）")
+
+    operation_refs = {
+        (
+            str((node.get("config") or {}).get("connection_id") or ""),
+            str((node.get("config") or {}).get("operation_id") or ""),
+        )
+        for node in _v2_nodes_of_type(definition, "external_action")
+    }
+    if operation_refs:
+        catalog = build_operation_catalog(conn)
+        available = {
+            (str(connection.get("connection_id") or ""), str(operation.get("operation_id") or ""))
+            for connection in (catalog.get("connections") or [])
+            for operation in (connection.get("operations") or [])
+        }
+        for pair in sorted(operation_refs - available):
+            blocking.append(
+                "needs_configuration: 该外部操作当前不可用，请在信息中心配置并检查连接后再使用"
+                f"（{pair[1] or '<empty>'}）"
+            )
+
+    skill_ids = sorted(
+        {
+            str((node.get("config") or {}).get("skill_id") or "")
+            for node in _v2_nodes_of_type(definition, "skill")
+        }
+        - {""}
+    )
+    if skill_ids:
+        # Membership first: a child capability must be one this round actually
+        # offered.  "The resolver can reach it" is not the contract — a model or
+        # a hand-written candidate must not be able to guess an id that was
+        # never shown and have it accepted because it happens to be read-only.
+        catalog = {
+            str(item.get("skill_id") or ""): item
+            for item in build_workflow_v2_skill_catalog(conn, user_id=user_id, is_admin=is_admin)
+        }
+        blocked = workflow_v2_write_capable_skill_ids(
+            conn, skill_ids=skill_ids, user_id=user_id, is_admin=is_admin
+        )
+        for skill_id in skill_ids:
+            if skill_id in blocked:
+                # M3 refuses this combination at run time; telling the author now is
+                # the difference between a fixable draft and a guaranteed failure.
+                blocking.append(
+                    "unsupported_runtime_capability: 该能力会写入外部系统，不能作为流程步骤调用；"
+                    f"请改用「获取外部数据或写入外部系统」步骤（{skill_id}）"
+                )
+                continue
+            entry = catalog.get(skill_id)
+            if entry is None or not entry.get("callable"):
+                blocking.append(
+                    "resource_access_denied: 该能力不在本次可选能力目录中，"
+                    f"请从目录里选择（{skill_id}）"
+                )
+    return blocking
+
+
+def validate_workflow_v2_candidate(
+    conn,
+    candidate: dict[str, Any],
+    *,
+    session: dict[str, Any],
+    parent_skill: dict[str, Any],
+    user_id: str,
+    is_admin: bool,
+) -> list[str]:
+    """Host validator for a ``general_workflow_v2`` candidate.
+
+    Exactly the compiler the canvas, Apply and the runtime use — the authoring
+    layer owns no second node contract.  Dependencies are resolved so an
+    unreachable document, capability or operation blocks the turn, but bindings
+    are deliberately not written: a mid-conversation check must not create a
+    Skill-level binding the user never applied.
+    """
+    from app.services.general_workflow_v2_service import (
+        WorkflowV2Error,
+        compile_workflow_v2_for_version,
+    )
+
+    workflow_spec = candidate.get("workflow_spec")
+    if not isinstance(workflow_spec, dict):
+        return ["candidate_invalid: workflow_spec is required"]
+    if not str(candidate.get("display_name") or "").strip():
+        return ["candidate_invalid: display_name is required"]
+    if not str(candidate.get("description") or "").strip():
+        # The manual contract requires it, so the conversational path has to as
+        # well — otherwise a chat-built draft could not be saved from the canvas.
+        return ["candidate_invalid: description is required"]
+    definition = deepcopy(workflow_spec.get("workflow_definition") or {})
+    try:
+        status, messages, normalized = compile_workflow_v2_for_version(
+            conn,
+            parent_skill=parent_skill,
+            workflow_definition=definition,
+            user_id=user_id,
+            is_admin=is_admin,
+            freeze_dependencies=True,
+            ensure_bindings=False,
+        )
+    except WorkflowV2Error as exc:
+        return [f"{exc.code}: {exc.message}"[:400]]
+    blocking = [
+        f"{item.get('code')}: {item.get('message')}" for item in (messages or [])
+    ] if status == "error" else []
+    blocking.extend(
+        _assert_v2_refs_from_catalog(
+            conn, normalized, session=session, user_id=user_id, is_admin=is_admin
+        )
+    )
     return blocking[:20]
 
 
@@ -608,7 +954,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
                sv.skill_version_id, sv.runtime_mode, sv.execution_protocol, sv.is_published,
                sv.clinical_intent, sv.logic_notes, sv.input_schema_json, sv.output_schema_json,
                sv.compiled_dsl_json, sv.bundle_root_path, sv.package_id, sv.agent_policy_json,
-               sv.authoring_meta_json
+               sv.authoring_meta_json, sv.skill_config_json
         FROM skills s
         JOIN skill_versions sv ON sv.skill_id = s.skill_id
         WHERE s.skill_id = %s AND sv.skill_version_id = %s
@@ -627,25 +973,56 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
     input_schema = loads_json(row.get("input_schema_json"), {}) or {}
     output_schema = loads_json(row.get("output_schema_json"), {}) or {}
 
+    workflow_format: str | None = None
     if runtime_mode == "workflow":
         definition = loads_json(row.get("compiled_dsl_json"), {}) or {}
-        if str(definition.get("format") or "") != GENERAL_WORKFLOW_FORMAT:
-            raise AuthoringError("unsupported_runtime_capability", "only general_workflow_v1 can be revised")
-        snapshot = {
-            "object_type": "workflow",
-            "display_name": str(row.get("skill_name") or ""),
-            "description": str(row.get("clinical_intent") or ""),
-            "workflow_spec": {
-                "input_schema": input_schema.get("fields") or [],
-                "output_schema": output_schema.get("fields") or [],
-                "workflow_definition": {
-                    "format": GENERAL_WORKFLOW_FORMAT,
-                    "nodes": definition.get("nodes") or [],
-                    "edges": definition.get("edges") or [],
+        workflow_format = str(definition.get("format") or "")
+        if workflow_format == GENERAL_WORKFLOW_V2_FORMAT:
+            from app.services.general_workflow_v2_service import (
+                normalize_workflow_v2_definition,
+                workflow_v2_enabled,
+            )
+
+            if not workflow_v2_enabled():
+                raise AuthoringError("workflow_v2_disabled", "general_workflow_v2 is disabled")
+            normalized = normalize_workflow_v2_definition(definition)
+            # The baseline's frozen manifest belongs to the exact published
+            # Version; a new candidate re-freezes from its own config, so it is
+            # dropped rather than carried into an editable draft.
+            normalized["frozen_dependencies"] = None
+            snapshot = {
+                "object_type": "workflow",
+                "display_name": str(row.get("skill_name") or ""),
+                "description": str(row.get("clinical_intent") or ""),
+                "workflow_spec": {
+                    "format": GENERAL_WORKFLOW_V2_FORMAT,
+                    "workflow_definition": normalized,
                 },
-            },
-            "environment_requirements": _projected_environment(row),
-        }
+                "environment_requirements": _projected_environment(row),
+            }
+        elif workflow_format == GENERAL_WORKFLOW_FORMAT:
+            snapshot = {
+                "object_type": "workflow",
+                "display_name": str(row.get("skill_name") or ""),
+                "description": str(row.get("clinical_intent") or ""),
+                "workflow_spec": {
+                    "input_schema": input_schema.get("fields") or [],
+                    "output_schema": output_schema.get("fields") or [],
+                    "workflow_definition": {
+                        "format": GENERAL_WORKFLOW_FORMAT,
+                        "nodes": definition.get("nodes") or [],
+                        "edges": definition.get("edges") or [],
+                    },
+                },
+                "environment_requirements": _projected_environment(row),
+            }
+        else:
+            # No V1 → V2 conversion and no unknown format: the exact baseline
+            # format decides the whole session, or the session does not start.
+            raise AuthoringError(
+                "unsupported_runtime_capability",
+                f"unsupported workflow format: {workflow_format or '<empty>'}",
+            )
     elif runtime_mode in ALLOWED_RUNTIME_MODES:
         spec: dict[str, Any] = {
             "runtime_mode": runtime_mode,
@@ -675,6 +1052,14 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
             spec["system_prompt"] = system_prompt
             spec["execution_protocol"] = str(row.get("execution_protocol") or "code_block_v1")
             spec["bundle_files"] = bundle_files
+        # The baseline's own managed binding, projected so a revise can see it,
+        # keep it or drop it — and so "unchanged" really means unchanged. Only
+        # the two ids are projected; everything else about an operation belongs
+        # to the information centre's connection.
+        baseline_config = loads_json(row.get("skill_config_json"), {}) or {}
+        spec["external_operations"] = candidate_external_operations(
+            {"skill_spec": {"external_operations": (baseline_config or {}).get("external_operations")}}
+        )
         snapshot = {
             "object_type": "skill",
             "display_name": str(row.get("skill_name") or ""),
@@ -692,7 +1077,7 @@ def project_baseline_snapshot(conn, *, skill_id: str, version_id: str, user_id: 
             "version_id": version_id,
             "snapshot_hash": snapshot_hash(snapshot),
             "runtime_mode": runtime_mode,
-            "workflow_format": GENERAL_WORKFLOW_FORMAT if runtime_mode == "workflow" else None,
+            "workflow_format": workflow_format if runtime_mode == "workflow" else None,
             "was_active_published": bool(row.get("is_published")),
             "skill_name": str(row.get("skill_name") or ""),
             "owner_user_id": owner,
@@ -839,6 +1224,7 @@ def _public_session(session: dict[str, Any]) -> dict[str, Any]:
         "request_id": session.get("request_id"),
         "object_type": session.get("object_type"),
         "operation": session.get("operation"),
+        "workflow_format": session.get("workflow_format"),
         "state": session.get("state"),
         "revision": int(session.get("revision") or 0),
         "base": _public_base(session.get("base")),
@@ -853,6 +1239,7 @@ def _public_session(session: dict[str, Any]) -> dict[str, Any]:
         "runtime_model_ready": bool(session.get("runtime_model_ready", False)),
         "resources": _selected_resources(session),
         "available_resources": session.get("resources") or [],
+        "collections": session.get("collections") or [],
         "resource_mode": "editable" if session.get("operation") == "create" else "inherited_readonly",
     }
 
@@ -893,6 +1280,7 @@ def create_session(
         "authoring_model_provenance": route_provenance(resolved),
         "base": None,
         "resources": [],
+        "collections": [],
         "initial_description": str(payload.get("description") or "")[:AUTHORING_MAX_MESSAGE_CHARS],
         # Computed, never assumed: Apply requires a usable runtime route, so the
         # UI must be able to block before the user builds a whole draft.
@@ -900,12 +1288,29 @@ def create_session(
     }
 
     if operation == "create":
-        from app.services.general_authoring_service import _resolve_resources
+        from app.services.general_authoring_service import _resolve_collections, _resolve_resources
 
+        if object_type == "workflow":
+            from app.services.general_workflow_v2_service import workflow_v2_enabled
+
+            # Host-owned, never model-reported: a new Workflow is V2 while the
+            # frozen feature flag is on and stays V1 when it is off, so an older
+            # caller is never silently upgraded or downgraded.
+            session["workflow_format"] = (
+                GENERAL_WORKFLOW_V2_FORMAT if workflow_v2_enabled() else GENERAL_WORKFLOW_FORMAT
+            )
         raw_resources = [dict(item) for item in (payload.get("resources") or [])]
         if raw_resources:
             session["resources"] = _resolve_resources(
                 conn, resources=raw_resources, user_id=user_id, is_admin=is_admin
+            )
+        raw_collections = [dict(item) for item in (payload.get("collections") or [])]
+        if raw_collections:
+            if session.get("workflow_format") != GENERAL_WORKFLOW_V2_FORMAT:
+                # Only the V2 knowledge step takes a collection scope.
+                raise AuthoringError("candidate_invalid", "collections require general_workflow_v2")
+            session["collections"] = _resolve_collections(
+                conn, collections=raw_collections, user_id=user_id, is_admin=is_admin
             )
     else:
         base = payload.get("base") if isinstance(payload.get("base"), dict) else {}
@@ -920,26 +1325,28 @@ def create_session(
         if snapshot.get("object_type") != object_type:
             raise AuthoringError("candidate_invalid", "object_type does not match the baseline")
         session["base"] = projected["base"]
+        session["workflow_format"] = projected["base"].get("workflow_format")
         session["current_valid_snapshot"] = snapshot
         session["revision"] = 1
         # skill-level bindings are inherited read-only; the draft may display but
         # never edit them, because they are shared with the published version.
         session["resources"] = _inherited_resources(conn, skill_id=skill_id)
+        # Same rule for collections: the baseline's own knowledge scope stays
+        # usable, and nothing may be added to it through a revise.
+        session["collections"] = _baseline_collection_ids(snapshot)
         # revision 1 is a *projection*, not a validated candidate.  Run the same
         # host validator now so a baseline the contract cannot represent shows
         # its real blocking items and cannot be applied straight through.
+        #
+        # These messages stay verbatim on purpose: they describe an exact Version
+        # the user already owns, they name contract field paths rather than the
+        # candidate's own values, and the author needs them to know which part of
+        # a legacy Version the editor cannot represent.  The round-level
+        # publication boundary (``_public_blocking``) is the one that faces
+        # untrusted per-turn input.
         session["validation"] = {
-            "blocking": (
-                validate_skill_candidate(snapshot)
-                if object_type == "skill"
-                else validate_workflow_candidate(
-                    conn,
-                    snapshot,
-                    parent_skill=_parent_skill_for_validation(session, user_id),
-                    user_id=user_id,
-                    is_admin=is_admin,
-                    planned_doc_ids=_planned_doc_ids(session),
-                )
+            "blocking": validate_candidate_for_session(
+                conn, session=session, candidate=snapshot, user_id=user_id, is_admin=is_admin,
             ),
             "checked": "baseline",
         }
@@ -993,6 +1400,8 @@ _SKILL_SYSTEM_PROMPT = """你是 yxdp2 平台受控的能力构建助手。你�
 - 不要为 Prompt 型 Skill 生成占位脚本。
 - 你不能设置身份、owner、权限、凭据、版本号或发布状态；这些由平台注入。
 - 需要平台当前不支持的工具、外部网络或密钥注入时，不要伪造，直接说明无法支持。
+- 需要调用院内系统时，只能用 set_external_operations 从 available_external_operations 里挑 connection_id/operation_id；不得自己写地址、请求头、凭据或任何调用细节。目录里没有的操作一律说明需要信息中心先配置。
+- default 与 deep_agent+tool_runtime_v1 才能绑定外部操作；code_block_v1 不行。
 - 只修改用户本轮要求变更的内容，其余字段保持原样。
 - set_skill_spec 是整个 skill_spec 的替换操作，不是局部 patch；修改既有候选时必须复制 current_candidate.skill_spec 的完整现有值，只改用户点名的字段，并且只调用一次。
 - validate_skill_candidate 返回 valid=true 后立即调用 finalize_skill_candidate，不要重复写入或重复校验。
@@ -1009,6 +1418,7 @@ _WORKFLOW_SYSTEM_PROMPT = """你是 yxdp2 平台受控的 Workflow 图编辑助�
 - 只修改用户本轮要求变更的部分。
 - validate_workflow_candidate 返回 valid=true 后立即调用 finalize_workflow_candidate，不要重复编辑或重复校验。
 - 若用户要求违反无环等硬性规则，保持候选不变，校验当前候选后直接 finalize，并在 summary 中说明拒绝原因。
+- 所有操作都必须通过函数调用发出；不要把调用写成普通文本回复。没有函数调用的回复会让整轮作废。
 - 完成后必须调用 finalize_workflow_candidate 一次。"""
 
 
@@ -1032,7 +1442,11 @@ def _assert_route_stable(conn, session: dict[str, Any]) -> Any:
     return resolved
 
 
-def _skill_context_message(session: dict[str, Any], message: str) -> str:
+def _skill_context_message(
+    session: dict[str, Any],
+    message: str,
+    operation_catalog: dict[str, Any] | None = None,
+) -> str:
     current = session.get("current_valid_snapshot")
     payload = {
         "operation": session.get("operation"),
@@ -1045,6 +1459,18 @@ def _skill_context_message(session: dict[str, Any], message: str) -> str:
             if item.get("file_id")
         ],
         "resource_editing_allowed": session.get("operation") == "create",
+        # The member-safe operation catalog, exactly as the Workflow author sees
+        # it: business names, effect and field contracts only. Address, auth
+        # method, secret state and host internals are structurally absent from
+        # `build_operation_catalog`, so they cannot leak through here.
+        "available_external_operations": [
+            {
+                "connection_id": connection.get("connection_id"),
+                "connection_display_name": connection.get("display_name"),
+                "operations": connection.get("operations") or [],
+            }
+            for connection in ((operation_catalog or {}).get("connections") or [])
+        ],
     }
     return json.dumps(payload, ensure_ascii=False)
 
@@ -1067,6 +1493,176 @@ def _workflow_context_message(session: dict[str, Any], message: str, skill_catal
     return json.dumps(payload, ensure_ascii=False)
 
 
+def session_workflow_format(session: dict[str, Any]) -> str:
+    """The one format this session works in.
+
+    Set by the host at session creation (create) or read off the exact baseline
+    (revise).  Older sessions that predate the field fall back to V1, so a
+    session created before this build never changes contract mid-flight.
+    """
+    declared = str(session.get("workflow_format") or "")
+    return declared or GENERAL_WORKFLOW_FORMAT
+
+
+def validate_candidate_for_session(
+    conn,
+    *,
+    session: dict[str, Any],
+    candidate: dict[str, Any],
+    user_id: str,
+    is_admin: bool,
+) -> list[str]:
+    """One dispatch point for the three candidate contracts.
+
+    The format is the session's, never the candidate's claim: a snapshot that
+    declares a different (or unknown) format is refused here rather than being
+    validated by one contract and stored under another.  Every writer — the
+    natural-language turn, ``PUT /candidate`` and Apply — comes through this
+    function, so there is one place where the two can disagree.
+    """
+    if str(session.get("object_type") or "") == "skill":
+        # Shape first (it is the same pure validator the model's own
+        # `validate_skill_candidate` tool calls), then the live facts a pure
+        # validator cannot know: whether the bound operations still exist and
+        # whether this runtime may hold them at all.
+        blocking = validate_skill_candidate(candidate)
+        blocking.extend(_assert_skill_operations_from_catalog(conn, candidate, session=session))
+        return blocking[:20]
+    session_format = session_workflow_format(session)
+    declared = candidate_workflow_format(candidate)
+    if declared != session_format:
+        return [
+            "candidate_invalid: 这个候选的流程格式与当前会话不一致"
+            f"（{declared} != {session_format}）"
+        ]
+    if session_format == GENERAL_WORKFLOW_V2_FORMAT:
+        return validate_workflow_v2_candidate(
+            conn,
+            candidate,
+            session=session,
+            parent_skill=_parent_skill_for_validation(session, user_id),
+            user_id=user_id,
+            is_admin=is_admin,
+        )
+    return validate_workflow_candidate(
+        conn,
+        candidate,
+        parent_skill=_parent_skill_for_validation(session, user_id),
+        user_id=user_id,
+        is_admin=is_admin,
+        planned_doc_ids=_planned_doc_ids(session),
+    )
+
+
+#: Reason codes a *round* may report on top of the generic ``candidate_invalid``.
+#: A fixed set, because the UI branches on it: nothing derived from a message or
+#: an exception string ever reaches it.
+_STABLE_TURN_REASONS = (
+    "workflow_v2_disabled",
+    "needs_configuration",
+    # Distinct from `needs_configuration` on purpose: the operations all exist
+    # and are usable, so "go configure them" would send the user nowhere. What
+    # has to change is that two systems share one operation name.
+    "external_operation_id_ambiguous",
+    "resource_access_denied",
+    "unsupported_runtime_capability",
+    "runtime_route_unavailable",
+)
+
+
+def _stable_turn_reason(blocking: list[str]) -> str:
+    """The most specific stable code this round's blocking items justify.
+
+    Without it every later round reports the generic "did not pass validation",
+    which is exactly what a user cannot act on: a missing connection, a document
+    they may not read and a malformed graph all look identical.
+    """
+    codes = {str(item).split(":", 1)[0].strip() for item in blocking}
+    for reason in _STABLE_TURN_REASONS:
+        if reason in codes:
+            return reason
+    return "candidate_invalid"
+
+
+#: Member-facing sentence per published reason.  Host-authored, never derived
+#: from a validator message: the messages themselves quote the candidate's own
+#: refs, ids and config values, which are untrusted input.
+_PUBLIC_BLOCKING_MESSAGES: dict[str, str] = {
+    "needs_configuration": "本轮用到的知识范围或外部操作当前不可用，请先在平台里配置好再重试。",
+    "external_operation_id_ambiguous": "有多个系统使用了同一个操作名称，平台无法确定该调用哪一个；请让信息中心区分开后再选择。",
+    "resource_access_denied": "本轮引用了当前不可用或未授权的资源，请从目录里重新选择。",
+    "workflow_v2_disabled": "当前环境未开启新版流程编排，本轮未修改流程。",
+    "unsupported_runtime_capability": "本轮用到的能力不能作为流程步骤运行，请改用「获取外部数据或写入外部系统」步骤。",
+    "runtime_route_unavailable": "当前没有可用的运行模型，本轮未修改流程。",
+    "authoring_turn_budget_exceeded": "本轮改动过多或耗时过长，已整轮取消；请拆成更小的修改再试。",
+    "authoring_route_changed": "编排模型配置在本轮期间发生变化，本轮未修改流程。",
+    "authoring_model_unqualified": "当前编排模型不满足要求，本轮未修改流程。",
+    "candidate_unchanged": "本轮没有产生任何业务改动，流程保持原样。",
+    "authoring_failed": "本轮处理失败，流程保持原样。",
+    "candidate_invalid": "本轮的流程结构或步骤参数不符合平台规范，流程保持原样。",
+}
+#: Everything that is *only* a graph/config problem collapses onto one sentence;
+#: the specific code is still published so the canvas can highlight a category.
+_GRAPH_BLOCKING_MESSAGE = "本轮的流程结构或步骤参数不符合平台规范，流程保持原样。"
+
+
+def _publishable_codes() -> frozenset[str]:
+    """Reason codes that may leave the server, derived from host constants.
+
+    Codes are host-owned strings; validator *messages* are not, because they
+    quote the candidate.  So the public projection keeps the code and replaces
+    the message with a host-authored one.
+    """
+    from app.services import general_workflow_v2_service as v2
+    from app.services.general_workflow_v2_registry import NODE_SPECS
+
+    codes = set(_PUBLIC_BLOCKING_MESSAGES)
+    codes.update(_STABLE_TURN_REASONS)
+    for spec in NODE_SPECS.values():
+        codes.update(spec.error_codes)
+        codes.update(spec.retryable_error_codes)
+    codes.update({
+        v2.CODE_DEFINITION_INVALID,
+        v2.CODE_NODE_INVALID,
+        v2.CODE_NODE_ID_DUPLICATE,
+        v2.CODE_EDGE_INVALID,
+        v2.CODE_GRAPH_INVALID,
+        v2.CODE_VALUE_REF_INVALID,
+        v2.CODE_TYPE_MISMATCH,
+        v2.CODE_DEPENDENCY_UNRESOLVED,
+        v2.WORKFLOW_V2_DISABLED,
+        v2.WORKFLOW_FORMAT_UNSUPPORTED,
+        v2.WORKFLOW_V2_RUNTIME_UNAVAILABLE,
+    })
+    return frozenset(codes)
+
+
+def _public_blocking(reason_code: str, blocking: list[str]) -> list[dict[str, str]]:
+    """The only shape of round-level blocking that reaches the user.
+
+    Validator and builder text is deliberately dropped rather than scrubbed: it
+    embeds the candidate's own step references, resource ids and config values,
+    and a hand-written candidate (or a model) can put a URL, an internal path or
+    a secret-shaped string in any of them.  Pattern-matching that text would be
+    a filter to defeat; publishing only host-owned codes and host-authored
+    sentences leaves nothing to defeat.
+
+    The categories the UI branches on survive, because the code does.
+    """
+    publishable = _publishable_codes()
+    seen: list[str] = []
+    for item in blocking:
+        code = str(item).split(":", 1)[0].strip()
+        if code in publishable and code not in seen:
+            seen.append(code)
+    if not seen:
+        seen = [reason_code if reason_code in _PUBLIC_BLOCKING_MESSAGES else "candidate_invalid"]
+    return [
+        {"code": code, "message": _PUBLIC_BLOCKING_MESSAGES.get(code, _GRAPH_BLOCKING_MESSAGE)}
+        for code in seen[:8]
+    ]
+
+
 def _parent_skill_for_validation(session: dict[str, Any], user_id: str) -> dict[str, Any]:
     base = session.get("base") if isinstance(session.get("base"), dict) else {}
     return {
@@ -1082,6 +1678,35 @@ def _planned_doc_ids(session: dict[str, Any]) -> set[str]:
         for item in (session.get("resources") or [])
         if item.get("doc_id")
     }
+
+
+def _planned_collection_ids(session: dict[str, Any]) -> set[str]:
+    """Library folders this session may use as a knowledge scope.
+
+    For a create session this is what the author explicitly picked; for a revise
+    session it is the baseline graph's own scope, captured when the session was
+    created.
+    """
+    return {
+        str(item.get("collection_id"))
+        for item in (session.get("collections") or [])
+        if isinstance(item, dict) and item.get("collection_id")
+    }
+
+
+def _baseline_collection_ids(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """The collection refs an exact V2 baseline already carries."""
+    definition = ((snapshot or {}).get("workflow_spec") or {}).get("workflow_definition")
+    found: dict[str, dict[str, Any]] = {}
+    for node in _v2_nodes_of_type(definition, "knowledge_retrieval"):
+        config = node.get("config") if isinstance(node.get("config"), dict) else {}
+        for ref in config.get("scope_refs") or []:
+            if not isinstance(ref, dict) or str(ref.get("kind") or "") != "collection":
+                continue
+            collection_id = str(ref.get("id") or "")
+            if collection_id:
+                found.setdefault(collection_id, {"collection_id": collection_id, "editable": False})
+    return list(found.values())
 
 
 def _run_skill_turn(
@@ -1109,11 +1734,15 @@ def _run_skill_turn(
         for item in (session.get("resources") or [])
         if item.get("file_id")
     }
+    from app.services.managed_external_connection_service import build_operation_catalog
+
+    operation_catalog = build_operation_catalog(conn)
     tools = SkillCandidateTools(
         candidate=base_candidate,
         operation=str(session.get("operation") or "create"),
         allowed_resources=allowed,
         validate=validate_skill_candidate,
+        allowed_operations=skill_operation_catalog_index(operation_catalog),
     )
     loop = AuthoringToolLoop(
         llm_client=llm_client,
@@ -1122,7 +1751,7 @@ def _run_skill_turn(
     )
     result = loop.run(
         system_prompt=_SKILL_SYSTEM_PROMPT,
-        user_message=_skill_context_message(session, message),
+        user_message=_skill_context_message(session, message, operation_catalog),
         tool_names=tools.tool_names,
         schemas=_SKILL_TOOL_SCHEMAS,
         executor=tools.execute,
@@ -1299,6 +1928,275 @@ def _run_workflow_turn(
     return candidate, str(result.get("summary") or ""), list(result.get("trace") or [])
 
 
+_WORKFLOW_V2_SYSTEM_PROMPT = """你是 yxdp2 平台受控的流程编辑助手。你只能通过给定的确定性图操作工具修改一个临时候选流程。
+
+硬性规则：
+- 可用步骤类型、每种步骤的配置字段、端口和限制，全部以本轮消息里的 node_catalog 为准；不要发明目录之外的步骤或字段。
+- 首轮必须先调用 set_workflow_identity 给这个流程起一个业务名称和一句说明；用户后续要求改名或改说明时，也用这个工具。
+- 步骤与连线的真实 ID 由平台生成，你只使用 client_ref。
+- 引用上游步骤的输出必须写成对象，形如 {"scope":"node","node_id":"<client_ref 或平台已给出的步骤 ID>","output_key":"<该步骤 output_schema 里的 key>","path":[]}；不深入取值时 path 写 []。不要写成 "{{步骤.输出}}" 这样的字符串。完整规则见本轮消息里的 value_ref_contract。
+- iteration body 内部引用当前项时写 {"scope":"iteration","output_key":"item","path":[]}（或 output_key 为 index）。
+- 知识文档只能用 available_documents 里的 id，知识集合只能用 available_collections 里的 id；外部操作只能用 available_external_operations 里的 connection_id/operation_id；调用能力只能用 available_skills 里 callable=true 的 skill_id。
+- 任何一次工具调用失败都会让整轮作废；先按目录把参数写对，不要在失败后继续往下改图。
+- available_skills 里 callable=false 的能力会写外部系统，当前不能作为流程步骤；用户需要写外部系统时请改用 external_action 步骤。
+- 目录里找不到用户要的知识、操作或能力时，不要编造 ID，保持候选不变；平台会告诉用户需要先去配置什么，你不需要替平台写这句话。
+- finalize 的 summary 只作平台内部记录，不会展示给用户；用户看到的说明由平台根据实际改动生成。不要在 summary 里写地址、密钥、路径或任何需要保密的内容。
+- 你不能设置 ID、owner、权限、凭据、冻结依赖、版本号或发布状态；这些由平台注入。
+- 只修改用户本轮要求变更的部分。
+- validate_workflow_candidate 返回 valid=true 后立即调用 finalize_workflow_candidate，不要重复编辑或重复校验。
+- 完成后必须调用 finalize_workflow_candidate 一次。"""
+
+
+def _workflow_v2_context_message(
+    session: dict[str, Any],
+    message: str,
+    *,
+    node_catalog: dict[str, Any],
+    skill_catalog: list[dict[str, Any]],
+    operation_catalog: dict[str, Any],
+) -> str:
+    """The whole model context for a V2 turn.
+
+    Everything here is already a member-safe projection: the node catalog comes
+    from the registry, capabilities carry business names and input keys only,
+    and the operation catalog carries no address, auth or secret state.
+    """
+    current = session.get("current_valid_snapshot")
+    definition = ((current or {}).get("workflow_spec") or {}).get("workflow_definition") if current else None
+    payload = {
+        "operation": session.get("operation"),
+        "workflow_format": GENERAL_WORKFLOW_V2_FORMAT,
+        "user_request": message,
+        "initial_description": session.get("initial_description"),
+        "current_display_name": (current or {}).get("display_name") if current else None,
+        "current_description": (current or {}).get("description") if current else None,
+        "current_graph": definition,
+        "node_catalog": node_catalog,
+        "available_skills": skill_catalog,
+        "available_documents": [
+            {"id": item.get("doc_id"), "display_name": item.get("display_name")}
+            for item in (session.get("resources") or [])
+            if item.get("doc_id")
+        ],
+        # Opaque folder ids and business names only: the model never sees which
+        # documents a collection expands to, and never resolves one itself.
+        "available_collections": [
+            {
+                "id": item.get("collection_id"),
+                "display_name": item.get("display_name"),
+                "ready": item.get("ready", True),
+            }
+            for item in (session.get("collections") or [])
+            if isinstance(item, dict) and item.get("collection_id")
+        ],
+        "available_external_operations": [
+            {
+                "connection_id": connection.get("connection_id"),
+                "connection_display_name": connection.get("display_name"),
+                "operations": connection.get("operations") or [],
+            }
+            for connection in (operation_catalog.get("connections") or [])
+        ],
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+#: What a successful V2 round may say it did, keyed by the host-owned tool name.
+#: Counts and node labels are the only inputs, so the sentence can carry a step
+#: reference, a config value or a model-written phrase in no circumstance.
+_V2_SUMMARY_ACTIONS = (
+    ("set_workflow_identity", "更新了流程名称与说明"),
+    ("add_workflow_node", "新增 {count} 个步骤"),
+    ("update_workflow_node", "修改 {count} 个步骤"),
+    ("delete_workflow_node", "删除 {count} 个步骤"),
+    ("connect_workflow_nodes", "新增 {count} 条流转"),
+    ("disconnect_workflow_nodes", "断开 {count} 条流转"),
+)
+
+
+def _workflow_v2_turn_summary(*, trace: list[dict[str, Any]], definition: dict[str, Any]) -> str:
+    """The visible summary of a successful V2 round, composed by the host.
+
+    The model's ``finalize`` summary is *not* used.  It is untrusted free text
+    that would otherwise be persisted in Redis and shown in the conversation,
+    and a valid graph is no evidence that the prose beside it is publishable.
+    Scrubbing it with patterns would just be a filter to defeat, so the summary
+    is rebuilt from facts the host already owns: which of its own tools ran, and
+    what the resulting graph looks like under the registry's own labels.
+    """
+    from app.services.general_workflow_v2_registry import NODE_SPECS
+
+    applied: dict[str, int] = {}
+    for entry in trace:
+        if entry.get("ok"):
+            name = str(entry.get("tool") or "")
+            applied[name] = applied.get(name, 0) + 1
+    parts = [
+        template.format(count=applied[tool])
+        for tool, template in _V2_SUMMARY_ACTIONS
+        if applied.get(tool)
+    ]
+    nodes = definition.get("nodes") if isinstance(definition.get("nodes"), list) else []
+    edges = definition.get("edges") if isinstance(definition.get("edges"), list) else []
+    labels: list[str] = []
+    for node in nodes:
+        spec = NODE_SPECS.get(str((node or {}).get("type") or "")) if isinstance(node, dict) else None
+        if spec is not None and spec.user_label not in labels:
+            labels.append(spec.user_label)
+    shape = f"当前共 {len(nodes)} 个步骤、{len(edges)} 条流转"
+    if labels:
+        shape += "，包含" + "、".join(labels[:12])
+    if not parts:
+        # A round that changed nothing is usually the model declining something
+        # the catalogs cannot express; say so instead of leaving a blank line.
+        return (
+            "本轮没有改动流程。如果你要用的知识、外部操作或能力不在可选目录里，"
+            f"需要先在平台里配置好再试。{shape}。"
+        )
+    return "已更新流程：" + "、".join(parts) + f"；{shape}。"
+
+
+def _run_workflow_v2_turn(
+    conn,
+    *,
+    session: dict[str, Any],
+    message: str,
+    resolved: Any,
+    llm_client: LLMClient,
+    user_id: str,
+    is_admin: bool = False,
+) -> tuple[dict[str, Any], str, list[dict[str, Any]]]:
+    """One V2 authoring turn.
+
+    First turn and every later turn use the same deterministic graph tools and
+    the same host validator, so a freshly generated graph and an edited one are
+    held to exactly one contract.
+    """
+    from app.services.general_authoring_agent_service import (
+        WorkflowV2GraphTools,
+        _V2_TOOL_DESCRIPTIONS,
+        workflow_v2_max_model_rounds,
+        workflow_v2_max_tool_calls,
+        workflow_v2_tool_schemas,
+    )
+    from app.services.general_workflow_v2_service import (
+        build_workflow_v2_catalog,
+        build_workflow_v2_skill_catalog,
+    )
+    from app.services.managed_external_connection_service import build_operation_catalog
+
+    current = session.get("current_valid_snapshot")
+    # Only a fallback: the model is told to call ``set_workflow_identity`` first.
+    # It still has to be non-empty, because the same name/description contract
+    # applies to the canvas save of whatever this round produces.
+    opening = str(session.get("initial_description") or "").strip()
+    candidate = deepcopy(current) if current else {
+        "object_type": "workflow",
+        "display_name": opening[:60] or "新流程",
+        "description": opening or "由对话创建的流程，尚未填写说明。",
+        "workflow_spec": {"format": GENERAL_WORKFLOW_V2_FORMAT, "workflow_definition": {}},
+        "environment_requirements": [],
+    }
+    workflow_spec = candidate.setdefault("workflow_spec", {})
+    workflow_spec["format"] = GENERAL_WORKFLOW_V2_FORMAT
+    graph = WorkflowV2GraphTools(workflow_spec.get("workflow_definition") or {})
+
+    def probe() -> dict[str, Any]:
+        candidate_probe = deepcopy(candidate)
+        candidate_probe["workflow_spec"] = {
+            **workflow_spec,
+            "workflow_definition": graph.definition,
+        }
+        return candidate_probe
+
+    # The last host-validator finding of this round.  A model that finalizes an
+    # invalid graph and then stops talking would otherwise leave only "the model
+    # produced no tool call", which tells the user nothing about what is wrong.
+    last_blocking: list[str] = []
+
+    def executor(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if name == "set_workflow_identity":
+            # The only business identity the model may write.  skill_id, version,
+            # owner, visibility and publish state are not reachable from here.
+            display_name = str(args["display_name"]).strip()
+            description = str(args["description"]).strip()
+            if not display_name:
+                raise ValueError("display_name is required")
+            candidate["display_name"] = display_name[:120]
+            candidate["description"] = description[:1000]
+            return {"ok": True}
+        if name in {"validate_workflow_candidate", "finalize_workflow_candidate"}:
+            blocking = validate_candidate_for_session(
+                conn, session=session, candidate=probe(), user_id=user_id, is_admin=is_admin,
+            )
+            last_blocking[:] = blocking
+            if name == "validate_workflow_candidate":
+                return {"ok": True, "valid": not blocking, "blocking": blocking}
+            if blocking:
+                # Reported rather than raised: the model still gets one chance to
+                # repair the graph inside this round.
+                return {"ok": False, "error": "candidate_invalid", "blocking": blocking}
+            return {"ok": True, "summary": str(args.get("summary") or "")}
+        return graph.execute(name, args)
+
+    schemas = workflow_v2_tool_schemas()
+    loop = AuthoringToolLoop(
+        llm_client=llm_client,
+        resolved=resolved,
+        source_context=_turn_source_context(str(session.get("session_id")), user_id),
+        # Derived from the frozen graph limits so a legal first-turn graph fits
+        # in one round; Skill and V1 keep their own smaller budget.
+        max_tool_calls=workflow_v2_max_tool_calls(),
+        # And enough rounds to actually deliver those calls: the qualified route
+        # emits one tool call per response, so a round budget smaller than the
+        # tool budget cuts a normal validate → repair → revalidate → finalize
+        # sequence off mid-way. Same hard bound, same wall clock, same cancel.
+        max_model_rounds=workflow_v2_max_model_rounds(),
+    )
+    try:
+        result = loop.run(
+            system_prompt=_WORKFLOW_V2_SYSTEM_PROMPT,
+            user_message=_workflow_v2_context_message(
+                session,
+                message,
+                node_catalog=build_workflow_v2_catalog(),
+                skill_catalog=build_workflow_v2_skill_catalog(conn, user_id=user_id, is_admin=is_admin),
+                operation_catalog=build_operation_catalog(conn),
+            ),
+            tool_names=list(schemas),
+            schemas=schemas,
+            executor=executor,
+            finalize_tool="finalize_workflow_candidate",
+            descriptions=_V2_TOOL_DESCRIPTIONS,
+            # The V2 editor mutates a graph in place: a failed argument or builder
+            # call fails the whole turn, so no half-applied edit can be finalized.
+            strict_tool_failures=True,
+            # V2 only. The qualified route occasionally writes the tool call as
+            # prose; the host offers exactly one "use the real function call"
+            # reminder rather than losing the whole turn to a channel slip. The
+            # text is never parsed, and the second slip still fails the turn.
+            protocol_correction=True,
+        )
+    except AuthoringTurnError as exc:
+        if exc.reason_code == "candidate_invalid" and not exc.blocking and last_blocking:
+            # The round ended on the graph the host already judged; report that
+            # judgement instead of the generic "the model stopped" symptom.
+            raise AuthoringTurnError(
+                _stable_turn_reason(last_blocking),
+                "; ".join(last_blocking[:5]),
+                blocking=list(last_blocking),
+            ) from exc
+        raise
+    workflow_spec["workflow_definition"] = graph.definition
+    candidate["workflow_spec"] = workflow_spec
+    candidate["object_type"] = "workflow"
+    trace = list(result.get("trace") or [])
+    # ``result["summary"]`` is the model's own prose and is deliberately dropped
+    # here: a graph that passes validation says nothing about whether the
+    # sentence next to it is safe to persist and show.
+    return candidate, _workflow_v2_turn_summary(trace=trace, definition=graph.definition), trace
+
+
 def run_turn(
     conn,
     *,
@@ -1332,7 +2230,16 @@ def run_turn(
             candidate, summary, trace = _run_skill_turn(
                 conn, session=session, message=message, resolved=resolved, llm_client=client, user_id=user_id
             )
-            blocking = validate_skill_candidate(candidate)
+        elif session_workflow_format(session) == GENERAL_WORKFLOW_V2_FORMAT:
+            candidate, summary, trace = _run_workflow_v2_turn(
+                conn,
+                session=session,
+                message=message,
+                resolved=resolved,
+                llm_client=client,
+                user_id=user_id,
+                is_admin=is_admin,
+            )
         else:
             candidate, summary, trace = _run_workflow_turn(
                 conn,
@@ -1343,25 +2250,40 @@ def run_turn(
                 user_id=user_id,
                 is_admin=is_admin,
             )
-            blocking = validate_workflow_candidate(
-                conn,
-                candidate,
-                parent_skill=_parent_skill_for_validation(session, user_id),
-                user_id=user_id,
-                is_admin=is_admin,
-                planned_doc_ids=_planned_doc_ids(session),
-            )
+        blocking = validate_candidate_for_session(
+            conn, session=session, candidate=candidate, user_id=user_id, is_admin=is_admin,
+        )
         if blocking:
-            raise AuthoringTurnError("candidate_invalid", "; ".join(blocking[:5]))
+            raise AuthoringTurnError(
+                _stable_turn_reason(blocking), "; ".join(blocking[:5]), blocking=blocking
+            )
     except (AuthoringTurnError, AuthoringError) as exc:
         reason = getattr(exc, "reason_code", "candidate_invalid")
         detail = getattr(exc, "detail", None)
+        round_blocking = list(getattr(exc, "blocking", None) or ([detail] if detail else [reason]))
+        logger.info(
+            "authoring turn rejected",
+            extra={
+                "event": "general_authoring_turn_rejected",
+                "reason_code": reason,
+                # Codes only: the messages quote the candidate's own input.
+                "blocking_codes": [
+                    str(item).split(":", 1)[0].strip() for item in round_blocking[:8]
+                ],
+            },
+        )
+        turn_validation = {
+            "reason_code": reason,
+            "blocking": _public_blocking(reason, round_blocking),
+            "checked": "turn",
+        }
         updated = session_store.fail_turn(
             user_id=user_id,
             session_id=session_id,
             turn_id=turn_id,
             reason_code=reason,
-            validation={"blocking": [detail] if detail else [reason], "checked": "turn"},
+            validation=turn_validation,
+            turn_validation=turn_validation,
             conversation_entries=[
                 {"role": "user", "content": message[:2000]},
                 {"role": "system", "content": f"turn_failed:{reason}"},
@@ -1373,12 +2295,21 @@ def run_turn(
             "authoring turn failed",
             extra={"event": "general_authoring_turn_failed", "error_kind": type(exc).__name__},
         )
+        # Deliberately generic: an unexpected exception's text may carry an
+        # internal path, a URL or a driver detail, so only the stable code
+        # reaches the session.
+        turn_validation = {
+            "reason_code": "authoring_failed",
+            "blocking": _public_blocking("authoring_failed", []),
+            "checked": "turn",
+        }
         updated = session_store.fail_turn(
             user_id=user_id,
             session_id=session_id,
             turn_id=turn_id,
             reason_code="authoring_failed",
-            validation={"blocking": ["authoring_failed"], "checked": "turn"},
+            validation=turn_validation,
+            turn_validation=turn_validation,
             conversation_entries=[{"role": "user", "content": message[:2000]}],
         )
         return _public_session(updated)
@@ -1393,12 +2324,18 @@ def run_turn(
         # out-of-bounds request.  Committing here would bump the revision and
         # present a refusal as an applied edit, so the round is marked "not
         # applied" while the refusal summary stays visible in the conversation.
+        unchanged = {
+            "reason_code": "candidate_unchanged",
+            "blocking": _public_blocking("candidate_unchanged", ["candidate_unchanged"]),
+            "checked": "turn",
+        }
         updated = session_store.fail_turn(
             user_id=user_id,
             session_id=session_id,
             turn_id=turn_id,
             reason_code="candidate_unchanged",
-            validation={"blocking": ["candidate_unchanged"], "checked": "turn"},
+            validation=unchanged,
+            turn_validation=unchanged,
             conversation_entries=turn_conversation,
         )
         return _public_session(updated)
@@ -1430,6 +2367,100 @@ def cancel_turn(
     )
 
 
+#: The resource fields a caller may actually author.  Everything else on an
+#: :class:`AuthoringResource` is host-derived catalog state (readiness, doc id,
+#: display name); a caller may echo back exactly what the host published, but
+#: may not invent it.
+_V2_WRITABLE_RESOURCE_KEYS = frozenset({"file_id", "role"})
+
+
+def _strict_v2_resources(session: dict[str, Any], requested: Any) -> list[dict[str, Any]]:
+    """Fail closed on a resource plan that claims host-derived catalog state.
+
+    ``_authorized_subset`` already replaces every entry with the catalog row, so
+    a forged ``index_status`` could never change behaviour — but it would be
+    accepted silently and then reported as "no business change", which tells the
+    author nothing.  Rejecting the claim outright is what makes the answer
+    honest.
+    """
+    if requested is None:
+        return []
+    if not isinstance(requested, list):
+        raise AuthoringError("candidate_invalid", "resources must be a list")
+    catalog = {
+        str(item.get("file_id")): item
+        for item in (session.get("resources") or [])
+        if isinstance(item, dict) and item.get("file_id")
+    }
+    checked: list[dict[str, Any]] = []
+    for item in requested:
+        if not isinstance(item, dict):
+            raise AuthoringError("candidate_invalid", "resource entries must be objects")
+        allowed = catalog.get(str(item.get("file_id") or ""))
+        for key, value in item.items():
+            if key in _V2_WRITABLE_RESOURCE_KEYS:
+                continue
+            if allowed is None or allowed.get(key) != value:
+                raise AuthoringError(
+                    "candidate_invalid", f"resource field is host-owned: {key}"
+                )
+        checked.append(item)
+    return checked
+
+
+def _strict_v2_candidate(session: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    """Reject anything a V2 candidate is not allowed to carry.
+
+    ``PUT /candidate`` shares the *graph* validator with the chat path, but the
+    graph validator only ever sees ``workflow_definition``.  Everything around it
+    — name, description, environment declarations, resource plan — reaches Redis,
+    the public session, the diff and undo, so it is parsed here against the
+    contracts the authoring layer already owns:
+    :class:`WorkflowV2ManualCandidate` reuses the same length limits as the
+    natural-language tools and the same :class:`EnvironmentRequirement` that
+    keeps secret-shaped defaults out of the draft store.
+
+    Unknown fields fail the whole submit rather than being dropped silently, so a
+    caller is never told "saved" about something the host discarded.
+    """
+    from app.schemas.general_authoring import WorkflowV2ManualCandidate
+
+    session_format = session_workflow_format(session)
+    declared = str((payload.get("workflow_spec") or {}).get("format") or "") if isinstance(
+        payload.get("workflow_spec"), dict
+    ) else ""
+    if declared and declared != session_format:
+        raise AuthoringError(
+            "candidate_invalid", f"workflow format does not match the session: {declared}"
+        )
+    # Checked before parsing so a caller who forges catalog state is told that,
+    # rather than being told the resource list has an unexpected shape.
+    _strict_v2_resources(session, payload.get("resources"))
+    try:
+        parsed = WorkflowV2ManualCandidate.model_validate(payload)
+    except ValidationError as exc:
+        locations = sorted({
+            ".".join(str(part) for part in error.get("loc", ()) if not isinstance(part, int))
+            for error in exc.errors()
+        })
+        raise AuthoringError(
+            "candidate_invalid", f"unsupported candidate fields: {locations}"
+        ) from exc
+    if parsed.workflow_spec.workflow_definition.get("frozen_dependencies"):
+        # Frozen manifests are minted at Apply from live rows; a submitted one
+        # is a forged claim about which exact versions this graph runs against.
+        raise AuthoringError("candidate_invalid", "frozen_dependencies is host-owned")
+    # Canonical host form: what reaches the draft store is what the contract
+    # produced, not the bytes the caller sent.
+    normalized = parsed.model_dump(exclude_none=False)
+    normalized["workflow_spec"] = {
+        # The host writes the format; a candidate never declares its own contract.
+        "format": session_format,
+        "workflow_definition": parsed.workflow_spec.workflow_definition,
+    }
+    return normalized
+
+
 def submit_candidate(
     conn,
     *,
@@ -1452,24 +2483,25 @@ def submit_candidate(
         raise AuthoringError("candidate_invalid", "object_type does not match the session")
     payload = deepcopy(candidate)
     payload["object_type"] = object_type
+    if object_type == "workflow" and session_workflow_format(session) == GENERAL_WORKFLOW_V2_FORMAT:
+        payload = _strict_v2_candidate(session, payload)
     if str(session.get("operation")) == "revise":
         payload.pop("resources", None)
     else:
         payload["resources"] = _authorized_subset(session, payload.get("resources"))
 
-    if object_type == "skill":
-        blocking = validate_skill_candidate(payload)
-    else:
-        blocking = validate_workflow_candidate(
-            conn,
-            payload,
-            parent_skill=_parent_skill_for_validation(session, user_id),
-            user_id=user_id,
-            is_admin=is_admin,
-            planned_doc_ids=_planned_doc_ids(session),
-        )
+    blocking = validate_candidate_for_session(
+        conn, session=session, candidate=payload, user_id=user_id, is_admin=is_admin,
+    )
     if blocking:
         raise AuthoringError("candidate_invalid", "; ".join(blocking[:5]))
+
+    diff = build_diff(session.get("current_valid_snapshot"), payload)
+    if int(diff.get("entry_count") or 0) == 0:
+        # Nothing changed in any business field.  Committing would burn a
+        # revision (and a whole undo slot) on a no-op, and it is the shape a
+        # forged host-owned field would otherwise arrive in.
+        raise AuthoringError("candidate_unchanged", "the candidate carries no business change")
 
     turn_id = f"manual_{uuid.uuid4().hex[:12]}"
     session_store.begin_turn(
@@ -1478,7 +2510,6 @@ def submit_candidate(
         turn_id=turn_id,
         expected_revision=expected_revision,
     )
-    diff = build_diff(session.get("current_valid_snapshot"), payload)
     updated = session_store.commit_turn(
         user_id=user_id,
         session_id=session_id,

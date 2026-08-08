@@ -9,6 +9,7 @@ from typing import Any, Mapping
 
 from app.core.database import fetch_all, fetch_one, loads_json, utc_now_iso
 from app.services.clinical_method_bundle_service import build_clinical_method_bundle
+from app.services.external_operation_skill_tools import strip_untrusted_external_operations
 from app.services.portable_method_package_contract import (
     PORTABLE_PACKAGE_EXPORT_KIND,
     PORTABLE_PACKAGE_SCHEMA_VERSION,
@@ -285,7 +286,14 @@ def export_portable_method_package(
         "source/facts_contract.json": _json_bytes(_require_json_field(version, "facts_contract_json", "facts_contract")),
         "source/report_template.json": _json_bytes(_require_json_field(version, "report_template_json", "report_template")),
         "source/reasoning_schema.json": _json_bytes(_require_json_field(version, "reasoning_schema_json", "reasoning_schema")),
-        "source/skill_config.json": _json_bytes(_require_json_field(version, "skill_config_json", "skill_config")),
+        # Exported packages never carry an external operation binding: it would
+        # be a claim the importing platform must ignore anyway, and shipping it
+        # would leak which hospital systems the source deployment wired up.
+        "source/skill_config.json": _json_bytes(
+            strip_untrusted_external_operations(
+                _require_json_field(version, "skill_config_json", "skill_config")
+            )
+        ),
         "source/section_schema.json": _json_bytes(_load_json_field(version, "section_schema_json", {})),
         "source/authoring_meta.json": _json_bytes(_load_json_field(version, "authoring_meta_json", {})),
         "source/input_schema.json": _json_bytes(_load_json_field(version, "input_schema_json", {})),

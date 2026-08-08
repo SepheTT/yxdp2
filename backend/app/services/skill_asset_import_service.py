@@ -10,6 +10,7 @@ from typing import Any, Mapping
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_one, get_pool, loads_json, utc_now_iso
 from app.services.data_table_service import import_csv_as_table
+from app.services.external_operation_skill_tools import strip_untrusted_external_operations
 from app.services.kb_service import bind_existing_doc
 from app.services.local_skill_package_service import (
     LocalPackageUpload,
@@ -742,7 +743,12 @@ def _materialize_method_package(
             "logic_notes": defaults["logic_notes"],
             "input_schema": _load_bundle_json(method_files, "source/input_schema.json", {}),
             "output_schema": _load_bundle_json(method_files, "source/output_schema.json", {}),
-            "skill_config": _load_bundle_json(method_files, "source/skill_config.json", {}),
+            # A package cannot grant itself external operations: the binding is
+            # stripped here and only an explicit in-platform create-version can
+            # add one back.
+            "skill_config": strip_untrusted_external_operations(
+                _load_bundle_json(method_files, "source/skill_config.json", {})
+            ),
             "section_schema": _load_bundle_json(method_files, "source/section_schema.json", {}),
             "facts_contract": _load_bundle_json(method_files, "source/facts_contract.json", {}),
             "report_template": _load_bundle_json(method_files, "source/report_template.json", {}),
@@ -936,6 +942,17 @@ def activate_verified_package_version(
     try:
         assert_child_completion_contract(conn, version, caller="verified_package_activation")
     except PublishGateError as exc:
+        raise SkillAssetImportError(f"verified_activation_{exc}") from exc
+
+    from app.services.general_workflow_v2_service import assert_no_workflow_v2_definition
+
+    # An imported package carries no saved-version test proof, so it is never a
+    # route to publish a V2 Workflow.
+    try:
+        assert_no_workflow_v2_definition(
+            version.get("compiled_dsl_json"), caller="verified_package_activation"
+        )
+    except ValueError as exc:
         raise SkillAssetImportError(f"verified_activation_{exc}") from exc
 
     skill_row = fetch_one(

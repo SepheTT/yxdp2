@@ -19,6 +19,7 @@ class Realm(str, Enum):
     HOST_PROCESS = "host_process"
     HOST_ORCHESTRATION = "host_orchestration"
     HOST_NETWORK = "host_network"
+    HOST_EXTERNAL_OPERATION = "host_external_operation"
     RUN_STATE = "run_state"
 
 
@@ -70,6 +71,14 @@ _HOST_ORCHESTRATION_TOOL_RULES = {
 _HOST_NETWORK_TOOL_RULES = {
     "web_fetch": ("read", False, False),
     "web_search": ("read", False, False),
+}
+
+# The two server-owned managed external operation tools. They are not part of
+# any default tool set: they exist only when the exact skill version carries a
+# usable `skill_config_json.external_operations` binding.
+_HOST_EXTERNAL_OPERATION_TOOL_RULES = {
+    "read_external_data": ("read", False, False),
+    "write_external_data": ("write", True, False),
 }
 
 _ROLE_RANK = {"viewer": 0, "member": 1, "admin": 2}
@@ -156,6 +165,44 @@ def _host_network_tool_allowed(
     ):
         return False
     return bool(getattr(dispatch_ctx, "network_tools_enabled", False))
+
+
+def _host_external_operation_tool_allowed(
+    spec: ToolSpec,
+    *,
+    dispatch_ctx: SandboxDispatchContext,
+) -> bool:
+    """Scoped authority for the two managed external operation tools.
+
+    Visibility is derived from the exact skill version's resolved bindings that
+    the host itself put on the dispatch context. A package manifest, the
+    Default Agent substrate or a code-block runtime can never satisfy this.
+    """
+
+    rule = _HOST_EXTERNAL_OPERATION_TOOL_RULES.get(spec.name)
+    if rule is None:
+        return False
+    access, side_effect, mints_evidence = rule
+    if (
+        spec.access != access
+        or spec.side_effect is not side_effect
+        or spec.mints_evidence is not mints_evidence
+    ):
+        return False
+    version_meta = dispatch_ctx.version_meta if isinstance(dispatch_ctx.version_meta, dict) else {}
+    if str(version_meta.get("skill_id") or "").strip() == DEFAULT_AGENT_SKILL_ID:
+        return False
+    if str(version_meta.get("runtime_adapter") or "").strip() == DEFAULT_AGENT_RUNTIME_ADAPTER:
+        return False
+    if str(version_meta.get("execution_protocol") or "").strip() != "tool_runtime_v1":
+        return False
+    if dispatch_ctx.host_conn is None:
+        return False
+    grouped = getattr(dispatch_ctx, "external_operation_bindings", None)
+    if not isinstance(grouped, dict):
+        return False
+    effect = "read" if spec.access == "read" else "write"
+    return bool(grouped.get(effect))
 
 
 @dataclass(frozen=True)
@@ -285,6 +332,11 @@ def build_runtime_tool_set(
         ):
             pass
         elif spec.realm is Realm.HOST_NETWORK and _host_network_tool_allowed(
+            spec,
+            dispatch_ctx=dispatch_ctx,
+        ):
+            pass
+        elif spec.realm is Realm.HOST_EXTERNAL_OPERATION and _host_external_operation_tool_allowed(
             spec,
             dispatch_ctx=dispatch_ctx,
         ):

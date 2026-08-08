@@ -41,8 +41,17 @@ import {
   updateSkillMeta,
   revalidateSkillVersion,
   getPublishGateReadinessFromError,
+  getExternalOperationCatalog,
+  getSkillExternalWriteReadiness,
 } from "@/lib/api";
-import type { PublishGateReadiness, SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
+import type {
+  ExternalOperationCatalog,
+  PublishGateReadiness,
+  SkillExternalWriteReadiness,
+  SkillItem,
+  SkillPackage,
+  SkillVersion,
+} from "@/lib/api";
 import {
   useSkillEditorState,
   applySkillScopeToDraft,
@@ -66,6 +75,14 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import { AgentPolicyEditor } from "./AgentPolicyEditor";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
+import ExternalOperationSelectorPanel from "./ExternalOperationSelectorPanel";
+import { normalizeBindings } from "./external-operation-selection";
+import WorkflowV2ExternalWriteDialog from "./workflow-mode/v2/WorkflowV2ExternalWriteDialog";
+import {
+  describeExternalWriteMode,
+  externalWritePublishView,
+} from "./external-write-test-state";
+import { useExternalWriteRunControl } from "./use-external-write-run";
 import SkillResourcePanel from "./SkillResourcePanel";
 import SkillResourcesOverviewPanel from "./SkillResourcesOverviewPanel";
 import ClinicalOverlayGovernancePanel from "./ClinicalOverlayGovernancePanel";
@@ -167,6 +184,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [packageLoading, setPackageLoading] = useState(false);
   const [packageError, setPackageError] = useState<string | null>(null);
   const [publishReadiness, setPublishReadiness] = useState<PublishGateReadiness | null>(null);
+  // What a *past* run proved is a host fact, read back below; the choice for the
+  // next run and the catalog it depends on live in `useExternalWriteRunControl`.
+  const [writeReadiness, setWriteReadiness] = useState<SkillExternalWriteReadiness | null>(null);
   const [activeEditorTab, setActiveEditorTab] = useState(requestedTab);
   const editorSurfaceLabel = activeEditorTab === "product" ? "产品展示配置" : "提示词编辑器";
   const editorSurfaceDescription = activeEditorTab === "product"
@@ -174,6 +194,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     : "聚合提示词、输入字段、运行时和测试预览，方便在同一个工作台里完成配置、预览和试跑。";
   const selectedVersionIdRef = useRef("");
   const pendingPublishVersionIdRef = useRef<string | null>(null);
+  // Publish runs before the readiness reader is defined; the ref keeps the one
+  // definition rather than duplicating the read.
+  const loadWriteReadinessRef = useRef<(() => Promise<void>) | null>(null);
 
   const { draft, dispatch } = useSkillEditorState();
 
@@ -446,6 +469,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       }
       await loadData(targetVersionId);
     } catch (err) {
+      // A refusal may be the external-write gate's; re-read the host verdict so
+      // the reason is stated in business language next to the button.
+      void loadWriteReadinessRef.current?.();
       const readiness = getPublishGateReadinessFromError(err);
       if (readiness) {
         setPublishReadiness(readiness);
@@ -590,7 +616,56 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   useEffect(() => {
     // A version switch must not carry a saved-version selection to another row.
     setTestTarget("draft");
+    // Nor may it carry another Version's test proof. The write-mode choice is
+    // reset by `useExternalWriteRunControl`, which owns it.
+    setWriteReadiness(null);
   }, [selectedVersionId]);
+
+  // The run executes the *persisted* row, so the write targets come from the
+  // saved version's binding — an unsaved tick in the选择器 must not add a target
+  // this run would never touch.
+  const savedExternalBindings = useMemo(
+    () => normalizeBindings(baselineDraft._rawSkillConfig?.external_operations),
+    [baselineDraft],
+  );
+  // One owner for "may this run start, and with what". The catalog's loading /
+  // ready / failed state is part of it, because an unloaded catalog and a
+  // version with no writes both produce zero write targets.
+  const writeControl = useExternalWriteRunControl({
+    savedVersionRun: useSavedVersionRun,
+    bindings: savedExternalBindings,
+    versionKey: selectedVersionId,
+  });
+
+  /**
+   * The host's own answer to 「这个版本的外部写入测试过了吗」.
+   *
+   * Read on load and after every settled run, never inferred from a run this
+   * page witnessed: that is what lets it survive a refresh and what makes a
+   * connection or contract edit invalidate it without the page noticing.
+   */
+  const loadWriteReadiness = useCallback(async () => {
+    if (!skillId || !selectedVersionId || savedExternalBindings.length === 0) {
+      setWriteReadiness(null);
+      return;
+    }
+    try {
+      setWriteReadiness(await getSkillExternalWriteReadiness(skillId, selectedVersionId));
+    } catch {
+      // A readiness read that fails must not claim the version is ready.
+      setWriteReadiness(null);
+    }
+  }, [savedExternalBindings.length, selectedVersionId, skillId]);
+
+  useEffect(() => {
+    loadWriteReadinessRef.current = loadWriteReadiness;
+    void loadWriteReadiness();
+  }, [loadWriteReadiness]);
+
+  const externalWriteView = useMemo(
+    () => externalWritePublishView(writeReadiness),
+    [writeReadiness],
+  );
 
   function confirmVersionSwitch() {
     if (!pendingVersionId) {
@@ -854,6 +929,26 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 readiness={publishReadiness}
                 onDismiss={() => setPublishReadiness(null)}
               />
+            </div>
+          ) : null}
+          {/* The host's verdict on this exact version's external writes, read
+              before 发布 rather than discovered in its refusal. */}
+          {externalWriteView.visible ? (
+            <div
+              className={`border-b border-faint px-4 py-3 text-xs ${
+                externalWriteView.ready ? "bg-success-bg text-success-fg" : "bg-warning-bg text-warning-fg"
+              }`}
+              data-testid="skill-external-write-readiness"
+              data-ready={externalWriteView.ready ? "true" : "false"}
+            >
+              <p>{externalWriteView.message}</p>
+              {externalWriteView.operationLines.length > 0 ? (
+                <ul className="mt-1 list-inside list-disc">
+                  {externalWriteView.operationLines.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
           ) : null}
 
@@ -1190,6 +1285,16 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   <TabsContent value="resources" className="mt-4">
                     <div className="space-y-4">
                       <SkillResourcesOverviewPanel skillId={skillId} />
+                      <ExternalOperationSelectorPanel
+                        executionProfile={skill?.execution_profile}
+                        runtimeMode={draft.runtime_mode}
+                        executionProtocol={draft.execution_protocol}
+                        skillId={skillId}
+                        runtimeAdapter={draft.runtime_adapter}
+                        editingPublished={Boolean(selectedVersion?.is_published)}
+                        bindings={normalizeBindings(draft._rawSkillConfig.external_operations)}
+                        onChange={(bindings) => dispatch({ type: "SET_EXTERNAL_OPERATIONS", payload: bindings })}
+                      />
                       {isMedicalStrict ? <ClinicalOverlayGovernancePanel /> : null}
                       <Separator />
                       <SkillResourcePanel
@@ -1446,6 +1551,32 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         </p>
                       </div>
                     ) : null}
+                    {useSavedVersionRun && writeControl.gate.kind === "blocked" ? (
+                      <div
+                        className="mb-3 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg"
+                        data-testid="skill-external-write-blocked"
+                        role="status"
+                      >
+                        {writeControl.gate.reason}
+                      </div>
+                    ) : null}
+                    {useSavedVersionRun && writeControl.targets.length > 0 && writeControl.gate.kind !== "blocked" ? (
+                      <div
+                        className="mb-3 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg"
+                        data-testid="skill-external-write-mode"
+                      >
+                        这个能力有 {writeControl.targets.length} 个会写入外部系统的操作。
+                        {describeExternalWriteMode(writeControl.mode)}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="ml-1 h-auto px-1 py-0"
+                          onClick={writeControl.openConfirm}
+                        >
+                          选择测试方式
+                        </Button>
+                      </div>
+                    ) : null}
                     <TestRunner
                       key={useSavedVersionRun ? `saved:${selectedVersionId}` : "draft"}
                       promptTemplate={draft.prompt_template}
@@ -1468,6 +1599,14 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       authoringMeta={draft.authoring_meta}
                       runtimeStatus={selectedVersion?.runtime_status}
                       runtimeErrorText={selectedVersion?.runtime_error_text}
+                      autoRunToken={writeControl.runToken}
+                      runtimeOptions={writeControl.runtimeOptions}
+                      beforeRun={writeControl.beforeRun}
+                      onSavedVersionRunChange={(snapshot) => {
+                        // A settled run may have produced the publish proof, so
+                        // ask the host again rather than assume it did.
+                        if (!snapshot.running) void loadWriteReadiness();
+                      }}
                     />
                   </CardContent>
                 </Card>
@@ -1542,6 +1681,15 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {/* The same confirmation a Workflow write step uses: sample preselected,
+          真实写入 behind a second explicit tick, and the systems, operations and
+          fields named before anything is sent. */}
+      <WorkflowV2ExternalWriteDialog
+        open={writeControl.confirmOpen}
+        targets={writeControl.targets}
+        onCancel={writeControl.cancelConfirm}
+        onConfirm={writeControl.confirm}
+      />
     </>
   );
 }

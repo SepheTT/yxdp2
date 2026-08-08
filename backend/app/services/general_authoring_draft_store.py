@@ -519,6 +519,7 @@ class GeneralAuthoringDraftStore:
         turn_id: str,
         reason_code: str,
         validation: dict[str, Any] | None = None,
+        turn_validation: dict[str, Any] | None = None,
         conversation_entries: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Discard the whole candidate; current revision and snapshot stay put."""
@@ -532,11 +533,18 @@ class GeneralAuthoringDraftStore:
                 current["state"] = "ready"
                 return current
             current["state"] = "ready"
-            current["active_turn"] = {**active, "state": "failed", "reason_code": reason_code}
+            failed = {**active, "state": "failed", "reason_code": reason_code}
+            # This round's own findings live on the turn, not on the session, so
+            # they can be shown without pretending the last valid candidate
+            # became unapplicable.  ``begin_turn`` writes a fresh active_turn, so
+            # they never outlive the round that produced them.
+            if turn_validation is not None:
+                failed["validation"] = turn_validation
+            current["active_turn"] = failed
             # A failed round must never change the Apply eligibility of the last
             # valid snapshot: its own validation stays authoritative.  Round
-            # blocking is carried by active_turn.reason_code instead.  Only a
-            # session that has no valid snapshot yet records this round's blocking.
+            # blocking is carried by active_turn instead.  Only a session that
+            # has no valid snapshot yet records this round's blocking.
             if validation is not None and current.get("current_valid_snapshot") is None:
                 current["validation"] = validation
             if conversation_entries:

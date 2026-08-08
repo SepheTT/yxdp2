@@ -390,7 +390,15 @@ def _create_general_skill_run(
     }
 
     try:
-        result = create_general_task(conn, task_payload, user_id=user_id, is_admin=is_admin)
+        result = create_general_task(
+            conn,
+            task_payload,
+            user_id=user_id,
+            is_admin=is_admin,
+            # The publish handoff pins an exact published version; the policy
+            # inside create_general_task re-validates it against this Skill.
+            skill_version_id=str(payload.skill_version_id or "").strip() or None,
+        )
     except ValueError as exc:
         raise map_general_task_error(exc) from exc
 
@@ -773,6 +781,7 @@ async def create_skill_run_stream(
         payload.skill_id,
         user_id=user_id,
         is_admin=is_admin,
+        version_id=str(payload.skill_version_id or "").strip() or None,
     )
     target_skill = target.get("skill")
     if target_skill is None:

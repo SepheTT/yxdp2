@@ -1154,11 +1154,20 @@ export type SkillRunConfigV2 = {
   domain_profile?: Record<string, unknown> | null;
   selected_version_id?: string | null;
   selected_version_label?: string | null;
+  /** The exact published version this request pinned, echoed by the host. */
+  requested_version_id?: string | null;
+  /** True when the host really resolved the pinned version, not a fallback. */
+  version_pinned?: boolean;
   clinical_intent?: string | null;
   runtime_mode?: string | null;
   runtime_adapter?: string | null;
   runtime_status?: string | null;
   output_object_types?: string[] | null;
+  /**
+   * Which workflow runner this version is, projected by the host from the
+   * compiled definition it stored. Null for anything that is not a workflow.
+   */
+  workflow_format?: string | null;
   input_schema?: { source?: string; fields?: Array<Record<string, unknown>> } | null;
   skill_config_json: Record<string, unknown>;
   output_schema_json: Record<string, unknown>;
@@ -1182,6 +1191,12 @@ export type SkillRunConfigV2 = {
 
 export type SkillRunCreatePayload = {
   skill_id: string;
+  /**
+   * Exact published version to run. The publish handoff's 「立即运行」 opens a
+   * specific version, so the submit must carry it; the host re-validates it
+   * belongs to this Skill and is published.
+   */
+  skill_version_id?: string;
   skill_ids?: string[];
   case_id?: string;
   input_files?: string[];
@@ -1397,6 +1412,14 @@ export type RuleAssetPublishResult = {
   rules: RuleAssetItem[];
 };
 
+/** One structured配置问题 a general_workflow_v2 validator reported. */
+export type WorkflowValidationIssue = {
+  code: string;
+  message?: string | null;
+  node_id?: string | null;
+  field?: string | null;
+};
+
 export type SkillVersion = {
   skill_version_id: string;
   skill_id: string;
@@ -1434,7 +1457,12 @@ export type SkillVersion = {
   risk_mapping_rules: Record<string, unknown>[];
   compiled_dsl: Record<string, unknown>;
   validation_result?: string | null;
-  validation_messages: string[];
+  /**
+   * workflow_v1 / general_workflow_v1 emit plain strings; general_workflow_v2
+   * emits structured `{code, message, node_id, field}` so a配置问题 can be
+   * located on the exact step and field. Readers must handle both.
+   */
+  validation_messages: Array<string | WorkflowValidationIssue>;
   is_published: boolean;
   default_agent_auto_select_enabled?: boolean;
   default_agent_auto_select_eligible?: boolean;
@@ -3827,8 +3855,19 @@ export type GeneralAuthoringDraft = {
   reason_code?: string | null;
 };
 
-export async function getGeneralAuthoringReadiness(): Promise<{ authoring_ready: boolean; reason_code?: string | null }> {
-  return requestJson<{ authoring_ready: boolean; reason_code?: string | null }>("/general-authoring/readiness");
+export type GeneralAuthoringReadiness = {
+  authoring_ready: boolean;
+  reason_code?: string | null;
+  /**
+   * Host-owned: whether a Workflow created right now would be the format whose
+   * knowledge step can take a whole 资料库 folder as its scope. The picker is
+   * gated on this, never on the object type alone.
+   */
+  workflow_knowledge_scope_supported?: boolean;
+};
+
+export async function getGeneralAuthoringReadiness(): Promise<GeneralAuthoringReadiness> {
+  return requestJson<GeneralAuthoringReadiness>("/general-authoring/readiness");
 }
 
 export async function generateGeneralAuthoringDraft(payload: {
@@ -3924,7 +3963,22 @@ export type GeneralAuthoringSession = {
   current?: Record<string, unknown> | null;
   can_undo: boolean;
   last_diff?: { kind: string; entries: GeneralAuthoringDiffEntry[]; entry_count?: number } | null;
-  validation?: { blocking: string[]; checked?: string } | null;
+  /**
+   * Skill / workflow_v1 sessions publish the validator's own message strings.
+   * general_workflow_v2 publishes host-owned `{code, message}` pairs only, so a
+   * candidate value can never be echoed back into the session. Handle both.
+   */
+  validation?: { blocking: Array<string | { code: string; message?: string }>; checked?: string } | null;
+  /** Host-owned. Never taken from the candidate. */
+  workflow_format?: string | null;
+  /**
+   * 资料库 folders picked while describing the need.
+   *
+   * Host-resolved: every entry has already passed the folder ACL and the
+   * dependency resolver, so `ready`/`reason_code`/`document_count` are facts the
+   * platform proved rather than anything the browser computed.
+   */
+  collections?: GeneralAuthoringCollection[];
   conversation: Array<{ role: string; content: string; tool_trace?: Array<{ tool: string; ok: boolean }> }>;
   active_turn?: { turn_id: string; state: string; reason_code?: string | null } | null;
   apply_result?: { skill_id: string; skill_version_id: string; editor_url: string } | null;
@@ -3935,12 +3989,33 @@ export type GeneralAuthoringSession = {
   resource_mode: "editable" | "inherited_readonly";
 };
 
+/** One 资料库 folder, as the host resolved it for this session. */
+export type GeneralAuthoringCollection = {
+  collection_id: string;
+  display_name: string;
+  /** Whether the folder's documents are readable and index-ready right now. */
+  ready?: boolean;
+  /** Stable reason when they are not; the UI turns it into a sentence. */
+  reason_code?: string | null;
+  document_count?: number;
+};
+
 export async function createGeneralAuthoringSession(payload: {
   request_id: string;
   object_type: "skill" | "workflow";
   operation: "create" | "revise";
   description?: string;
   resources?: GeneralAuthoringResource[];
+  /**
+   * 资料库 folders the author picked, by id only.
+   *
+   * The session owner runs the folder ACL and the readiness resolver over these
+   * and turns them into the model's `available_collections` — which is how a
+   * 知识检索 step ends up scoped to a whole library rather than to documents
+   * picked one at a time. Sending only the id is deliberate: nothing the browser
+   * says about a folder's contents is trusted.
+   */
+  collections?: Array<{ collection_id: string }>;
   base?: { skill_id: string; version_id: string };
 }): Promise<GeneralAuthoringSession> {
   return requestJson<GeneralAuthoringSession>("/general-authoring/sessions", {
@@ -4004,6 +4079,493 @@ export async function applyGeneralAuthoringSession(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+// --- managed external connections (信息中心) --------------------------------
+// Admin-only. The secret is write-only in both directions: it is sent on create
+// / 更换密钥 and never appears in any response — a reader only ever learns
+// `secret_configured`.
+
+export type ExternalConnectionAuthType = "none" | "bearer_token" | "api_key_header" | "basic";
+export type ExternalOperationEffect = "read" | "write";
+export type ExternalOperationFieldType = "text" | "number" | "boolean" | "object" | "list";
+export type ExternalOperationFieldLocation = "path" | "query" | "body";
+
+export type ExternalOperationRequestField = {
+  field_key: string;
+  display_name: string;
+  type: ExternalOperationFieldType;
+  required?: boolean;
+  location: ExternalOperationFieldLocation;
+};
+
+export type ExternalOperationResponseField = {
+  field_key: string;
+  display_name: string;
+  type: ExternalOperationFieldType;
+  required?: boolean;
+  source_path: string[];
+};
+
+export type ExternalOperation = {
+  operation_id: string;
+  display_name: string;
+  status: "active" | "inactive";
+  effect: ExternalOperationEffect;
+  method: string;
+  path: string;
+  request_fields: ExternalOperationRequestField[];
+  response_format: "json";
+  response_fields: ExternalOperationResponseField[];
+  sample_response?: Record<string, unknown> | null;
+  /** How many published capabilities/flows still reference this operation. */
+  in_use_count: number;
+};
+
+export type ExternalConnection = {
+  connection_id: string;
+  display_name: string;
+  status: "active" | "inactive";
+  base_url: string;
+  auth_type: ExternalConnectionAuthType;
+  auth_config: Record<string, unknown>;
+  secret_configured: boolean;
+  operations: ExternalOperation[];
+  config_revision: number;
+  last_checked_revision: number;
+  last_check_status: "needs_recheck" | "success" | "failed";
+  last_checked_at?: string | null;
+  ready: boolean;
+  in_use_count: number;
+  created_by?: string | null;
+  updated_by?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  check_result?: { ok: boolean; detail?: string | null } | null;
+};
+
+export type ExternalOperationPayload = Omit<ExternalOperation, "in_use_count">;
+
+export async function listManagedExternalConnections(): Promise<ExternalConnection[]> {
+  const payload = await requestJson<{ connections: ExternalConnection[] }>("/managed-external-connections");
+  return payload.connections ?? [];
+}
+
+export async function getManagedExternalConnection(connectionId: string): Promise<ExternalConnection> {
+  return requestJson<ExternalConnection>(`/managed-external-connections/${encodeURIComponent(connectionId)}`);
+}
+
+export async function createManagedExternalConnection(payload: {
+  connection_id: string;
+  display_name: string;
+  base_url: string;
+  auth_type?: ExternalConnectionAuthType;
+  auth_config?: Record<string, unknown>;
+  secret?: string;
+  operations?: ExternalOperationPayload[];
+}): Promise<ExternalConnection> {
+  return requestJson<ExternalConnection>("/managed-external-connections", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateManagedExternalConnection(
+  connectionId: string,
+  payload: {
+    display_name?: string;
+    base_url?: string;
+    auth_type?: ExternalConnectionAuthType;
+    auth_config?: Record<string, unknown>;
+    secret?: string;
+    status?: "active" | "inactive";
+  },
+): Promise<ExternalConnection> {
+  return requestJson<ExternalConnection>(`/managed-external-connections/${encodeURIComponent(connectionId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function checkManagedExternalConnection(connectionId: string): Promise<ExternalConnection> {
+  return requestJson<ExternalConnection>(
+    `/managed-external-connections/${encodeURIComponent(connectionId)}/check`,
+    { method: "POST" },
+  );
+}
+
+export async function createManagedExternalOperation(
+  connectionId: string,
+  payload: ExternalOperationPayload,
+): Promise<ExternalConnection> {
+  return requestJson<ExternalConnection>(
+    `/managed-external-connections/${encodeURIComponent(connectionId)}/operations`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+export async function updateManagedExternalOperation(
+  connectionId: string,
+  operationId: string,
+  payload: Partial<Omit<ExternalOperationPayload, "operation_id">>,
+): Promise<ExternalConnection> {
+  return requestJson<ExternalConnection>(
+    `/managed-external-connections/${encodeURIComponent(connectionId)}/operations/${encodeURIComponent(operationId)}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
+export async function deleteManagedExternalOperation(
+  connectionId: string,
+  operationId: string,
+): Promise<ExternalConnection> {
+  return requestJson<ExternalConnection>(
+    `/managed-external-connections/${encodeURIComponent(connectionId)}/operations/${encodeURIComponent(operationId)}`,
+    { method: "DELETE" },
+  );
+}
+
+// --- member-safe external operation catalog --------------------------------
+// Authors only ever see business names, read/write effect and field contracts,
+// and only for operations that are active on an active + freshly checked
+// connection. Address, auth and secret state are structurally absent.
+
+export type ExternalOperationCatalogField = {
+  field_key: string;
+  display_name: string;
+  type: ExternalOperationFieldType;
+  required?: boolean;
+};
+
+export type ExternalOperationCatalogOperation = {
+  operation_id: string;
+  display_name: string;
+  effect: ExternalOperationEffect;
+  request_fields: ExternalOperationCatalogField[];
+  response_fields: ExternalOperationCatalogField[];
+};
+
+export type ExternalOperationCatalogConnection = {
+  connection_id: string;
+  display_name: string;
+  operations: ExternalOperationCatalogOperation[];
+};
+
+export type ExternalOperationCatalog = {
+  schema_version: number;
+  connections: ExternalOperationCatalogConnection[];
+};
+
+export async function getExternalOperationCatalog(): Promise<ExternalOperationCatalog> {
+  return requestJson<ExternalOperationCatalog>("/general-authoring/external-operation-catalog");
+}
+
+// --- workflow v2 studio ----------------------------------------------------
+// The backend node registry is the capability fact source. The frontend keeps
+// only a renderer map; it never re-declares a node's config contract.
+
+export type WorkflowV2NodeCatalogEntry = {
+  type: string;
+  node_version: number;
+  category: string;
+  user_label: string;
+  user_description: string;
+  config_schema: { type: string; additional_fields: boolean; fields: Record<string, unknown> };
+  input_ports: string[];
+  output_ports: string[];
+  dynamic_output_ports: boolean;
+  output_schema: Array<{ key: string; type: string; nullable: boolean; user_label?: string }>;
+  output_resolution: string;
+  /**
+   * Business names for the output keys this node can produce, minted by the
+   * host. The editor renders these instead of the keys, so an ordinary user
+   * never reads an internal field name and the two surfaces cannot drift.
+   */
+  output_key_labels?: Record<string, string>;
+  side_effect: "none" | "read" | "write";
+  side_effect_from_config: boolean;
+  supports_sample_test: boolean;
+  retryable_error_codes: string[];
+  error_codes: string[];
+  limits: Record<string, number>;
+};
+
+export type WorkflowV2NodeCatalog = {
+  format: "general_workflow_v2";
+  schema_version: number;
+  catalog_schema_version: number;
+  types: string[];
+  graph_limits: Record<string, number>;
+  error_policy_modes: string[];
+  nodes: WorkflowV2NodeCatalogEntry[];
+};
+
+export async function getWorkflowV2NodeCatalog(): Promise<WorkflowV2NodeCatalog> {
+  return requestJson<WorkflowV2NodeCatalog>("/general-authoring/workflow-v2/catalog");
+}
+
+export type WorkflowV2KnowledgeDocument = {
+  id: string;
+  display_name: string;
+  ready: boolean;
+  reason_code?: string | null;
+};
+
+export type WorkflowV2KnowledgeCollection = WorkflowV2KnowledgeDocument & {
+  document_count: number;
+};
+
+export type WorkflowV2CapabilityEntry = {
+  skill_id: string;
+  display_name: string;
+  callable: boolean;
+  not_callable_reason?: string | null;
+  input_fields: Array<{ key: string; required: boolean; type?: string | null }>;
+};
+
+export type WorkflowV2ResourceCatalog = {
+  schema_version: number;
+  documents: WorkflowV2KnowledgeDocument[];
+  collections: WorkflowV2KnowledgeCollection[];
+  capabilities: WorkflowV2CapabilityEntry[];
+};
+
+export async function getWorkflowV2ResourceCatalog(): Promise<WorkflowV2ResourceCatalog> {
+  return requestJson<WorkflowV2ResourceCatalog>("/workflow-v2/resource-catalog");
+}
+
+export type WorkflowV2DraftRead = {
+  skill_id: string;
+  version_id: string;
+  is_published: boolean;
+  workflow_definition: Record<string, unknown>;
+  validation_result?: string | null;
+  validation_messages: WorkflowValidationIssue[];
+  draft_etag_hash: string;
+  execution_definition_hash: string;
+  input_schema_hash: string;
+  dependency_manifest_hash: string;
+};
+
+/**
+ * Read the stored draft and the ETag the next autosave must present.
+ *
+ * The ETag is a host digest, so the editor cannot derive it: without this read
+ * the first compare-and-swap would have nothing to compare against.
+ */
+export async function getWorkflowV2Draft(
+  skillId: string,
+  versionId: string,
+): Promise<WorkflowV2DraftRead> {
+  return requestJson<WorkflowV2DraftRead>(
+    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/draft`,
+  );
+}
+
+export type WorkflowV2AutosaveResult = {
+  skill_id: string;
+  version_id: string;
+  validation_result: string;
+  validation_messages: WorkflowValidationIssue[];
+  draft_etag_hash: string;
+  execution_definition_hash: string;
+  input_schema_hash: string;
+  dependency_manifest_hash: string;
+};
+
+/**
+ * Compare-and-swap autosave of the exact unpublished Version.
+ *
+ * A 409 means the stored draft moved on; the caller receives the current
+ * definition instead of overwriting it.
+ */
+export async function autosaveWorkflowV2Draft(
+  skillId: string,
+  versionId: string,
+  payload: { expected_draft_etag_hash: string; workflow_definition: Record<string, unknown> },
+): Promise<WorkflowV2AutosaveResult> {
+  return requestJson<WorkflowV2AutosaveResult>(
+    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/draft`,
+    { method: "PUT", body: JSON.stringify(payload) },
+  );
+}
+
+export type WorkflowV2PublishReadiness = {
+  schema_version: number;
+  skill_id?: string;
+  version_id?: string;
+  version_label?: string;
+  is_published?: boolean;
+  definition_valid?: boolean;
+  tested?: boolean;
+  publishable: boolean;
+  dependencies?: {
+    knowledge_document_count?: number;
+    capability_count?: number;
+    capability_versions_locked?: boolean;
+    external_connection_count?: number;
+    external_operation_count?: number;
+    model_route_count?: number;
+  };
+  blocking: Array<{ code: string; node_id?: string | null; field?: string | null }>;
+};
+
+export async function getWorkflowV2PublishReadiness(
+  skillId: string,
+  versionId: string,
+): Promise<WorkflowV2PublishReadiness> {
+  return requestJson<WorkflowV2PublishReadiness>(
+    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/publish-readiness`,
+  );
+}
+
+// ─── Workflow V2 Studio test runs ────────────────────────────────────
+// The workbench holds no run state of its own: which run is current, what it
+// did and whether it may be continued all come from these owner-scoped reads,
+// so a refresh or a reopened editor recovers the same run.
+
+export type WorkflowV2TestScope = "full_workflow" | "selected_step" | "resume_from";
+
+export type WorkflowV2TestRunSummary = {
+  run_id: string;
+  status: string;
+  started_at: string | null;
+  ended_at: string | null;
+  duration_ms: number | null;
+  test_scope: WorkflowV2TestScope | null;
+  target_node_id: string | null;
+  external_write_test_mode: "sample" | "real" | null;
+};
+
+export type WorkflowV2TestRunHistory = {
+  schema_version: number;
+  skill_id: string;
+  version_id: string;
+  items: WorkflowV2TestRunSummary[];
+  /** A run still going right now — what the workbench resubscribes to. */
+  current_run_id: string | null;
+  latest_run_id: string | null;
+};
+
+export async function listWorkflowV2TestRuns(
+  skillId: string,
+  versionId: string,
+): Promise<WorkflowV2TestRunHistory> {
+  return requestJson<WorkflowV2TestRunHistory>(
+    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/test-runs`,
+  );
+}
+
+export type WorkflowV2RunEvent = {
+  seq: number;
+  event_type: string;
+  status: string;
+  payload: Record<string, unknown>;
+};
+
+export type WorkflowV2RunEventPage = {
+  run_id: string;
+  status: string;
+  duration_ms: number | null;
+  ended_at: string | null;
+  events: WorkflowV2RunEvent[];
+  last_seq: number;
+};
+
+/** Incremental read: only events after `afterSeq`, never the whole trace. */
+export async function getWorkflowV2RunEvents(
+  runId: string,
+  afterSeq: number,
+): Promise<WorkflowV2RunEventPage> {
+  return requestJson<WorkflowV2RunEventPage>(
+    withQuery(`/workflow-v2/test-runs/${encodeURIComponent(runId)}/events`, {
+      after_seq: afterSeq,
+    }),
+  );
+}
+
+export type WorkflowV2ResumePlan = {
+  schema_version: number;
+  run_id: string;
+  node_id: string;
+  can_resume: boolean;
+  /** Named refusal; the UI maps it to a business sentence. */
+  blocking_code: string | null;
+  /**
+   * Which steps will be reused — display only. The executable values are
+   * deliberately not part of this projection: a continuation names the failed
+   * run and the host re-derives the reused values from it, so nothing that
+   * passed through the browser can influence what gets replayed.
+   */
+  reused_node_ids: string[];
+};
+
+export async function getWorkflowV2ResumePlan(
+  skillId: string,
+  versionId: string,
+  runId: string,
+  nodeId: string,
+): Promise<WorkflowV2ResumePlan> {
+  return requestJson<WorkflowV2ResumePlan>(
+    withQuery(
+      `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/resume-plan`,
+      { run_id: runId, node_id: nodeId },
+    ),
+  );
+}
+
+/**
+ * The publish receipt. Every field is a persisted host fact; `null` means the
+ * host could not prove it and the page must say so rather than guess.
+ */
+export type WorkflowV2PublishResult = {
+  schema_version: number;
+  skill_id: string;
+  version_id: string;
+  version_label: string;
+  workflow_name: string;
+  is_published: boolean;
+  /** Real publish time from the publish audit row, not version creation time. */
+  published_at: string | null;
+  /** The actor who published, not the Skill owner. */
+  published_by: string | null;
+  published_by_user_id: string | null;
+  release_note: string | null;
+  test_record: {
+    run_id: string;
+    ended_at: string | null;
+    run_count: number;
+    external_write_test_mode: "sample" | "real" | null;
+  } | null;
+  dependencies: WorkflowV2PublishReadiness["dependencies"] | null;
+  dependencies_frozen: boolean;
+  has_external_writes: boolean;
+};
+
+/**
+ * Explicit V1 → V2 upgrade.
+ *
+ * Creates a new *unpublished* V2 version from an exact V1 version. The source
+ * version and the Skill's publish state are untouched, and the new version
+ * carries no test proof: it must be tested on its own before it can publish.
+ */
+export async function upgradeWorkflowV1ToV2(
+  skillId: string,
+  sourceVersionId: string,
+): Promise<{ skill_id: string; source_version_id: string; version_id: string; is_published: boolean; has_test_proof: boolean }> {
+  return requestJson(
+    `/workflow-v2/skills/${encodeURIComponent(skillId)}/upgrade-from-v1`,
+    { method: "POST", body: JSON.stringify({ source_version_id: sourceVersionId }) },
+  );
+}
+
+export async function getWorkflowV2PublishResult(
+  skillId: string,
+  versionId: string,
+): Promise<WorkflowV2PublishResult> {
+  return requestJson<WorkflowV2PublishResult>(
+    `/workflow-v2/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/publish-result`,
+  );
 }
 
 export async function createSkill(payload: CreateSkillPayload): Promise<{ skill_id: string }> {
@@ -6408,7 +6970,15 @@ export async function getGeneralTask(runId: string): Promise<GeneralTaskDetail> 
 export async function cancelSavedVersionPreview(runId: string): Promise<{
   run_id: string;
   status: string;
+  /** The run really is over. Only ever true for a run that had not started. */
   cancelled: boolean;
+  /**
+   * The stop was recorded. A run already executing stays `running` until the
+   * worker observes this and writes the real stop time itself, so "requested"
+   * and "stopped" stay distinguishable.
+   */
+  cancel_requested?: boolean;
+  cancel_requested_at?: string | null;
 }> {
   return requestJson(`/skill-editor/previews/${encodeURIComponent(runId)}/cancel`, {
     method: "POST",
@@ -6451,6 +7021,41 @@ export type SavedVersionPreviewDetail = {
 export async function getSavedVersionPreview(runId: string): Promise<SavedVersionPreviewDetail> {
   return requestJson<SavedVersionPreviewDetail>(
     `/skill-editor/previews/${encodeURIComponent(runId)}`,
+  );
+}
+
+/**
+ * Whether this exact Skill Version's bound external writes have been tested.
+ *
+ * The host answers with the same resolver its publish gate raises from, so the
+ * editor can state the verdict before 发布 instead of discovering it in a
+ * refusal — and, because it is a host read, the answer survives a refresh.
+ */
+export type SkillExternalWriteReadiness = {
+  /** Whether this Version binds any external operation at all. */
+  applicable: boolean;
+  ready: boolean;
+  /** Stable code; the UI turns it into business copy. */
+  reason_code?: string | null;
+  /** Business names of the bound writes: 系统 > 业务操作. */
+  write_operations: Array<{
+    connection_id: string;
+    operation_id: string;
+    system_name: string;
+    operation_name: string;
+  }>;
+  /** How each bound write was actually exercised in the proving run. */
+  tested_write_modes: Record<string, "sample" | "real">;
+  /** `real` only when every bound write was really sent. */
+  test_mode?: "sample" | "real" | null;
+};
+
+export async function getSkillExternalWriteReadiness(
+  skillId: string,
+  versionId: string,
+): Promise<SkillExternalWriteReadiness> {
+  return requestJson<SkillExternalWriteReadiness>(
+    `/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/external-write-readiness`,
   );
 }
 
@@ -6588,6 +7193,7 @@ export type FeatureFlags = {
   launch_contract_v2_infer: boolean;
   selected_skill_snapshot_v1: boolean;
   retry_inherit_snapshot: boolean;
+  general_workflow_v2: boolean;
   kb_pdf_engine_router_enabled: boolean;
   vlm_ocr_enabled: boolean;
   model_registry_enabled: "false" | "shadow" | "true";
@@ -6617,6 +7223,7 @@ const DEFAULT_FLAGS: FeatureFlags = {
   launch_contract_v2_infer: AUDITED_FLAG_DEFAULTS.launch_contract_v2_infer as boolean,
   selected_skill_snapshot_v1: AUDITED_FLAG_DEFAULTS.selected_skill_snapshot_v1 as boolean,
   retry_inherit_snapshot: AUDITED_FLAG_DEFAULTS.retry_inherit_snapshot as boolean,
+  general_workflow_v2: AUDITED_FLAG_DEFAULTS.general_workflow_v2 as boolean,
   kb_pdf_engine_router_enabled: AUDITED_FLAG_DEFAULTS.kb_pdf_engine_router_enabled as boolean,
   vlm_ocr_enabled: AUDITED_FLAG_DEFAULTS.vlm_ocr_enabled as boolean,
   model_registry_enabled: AUDITED_FLAG_DEFAULTS.model_registry_enabled as "false" | "shadow" | "true",
@@ -6840,6 +7447,12 @@ export type ChatSessionDetail = ChatSession & {
 export type SendChatMessageBody = {
   content: string;
   requested_skill_id?: string;
+  /**
+   * Exact published version the 「在对话中使用」 handoff opened with. Only honoured
+   * together with `requested_skill_id`; the host refuses the turn if that
+   * version is not this Skill's, is unpublished, or is not runnable here.
+   */
+  requested_skill_version_id?: string;
   file_ids?: string[];
   referenced_file_ids?: string[];
   pinned_inputs?: Record<string, string>;
@@ -8343,6 +8956,8 @@ export type ScheduledTask = {
   timezone: string;
   skill_id: string;
   skill_name?: string;
+  /** Exact published version this task runs, when it was created with a pin. */
+  skill_version_id?: string | null;
   input_text: string;
   network_enabled: boolean;
   timeout_seconds: number;
@@ -8383,6 +8998,8 @@ export type ScheduledTaskDetail = ScheduledTask & {
 export type CreateScheduledTaskReq = {
   task_name: string;
   skill_id: string;
+  /** Exact published version the 「创建定时任务」 handoff pre-selected. */
+  skill_version_id?: string | null;
   input_text?: string;
   trigger_type: "cron" | "interval";
   cron_expression?: string;
@@ -8570,8 +9187,13 @@ export async function getSandboxBuildLog(buildId: string): Promise<string> {
 
 // ─── Skill Run (public run page) ─────────────────────────────────────
 
-export async function getSkillRunConfigV2(skillId: string): Promise<SkillRunConfigV2> {
-  return requestJson<SkillRunConfigV2>(`/skills/${skillId}/run-config-v2`);
+export async function getSkillRunConfigV2(
+  skillId: string,
+  versionId?: string | null,
+): Promise<SkillRunConfigV2> {
+  const pin = String(versionId ?? "").trim();
+  const query = pin ? `?version_id=${encodeURIComponent(pin)}` : "";
+  return requestJson<SkillRunConfigV2>(`/skills/${skillId}/run-config-v2${query}`);
 }
 
 export async function getSkillRunConfig(skillId: string): Promise<SkillRunConfig> {

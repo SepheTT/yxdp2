@@ -183,20 +183,31 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
         # Step 6: Resolve version through the shared runtime policy.
         skill_id = task["skill_id"]
         user_id = task["user_id"]
+        from app.services.scheduled_task_service import pinned_task_version_id
         from app.services.skill_runtime_policy import resolve_runtime_policy
 
+        # A task created from the publish handoff carries the exact published
+        # version it was configured against. Resolving "whatever is published
+        # now" instead would silently change what the schedule executes.
+        pinned_version_id = pinned_task_version_id(task.get("input_config_json"))
         decision = resolve_runtime_policy(
             conn,
             skill_id,
             user_id=user_id,
             is_admin=False,
             purpose="scheduled_worker",
+            explicit_version_id=pinned_version_id,
+            require_published_version=True,
         )
         if not decision.get("can_run"):
             raise RuntimeError(f"Skill {skill_id} not runnable for user {user_id}: {decision.get('reason')}")
         version = decision.get("version")
         if not version:
             raise RuntimeError(f"No published version found for skill {skill_id}")
+        if pinned_version_id and str(version.get("skill_version_id") or "") != pinned_version_id:
+            raise RuntimeError(
+                f"Scheduled task pinned version {pinned_version_id} is not runnable for skill {skill_id}"
+            )
         version = dict(version)  # make mutable
 
         # Inject task-level network + timeout into agent_policy

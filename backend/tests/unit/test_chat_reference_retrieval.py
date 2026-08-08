@@ -356,6 +356,100 @@ class TestReferencedFileSplit(unittest.TestCase):
         finally:
             self._stop(patchers)
 
+    def test_preflight_never_swallows_an_exact_capability_handoff(self):
+        """「在对话中使用」 pins an exact published Version; a short message
+        must not turn that into a plain direct chat.
+
+        The preflight only guesses whether a *free-form* message needs the
+        structured path. `_handle_default_agent_turn` is the only place the
+        pinned Version, its ACL and its parent Skill are actually verified, so
+        skipping it would drop the pin entirely — silently answering from the
+        bare model instead of the capability the user chose.
+        """
+
+        import asyncio
+        from app.api.v1.chat import api_send_message
+        from app.schemas.chat import SendMessageRequest
+
+        patchers, mocks = self._setup_patches()
+        captured: dict = {}
+
+        def fake_default_agent(**kwargs):
+            captured.update(kwargs)
+
+            async def gen():
+                yield "data: pinned\n\n"
+
+            return gen()
+
+        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
+        mocks["default_agent"] = patchers["default_agent"].start()
+        try:
+            mocks["get_settings"].return_value.feature_default_agent_chat = True
+            mocks["get_settings"].return_value.feature_default_agent_preflight = True
+            mocks["load_ref"].return_value = []
+            # "你好" is exactly the message the preflight classifies as direct_chat.
+            req = SendMessageRequest(
+                content="你好",
+                requested_skill_id="sk-1",
+                requested_skill_version_id="sv-9",
+            )
+
+            async def run():
+                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
+                chunks = []
+                async for chunk in resp.body_iterator:
+                    chunks.append(chunk)
+                return chunks
+
+            chunks = asyncio.run(run())
+
+            self.assertEqual(chunks, ["data: pinned\n\n"])
+            mocks["default_agent"].assert_called_once()
+            # The pin reaches the owner that validates it.
+            self.assertEqual(captured["requested_skill_id"], "sk-1")
+            self.assertEqual(captured["requested_skill_version_id"], "sv-9")
+            mocks["build_llm"].assert_not_called()
+            mocks["stream"].assert_not_called()
+        finally:
+            self._stop(patchers)
+
+    def test_preflight_still_short_circuits_a_short_message_without_a_handoff(self):
+        """The direct-chat optimisation itself is unchanged."""
+
+        import asyncio
+        from app.api.v1.chat import api_send_message
+        from app.schemas.chat import SendMessageRequest
+
+        patchers, mocks = self._setup_patches()
+
+        def fake_default_agent(**kwargs):
+            async def gen():
+                yield "data: default\n\n"
+
+            return gen()
+
+        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
+        mocks["default_agent"] = patchers["default_agent"].start()
+        try:
+            mocks["get_settings"].return_value.feature_default_agent_chat = True
+            mocks["get_settings"].return_value.feature_default_agent_preflight = True
+            mocks["load_ref"].return_value = []
+            req = SendMessageRequest(content="你好")
+
+            async def run():
+                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
+                async for _ in resp.body_iterator:
+                    pass
+
+            asyncio.run(run())
+
+            mocks["default_agent"].assert_not_called()
+            mocks["build_llm"].assert_called()
+            mocks["stream"].assert_called()
+        finally:
+            self._stop(patchers)
+
     def test_preflight_agent_request_routes_default_agent(self):
         import asyncio
         from app.api.v1.chat import api_send_message

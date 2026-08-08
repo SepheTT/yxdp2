@@ -38,6 +38,11 @@ from app.services.general_authoring_session_service import (
     submit_candidate,
     undo_session,
 )
+from app.services.general_workflow_v2_service import (
+    build_workflow_v2_catalog,
+    workflow_v2_enabled,
+)
+from app.services.managed_external_connection_service import build_operation_catalog
 
 router = APIRouter(prefix="/general-authoring", tags=["general-authoring"])
 
@@ -106,6 +111,38 @@ def get_authoring_readiness(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     return ok(session_readiness(conn))
+
+
+@router.get("/workflow-v2/catalog")
+def get_workflow_v2_catalog_endpoint(
+    _current_user: CurrentUser = Depends(require_role("member")),
+):
+    """Member-safe projection of the V2 node registry.
+
+    The catalog carries labels, ports, config schemas and the stable error
+    vocabulary only — never validator hooks, executor keys or any host id.
+    While the feature flag is off the endpoint does not exist.
+    """
+    if not workflow_v2_enabled():
+        raise HTTPException(status_code=404, detail="workflow_v2_disabled")
+    return ok(build_workflow_v2_catalog())
+
+
+@router.get("/external-operation-catalog")
+def get_external_operation_catalog_endpoint(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("member")),
+):
+    """Member-safe projection of the managed external operation catalog.
+
+    Authors and the authoring model only ever see business names, read/write
+    effect and field contracts for operations that are active on a connection
+    that is active and freshly checked. Address, auth type, secret state and
+    revision internals never appear here, so a model cannot invent a target and
+    a member cannot read the information centre's credentials configuration.
+    """
+
+    return ok(build_operation_catalog(conn))
 
 
 @router.post("/sessions")

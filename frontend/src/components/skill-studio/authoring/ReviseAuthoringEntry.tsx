@@ -152,8 +152,13 @@ export function ReviseAuthoringEntry({ objectType, skillId, versionId }: ReviseA
         <AuthoringSessionPanel
           session={session}
           onSessionChange={adopt}
-          renderCandidate={(active) => (
-            <AuthoringCandidateView session={active} onSessionChange={adopt} />
+          renderCandidate={(active, api) => (
+            <AuthoringCandidateView
+              session={active}
+              onSessionChange={adopt}
+              onDirtyChange={api.onDirtyChange}
+              onApplyBlockerChange={api.onApplyBlockerChange}
+            />
           )}
           onApplied={(applied) => {
             const url = applied.apply_result?.editor_url;

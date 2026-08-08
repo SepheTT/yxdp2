@@ -1,0 +1,878 @@
+"""Read-only Studio projections the frozen Workflow V2 UI needs.
+
+M5 is a UI milestone: nothing here changes node semantics, the scheduler, an
+executor, graph validation, the evidence rules, the publish proof, the DB
+schema or runtime authority.  Every function is a *projection* over owners that
+M1-M4 already closed:
+
+* ``build_workflow_v2_resource_catalog`` — the member-safe knowledge and
+  capability catalog the knowledge-scope picker and the 调用能力 picker must
+  select from.  The authoring host already refuses any ref that is not in this
+  catalog (``_assert_v2_refs_from_catalog``), so a canvas that offered a wider
+  list would only produce drafts Apply then rejects.
+* ``build_workflow_v2_publish_readiness`` — the publish view's facts.  It calls
+  the *same* compiler and the *same* publish gate the publish transaction calls
+  and reports what they say; it never re-implements either, and it never writes.
+
+The catalog deliberately reuses ``DbDependencyResolver`` — the resolver that
+freezes a scope — so "选得到" and "冻结得了" can never drift apart.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.core.database import fetch_all, fetch_one, loads_json
+
+# Keep the picker bounded; the catalog is a chooser, not an export.
+MAX_CATALOG_DOCUMENTS = 200
+MAX_CATALOG_COLLECTIONS = 100
+
+RESOURCE_CATALOG_SCHEMA_VERSION = 1
+PUBLISH_READINESS_SCHEMA_VERSION = 1
+PUBLISH_RESULT_SCHEMA_VERSION = 1
+
+
+def _document_rows(conn: Any, *, user_id: str, is_admin: bool) -> list[dict[str, Any]]:
+    from app.services.visibility_policy import visibility_where_for_files
+
+    vis_sql, vis_params = visibility_where_for_files(
+        user_id=user_id,
+        is_admin=is_admin,
+        table_alias="f",
+    )
+    return fetch_all(
+        conn,
+        f"""
+        SELECT d.doc_id, d.doc_title, d.index_status, d.is_searchable, f.folder_id
+        FROM kb_documents d
+        JOIN files f ON f.file_id = d.source_file_id
+        WHERE f.lifecycle_status = 'active' AND {vis_sql}
+        ORDER BY d.doc_title, d.doc_id
+        LIMIT {MAX_CATALOG_DOCUMENTS}
+        """,
+        tuple(vis_params),
+    )
+
+
+def build_workflow_v2_resource_catalog(
+    conn: Any, *, user_id: str, is_admin: bool
+) -> dict[str, Any]:
+    """Everything a V2 step may point at, as business facts only.
+
+    Documents and collections carry business name, readiness and — for a
+    collection — how many readable documents it currently holds.  Storage
+    paths, chunk ids and the canonical doc ids a collection expands into never
+    appear: the canvas submits the author's ``scope_refs`` and the host expands
+    them at freeze time.
+    """
+
+    from app.services.general_workflow_v2_service import (
+        build_workflow_v2_skill_catalog,
+        workflow_v2_collection_readiness,
+    )
+    from app.services.library_folder_service import list_folders
+
+    documents = [
+        {
+            "id": str(row.get("doc_id") or ""),
+            "display_name": str(row.get("doc_title") or ""),
+            "ready": bool(row.get("is_searchable")) and row.get("index_status") == "success",
+            "reason_code": (
+                None
+                if bool(row.get("is_searchable")) and row.get("index_status") == "success"
+                else "workflow_knowledge_not_indexed"
+            ),
+        }
+        for row in _document_rows(conn, user_id=user_id, is_admin=is_admin)
+        if row.get("doc_id")
+    ]
+
+    collections: list[dict[str, Any]] = []
+    for folder in list_folders(conn, user_id=user_id, is_admin=is_admin)[:MAX_CATALOG_COLLECTIONS]:
+        collection_id = str(folder.get("folder_id") or "")
+        if not collection_id:
+            continue
+        readiness = workflow_v2_collection_readiness(
+            conn, collection_id=collection_id, user_id=user_id, is_admin=is_admin
+        )
+        collections.append(
+            {
+                "id": collection_id,
+                "display_name": str(folder.get("folder_name") or ""),
+                "ready": bool(readiness.get("ready")),
+                "reason_code": readiness.get("reason_code"),
+                "document_count": int(readiness.get("document_count") or 0),
+            }
+        )
+
+    return {
+        "schema_version": RESOURCE_CATALOG_SCHEMA_VERSION,
+        "documents": documents,
+        "collections": collections,
+        "capabilities": build_workflow_v2_skill_catalog(conn, user_id=user_id, is_admin=is_admin),
+    }
+
+
+def read_workflow_v2_draft(
+    conn: Any,
+    *,
+    skill_id: str,
+    version_id: str,
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    """The stored draft plus the ETag the next autosave must present.
+
+    The editor cannot compute the ETag itself — it is a host digest — so
+    without this read its first compare-and-swap would have nothing to compare
+    against. Returning it here keeps the autosave strict instead of tempting a
+    "no ETag means overwrite" escape hatch.
+    """
+
+    from app.services.general_workflow_v2_service import (
+        is_workflow_v2_definition,
+        normalize_workflow_v2_definition,
+        require_workflow_v2_enabled,
+        workflow_v2_hashes,
+    )
+
+    require_workflow_v2_enabled()
+    row = fetch_one(
+        conn,
+        """
+        SELECT sv.skill_version_id, sv.is_published, sv.compiled_dsl_json,
+               sv.validation_result, sv.validation_messages_json,
+               s.owner_user_id, s.updated_by
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s AND sv.skill_version_id = %s
+        """,
+        (skill_id, version_id),
+    )
+    if not row:
+        raise LookupError("version_not_found")
+    owner = str(row.get("owner_user_id") or row.get("updated_by") or "")
+    if not (is_admin or owner == user_id):
+        raise PermissionError("resource_access_denied")
+    stored = loads_json(row.get("compiled_dsl_json"), {}) or {}
+    if not is_workflow_v2_definition(stored):
+        raise ValueError("workflow_format_unsupported")
+    normalized = normalize_workflow_v2_definition(stored)
+    return {
+        "skill_id": skill_id,
+        "version_id": version_id,
+        "is_published": bool(row.get("is_published")),
+        "workflow_definition": normalized,
+        "validation_result": row.get("validation_result"),
+        "validation_messages": loads_json(row.get("validation_messages_json"), []) or [],
+        **workflow_v2_hashes(normalized),
+    }
+
+
+# -- publish readiness -----------------------------------------------------
+# The publish view is not allowed to invent a verdict. It asks the real gate.
+
+#: Stable prefix the publish gate raises with.
+_PUBLISH_PREFIX = "cannot publish: "
+
+
+def _stable_publish_code(message: str) -> str:
+    """Reduce the gate's message to its leading stable code.
+
+    The gate raises ``ValueError('cannot publish: <code> — <detail>')``. Only
+    the code crosses this boundary; the detail may embed node ids or resource
+    identifiers and is never projected to a normal user.
+    """
+
+    text = str(message or "").strip()
+    if text.startswith(_PUBLISH_PREFIX):
+        text = text[len(_PUBLISH_PREFIX):]
+    head = text.split("—", 1)[0].split(":", 1)[0].strip()
+    return head or "workflow_v2_publish_blocked"
+
+
+def build_workflow_v2_publish_readiness(
+    conn: Any,
+    *,
+    skill_id: str,
+    version_id: str,
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    """Whether this exact unpublished Version could be published right now.
+
+    Runs the same two steps the publish transaction runs, in the same order,
+    and reports them:
+
+    1. re-normalize + re-validate + re-resolve dependencies for the stored
+       definition (``ensure_bindings=False`` — a read must not create a
+       Skill-level knowledge binding);
+    2. ask ``assert_workflow_v2_publish_proof`` whether a matching successful
+       full-flow ``studio_eval`` run exists.
+
+    Nothing is written and no proof is cached, so the answer cannot go stale.
+    """
+
+    from app.services.general_workflow_v2_service import (
+        assert_workflow_v2_publish_proof,
+        compile_workflow_v2_for_version,
+        is_workflow_v2_definition,
+        require_workflow_v2_enabled,
+    )
+
+    require_workflow_v2_enabled()
+    row = fetch_one(
+        conn,
+        """
+        SELECT sv.skill_version_id, sv.skill_id, sv.version_label, sv.is_published,
+               sv.compiled_dsl_json, s.owner_user_id, s.updated_by, s.skill_name
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s AND sv.skill_version_id = %s
+        """,
+        (skill_id, version_id),
+    )
+    if not row:
+        return {
+            "schema_version": PUBLISH_READINESS_SCHEMA_VERSION,
+            "publishable": False,
+            "blocking": [{"code": "version_not_found"}],
+        }
+    owner = str(row.get("owner_user_id") or row.get("updated_by") or "")
+    if not (is_admin or owner == user_id):
+        return {
+            "schema_version": PUBLISH_READINESS_SCHEMA_VERSION,
+            "publishable": False,
+            "blocking": [{"code": "resource_access_denied"}],
+        }
+
+    stored = loads_json(row.get("compiled_dsl_json"), {}) or {}
+    if not is_workflow_v2_definition(stored):
+        return {
+            "schema_version": PUBLISH_READINESS_SCHEMA_VERSION,
+            "publishable": False,
+            "blocking": [{"code": "workflow_format_unsupported"}],
+        }
+
+    blocking: list[dict[str, Any]] = []
+    dependencies: dict[str, Any] = {}
+    frozen: dict[str, Any] = {}
+    try:
+        status, issues, normalized = compile_workflow_v2_for_version(
+            conn,
+            parent_skill={"skill_id": skill_id, "owner_user_id": owner},
+            workflow_definition=stored,
+            user_id=owner or user_id,
+            is_admin=is_admin,
+            freeze_dependencies=True,
+            ensure_bindings=False,
+        )
+    except Exception as exc:  # noqa: BLE001 - reported as a stable blocking code
+        status, issues, normalized = "error", [], {}
+        blocking.append({"code": _stable_publish_code(str(exc))})
+    if status == "error":
+        for issue in issues[:20]:
+            blocking.append(
+                {
+                    "code": str(issue.get("code") or "workflow_definition_invalid"),
+                    "node_id": issue.get("node_id"),
+                    "field": issue.get("field"),
+                }
+            )
+    else:
+        frozen = normalized.get("frozen_dependencies") if isinstance(normalized, dict) else {}
+        frozen = frozen if isinstance(frozen, dict) else {}
+        dependencies = _project_dependencies(frozen)
+
+    proof_ok = False
+    if status != "error":
+        try:
+            assert_workflow_v2_publish_proof(
+                conn,
+                skill_id=skill_id,
+                version_id=version_id,
+                workflow_definition=normalized,
+                owner_user_id=owner,
+            )
+            proof_ok = True
+        except ValueError as exc:
+            blocking.append({"code": _stable_publish_code(str(exc))})
+
+    return {
+        "schema_version": PUBLISH_READINESS_SCHEMA_VERSION,
+        "skill_id": skill_id,
+        "version_id": version_id,
+        "version_label": str(row.get("version_label") or ""),
+        "is_published": bool(row.get("is_published")),
+        "definition_valid": status != "error",
+        "tested": proof_ok,
+        "publishable": bool(status != "error" and proof_ok and not row.get("is_published")),
+        "dependencies": dependencies,
+        "blocking": blocking[:20],
+    }
+
+
+# -- explicit V1 → V2 upgrade ----------------------------------------------
+
+
+def upgrade_workflow_v1_version_to_v2(
+    conn: Any,
+    *,
+    skill_id: str,
+    source_version_id: str,
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    """Create a new unpublished V2 Version from an exact V1 Version.
+
+    Reuses ``create_skill_version`` — the one owner of the Skill Version
+    lifecycle — so the new draft is validated by the real V2 compiler and lands
+    exactly like a hand-built one. The source Version is only *read*: it keeps
+    its definition, its published flag and its own history.
+    """
+
+    from app.services.general_workflow_v1_to_v2_upgrade import (
+        upgrade_general_workflow_v1_to_v2,
+    )
+    from app.services.general_workflow_v2_service import require_workflow_v2_enabled
+    from app.services.skill_service import create_skill_version
+
+    require_workflow_v2_enabled()
+    row = fetch_one(
+        conn,
+        """
+        SELECT sv.skill_version_id, sv.version_label, sv.clinical_intent,
+               sv.compiled_dsl_json, sv.is_published,
+               s.owner_user_id, s.updated_by
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s AND sv.skill_version_id = %s
+        """,
+        (skill_id, source_version_id),
+    )
+    if not row:
+        raise LookupError("version_not_found")
+    owner = str(row.get("owner_user_id") or row.get("updated_by") or "")
+    if not (is_admin or owner == user_id):
+        raise PermissionError("resource_access_denied")
+
+    stored = loads_json(row.get("compiled_dsl_json"), {}) or {}
+    upgraded = upgrade_general_workflow_v1_to_v2(stored)
+
+    new_version_id = create_skill_version(
+        conn,
+        skill_id,
+        {
+            "clinical_intent": str(row.get("clinical_intent") or ""),
+            "runtime_mode": "workflow",
+            # The Version owner's contract for a workflow version is
+            # ``workflow_definition``; it compiles that into ``compiled_dsl``
+            # itself. Passing ``compiled_dsl`` here bypassed nothing — it simply
+            # failed the owner's own required-field check.
+            "workflow_definition": upgraded,
+        },
+        caller_is_admin=is_admin,
+    )
+    conn.commit()
+    return {
+        "skill_id": skill_id,
+        "source_version_id": source_version_id,
+        "version_id": new_version_id,
+        # Stated explicitly so the caller cannot mistake this for a publishable
+        # object: it has no test proof and it is not published.
+        "is_published": False,
+        "has_test_proof": False,
+    }
+
+
+# -- studio test runs ------------------------------------------------------
+# The workbench owns no run state of its own. Which run is current, what it did
+# and whether it can be continued are all read back from here, so a refresh, a
+# route change or a reopened editor recovers the same run.
+
+MAX_TEST_RUN_HISTORY = 20
+TEST_RUN_HISTORY_SCHEMA_VERSION = 1
+RESUME_PLAN_SCHEMA_VERSION = 1
+
+
+def _run_scope(snapshot: Any) -> dict[str, Any]:
+    payload = loads_json(snapshot, {}) or {}
+    proof = payload.get("workflow_v2_proof") if isinstance(payload, dict) else None
+    proof = proof if isinstance(proof, dict) else {}
+    return {
+        "test_scope": str(proof.get("test_scope") or "") or None,
+        "target_node_id": proof.get("target_node_id"),
+        "external_write_test_mode": proof.get("requested_external_write_test_mode"),
+        "execution_definition_hash": proof.get("execution_definition_hash"),
+        "dependency_manifest_hash": proof.get("dependency_manifest_hash"),
+        "input_schema_hash": proof.get("input_schema_hash"),
+    }
+
+
+def list_workflow_v2_test_runs(
+    conn: Any,
+    *,
+    skill_id: str,
+    version_id: str,
+    user_id: str,
+    is_admin: bool,
+    limit: int = MAX_TEST_RUN_HISTORY,
+) -> dict[str, Any]:
+    """Owner-scoped Studio test history for one exact Version.
+
+    This is what makes 「离页后恢复」 real: the run id lives in ``general_runs``,
+    not in a component's state, so reopening the workbench — or opening it in a
+    new tab — finds the same run. ``current`` is the newest still-running one,
+    which is what the workbench resubscribes to.
+    """
+
+    rows = fetch_all(
+        conn,
+        """
+        SELECT r.run_id, r.status, r.started_at, r.ended_at, r.duration_ms, r.created_at,
+               r.error_text, r.skill_version_snapshot_json, r.user_id
+          FROM general_runs r
+          JOIN skills s ON s.skill_id = r.skill_id
+         WHERE r.skill_id = %s
+           AND r.skill_version_id = %s
+           AND r.run_purpose = 'studio_eval'
+         ORDER BY r.created_at DESC
+         LIMIT %s
+        """,
+        (skill_id, version_id, max(1, min(int(limit or MAX_TEST_RUN_HISTORY), MAX_TEST_RUN_HISTORY))),
+    )
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        if not is_admin and str(row.get("user_id") or "") != user_id:
+            continue
+        scope = _run_scope(row.get("skill_version_snapshot_json"))
+        items.append(
+            {
+                "run_id": str(row.get("run_id") or ""),
+                "status": str(row.get("status") or ""),
+                "started_at": row.get("started_at") or row.get("created_at"),
+                "ended_at": row.get("ended_at"),
+                "duration_ms": row.get("duration_ms"),
+                "test_scope": scope["test_scope"],
+                "target_node_id": scope["target_node_id"],
+                "external_write_test_mode": scope["external_write_test_mode"],
+            }
+        )
+    current = next((item for item in items if item["status"] == "running"), None)
+    return {
+        "schema_version": TEST_RUN_HISTORY_SCHEMA_VERSION,
+        "skill_id": skill_id,
+        "version_id": version_id,
+        "items": items,
+        "current_run_id": (current or {}).get("run_id"),
+        "latest_run_id": items[0]["run_id"] if items else None,
+    }
+
+
+def read_workflow_v2_run_events(
+    conn: Any,
+    *,
+    run_id: str,
+    user_id: str,
+    is_admin: bool,
+    after_seq: int = 0,
+) -> dict[str, Any]:
+    """Incremental node events for one owner-scoped Studio run.
+
+    The workbench polls this with the last ``seq`` it saw instead of
+    re-downloading the whole trace, which is the frozen plan's read contract
+    (§9.5: "事件接口首次读取和增量读取均使用 ``after_seq``").
+    """
+
+    from app.services.general_run_event_service import list_general_run_events
+
+    row = fetch_one(
+        conn,
+        """
+        SELECT run_id, user_id, status, run_purpose, duration_ms, ended_at, error_text
+          FROM general_runs
+         WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+    if (
+        not row
+        or str(row.get("run_purpose") or "") != "studio_eval"
+        or (not is_admin and str(row.get("user_id") or "") != user_id)
+    ):
+        raise LookupError("run_not_found")
+
+    events = [
+        {
+            "seq": int(event.get("seq") or 0),
+            "event_type": event.get("event_type"),
+            "status": event.get("status"),
+            "payload": event.get("payload") or {},
+        }
+        for event in list_general_run_events(conn, run_id, after_seq=int(after_seq or 0))
+    ]
+    return {
+        "run_id": run_id,
+        "status": str(row.get("status") or ""),
+        "duration_ms": row.get("duration_ms"),
+        "ended_at": row.get("ended_at"),
+        "events": events,
+        "last_seq": events[-1]["seq"] if events else int(after_seq or 0),
+    }
+
+
+def build_workflow_v2_resume_plan(
+    conn: Any,
+    *,
+    skill_id: str,
+    version_id: str,
+    run_id: str,
+    node_id: str,
+    user_id: str,
+    is_admin: bool,
+    include_seeds: bool = False,
+) -> dict[str, Any]:
+    """Whether 「修复后从这里继续」 is safe for this failed step, and why not.
+
+    ``include_seeds`` is deliberately off for every reader that answers a
+    browser: the executable reused values are a *runtime* input, and handing
+    them out would make a continuation only as trustworthy as the round trip.
+    The Studio route therefore gets ``reused_node_ids`` — enough to say which
+    steps will be reused — while the runtime calls the very same resolver with
+    ``include_seeds=True`` just before it builds the new Run.
+
+    The rule is the frozen one (plan §4.4): continuing always creates a *new*
+    Run — the failed one is never touched — and it is only offered when
+
+    * the current draft still hashes to what the failed run executed, so the
+      reused values really belong to this definition;
+    * every step in the reused interval finished successfully in that run and
+      kept a reusable value in the persisted trace;
+    * the reused interval contains no external write, because reusing an
+      interval says nothing about what the external system now holds.
+
+    A refusal is a named code, never a silently disabled button.
+    """
+
+    from app.services.general_workflow_v2_service import (
+        is_workflow_v2_definition,
+        normalize_workflow_v2_definition,
+        require_workflow_v2_enabled,
+        workflow_v2_hashes,
+    )
+    from app.services.general_workflow_v2_registry import SIDE_EFFECT_WRITE, resolve_side_effect
+
+    require_workflow_v2_enabled()
+
+    def blocked(code: str) -> dict[str, Any]:
+        return {
+            "schema_version": RESUME_PLAN_SCHEMA_VERSION,
+            "run_id": run_id,
+            "node_id": node_id,
+            "can_resume": False,
+            "blocking_code": code,
+            "reused_node_ids": [],
+        }
+
+    version_row = fetch_one(
+        conn,
+        """
+        SELECT sv.compiled_dsl_json, s.owner_user_id, s.updated_by
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s AND sv.skill_version_id = %s
+        """,
+        (skill_id, version_id),
+    )
+    if not version_row:
+        raise LookupError("version_not_found")
+    owner = str(version_row.get("owner_user_id") or version_row.get("updated_by") or "")
+    if not (is_admin or owner == user_id):
+        raise PermissionError("resource_access_denied")
+
+    stored = loads_json(version_row.get("compiled_dsl_json"), {}) or {}
+    if not is_workflow_v2_definition(stored):
+        raise ValueError("workflow_format_unsupported")
+    definition = normalize_workflow_v2_definition(stored)
+
+    run_row = fetch_one(
+        conn,
+        """
+        SELECT run_id, user_id, status, run_purpose, workflow_trace_json,
+               skill_version_snapshot_json
+          FROM general_runs
+         WHERE run_id = %s AND skill_id = %s AND skill_version_id = %s
+        """,
+        (run_id, skill_id, version_id),
+    )
+    if (
+        not run_row
+        or str(run_row.get("run_purpose") or "") != "studio_eval"
+        or (not is_admin and str(run_row.get("user_id") or "") != user_id)
+    ):
+        raise LookupError("run_not_found")
+
+    node_map = {
+        str(node.get("id") or ""): node
+        for node in (definition.get("nodes") or [])
+        if isinstance(node, dict) and node.get("id")
+    }
+    if node_id not in node_map:
+        return blocked("workflow_resume_step_missing")
+
+    scope = _run_scope(run_row.get("skill_version_snapshot_json"))
+    current = workflow_v2_hashes(definition)
+    if any(
+        scope.get(key) != current.get(key)
+        for key in ("execution_definition_hash", "dependency_manifest_hash", "input_schema_hash")
+    ):
+        return blocked("workflow_resume_definition_changed")
+
+    # Reused interval: everything the failed step depends on.
+    incoming: dict[str, list[str]] = {node_id_: [] for node_id_ in node_map}
+    for edge in definition.get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        source = str(edge.get("source") or "")
+        target = str(edge.get("target") or "")
+        if source in node_map and target in node_map:
+            incoming[target].append(source)
+    reused: set[str] = set()
+    stack = list(incoming.get(node_id, []))
+    while stack:
+        current_id = stack.pop()
+        if current_id in reused:
+            continue
+        reused.add(current_id)
+        stack.extend(incoming.get(current_id, []))
+
+    trace = loads_json(run_row.get("workflow_trace_json"), {}) or {}
+    entries = trace.get("nodes") if isinstance(trace, dict) else None
+    by_node = {
+        str(entry.get("node_id") or ""): entry
+        for entry in (entries or [])
+        if isinstance(entry, dict) and entry.get("iteration_index") is None
+    }
+
+    manifest = definition.get("frozen_dependencies")
+    manifest = manifest if isinstance(manifest, dict) else {}
+    for reused_id in sorted(reused):
+        node = node_map[reused_id]
+        entry = by_node.get(reused_id)
+        if entry is None or str(entry.get("status") or "") != "success":
+            # A branch that was not taken is fine — it produced no value the
+            # failed step depends on — but a step that never finished is not.
+            if entry is not None and str(entry.get("status") or "") == "skipped":
+                continue
+            return blocked("workflow_resume_upstream_missing")
+        if not isinstance(entry.get("resume_outputs"), dict):
+            return blocked("workflow_resume_value_unavailable")
+        effect = resolve_side_effect(node)
+        if str(node.get("type") or "") == "skill":
+            skill_entry = (manifest.get("skills") or {}).get(reused_id)
+            if isinstance(skill_entry, dict) and skill_entry.get("external_write_capable"):
+                effect = SIDE_EFFECT_WRITE
+        if effect == SIDE_EFFECT_WRITE:
+            return blocked("workflow_resume_write_in_interval")
+
+    seeded = {
+        reused_id: {
+            "outputs": by_node[reused_id]["resume_outputs"],
+            "active_ports": by_node[reused_id].get("active_ports") or ["default"],
+            "source": "resume",
+        }
+        for reused_id in sorted(reused)
+        if reused_id in by_node and isinstance(by_node[reused_id].get("resume_outputs"), dict)
+    }
+    plan: dict[str, Any] = {
+        "schema_version": RESUME_PLAN_SCHEMA_VERSION,
+        "run_id": run_id,
+        "node_id": node_id,
+        "can_resume": True,
+        "blocking_code": None,
+        "reused_node_ids": sorted(seeded),
+    }
+    if include_seeds:
+        # Runtime-only. The browser asks to continue by naming the failed run;
+        # it never carries the values themselves.
+        plan["seeded_outputs"] = seeded
+    return plan
+
+
+# -- publish result --------------------------------------------------------
+# The success page is a receipt. Everything on it has to come from a persisted
+# fact, so reopening the version later shows the same thing.
+
+
+def build_workflow_v2_publish_result(
+    conn: Any,
+    *,
+    skill_id: str,
+    version_id: str,
+    user_id: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    """What is provably true about *this* publish, from persisted rows only.
+
+    Every field has one named owner:
+
+    * ``published_at`` / ``published_by`` — the ``publish_attempt_audit`` row the
+      publish gate wrote inside the publish transaction. A rolled-back publish
+      takes its audit row with it, so an ``allowed`` row for this exact version
+      is proof the publish committed. ``skill_versions.created_at`` (version
+      creation) and ``skills.owner_user_id`` (ownership) are *not* substitutes
+      and are never used here.
+    * ``test_record`` / ``external_write_test_mode`` — the successful full-graph
+      ``studio_eval`` run the publish gate matched, found with the gate's own
+      matcher rather than a second lookup.
+    * ``dependencies`` — the ``frozen_dependencies`` written onto the published
+      Version at publish time.
+    * ``release_note`` — the column publish wrote.
+
+    Anything that cannot be proven comes back ``None`` and the UI says so
+    instead of asserting that everything is fine.
+    """
+
+    from app.services.general_workflow_v2_service import (
+        is_workflow_v2_definition,
+        match_workflow_v2_proof_runs,
+        normalize_workflow_v2_definition,
+        require_workflow_v2_enabled,
+        workflow_v2_write_node_ids,
+    )
+
+    require_workflow_v2_enabled()
+    row = fetch_one(
+        conn,
+        """
+        SELECT sv.skill_version_id, sv.version_label, sv.is_published, sv.release_note,
+               sv.compiled_dsl_json, s.owner_user_id, s.updated_by, s.skill_name
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s AND sv.skill_version_id = %s
+        """,
+        (skill_id, version_id),
+    )
+    if not row:
+        raise LookupError("version_not_found")
+    owner = str(row.get("owner_user_id") or row.get("updated_by") or "")
+    if not (is_admin or owner == user_id):
+        raise PermissionError("resource_access_denied")
+
+    stored = loads_json(row.get("compiled_dsl_json"), {}) or {}
+    if not is_workflow_v2_definition(stored):
+        raise ValueError("workflow_format_unsupported")
+    definition = normalize_workflow_v2_definition(stored)
+    frozen = definition.get("frozen_dependencies")
+    frozen = frozen if isinstance(frozen, dict) else {}
+
+    audit = fetch_one(
+        conn,
+        """
+        SELECT ts, attempted_by
+          FROM publish_attempt_audit
+         WHERE skill_id = %s AND skill_version_id = %s AND decision = 'allowed'
+         ORDER BY ts DESC
+         LIMIT 1
+        """,
+        (skill_id, version_id),
+    )
+    published_at = None
+    published_by_user_id = None
+    published_by = None
+    if audit:
+        raw_ts = audit.get("ts")
+        published_at = raw_ts.isoformat() if hasattr(raw_ts, "isoformat") else (str(raw_ts) or None)
+        published_by_user_id = str(audit.get("attempted_by") or "") or None
+        if published_by_user_id:
+            actor = fetch_one(
+                conn,
+                "SELECT display_name, username FROM users WHERE user_id = %s",
+                (published_by_user_id,),
+            )
+            published_by = (
+                str((actor or {}).get("display_name") or (actor or {}).get("username") or "")
+                or None
+            )
+
+    test_record: dict[str, Any] | None = None
+    try:
+        matched = match_workflow_v2_proof_runs(
+            conn,
+            skill_id=skill_id,
+            version_id=version_id,
+            workflow_definition=definition,
+            owner_user_id=owner,
+        )
+        details = matched.get("matched_details") or []
+    except Exception:  # noqa: BLE001 - a receipt must not fail on a probe
+        details = []
+    if details:
+        # Several runs can jointly cover mutually exclusive write branches; the
+        # newest is the one named, and "real" wins over "sample" because a real
+        # send is the stronger statement about what happened.
+        modes = {
+            str(item.get("external_write_test_mode") or "")
+            for item in details
+            if item.get("external_write_test_mode")
+        }
+        test_record = {
+            "run_id": str(details[0].get("run_id") or ""),
+            "ended_at": details[0].get("ended_at"),
+            "run_count": len(details),
+            "external_write_test_mode": (
+                "real" if "real" in modes else ("sample" if "sample" in modes else None)
+            ),
+        }
+
+    return {
+        "schema_version": PUBLISH_RESULT_SCHEMA_VERSION,
+        "skill_id": skill_id,
+        "version_id": version_id,
+        "version_label": str(row.get("version_label") or ""),
+        "workflow_name": str(row.get("skill_name") or ""),
+        "is_published": bool(row.get("is_published")),
+        "published_at": published_at,
+        "published_by": published_by,
+        "published_by_user_id": published_by_user_id,
+        "release_note": (str(row.get("release_note") or "") or None),
+        "test_record": test_record,
+        "dependencies": _project_dependencies(frozen) if frozen else None,
+        "dependencies_frozen": bool(frozen),
+        "has_external_writes": bool(workflow_v2_write_node_ids(definition)),
+    }
+
+
+def _project_dependencies(frozen: dict[str, Any]) -> dict[str, Any]:
+    """Counts only. "本版本使用的资源" is a reassurance, not an inventory."""
+
+    knowledge = frozen.get("knowledge_scopes")
+    knowledge = knowledge if isinstance(knowledge, dict) else {}
+    document_ids: set[str] = set()
+    for entry in knowledge.values():
+        if not isinstance(entry, dict):
+            continue
+        for doc_id in entry.get("resolved_doc_ids") or []:
+            document_ids.add(str(doc_id))
+
+    skills = frozen.get("skills")
+    skills = skills if isinstance(skills, dict) else {}
+    external = frozen.get("external_operations")
+    external = external if isinstance(external, dict) else {}
+    connection_ids = {
+        str((entry or {}).get("connection_id") or "")
+        for entry in external.values()
+        if isinstance(entry, dict) and entry.get("connection_id")
+    }
+    model_routes = frozen.get("model_routes")
+    model_routes = model_routes if isinstance(model_routes, dict) else {}
+
+    return {
+        "knowledge_document_count": len(document_ids),
+        "capability_count": len(skills),
+        "capability_versions_locked": bool(skills),
+        "external_connection_count": len(connection_ids),
+        "external_operation_count": len(external),
+        "model_route_count": len(model_routes),
+    }

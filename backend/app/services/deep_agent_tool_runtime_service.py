@@ -2381,6 +2381,42 @@ def _build_tool_runtime_tool_set(
             )
         )
         catalog[READ_CASE_CONTEXT_TOOL_NAME] = builder
+    # ── managed external operations ──
+    # Derived from the exact version's skill_config_json binding only. The
+    # package's self-reported tool_runtime_tools_json is never consulted here,
+    # and the Default Agent substrate is excluded outright.
+    if (
+        dispatch_ctx.host_conn is not None
+        and not _is_default_agent_chat_substrate(dispatch_ctx.version_meta)
+        and str(dispatch_ctx.version_meta.get("execution_protocol") or "") == "tool_runtime_v1"
+    ):
+        from app.services.external_operation_skill_tools import (
+            resolve_eligible_version_bindings,
+            resolve_skill_external_operations,
+        )
+        from app.services.tool_runtime.external_operation_tools import (
+            build_external_operation_tool_catalog,
+            build_external_operation_tool_specs,
+        )
+
+        # Eligibility is re-derived from the live skill/version rows, not
+        # inferred from the presence of the stored binding: package import,
+        # blueprint creation and version cloning all write skill_config_json
+        # without passing through the create-version gate.
+        external_bindings = resolve_eligible_version_bindings(
+            dispatch_ctx.host_conn, dispatch_ctx.version_meta
+        )
+        if external_bindings:
+            # The resolver is the all-or-nothing owner: it raises
+            # `external_operation_unavailable` rather than handing back a
+            # partial set. That exception is deliberately not caught here — a
+            # Version that declares managed operations must fail before the
+            # model is called, instead of running on as a plain LLM and
+            # answering with a business result it could not have obtained.
+            grouped = resolve_skill_external_operations(dispatch_ctx.host_conn, external_bindings)
+            dispatch_ctx.external_operation_bindings = grouped
+            specs.extend(build_external_operation_tool_specs(grouped))
+            catalog.update(build_external_operation_tool_catalog(grouped))
     if task_tools_enabled:
         specs.extend(build_task_tool_specs())
         catalog.update(build_task_tool_catalog())
@@ -3419,6 +3455,7 @@ def run_tool_runtime_agent(
     evidence_convergence: dict | None = None,
     run_tool_context: RunToolContext | None = None,
     host_conn: Any | None = None,
+    external_write_test_mode: str = "real",
 ) -> dict:
     """Run imported bundle skills with structured tool-calling in the sandbox.
 
@@ -3610,6 +3647,9 @@ def run_tool_runtime_agent(
                 budget_shadow_resolution=budget_shadow_resolution,
             )
             setattr(dispatch_ctx, "run_id", run_id)
+            dispatch_ctx.external_write_test_mode = (
+                external_write_test_mode if external_write_test_mode in {"real", "sample"} else "real"
+            )
             dispatch_ctx.capability_decision_state.enabled = bool(
                 _is_default_agent_chat_substrate(version_meta)
                 and str(version_meta.get("skill_version_id") or "").strip() == DEFAULT_AGENT_VERSION_ID

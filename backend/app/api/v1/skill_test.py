@@ -144,36 +144,112 @@ def _cancel_saved_version_preview_run(
     ):
         raise HTTPException(status_code=404, detail="Preview run not found")
     status = str(row.get("status") or "")
-    if status != "running":
-        return {"run_id": run_id, "status": status, "cancelled": status == "cancelled"}
     now = utc_now_iso()
-    updated = fetch_one(
+
+    if status == "queued":
+        # Nothing has executed yet, so stopping it really is instantaneous and
+        # this entry can own the terminal write. The `status = 'queued'` guard
+        # makes it atomic against a worker picking the run up right now: if the
+        # worker won, the UPDATE matches nothing and this falls through to the
+        # running-run path below.
+        stopped = fetch_one(
+            conn,
+            """
+            UPDATE general_runs
+            SET status = 'cancelled', cancel_requested_at = %s, ended_at = %s,
+                error_text = COALESCE(error_text, 'user_stop')
+            WHERE run_id = %s AND status = 'queued' AND run_purpose = 'studio_eval'
+            RETURNING run_id
+            """,
+            (now, now, run_id),
+        )
+        conn.commit()
+        if stopped:
+            append_general_run_event(
+                conn,
+                run_id,
+                event_type="run_progress",
+                status="cancelled",
+                label="已取消",
+                detail="user_stop",
+                payload={
+                    "source": "skill_studio_preview",
+                    "display_title": "已取消",
+                    "display_summary": "这次测试还没有开始执行，已直接取消",
+                },
+            )
+            conn.commit()
+            return {
+                "run_id": run_id,
+                "status": "cancelled",
+                "cancelled": True,
+                "cancel_requested": True,
+            }
+        row = fetch_one(
+            conn,
+            "SELECT status FROM general_runs WHERE run_id = %s",
+            (run_id,),
+        ) or {}
+        status = str(row.get("status") or "")
+
+    if status != "running":
+        return {
+            "run_id": run_id,
+            "status": status,
+            "cancelled": status == "cancelled",
+            "cancel_requested": status == "cancelled",
+        }
+
+    # A run that has already started keeps a single terminal-write owner: the
+    # worker. This entry only records that a stop was *requested* — writing
+    # `ended_at`/`cancelled` here would stamp the request moment as the moment
+    # execution stopped, and the worker's `WHERE status = 'running'` guard would
+    # then discard the real stop time, the partial trace and the terminal event.
+    requested = fetch_one(
         conn,
         """
         UPDATE general_runs
-        SET status = 'cancelled', cancel_requested_at = %s, ended_at = %s,
-            error_text = COALESCE(error_text, 'user_stop')
+        SET cancel_requested_at = COALESCE(cancel_requested_at, %s)
         WHERE run_id = %s AND status = 'running' AND run_purpose = 'studio_eval'
-        RETURNING run_id
+        RETURNING run_id, cancel_requested_at
         """,
-        (now, now, run_id),
+        (now, run_id),
     )
     conn.commit()
-    if updated:
+    if requested:
         append_general_run_event(
             conn,
             run_id,
             event_type="run_progress",
-            status="cancelled",
-            label="已取消 Preview",
+            status="running",
+            label="正在取消",
             detail="user_stop",
-            payload={"source": "skill_studio_preview"},
+            payload={
+                "source": "skill_studio_preview",
+                "display_title": "正在取消",
+                "display_summary": "已收到取消请求，正在等待这一步安全停下",
+            },
         )
         conn.commit()
-        return {"run_id": run_id, "status": "cancelled", "cancelled": True}
-    current = fetch_one(conn, "SELECT status FROM general_runs WHERE run_id = %s", (run_id,))
-    current_status = str((current or {}).get("status") or "")
-    return {"run_id": run_id, "status": current_status, "cancelled": current_status == "cancelled"}
+        return {
+            "run_id": run_id,
+            "status": "running",
+            "cancelled": False,
+            "cancel_requested": True,
+            "cancel_requested_at": requested.get("cancel_requested_at") or now,
+        }
+    current = fetch_one(
+        conn,
+        "SELECT status, cancel_requested_at FROM general_runs WHERE run_id = %s",
+        (run_id,),
+    ) or {}
+    current_status = str(current.get("status") or "")
+    return {
+        "run_id": run_id,
+        "status": current_status,
+        "cancelled": current_status == "cancelled",
+        "cancel_requested": bool(current.get("cancel_requested_at")),
+    }
 
 
 def _project_saved_version_preview(
@@ -461,6 +537,54 @@ def api_get_saved_version_preview(
         user_id=current_user.user_id,
         is_admin=current_user.role == "admin",
     )
+
+
+@router.get(
+    "/{skill_id}/versions/{version_id}/external-write-readiness",
+    dependencies=[Depends(_require_saved_version_preview)],
+)
+def api_external_write_publish_readiness(
+    skill_id: str,
+    version_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    """Whether this exact Version's bound external writes have been tested.
+
+    The same resolver the publish gate raises from, read-only.  Without it the
+    editor could only learn the verdict by pressing 发布 and reading the refusal,
+    which is both a worse experience and — because a page reload forgets any run
+    it witnessed — the reason a tested Version could look untested after a
+    refresh.
+    """
+
+    from app.services.skill_service import external_operation_publish_readiness
+
+    skill = fetch_one(
+        conn,
+        "SELECT skill_id, owner_user_id, updated_by FROM skills "
+        "WHERE skill_id = %s AND execution_profile = 'general_flexible'",
+        (skill_id,),
+    )
+    if not skill:
+        raise HTTPException(status_code=404, detail="Skill not found")
+    owner_id = str(skill.get("owner_user_id") or skill.get("updated_by") or "")
+    if current_user.role != "admin" and owner_id != current_user.user_id:
+        raise HTTPException(status_code=404, detail="Skill not found")
+    version = fetch_one(
+        conn,
+        "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
+        (skill_id, version_id),
+    )
+    if not version:
+        raise HTTPException(status_code=404, detail="Skill version not found")
+    # The gate attributes the proof to the skill owner, so the projection has to
+    # ask the same question — an admin reading this must not be told a run of
+    # their own would count.
+    return external_operation_publish_readiness(
+        conn, skill_id=skill_id, version_id=version_id, owner_user_id=owner_id
+    )
+
 
 @router.post("/test-prompt")
 async def api_test_prompt(
