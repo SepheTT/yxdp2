@@ -12,6 +12,7 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, loads_json
 from app.services.compatibility_scanner import validate_runtime_override
+from app.services.external_operation_skill_tools import strip_untrusted_external_operations
 from app.services.github_import_service import (
     _build_agent_policy,
     _build_file_manifest,
@@ -387,7 +388,13 @@ def _apply_portable_method_payload_to_version(
             dumps_json(_load_bundle_json(bundle_files, "source/facts_contract.json", {})),
             dumps_json(_load_bundle_json(bundle_files, "source/report_template.json", {})),
             dumps_json(_load_bundle_json(bundle_files, "source/authoring_meta.json", {})),
-            dumps_json(_load_bundle_json(bundle_files, "source/skill_config.json", {})),
+            # This path writes skill_config_json directly, so it strips the
+            # package's self-reported external operation binding itself.
+            dumps_json(
+                strip_untrusted_external_operations(
+                    _load_bundle_json(bundle_files, "source/skill_config.json", {})
+                )
+            ),
             dumps_json(_load_bundle_json(bundle_files, "compiled/launch_contract.json", {})),
             dumps_json(_load_bundle_json(bundle_files, "compiled/compiled_dsl.json", {})),
             source_doc_ids[0] if source_doc_ids else None,

@@ -41,6 +41,7 @@ assert.deepEqual([...managementRoutes].sort(), [
   "/nanobot-config",
   "/platform-config/api-readiness",
   "/platform-config/branding",
+  "/platform-config/external-connections",
   "/platform-config/offline-delivery",
   "/platform-config/runtime-diagnostics",
   "/sandbox-settings",

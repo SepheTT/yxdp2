@@ -18,12 +18,21 @@ from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.data_stream_format import format_finish, format_text_delta
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
+from app.services.external_operation_skill_tools import (
+    build_external_operation_run_proof,
+    resolve_eligible_version_bindings,
+)
 from app.services.skill_config_service import infer_skill_scope, normalize_capability_type, normalize_skill_config
 from app.services.skill_predicates import is_skill_active_published, is_skill_drift
 from app.services.skill_runtime_policy import resolve_runtime_policy
 from app.services.skill_service import _apply_skill_canonical_fields
 
 logger = logging.getLogger(__name__)
+
+# Stable block reason the run entry reports while the V2 flag is off. The
+# runtime raises `general_workflow_v2 is disabled`; this is the same fact,
+# answered before the user presses 运行.
+WORKFLOW_V2_DISABLED_BLOCK_REASON = "workflow_v2_disabled"
 
 _STREAM_LIFECYCLE_ERROR_CODES = {
     "skill_archived_must_restore_first",
@@ -99,16 +108,26 @@ def resolve_public_run_target(
     *,
     user_id: str,
     is_admin: bool = False,
+    version_id: str | None = None,
 ) -> dict:
     """Resolve run target for public run page.
 
+    ``version_id`` is the exact published version the caller asked for — the
+    publish handoff opens ``立即运行`` on a specific version, and a run entry
+    that quietly executed "whatever is published now" would break that promise.
+    The pin is resolved by the shared runtime policy, which is what proves the
+    version belongs to this Skill and is published; an unusable pin is reported
+    as a block, never downgraded to the latest published version.
+
     Returns dict with keys:
-        skill, version, is_owner, is_installed, effective_install_source,
-        can_run, block_reason, block_message
+        skill, version, requested_version_id, is_owner, is_installed,
+        effective_install_source, can_run, block_reason, block_message
     """
+    requested_version_id = str(version_id or "").strip() or None
     result: dict[str, Any] = {
         "skill": None,
         "version": None,
+        "requested_version_id": requested_version_id,
         "is_owner": False,
         "is_installed": False,
         "effective_install_source": None,
@@ -124,6 +143,8 @@ def resolve_public_run_target(
         is_admin=is_admin,
         purpose="public_run",
         require_general=True,
+        explicit_version_id=requested_version_id,
+        require_published_version=True,
         fetch_one_fn=fetch_one,
         fetch_all_fn=fetch_all,
     )
@@ -160,6 +181,12 @@ def resolve_public_run_target(
         elif reason == "runtime_not_ready":
             result["block_reason"] = "runtime_not_ready"
             result["block_message"] = "该技能的 Deep Agent 运行时未就绪"
+        elif requested_version_id and reason == "no_published_version":
+            # A pin that cannot resolve is its own failure. Falling back to the
+            # current published version here would run something the caller did
+            # not ask for.
+            result["block_reason"] = "requested_version_not_runnable"
+            result["block_message"] = "指定的版本不可运行：请确认它属于该能力且已发布"
         else:
             result["block_reason"] = "no_published_version"
             result["block_message"] = "该技能没有已发布的版本"
@@ -302,12 +329,14 @@ def get_run_config_v2(
     *,
     user_id: str,
     is_admin: bool = False,
+    version_id: str | None = None,
 ) -> Optional[dict]:
     run_target = resolve_public_run_target(
         conn,
         skill_id,
         user_id=user_id,
         is_admin=is_admin,
+        version_id=version_id,
     )
     skill = run_target.get("skill")
     if not skill:
@@ -316,8 +345,14 @@ def get_run_config_v2(
     owner_id = _resolve_skill_owner_id(skill)
     is_owner = (owner_id == user_id) or is_admin
 
+    requested_version_id = run_target.get("requested_version_id")
     version = run_target.get("version")
-    if version is None:
+    if version is None and requested_version_id:
+        # The caller pinned a version and it did not resolve. The fallbacks
+        # below deliberately do not run: showing the newest version's form
+        # under a pinned URL is what "the version only lives in the URL" means.
+        version = None
+    elif version is None:
         version = fetch_one(
             conn,
             """
@@ -359,6 +394,31 @@ def get_run_config_v2(
     )
     package_summary = _load_package_summary(conn, version.get("package_id") if version else None)
 
+    # Which runner this Version really is, read from the compiled definition the
+    # host stored — the same field the runtime dispatches on. The run page may
+    # not infer it from a URL parameter, and a Version whose row schema predates
+    # the graph projection still gets the right form because the graph, not the
+    # row, answers here.
+    workflow_format, _, workflow_output_schema = _workflow_projection(version)
+
+    # With the V2 flag off the runtime refuses this Version — the run itself
+    # fails closed with `general_workflow_v2 is disabled`. The run page has to
+    # say so *before* the user presses 运行, otherwise the rollback state offers
+    # an action it will not honour and the user learns about the rollback from a
+    # failed run. Only this answer changes; the Version, its history and its
+    # form stay readable, which is what "published V2 history remains readable"
+    # requires.
+    can_run = bool(run_target.get("can_run"))
+    block_reason = run_target.get("block_reason")
+    block_message = run_target.get("block_message")
+    if workflow_format == "general_workflow_v2":
+        from app.services.general_workflow_v2_service import workflow_v2_enabled
+
+        if not workflow_v2_enabled():
+            can_run = False
+            block_reason = WORKFLOW_V2_DISABLED_BLOCK_REASON
+            block_message = "流程运行已暂时关闭，这个版本现在不能运行；已发布的内容仍然可以查看。"
+
     return {
         "skill_id": skill["skill_id"],
         "skill_name": skill.get("skill_name"),
@@ -373,13 +433,25 @@ def get_run_config_v2(
         "domain_profile": skill.get("domain_profile"),
         "selected_version_id": version.get("skill_version_id") if version else None,
         "selected_version_label": version.get("version_label") if version else None,
+        # Echoed so the run page can prove the pin it opened with is the version
+        # the form and the submit will actually use.
+        "requested_version_id": requested_version_id,
+        "version_pinned": bool(
+            requested_version_id
+            and version
+            and str(version.get("skill_version_id") or "") == requested_version_id
+        ),
         "clinical_intent": version.get("clinical_intent") if version else None,
+        # Without this the run page read "default" for every version and told a
+        # published workflow it was a plain model answer.
+        "runtime_mode": (version.get("runtime_mode") or "default") if version else None,
         "runtime_adapter": skill.get("runtime_adapter"),
         "output_object_types": skill.get("output_object_types"),
+        "workflow_format": workflow_format,
         "input_schema": _parse_input_schema(version) if version else None,
-        "can_run": bool(run_target.get("can_run")),
-        "block_reason": run_target.get("block_reason"),
-        "block_message": run_target.get("block_message"),
+        "can_run": can_run,
+        "block_reason": block_reason,
+        "block_message": block_message,
         "is_owner": run_target.get("is_owner", is_owner),
         "is_installed": run_target.get("is_installed", False),
         "effective_install_source": run_target.get("effective_install_source"),
@@ -387,15 +459,53 @@ def get_run_config_v2(
             skill_scope,
             loads_json(version.get("skill_config_json"), {}) if version else {},
         ),
-        "output_schema_json": loads_json(version.get("output_schema_json"), {}) if version else {},
+        "output_schema_json": workflow_output_schema
+        or (loads_json(version.get("output_schema_json"), {}) if version else {}),
         "preferred_entry_shell": preferred_entry_shell,
         "launch_contract": launch_contract,
         **package_summary,
     }
 
 
+def _compiled_definition(version: dict | None) -> dict:
+    """The Version's stored compiled definition, as a dict."""
+    if not version:
+        return {}
+    compiled = version.get("compiled_dsl")
+    if not isinstance(compiled, dict):
+        compiled = loads_json(version.get("compiled_dsl_json"), {})
+    return compiled if isinstance(compiled, dict) else {}
+
+
+def _workflow_projection(version: dict | None) -> tuple[Optional[str], Optional[dict], Optional[dict]]:
+    """``(workflow_format, input_schema, output_schema)`` for this Version.
+
+    Only a workflow Version has a format at all, and only ``general_workflow_v2``
+    projects its schemas here — V1 keeps whatever its own editor wrote.
+    """
+    if not version or (version.get("runtime_mode") or "default") != "workflow":
+        return None, None, None
+    compiled = _compiled_definition(version)
+    workflow_format = str(compiled.get("format") or "").strip() or None
+    if workflow_format != "general_workflow_v2":
+        return workflow_format, None, None
+    from app.services.general_workflow_v2_service import project_workflow_v2_io_schema
+
+    projected = project_workflow_v2_io_schema(compiled)
+    return workflow_format, projected["input_schema"], projected["output_schema"]
+
+
 def _parse_input_schema(version: dict) -> Optional[dict]:
-    """Parse input_schema_json, never exposing raw internal fields."""
+    """Parse input_schema_json, never exposing raw internal fields.
+
+    A ``general_workflow_v2`` Version answers from its graph instead: the start
+    step is the only editable owner of that form, and the row's copy can lag it
+    (the editor autosaves the definition, not the row's schema). Validating a
+    run against the lagging copy would block inputs the graph accepts.
+    """
+    workflow_format, projected, _ = _workflow_projection(version)
+    if workflow_format == "general_workflow_v2" and projected is not None:
+        return projected
     raw = version.get("input_schema_json")
     if not raw:
         return None
@@ -534,6 +644,15 @@ async def stream_skill_run(
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
 
+    # Which protocol this run really executes under, from the same owner every
+    # other run entry uses. Leaving it out of the INSERT let PostgreSQL's
+    # `code_block_v1` default stand, so a saved-Version Tool Runtime preview was
+    # audited as the protocol it is not — and anything aggregating runs by
+    # protocol read the wrong answer.
+    from app.services.general_task_service import _resolve_execution_protocol
+
+    effective_execution_protocol = _resolve_execution_protocol(dict(version))
+
     # Create audit record
     run_id = str(uuid.uuid4())
     now = utc_now_iso()
@@ -555,10 +674,31 @@ async def stream_skill_run(
 
     options_payload = {"_source": source, **runtime_payload}
     if runtime_mode == "workflow":
-        options_payload["_workflow_inputs"] = dict(inputs)
-    skill_version_snapshot_json = json.dumps(
-        build_skill_version_snapshot(version), ensure_ascii=False
-    )
+        workflow_inputs = dict(inputs)
+        compiled_definition = _compiled_definition(version)
+        if str(compiled_definition.get("format") or "") == "general_workflow_v2":
+            # The run API carries every form value as a string; V2's start step
+            # refuses implicit conversion. Interpret them here, against the
+            # types that graph itself declares, so a number or yes/no field is
+            # runnable from the same run entry as a text field.
+            from app.services.general_workflow_v2_service import coerce_workflow_v2_start_inputs
+
+            workflow_inputs = coerce_workflow_v2_start_inputs(compiled_definition, workflow_inputs)
+        options_payload["_workflow_inputs"] = workflow_inputs
+    version_snapshot = build_skill_version_snapshot(version)
+    # Managed external operation snapshot. Written into the run snapshot — never
+    # copied into skill_versions — so publish must query a real successful
+    # studio_eval run and recompute the binding rather than trust a stored
+    # "tested" flag. Recorded for every run purpose so a production run stays
+    # auditable about which connection revision it actually used. Which writes
+    # were actually exercised is *not* recorded here: that fact only exists
+    # after execution, in the run's host-written events.
+    external_bindings = resolve_eligible_version_bindings(conn, version)
+    if external_bindings:
+        version_snapshot["external_operation_proof"] = build_external_operation_run_proof(
+            conn, external_bindings
+        )
+    skill_version_snapshot_json = json.dumps(version_snapshot, ensure_ascii=False)
     inputs_snapshot_json = json.dumps(
         build_inputs_snapshot(
             input_text=input_text,
@@ -574,11 +714,11 @@ async def stream_skill_run(
            (run_id, skill_id, skill_version_id, user_id, engine_profile,
             input_text, input_files_json, options_json,
             skill_snapshot_json, skill_version_snapshot_json, inputs_json,
-            status, runtime_mode,
+            status, runtime_mode, execution_protocol,
             bound_files_snapshot_json, caller_is_admin,
             file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -591,6 +731,7 @@ async def stream_skill_run(
             skill_version_snapshot_json,
             inputs_snapshot_json,
             runtime_mode,
+            effective_execution_protocol,
             bound_files_snapshot,
             1 if is_admin else 0,
             file_role_context_snapshot,
@@ -640,17 +781,37 @@ async def stream_skill_run(
             # projecting; the no-tools branch streams raw text and stays as-is.
             streamed_result: dict | None = None
             if runtime_mode == "deep_agent":
-                result = await asyncio.to_thread(
-                    _execute_deep_agent,
-                    run_id,
-                    version,
-                    input_text,
-                    bound_files_snapshot,
-                    runtime_files=runtime_files,
-                    file_role_context=frc.get("system", ""),
-                    sample_data_context=frc.get("data", ""),
-                    runtime_options=runtime_payload,
-                )
+                def _run_deep_agent_sync() -> dict:
+                    # A host connection of its own, opened in this worker
+                    # thread — the same shape the workflow branch above uses.
+                    # Tool Runtime only assembles this exact Version's managed
+                    # external-operation tools when it is handed a host
+                    # connection, so without one a saved-Version preview could
+                    # never produce the studio_eval proof its own publish gate
+                    # demands. Sharing the request's connection across threads
+                    # is not the alternative: that is what the workflow branch
+                    # already refuses to do.
+                    with get_conn() as agent_conn:
+                        return _execute_deep_agent(
+                            run_id,
+                            version,
+                            input_text,
+                            bound_files_snapshot,
+                            conn=agent_conn,
+                            runtime_files=runtime_files,
+                            file_role_context=frc.get("system", ""),
+                            sample_data_context=frc.get("data", ""),
+                            runtime_options=runtime_payload,
+                            # Caller identity travels with the connection: the
+                            # tool layer resolves ACL and bindings against the
+                            # user who actually started this run.
+                            run_user_id=user_id,
+                            run_is_admin=is_admin,
+                            run_department_id=_run_dept,
+                            run_purpose=run_purpose,
+                        )
+
+                result = await asyncio.to_thread(_run_deep_agent_sync)
                 _assert_authoring_result_contract(version, result)
                 formatted = _format_result(result)
                 if formatted:
@@ -665,6 +826,8 @@ async def stream_skill_run(
                     user_id=user_id,
                     is_admin=is_admin,
                     runtime_options=runtime_payload,
+                    external_operation_bindings=external_bindings,
+                    run_purpose=run_purpose,
                 )
                 if not tools:
                     # No tools: stream token-by-token

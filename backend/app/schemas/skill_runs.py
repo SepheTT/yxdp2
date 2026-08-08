@@ -27,6 +27,13 @@ class SkillRunRuntimeOptions(BaseModel):
 
 class SkillRunCreateRequest(BaseModel):
     skill_id: str
+    #: Optional exact published version pin.  The publish handoff ("立即运行")
+    #: opens a specific version, so the run entry must execute *that* version
+    #: rather than whatever is currently published.  The host re-validates that
+    #: it belongs to this Skill, is published and is reachable by the caller
+    #: (``resolve_runtime_policy(explicit_version_id=...)``); a version the
+    #: caller may not run is refused, never silently downgraded to the latest.
+    skill_version_id: Optional[str] = None
     skill_ids: list[str] = Field(default_factory=list)
     case_id: Optional[str] = None
     input_files: list[str] = Field(default_factory=list)

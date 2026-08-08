@@ -2231,6 +2231,28 @@ def bind_existing_doc(
     }
 
 
+def _assert_binding_not_required_by_published_workflow(
+    conn, *, skill_id: str, doc_id: str, action: str
+) -> None:
+    """Block a change that would empty a published Workflow's knowledge scope.
+
+    A published ``general_workflow_v2`` Version reaches its frozen documents
+    through this Skill-level ``binding_role=reference`` row.  Deleting it,
+    disabling it or moving it to another role all have the same effect at run
+    time, so all three are gated the same way.
+    """
+
+    from app.services.general_workflow_v2_service import published_workflow_v2_doc_usage
+
+    usage = published_workflow_v2_doc_usage(conn, skill_id=skill_id, doc_id=str(doc_id))
+    if not usage:
+        return
+    versions = ", ".join(
+        sorted({str(item.get("version_label") or item["skill_version_id"]) for item in usage})
+    )
+    raise ValueError(f"binding_in_use_by_published_workflow: {action}: {versions}")
+
+
 def update_binding(conn, skill_id: str, binding_id: str, *, enabled=None, priority=None) -> dict:
     """Update a binding's enabled/priority. Validates (binding_id, skill_id) ownership."""
     row = fetch_one(
@@ -2240,6 +2262,12 @@ def update_binding(conn, skill_id: str, binding_id: str, *, enabled=None, priori
     )
     if not row:
         raise ValueError(f"binding {binding_id} not found or does not belong to skill {skill_id}")
+
+    if enabled is not None and not enabled and bool(row.get("enabled")):
+        # Disabling is equivalent to deleting for a published Workflow's scope.
+        _assert_binding_not_required_by_published_workflow(
+            conn, skill_id=skill_id, doc_id=row["doc_id"], action="disable",
+        )
 
     updates, params = [], []
     if enabled is not None:
@@ -2277,6 +2305,10 @@ def delete_binding(conn, skill_id: str, binding_id: str) -> dict:
     )
     if not row:
         raise ValueError(f"binding {binding_id} not found or does not belong to skill {skill_id}")
+
+    _assert_binding_not_required_by_published_workflow(
+        conn, skill_id=skill_id, doc_id=row["doc_id"], action="delete",
+    )
 
     execute(conn, "DELETE FROM skill_kb_bindings WHERE binding_id = %s", (binding_id,))
 

@@ -2205,6 +2205,34 @@ general_run_events = Table(
     Index("idx_general_run_events_run_seq", "run_id", "seq", unique=True),
 )
 
+# The single owner of hospital-managed external systems shared by general
+# Skills and general_workflow_v2. Columns are exactly the frozen minimum set:
+# no per-connection ACL, no capability hash, no secret versioning, no retry or
+# idempotency configuration. Secret material only ever lives in
+# encrypted_secret_json (AES-GCM via the settings key manager) and is never
+# projected back out of the service layer.
+managed_external_connections = Table(
+    "managed_external_connections",
+    metadata,
+    Column("connection_id", String, primary_key=True),
+    Column("display_name", String, nullable=False),
+    Column("status", String, nullable=False, server_default="active"),
+    Column("base_url", Text, nullable=False),
+    Column("auth_type", String, nullable=False, server_default="none"),
+    Column("auth_config_json", Text),
+    Column("encrypted_secret_json", Text),
+    Column("operations_json", Text),
+    Column("config_revision", Integer, nullable=False, server_default="1"),
+    Column("last_checked_revision", Integer, nullable=False, server_default="0"),
+    Column("last_check_status", String, nullable=False, server_default="needs_recheck"),
+    Column("last_checked_at", String),
+    Column("created_by", String),
+    Column("updated_by", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_managed_external_connections_status", "status"),
+)
+
 library_saved_artifacts = Table(
     "library_saved_artifacts",
     metadata,

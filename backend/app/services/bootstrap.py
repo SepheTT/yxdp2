@@ -458,6 +458,12 @@ def _ensure_sample_skill(
     compiled_dsl: dict,
     entry_shell_policy: str = "auto",
 ) -> str:
+    from app.services.general_workflow_v2_service import assert_no_workflow_v2_definition
+
+    # Seeding writes ``is_published = 1`` directly, so it is a publish route.
+    # It carries no saved-version test proof and therefore may never ship a
+    # general_workflow_v2 definition — the same rule the listing route follows.
+    assert_no_workflow_v2_definition(compiled_dsl, caller="bootstrap_seed_skill")
     skill_config = _compile_seed_pipeline_config(skill_config, capability_type)
     skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
     if not skill:

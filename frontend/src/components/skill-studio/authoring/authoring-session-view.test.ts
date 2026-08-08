@@ -7,6 +7,8 @@ import {
   canApplyAuthoringSession,
   canUndoAuthoringSession,
   generalAuthoringSessionReasonMessage,
+  describeAuthoringDiffEntry,
+  describeResourceRole,
   summarizeAuthoringDiff,
   type AuthoringSessionView,
 } from "./general-authoring-ui-state";
@@ -86,7 +88,7 @@ test("a running turn says the current revision is unchanged", () => {
   assert.ok(notice.message.includes("当前有效版本保持不变"));
 });
 
-test("diff summary groups by change kind", () => {
+test("diff summary groups by change kind, in business words", () => {
   assert.equal(summarizeAuthoringDiff([]), "本轮无字段变化");
   assert.equal(summarizeAuthoringDiff(undefined), "本轮无字段变化");
   assert.equal(
@@ -95,8 +97,37 @@ test("diff summary groups by change kind", () => {
       { kind: "workflow_node", path: "cond_1", change: "modified" },
       { kind: "workflow_edge", path: "e_1", change: "added" },
     ]),
-    "节点 2 处，连线 1 处",
+    "步骤 2 处，步骤顺序 1 处",
   );
+  // An unknown kind reads as 内容; the raw kind never reaches the user.
+  assert.equal(summarizeAuthoringDiff([{ kind: "some_new_kind", path: "x" }]), "内容 1 处");
+});
+
+test("one diff line names the change without the internal path", () => {
+  assert.equal(
+    describeAuthoringDiffEntry({ kind: "workflow_node", path: "llm_1", change: "added" }),
+    "新增步骤",
+  );
+  assert.equal(
+    describeAuthoringDiffEntry({ kind: "workflow_edge", path: "e_1", change: "removed" }),
+    "将删除步骤顺序",
+  );
+  assert.equal(describeAuthoringDiffEntry({ kind: "field", path: "a.b" }), "调整配置");
+  for (const entry of [
+    { kind: "workflow_node", path: "llm_1", change: "added" },
+    { kind: "some_new_kind", path: "secret_node_id", change: "weird" },
+  ]) {
+    const line = describeAuthoringDiffEntry(entry);
+    assert.ok(!line.includes(entry.path), "the internal path must not be shown");
+    assert.ok(!line.includes(entry.kind), "the raw diff kind must not be shown");
+  }
+});
+
+test("a bound resource's role reads as business wording", () => {
+  assert.equal(describeResourceRole("reference"), "参考资料");
+  assert.equal(describeResourceRole("sample"), "样例");
+  assert.equal(describeResourceRole("mystery_role"), "已绑定");
+  assert.equal(describeResourceRole(null), "已绑定");
 });
 
 test("session reason codes have stable Chinese copy and fall back safely", () => {

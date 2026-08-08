@@ -57,6 +57,7 @@ const EXPECTED: { title: string; entries: [string, string][] }[] = [
     entries: [
       ["品牌与登录页", "/platform-config/branding"],
       ["系统设置", "/admin-settings"],
+      ["外部系统连接", "/platform-config/external-connections"],
       ["外部 API", "/external-apis"],
       ["API 调用方", "/external-tenants"],
       ["IM 助手", "/nanobot-config"],
@@ -148,6 +149,19 @@ async function run() {
   const source = readFileSync(resolve(process.cwd(), "src/app/(admin)/platform-config/ManagementCenterSections.tsx"), "utf8");
   assert.doesNotMatch(source, /管理用户、角色、工作模式和职责授权|管理沙箱镜像、构建、日志和回滚/);
   assert.match(text, /管理用户、角色、工作模式和职责授权/, "registry description is rendered");
+
+  // 外部系统连接 is an information-centre entry: admins reach it here, members
+  // never see it at all (the registry audience decides, not this component).
+  const { PRODUCT_CAPABILITIES } = await import("../../../lib/product-capabilities");
+  const connectionsEntry = PRODUCT_CAPABILITIES.find((entry) => entry.id === "platform.external_connections");
+  assert.ok(connectionsEntry, "外部系统连接 is registered");
+  assert.deepEqual(connectionsEntry?.audience, ["admin"], "外部系统连接 is admin-only");
+  assert.equal(
+    getManagementCapabilities({ role: "member", accessProfile: "standard" })
+      .some((entry) => entry.id === "platform.external_connections"),
+    false,
+    "members never see 外部系统连接",
+  );
 
   cleanup();
   console.log("ManagementCenterSections DOM test: passed");

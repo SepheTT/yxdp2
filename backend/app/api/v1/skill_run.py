@@ -58,6 +58,7 @@ def api_run_config(
 @router.get("/{skill_id}/run-config-v2")
 def api_run_config_v2(
     skill_id: str,
+    version_id: str | None = None,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
@@ -66,6 +67,7 @@ def api_run_config_v2(
         skill_id,
         user_id=current_user.user_id,
         is_admin=current_user.role == "admin",
+        version_id=version_id,
     )
     if config is None:
         raise HTTPException(status_code=404, detail="skill not found")

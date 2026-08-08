@@ -20,6 +20,7 @@ export type AuditedFeatureFlagKey =
   | "launch_contract_v2_infer"
   | "selected_skill_snapshot_v1"
   | "retry_inherit_snapshot"
+  | "general_workflow_v2"
   | "kb_pdf_engine_router_enabled"
   | "vlm_ocr_enabled"
   | "model_registry_enabled";
@@ -55,6 +56,10 @@ export const FEATURE_FLAG_POLICIES: Record<AuditedFeatureFlagKey, FeatureFlagPol
   launch_contract_v2_infer: { failurePolicy: "fallback_legacy", safeDefault: false, rationale: "失败时继续使用显式旧 Launch Contract" },
   selected_skill_snapshot_v1: { failurePolicy: "disabled", safeDefault: false, rationale: "涉及运行追溯快照" },
   retry_inherit_snapshot: { failurePolicy: "disabled", safeDefault: false, rationale: "涉及重试继承和追溯语义" },
+  // Never "last_known_good" and never a legacy fallback: an unknown state must
+  // hide the new流程 entry outright. Falling back to the old流程 format would
+  // silently open a different runtime for the same object.
+  general_workflow_v2: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/my-skills", rationale: "状态未知时隐藏新流程入口，且绝不降级到旧流程格式" },
   kb_pdf_engine_router_enabled: { failurePolicy: "last_known_good", safeDefault: false, rationale: "解析路由能力；无缓存采用关闭" },
   vlm_ocr_enabled: { failurePolicy: "disabled", safeDefault: false, rationale: "外部 OCR 依赖未知时关闭" },
   model_registry_enabled: { failurePolicy: "disabled", safeDefault: "false", rationale: "模型路由安全边界，未知时回到 bootstrap/mock fallback" },

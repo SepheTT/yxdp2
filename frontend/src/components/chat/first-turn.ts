@@ -9,6 +9,8 @@ export type PendingFirstTurn = {
   submissionId: string;
   content: string;
   requestedSkillId?: string;
+  /** Exact published version handed over by 「在对话中使用」. */
+  requestedSkillVersionId?: string;
   files: PendingFirstTurnFile[];
   referencedFiles: PendingFirstTurnFile[];
 };
@@ -49,16 +51,24 @@ export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | 
       || !Array.isArray(parsed.referencedFiles)
       || !parsed.referencedFiles.every(isPendingFile)
       || (parsed.requestedSkillId !== undefined && typeof parsed.requestedSkillId !== "string")
+      || (parsed.requestedSkillVersionId !== undefined
+          && typeof parsed.requestedSkillVersionId !== "string")
     ) {
       return null;
     }
     const requestedSkillId = typeof parsed.requestedSkillId === "string"
       ? parsed.requestedSkillId.trim() || undefined
       : undefined;
+    // A version pin without the Skill it belongs to is meaningless, and would
+    // otherwise be sent against whatever capability the turn picks.
+    const requestedSkillVersionId = requestedSkillId && typeof parsed.requestedSkillVersionId === "string"
+      ? parsed.requestedSkillVersionId.trim() || undefined
+      : undefined;
     return {
       submissionId: parsed.submissionId,
       content: parsed.content,
       requestedSkillId,
+      requestedSkillVersionId,
       files: parsed.files,
       referencedFiles: parsed.referencedFiles,
     };
@@ -122,6 +132,9 @@ export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChat
   if (fileIds.length > 0) body.file_ids = fileIds;
   if (referencedFileIds.length > 0) body.referenced_file_ids = referencedFileIds;
   if (pending.requestedSkillId) body.requested_skill_id = pending.requestedSkillId;
+  if (pending.requestedSkillId && pending.requestedSkillVersionId) {
+    body.requested_skill_version_id = pending.requestedSkillVersionId;
+  }
   return body;
 }
 

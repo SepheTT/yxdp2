@@ -1003,3 +1003,141 @@ class TestSavedVersionPreviewProjection(unittest.TestCase):
         self.assertNotIn("knowledge_grounding", payload)
         for leaked in ("user_id", "skill_snapshot_json", "bound_files_snapshot_json", "inputs_json"):
             self.assertNotIn(leaked, payload)
+
+
+class TestSavedVersionDeepAgentPreviewHostWiring(unittest.TestCase):
+    """A saved-Version deep-agent preview has to reach Tool Runtime as a host run.
+
+    M6 found this on the real chain: the preview branch called
+    ``_execute_deep_agent`` with no connection and no caller identity, and Tool
+    Runtime only assembles an exact Version's managed external-operation tools
+    when it is handed a host connection. So a ``tool_runtime_v1`` Version with a
+    valid write binding produced zero external requests, invented a ticket
+    number, and could never earn the ``studio_eval`` proof its own publish gate
+    demands. The same INSERT also omitted ``execution_protocol``, so the run was
+    audited under PostgreSQL's ``code_block_v1`` default.
+    """
+
+    def _stream(self, version: dict, *, inputs: dict | None = None):
+        captured: dict[str, Any] = {}
+
+        def fake_execute_deep_agent(*args, **kwargs):
+            captured["args"] = args
+            captured["kwargs"] = kwargs
+            return {"output": "deep agent output"}
+
+        agent_conn = MagicMock(name="independent-host-conn")
+        request_conn = MagicMock(name="request-conn")
+
+        with patch("app.services.skill_run_service.execute") as mock_execute, patch(
+            "app.services.skill_run_service.get_conn", return_value=nullcontext(agent_conn)
+        ), patch("app.services.skill_run_service.utc_now_iso", return_value="2026-08-08T00:00:00Z"), patch(
+            "app.services.skill_run_service.uuid.uuid4", return_value="run-preview-1"
+        ), patch("app.services.skill_run_service._update_run_success"), patch(
+            "app.services.skill_run_service._update_run_failed"
+        ), patch("app.services.general_task_service._execute_deep_agent", fake_execute_deep_agent), patch(
+            "app.services.general_task_service._build_file_role_context", return_value={}
+        ), patch("app.services.general_agent_runtime_service.resolve_bound_files", return_value=[]), patch(
+            "app.services.skill_run_service.fetch_one", return_value=None
+        ):
+
+            async def _collect():
+                _run_id, stream = await stream_skill_run(
+                    request_conn,
+                    {"skill_id": "sk-preview", "skill_name": "预览"},
+                    version,
+                    user_id=_TEST_USER_ID,
+                    is_admin=True,
+                    inputs=inputs or {"patient_no": "P-0001"},
+                    source="skill_studio_preview",
+                    run_purpose="studio_eval",
+                )
+                async for _chunk in stream:
+                    pass
+
+            asyncio.run(_collect())
+        return captured, mock_execute, agent_conn, request_conn
+
+    @staticmethod
+    def _insert_call(mock_execute):
+        for call in mock_execute.call_args_list:
+            if "INSERT INTO general_runs" in str(call.args[1]):
+                return call
+        raise AssertionError("the run entry never inserted its audit row")
+
+    def test_the_preview_persists_the_protocol_the_version_really_runs_under(self) -> None:
+        version = {
+            "skill_version_id": "v-tool-runtime",
+            "skill_id": "sk-preview",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "tool_runtime_v1",
+            "bundle_root_path": "/tmp/m6-bundle",
+        }
+        _captured, mock_execute, _agent_conn, _request_conn = self._stream(version)
+        call = self._insert_call(mock_execute)
+        self.assertIn("execution_protocol", call.args[1])
+        self.assertIn("tool_runtime_v1", call.args[2])
+
+    def test_tool_runtime_reaches_the_agent_with_a_host_connection_and_the_caller(self) -> None:
+        version = {
+            "skill_version_id": "v-tool-runtime",
+            "skill_id": "sk-preview",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "tool_runtime_v1",
+            "bundle_root_path": "/tmp/m6-bundle",
+        }
+        captured, _mock_execute, agent_conn, request_conn = self._stream(version)
+        kwargs = captured["kwargs"]
+        # The connection is the one opened for this thread, never the request's.
+        self.assertIs(kwargs["conn"], agent_conn)
+        self.assertIsNot(kwargs["conn"], request_conn)
+        self.assertEqual(kwargs["run_user_id"], _TEST_USER_ID)
+        self.assertTrue(kwargs["run_is_admin"])
+        self.assertIn("run_department_id", kwargs)
+        self.assertEqual(kwargs["run_purpose"], "studio_eval")
+
+    def test_a_code_block_version_is_audited_as_code_block_and_still_gets_the_host_wiring(self) -> None:
+        version = {
+            "skill_version_id": "v-code-block",
+            "skill_id": "sk-preview",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "code_block_v1",
+            "bundle_root_path": "/tmp/m6-bundle",
+        }
+        captured, mock_execute, agent_conn, _request_conn = self._stream(version)
+        self.assertIn("code_block_v1", self._insert_call(mock_execute).args[2])
+        self.assertNotIn("tool_runtime_v1", self._insert_call(mock_execute).args[2])
+        # Identity/connection are not protocol-specific: the code-block path is
+        # handed exactly the same host context, which is what keeps this fix
+        # from being a special case.
+        self.assertIs(captured["kwargs"]["conn"], agent_conn)
+
+    def test_a_non_deep_agent_version_is_audited_as_code_block_and_never_calls_the_agent(self) -> None:
+        version = {
+            "skill_version_id": "v-default",
+            "skill_id": "sk-preview",
+            "runtime_mode": "default",
+            "execution_protocol": "tool_runtime_v1",
+        }
+        captured, mock_execute, _agent_conn, _request_conn = self._stream(version)
+        self.assertIn("code_block_v1", self._insert_call(mock_execute).args[2])
+        self.assertNotIn("kwargs", captured, "a default-mode run must not enter the deep-agent branch")
+
+    def test_an_unbound_version_gets_the_wiring_but_no_external_tools(self) -> None:
+        # The fix hands Tool Runtime a connection; eligibility still decides
+        # whether any managed operation tool exists. An unbound Version must
+        # come back with nothing, which is what keeps "always pass a conn" from
+        # becoming "always grant tools".
+        from app.services.external_operation_skill_tools import resolve_eligible_version_bindings
+
+        unbound = {
+            "skill_version_id": "v-unbound",
+            "skill_id": "sk-preview",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "tool_runtime_v1",
+            "bundle_root_path": "/tmp/m6-bundle",
+            "skill_config_json": "{}",
+        }
+        self.assertEqual(resolve_eligible_version_bindings(MagicMock(), unbound), [])
+        captured, _mock_execute, agent_conn, _request_conn = self._stream(unbound)
+        self.assertIs(captured["kwargs"]["conn"], agent_conn)

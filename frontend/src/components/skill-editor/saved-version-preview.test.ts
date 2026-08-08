@@ -89,8 +89,16 @@ test("switching test target remounts the runner so the previous result cannot li
     skillEditorSource,
     /key=\{useSavedVersionRun \? `saved:\$\{selectedVersionId\}` : "draft"\}/,
   );
-  // A version switch resets the target instead of silently retargeting.
-  assert.match(skillEditorSource, /setTestTarget\("draft"\);\n\s*\}, \[selectedVersionId\]\);/);
+  // A version switch resets the target instead of silently retargeting, and drops
+  // the previous version's test proof so it cannot be attributed to the row just
+  // switched to. The external-write choice is reset by its own owner
+  // (`useExternalWriteRunControl`), which that hook's DOM test covers.
+  const versionSwitchReset = /setTestTarget\("draft"\);[\s\S]{0,320}?\}, \[selectedVersionId\]\);/.exec(
+    skillEditorSource,
+  );
+  assert.ok(versionSwitchReset, "a version switch resets the test target");
+  assert.match(versionSwitchReset![0], /setWriteReadiness\(null\);/);
+  assert.match(skillEditorSource, /versionKey: selectedVersionId/, "the write control follows it too");
 });
 
 test("both editors honour the exact Version deep link Apply returns", () => {

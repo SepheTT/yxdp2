@@ -30,6 +30,18 @@ from app.services.default_agent_chat_service import (
     DEFAULT_AGENT_RUNTIME_ADAPTER,
     default_agent_substrate_exclusion_sql,
 )
+from app.services.external_operation_skill_tools import (
+    AMBIGUOUS_OPERATION_ID_CODE,
+    external_operations_runtime_eligible,
+    find_ambiguous_operation_ids,
+)
+from app.services.managed_external_connection_service import (
+    ManagedConnectionError,
+    build_binding_proof,
+    normalize_external_operation_bindings,
+    resolve_binding,
+)
+from app.services.managed_external_operation_executor import executed_external_write_modes
 from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
 from app.services.skill_predicates import is_skill_drift
 from app.services.output_artifact_contract_service import normalize_output_artifact_contract
@@ -38,6 +50,404 @@ from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
 
 logger = logging.getLogger(__name__)
+
+
+def _assert_external_operations_allowed(
+    conn: Any,
+    bindings: list[dict[str, str]],
+    *,
+    execution_profile: str,
+    runtime_mode: str,
+    execution_protocol: str,
+    skill_id: str = "",
+    runtime_adapter: str = "",
+) -> None:
+    """Gate the *write* of an external operation binding on a new version.
+
+    This is the first of three checks that share one eligibility rule
+    (``external_operations_runtime_eligible``). Runtime assembly and the publish
+    gate re-derive the same rule from the live rows, because package import,
+    blueprint creation, version cloning and bootstrap also write
+    ``skill_config_json`` without passing through here.
+    """
+
+    if not bindings:
+        return
+    if not external_operations_runtime_eligible(
+        execution_profile=execution_profile,
+        runtime_mode=runtime_mode,
+        execution_protocol=execution_protocol,
+        skill_id=skill_id,
+        runtime_adapter=runtime_adapter,
+    ):
+        raise ValueError(
+            "external_operations_runtime_not_supported: "
+            f"{execution_profile or '?'}/{runtime_mode or '?'}/{execution_protocol or '?'}"
+        )
+    identities: list[tuple[str, str, str]] = []
+    for binding in bindings:
+        try:
+            resolved = resolve_binding(
+                conn,
+                connection_id=binding["connection_id"],
+                operation_id=binding["operation_id"],
+                require_ready=True,
+            )
+        except ManagedConnectionError as exc:
+            raise ValueError(
+                f"external_operation_unavailable:{binding['connection_id']}/{binding['operation_id']}:{exc.code}"
+            ) from exc
+        identities.append(
+            (
+                str(resolved["operation"].get("effect") or ""),
+                binding["operation_id"],
+                binding["connection_id"],
+            )
+        )
+    # The model can only name an operation_id, so one id must mean one system
+    # inside one tool. Refuse the binding rather than let a write land in
+    # whichever connection happened to be resolved last.
+    ambiguous = find_ambiguous_operation_ids(identities)
+    if ambiguous:
+        raise ValueError(f"{AMBIGUOUS_OPERATION_ID_CODE}:{','.join(ambiguous)}")
+
+
+def _assert_external_operation_publish_proof(
+    conn: Any,
+    *,
+    skill_id: str,
+    version_id: str,
+    runtime_mode: str,
+    owner_user_id: str,
+) -> None:
+    """Publish gate for an ordinary Skill bound to managed external operations.
+
+    One line of logic, two callers: this raises, and
+    :func:`external_operation_publish_readiness` reports the same verdict
+    read-only so the editor can show it *before* the user presses 发布.  Both go
+    through :func:`_resolve_external_operation_publish_proof`, so the screen can
+    never promise something the gate would then refuse.
+    """
+
+    verdict = _resolve_external_operation_publish_proof(
+        conn,
+        skill_id=skill_id,
+        version_id=version_id,
+        runtime_mode=runtime_mode,
+        owner_user_id=owner_user_id,
+        lock=True,
+    )
+    if verdict["blocking_message"]:
+        raise ValueError(verdict["blocking_message"])
+
+
+def _resolve_external_operation_publish_proof(
+    conn: Any,
+    *,
+    skill_id: str,
+    version_id: str,
+    runtime_mode: str,
+    owner_user_id: str,
+    lock: bool,
+) -> dict[str, Any]:
+    """Whether this exact Version may be published, and why not if it may not.
+
+    The verdict trusts nothing the client sends and nothing stored on the
+    Version:
+
+    1. It re-reads the binding from this exact Version and re-derives runtime
+       eligibility from the live rows, so a binding smuggled in by package
+       import, cloning or direct SQL onto a clinical, workflow or code-block
+       version blocks publishing instead of quietly shipping.
+    2. It re-resolves every operation against the live connection owner — with
+       ``lock=True`` under the same row locks the operation editor takes, so an
+       inactive connection, a stale ``config_revision``, a removed operation or
+       a concurrent in-place contract edit blocks publishing.  The read-only
+       projection passes ``lock=False``: a screen refresh must not take publish
+       locks.
+    3. It then *queries* ``general_runs`` for a successful, terminal,
+       ``run_purpose='studio_eval'`` full run of this exact version whose stored
+       snapshot matches the freshly recomputed binding hash, connection revisions
+       and operation contract snapshots.
+    4. The test mode of every bound write comes from that run's host-written
+       events, i.e. from writes the host actually executed and that actually
+       succeeded — never from a snapshot of what the caller intended.
+    5. Node tests, failed runs, cancelled runs, production runs and client
+       supplied run ids can never satisfy it, and no "tested" flag is written
+       back to the Version.
+
+    ``blocking_message`` is the exact string the publish path raises; the rest of
+    the payload is business-safe fact for the editor.
+    """
+
+    verdict: dict[str, Any] = {
+        "applicable": False,
+        "ready": True,
+        "reason_code": None,
+        "blocking_message": None,
+        "write_operations": [],
+        "tested_write_modes": {},
+        "test_mode": None,
+    }
+    if runtime_mode == "workflow":
+        # V2 Workflow proof (definition/dependency/input hashes) is owned by the
+        # V2 publish path; external bindings are never stored on those versions.
+        return verdict
+    version_row = fetch_one(
+        conn,
+        """
+        SELECT sv.skill_config_json, sv.runtime_mode, sv.execution_protocol, sv.runtime_adapter,
+               s.execution_profile, s.skill_id
+          FROM skill_versions sv
+          JOIN skills s ON s.skill_id = sv.skill_id
+         WHERE sv.skill_id = %s AND sv.skill_version_id = %s
+        """,
+        (skill_id, version_id),
+    )
+    config = loads_json((version_row or {}).get("skill_config_json"), {}) or {}
+    bindings = normalize_external_operation_bindings(
+        config.get("external_operations") if isinstance(config, dict) else None
+    )
+    if not bindings:
+        return verdict
+    verdict["applicable"] = True
+
+    def _blocked(reason_code: str, message: str) -> dict[str, Any]:
+        verdict["ready"] = False
+        verdict["reason_code"] = reason_code
+        verdict["blocking_message"] = message
+        return verdict
+
+    if not external_operations_runtime_eligible(
+        execution_profile=(version_row or {}).get("execution_profile"),
+        runtime_mode=(version_row or {}).get("runtime_mode"),
+        execution_protocol=(version_row or {}).get("execution_protocol"),
+        skill_id=(version_row or {}).get("skill_id"),
+        runtime_adapter=(version_row or {}).get("runtime_adapter"),
+    ):
+        return _blocked(
+            "external_operations_runtime_not_supported",
+            "cannot publish: external_operations_runtime_not_supported for this version",
+        )
+
+    # lock=True holds the connection rows for the rest of the publish
+    # transaction, so an operation edit cannot slip in between this
+    # recomputation and the version being marked published.
+    current = build_binding_proof(conn, bindings, lock=lock)
+    if current["external_unresolved_bindings"]:
+        first = current["external_unresolved_bindings"][0]
+        return _blocked(
+            str(first.get("error_code") or "external_operation_unavailable"),
+            "cannot publish: external_operation_unavailable:"
+            f"{first['connection_id']}/{first['operation_id']}:{first['error_code']}",
+        )
+
+    def _effect_of(item: dict[str, str]) -> str:
+        snapshot = current["external_operation_contract_snapshots"].get(
+            f"{item['connection_id']}:{item['operation_id']}"
+        )
+        return str((snapshot or {}).get("effect") or "")
+
+    ambiguous = find_ambiguous_operation_ids(
+        (_effect_of(item), item["operation_id"], item["connection_id"]) for item in bindings
+    )
+    if ambiguous:
+        return _blocked(
+            AMBIGUOUS_OPERATION_ID_CODE,
+            f"cannot publish: {AMBIGUOUS_OPERATION_ID_CODE}:{','.join(ambiguous)}",
+        )
+
+    required_write_keys = {
+        f"{item['connection_id']}:{item['operation_id']}"
+        for item in bindings
+        if _effect_of(item) == "write"
+    }
+    verdict["write_operations"] = _external_write_operation_names(
+        conn, [item for item in bindings if _effect_of(item) == "write"]
+    )
+
+    # The publish authorization path treats `owner_user_id or updated_by` as the
+    # effective owner for legacy rows, so this filter must use the same value.
+    # An empty set would otherwise mean "accept anyone's studio_eval run", which
+    # is the opposite of the intended restriction — so it fails closed instead.
+    allowed_users = {value for value in (str(owner_user_id or "").strip(),) if value}
+    if not allowed_users:
+        return _blocked(
+            "external_operation_proof_owner_unknown",
+            "cannot publish: external_operation_proof_owner_unknown — this skill has no "
+            "owner to attribute the saved-version test to",
+        )
+    rows = fetch_all(
+        conn,
+        """
+        SELECT run_id, user_id, skill_version_snapshot_json
+          FROM general_runs
+         WHERE skill_id = %s
+           AND skill_version_id = %s
+           AND run_purpose = 'studio_eval'
+           AND status = 'success'
+         ORDER BY created_at DESC
+         LIMIT 50
+        """,
+        (skill_id, version_id),
+    )
+    for row in rows:
+        if str(row.get("user_id") or "") not in allowed_users:
+            continue
+        snapshot = loads_json(row.get("skill_version_snapshot_json"), {}) or {}
+        proof = snapshot.get("external_operation_proof") if isinstance(snapshot, dict) else None
+        if not isinstance(proof, dict):
+            continue
+        if proof.get("external_binding_hash") != current["external_binding_hash"]:
+            continue
+        if proof.get("external_connection_config_revisions") != current[
+            "external_connection_config_revisions"
+        ]:
+            continue
+        if proof.get("external_operation_contract_snapshots") != current[
+            "external_operation_contract_snapshots"
+        ]:
+            continue
+        # Both sample and real writes support publishing, but every bound write
+        # must have actually been executed and succeeded inside this run. The
+        # modes come from host-written run events, which no client can forge.
+        executed = executed_external_write_modes(conn, str(row.get("run_id") or ""))
+        if required_write_keys - set(executed):
+            continue
+        verdict["tested_write_modes"] = {
+            key: executed[key] for key in sorted(required_write_keys) if key in executed
+        }
+        modes = set(verdict["tested_write_modes"].values())
+        # "real" only when every bound write was really sent: one sampled write
+        # in the run means the publish evidence is a sample.
+        verdict["test_mode"] = (
+            "real" if modes == {"real"} else "sample" if modes else None
+        )
+        return verdict
+
+    return _blocked(
+        "external_operation_proof_required",
+        "cannot publish: external_operation_proof_required — run a full saved-version test "
+        "with the current external operation binding first",
+    )
+
+
+def _external_write_operation_names(
+    conn: Any, bindings: list[dict[str, str]]
+) -> list[dict[str, str]]:
+    """Business names of the bound writes, for the confirmation and the gate copy.
+
+    Address, auth and secret state are structurally absent from what is read
+    here — only the two display names a user needs to recognise the target.
+    """
+
+    from app.services.managed_external_connection_service import resolve_binding
+
+    named: list[dict[str, str]] = []
+    for binding in bindings:
+        try:
+            resolved = resolve_binding(
+                conn,
+                connection_id=binding["connection_id"],
+                operation_id=binding["operation_id"],
+                require_ready=True,
+            )
+        except ManagedConnectionError:
+            continue
+        named.append({
+            "connection_id": binding["connection_id"],
+            "operation_id": binding["operation_id"],
+            "system_name": str(resolved["connection"].get("display_name") or ""),
+            "operation_name": str(resolved["operation"].get("display_name") or ""),
+        })
+    return named
+
+
+def external_operation_publish_readiness(
+    conn: Any, *, skill_id: str, version_id: str, owner_user_id: str
+) -> dict[str, Any]:
+    """Read-only publish verdict for one exact Version, for the editor.
+
+    Same resolver as the gate, without its locks and without raising: the editor
+    can therefore say 「已用样例测试过，可以发布」 or name the exact reason it cannot,
+    *before* the user presses 发布 — and the answer survives a refresh because it
+    is a host read rather than a run the page happened to witness.
+    """
+
+    row = fetch_one(
+        conn,
+        "SELECT runtime_mode FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
+        (skill_id, version_id),
+    )
+    verdict = _resolve_external_operation_publish_proof(
+        conn,
+        skill_id=skill_id,
+        version_id=version_id,
+        runtime_mode=str((row or {}).get("runtime_mode") or ""),
+        owner_user_id=owner_user_id,
+        lock=False,
+    )
+    # `blocking_message` is the publish path's own English string; the editor
+    # renders business copy from the stable code instead.
+    return {key: value for key, value in verdict.items() if key != "blocking_message"}
+
+
+def set_version_external_operations(
+    conn,
+    *,
+    skill_id: str,
+    version_id: str,
+    bindings: list[dict[str, str]],
+) -> list[dict[str, str]]:
+    """Write a managed binding onto one exact, *unpublished* Version.
+
+    The package-materialised deep-agent path creates its Version through the
+    package importer rather than :func:`create_skill_version`, and that importer
+    deliberately refuses to carry a binding (a third-party package must never
+    self-authorize).  So the authoring Apply writes it here instead — through the
+    *same* eligibility/resolution gate ``create_skill_version`` uses, never
+    through a second rule.
+
+    Refuses on a published Version: a binding is version-owned capability, and
+    editing a live one would change what the published Skill can reach.
+    """
+
+    normalized = normalize_external_operation_bindings(bindings)
+    row = fetch_one(
+        conn,
+        """
+        SELECT sv.skill_config_json, sv.runtime_mode, sv.execution_protocol, sv.runtime_adapter,
+               sv.is_published, s.execution_profile, s.skill_scope
+          FROM skill_versions sv
+          JOIN skills s ON s.skill_id = sv.skill_id
+         WHERE sv.skill_id = %s AND sv.skill_version_id = %s
+        """,
+        (skill_id, version_id),
+    )
+    if not row:
+        raise ValueError("skill version not found")
+    if row.get("is_published"):
+        raise ValueError("external_operations_published_version_immutable")
+    _assert_external_operations_allowed(
+        conn,
+        normalized,
+        execution_profile=str(row.get("execution_profile") or ""),
+        runtime_mode=str(row.get("runtime_mode") or ""),
+        execution_protocol=str(row.get("execution_protocol") or ""),
+        skill_id=skill_id,
+        runtime_adapter=str(row.get("runtime_adapter") or ""),
+    )
+    scope = infer_skill_scope(
+        row.get("skill_scope"), execution_profile=str(row.get("execution_profile") or "")
+    )
+    config = normalize_skill_config(scope, loads_json(row.get("skill_config_json"), {}) or {})
+    config["external_operations"] = normalized
+    execute(
+        conn,
+        "UPDATE skill_versions SET skill_config_json = %s WHERE skill_id = %s AND skill_version_id = %s",
+        (dumps_json(config), skill_id, version_id),
+    )
+    return normalized
 
 
 def _assert_can_transition_to_published(skill: dict | None) -> None:
@@ -1590,6 +2000,24 @@ def create_skill_version(
         execution_profile=str(skill_row.get("execution_profile") or ""),
     )
     skill_config = normalize_skill_config(skill_scope, payload.get("skill_config") or {}, strict=True)
+    # Managed external operations are version-owned capability. An edit that
+    # does not carry skill_config at all (inline editors, re-saves) must not
+    # silently unbind, while an explicit skill_config is authoritative — that
+    # is how a binding is added *and* removed, always into a new version.
+    if "skill_config" not in payload:
+        previous_config = loads_json((prev_structured_version or {}).get("skill_config_json"), {}) or {}
+        skill_config["external_operations"] = normalize_external_operation_bindings(
+            previous_config.get("external_operations") if isinstance(previous_config, dict) else None
+        )
+    _assert_external_operations_allowed(
+        conn,
+        skill_config.get("external_operations") or [],
+        execution_profile=str(skill_row.get("execution_profile") or ""),
+        runtime_mode=runtime_mode,
+        execution_protocol=execution_protocol,
+        skill_id=skill_id,
+        runtime_adapter=runtime_adapter,
+    )
 
     def _load_previous_optional_object(column_name: str) -> dict[str, Any] | None:
         if not prev_structured_version:
@@ -1684,7 +2112,8 @@ def create_skill_version(
         }
     compiled_dsl = {}
     workflow_validation_result: str | None = None
-    workflow_validation_messages: list[str] | None = None
+    # V1 emits plain strings; V2 emits structured {code, message, node_id, field}.
+    workflow_validation_messages: list[Any] | None = None
     if runtime_mode == "workflow":
         raw_workflow = payload.get("workflow_definition") or {}
         workflow_format = str(raw_workflow.get("format") or "workflow_v1")
@@ -1707,8 +2136,26 @@ def create_skill_version(
                 raise ValueError(
                     "general_workflow_invalid: " + "; ".join((workflow_validation_messages or [])[:8])
                 )
+        elif workflow_format == "general_workflow_v2":
+            # V2 has its own registry/validator/runtime; it never falls back to
+            # a V1 executor, and the feature flag gates creation as well.
+            from app.services.general_workflow_v2_service import compile_workflow_v2_for_version
+
+            workflow_validation_result, workflow_validation_messages, compiled_dsl = compile_workflow_v2_for_version(
+                conn,
+                parent_skill=dict(skill_row),
+                workflow_definition=raw_workflow,
+                user_id=str(skill_row.get("owner_user_id") or skill_row.get("updated_by") or ""),
+                is_admin=caller_is_admin,
+                freeze_dependencies=False,
+            )
+            if workflow_validation_result == "error":
+                raise ValueError(
+                    "general_workflow_v2_invalid: "
+                    + "; ".join(str(item.get("code")) for item in (workflow_validation_messages or [])[:8])
+                )
         else:
-            raise ValueError("runtime_unsupported")
+            raise ValueError("workflow_format_unsupported")
 
     # Auto-detect and normalize skill_meta for general_flexible skills
     output_schema = payload.get("output_schema", {})
@@ -1817,7 +2264,7 @@ def create_skill_version(
     )
 
     validation_result = workflow_validation_result or "warn"
-    validation_messages: list[str] = workflow_validation_messages or ["not compiled"]
+    validation_messages: list[Any] = workflow_validation_messages or ["not compiled"]
     explicit_compiled_dsl = payload.get("compiled_dsl")
     if runtime_mode != "workflow" and isinstance(explicit_compiled_dsl, dict) and explicit_compiled_dsl:
         compiled_dsl = explicit_compiled_dsl
@@ -2484,14 +2931,57 @@ def validate_version(conn, skill_id: str, version_id: str, dsl: dict) -> dict:
 
     runtime_mode = str(row.get("runtime_mode") or "default")
     if runtime_mode == "workflow":
-        from app.services.workflow_service import normalize_workflow_definition, validate_workflow_definition
-
         workflow_def = dsl if isinstance(dsl, dict) and dsl else loads_json(row.get("compiled_dsl_json"), {})
-        result, messages, normalized = validate_workflow_definition(
-            conn,
-            parent_skill=dict(row),
-            workflow_definition=normalize_workflow_definition(workflow_def),
-        )
+        workflow_format = str(workflow_def.get("format") or "workflow_v1") if isinstance(workflow_def, dict) else ""
+        if workflow_format == "general_workflow_v2":
+            # V2 owns its validator; the V1 normalizer would silently rewrite
+            # the format and hand a V2 graph to the wrong contract.  This entry
+            # carries no caller identity, so it stays a structural check
+            # (freeze_dependencies=False); resource resolution happens in the
+            # publish transaction, which does know the actor.
+            from app.services.general_workflow_v2_service import compile_workflow_v2_for_version
+
+            result, messages, normalized = compile_workflow_v2_for_version(
+                conn,
+                parent_skill=dict(row),
+                workflow_definition=workflow_def,
+                user_id=str(row.get("owner_user_id") or row.get("updated_by") or ""),
+                is_admin=False,
+                freeze_dependencies=False,
+            )
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                SET compiled_dsl_json = %s,
+                    validation_result = %s,
+                    validation_messages_json = %s
+                WHERE skill_version_id = %s
+                """,
+                (dumps_json(normalized), result, dumps_json(messages), version_id),
+            )
+            return {"validation_result": result, "validation_messages": messages}
+        if workflow_format == "general_workflow_v1":
+            from app.services.general_workflow_service import validate_general_workflow_definition
+
+            result, messages, normalized = validate_general_workflow_definition(
+                conn,
+                parent_skill=dict(row),
+                workflow_definition=workflow_def,
+                user_id=str(row.get("owner_user_id") or row.get("updated_by") or ""),
+                is_admin=False,
+                freeze_versions=False,
+            )
+        elif workflow_format == "workflow_v1":
+            from app.services.workflow_service import normalize_workflow_definition, validate_workflow_definition
+
+            result, messages, normalized = validate_workflow_definition(
+                conn,
+                parent_skill=dict(row),
+                workflow_definition=normalize_workflow_definition(workflow_def),
+            )
+        else:
+            raise ValueError("workflow_format_unsupported")
         execute(
             conn,
             """
@@ -2832,8 +3322,38 @@ def publish_version(
                 freeze_versions=False,
             )
             normalized = frozen
+        elif workflow_format == "general_workflow_v2":
+            from app.services.general_workflow_v2_service import (
+                assert_workflow_v2_publish_proof,
+                compile_workflow_v2_for_version,
+            )
+
+            wf_result, wf_messages, frozen = compile_workflow_v2_for_version(
+                conn,
+                parent_skill=dict(skill_row or {}),
+                workflow_definition=workflow_def,
+                user_id=actor_user_id,
+                is_admin=actor_is_admin,
+                freeze_dependencies=True,
+            )
+            normalized = frozen
+            if wf_result != "error":
+                # The proof is queried from a real successful studio_eval run of
+                # the freshly recomputed definition; it is never a flag on the
+                # Version and never a run id the client supplies.
+                assert_workflow_v2_publish_proof(
+                    conn,
+                    skill_id=skill_id,
+                    version_id=version_id,
+                    workflow_definition=frozen,
+                    owner_user_id=str(
+                        (skill_row or {}).get("owner_user_id")
+                        or (skill_row or {}).get("updated_by")
+                        or ""
+                    ),
+                )
         else:
-            raise ValueError("runtime_unsupported")
+            raise ValueError("workflow_format_unsupported")
         execute(
             conn,
             """
@@ -2856,6 +3376,18 @@ def publish_version(
             """,
             (dumps_json(frozen), version_id),
         )
+
+    _assert_external_operation_publish_proof(
+        conn,
+        skill_id=skill_id,
+        version_id=version_id,
+        runtime_mode=runtime_mode,
+        # Same effective owner the rest of the publish path uses for legacy
+        # rows that only carry updated_by.
+        owner_user_id=str(
+            (skill_row or {}).get("owner_user_id") or (skill_row or {}).get("updated_by") or ""
+        ),
+    )
 
     readiness = resolve_publish_readiness(
         conn,
@@ -3029,6 +3561,75 @@ def _run_external_interface_profile_publish_hook(conn, skill_id: str, version_id
     return None
 
 
+def assert_workflow_v2_publish_route(
+    conn,
+    *,
+    skill_id: str,
+    version_id: str,
+    caller: str,
+) -> None:
+    """Re-run the V2 test-proof gate on a route that bypasses ``publish_version``.
+
+    Rollback and alert promotion can set ``is_published = 1`` directly, so a V2
+    Version must satisfy the same proof there.  A no-op for every other format,
+    so no V1 lifecycle behaviour changes.
+    """
+
+    row = fetch_one(
+        conn,
+        """SELECT sv.runtime_mode, sv.compiled_dsl_json,
+                  s.skill_id, s.owner_user_id, s.updated_by, s.visibility_scope,
+                  s.execution_profile, s.applicable_review_type
+             FROM skill_versions sv
+             JOIN skills s ON s.skill_id = sv.skill_id
+            WHERE sv.skill_id = %s AND sv.skill_version_id = %s""",
+        (skill_id, version_id),
+    )
+    if not row or str(row.get("runtime_mode") or "") != "workflow":
+        return
+    definition = loads_json(row.get("compiled_dsl_json"), {}) or {}
+    from app.services.general_workflow_v2_service import (
+        assert_workflow_v2_publish_proof,
+        compile_workflow_v2_for_version,
+        is_workflow_v2_definition,
+    )
+
+    if not is_workflow_v2_definition(definition):
+        return
+    logger.info("workflow_v2 publish gate re-run on bypass route %s", caller)
+    owner_user_id = str(row.get("owner_user_id") or row.get("updated_by") or "")
+    # Equivalent to the main publish path, not a cheaper lookalike: the flag is
+    # re-checked, the dependencies are re-resolved against live rows, and the
+    # proof is matched against the *freshly* recomputed hashes.  Comparing the
+    # stale hashes stored on the Version would let a rollback re-activate a V2
+    # whose knowledge, models or connections have since drifted.
+    wf_result, wf_messages, frozen = compile_workflow_v2_for_version(
+        conn,
+        parent_skill=dict(row),
+        workflow_definition=definition,
+        user_id=owner_user_id,
+        is_admin=True,
+        freeze_dependencies=True,
+    )
+    if wf_result == "error":
+        raise ValueError(
+            f"cannot publish: workflow_v2_revalidation_failed:{caller}:"
+            + "; ".join(str(item.get("message") or "") for item in (wf_messages or [])[:3])
+        )
+    execute(
+        conn,
+        "UPDATE skill_versions SET compiled_dsl_json = %s WHERE skill_version_id = %s",
+        (dumps_json(frozen), version_id),
+    )
+    assert_workflow_v2_publish_proof(
+        conn,
+        skill_id=skill_id,
+        version_id=version_id,
+        workflow_definition=frozen,
+        owner_user_id=owner_user_id,
+    )
+
+
 def rollback_skill(conn, skill_id: str, target_version: str) -> None:
     from app.services.skill_normalizer.publish_gate import validate_skill_publish
 
@@ -3055,6 +3656,12 @@ def rollback_skill(conn, skill_id: str, target_version: str) -> None:
         user_id="system",
         is_admin=True,
         prefetched_skill=skill_row,
+    )
+    assert_workflow_v2_publish_route(
+        conn,
+        skill_id=skill_id,
+        version_id=str(row["skill_version_id"]),
+        caller="rollback_skill",
     )
 
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
@@ -3222,6 +3829,12 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
     )
     if not version:
         raise ValueError(f"version not found: {version_id}")
+
+    from app.services.general_workflow_v2_service import assert_no_workflow_v2_definition
+
+    # An imported listing has no saved-version test proof of its own, so it is
+    # never a route to publish a V2 Workflow.
+    assert_no_workflow_v2_definition(version.get("compiled_dsl_json"), caller="publish_listing")
 
     if version["skill_id"] != skill_id:
         raise ValueError("version does not belong to this listing's skill")

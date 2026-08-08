@@ -72,7 +72,10 @@ export function WorkflowDraftStatusPanel({
 
             {selectedVersion?.validation_messages?.length ? (
               <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
-                {selectedVersion.validation_messages.join("；")}
+                {selectedVersion.validation_messages
+                  .map((item) => (typeof item === "string" ? item : String(item.message || item.code || "")))
+                  .filter(Boolean)
+                  .join("；")}
               </div>
             ) : null}
           </>

@@ -21,6 +21,59 @@ from app.services.skill_runtime_policy import (
 
 logger = logging.getLogger(__name__)
 
+#: Host-owned key inside the existing ``input_config_json`` execution-target
+#: column. "创建定时任务" hands off an exact published version, so the task has to
+#: remember which one instead of resolving "whatever is published" at fire time.
+#: This is a value inside a column the task already owns — no schema change.
+TASK_VERSION_PIN_KEY = "skill_version_id"
+
+
+def pinned_task_version_id(input_config_json: Any) -> Optional[str]:
+    """The exact published version this task was created against, if any.
+
+    Anything malformed reads as "no pin" rather than raising: a broken stored
+    value must fall back to the ordinary published-version resolution, not break
+    the scheduler.
+    """
+
+    raw = input_config_json
+    if isinstance(raw, str):
+        if not raw.strip():
+            return None
+        try:
+            raw = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(raw, dict):
+        return None
+    return str(raw.get(TASK_VERSION_PIN_KEY) or "").strip() or None
+
+
+def _merge_task_version_pin(
+    input_config_json: Optional[str], skill_version_id: Optional[str]
+) -> Optional[str]:
+    """Write the pin into the task's existing execution-target config blob."""
+
+    pin = str(skill_version_id or "").strip()
+    raw = input_config_json
+    config: dict[str, Any] = {}
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, dict):
+            config = dict(parsed)
+    elif isinstance(raw, dict):
+        config = dict(raw)
+    if pin:
+        config[TASK_VERSION_PIN_KEY] = pin
+    else:
+        config.pop(TASK_VERSION_PIN_KEY, None)
+    if not config:
+        return None
+    return json.dumps(config, ensure_ascii=False)
+
 
 # ─── CRUD ──────────────────────────────────────────────────────────
 
@@ -36,6 +89,7 @@ def create_scheduled_task(
     interval_seconds: Optional[int] = None,
     input_text: str = "",
     input_config_json: Optional[str] = None,
+    skill_version_id: Optional[str] = None,
     network_enabled: bool = False,
     timeout_seconds: int = 600,
     overlap_policy: str = "skip",
@@ -66,7 +120,15 @@ def create_scheduled_task(
     else:
         raise ValueError(f"不支持的调度类型: {trigger_type}")
 
-    config_error = _check_task_config(conn, {"skill_id": skill_id, "user_id": user_id})
+    input_config_json = _merge_task_version_pin(input_config_json, skill_version_id)
+    config_error = _check_task_config(
+        conn,
+        {
+            "skill_id": skill_id,
+            "user_id": user_id,
+            "input_config_json": input_config_json,
+        },
+    )
     if config_error:
         raise ValueError(f"skill_not_runnable: {config_error}")
 
@@ -147,7 +209,19 @@ def update_scheduled_task(
             raise ValueError(f"最小执行间隔 {settings.scheduler_min_interval_seconds} 秒")
 
     if "skill_id" in updates:
-        config_error = _check_task_config(conn, {"skill_id": updates["skill_id"], "user_id": user_id})
+        # Changing the Skill drops any version pin that belonged to the old one:
+        # a pin is only meaningful for the Skill it was created against.
+        updates["input_config_json"] = _merge_task_version_pin(
+            updates.get("input_config_json", task.get("input_config_json")), None
+        )
+        config_error = _check_task_config(
+            conn,
+            {
+                "skill_id": updates["skill_id"],
+                "user_id": user_id,
+                "input_config_json": updates["input_config_json"],
+            },
+        )
         if config_error:
             raise ValueError(f"skill_not_runnable: {config_error}")
 
@@ -224,7 +298,9 @@ def get_scheduled_task_raw(conn: Any, task_id: str) -> dict:
     row = fetch_one(conn, "SELECT * FROM scheduled_tasks WHERE task_id = %s", (task_id,))
     if not row:
         raise ValueError("task_not_found")
-    return dict(row)
+    task = dict(row)
+    task["skill_version_id"] = pinned_task_version_id(task.get("input_config_json"))
+    return task
 
 
 def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
@@ -237,6 +313,7 @@ def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
 
     # Config error detection (same logic as execution step 3)
     task["config_error_reason"] = _check_task_config(conn, task)
+    task["skill_version_id"] = pinned_task_version_id(task.get("input_config_json"))
 
     # Recent runs (last 20)
     runs = fetch_all(
@@ -338,6 +415,9 @@ def list_scheduled_tasks(
     for r in rows:
         item = dict(r)
         item["config_error_reason"] = _check_task_config(conn, item)
+        # Surface the pin as a first-class field so a caller never has to parse
+        # the execution-target blob to know which version this task runs.
+        item["skill_version_id"] = pinned_task_version_id(item.get("input_config_json"))
         items.append(item)
 
     # Post-filter computed states (config_error_reason is not in SQL)
@@ -485,6 +565,11 @@ def _check_task_config(conn: Any, task: dict) -> Optional[str]:
         is_admin=False,
         purpose="scheduled_task_config",
         require_general=True,
+        # The health check must ask about the same version the worker will run,
+        # or a task pinned to a version that stopped being publishable would
+        # keep reporting healthy.
+        explicit_version_id=pinned_task_version_id(task.get("input_config_json")),
+        require_published_version=True,
         fetch_one_fn=fetch_one,
         fetch_all_fn=fetch_all,
     )

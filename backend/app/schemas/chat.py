@@ -38,6 +38,11 @@ class SendMessageRequest(BaseModel):
     content: str
     client_message_id: Optional[str] = None
     requested_skill_id: Optional[str] = None
+    #: Exact published version the "在对话中使用" handoff opened with. It is only
+    #: honoured together with ``requested_skill_id``; the host re-validates that
+    #: it belongs to that Skill, is published and is runnable by this caller and
+    #: refuses the turn otherwise rather than silently using the newest version.
+    requested_skill_version_id: Optional[str] = None
     file_ids: Optional[List[str]] = None
     referenced_file_ids: Optional[List[str]] = None
     pinned_inputs: Optional[Dict[str, str]] = None

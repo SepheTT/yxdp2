@@ -19,6 +19,10 @@ router = APIRouter(prefix="/scheduled-tasks", tags=["scheduled-tasks"])
 class CreateTaskRequest(BaseModel):
     task_name: str = Field(..., min_length=1, max_length=100)
     skill_id: str
+    #: Exact published version the "创建定时任务" handoff pre-selected. The service
+    #: validates it through the same runtime policy the scheduler worker uses,
+    #: so an unreachable or unpublished version is refused at creation time.
+    skill_version_id: Optional[str] = None
     input_text: str = ""
     trigger_type: str = Field("cron", pattern=r"^(cron|interval)$")
     cron_expression: Optional[str] = None
@@ -69,6 +73,7 @@ def api_create_task(
                 current_user.user_id,
                 task_name=req.task_name,
                 skill_id=req.skill_id,
+                skill_version_id=req.skill_version_id,
                 trigger_type=req.trigger_type,
                 cron_expression=req.cron_expression,
                 interval_seconds=req.interval_seconds,

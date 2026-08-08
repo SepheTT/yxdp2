@@ -367,6 +367,18 @@ app.include_router(features_router, prefix=settings.api_prefix)
 from app.api.v1.skill_platform import router as skill_platform_router
 app.include_router(skill_platform_router, prefix=settings.api_prefix)
 
+# Managed external connections belong to the platform administration surface,
+# not to Skill Studio: a published Skill or Workflow must still resolve its
+# connection when the authoring flag is off. Every route is admin-only.
+from app.api.v1.managed_external_connections import router as managed_external_connections_router
+app.include_router(managed_external_connections_router, prefix=settings.api_prefix)
+
+# Workflow V2 Studio projections (safe resource catalog, draft autosave CAS,
+# publish readiness). Every route re-checks FEATURE_GENERAL_WORKFLOW_V2 itself
+# and 404s while it is off, so registering it here cannot open a V2 entry.
+from app.api.v1.workflow_v2_studio import router as workflow_v2_studio_router
+app.include_router(workflow_v2_studio_router, prefix=settings.api_prefix)
+
 if settings.feature_chat:
     from app.api.v1.chat import router as chat_router
     app.include_router(chat_router, prefix=settings.api_prefix)

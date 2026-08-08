@@ -9,6 +9,7 @@ import {
   cleanupExternalArtifactOrphans,
   failAdminExternalRun,
   getAdminExternalExposure,
+  getExternalExposureReadiness,
   inspectAdminExternalRun,
   listAdminExternalExposures,
   listAdminExternalRuns,
@@ -166,6 +167,9 @@ export default function ExternalApisPage(): JSX.Element {
   const initialRunStatus = searchParams.get("status") ?? "__all__";
   const initialExternalSkillId = searchParams.get("external_skill_id") ?? "";
   const initialSkillId = searchParams.get("skill_id") ?? "";
+  // 「通过接口调用（开发者）」 hands over one exact published version. The page
+  // reads that version's own readiness instead of hoping it appears in the list.
+  const handoffSkillVersionId = searchParams.get("skill_version_id") ?? "";
   const initialExposureId = searchParams.get("exposure_id") ?? "";
   const initialCreatedFrom = searchParams.get("created_from") ?? "";
   const initialCreatedTo = searchParams.get("created_to") ?? "";
@@ -204,6 +208,8 @@ export default function ExternalApisPage(): JSX.Element {
   const [janitorDryRunDone, setJanitorDryRunDone] = useState(false);
   const [janitorResult, setJanitorResult] = useState<Record<string, unknown> | null>(null);
   const filePolicyDraft = useMemo(() => safeParseJsonObject(exposureFilePolicyJson), [exposureFilePolicyJson]);
+  const [pinnedReadiness, setPinnedReadiness] = useState<ExternalExposureReadiness | null>(null);
+  const [pinnedReadinessError, setPinnedReadinessError] = useState<string | null>(null);
 
   async function load(): Promise<void> {
     setLoading(true);
@@ -273,6 +279,33 @@ export default function ExternalApisPage(): JSX.Element {
   }, [tenantId, capabilityType, status, profile, search]);
 
   useEffect(() => {
+    const skillId = initialSkillId.trim();
+    const versionId = handoffSkillVersionId.trim();
+    if (!skillId || !versionId) {
+      setPinnedReadiness(null);
+      setPinnedReadinessError(null);
+      return;
+    }
+    let alive = true;
+    void getExternalExposureReadiness(skillId, versionId, tenantId.trim() || undefined)
+      .then((result) => {
+        if (!alive) return;
+        setPinnedReadiness(result);
+        setPinnedReadinessError(null);
+      })
+      .catch((error: unknown) => {
+        if (!alive) return;
+        setPinnedReadiness(null);
+        setPinnedReadinessError(
+          error instanceof Error ? error.message : "无法读取该版本的接口开放状态",
+        );
+      });
+    return () => {
+      alive = false;
+    };
+  }, [handoffSkillVersionId, initialSkillId, tenantId]);
+
+  useEffect(() => {
     void loadExposures();
   }, [tenantId, exposureStatus]);
 
@@ -289,9 +322,12 @@ export default function ExternalApisPage(): JSX.Element {
     if (runExposureId.trim()) next.set("exposure_id", runExposureId.trim());
     if (runCreatedFrom.trim()) next.set("created_from", runCreatedFrom.trim());
     if (runCreatedTo.trim()) next.set("created_to", runCreatedTo.trim());
+    // The version pin is part of the handoff, not a filter: dropping it here
+    // would make a refresh lose which version the developer was sent to.
+    if (handoffSkillVersionId.trim()) next.set("skill_version_id", handoffSkillVersionId.trim());
     const query = next.toString();
     router.replace(query ? `/external-apis?${query}` : "/external-apis", { scroll: false });
-  }, [router, tenantId, runStatus, runExternalSkillId, runSkillId, runExposureId, runCreatedFrom, runCreatedTo]);
+  }, [router, tenantId, runStatus, runExternalSkillId, runSkillId, runExposureId, runCreatedFrom, runCreatedTo, handoffSkillVersionId]);
 
   useEffect(() => {
     if (!selectedExposure) return;
@@ -500,6 +536,47 @@ export default function ExternalApisPage(): JSX.Element {
             </TabsList>
 
             <TabsContent value="readiness" className="mt-4">
+              {handoffSkillVersionId.trim() ? (
+                <PageSectionCard
+                  title="本次交接的版本"
+                  description="从发布成功页进入，下面就是这个精确已发布版本的接口开放状态。"
+                  className="mb-4"
+                >
+                  {pinnedReadinessError ? (
+                    <p className="text-sm text-destructive">{pinnedReadinessError}</p>
+                  ) : pinnedReadiness ? (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-foreground">
+                          {pinnedReadiness.skill_name || pinnedReadiness.skill_id}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {pinnedReadiness.version_label || pinnedReadiness.skill_version_id}
+                        </span>
+                        <Badge variant={readinessBadgeVariant(pinnedReadiness.status)}>
+                          {externalReadinessLabel(pinnedReadiness.status)}
+                        </Badge>
+                      </div>
+                      <p className="text-sm text-muted-foreground">
+                        {pinnedReadiness.interface?.label || "尚未匹配到接口档案"}
+                      </p>
+                      <pre className="whitespace-pre-wrap font-sans text-xs leading-5 text-muted-foreground">
+                        {blockerText(pinnedReadiness)}
+                      </pre>
+                      <Button variant="outline" size="sm" asChild>
+                        <Link
+                          href={`/skills/${pinnedReadiness.skill_id}/edit?tab=external-api&version_id=${encodeURIComponent(pinnedReadiness.skill_version_id)}`}
+                        >
+                          <Settings2 className="size-4" />
+                          配置这个版本
+                        </Link>
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">正在读取该版本的接口开放状态…</p>
+                  )}
+                </PageSectionCard>
+              ) : null}
           <PageSectionCard title="候选与阻断" description="展示可开放的技能版本，以及当前还需要补齐的配置。">
             <ListToolbar>
               <div className="space-y-1.5">

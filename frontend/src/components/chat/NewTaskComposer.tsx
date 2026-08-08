@@ -10,7 +10,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ClipboardList, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -56,6 +56,12 @@ function newSubmissionId(): string {
 
 export function NewTaskComposer() {
   const router = useRouter();
+  // 「在对话中使用」 on the publish success page hands over one exact published
+  // version. The capability is pre-selected but not auto-run: the user still
+  // writes and sends the first turn, which carries the pin to the host.
+  const searchParams = useSearchParams();
+  const handoffSkillId = searchParams.get("skill_id")?.trim() || undefined;
+  const handoffSkillVersionId = searchParams.get("skill_version_id")?.trim() || undefined;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const submissionLockRef = useRef(false);
   const handoffRef = useRef<FirstTurnHandoff | null>(null);
@@ -66,7 +72,12 @@ export function NewTaskComposer() {
   const [models, setModels] = useState<ChatModel[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [selectedModelId, setSelectedModelId] = useState("");
-  const [requestedSkillId, setRequestedSkillId] = useState<string | undefined>();
+  const [requestedSkillId, setRequestedSkillId] = useState<string | undefined>(handoffSkillId);
+  // The pin only survives while the pre-selected capability is still the chosen
+  // one; switching capability drops it rather than sending it against another.
+  const requestedSkillVersionId = requestedSkillId && requestedSkillId === handoffSkillId
+    ? handoffSkillVersionId
+    : undefined;
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
   const [referencePickerOpen, setReferencePickerOpen] = useState(false);
@@ -167,6 +178,7 @@ export function NewTaskComposer() {
       submissionId: newSubmissionId(),
       content: input,
       requestedSkillId,
+      requestedSkillVersionId,
       files: readyFiles.map((file) => ({
         fileId: file.fileId!,
         displayName: file.file.name,
@@ -210,6 +222,7 @@ export function NewTaskComposer() {
     readyFiles,
     referencedFiles,
     requestedSkillId,
+    requestedSkillVersionId,
     selectedModelId,
   ]);
 

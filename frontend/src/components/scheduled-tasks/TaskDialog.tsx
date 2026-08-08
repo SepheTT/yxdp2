@@ -44,9 +44,24 @@ interface TaskDialogProps {
   onOpenChange: (open: boolean) => void;
   task: ScheduledTask | null;
   onSuccess: () => void;
+  /**
+   * Pre-selection handed over by 「创建定时任务」 on the publish success page.
+   * `versionId` is an exact published version: it is submitted with the task and
+   * the scheduler runs that version, instead of re-resolving "whatever is
+   * published" at fire time.
+   */
+  presetSkillId?: string | null;
+  presetSkillVersionId?: string | null;
 }
 
-export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogProps) {
+export function TaskDialog({
+  open,
+  onOpenChange,
+  task,
+  onSuccess,
+  presetSkillId = null,
+  presetSkillVersionId = null,
+}: TaskDialogProps) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const isEdit = !!task;
@@ -54,6 +69,7 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
   // Form state
   const [taskName, setTaskName] = useState("");
   const [skillId, setSkillId] = useState("");
+  const [skillVersionId, setSkillVersionId] = useState<string | null>(null);
   const [inputText, setInputText] = useState("");
   const [triggerType, setTriggerType] = useState<"cron" | "interval">("cron");
   const [cronPreset, setCronPreset] = useState("每天");
@@ -91,6 +107,7 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
       if (task) {
         setTaskName(task.task_name);
         setSkillId(task.skill_id);
+        setSkillVersionId(task.skill_version_id ?? null);
         setInputText(task.input_text || "");
         setTriggerType(task.trigger_type as "cron" | "interval");
         setCronExpression(task.cron_expression || "0 8 * * *");
@@ -111,7 +128,8 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
         setCronPreset("自定义");
       } else {
         setTaskName("");
-        setSkillId("");
+        setSkillId(presetSkillId ?? "");
+        setSkillVersionId(presetSkillId ? presetSkillVersionId ?? null : null);
         setInputText("");
         setTriggerType("cron");
         setCronPreset("每天");
@@ -129,7 +147,7 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
       setError("");
       setCronPreviewRuns([]);
     }
-  }, [open, task]);
+  }, [open, presetSkillId, presetSkillVersionId, task]);
 
   // Auto-build cron from preset + time
   useEffect(() => {
@@ -169,6 +187,9 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
       const payload = {
         task_name: taskName.trim(),
         skill_id: skillId,
+        // Only kept while the user stays on the pre-selected capability. Picking
+        // a different skill drops the pin, and the host drops it too.
+        skill_version_id: skillVersionId ?? undefined,
         input_text: inputText,
         trigger_type: triggerType,
         cron_expression: triggerType === "cron" ? cronExpression : undefined,
@@ -210,7 +231,13 @@ export function TaskDialog({ open, onOpenChange, task, onSuccess }: TaskDialogPr
           {/* Skill */}
           <div>
             <Label>选择技能 *</Label>
-            <Select value={skillId} onValueChange={setSkillId}>
+            <Select
+              value={skillId}
+              onValueChange={(value) => {
+                setSkillId(value);
+                setSkillVersionId(value === presetSkillId ? presetSkillVersionId ?? null : null);
+              }}
+            >
               <SelectTrigger><SelectValue placeholder="选择一个技能" /></SelectTrigger>
               <SelectContent>
                 {skills.map((s) => (

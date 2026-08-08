@@ -28,9 +28,11 @@ import {
   ApiRequestError,
   cancelGeneralAuthoringTurn,
   createGeneralAuthoringSession,
+  getFeatureFlagsResult,
   getGeneralAuthoringReadiness,
   getGeneralAuthoringSession,
   runGeneralAuthoringTurn,
+  type GeneralAuthoringReadiness,
   type GeneralAuthoringResource,
   type GeneralAuthoringSession,
 } from "@/lib/api";
@@ -43,7 +45,10 @@ import {
 } from "@/components/skill-editor/workflow-mode/general-workflow-definition";
 import { AuthoringSessionPanel } from "./AuthoringSessionPanel";
 import { AuthoringCandidateView } from "./AuthoringCandidateView";
+import { AuthoringCollectionPicker } from "./AuthoringCollectionPicker";
+import { authoringCollectionPayload } from "./authoring-collection-selection";
 import {
+  WORKFLOW_ENTRY_DISABLED_TEXT,
   generalAuthoringReasonMessage,
   parseStoredAuthoringSessionId,
 } from "./general-authoring-ui-state";
@@ -84,15 +89,27 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialKind = searchParams.get("kind");
+  /**
+   * Whether the platform currently offers flow creation at all.
+   *
+   * `null` is "not answered yet" and is treated exactly like off: the entry
+   * starts hidden and only appears once the host has actually said the flag is
+   * on. A failed or slow flags read must not open a door the runtime will then
+   * refuse — that is what let a `?kind=workflow` link, and a restored draft,
+   * present an editable flow while the flag was off.
+   */
+  const [workflowEnabled, setWorkflowEnabled] = useState<boolean | null>(null);
+  const workflowAvailable = workflowEnabled === true;
   const [objectType, setObjectType] = useState<"skill" | "workflow" | null>(
-    initialKind === "workflow" ? "workflow" : initialKind === "skill" ? "skill" : null,
+    initialKind === "skill" ? "skill" : null,
   );
-  const [step, setStep] = useState<1 | 2 | 3>(initialKind ? 2 : 1);
+  const [step, setStep] = useState<1 | 2 | 3>(initialKind === "skill" ? 2 : 1);
   const [description, setDescription] = useState("");
   const [files, setFiles] = useState<SelectedFileWithRole[]>([]);
+  const [collectionIds, setCollectionIds] = useState<string[]>([]);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
   const [session, setSession] = useState<GeneralAuthoringSession | null>(null);
-  const [readiness, setReadiness] = useState<{ authoring_ready: boolean; reason_code?: string | null } | null>(null);
+  const [readiness, setReadiness] = useState<GeneralAuthoringReadiness | null>(null);
   const [busy, setBusy] = useState<"generate" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
@@ -103,11 +120,49 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
     [files],
   );
 
+  /**
+   * Whether picking a whole 资料库 is offered at all.
+   *
+   * The host reports whether a Workflow created right now would be the format
+   * whose knowledge step accepts a folder scope; asking on object type alone
+   * would offer a choice the session then refuses.
+   */
+  const collectionsSupported =
+    objectType === "workflow" && readiness?.workflow_knowledge_scope_supported === true;
+
   useEffect(() => {
     void getGeneralAuthoringReadiness()
       .then(setReadiness)
       .catch(() => setReadiness({ authoring_ready: false, reason_code: "readiness_unavailable" }));
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void getFeatureFlagsResult()
+      .then((result) => {
+        if (!alive) return;
+        // An unknown answer is not a yes: only a fresh, available `true` opens
+        // the entry.
+        setWorkflowEnabled(
+          result.available && !result.statusUnknown && result.flags.general_workflow_v2 === true,
+        );
+      })
+      .catch(() => {
+        if (alive) setWorkflowEnabled(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // A `?kind=workflow` deep link only takes effect once the host has said the
+  // flag is on; with it off the visitor lands on the ordinary type picker,
+  // which no longer offers a flow.
+  useEffect(() => {
+    if (initialKind !== "workflow" || !workflowAvailable) return;
+    setObjectType((current) => current ?? "workflow");
+    setStep((current) => (current === 1 ? 2 : current));
+  }, [initialKind, workflowAvailable]);
 
   const adoptSession = useCallback((next: GeneralAuthoringSession) => {
     setSession(next);
@@ -120,12 +175,24 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
   }, []);
 
   useEffect(() => {
+    // Wait for the real answer before restoring anything: adopting first and
+    // checking later would flash an editable flow draft.
+    if (workflowEnabled === null) return;
     const storedId = readSessionId();
     if (!storedId) return;
     void getGeneralAuthoringSession(storedId)
       .then((value) => {
         if (value.state === "applied_unpublished" || value.state === "discarded") {
           writeSessionId(null);
+          return;
+        }
+        // A draft of the format the platform has turned off is not recoverable
+        // while it is off. The tab's recovery key is dropped so the same draft
+        // cannot come back on the next load, and the visitor is told why
+        // instead of being handed 编辑 / 应用草稿 controls.
+        if (value.workflow_format === "general_workflow_v2" && !workflowAvailable) {
+          writeSessionId(null);
+          setError(WORKFLOW_ENTRY_DISABLED_TEXT);
           return;
         }
         adoptSession(value);
@@ -136,10 +203,16 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
           setError("会话已过期，请重新开始。");
         }
       });
-  }, [adoptSession]);
+  }, [adoptSession, workflowAvailable, workflowEnabled]);
 
   async function generate() {
     if (!objectType || !description.trim() || readiness?.authoring_ready !== true) return;
+    // Last gate before a session is created: nothing may start a flow draft
+    // while the platform has flows turned off.
+    if (objectType === "workflow" && !workflowAvailable) {
+      setError(WORKFLOW_ENTRY_DISABLED_TEXT);
+      return;
+    }
     const requestId = newRequestId();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -157,6 +230,10 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
         operation: "create",
         description: description.trim(),
         resources,
+        // Ids only, and only where the host said a folder scope is meaningful.
+        ...(collectionsSupported && collectionIds.length > 0
+          ? { collections: authoringCollectionPayload(collectionIds) }
+          : {}),
       });
       adoptSession(created);
       const next = await runGeneralAuthoringTurn(
@@ -229,11 +306,19 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
               <span className="min-w-0 flex-1"><span className="block text-xl font-semibold">创建 Skill</span><span className="mt-2 block text-sm text-muted-foreground">独立运行、可复用、可版本化</span><span className="mt-2 block text-sm text-muted-foreground">例如：员工手册问答、敏感信息检查</span></span>
               <span className={cn("h-7 w-7 rounded-full border-2", objectType === "skill" ? "border-[8px] border-primary" : "border-slate-300")} />
             </button>
-            <button type="button" className={cn("flex items-center gap-6 rounded-xl border-2 p-6 text-left transition hover:border-primary/60", objectType === "workflow" && "border-primary bg-primary/[0.025]")} onClick={() => setObjectType("workflow")}>
+            {/* Hidden outright while流程 is off — a disabled-looking card would
+                still be an entry the runtime refuses. */}
+            {workflowAvailable ? (
+            <button type="button" data-testid="authoring-create-workflow-card" className={cn("flex items-center gap-6 rounded-xl border-2 p-6 text-left transition hover:border-primary/60", objectType === "workflow" && "border-primary bg-primary/[0.025]")} onClick={() => setObjectType("workflow")}>
               <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-teal-50"><GitBranch className="h-9 w-9 text-teal-700" /></span>
               <span className="min-w-0 flex-1"><span className="block text-xl font-semibold">创建 Workflow</span><span className="mt-2 block text-sm text-muted-foreground">连接基础节点和已发布 Skill，形成固定流程</span><span className="mt-2 block text-sm text-muted-foreground">例如：接收问题 → 检索知识 → 生成回答 → 输出</span></span>
               <span className={cn("h-7 w-7 rounded-full border-2", objectType === "workflow" ? "border-[8px] border-primary" : "border-slate-300")} />
             </button>
+            ) : (
+              <p data-testid="authoring-workflow-unavailable" className="rounded-xl border border-dashed px-6 py-4 text-sm text-muted-foreground">
+                {WORKFLOW_ENTRY_DISABLED_TEXT}
+              </p>
+            )}
           </div>
           <div className="mt-8 flex items-center justify-between">
             <Button variant="link" className="px-0" onClick={onChooseClinical}>需要创建临床结构化 Method？</Button>
@@ -269,7 +354,14 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
               ))}
               <Button variant="outline" onClick={() => setFilePickerOpen(true)}><Paperclip className="mr-2 h-4 w-4" />绑定资料</Button>
             </div>
-            {error ? <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div> : null}
+            {collectionsSupported ? (
+              <AuthoringCollectionPicker
+                selected={collectionIds}
+                onChange={setCollectionIds}
+                disabled={busy === "generate"}
+              />
+            ) : null}
+            {error ?<div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div> : null}
             {readiness && !readiness.authoring_ready ? (
               <div className="rounded-lg border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
                 {generalAuthoringReasonMessage(readiness.reason_code)}。不会自动降级到普通模型。
@@ -283,12 +375,15 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
             </div>
           </section>
           <aside className="rounded-2xl border bg-secondary/30 p-5 text-sm">
-            <h3 className="font-medium">这一步不会创建数据</h3>
+            {/* Business copy: what this step does for the user, not where the
+                draft is stored or which tables it would touch. 「能力」 covers
+                both objects, because this shell builds either one. */}
+            <h3 className="font-medium">这一步还不会创建能力</h3>
             <ul className="mt-3 space-y-2 text-muted-foreground">
-              <li>草稿只保存在 Redis 24 小时</li>
-              <li>丢弃后数据库中没有 Skill 或版本</li>
-              <li>应用后只创建未发布版本</li>
-              <li>测试走真实运行时，发布仍需你确认</li>
+              <li>草稿会暂时保留 24 小时</li>
+              <li>放弃后不会创建能力或版本</li>
+              <li>应用后只创建一个未发布的版本</li>
+              <li>测试是真实运行，发布仍需你确认</li>
             </ul>
           </aside>
         </div>
@@ -323,8 +418,13 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
               setSession(null);
               setStep(1);
             }}
-            renderCandidate={(active) => (
-              <AuthoringCandidateView session={active} onSessionChange={setSession} />
+            renderCandidate={(active, api) => (
+              <AuthoringCandidateView
+                session={active}
+                onSessionChange={setSession}
+                onDirtyChange={api.onDirtyChange}
+                onApplyBlockerChange={api.onApplyBlockerChange}
+              />
             )}
           />
         </div>

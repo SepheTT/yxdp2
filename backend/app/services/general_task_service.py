@@ -31,6 +31,10 @@ from app.qc_regression.llm_replay import ReplayLLMAdapter
 from app.services.chat_artifact_service import validate_knowledge_grounding
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.default_agent_chat_service import default_agent_substrate_exclusion_sql
+from app.services.external_operation_skill_tools import (
+    resolve_eligible_version_bindings,
+    resolve_external_write_test_mode,
+)
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
 from app.services.knowledge_source_projection_service import (
     ACCESS_STATUS_EMPTY,
@@ -1672,8 +1676,41 @@ def run_skill_sync(
                     else None,
                     progress_callback=_progress_callback,
                 )
+            elif workflow_format == "general_workflow_v2":
+                # V2 dispatches on format regardless of flag state and never
+                # degrades to a V1 executor.
+                from app.services.general_workflow_v2_runtime import execute_general_workflow_v2
+                from app.services.general_workflow_v2_service import require_workflow_v2_enabled
+
+                require_workflow_v2_enabled()
+                result = execute_general_workflow_v2(
+                    conn,
+                    parent_skill_id=skill_id,
+                    workflow_definition=workflow_definition,
+                    input_text=input_text,
+                    user_id=user_id,
+                    is_admin=is_admin,
+                    parent_run_id=run_id,
+                    safe_mode=safe_mode,
+                    runtime_file_ids=runtime_file_ids,
+                    runtime_files=runtime_files,
+                    # Lifecycle identity comes from the host's own Version row;
+                    # it decides whether the stored frozen dependencies may be
+                    # trusted or must be re-resolved.  V2 deliberately ignores
+                    # model_override / temperature_override: the platform picks
+                    # the model and the node config owns generation.
+                    skill_version_id=str(version.get("skill_version_id") or ""),
+                    version_is_published=bool(int(version.get("is_published") or 0)),
+                    lifecycle_enforcement=lifecycle_enforcement,
+                    run_purpose=effective_run_purpose,
+                    workflow_inputs=(options_override or {}).get("_workflow_inputs")
+                    if isinstance((options_override or {}).get("_workflow_inputs"), dict)
+                    else None,
+                    runtime_options=options_override,
+                    progress_callback=_progress_callback,
+                )
             else:
-                raise ValueError("runtime_unsupported")
+                raise ValueError("workflow_format_unsupported")
         elif runtime_mode == "deep_agent":
             result = _execute_deep_agent(
                 run_id,
@@ -1695,6 +1732,7 @@ def run_skill_sync(
                 run_department_id=_run_dept_id,
                 case_context_snapshot=case_context_snapshot,
                 required_check_conditions=required_check_conditions,
+                run_purpose=effective_run_purpose,
             )
         else:
             grounding_registry = _new_prompt_runtime_receipt_registry(run_id)
@@ -1706,6 +1744,8 @@ def run_skill_sync(
                 is_admin=is_admin,
                 runtime_options=options_override,
                 receipt_registry=grounding_registry,
+                external_operation_bindings=resolve_eligible_version_bindings(conn, version),
+                run_purpose=effective_run_purpose,
             )
             result = _execute_default(
                 version,
@@ -3015,6 +3055,38 @@ _SOURCE_MARKER_CONTRACT = (
 )
 
 
+def _external_operation_trace_entry(
+    tool_name: str, tool_args: Any, tool_result: Any
+) -> dict[str, Any] | None:
+    """Redacted audit entry for the two managed external operation tools.
+
+    Returns ``None`` for every other tool so the generic trace shape is
+    untouched. For external operations only the target, the status and the
+    field *names* survive into `general_runs.trace_json`; no request value,
+    no response value and no credential is ever persisted.
+    """
+
+    from app.services.external_operation_skill_tools import (
+        EXTERNAL_OPERATION_TOOL_NAMES,
+        redact_external_tool_args,
+        redact_external_tool_result,
+    )
+
+    if tool_name not in EXTERNAL_OPERATION_TOOL_NAMES:
+        return None
+    try:
+        parsed_result = _json.loads(tool_result) if isinstance(tool_result, str) else tool_result
+    except (TypeError, ValueError):
+        parsed_result = None
+    return {
+        "tool": tool_name,
+        "args": redact_external_tool_args(tool_args if isinstance(tool_args, dict) else {}),
+        "result_preview": redact_external_tool_result(
+            parsed_result if isinstance(parsed_result, dict) else {}
+        ),
+    }
+
+
 def _build_skill_runtime_tools(
     conn: Any,
     skill_id: str,
@@ -3025,10 +3097,18 @@ def _build_skill_runtime_tools(
     runtime_options: dict[str, Any] | None = None,
     receipt_registry: HostReceiptRegistry | None = None,
     receipt_runtime_owner: str = RUNTIME_OWNER_GENERAL_PROMPT,
+    external_operation_bindings: list[dict[str, str]] | None = None,
+    run_purpose: str = "production_review",
 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict]]:
     """Build runtime tools for default-mode general skills.
 
     Returns: (tools, executors, linearrag_trace_collector)
+
+    `external_operation_bindings` must come from the *exact* skill version that
+    is about to run. It is deliberately not derived from `skill_id`: looking up
+    the latest configuration would let an unpublished edit grant an already
+    published version new external reach. Callers that do not pass it (V1
+    workflow retrieval, chat helpers, tests) get no external tools at all.
 
     `receipt_registry` is this run's private grounding registry. When given, the
     KB tools mint a host receipt for what they actually served and expose only its
@@ -3506,6 +3586,23 @@ def _build_skill_runtime_tools(
             return _json.dumps({"error": "文件内容无法读取"}, ensure_ascii=False)
 
         executors["read_uploaded_file"] = _exec_read_uploaded
+
+    # ─── managed external operations: exact-version binding only ───
+    if external_operation_bindings:
+        from app.services.external_operation_skill_tools import (
+            build_default_mode_external_tools,
+            resolve_external_write_test_mode,
+        )
+
+        external_tools, external_executors = build_default_mode_external_tools(
+            conn,
+            external_operation_bindings,
+            write_test_mode=resolve_external_write_test_mode(
+                runtime_options, run_purpose=run_purpose
+            ),
+        )
+        tools.extend(external_tools)
+        executors.update(external_executors)
 
     return tools, executors, _linearrag_trace
 
@@ -4221,12 +4318,19 @@ def _execute_default(
                     tool_result = executor(tool_args, _run_id=run_id)
                 except Exception as exc:  # noqa: BLE001
                     tool_result = _json.dumps({"error": str(exc)}, ensure_ascii=False)
-            # Collect trace for audit
-            tool_trace.append({
-                "tool": tool_name,
-                "args": {k: str(v)[:200] for k, v in tool_args.items()},
-                "result_preview": str(tool_result)[:500],
-            })
+            # Collect trace for audit. The model still receives the full tool
+            # result below; what is persisted here is a projection. External
+            # operations carry hospital business payloads in both directions, so
+            # they use the same redactors the tool_runtime_v1 catalog registers
+            # instead of the generic truncated dump.
+            tool_trace.append(
+                _external_operation_trace_entry(tool_name, tool_args, tool_result)
+                or {
+                    "tool": tool_name,
+                    "args": {k: str(v)[:200] for k, v in tool_args.items()},
+                    "result_preview": str(tool_result)[:500],
+                }
+            )
 
             messages.append(
                 {
@@ -4391,8 +4495,14 @@ def _execute_deep_agent(
     run_department_id: str | None = None,
     case_context_snapshot: dict[str, Any] | None = None,
     required_check_conditions: dict[str, Any] | None = None,
+    run_purpose: str = "production_review",
 ) -> dict:
-    """Execute deep agent run using bound files snapshot."""
+    """Execute deep agent run using bound files snapshot.
+
+    `run_purpose` is the host-owned purpose that was persisted with the run. It
+    only gates the external-write sample option; the executor re-reads it from
+    `general_runs` anyway, so a wrong value here cannot enable a fake write.
+    """
     import json as json_mod
     from app.services.general_agent_runtime_service import run_deep_agent
     from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
@@ -4488,6 +4598,11 @@ def _execute_deep_agent(
         "report_template_json": version.get("report_template_json"),
         "authoring_meta_json": version.get("authoring_meta_json"),
         "tool_runtime_tools_json": version.get("tool_runtime_tools_json"),
+        # Exact-version skill config. Only the managed external operation
+        # binding is read from it; it never grants any other host capability.
+        "skill_config_json": version.get("skill_config_json") or (
+            dumps_json(version.get("skill_config")) if isinstance(version.get("skill_config"), dict) else None
+        ),
         "required_capabilities": required_capabilities,
         "entrypoint_hints": entrypoint_hints,
         # Raw completion-contract inputs, pinned to this exact skill_version_id.
@@ -4579,6 +4694,9 @@ def _execute_deep_agent(
             evidence_convergence=evidence_convergence_input,
             run_tool_context=run_tool_context,
             host_conn=conn,
+            external_write_test_mode=resolve_external_write_test_mode(
+                runtime_options, run_purpose=run_purpose
+            ),
         )
 
     return run_deep_agent(
@@ -4790,8 +4908,41 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         else None,
                         progress_callback=_progress_callback,
                     )
+                elif workflow_format == "general_workflow_v2":
+                    # Same fail-closed dispatch as the synchronous entry: the
+                    # background worker must never route V2 into V1.
+                    from app.services.general_workflow_v2_runtime import (
+                        execute_general_workflow_v2,
+                    )
+                    from app.services.general_workflow_v2_service import (
+                        require_workflow_v2_enabled,
+                    )
+
+                    require_workflow_v2_enabled()
+                    task_options = payload.get("options") if isinstance(payload.get("options"), dict) else {}
+                    result = execute_general_workflow_v2(
+                        conn,
+                        parent_skill_id=str(version.get("skill_id") or (run_row or {}).get("skill_id") or ""),
+                        workflow_definition=workflow_definition,
+                        input_text=user_message,
+                        user_id=task_user,
+                        is_admin=task_is_admin,
+                        parent_run_id=run_id,
+                        safe_mode=bool(payload.get("safe_mode", False)),
+                        runtime_file_ids=resolved_runtime_file_ids,
+                        runtime_files=runtime_files,
+                        skill_version_id=str(version.get("skill_version_id") or ""),
+                        version_is_published=bool(int(version.get("is_published") or 0)),
+                        lifecycle_enforcement=lifecycle_enforcement,
+                        run_purpose=run_purpose,
+                        workflow_inputs=task_options.get("_workflow_inputs")
+                        if isinstance(task_options.get("_workflow_inputs"), dict)
+                        else None,
+                        runtime_options=task_options,
+                        progress_callback=_progress_callback,
+                    )
                 else:
-                    raise ValueError("runtime_unsupported")
+                    raise ValueError("workflow_format_unsupported")
             elif runtime_mode == "deep_agent":
                 snapshot = run_row.get("bound_files_snapshot_json") if run_row else None
                 result = _execute_deep_agent(
@@ -4808,6 +4959,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     run_user_id=task_user,
                     run_is_admin=task_is_admin,
                     run_department_id=task_department_id,
+                    run_purpose=run_purpose,
                 )
             else:
                 grounding_registry = _new_prompt_runtime_receipt_registry(run_id)
@@ -4819,6 +4971,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     is_admin=task_is_admin,
                     runtime_options=payload.get("options") if isinstance(payload, dict) else None,
                     receipt_registry=grounding_registry,
+                    external_operation_bindings=resolve_eligible_version_bindings(conn, version),
+                    run_purpose=run_purpose,
                 )
                 result = _execute_default(
                     version,

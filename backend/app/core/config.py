@@ -168,6 +168,9 @@ class Settings:
     feature_launch_contract_v2_infer: bool
     feature_selected_skill_snapshot_v1: bool
     feature_retry_inherit_snapshot: bool
+    # general_workflow_v2 (nodes, editor, test, publish and every run entry).
+    # Default OFF: V2 and unknown formats fail closed and never fall back to V1.
+    feature_general_workflow_v2: bool
     admin_token: str
     skill_market_github_sources: str
     github_token: str
@@ -644,6 +647,7 @@ def _get_settings_cached() -> Settings:
         feature_launch_contract_v2_infer=os.getenv("FEATURE_LAUNCH_CONTRACT_V2_INFER", "false").lower() in {"1", "true", "yes", "on"},
         feature_selected_skill_snapshot_v1=os.getenv("FEATURE_SELECTED_SKILL_SNAPSHOT_V1", "false").lower() in {"1", "true", "yes", "on"},
         feature_retry_inherit_snapshot=os.getenv("FEATURE_RETRY_INHERIT_SNAPSHOT", "false").lower() in {"1", "true", "yes", "on"},
+        feature_general_workflow_v2=os.getenv("FEATURE_GENERAL_WORKFLOW_V2", "false").lower() in {"1", "true", "yes", "on"},
         admin_token=os.getenv("ADMIN_TOKEN", "").strip(),
         skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),
         github_token=os.getenv("GITHUB_TOKEN", "").strip(),

@@ -1,0 +1,4 @@
+{
+  "DEFAULT_AGENT_RUNTIME_ADAPTER": "default_chat_agent",
+  "DEFAULT_AGENT_SKILL_ID": "platform-default-agent-chat"
+}

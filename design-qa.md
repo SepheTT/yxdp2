@@ -65,4 +65,44 @@
 - [x] Core entry and graph interaction check.
 - [x] Post-fix recapture.
 
+## 2026-08-08 M5 补充验收：候选画布与共享 React Flow 样式
+
+**本轮 source visual truth**
+
+- `/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/ui-mockups/workflow-product-review-2026-08-07/copy-v2-03-advanced-canvas.png`（1485 × 1059，高级画布、选中步骤、右侧设置面板）
+
+**本轮 implementation screenshots**
+
+- 新候选首次打开，1280 × 800：`tasks/workflow-v2-qa-2026-08-08/27-workflow-fresh-candidate-canvas-fixed-1280x800.jpg`
+- 新候选首次打开，1440 × 900：`tasks/workflow-v2-qa-2026-08-08/28-workflow-fresh-candidate-canvas-fixed-1440x900.jpg`
+- 已发布编辑器高级画布，1440 × 900：`tasks/workflow-v2-qa-2026-08-08/29-workflow-published-editor-canvas-fixed-1440x900.jpg`
+- 已发布编辑器高级画布，1280 × 800：`tasks/workflow-v2-qa-2026-08-08/30-workflow-published-editor-canvas-fixed-1280x800.jpg`
+- 已发布编辑器同 source 尺寸：`tasks/workflow-v2-qa-2026-08-08/31-workflow-published-editor-canvas-reference-size-1485x1059.jpg`
+- 已发布编辑器选中“生成回答”步骤、同 source 尺寸：`tasks/workflow-v2-qa-2026-08-08/33-workflow-editor-selected-node-reference-size-1485x1059.jpg`
+- 同尺寸合并对照（左 source、右 implementation）：`tasks/workflow-v2-qa-2026-08-08/34-reference-left-current-right-selected-advanced-canvas-1485x1059.jpg`
+
+**本轮 browser pixel evidence**
+
+- `/skill-studio/ai-create` 在 1280 × 800：候选框 510.2 × 448，3 个节点与 2 条连线全部完整位于框内；节点库未嵌入候选框；`body.scrollWidth == innerWidth == 1280`。
+- 同页 1440 × 900：候选框 561.6 × 448，3 个节点与 2 条连线全部完整位于框内；`body.scrollWidth == innerWidth == 1440`。
+- 两档都验证了首次打开以及“简单步骤 → 高级画布”重开；`.react-flow__viewport` 的 computed `transform-origin` 都是 `0px 0px`。
+- 真实卡片原始宽度分别落在 212–256 px，未再出现修复前单卡 506.234 px 把输出节点推到框外的情况。
+- 已发布编辑器在 1280 × 800 与 1440 × 900 均保留节点库、3 个完整节点、2 条连线、步骤选择与右侧设置面板；没有水平溢出，卡片截断没有破坏标题或步骤辨识。
+
+**本轮 same-state visual comparison**
+
+- source 与 implementation 都是高级画布、选中一个生成类步骤、右侧设置面板打开的状态，并以 1485 × 1059 同尺寸合并后检查。
+- 当前实现延续 source 的三栏结构、节点库、可缩放画布、选中节点强调、右侧配置面板与顶部运行/发布动作；当前简单验收图只有三步横向流程，source 是带条件分支的纵向示例，属于测试数据拓扑差异，不是布局缺失。
+- 当前实现在既有 yxdp2 shell 中更紧凑，但没有裁剪核心控制、节点、端口、连线或右侧设置内容；未发现需要继续改 UI 的 P0/P1/P2。
+
+**本轮 interaction / console check**
+
+- 实测切换“业务视图 / 高级画布”、候选“简单步骤 / 高级画布”、节点选择与右侧 inspector 打开。
+- 修复前日志中曾出现 React Flow `error#013`（未加载样式）；共同 Skill Studio layout 接管官方 stylesheet 后的多次完整导航与重新渲染没有再出现该警告，也没有 Next.js error overlay 或新增 console error。保留的日志只有开发态 Fast Refresh / React DevTools 信息与一次热更新期 nodeTypes 警告，不影响当前稳定页面。
+
+**本轮结论**
+
+- P1-52 已在真实 1280 / 1440 像素、首次打开、重开、旧编辑器回归和同状态 source 对照四个层面关闭。
+- 没有新增 P0/P1/P2 视觉或交互 finding；M5 设计验收通过。
+
 final result: passed

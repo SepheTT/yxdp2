@@ -144,6 +144,16 @@ class SandboxDispatchContext:
     yibao_runtime_active: bool = False
     host_conn: Any | None = None
     network_tools_enabled: bool = False
+    # Resolved managed external operations for this exact skill version, grouped
+    # by effect ({"read": [...], "write": [...]}). Populated by the host from
+    # version_meta.skill_config_json only; empty for every other runtime, which
+    # is what keeps the two external tools out of the default tool set.
+    external_operation_bindings: dict[str, list[dict[str, Any]]] = field(
+        default_factory=lambda: {"read": [], "write": []}
+    )
+    # Studio test option for real external writes ("real" | "sample"). Reads are
+    # always real. Defaults to "real" so a sample run is always explicit.
+    external_write_test_mode: str = "real"
     evidence_ledger: Any | None = None
     linearrag_trace: list[dict[str, Any]] = field(default_factory=list)
     kb_search_audit: list[dict[str, Any]] = field(default_factory=list)

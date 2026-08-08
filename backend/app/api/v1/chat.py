@@ -3055,13 +3055,22 @@ def _freeze_default_agent_target(
     user_id: str,
     user_role: str,
     source: str,
+    version_id: str | None = None,
 ) -> dict[str, Any]:
-    """Freeze an exact structured target before the Default Agent's first LLM call."""
+    """Freeze an exact structured target before the Default Agent's first LLM call.
+
+    ``version_id`` is the published version the ``在对话中使用`` handoff opened
+    with. It is resolved through the same runtime policy as everything else, so
+    a version that does not belong to this Skill, is not published or is not
+    reachable by this caller fails the turn instead of quietly falling back to
+    the currently published one.
+    """
 
     if user_role == "viewer":
         raise ValueError("structured_skill_target_not_runnable")
     from app.services.skill_runtime_policy import resolve_runtime_policy
 
+    pinned_version_id = str(version_id or "").strip() or None
     decision = resolve_runtime_policy(
         conn,
         skill_id,
@@ -3069,11 +3078,15 @@ def _freeze_default_agent_target(
         is_admin=user_role == "admin",
         purpose="default_agent_structured_target",
         require_general=False,
+        explicit_version_id=pinned_version_id,
+        require_published_version=True,
         fetch_one_fn=fetch_one,
         fetch_all_fn=fetch_all,
     )
     if not decision.get("can_run") or not decision.get("version_id"):
         raise ValueError(str(decision.get("reason") or "structured_skill_target_not_runnable"))
+    if pinned_version_id and str(decision.get("version_id") or "") != pinned_version_id:
+        raise ValueError("structured_skill_target_not_runnable")
     target = {
         "source": source,
         "skill_id": skill_id,
@@ -3100,6 +3113,7 @@ async def _handle_default_agent_turn(
     request: Request,
     user_role: str | None = None,
     requested_skill_id: str | None = None,
+    requested_skill_version_id: str | None = None,
     runtime_file_ids: list[str] | None = None,
     kb_scope_doc_ids: list[str] | None = None,
 ) -> AsyncGenerator[str, None]:
@@ -3144,6 +3158,9 @@ async def _handle_default_agent_turn(
                     user_id=user_id,
                     user_role=user_role,
                     source="requested",
+                    # A version pin only applies to the Skill it was handed off
+                    # with; it is never carried onto the session default.
+                    version_id=str(requested_skill_version_id or "").strip() or None,
                 )
             elif default_target_id:
                 structured_target = _freeze_default_agent_target(
@@ -4324,7 +4341,17 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
     if getattr(settings, "feature_default_agent_chat", False) is True:
         default_agent_runtime_file_ids = list(runtime_upload_ids) + list(runtime_ref_ids)
         route_to_default_agent = True
-        if getattr(settings, "feature_default_agent_preflight", False) is True:
+        # An explicit handoff ("在对话中使用" on an exact published Version) is a
+        # decision the user already made. The preflight only guesses whether a
+        # *free-form* message needs the structured path, so it must not be
+        # allowed to answer a pinned capability directly and quietly drop the
+        # pin: `_handle_default_agent_turn` is the only place the exact Version,
+        # its ACL and its parent Skill are verified.
+        explicit_capability_handoff = bool(str(req.requested_skill_id or "").strip())
+        if (
+            getattr(settings, "feature_default_agent_preflight", False) is True
+            and not explicit_capability_handoff
+        ):
             from app.services.default_agent_preflight_service import decide_default_agent_route
 
             preflight_decision = decide_default_agent_route(
@@ -4343,6 +4370,14 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                 len(req.content or ""),
             )
             route_to_default_agent = preflight_decision.route == "agent_run"
+        elif explicit_capability_handoff:
+            logger.info(
+                "default_agent_preflight session=%s route=agent_run reason=explicit_capability_handoff "
+                "skill=%s version=%s",
+                session_id,
+                req.requested_skill_id,
+                req.requested_skill_version_id or "",
+            )
 
         if route_to_default_agent:
             return StreamingResponse(
@@ -4355,6 +4390,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                     user_role=_user_role,
                     request=request,
                     requested_skill_id=req.requested_skill_id,
+                    requested_skill_version_id=req.requested_skill_version_id,
                     runtime_file_ids=default_agent_runtime_file_ids,
                     # Only current-turn explicitly-referenced searchable KB docs
                     # narrow the scope. referenced_doc_ids is empty on inherited

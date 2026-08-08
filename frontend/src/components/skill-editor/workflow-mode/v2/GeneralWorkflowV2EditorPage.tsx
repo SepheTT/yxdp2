@@ -1,0 +1,926 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, CheckCircle2, CircleDashed, Loader2, MessageSquare, Play, XCircle } from "lucide-react";
+import { toast } from "sonner";
+
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  ApiRequestError,
+  autosaveWorkflowV2Draft,
+  getExternalOperationCatalog,
+  getSkillDetail,
+  getWorkflowV2Draft,
+  getWorkflowV2NodeCatalog,
+  getWorkflowV2PublishReadiness,
+  getWorkflowV2ResourceCatalog,
+  listSkillVersions,
+  publishSkillVersion,
+  type ExternalOperationCatalog,
+  type SkillItem,
+  type SkillVersion,
+  type WorkflowV2PublishReadiness,
+  type WorkflowV2ResourceCatalog,
+} from "@/lib/api";
+import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
+import { cn } from "@/lib/utils";
+
+import WorkflowV2BusinessView from "./WorkflowV2BusinessView";
+import WorkflowV2Canvas from "./WorkflowV2Canvas";
+import WorkflowV2ConversationDrawer from "./WorkflowV2ConversationDrawer";
+import WorkflowV2Inspector from "./WorkflowV2Inspector";
+import WorkflowV2IterationDialog from "./WorkflowV2IterationDialog";
+import WorkflowV2PublishDialog from "./WorkflowV2PublishDialog";
+import WorkflowV2PublishSuccess from "./WorkflowV2PublishSuccess";
+import WorkflowV2TestWorkbench, { type TestScope } from "./WorkflowV2TestWorkbench";
+import { LIFECYCLE_COPY, stablePublishCode, workflowV2ReasonMessage } from "./workflow-v2-copy";
+import {
+  autosaveReducer,
+  hasUnsavedWork,
+  initialAutosaveState,
+  readyToSend,
+  SAVE_STATE_COPY,
+  serverConfigAccepted,
+  serverValidationIssues,
+  type AutosaveState,
+} from "./workflow-v2-autosave";
+import { moveBusinessStepTo, reorderBusinessStep } from "./workflow-v2-reorder";
+import { paletteGroups } from "./workflow-v2-renderers";
+import {
+  buildCatalogIndex,
+  canAddNode,
+  canConnectWorkflowV2,
+  createWorkflowV2Node,
+  CONTROL_PORT,
+  isWorkflowV2Definition,
+  nodeLabel,
+  normalizeWorkflowV2Definition,
+  serializeWorkflowV2Definition,
+  validateWorkflowV2ForCanvas,
+  type WorkflowV2Catalog,
+  type WorkflowV2Definition,
+  type WorkflowV2Node,
+} from "./workflow-v2-definition";
+import { catalogRendererCoverage, RENDERER_COVERAGE_BLOCKED_MESSAGE } from "./workflow-v2-renderers";
+import type { WorkflowV2NodeType } from "./workflow-v2-definition";
+import type { RunStepStatus } from "./workflow-v2-copy";
+
+type Screen = "edit" | "test" | "published";
+type ViewMode = "business" | "canvas";
+
+const AUTOSAVE_DELAY_MS = 900;
+
+/**
+ * One Workflow product, V2 format.
+ *
+ * The whole lifecycle lives on one page: 业务视图 / 高级画布 are two views of a
+ * single draft, 用对话修改 is an operation on that draft, and 草稿 / 配置检查 /
+ * 测试 / 发布 are states of it. Nothing here is a second editor product.
+ */
+export function GeneralWorkflowV2EditorPage({ skillId }: { skillId?: string }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedVersionId = searchParams.get("version_id");
+
+  const [skill, setSkill] = useState<SkillItem | null>(null);
+  const [versions, setVersions] = useState<SkillVersion[]>([]);
+  const [versionId, setVersionId] = useState("");
+  const [definition, setDefinition] = useState<WorkflowV2Definition | null>(null);
+  const [savedEtag, setSavedEtag] = useState<string>("");
+  const [catalog, setCatalog] = useState<WorkflowV2Catalog | null>(null);
+  const [resources, setResources] = useState<WorkflowV2ResourceCatalog | null>(null);
+  const [resourcesLoading, setResourcesLoading] = useState(true);
+  const [operations, setOperations] = useState<ExternalOperationCatalog | null>(null);
+  const [loading, setLoading] = useState(Boolean(skillId));
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [screen, setScreen] = useState<Screen>("edit");
+  const [view, setView] = useState<ViewMode>("business");
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [pendingSuggestion, setPendingSuggestion] = useState(false);
+  const [diffChanges, setDiffChanges] = useState<Record<string, "added" | "modified" | "removed">>({});
+  const [iterationNodeId, setIterationNodeId] = useState<string | null>(null);
+
+  const [save, setSave] = useState<AutosaveState<WorkflowV2Definition>>(() => initialAutosaveState());
+  // Deliberately no `passed` here any more. Whether the current draft holds a
+  // complete test proof is a host fact read into `readiness`; a component-owned
+  // flag could not survive a refresh, could not tell a stale run from a current
+  // one, and counted partial runs as evidence.
+  const [testRun, setTestRun] = useState<{ runId: string | null; mode: "sample" | "real" | null }>(
+    { runId: null, mode: null },
+  );
+  const [testScope, setTestScope] = useState<TestScope>("full");
+  const [addAfterNodeId, setAddAfterNodeId] = useState<string | null>(null);
+  const [fixRequest, setFixRequest] = useState<string | null>(null);
+  const [runStatuses, setRunStatuses] = useState<Record<string, RunStepStatus>>({});
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [readiness, setReadiness] = useState<WorkflowV2PublishReadiness | null>(null);
+  const [readinessLoading, setReadinessLoading] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [releaseNote, setReleaseNote] = useState<string | null>(null);
+
+  const drawerTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const autosaveTimer = useRef<number | null>(null);
+  const saveRef = useRef<AutosaveState<WorkflowV2Definition>>(save);
+  saveRef.current = save;
+
+  const version = versions.find((item) => item.skill_version_id === versionId) ?? null;
+  const coverage = catalog ? catalogRendererCoverage(catalog) : null;
+  const readOnly = Boolean(version?.is_published) || pendingSuggestion || Boolean(coverage && !coverage.ok);
+
+  // -- load ------------------------------------------------------------------
+  useEffect(() => {
+    let alive = true;
+    void getWorkflowV2NodeCatalog()
+      .then((raw) => { if (alive) setCatalog(buildCatalogIndex(raw)); })
+      .catch(() => { if (alive) setError(workflowV2ReasonMessage("workflow_v2_disabled")); });
+    void getWorkflowV2ResourceCatalog()
+      .then((next) => { if (alive) setResources(next); })
+      .catch(() => undefined)
+      .finally(() => { if (alive) setResourcesLoading(false); });
+    void getExternalOperationCatalog()
+      .then((next) => { if (alive) setOperations(next); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, []);
+
+  const adopt = useCallback((next: SkillVersion) => {
+    const normalized = normalizeWorkflowV2Definition(next.compiled_dsl);
+    if (!normalized) {
+      setError(workflowV2ReasonMessage("workflow_format_unsupported"));
+      return;
+    }
+    setVersionId(next.skill_version_id);
+    setDefinition(normalized);
+    setSavedEtag("");
+    setSave(initialAutosaveState());
+    setTestRun({ runId: null, mode: null });
+    setRunStatuses({});
+    setReadiness(null);
+    setError(null);
+  }, []);
+
+  const reload = useCallback(async (preferred?: string) => {
+    if (!skillId) return;
+    setLoading(true);
+    try {
+      const [nextSkill, nextVersions] = await Promise.all([getSkillDetail(skillId), listSkillVersions(skillId)]);
+      const v2Versions = nextVersions.filter((item) => isWorkflowV2Definition(item.compiled_dsl));
+      setSkill(nextSkill);
+      setVersions(v2Versions);
+      const next = v2Versions.find((item) => item.skill_version_id === preferred) ?? v2Versions[0];
+      if (next) adopt(next);
+      else setError("没有可以编辑的流程版本。");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "流程加载失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [adopt, skillId]);
+
+  useEffect(() => {
+    if (!skillId) {
+      router.replace("/skill-studio/ai-create?kind=workflow");
+      return;
+    }
+    void reload(requestedVersionId ?? undefined);
+  }, [reload, requestedVersionId, router, skillId]);
+
+  // -- autosave (serial, generation-tracked compare-and-swap) -----------------
+  // The ETag is a host digest, so it is read rather than derived. Until it
+  // arrives every edit stays local-dirty; sending an empty ETag would be a
+  // compare-and-swap with nothing to compare against.
+  useEffect(() => {
+    if (!skillId || !versionId || savedEtag) return;
+    let alive = true;
+    void getWorkflowV2Draft(skillId, versionId)
+      .then((draft) => {
+        if (!alive) return;
+        setSavedEtag(draft.draft_etag_hash);
+        setSave((current) => autosaveReducer(current, {
+          type: "etag_loaded",
+          etag: draft.draft_etag_hash,
+          // The stored draft's own server verdict, so a page that has not been
+          // edited yet still shows the host's opinion rather than none.
+          validation: {
+            result: String(version?.validation_result ?? ""),
+            messages: (version?.validation_messages ?? []).map((item) =>
+              (typeof item === "string" ? { code: "", message: item, node_id: null } : item)),
+          },
+        }));
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedEtag, skillId, versionId]);
+
+  /**
+   * Re-read the host's publish readiness for this exact Version.
+   *
+   * Called on load, on entering 测试, after every accepted autosave and after
+   * every settled run — the four moments the answer can change. Nothing on this
+   * page infers it locally.
+   */
+  const loadReadiness = useCallback(() => {
+    if (!skillId || !versionId) return;
+    setReadinessLoading(true);
+    void getWorkflowV2PublishReadiness(skillId, versionId)
+      .then(setReadiness)
+      // A readiness read that fails leaves `null`, which reads as "not proven"
+      // everywhere. Never as "publishable".
+      .catch(() => setReadiness(null))
+      .finally(() => setReadinessLoading(false));
+  }, [skillId, versionId]);
+
+  useEffect(() => {
+    if (skillId && versionId) loadReadiness();
+  }, [loadReadiness, skillId, versionId]);
+
+  const flush = useCallback(() => {
+    const state = saveRef.current;
+    if (!skillId || !versionId || readOnly) return;
+    if (!readyToSend(state) || !state.pending) return;
+    const generation = state.generation;
+    const draft = state.pending;
+    setSave((current) => autosaveReducer(current, { type: "send_started", generation }));
+    void autosaveWorkflowV2Draft(skillId, versionId, {
+      expected_draft_etag_hash: state.etag ?? "",
+      workflow_definition: serializeWorkflowV2Definition(draft),
+    })
+      .then((result) => {
+        setSavedEtag(result.draft_etag_hash);
+        setSave((current) => autosaveReducer(current, {
+          type: "saved",
+          generation,
+          etag: result.draft_etag_hash,
+          // The host's verdict on the draft it just stored becomes the page's
+          // server-side fact. The reducer drops it if a newer generation has
+          // already reported one, so a late reply cannot resurrect an old 通过.
+          validation: {
+            result: result.validation_result,
+            messages: result.validation_messages ?? [],
+          },
+        }));
+        setTestRun({ runId: null, mode: null });
+        // Whether this save invalidated the test proof is the host's call: a
+        // pure layout change leaves every hash alone and keeps the proof, while
+        // a semantic change invalidates it. Re-reading is the only way to know
+        // which happened, so the page asks instead of assuming the worst.
+        loadReadiness();
+      })
+      .catch((caught) => {
+        if (caught instanceof ApiRequestError && caught.status === 409) {
+          const detail = caught.detail as {
+            current_definition?: unknown;
+            current_draft_etag_hash?: string;
+          } | undefined;
+          // The local draft is NOT overwritten: the user chooses.
+          setSave((current) => autosaveReducer(current, {
+            type: "conflict",
+            generation,
+            currentDefinition: detail?.current_definition ?? null,
+            currentEtag: String(detail?.current_draft_etag_hash ?? ""),
+          }));
+          setSavedEtag(String(detail?.current_draft_etag_hash ?? ""));
+          return;
+        }
+        const code = caught instanceof ApiRequestError
+          ? ((caught.detail as { error?: string } | undefined)?.error ?? "")
+          : "";
+        setSave((current) => autosaveReducer(current, { type: "failed", generation, code: code || null }));
+      });
+  }, [loadReadiness, readOnly, skillId, versionId]);
+
+  // One request at a time: a queued edit is sent as soon as the previous
+  // response has been accounted for.
+  useEffect(() => {
+    if (!readyToSend(save)) return;
+    if (autosaveTimer.current) window.clearTimeout(autosaveTimer.current);
+    autosaveTimer.current = window.setTimeout(() => flush(), AUTOSAVE_DELAY_MS);
+    return () => {
+      if (autosaveTimer.current) window.clearTimeout(autosaveTimer.current);
+    };
+  }, [flush, save]);
+
+  const update = useCallback((next: WorkflowV2Definition) => {
+    setDefinition(next);
+    // An edited draft has no run: showing the previous run's step states here
+    // would read as "this draft passed".
+    setRunStatuses({});
+    if (readOnly) return;
+    setSave((current) => autosaveReducer(current, { type: "edited", definition: next }));
+  }, [readOnly]);
+
+  const takeServerDraft = useCallback(() => {
+    const current = normalizeWorkflowV2Definition(save.conflictDefinition);
+    if (current) setDefinition(current);
+    setSave((state) => autosaveReducer(state, { type: "conflict_reloaded", etag: state.etag ?? "" }));
+    setRunStatuses({});
+  }, [save.conflictDefinition]);
+
+  const keepLocalDraft = useCallback(() => {
+    if (!definition) return;
+    // Re-queue the local draft against the server's current ETag.
+    setSave((state) => autosaveReducer(state, { type: "edited", definition }));
+  }, [definition]);
+
+  // -- derived ---------------------------------------------------------------
+  const issues = useMemo(
+    () => (definition && catalog ? validateWorkflowV2ForCanvas(definition, catalog) : []),
+    [catalog, definition],
+  );
+  // The host's verdict on the draft it currently stores, refreshed by every
+  // accepted autosave. Reading it from the version row that was loaded once
+  // meant a draft the server had just rejected still showed 配置检查通过.
+  const serverIssues = useMemo(() => serverValidationIssues(save), [save]);
+  // The browser's own structural check is necessary but not sufficient: it
+  // cannot see an ACL change, a withdrawn document or a disabled operation, so
+  // the header only claims 配置检查通过 when the host currently agrees.
+  const serverDefinitionInvalid = readiness ? readiness.definition_valid === false : false;
+  const configOk = issues.length === 0
+    && serverConfigAccepted(save)
+    && !serverDefinitionInvalid;
+
+  /**
+   * Whether the *host* holds a complete test proof for this exact Version.
+   *
+   * The single source for 「已测试」 and for the publish button. It survives a
+   * refresh, it does not treat a selected-step or continued run as evidence,
+   * and a pure layout save keeps it because the host's hashes did not move.
+   */
+  const draftFullyTested = readiness?.tested === true;
+  const publishAllowed = Boolean(readiness?.publishable)
+    && !pendingSuggestion
+    && !hasUnsavedWork(save);
+
+  const selectedNode = definition?.nodes.find((node) => node.id === selectedNodeId) ?? null;
+  const iterationNode = definition?.nodes.find((node) => node.id === iterationNodeId) ?? null;
+
+  const resolveOperation = useCallback((connectionId: string, operationId: string) => {
+    const connection = operations?.connections.find((item) => item.connection_id === connectionId);
+    const operation = connection?.operations.find((item) => item.operation_id === operationId);
+    if (!connection || !operation) return null;
+    return {
+      system: connection.display_name,
+      operation: operation.display_name,
+      fields: operation.request_fields.map((field) => field.display_name),
+    };
+  }, [operations]);
+
+  const hasExternalWrites = useMemo(() => {
+    if (!definition) return false;
+    const visit = (nodes: WorkflowV2Node[]): boolean => nodes.some((node) => {
+      if (node.type === "external_action" && node.config.effect === "write") return true;
+      if (node.type === "iteration") {
+        const body = node.config.body as { nodes?: WorkflowV2Node[] } | undefined;
+        return Array.isArray(body?.nodes) ? visit(body.nodes as WorkflowV2Node[]) : false;
+      }
+      return false;
+    });
+    return visit(definition.nodes);
+  }, [definition]);
+
+  // -- node actions ----------------------------------------------------------
+  function insertAfter(nodeId: string, type: WorkflowV2NodeType) {
+    if (!definition || !catalog) return;
+    const check = canAddNode(definition, catalog, type);
+    if (!check.ok) { setNotice(check.reason ?? ""); return; }
+    const source = definition.nodes.find((node) => node.id === nodeId);
+    if (!source) return;
+    const created = createWorkflowV2Node(type, catalog, {
+      x: source.position.x,
+      y: source.position.y + 140,
+    });
+    const outgoing = definition.edges.filter((edge) => edge.source === nodeId);
+    const withNode: WorkflowV2Definition = { ...definition, nodes: [...definition.nodes, created] };
+    // Insert on the existing connection so the user's flow is not broken.
+    const rerouted = outgoing.length === 1
+      ? withNode.edges.map((edge) => (edge.id === outgoing[0].id ? { ...edge, source: created.id } : edge))
+      : withNode.edges;
+    const connect = canConnectWorkflowV2({ ...withNode, edges: rerouted }, catalog, {
+      source: nodeId,
+      source_port: outgoing[0]?.source_port ?? "default",
+      target: created.id,
+    });
+    if (!connect.ok) { setNotice(connect.reason ?? ""); return; }
+    update({
+      ...withNode,
+      edges: [...rerouted, {
+        id: `${nodeId}__${outgoing[0]?.source_port ?? "default"}__${created.id}`,
+        source: nodeId,
+        source_port: outgoing[0]?.source_port ?? "default",
+        target: created.id,
+        target_port: CONTROL_PORT,
+      }],
+    });
+    setSelectedNodeId(created.id);
+  }
+
+  function addBranch(nodeId: string) {
+    if (!definition) return;
+    const node = definition.nodes.find((item) => item.id === nodeId);
+    if (!node || node.type !== "condition") return;
+    const cases = Array.isArray(node.config.cases) ? [...(node.config.cases as unknown[])] : [];
+    const maxCases = 8;
+    if (cases.length >= maxCases) {
+      setNotice(`一个条件步骤最多 ${maxCases} 个分支。`);
+      return;
+    }
+    const port = `case_${cases.length + 1}`;
+    update({
+      ...definition,
+      nodes: definition.nodes.map((item) => (item.id === nodeId
+        ? {
+          ...item,
+          config: {
+            ...item.config,
+            cases: [...cases, { port, label: `分支 ${cases.length + 1}`, left_ref: null, operator: "equals", right_value: "" }],
+          },
+        }
+        : item)),
+    });
+    setSelectedNodeId(nodeId);
+    setNotice("已添加一个分支，请在右侧填写它的判断条件。");
+  }
+
+  function reorderStep(nodeId: string, direction: "up" | "down") {
+    if (!definition || !catalog) return;
+    const result = reorderBusinessStep(definition, catalog, nodeId, direction);
+    if (!result.ok) { setNotice(result.reason); return; }
+    update(result.definition);
+  }
+
+  /** Direct drag. Same safety owner as the arrows; a refusal is explained. */
+  function moveStepTo(nodeId: string, targetNodeId: string) {
+    if (!definition || !catalog) return;
+    const result = moveBusinessStepTo(definition, catalog, nodeId, targetNodeId);
+    if (!result.ok) { setNotice(result.reason); return; }
+    update(result.definition);
+  }
+
+  function duplicateNode(nodeId: string) {
+    if (!definition || !catalog) return;
+    const source = definition.nodes.find((node) => node.id === nodeId);
+    if (!source) return;
+    const check = canAddNode(definition, catalog, source.type);
+    if (!check.ok) { setNotice(check.reason ?? ""); return; }
+    const created = createWorkflowV2Node(source.type, catalog, {
+      x: source.position.x + 60,
+      y: source.position.y + 60,
+    });
+    update({
+      ...definition,
+      nodes: [...definition.nodes, { ...created, label: `${source.label} 副本`, config: { ...source.config } }],
+    });
+    setNotice("已复制这一步，请把它连接到流程里。");
+  }
+
+  function deleteNode(nodeId: string) {
+    if (!definition) return;
+    const target = definition.nodes.find((node) => node.id === nodeId);
+    if (!target) return;
+    if (target.type === "start_input" || target.type === "output") {
+      setNotice("开始步骤和输出步骤不能删除");
+      return;
+    }
+    update({
+      ...definition,
+      nodes: definition.nodes.filter((node) => node.id !== nodeId),
+      edges: definition.edges.filter((edge) => edge.source !== nodeId && edge.target !== nodeId),
+    });
+    if (selectedNodeId === nodeId) setSelectedNodeId(null);
+  }
+
+  async function publish(note: string) {
+    if (!skillId || !versionId) return;
+    setPublishing(true);
+    try {
+      await publishSkillVersion(skillId, versionId, note || "流程发布");
+      setReleaseNote(note || null);
+      setPublishOpen(false);
+      setScreen("published");
+      await reload(versionId);
+      toast.success("流程已发布");
+    } catch (caught) {
+      // The publish transaction raises `cannot publish: <code> — <detail>`;
+      // only the stable code crosses this boundary.
+      const code = caught instanceof ApiRequestError ? stablePublishCode(caught.detail) : "";
+      setNotice(workflowV2ReasonMessage(code, "发布没有完成，请重新确认发布条件。"));
+      loadReadiness();
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  // -- render ----------------------------------------------------------------
+  if (!skillId || loading || !catalog || !definition || !version) {
+    return (
+      <Main>
+        <div className="flex min-h-[60vh] items-center justify-center text-sm text-muted-foreground">
+          <Loader2 className="mr-2 size-5 animate-spin" aria-hidden="true" />
+          {error ?? (skillId ? "正在加载流程…" : "正在进入流程创建向导…")}
+        </div>
+      </Main>
+    );
+  }
+
+  if (coverage && !coverage.ok) {
+    return (
+      <Main>
+        <div className="mx-auto mt-20 max-w-xl rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
+          {RENDERER_COVERAGE_BLOCKED_MESSAGE}
+        </div>
+      </Main>
+    );
+  }
+
+  const workflowName = skill?.skill_name ?? "流程";
+
+  if (screen === "published") {
+    return (
+      <Main className="space-y-4 px-4 py-4">
+        {/* Every fact on this page is read back from the host after the
+            publish committed, so a refresh shows the same receipt. */}
+        <WorkflowV2PublishSuccess
+          skillId={skillId}
+          versionId={versionId}
+          versionLabel={version.version_label}
+          workflowName={workflowName}
+          onBackToEditor={() => setScreen("edit")}
+        />
+      </Main>
+    );
+  }
+
+  if (screen === "test") {
+    return (
+      <Main className="space-y-3 px-4 py-3">
+        <WorkflowV2TestWorkbench
+          skillId={skillId}
+          versionId={versionId}
+          versionLabel={version.version_label}
+          definition={definition}
+          catalog={catalog}
+          resolveOperation={resolveOperation}
+          initialNodeId={selectedNodeId}
+          // Both come from the host's readiness for this exact Version, so the
+          // workbench never has to decide what a run proved.
+          publishEnabled={publishAllowed}
+          draftFullyTested={draftFullyTested}
+          onRefreshProof={loadReadiness}
+          onBackToEditor={(nodeId) => {
+            setScreen("edit");
+            if (nodeId) { setSelectedNodeId(nodeId); setView("canvas"); }
+          }}
+          onOpenPublish={() => { setPublishOpen(true); loadReadiness(); }}
+          onRequestFixSuggestion={(failure) => {
+            // Goes into the existing conversation candidate flow: a suggestion
+            // is reviewed and applied by the user, never written straight onto
+            // the draft.
+            setScreen("edit");
+            setSelectedNodeId(failure.nodeId);
+            setFixRequest(`「${failure.label}」这一步测试没有通过：${failure.message}请给出修改建议。`);
+            setDrawerOpen(true);
+          }}
+          onRunSettled={(info) => {
+            // What the run proves is not decided here: the workbench asks the
+            // host to re-read the proof, and `readiness.tested` is the answer.
+            // This only records which run it was and how external writes were
+            // handled, for the publish disclosure.
+            setTestRun({ runId: info.runId, mode: info.mode });
+            setTestScope(info.scope);
+            // Mirror the settled run onto the editor. Any later edit clears it
+            // again, so a step can never show a previous version's success.
+            setRunStatuses(info.statuses);
+          }}
+        />
+        <WorkflowV2PublishDialog
+          open={publishOpen}
+          versionLabel={version.version_label}
+          readiness={readiness}
+          loading={readinessLoading}
+          hasUnsavedChanges={hasUnsavedWork(save)}
+          hasPendingSuggestion={pendingSuggestion}
+          externalWriteTestMode={testRun.mode}
+          hasExternalWrites={hasExternalWrites}
+          busy={publishing}
+          onClose={() => setPublishOpen(false)}
+          onPublish={(note) => void publish(note)}
+        />
+      </Main>
+    );
+  }
+
+  return (
+    <>
+      <Header />
+
+      <Main className="space-y-3 px-4 pb-4 pt-3">
+        {/* The workflow's own title, state and actions are a page toolbar, not
+            the global header's right-hand children: that slot is a single
+            non-wrapping row inside a fixed 60px bar, so a wrapping toolbar put
+            there simply overflowed and cut the title off at 1280 and 1440.
+            Here it may take the two rows it needs. */}
+        <div
+          data-testid="workflow-v2-toolbar"
+          className="flex w-full flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-3 py-2"
+        >
+          <Button size="icon" variant="ghost" asChild aria-label="返回能力中心">
+            <Link href="/my-skills"><ArrowLeft className="size-4" aria-hidden="true" /></Link>
+          </Button>
+          <h1 className="min-w-0 truncate text-base font-semibold">{workflowName}</h1>
+
+          <span className="flex items-center gap-2">
+            <Badge variant="secondary">{version.is_published ? LIFECYCLE_COPY.published : LIFECYCLE_COPY.draft}</Badge>
+            <span className={cn("flex items-center gap-1 text-caption", configOk ? "text-success-fg" : "text-destructive")}>
+              {configOk
+                ? <CheckCircle2 className="size-4" aria-hidden="true" />
+                : <XCircle className="size-4" aria-hidden="true" />}
+              {configOk ? LIFECYCLE_COPY.configCheckPassed : LIFECYCLE_COPY.configCheckFailed}
+            </span>
+            <span className="flex items-center gap-1 text-caption text-muted-foreground" data-draft-proof={draftFullyTested ? "passed" : "none"}>
+              {draftFullyTested
+                ? <CheckCircle2 className="size-4 text-success-fg" aria-hidden="true" />
+                : <CircleDashed className="size-4" aria-hidden="true" />}
+              {draftFullyTested ? LIFECYCLE_COPY.testPassed : LIFECYCLE_COPY.notTested}
+            </span>
+            <span
+              data-save-state={pendingSuggestion ? "suggestion" : save.status}
+              className={cn(
+                "text-caption",
+                save.status === "error" || save.status === "conflict" ? "text-destructive" : "text-muted-foreground",
+              )}
+            >
+              {pendingSuggestion ? LIFECYCLE_COPY.draftUnchangedShort : SAVE_STATE_COPY[save.status]}
+            </span>
+          </span>
+
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <div role="tablist" aria-label="编辑视图" className="flex rounded-md border border-border p-0.5">
+              <button
+                role="tab"
+                aria-selected={view === "business"}
+                className={cn("rounded px-3 py-1.5 text-sm", view === "business" ? "bg-primary text-primary-foreground" : "text-muted-foreground")}
+                onClick={() => setView("business")}
+              >
+                业务视图
+              </button>
+              <button
+                role="tab"
+                aria-selected={view === "canvas"}
+                className={cn("rounded px-3 py-1.5 text-sm", view === "canvas" ? "bg-primary text-primary-foreground" : "text-muted-foreground")}
+                onClick={() => setView("canvas")}
+              >
+                高级画布
+              </button>
+            </div>
+            <Button
+              ref={drawerTriggerRef}
+              variant="outline"
+              onClick={() => setDrawerOpen((value) => !value)}
+            >
+              <MessageSquare className="mr-2 size-4" aria-hidden="true" />用对话修改
+            </Button>
+            <Button
+              disabled={!configOk || pendingSuggestion || hasUnsavedWork(save)}
+              onClick={() => setScreen("test")}
+            >
+              <Play className="mr-2 size-4" aria-hidden="true" />测试流程
+            </Button>
+            {/* The dialog is always reachable: it is where the host's own
+                readiness and its reasons are shown, so gating the *button* on a
+                locally-inferred proof was a dead end — after a refresh nothing
+                could ever re-open it. Publishing itself stays gated, inside. */}
+            <Button
+              variant="outline"
+              onClick={() => { setPublishOpen(true); loadReadiness(); }}
+            >
+              发布
+            </Button>
+          </div>
+        </div>
+
+        {error ? (
+          <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div>
+        ) : null}
+        {save.status === "conflict" ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">
+            <span className="flex-1">{workflowV2ReasonMessage("draft_etag_conflict")}你在这一页的修改还保留着，请选择保留哪一份。</span>
+            <Button size="sm" variant="outline" onClick={keepLocalDraft}>保留我的修改并重试</Button>
+            <Button size="sm" variant="ghost" onClick={takeServerDraft}>载入另一处的版本</Button>
+          </div>
+        ) : null}
+        {save.status === "error" ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive">
+            <span className="flex-1">
+              {workflowV2ReasonMessage(save.errorCode, "自动保存暂时没有完成，你的修改仍保留在本页。")}
+            </span>
+            <Button size="sm" variant="outline" onClick={keepLocalDraft}>重试保存</Button>
+          </div>
+        ) : null}
+        {notice ? (
+          <div role="status" className="flex items-center gap-3 rounded-lg border border-warning-border bg-warning-bg px-4 py-2.5 text-sm text-warning-fg">
+            <span className="flex-1">{notice}</span>
+            <Button size="sm" variant="ghost" onClick={() => setNotice(null)}>知道了</Button>
+          </div>
+        ) : null}
+        {version.is_published ? (
+          <div className="rounded-lg border border-border-faint bg-secondary/40 px-4 py-2.5 text-sm text-muted-foreground">
+            这是已发布版本，不能直接修改。继续编辑请用「用对话修改」，它会创建一个新的未发布草稿。
+          </div>
+        ) : null}
+        {issues.length ? (
+          <ul className="space-y-1 rounded-lg border border-warning-border bg-warning-bg px-4 py-2.5 text-sm text-warning-fg">
+            {issues.slice(0, 6).map((issue, index) => (
+              <li key={`${issue.message}-${index}`}>
+                {issue.nodeId ? (
+                  <button
+                    type="button"
+                    className="underline underline-offset-2"
+                    onClick={() => { setSelectedNodeId(issue.nodeId ?? null); setView("canvas"); }}
+                  >
+                    {issue.message}
+                  </button>
+                ) : issue.message}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {serverIssues.length ? (
+          <ul className="space-y-1 rounded-lg border border-warning-border bg-warning-bg px-4 py-2.5 text-sm text-warning-fg">
+            {serverIssues.slice(0, 6).map((issue, index) => (
+              <li key={`${issue.code}-${index}`}>{workflowV2ReasonMessage(issue.code, issue.message ?? undefined)}</li>
+            ))}
+          </ul>
+        ) : null}
+
+        <div className={cn("grid gap-3", drawerOpen ? "lg:grid-cols-[22rem_minmax(0,1fr)_22rem]" : "lg:grid-cols-[minmax(0,1fr)_22rem]")}>
+          {drawerOpen ? (
+            <div className="min-h-[32rem]">
+              <WorkflowV2ConversationDrawer
+                open={drawerOpen}
+                onClose={() => {
+                  setDrawerOpen(false);
+                  drawerTriggerRef.current?.focus();
+                }}
+                skillId={skillId}
+                versionId={versionId}
+                catalog={catalog}
+                baseline={definition}
+                onApplied={(result) => { void reload(result.skill_version_id); }}
+                initialMessage={fixRequest}
+                onInitialMessageConsumed={() => setFixRequest(null)}
+                onCandidateChange={setPendingSuggestion}
+                onDiffPreview={setDiffChanges}
+                onLocateNode={(nodeId) => { setSelectedNodeId(nodeId); setView("canvas"); }}
+              />
+            </div>
+          ) : null}
+
+          <div className="min-h-[32rem]">
+            {view === "business" ? (
+              <WorkflowV2BusinessView
+                definition={definition}
+                catalog={catalog}
+                selectedNodeId={selectedNodeId}
+                onSelectNode={setSelectedNodeId}
+                onAddAfter={(nodeId) => setAddAfterNodeId(nodeId)}
+                onAddBranch={addBranch}
+                onDuplicate={duplicateNode}
+                onDelete={deleteNode}
+                onReorder={reorderStep}
+                onMoveTo={moveStepTo}
+                onSwitchToCanvas={() => setView("canvas")}
+                runStatuses={runStatuses}
+                readOnly={readOnly}
+              />
+            ) : (
+              <WorkflowV2Canvas
+                definition={definition}
+                catalog={catalog}
+                selectedNodeId={selectedNodeId}
+                onSelectNode={setSelectedNodeId}
+                onChange={update}
+                onBlocked={setNotice}
+                readOnly={readOnly}
+                runStatuses={runStatuses}
+                diffChanges={diffChanges}
+              />
+            )}
+          </div>
+
+          <div className="min-h-[32rem]">
+            {selectedNode ? (
+              <WorkflowV2Inspector
+                node={selectedNode}
+                definition={definition}
+                catalog={catalog}
+                resources={resources}
+                resourcesLoading={resourcesLoading}
+                operations={operations}
+                readOnly={readOnly}
+                issues={issues.filter((issue) => issue.nodeId === selectedNode.id).map((issue) => issue.message)}
+                onChange={(next) => update({
+                  ...definition,
+                  nodes: definition.nodes.map((node) => (node.id === next.id ? next : node)),
+                })}
+                onClose={() => setSelectedNodeId(null)}
+                onOpenIteration={setIterationNodeId}
+                onTestStep={() => { setTestScope("selected"); setScreen("test"); }}
+              />
+            ) : (
+              <aside className="flex h-full items-center justify-center rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+                选择一个步骤查看和修改它的设置。
+              </aside>
+            )}
+          </div>
+        </div>
+      </Main>
+
+      {/* 添加下一步 picks a business step type from the host catalog. The old
+          build hard-coded 生成或判断 here, which made 知识检索 / 条件判断 /
+          调用能力 / 外部操作 unreachable from the business view. */}
+      {addAfterNodeId ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="选择要添加的步骤"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setAddAfterNodeId(null)}
+        >
+          <div
+            className="max-h-[70vh] w-full max-w-md space-y-3 overflow-y-auto rounded-xl border border-border bg-card p-4"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 className="text-base font-semibold">添加下一步</h2>
+            {paletteGroups(catalog).map((group) => (
+              <section key={group.id} className="space-y-1.5">
+                <h3 className="text-caption text-muted-foreground">{group.title}</h3>
+                {group.types
+                  .filter((type) => type !== "start_input" && type !== "output")
+                  .map((type) => {
+                    const entry = catalog.byType.get(type);
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        data-add-step-type={type}
+                        className="w-full rounded-lg border border-border-faint px-3 py-2 text-left hover:border-primary"
+                        onClick={() => {
+                          insertAfter(addAfterNodeId, type);
+                          setAddAfterNodeId(null);
+                        }}
+                      >
+                        <span className="block text-body-medium text-foreground">{entry?.user_label ?? type}</span>
+                        <span className="block text-caption-light text-muted-foreground">{entry?.user_description ?? ""}</span>
+                      </button>
+                    );
+                  })}
+              </section>
+            ))}
+            <div className="flex justify-end">
+              <Button variant="ghost" onClick={() => setAddAfterNodeId(null)}>取消</Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <WorkflowV2IterationDialog
+        open={Boolean(iterationNode)}
+        node={iterationNode}
+        catalog={catalog}
+        resources={resources}
+        resourcesLoading={resourcesLoading}
+        operations={operations}
+        onClose={() => setIterationNodeId(null)}
+        onSave={(next) => update({
+          ...definition,
+          nodes: definition.nodes.map((node) => (node.id === next.id ? next : node)),
+        })}
+      />
+
+      <WorkflowV2PublishDialog
+        open={publishOpen}
+        versionLabel={version.version_label}
+        readiness={readiness}
+        loading={readinessLoading}
+        hasUnsavedChanges={hasUnsavedWork(save)}
+        hasPendingSuggestion={pendingSuggestion}
+        externalWriteTestMode={testRun.mode}
+        hasExternalWrites={hasExternalWrites}
+        busy={publishing}
+        onClose={() => setPublishOpen(false)}
+        onPublish={(note) => void publish(note)}
+      />
+    </>
+  );
+}
+
+export default GeneralWorkflowV2EditorPage;
