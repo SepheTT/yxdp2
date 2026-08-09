@@ -50,6 +50,7 @@ import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { getStatusLabel } from "@/lib/i18n/status-map";
 import { Activity, Archive, BrainCircuit, Check, Database, FileSearch, FileText, Globe2, KeyRound, Loader2, Power, PowerOff, Route, Search, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
+import { ModelConfigurationWorkspace } from "./ModelConfigurationWorkspace";
 
 const PDF_STRATEGY_LABELS: Record<string, string> = {
   fast: "快速解析",
@@ -159,7 +160,8 @@ export default function AdminSettingsPage() {
   const modelRegistryMode = modelInfo?.effective_model_registry_mode ?? registry?.effective_model_registry_mode ?? configuredRegistryMode;
   const registryForcedDisabled = Boolean(modelInfo?.registry_forced_disabled ?? registry?.registry_forced_disabled);
   const enabledProviderCount = registry?.providers.filter((provider) => provider.status === "enabled").length ?? 0;
-  const enabledModelCount = registry?.models.filter((model) => model.status === "enabled").length ?? 0;
+  const enabledProviderIds = new Set(registry?.providers.filter((provider) => provider.status === "enabled").map((provider) => provider.provider_id) ?? []);
+  const enabledModelCount = registry?.models.filter((model) => model.status === "enabled" && enabledProviderIds.has(model.provider_id)).length ?? 0;
   const routingStatusLabel = modelRegistryMode === "true" ? "已接管" : modelRegistryMode === "shadow" ? "观察中" : "未接管";
   const internetStatusLabel = webSearchSettings ? WEB_SEARCH_STATUS_LABELS[webSearchSettings.status] : "加载中";
   const pdfStatusLabel = pdfEngineInfo
@@ -627,7 +629,7 @@ export default function AdminSettingsPage() {
               <TabsList className="min-w-max pr-4 sm:pr-0">
                 <TabsTrigger value="models">
                   <BrainCircuit className="mr-2 size-4" />
-                  模型
+                  模型设置
                 </TabsTrigger>
                 <TabsTrigger value="internet">
                   <Globe2 className="mr-2 size-4" />
@@ -636,10 +638,6 @@ export default function AdminSettingsPage() {
                 <TabsTrigger value="documents">
                   <FileText className="mr-2 size-4" />
                   文档解析
-                </TabsTrigger>
-                <TabsTrigger value="routing">
-                  <SlidersHorizontal className="mr-2 size-4" />
-                  高级路由
                 </TabsTrigger>
                 <TabsTrigger value="knowledge">
                   <Database className="mr-2 size-4" />
@@ -651,6 +649,17 @@ export default function AdminSettingsPage() {
 
           <div className="space-y-4">
             {activeSettingsTab === "models" ? (
+              <ModelConfigurationWorkspace
+                registry={registry}
+                modelInfo={modelInfo}
+                loading={loading}
+                registryMode={modelRegistryMode}
+                registryForcedDisabled={registryForcedDisabled}
+                onRefresh={reloadRegistry}
+              />
+            ) : null}
+
+            {activeSettingsTab === "legacy-models" ? (
               <>
         <PageSectionCard
           title="全局运行模型"
@@ -1098,7 +1107,7 @@ export default function AdminSettingsPage() {
         </PageSectionCard>
             ) : null}
 
-            {activeSettingsTab === "models" ? (
+            {activeSettingsTab === "legacy-models" ? (
         <PageSectionCard
           title="模型服务"
           description="集中管理模型服务商和可用模型。"
@@ -1362,7 +1371,7 @@ export default function AdminSettingsPage() {
         </PageSectionCard>
             ) : null}
 
-            {activeSettingsTab === "routing" ? (
+            {activeSettingsTab === "legacy-routing" ? (
         <PageSectionCard
           title="高级路由"
           description="为特定系统任务指定模型。大多数情况下保持默认即可，只有需要稳定分配模型时再调整。"

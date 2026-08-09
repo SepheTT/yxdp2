@@ -728,6 +728,36 @@ class TestModelQualification(unittest.TestCase):
         with patch("app.services.general_authoring_session_service.fetch_one", return_value=None):
             self.assertFalse(route_is_qualified(MagicMock(), self._resolved()))
 
+    def test_candidate_qualification_reads_identity_without_decrypting_provider_key(self):
+        from app.services.general_authoring_session_service import authoring_model_is_qualified
+
+        row = {
+            "provider_id": "p1",
+            "api_base": "https://models.example.com/v1",
+            "model_id": "m1",
+            "model_alias": "qwen-strong",
+            "model_name": "qwen-strong",
+            "capabilities": ["chat"],
+        }
+        with patch("app.services.general_authoring_session_service.fetch_one", return_value=row), patch(
+            "app.services.general_authoring_session_service.route_is_qualified",
+            return_value=True,
+        ) as qualified:
+            self.assertTrue(authoring_model_is_qualified(MagicMock(), "m1"))
+
+        self.assertEqual(qualified.call_args.args[1].provider_id, "p1")
+        self.assertEqual(qualified.call_args.args[1].model_id, "m1")
+
+    def test_candidate_qualification_does_not_hide_database_failures(self):
+        from app.services.general_authoring_session_service import authoring_model_is_qualified
+
+        with patch(
+            "app.services.general_authoring_session_service.fetch_one",
+            side_effect=RuntimeError("database unavailable"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "database unavailable"):
+                authoring_model_is_qualified(MagicMock(), "m1")
+
     def _full_suite(self, passed=True):
         from app.services.general_authoring_session_service import (
             QUALIFICATION_CASES,
@@ -742,8 +772,11 @@ class TestModelQualification(unittest.TestCase):
     def test_passing_manual_record_for_exact_route_qualifies(self):
         from app.services.general_authoring_session_service import route_is_qualified
 
-        row = {"passed": True, "case_results": self._full_suite()}
-        with patch("app.services.general_authoring_session_service.fetch_one", return_value=row) as fetch:
+        row = {"passed": True, "case_results": self._full_suite(), "config_version": 21}
+        with patch("app.services.general_authoring_session_service.fetch_one", return_value=row) as fetch, patch(
+            "app.services.general_authoring_session_service.qualification_model_configuration_matches",
+            return_value=True,
+        ):
             self.assertTrue(route_is_qualified(MagicMock(), self._resolved()))
         sql = fetch.call_args.args[1]
         params = fetch.call_args.args[2]
@@ -755,6 +788,9 @@ class TestModelQualification(unittest.TestCase):
         self.assertNotIn("like", sql.lower())
         # Must not filter on passed in SQL: newest record wins, then must pass.
         self.assertNotIn("passed = true", sql.lower())
+        # Qualification follows the exact provider/model technical identity,
+        # not unrelated global Registry version increments.
+        self.assertNotIn("config_version = %s", sql)
 
     def test_partial_suite_never_qualifies(self):
         from app.services.general_authoring_session_service import route_is_qualified

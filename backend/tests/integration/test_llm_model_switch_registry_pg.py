@@ -496,6 +496,104 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
             0,
         )
 
+    def test_task_route_batch_is_all_validated_then_single_version_write(self) -> None:
+        from app.services.llm_registry_service import set_task_routes
+
+        before_version = self.conn.execute(
+            "SELECT version FROM llm_config_version WHERE singleton = true"
+        ).fetchone()["version"]
+        result = set_task_routes(
+            self.conn,
+            [
+                {"task_name": "extract_patient_facts", "model_id": "model-custom", "capability": "chat"},
+                {"task_name": "generate_report", "model_id": "model-qwen", "capability": "chat"},
+            ],
+        )
+        self.assertEqual(result["updated_count"], 2)
+        self.assertEqual(self._model_for_task("extract_patient_facts")["model_id"], "model-custom")
+        self.assertEqual(self._model_for_task("generate_report")["model_id"], "model-qwen")
+        self.assertEqual(
+            self.conn.execute("SELECT version FROM llm_config_version WHERE singleton = true").fetchone()["version"],
+            before_version + 1,
+        )
+
+        self.conn.execute(
+            "UPDATE llm_model_registry SET capabilities = '[\"reasoning\"]'::jsonb WHERE model_id = 'model-custom'"
+        )
+        self.conn.commit()
+        before_routes = {
+            row["task_name"]: row["model_id"]
+            for row in self.conn.execute(
+                "SELECT task_name, model_id FROM llm_task_routing WHERE task_name IN ('extract_segment_facts', 'generate_report')"
+            ).fetchall()
+        }
+        with self.assertRaisesRegex(ValueError, "model_capability_not_supported"):
+            set_task_routes(
+                self.conn,
+                [
+                    {"task_name": "generate_report", "model_id": "model-deepseek", "capability": "chat"},
+                    {"task_name": "extract_segment_facts", "model_id": "model-custom", "capability": "chat"},
+                ],
+            )
+        after_routes = {
+            row["task_name"]: row["model_id"]
+            for row in self.conn.execute(
+                "SELECT task_name, model_id FROM llm_task_routing WHERE task_name IN ('extract_segment_facts', 'generate_report')"
+            ).fetchall()
+        }
+        self.assertEqual(after_routes, before_routes)
+
+    def test_daily_scenario_change_does_not_require_unchanged_authoring_qualification(self) -> None:
+        from app.services.llm_registry_service import set_scenario_assignments
+
+        before_version = self.conn.execute(
+            "SELECT version FROM llm_config_version WHERE singleton = true"
+        ).fetchone()["version"]
+        result = set_scenario_assignments(
+            self.conn,
+            daily_chat_model_id="model-qwen",
+            document_model_id="model-deepseek",
+            authoring_model_id="model-deepseek",
+        )
+
+        self.assertEqual(result["changed_fields"], ["daily_chat_model_id"])
+        self.assertEqual(
+            self.conn.execute("SELECT model_id FROM llm_model_registry WHERE is_default_chat = true").fetchone()["model_id"],
+            "model-qwen",
+        )
+        self.assertEqual(self._model_for_task("document_distillation_extract")["model_id"], "model-deepseek")
+        self.assertEqual(self._model_for_task("general_capability_authoring_v1")["model_id"], "model-deepseek")
+        self.assertEqual(
+            self.conn.execute("SELECT version FROM llm_config_version WHERE singleton = true").fetchone()["version"],
+            before_version + 1,
+        )
+
+    def test_batch_rejects_unsafe_document_rag_v2_model_without_partial_write(self) -> None:
+        from app.services.llm_registry_service import set_task_routes
+
+        before_version = self.conn.execute(
+            "SELECT version FROM llm_config_version WHERE singleton = true"
+        ).fetchone()["version"]
+        before_model = self._model_for_task("generate_report")["model_id"]
+        with self.assertRaisesRegex(ValueError, "default_agent_kb_v2_model_required"):
+            set_task_routes(
+                self.conn,
+                [
+                    {"task_name": "generate_report", "model_id": "model-custom", "capability": "chat"},
+                    {
+                        "task_name": "document_rag_answerability_v2",
+                        "model_id": "model-custom",
+                        "capability": "chat",
+                    },
+                ],
+            )
+
+        self.assertEqual(self._model_for_task("generate_report")["model_id"], before_model)
+        self.assertEqual(
+            self.conn.execute("SELECT version FROM llm_config_version WHERE singleton = true").fetchone()["version"],
+            before_version,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

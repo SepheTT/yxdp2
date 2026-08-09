@@ -106,3 +106,83 @@
 - 没有新增 P0/P1/P2 视觉或交互 finding；M5 设计验收通过。
 
 final result: passed
+
+---
+
+# 模型配置四页 Design QA（2026-08-09）
+
+**Source visual truth**
+
+- `tasks/ui-mockups/model-configuration-scenarios-2026-08-09/01-usage-settings-simplified-v2.png`
+- `tasks/ui-mockups/model-configuration-scenarios-2026-08-09/02-model-service-connect-simplified-v2.png`
+- `tasks/ui-mockups/model-configuration-scenarios-2026-08-09/03-available-models-simplified-v2.png`
+- `tasks/ui-mockups/model-configuration-scenarios-2026-08-09/04-advanced-settings-simplified-v2.png`
+
+**Browser-rendered implementation evidence**
+
+- `tasks/ui-qa/model-configuration-2026-08-09/01-usage-settings-implementation.jpg`
+- `tasks/ui-qa/model-configuration-2026-08-09/02-model-service-implementation.jpg`
+- `tasks/ui-qa/model-configuration-2026-08-09/03-available-models-implementation.jpg`
+- `tasks/ui-qa/model-configuration-2026-08-09/04-advanced-settings-implementation.jpg`
+- Same-input comparisons: `tasks/ui-qa/model-configuration-2026-08-09/01-usage-settings-comparison.jpg` through `04-advanced-settings-comparison.jpg` (source left, implementation right).
+
+**Capture normalization**
+
+- Auth/theme/state: authenticated administrator, light theme, real local registry data; model-service comparison has the new-connection sheet open.
+- CSS viewport and implementation pixels: `1488 x 1058`, device density normalized to one implementation pixel per CSS pixel.
+- Source visuals were aspect-fit and white-padded into `1488 x 1058` without cropping; each implementation was captured at `1488 x 1058`. Combined comparisons are `2976 x 1058`.
+- The first source image has a wider source aspect ratio than the other three, so its normalization includes top/bottom white padding. The product content itself was not stretched.
+
+**Full-view comparison evidence**
+
+- The implementation preserves the four-screen hierarchy, order and primary actions: 用途设置, 模型服务, 可用模型, 高级设置.
+- The implementation intentionally remains inside the existing yxdp2 system-settings shell, including the configuration summary and top-level settings tabs. This makes the content area denser than the illustrative mock but keeps every core control visible and uses the current product tokens and navigation.
+- 用途设置 keeps the three requested business scenarios, friendly model labels, secondary raw model IDs, truthful health state and a single save action.
+- 模型服务 keeps the connected-service table and right-side connection sheet; the form asks only for source, optional name, complete service address and optional key. Internal provider names, a separate port field and model capability strings are not requested.
+- 可用模型 keeps the master/detail layout, friendly names, source, assigned work, generated health evidence, manual fallback and collapsed technical details.
+- 高级设置 keeps administrator gating, task-by-task model routing, friendly Chinese task labels, raw route IDs as secondary audit text, impact preview and collapsed technical controls.
+
+**Focused-region comparison evidence**
+
+- The model table and connection form were inspected at native `1488 x 1058` in their combined images because those are the densest surfaces. Column labels, statuses, API address help text and buttons remain readable without clipping.
+- A separate crop was not needed after the post-fix full-size comparisons: the forms and table text are already legible at native size, and there are no photographic or illustrative assets requiring crop/quality judgment.
+
+**Required fidelity surfaces**
+
+- Fonts and typography: uses the existing yxdp2 font stack and heading/body hierarchy. Long model IDs and route IDs are secondary text and truncate or wrap without displacing primary labels.
+- Spacing and layout rhythm: matches the mock's tab → title/action → card/table pattern while retaining the existing configuration-summary shell. Cards, dividers, radii and row spacing use existing shared components.
+- Colors and tokens: primary blue, semantic teal success, amber administrator/warning state and muted surfaces all use product tokens. Selected, focused, disabled and failed-health states are visually distinct.
+- Image quality and asset fidelity: the target contains no photography or custom illustrations. All visible icons come from the existing Lucide family; no emoji, handcrafted SVG, CSS art or placeholder imagery was introduced.
+- Copy and content: ordinary users see business-language purposes and guidance. API, model IDs, internal routes and capability behavior appear only as secondary copy, manual-fallback copy or collapsed administrator details.
+- Accessibility and interaction: tabs and actions are semantic controls, all three usage selects have explicit accessible names, connection inputs have explicit labels, focus is placed into the first text field rather than making a source choice look selected, and the mobile check found no horizontal overflow.
+
+**Primary interactions tested**
+
+- Switched through all four inner tabs on the live `/admin-settings` route.
+- Opened and closed the “连接模型服务” sheet; verified the minimal fields and collapsed technical details without submitting or changing the live configuration.
+- Verified real registry projection: 3 usable models, 1 disabled model, friendly provider name, scenario assignments and latest model health results.
+- Verified a `390 x 844` responsive viewport: `document.scrollWidth == innerWidth == 390`, main content `384 == 384`, four tabs remain in one horizontal strip, each purpose select measures 319 px and the save button measures 356 px.
+- Browser console errors checked after the interactions: zero error-level entries and no Next.js error overlay.
+
+**Findings**
+
+- No actionable P0/P1/P2 visual, copy or interaction findings remain.
+- [P3] The current settings shell retains a configuration-summary block above the four model tabs, so the model content starts lower than in the illustrative mock. This is an intentional information-architecture constraint shared with the other system settings and does not hide any action.
+
+**Comparison history**
+
+1. Initial live pass found a P2 in 可用模型: the four-column model table exceeded the left master panel at 1280 px and clipped the validation header. Fix: reduced minimum tracks and gaps, tightened horizontal padding and added bounded overflow. Post-fix `03-available-models-comparison.jpg` shows all four columns and statuses.
+2. Initial live pass found a P2 in 模型服务: the persisted bootstrap label and total model count exposed technical wording and reported four models although only three were enabled. Fix: project the bootstrap service as “默认模型服务” and count usable models separately while preserving the disabled model in the model list. Post-fix `02-model-service-comparison.jpg` and `03-available-models-comparison.jpg` show the friendly projection.
+3. Initial sheet pass found a P2 focus-state ambiguity: automatic dialog focus outlined the first service-source choice while the second choice was selected. Fix: autofocus the service-name input and preserve the selected source border. Post-fix `02-model-service-comparison.jpg` shows one selected source and a distinct text-field focus state.
+4. The implementation was recaptured at the same viewport and states after all three fixes. No P0/P1/P2 issue remained.
+
+**Implementation checklist**
+
+- [x] Four source/implementation same-input comparisons.
+- [x] Real registry, health and scenario data projection.
+- [x] Connection sheet, manual fallback and collapsed technical-detail states.
+- [x] Desktop and 390 px responsive overflow checks.
+- [x] Browser console/error-overlay check.
+- [x] Post-fix recapture.
+
+final result: passed

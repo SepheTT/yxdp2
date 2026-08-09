@@ -6084,6 +6084,20 @@ export type LlmTaskRouteRow = {
   is_bootstrap: boolean;
 };
 
+export type LlmModelHealthRow = {
+  model_id: string;
+  provider_id: string;
+  passed: boolean;
+  gate_phase: "manual" | "daily" | "preflight" | "postflight" | "mfe";
+  case_results: Array<{
+    name?: string;
+    case?: string;
+    passed?: boolean;
+    error_kind?: string;
+  }>;
+  created_at?: string;
+};
+
 export type LlmRegistryInfo = {
   global_config_version: number;
   model_registry_enabled?: "false" | "shadow" | "true";
@@ -6092,6 +6106,8 @@ export type LlmRegistryInfo = {
   providers: LlmProviderRow[];
   models: LlmRegistryModelRow[];
   task_routing: LlmTaskRouteRow[];
+  model_health: LlmModelHealthRow[];
+  authoring_qualified_model_ids: string[];
   phase0_startup_check_passed: boolean;
   phase0_runtime_check_passed: boolean;
   settings_encryption_key_present: boolean;
@@ -6108,6 +6124,21 @@ export type LlmRegistryMutationResult = {
   bootstrap_task_routes_synced?: number;
   warnings?: string[];
   temporary_key_data_volatile?: boolean;
+};
+
+export type LlmProviderConnectResult = LlmRegistryMutationResult & {
+  provider_id: string;
+  discovered_models: Array<{
+    model_id: string;
+    model_name: string;
+    model_alias: string;
+  }>;
+  discovered_model_count: number;
+  forbidden_model_count: number;
+  ignored_non_chat_model_count: number;
+  manual_model_required: boolean;
+  discovery_warning?: string | null;
+  truncated: boolean;
 };
 
 export type LlmProviderHealthResult = {
@@ -6157,6 +6188,31 @@ export async function createLlmProvider(
   return rememberRegistryMutation(result);
 }
 
+export async function connectLlmProvider(
+  payload: { display_name?: string; api_base: string; api_key?: string },
+  configVersion?: number
+): Promise<LlmProviderConnectResult> {
+  const result = await requestJson<LlmProviderConnectResult>("/admin/llm/providers/connect", {
+    method: "POST",
+    headers: registryMutationHeaders(configVersion),
+    body: JSON.stringify(payload),
+  });
+  return rememberRegistryMutation(result);
+}
+
+export async function updateLlmProvider(
+  providerId: string,
+  payload: { display_name?: string; api_base?: string; api_key?: string },
+  configVersion?: number
+): Promise<LlmRegistryMutationResult> {
+  const result = await requestJson<LlmRegistryMutationResult>(`/admin/llm/providers/${providerId}`, {
+    method: "PATCH",
+    headers: registryMutationHeaders(configVersion),
+    body: JSON.stringify(payload),
+  });
+  return rememberRegistryMutation(result);
+}
+
 export async function testLlmProvider(providerId: string, modelId?: string): Promise<LlmProviderHealthResult> {
   return requestJson<LlmProviderHealthResult>(`/admin/llm/providers/${providerId}/test`, {
     method: "POST",
@@ -6200,6 +6256,34 @@ export async function upsertLlmTaskRoute(
   configVersion?: number
 ): Promise<LlmRegistryMutationResult> {
   const result = await requestJson<LlmRegistryMutationResult>("/admin/llm/task-routing", {
+    method: "PUT",
+    headers: registryMutationHeaders(configVersion),
+    body: JSON.stringify(payload),
+  });
+  return rememberRegistryMutation(result);
+}
+
+export async function setLlmTaskRoutes(
+  routes: Array<{ task_name: string; model_id: string; capability?: "chat" | "reasoning"; description?: string }>,
+  configVersion?: number
+): Promise<LlmRegistryMutationResult & { task_names?: string[]; updated_count?: number }> {
+  const result = await requestJson<LlmRegistryMutationResult & { task_names?: string[]; updated_count?: number }>("/admin/llm/task-routing/batch", {
+    method: "PUT",
+    headers: registryMutationHeaders(configVersion),
+    body: JSON.stringify({ routes }),
+  });
+  return rememberRegistryMutation(result);
+}
+
+export async function setLlmScenarioAssignments(
+  payload: {
+    daily_chat_model_id: string;
+    document_model_id: string;
+    authoring_model_id: string;
+  },
+  configVersion?: number
+): Promise<LlmRegistryMutationResult> {
+  const result = await requestJson<LlmRegistryMutationResult>("/admin/llm/scenario-assignments", {
     method: "PUT",
     headers: registryMutationHeaders(configVersion),
     body: JSON.stringify(payload),
