@@ -212,6 +212,10 @@ class DocumentTargetMergeServiceTest(unittest.TestCase):
         self.assertEqual(1, len(preview["conflict_groups"]))
         group = preview["conflict_groups"][0]
         self.assertEqual(2, len(group["candidates"]))
+        self.assertEqual(
+            {"妊娠期避免丙戊酸。", "妊娠期可在监测下使用丙戊酸。"},
+            {candidate["statement_text"] for candidate in group["candidates"]},
+        )
         # Nothing is auto-selected, and nothing is publishable until a person picks.
         self.assertEqual([group["conflict_group_id"]], preview["unresolved_conflict_group_ids"])
         self.assertIn("conflict_selection_required", preview["must_confirm"])
@@ -457,6 +461,10 @@ class DocumentTargetMergeServiceTest(unittest.TestCase):
     def test_current_version_cas_conflict_writes_nothing(self) -> None:
         left = self._insert_result("a", [self._item("a1", claim="妊娠期应使用最低有效剂量。")])
         preview = self._preview([left])
+        collections_before = fetch_all(
+            self.conn,
+            "SELECT collection_id FROM knowledge_item_collections WHERE source_batch_id LIKE 'merge_%%' ORDER BY collection_id",
+        )
         with self.assertRaisesRegex(ValueError, "current_version_conflict"):
             self._publish(
                 [left],
@@ -472,10 +480,10 @@ class DocumentTargetMergeServiceTest(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            [],
+            collections_before,
             fetch_all(
                 self.conn,
-                "SELECT collection_id FROM knowledge_item_collections WHERE source_batch_id LIKE 'merge_%%'",
+                "SELECT collection_id FROM knowledge_item_collections WHERE source_batch_id LIKE 'merge_%%' ORDER BY collection_id",
             ),
         )
 

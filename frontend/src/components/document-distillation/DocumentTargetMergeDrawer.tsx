@@ -239,7 +239,7 @@ export function DocumentTargetMergeDrawer({
                         onCheckedChange={(value) => toggleCandidate(group.conflict_group_id, candidate.candidate_id, value === true)}
                       />
                       <span className="min-w-0">
-                        <span className="block">{candidate.claim_text}</span>
+                        <span className="block">{candidate.statement_text}</span>
                         <span className="mt-0.5 block text-xs text-muted-foreground">
                           来自「{candidate.objective_text}」{candidate.page_numbers.length ? ` · 第 ${candidate.page_numbers.join(", ")} 页` : ""}
                         </span>

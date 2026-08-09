@@ -155,6 +155,36 @@ class DocumentTargetedPublishGateTest(unittest.TestCase):
         self.assertEqual("sha256:target-coverage", coverage["coverage_hash"])
         self.assertTrue(coverage_hash.startswith("sha256:"))
 
+    def test_structural_scope_ref_resolves_parent_page_by_block_id(self) -> None:
+        quote = "妊娠期间应监测血药浓度。"
+        ref = {
+            "parse_run_id": "parse-1",
+            "source_chunk_id": "structural-block-1",
+            "document_block_id": "page-block-1",
+            "paragraph_id": "block:page-block-1:window:1",
+            "quote_text": quote,
+            "quote_hash": workbench.quote_hash(quote),
+        }
+
+        def fake_fetch_one(_conn, sql, params):
+            if "FROM document_blocks" not in sql:
+                self.fail(f"unexpected query: {sql}")
+            if params == ("parse-1", "structural-block-1"):
+                return None
+            if params == ("parse-1", "page-block-1") and "AND block_id=%s" in sql:
+                return {"block_id": "page-block-1"}
+            return None
+
+        with patch.object(publish, "fetch_one", side_effect=fake_fetch_one):
+            self.assertTrue(
+                publish._targeted_source_ref_valid(
+                    object(),
+                    parse_run_id="parse-1",
+                    source_run_id="source-1",
+                    ref=ref,
+                )
+            )
+
     def test_each_pending_target_publishes_as_itself_and_only_itself(self) -> None:
         """Two targets wait for review; the gate answers about the named one.
 

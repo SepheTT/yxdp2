@@ -10936,7 +10936,7 @@ export type DocumentTargetMergeCandidate = {
   candidate_id: string;
   target_result_id: string;
   objective_text: string;
-  claim_text: string;
+  statement_text: string;
   page_numbers: number[];
 };
 
