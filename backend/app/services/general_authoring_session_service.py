@@ -25,11 +25,13 @@ import logging
 import re
 import uuid
 from copy import deepcopy
+from types import SimpleNamespace
 from typing import Any
 
 from pydantic import ValidationError
 
 from app.core.database import fetch_one, loads_json
+from app.core.forbidden_models import ForbiddenModelError, assert_api_base_allowed, assert_model_allowed
 from app.llm.client import LLMClient
 from app.schemas.general_authoring import (
     GeneralAuthoringModelDraft,
@@ -55,6 +57,7 @@ from app.services.general_authoring_draft_store import (
 from app.services.general_authoring_service import _runtime_model_ready
 from app.services.llm_registry_service import (
     ProviderNotConfigured,
+    qualification_model_configuration_matches,
     resolve_provider_for_exact_task_route,
 )
 
@@ -137,12 +140,11 @@ def route_is_qualified(conn, resolved: Any) -> bool:
     row = fetch_one(
         conn,
         """
-        SELECT passed, case_results
+        SELECT passed, case_results, config_version
         FROM llm_capability_health
         WHERE gate_phase = %s
           AND provider_id = %s
           AND model_id = %s
-          AND config_version = %s
           AND case_results @> %s::jsonb
         ORDER BY created_at DESC
         LIMIT 1
@@ -151,11 +153,17 @@ def route_is_qualified(conn, resolved: Any) -> bool:
             QUALIFICATION_GATE_PHASE,
             str(resolved.provider_id or ""),
             str(resolved.model_id or ""),
-            int(resolved.config_version or 0),
             json.dumps([{"suite": QUALIFICATION_SUITE}]),
         ),
     )
     if not row:
+        return False
+    if not qualification_model_configuration_matches(
+        conn,
+        provider_id=str(resolved.provider_id or ""),
+        model_id=str(resolved.model_id or ""),
+        qualification_config_version=int(row.get("config_version") or 0),
+    ):
         return False
     cases = row.get("case_results")
     if isinstance(cases, str):
@@ -174,6 +182,42 @@ def route_is_qualified(conn, resolved: Any) -> bool:
     if not QUALIFICATION_CASES.issubset(passed_cases):
         return False
     return bool(row.get("passed"))
+
+
+def authoring_model_is_qualified(conn, model_id: str) -> bool:
+    """Check a candidate model before assigning the exact authoring route."""
+
+    normalized = str(model_id or "").strip()
+    row = fetch_one(
+        conn,
+        """
+        SELECT p.provider_id, p.api_base, m.model_id, m.model_alias, m.model_name, m.capabilities
+        FROM llm_model_registry m
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE (m.model_id = %s OR m.model_name = %s OR m.model_alias = %s)
+          AND m.status = 'enabled'
+          AND p.status = 'enabled'
+        ORDER BY
+          CASE WHEN m.model_id = %s THEN 0 WHEN m.model_name = %s THEN 1 ELSE 2 END,
+          m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.created_at ASC
+        LIMIT 1
+        """,
+        (normalized, normalized, normalized, normalized, normalized),
+    )
+    if not row:
+        return False
+    capabilities = row.get("capabilities")
+    if isinstance(capabilities, str):
+        capabilities = loads_json(capabilities, [])
+    if not isinstance(capabilities, list) or "chat" not in capabilities:
+        return False
+    try:
+        assert_model_allowed(row.get("model_id"), row.get("model_alias"), row.get("model_name"), where="authoring qualification")
+        assert_api_base_allowed(row.get("api_base"), where="authoring qualification")
+    except ForbiddenModelError:
+        return False
+    resolved = SimpleNamespace(provider_id=row.get("provider_id"), model_id=row.get("model_id"))
+    return route_is_qualified(conn, resolved)
 
 
 def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None) -> dict[str, Any]:

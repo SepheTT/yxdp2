@@ -13,6 +13,7 @@ from app.core.forbidden_models import ForbiddenModelError
 from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
 from app.services.llm_registry_service import (
+    connect_provider_and_discover,
     create_model,
     create_provider,
     get_config_version,
@@ -22,6 +23,8 @@ from app.services.llm_registry_service import (
     set_llm_call_audit_readonly,
     set_model_status,
     set_provider_status,
+    set_scenario_assignments,
+    set_task_routes,
     update_model,
     update_provider,
     upsert_task_route,
@@ -42,6 +45,12 @@ class ProviderCreate(BaseModel):
     display_name: str = ""
     api_base: str
     api_key: str
+
+
+class ProviderConnectRequest(BaseModel):
+    display_name: str = ""
+    api_base: str
+    api_key: str = ""
 
 
 class ProviderUpdate(BaseModel):
@@ -75,6 +84,16 @@ class TaskRouteUpdate(BaseModel):
     model_id: str
     capability: str = "chat"
     description: Optional[str] = None
+
+
+class TaskRoutesBatchUpdate(BaseModel):
+    routes: list[TaskRouteUpdate] = Field(min_length=1, max_length=200)
+
+
+class ScenarioAssignmentsUpdate(BaseModel):
+    daily_chat_model_id: str
+    document_model_id: str
+    authoring_model_id: str
 
 
 class ProviderTestRequest(BaseModel):
@@ -193,6 +212,31 @@ def api_create_provider(
         )
     except ValueError as exc:
         return JSONResponse(status_code=422, content=fail(str(exc), str(exc)))
+    return _response(result)
+
+
+@router.post("/providers/connect")
+def api_connect_provider(
+    payload: ProviderConnectRequest,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+    if_match: Optional[str] = Header(None, alias="If-Match"),
+):
+    _require_tls(request)
+    _require_phase0(conn)
+    _check_etag(conn, if_match)
+    try:
+        result = connect_provider_and_discover(
+            conn,
+            display_name=payload.display_name,
+            api_base=payload.api_base,
+            api_key=payload.api_key,
+            updated_by=current_user.user_id,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        return JSONResponse(status_code=422, content=fail(code, code))
     return _response(result)
 
 
@@ -489,6 +533,42 @@ def api_upsert_task_route(
     _check_etag(conn, if_match)
     try:
         result = upsert_task_route(conn, **payload.model_dump())
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content=fail(str(exc), str(exc)))
+    return _response({**result, **phase0_status(conn)})
+
+
+@router.put("/scenario-assignments")
+def api_set_scenario_assignments(
+    payload: ScenarioAssignmentsUpdate,
+    request: Request,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+    if_match: Optional[str] = Header(None, alias="If-Match"),
+):
+    _require_tls(request)
+    _require_phase0(conn)
+    _check_etag(conn, if_match)
+    try:
+        result = set_scenario_assignments(conn, **payload.model_dump())
+    except ValueError as exc:
+        return JSONResponse(status_code=422, content=fail(str(exc), str(exc)))
+    return _response({**result, **phase0_status(conn)})
+
+
+@router.put("/task-routing/batch")
+def api_set_task_routes(
+    payload: TaskRoutesBatchUpdate,
+    request: Request,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+    if_match: Optional[str] = Header(None, alias="If-Match"),
+):
+    _require_tls(request)
+    _require_phase0(conn)
+    _check_etag(conn, if_match)
+    try:
+        result = set_task_routes(conn, [route.model_dump() for route in payload.routes])
     except ValueError as exc:
         return JSONResponse(status_code=422, content=fail(str(exc), str(exc)))
     return _response({**result, **phase0_status(conn)})

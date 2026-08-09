@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+import httpx
+
 from app.core.config import Settings, get_settings
 from app.core.database import execute, fetch_all, fetch_one
 from app.core.forbidden_models import (
@@ -70,6 +72,21 @@ DEFAULT_AGENT_KB_V2_LEGACY_MODELS = frozenset({
     "deepseek-v4-flash",
 })
 DEFAULT_AGENT_KB_V2_ROUTE_DESCRIPTION = "Default Agent KB answerability v2"
+DOCUMENT_DISTILLATION_ROUTE = "document_distillation_extract"
+GENERAL_CAPABILITY_AUTHORING_ROUTE = "general_capability_authoring_v1"
+PROVIDER_DISCOVERY_MODEL_LIMIT = 200
+PROVIDER_DISCOVERY_RESPONSE_LIMIT_BYTES = 2 * 1024 * 1024
+PROVIDER_DISCOVERY_MANUAL_FALLBACK_ERRORS = frozenset({
+    "provider_discovery_timeout",
+    "provider_discovery_unreachable",
+    "provider_discovery_failed",
+    "provider_discovery_invalid_response",
+    "provider_discovery_response_too_large",
+})
+_NON_CHAT_MODEL_ID_PATTERN = re.compile(
+    r"(?:^|[-_./:])(?:bge|clip|dall-e|embed(?:ding|dings)?|flux|gte|image(?:n)?|moderation|rerank(?:er)?|sdxl|speech|stable-diffusion|tts|whisper)(?:$|[-_./:])",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -170,6 +187,21 @@ def _sanitize_api_base(value: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path.rstrip("/"), "", ""))
 
 
+def _validated_provider_api_base(value: str) -> str:
+    clean = str(value or "").strip().rstrip("/")
+    if not clean:
+        raise ValueError("provider_api_base_required")
+    parsed = urlsplit(clean)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError("provider_api_base_invalid")
+    assert_api_base_allowed(clean, where="provider_api_base")
+    return clean
+
+
+def _is_likely_non_chat_model(model_name: str) -> bool:
+    return bool(_NON_CHAT_MODEL_ID_PATTERN.search(str(model_name or "").strip()))
+
+
 def _bump_config_version(conn) -> int:
     row = fetch_one(
         conn,
@@ -244,10 +276,10 @@ def _capture_exception(exc: Exception) -> None:
         return
 
 
-def _load_config_snapshot(conn, version: int) -> dict[str, Any]:
+def _load_config_snapshot(conn, version: int, *, create_if_current: bool = True) -> dict[str, Any]:
     row = fetch_one(conn, "SELECT snapshot_json FROM llm_config_snapshot WHERE config_version = %s", (version,))
     if not row:
-        if version == get_config_version(conn):
+        if create_if_current and version == get_config_version(conn):
             _write_config_snapshot(conn, version=version)
             row = fetch_one(conn, "SELECT snapshot_json FROM llm_config_snapshot WHERE config_version = %s", (version,))
         if not row:
@@ -258,6 +290,93 @@ def _load_config_snapshot(conn, version: int) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ProviderResolverNotInitialized(f"llm_config_snapshot_invalid:{version}")
     return payload
+
+
+def _qualification_model_identity(provider: dict[str, Any], model: dict[str, Any]) -> dict[str, Any]:
+    """Technical identity covered by a model qualification.
+
+    Global Registry versions also change for unrelated routes and providers. A
+    qualification remains valid across those changes only while the exact
+    provider endpoint/key and callable model configuration are unchanged.
+    """
+
+    return {
+        "provider_id": str(provider.get("provider_id") or ""),
+        "provider_type": str(provider.get("provider_type") or ""),
+        "api_base": str(provider.get("api_base") or "").strip().rstrip("/"),
+        "api_key_cipher": str(provider.get("api_key_cipher") or ""),
+        "api_key_kid": str(provider.get("api_key_kid") or ""),
+        "provider_status": str(provider.get("status") or ""),
+        "model_id": str(model.get("model_id") or ""),
+        "model_name": str(model.get("model_name") or ""),
+        "model_capabilities": sorted(_capability_json(model.get("capabilities"))),
+        "model_status": str(model.get("status") or ""),
+    }
+
+
+def qualification_model_configuration_matches(
+    conn,
+    *,
+    provider_id: str,
+    model_id: str,
+    qualification_config_version: int,
+) -> bool:
+    """Return true only when a qualified provider/model is technically unchanged."""
+
+    try:
+        snapshot = _load_config_snapshot(conn, int(qualification_config_version), create_if_current=False)
+    except (ProviderResolverNotInitialized, TypeError, ValueError):
+        return False
+    snapshot_provider = next(
+        (
+            item
+            for item in snapshot.get("providers", [])
+            if isinstance(item, dict) and str(item.get("provider_id") or "") == provider_id
+        ),
+        None,
+    )
+    snapshot_model = next(
+        (
+            item
+            for item in snapshot.get("models", [])
+            if isinstance(item, dict) and str(item.get("model_id") or "") == model_id
+        ),
+        None,
+    )
+    if not snapshot_provider or not snapshot_model:
+        return False
+    current = fetch_one(
+        conn,
+        """
+        SELECT p.provider_id, p.provider_type, p.api_base, p.api_key_cipher, p.api_key_kid,
+               p.status AS provider_status,
+               m.model_id, m.model_name, m.capabilities, m.status AS model_status
+        FROM llm_model_registry m
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE p.provider_id = %s AND m.model_id = %s
+        """,
+        (provider_id, model_id),
+    )
+    if not current:
+        return False
+    current_provider = {
+        "provider_id": current.get("provider_id"),
+        "provider_type": current.get("provider_type"),
+        "api_base": current.get("api_base"),
+        "api_key_cipher": current.get("api_key_cipher"),
+        "api_key_kid": current.get("api_key_kid"),
+        "status": current.get("provider_status"),
+    }
+    current_model = {
+        "model_id": current.get("model_id"),
+        "model_name": current.get("model_name"),
+        "capabilities": current.get("capabilities"),
+        "status": current.get("model_status"),
+    }
+    return _qualification_model_identity(snapshot_provider, snapshot_model) == _qualification_model_identity(
+        current_provider,
+        current_model,
+    )
 
 
 def _snapshot_model_enabled(model: dict[str, Any], provider: dict[str, Any] | None) -> bool:
@@ -459,7 +578,9 @@ def sync_registry_models_from_settings(conn) -> dict[str, Any]:
                 alias,
                 model_name,
                 model_name,
-                json.dumps(["chat", "reasoning"]),
+                # OpenAI-compatible /models does not declare reasoning support.
+                # Record only the capability the endpoint shape proves.
+                json.dumps(["chat"]),
                 next_sort_order,
             ),
         )
@@ -479,31 +600,43 @@ def ensure_default_agent_kb_v2_task_route(conn) -> dict[str, Any]:
         conn,
         """
         SELECT r.task_name, r.capability, r.model_id, r.description, r.is_bootstrap,
-               m.model_name
+               m.model_name, m.capabilities, m.status AS model_status,
+               p.status AS provider_status
         FROM llm_task_routing r
         JOIN llm_model_registry m ON m.model_id = r.model_id
+        JOIN llm_provider p ON p.provider_id = m.provider_id
         WHERE r.task_name = %s
         """,
         (DEFAULT_AGENT_KB_V2_TASK,),
     )
-    targets = fetch_all(
-        conn,
-        """
-        SELECT m.model_id, m.model_name, m.capabilities
-        FROM llm_model_registry m
-        JOIN llm_provider p ON p.provider_id = m.provider_id
-        WHERE m.model_name = %s
-          AND m.status = 'enabled'
-          AND p.status = 'enabled'
-        ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
-        """,
-        (DEFAULT_AGENT_KB_V2_MODEL,),
+    existing_is_active_target = bool(
+        existing
+        and str(existing.get("model_name") or "") == DEFAULT_AGENT_KB_V2_MODEL
+        and str(existing.get("model_status") or "") == "enabled"
+        and str(existing.get("provider_status") or "") == "enabled"
+        and "chat" in _capability_json(existing.get("capabilities"))
     )
-    chat_targets = [
-        row
-        for row in targets
-        if "chat" in _capability_json(row.get("capabilities"))
-    ]
+    if existing_is_active_target:
+        chat_targets = [existing]
+    else:
+        targets = fetch_all(
+            conn,
+            """
+            SELECT m.model_id, m.model_name, m.capabilities
+            FROM llm_model_registry m
+            JOIN llm_provider p ON p.provider_id = m.provider_id
+            WHERE m.model_name = %s
+              AND m.status = 'enabled'
+              AND p.status = 'enabled'
+            ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
+            """,
+            (DEFAULT_AGENT_KB_V2_MODEL,),
+        )
+        chat_targets = [
+            row
+            for row in targets
+            if "chat" in _capability_json(row.get("capabilities"))
+        ]
     if not chat_targets:
         raise RuntimeError("default_agent_kb_v2_model_unavailable")
     if len(chat_targets) != 1:
@@ -517,7 +650,7 @@ def ensure_default_agent_kb_v2_task_route(conn) -> dict[str, Any]:
             raise RuntimeError("default_agent_kb_v2_route_conflict")
         existing_model_id = str(existing.get("model_id") or "")
         existing_model_name = str(existing.get("model_name") or "")
-        if existing_model_id == target_model_id:
+        if existing_model_id == target_model_id and not bool(existing.get("is_bootstrap")):
             return {
                 "task_name": DEFAULT_AGENT_KB_V2_TASK,
                 "model_id": target_model_id,
@@ -525,7 +658,7 @@ def ensure_default_agent_kb_v2_task_route(conn) -> dict[str, Any]:
                 "changed": False,
                 "global_config_version": get_config_version(conn),
             }
-        if existing_model_name not in DEFAULT_AGENT_KB_V2_LEGACY_MODELS:
+        if existing_model_id != target_model_id and existing_model_name not in DEFAULT_AGENT_KB_V2_LEGACY_MODELS:
             raise RuntimeError("default_agent_kb_v2_route_conflict")
 
     route_result = upsert_task_route(
@@ -1155,14 +1288,41 @@ def phase0_status(conn) -> dict[str, Any]:
 def list_registry(conn) -> dict[str, Any]:
     forced_row = fetch_one(conn, "SELECT registry_forced_disabled FROM llm_config_version WHERE singleton = true")
     settings = get_settings()
+    models = fetch_all(conn, "SELECT model_id, provider_id, model_alias, model_name, display_name, capabilities, status, is_default_chat, is_bootstrap, sort_order, created_at, updated_at FROM llm_model_registry ORDER BY sort_order, model_alias")
+    qualification_candidates = fetch_all(
+        conn,
+        """
+        SELECT DISTINCT model_id
+        FROM llm_capability_health
+        WHERE gate_phase = 'manual'
+          AND case_results @> '[{"suite":"general_authoring_v1"}]'::jsonb
+        """,
+    )
+    from app.services.general_authoring_session_service import authoring_model_is_qualified
+
+    authoring_qualified_model_ids = [
+        str(row.get("model_id") or "")
+        for row in qualification_candidates
+        if row.get("model_id") and authoring_model_is_qualified(conn, str(row["model_id"]))
+    ]
     return {
         "global_config_version": get_config_version(conn),
         "model_registry_enabled": settings.model_registry_enabled,
         "effective_model_registry_mode": effective_model_registry_mode(conn, settings),
         "registry_forced_disabled": bool(forced_row and forced_row.get("registry_forced_disabled")),
         "providers": fetch_all(conn, "SELECT provider_id, provider_name, display_name, provider_type, api_base, api_key_kid, status, is_bootstrap, created_at, updated_at FROM llm_provider ORDER BY provider_name"),
-        "models": fetch_all(conn, "SELECT model_id, provider_id, model_alias, model_name, display_name, capabilities, status, is_default_chat, is_bootstrap, sort_order, created_at, updated_at FROM llm_model_registry ORDER BY sort_order, model_alias"),
+        "models": models,
+        "authoring_qualified_model_ids": authoring_qualified_model_ids,
         "task_routing": fetch_all(conn, "SELECT task_name, capability, model_id, description, is_bootstrap, created_at, updated_at FROM llm_task_routing ORDER BY task_name"),
+        "model_health": fetch_all(
+            conn,
+            """
+            SELECT DISTINCT ON (model_id)
+              model_id, provider_id, passed, gate_phase, case_results, created_at
+            FROM llm_capability_health
+            ORDER BY model_id, created_at DESC
+            """,
+        ),
     }
 
 
@@ -1195,6 +1355,160 @@ def create_provider(conn, *, provider_name: str, display_name: str, api_base: st
     return {"provider_id": provider_id, "global_config_version": version, **key_status_payload()}
 
 
+def _discover_openai_compatible_models(*, api_base: str, api_key: str) -> tuple[list[str], bool]:
+    headers = {"Accept": "application/json"}
+    if api_key.strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+    try:
+        with httpx.Client(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+            with client.stream("GET", f"{api_base.rstrip('/')}/models", headers=headers) as response:
+                if response.status_code in {401, 403}:
+                    raise ValueError("provider_credentials_rejected")
+                if response.status_code == 404:
+                    return [], False
+                if response.status_code >= 400:
+                    raise ValueError("provider_discovery_failed")
+                body = bytearray()
+                for chunk in response.iter_bytes():
+                    body.extend(chunk)
+                    if len(body) > PROVIDER_DISCOVERY_RESPONSE_LIMIT_BYTES:
+                        raise ValueError("provider_discovery_response_too_large")
+    except httpx.TimeoutException as exc:
+        raise ValueError("provider_discovery_timeout") from exc
+    except httpx.HTTPError as exc:
+        raise ValueError("provider_discovery_unreachable") from exc
+
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError("provider_discovery_invalid_response") from exc
+    raw_models = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(raw_models, list):
+        raise ValueError("provider_discovery_invalid_response")
+    model_names = _ordered_unique([
+        str(item.get("id") or "").strip()
+        for item in raw_models
+        if isinstance(item, dict)
+    ])
+    return model_names[:PROVIDER_DISCOVERY_MODEL_LIMIT], len(model_names) > PROVIDER_DISCOVERY_MODEL_LIMIT
+
+
+def connect_provider_and_discover(
+    conn,
+    *,
+    display_name: str,
+    api_base: str,
+    api_key: str = "",
+    updated_by: str | None = None,
+) -> dict[str, Any]:
+    """Connect one OpenAI-compatible service and persist its discovered models atomically."""
+    clean_api_base = _validated_provider_api_base(api_base)
+    discovery_warning: str | None = None
+    try:
+        discovered_names, truncated = _discover_openai_compatible_models(
+            api_base=clean_api_base,
+            api_key=api_key,
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code not in PROVIDER_DISCOVERY_MANUAL_FALLBACK_ERRORS:
+            raise
+        # Many private OpenAI-compatible gateways support chat completions but
+        # intentionally omit /models. Preserve a manual-registration path while
+        # still surfacing why automatic discovery was unavailable.
+        discovered_names, truncated = [], False
+        discovery_warning = code
+
+    allowed_names: list[str] = []
+    forbidden_names: list[str] = []
+    ignored_non_chat_names: list[str] = []
+    for model_name in discovered_names:
+        if _is_likely_non_chat_model(model_name):
+            ignored_non_chat_names.append(model_name)
+            continue
+        try:
+            assert_model_allowed(model_name, where="connect_provider_and_discover(discovered_model)")
+        except ForbiddenModelError:
+            forbidden_names.append(model_name)
+            continue
+        allowed_names.append(model_name)
+
+    provider_id = f"llmp_{uuid.uuid4().hex}"
+    provider_name = f"provider_{uuid.uuid4().hex[:12]}"
+    key_manager = get_key_manager()
+    execute(
+        conn,
+        """
+        INSERT INTO llm_provider (
+          provider_id, provider_name, display_name, provider_type, api_base,
+          api_key_cipher, api_key_kid, status, is_bootstrap, created_at, updated_at
+        )
+        VALUES (%s, %s, %s, 'openai_compatible', %s, %s, %s, 'enabled', false, now(), now())
+        """,
+        (
+            provider_id,
+            provider_name,
+            display_name.strip() or "自定义模型服务",
+            clean_api_base,
+            key_manager.encrypt(api_key),
+            key_manager.current_kid,
+        ),
+    )
+
+    existing_aliases = {
+        str(row.get("model_alias") or "")
+        for row in fetch_all(conn, "SELECT model_alias FROM llm_model_registry")
+    }
+    next_sort_row = fetch_one(conn, "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_sort_order FROM llm_model_registry")
+    next_sort_order = int((next_sort_row or {}).get("next_sort_order") or 0)
+    created_models: list[dict[str, str]] = []
+    for index, model_name in enumerate(allowed_names):
+        base_alias = _alias_from_model_name(model_name)
+        alias = base_alias
+        suffix = 2
+        while alias in existing_aliases:
+            suffix_text = f"-{suffix}"
+            alias = f"{base_alias[:128 - len(suffix_text)]}{suffix_text}"
+            suffix += 1
+        existing_aliases.add(alias)
+        model_id = f"llmm_{uuid.uuid4().hex}"
+        execute(
+            conn,
+            """
+            INSERT INTO llm_model_registry (
+              model_id, provider_id, model_alias, model_name, display_name, capabilities,
+              status, is_default_chat, is_bootstrap, sort_order, created_at, updated_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s::jsonb, 'enabled', false, false, %s, now(), now())
+            """,
+            (
+                model_id,
+                provider_id,
+                alias,
+                model_name,
+                model_name,
+                json.dumps(["chat"]),
+                next_sort_order + index,
+            ),
+        )
+        created_models.append({"model_id": model_id, "model_name": model_name, "model_alias": alias})
+
+    version = _bump_config_version(conn)
+    _after_config_write(conn, version)
+    return {
+        "provider_id": provider_id,
+        "discovered_models": created_models,
+        "discovered_model_count": len(created_models),
+        "forbidden_model_count": len(forbidden_names),
+        "ignored_non_chat_model_count": len(ignored_non_chat_names),
+        "manual_model_required": not created_models,
+        "discovery_warning": discovery_warning,
+        "truncated": truncated,
+        "global_config_version": version,
+        **key_status_payload(),
+    }
+
+
 def update_provider(conn, provider_id: str, *, display_name: str | None = None, api_base: str | None = None, api_key: str | None = None, status: str | None = None) -> dict[str, Any]:
     current = fetch_one(conn, "SELECT * FROM llm_provider WHERE provider_id = %s", (provider_id,))
     if not current:
@@ -1202,7 +1516,7 @@ def update_provider(conn, provider_id: str, *, display_name: str | None = None, 
     if status and status not in STATUSES:
         raise ValueError("provider_status_invalid")
     if api_base is not None:
-        assert_api_base_allowed(api_base, where="update_provider")
+        api_base = _validated_provider_api_base(api_base)
     key_manager = get_key_manager()
     execute(
         conn,
@@ -1422,10 +1736,104 @@ def set_model_status(conn, model_id: str, *, status: str, fallback_default_model
 def upsert_task_route(conn, *, task_name: str, model_id: str, capability: str = "chat", description: str | None = None) -> dict[str, Any]:
     if capability not in CAPABILITIES:
         raise ValueError("capability_invalid")
-    model = fetch_one(conn, "SELECT model_id FROM llm_model_registry WHERE model_id = %s AND status != 'archived'", (model_id,))
-    if not model:
-        raise ValueError("model_not_found")
-    _assert_registry_model_allowed(conn, model_id, where=f"upsert_task_route(task={task_name!r})")
+    _require_active_model(
+        conn,
+        model_id,
+        capability=capability,
+        where=f"upsert_task_route(task={task_name!r})",
+    )
+    if task_name == DEFAULT_AGENT_KB_V2_TASK:
+        _require_default_agent_kb_v2_model(conn, model_id)
+    if task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
+        _require_authoring_model_qualified(conn, model_id)
+    _upsert_task_route_without_version(
+        conn,
+        task_name=task_name,
+        model_id=model_id,
+        capability=capability,
+        description=description,
+    )
+    version = _bump_config_version(conn)
+    _after_config_write(conn, version)
+    return {"task_name": task_name, "global_config_version": version}
+
+
+def set_task_routes(conn, routes: list[dict[str, Any]]) -> dict[str, Any]:
+    if not routes:
+        raise ValueError("task_routes_required")
+    task_names = [str(route.get("task_name") or "").strip() for route in routes]
+    if not all(task_names) or len(task_names) != len(set(task_names)):
+        raise ValueError("task_routes_duplicate_or_empty")
+    for route, task_name in zip(routes, task_names):
+        capability = str(route.get("capability") or "chat")
+        if capability not in CAPABILITIES:
+            raise ValueError("capability_invalid")
+        _require_active_model(
+            conn,
+            str(route.get("model_id") or ""),
+            capability=capability,
+            where=f"set_task_routes(task={task_name!r})",
+        )
+        if task_name == DEFAULT_AGENT_KB_V2_TASK:
+            _require_default_agent_kb_v2_model(conn, str(route.get("model_id") or ""))
+        if task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
+            _require_authoring_model_qualified(conn, str(route.get("model_id") or ""))
+    for route, task_name in zip(routes, task_names):
+        _upsert_task_route_without_version(
+            conn,
+            task_name=task_name,
+            model_id=str(route.get("model_id") or ""),
+            capability=str(route.get("capability") or "chat"),
+            description=route.get("description"),
+        )
+    version = _bump_config_version(conn)
+    _after_config_write(conn, version)
+    return {"task_names": task_names, "updated_count": len(task_names), "global_config_version": version}
+
+
+def _require_active_model(conn, model_id: str, *, capability: str = "chat", where: str) -> None:
+    row = fetch_one(
+        conn,
+        """
+        SELECT m.model_id, m.capabilities
+        FROM llm_model_registry m
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE m.model_id = %s AND m.status = 'enabled' AND p.status = 'enabled'
+        """,
+        (model_id,),
+    )
+    if not row:
+        raise ValueError("model_not_active")
+    if capability not in _capability_json(row.get("capabilities")):
+        raise ValueError("model_capability_not_supported")
+    _assert_registry_model_allowed(conn, model_id, where=where)
+
+
+def _require_authoring_model_qualified(conn, model_id: str) -> None:
+    from app.services.general_authoring_session_service import authoring_model_is_qualified
+
+    if not authoring_model_is_qualified(conn, model_id):
+        raise ValueError("authoring_model_unqualified")
+
+
+def _require_default_agent_kb_v2_model(conn, model_id: str) -> None:
+    row = fetch_one(
+        conn,
+        "SELECT model_name FROM llm_model_registry WHERE model_id = %s",
+        (model_id,),
+    )
+    if not row or str(row.get("model_name") or "") != DEFAULT_AGENT_KB_V2_MODEL:
+        raise ValueError("default_agent_kb_v2_model_required")
+
+
+def _upsert_task_route_without_version(
+    conn,
+    *,
+    task_name: str,
+    model_id: str,
+    capability: str = "chat",
+    description: str | None = None,
+) -> None:
     execute(
         conn,
         """
@@ -1440,6 +1848,76 @@ def upsert_task_route(conn, *, task_name: str, model_id: str, capability: str = 
         """,
         (task_name, capability, model_id, description),
     )
+
+
+def _current_scenario_assignments(conn) -> dict[str, str]:
+    default_row = fetch_one(
+        conn,
+        "SELECT model_id FROM llm_model_registry WHERE is_default_chat = true ORDER BY updated_at DESC LIMIT 1",
+    )
+    daily_model_id = str((default_row or {}).get("model_id") or "")
+    route_rows = fetch_all(
+        conn,
+        """
+        SELECT task_name, model_id
+        FROM llm_task_routing
+        WHERE task_name IN (%s, %s)
+        """,
+        (DOCUMENT_DISTILLATION_ROUTE, GENERAL_CAPABILITY_AUTHORING_ROUTE),
+    )
+    routes = {str(row.get("task_name") or ""): str(row.get("model_id") or "") for row in route_rows}
+    return {
+        "daily_chat_model_id": daily_model_id,
+        "document_model_id": routes.get(DOCUMENT_DISTILLATION_ROUTE) or daily_model_id,
+        "authoring_model_id": routes.get(GENERAL_CAPABILITY_AUTHORING_ROUTE) or daily_model_id,
+    }
+
+
+def set_scenario_assignments(
+    conn,
+    *,
+    daily_chat_model_id: str,
+    document_model_id: str,
+    authoring_model_id: str,
+) -> dict[str, Any]:
+    assignments = {
+        "daily_chat_model_id": daily_chat_model_id,
+        "document_model_id": document_model_id,
+        "authoring_model_id": authoring_model_id,
+    }
+    current = _current_scenario_assignments(conn)
+    changed_fields = [field_name for field_name, model_id in assignments.items() if current.get(field_name) != model_id]
+    for field_name, model_id in assignments.items():
+        if field_name not in changed_fields:
+            _assert_registry_model_allowed(conn, model_id, where=f"set_scenario_assignments({field_name}, unchanged)")
+    if not changed_fields:
+        return {**assignments, "changed_fields": [], "global_config_version": get_config_version(conn)}
+
+    for field_name in changed_fields:
+        model_id = assignments[field_name]
+        _require_active_model(conn, model_id, where=f"set_scenario_assignments({field_name})")
+    if "authoring_model_id" in changed_fields:
+        _require_authoring_model_qualified(conn, authoring_model_id)
+
+    daily_changed = "daily_chat_model_id" in changed_fields
+    if daily_changed:
+        _promote_default_model_without_version(conn, daily_chat_model_id)
+        _sync_bootstrap_task_routes_without_version(conn, daily_chat_model_id)
+    if daily_changed or "document_model_id" in changed_fields:
+        _upsert_task_route_without_version(
+            conn,
+            task_name=DOCUMENT_DISTILLATION_ROUTE,
+            model_id=document_model_id,
+            description="文档整理与提取",
+        )
+    if daily_changed or "authoring_model_id" in changed_fields:
+        _upsert_task_route_without_version(
+            conn,
+            task_name=GENERAL_CAPABILITY_AUTHORING_ROUTE,
+            model_id=authoring_model_id,
+            description="智能能力制作",
+        )
+    ensure_exactly_one_active_default(conn)
     version = _bump_config_version(conn)
     _after_config_write(conn, version)
-    return {"task_name": task_name, "global_config_version": version}
+    return {**assignments, "changed_fields": changed_fields, "global_config_version": version}
