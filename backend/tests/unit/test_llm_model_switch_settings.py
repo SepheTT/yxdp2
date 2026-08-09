@@ -14,14 +14,14 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestLlmModelSwitchSettings(unittest.TestCase):
-    def test_default_agent_kb_v2_flag_defaults_off(self):
+    def test_released_default_agent_kb_v2_flag_defaults_on(self):
         from app.core import config as config_mod
 
         previous = os.environ.pop("FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2", None)
         try:
             with patch.object(config_mod, "_load_env_file"):
                 config_mod.reset_runtime_caches()
-                self.assertFalse(
+                self.assertTrue(
                     config_mod.get_settings().feature_default_agent_kb_grounding_v2
                 )
         finally:

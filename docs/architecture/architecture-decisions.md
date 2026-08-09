@@ -247,13 +247,13 @@ Runtime Matrix 未通过审核，不得开始 Agent Projection API 编码。
 
 ## D-11 Feature Flag、监控与回滚
 
-服务器权威 flags，默认关闭：
+服务器权威 flags 按发布状态设置默认值：
 
 ```text
-feature_agent_catalog_v1
-feature_agent_workspace_v1
-feature_execution_view_v1
-feature_work_context_v1
+feature_agent_catalog_v1 = true       # Phase 2 Catalog/Detail 已完整发布
+feature_agent_workspace_v1 = false    # 尚无生产消费方
+feature_execution_view_v1 = false     # 尚无生产消费方
+feature_work_context_v1 = false       # 尚无生产消费方
 ```
 
 要求：
@@ -261,7 +261,7 @@ feature_work_context_v1
 - 后端 API fail-closed：关闭时返回 404/feature_disabled；
 - 前端只读取服务器 features 响应，不维护独立默认开启值；
 - 前端取不到 flag 时按逐项失败策略回退；`feature_agent_catalog_v1` 只保护 Agent Detail/API，不再切换 Sidebar 能力总入口，也不得隐藏普通 Skills；
-- 测试环境先开，生产先使用用户 allowlist，再全量；
+- 未完成能力继续按测试环境、allowlist、全量发布的顺序推进；已完整发布能力不得因漏配重新隐藏；
 - 旧 `/my-skills`、`/skills/...`、`/skill-runs` 路由始终作为回退入口。
 
 初始回滚门槛：
