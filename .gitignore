@@ -53,6 +53,7 @@ storage/bundles/
 storage/skill-snapshots/
 storage/skill-bundles/
 storage/qc_runs/
+storage/document-ir/
 !storage/uploads/.gitkeep
 !storage/parsed/.gitkeep
 !storage/reports/.gitkeep
@@ -78,6 +79,7 @@ infra/redis/
 .agents/
 .claude/
 .deploy/
+.superpowers/
 .cowork/tempbridge.md
 
 # Local hospital/offline hotfix packages and evidence reports
