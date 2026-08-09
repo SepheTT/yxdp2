@@ -217,6 +217,11 @@ def _plan(
                         "candidate_id": row["candidate_id"],
                         "target_result_id": row["target_result_id"],
                         "objective_text": row["objective_text"],
+                        # Public document-distillation responses intentionally
+                        # strip the internal ``claim_text`` key.  Preserve a
+                        # display-safe projection so the merge UI can show what
+                        # a reviewer is actually choosing between.
+                        "statement_text": row["item"].get("claim_text"),
                         "claim_text": row["item"].get("claim_text"),
                         "page_numbers": row["item"].get("page_numbers") or [],
                     }

@@ -284,6 +284,37 @@ class LibraryProjectionApiTests(unittest.TestCase):
             "target_merge_conflict_selection_invalid", duplicated.json()["detail"]["code"]
         )
 
+    def test_merge_preview_keeps_display_text_without_exposing_internal_claim_key(self) -> None:
+        conn = MagicMock()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        preview_result = {
+            "merge_hash": "sha256:merge",
+            "conflict_groups": [
+                {
+                    "conflict_group_id": "conflict_abc",
+                    "candidates": [
+                        {
+                            "candidate_id": "cand_1",
+                            "claim_text": "内部字段会被脱敏",
+                            "statement_text": "妊娠期避免丙戊酸。",
+                        }
+                    ],
+                }
+            ],
+        }
+        with patch.object(api, "get_conn", return_value=ctx), patch.object(
+            api, "preview_target_merge", return_value=preview_result
+        ):
+            response = _client().post(
+                "/api/v1/document-distillation/documents/doc-1/target-merge/preview",
+                json={"target_result_ids": ["result-1"]},
+            )
+        self.assertEqual(200, response.status_code, response.text)
+        candidate = response.json()["data"]["conflict_groups"][0]["candidates"][0]
+        self.assertEqual("妊娠期避免丙戊酸。", candidate["statement_text"])
+        self.assertNotIn("claim_text", candidate)
+
     def test_activity_summary_is_read_only_and_counts_unfinished_tasks(self) -> None:
         """The chip counts *tasks*, matching what the queue lists.
 

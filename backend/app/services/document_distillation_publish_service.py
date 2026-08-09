@@ -302,17 +302,20 @@ def _targeted_source_ref_valid(
     )
     if block:
         return True
-    # Structural scope blocks retain the original page block in document_block_id.
+    # Structural scope refs retain the original page block's ``block_id`` in
+    # ``document_block_id``.  The database also has a different, internal
+    # ``document_block_id`` column, so comparing the artifact value with that
+    # column rejects otherwise valid paragraph evidence.
     document_block_id = str(ref.get("document_block_id") or "")
     if document_block_id:
-        return bool(
-            fetch_one(
-                conn,
-                """SELECT document_block_id FROM document_blocks
-                   WHERE parse_run_id=%s AND document_block_id=%s""",
-                (parse_run_id, document_block_id),
-            )
+        block = fetch_one(
+            conn,
+            """SELECT block_id FROM document_blocks
+               WHERE parse_run_id=%s AND block_id=%s""",
+            (parse_run_id, document_block_id),
         )
+        if block:
+            return True
     # Older scope artifacts only have paragraph identity. Require an indexed source row.
     from app.retrieval.pg_fts import get_retrieval_chunks_table
 
