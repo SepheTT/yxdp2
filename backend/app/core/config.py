@@ -135,7 +135,8 @@ class Settings:
     cors_allow_origins: tuple[str, ...]
     cors_allow_origin_regex: str
     debug_override_token: str
-    # PR1: Feature flags (all default OFF)
+    # Capability defaults follow release status: completed user capabilities
+    # default ON, while reserved or dependency-bound capabilities stay OFF.
     feature_skill_profile_router: bool
     feature_general_engine: bool
     # V2 declarative runner takeover (default OFF). When enabled, only the
@@ -169,7 +170,8 @@ class Settings:
     feature_selected_skill_snapshot_v1: bool
     feature_retry_inherit_snapshot: bool
     # general_workflow_v2 (nodes, editor, test, publish and every run entry).
-    # Default OFF: V2 and unknown formats fail closed and never fall back to V1.
+    # Released default ON. An explicit OFF or unknown frontend state still fails
+    # closed, and V2/unknown formats never fall back to V1.
     feature_general_workflow_v2: bool
     admin_token: str
     skill_market_github_sources: str
@@ -637,8 +639,8 @@ def _get_settings_cached() -> Settings:
         ),
         feature_product_registry_v1=os.getenv("FEATURE_PRODUCT_REGISTRY_V1", "true").lower() in {"1", "true", "yes", "on"},
         feature_product_registry_llm_intent=os.getenv("FEATURE_PRODUCT_REGISTRY_LLM_INTENT", "false").lower() in {"1", "true", "yes", "on"},
-        feature_product_shell_v1=os.getenv("FEATURE_PRODUCT_SHELL_V1", "false").lower() in {"1", "true", "yes", "on"},
-        feature_agent_catalog_v1=os.getenv("FEATURE_AGENT_CATALOG_V1", "false").lower() in {"1", "true", "yes", "on"},
+        feature_product_shell_v1=os.getenv("FEATURE_PRODUCT_SHELL_V1", "true").lower() in {"1", "true", "yes", "on"},
+        feature_agent_catalog_v1=os.getenv("FEATURE_AGENT_CATALOG_V1", "true").lower() in {"1", "true", "yes", "on"},
         feature_agent_workspace_v1=os.getenv("FEATURE_AGENT_WORKSPACE_V1", "false").lower() in {"1", "true", "yes", "on"},
         feature_execution_view_v1=os.getenv("FEATURE_EXECUTION_VIEW_V1", "false").lower() in {"1", "true", "yes", "on"},
         feature_work_context_v1=os.getenv("FEATURE_WORK_CONTEXT_V1", "false").lower() in {"1", "true", "yes", "on"},
@@ -647,7 +649,7 @@ def _get_settings_cached() -> Settings:
         feature_launch_contract_v2_infer=os.getenv("FEATURE_LAUNCH_CONTRACT_V2_INFER", "false").lower() in {"1", "true", "yes", "on"},
         feature_selected_skill_snapshot_v1=os.getenv("FEATURE_SELECTED_SKILL_SNAPSHOT_V1", "false").lower() in {"1", "true", "yes", "on"},
         feature_retry_inherit_snapshot=os.getenv("FEATURE_RETRY_INHERIT_SNAPSHOT", "false").lower() in {"1", "true", "yes", "on"},
-        feature_general_workflow_v2=os.getenv("FEATURE_GENERAL_WORKFLOW_V2", "false").lower() in {"1", "true", "yes", "on"},
+        feature_general_workflow_v2=os.getenv("FEATURE_GENERAL_WORKFLOW_V2", "true").lower() in {"1", "true", "yes", "on"},
         admin_token=os.getenv("ADMIN_TOKEN", "").strip(),
         skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),
         github_token=os.getenv("GITHUB_TOKEN", "").strip(),
@@ -665,11 +667,11 @@ def _get_settings_cached() -> Settings:
         im_report_strict_mode=os.getenv("IM_REPORT_STRICT_MODE", "true").lower() in {"1", "true", "yes", "on"},
         feature_chat=os.getenv("FEATURE_CHAT", "false").lower() in {"1", "true", "yes", "on"},
         feature_chat_artifacts=os.getenv("FEATURE_CHAT_ARTIFACTS", "true").lower() in {"1", "true", "yes", "on"},
-        feature_default_agent_chat=os.getenv("FEATURE_DEFAULT_AGENT_CHAT", "false").lower() in {"1", "true", "yes", "on"},
-        feature_default_agent_preflight=os.getenv("FEATURE_DEFAULT_AGENT_PREFLIGHT", "false").lower() in {"1", "true", "yes", "on"},
+        feature_default_agent_chat=os.getenv("FEATURE_DEFAULT_AGENT_CHAT", "true").lower() in {"1", "true", "yes", "on"},
+        feature_default_agent_preflight=os.getenv("FEATURE_DEFAULT_AGENT_PREFLIGHT", "true").lower() in {"1", "true", "yes", "on"},
         feature_default_agent_kb_grounding_v2=_parse_bool_env(
             "FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2",
-            False,
+            True,
         ),
         chat_orchestration_v2=os.getenv("CHAT_ORCHESTRATION_V2", "true").lower() in {"1", "true", "yes", "on"},
         chat_max_history_messages=int(os.getenv("CHAT_MAX_HISTORY_MESSAGES", "20")),

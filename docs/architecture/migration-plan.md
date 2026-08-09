@@ -2,7 +2,7 @@
 
 > Canonical decisions: [`architecture-decisions.md`](./architecture-decisions.md)
 
-**当前实施状态（2026-07-20）：** Phase 0、Phase 1 已完成；Phase 2 Catalog/Detail 已合并至 `main@4930a4dd7d5109358d7d24d6770447a207f7be0a`，仍在默认关闭的产品门禁之后。PPI 业务启用必须另行完成结果/证据语义验收、产品与药师确认并显式启用 Profile。Phase 3–7 是按真实需求触发的后续队列，不是宣告 UI/UX 核心完成前必须连续开发的剩余阶段。
+**当前实施状态（2026-08-09）：** Phase 0、Phase 1 已完成；Phase 2 Catalog/Detail 已合并并完成发布验收，因此 `feature_agent_catalog_v1` 默认开启。PPI 业务启用仍必须另行完成结果/证据语义验收、产品与药师确认并显式启用 Profile。Phase 3–7 是按真实需求触发的后续队列；尚无生产消费方的 Workspace、Execution View、Work Context 继续默认关闭。
 
 ## 1. 总原则
 

@@ -1,8 +1,9 @@
 """FEATURE_GENERAL_WORKFLOW_V2 default, projection and fail-closed dispatch.
 
-The flag must default OFF, appear in the audited ``/features`` projection, and
-gate every V2 entry.  Neither a V2 definition nor an unknown format may ever be
-handed to a V1 executor.
+The released backend capability defaults ON and appears in the audited
+``/features`` projection.  An explicit OFF still gates every V2 entry, and
+neither a V2 definition nor an unknown format may ever be handed to a V1
+executor.
 """
 
 from __future__ import annotations
@@ -50,8 +51,8 @@ def _v2_version() -> dict:
 
 
 class TestFlagDefault(unittest.TestCase):
-    def test_default_off(self) -> None:
-        self.assertFalse(_settings({}).feature_general_workflow_v2)
+    def test_released_workflow_defaults_on(self) -> None:
+        self.assertTrue(_settings({}).feature_general_workflow_v2)
 
     def test_env_on(self) -> None:
         self.assertTrue(_settings({"FEATURE_GENERAL_WORKFLOW_V2": "true"}).feature_general_workflow_v2)

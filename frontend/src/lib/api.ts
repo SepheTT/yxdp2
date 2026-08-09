@@ -7174,6 +7174,8 @@ export type FeatureFlags = {
   chat: boolean;
   chat_artifacts: boolean;
   default_agent_chat: boolean;
+  default_agent_preflight: boolean;
+  default_agent_kb_grounding_v2: boolean;
   mcp: boolean;
   skill_studio: boolean;
   studio_max_files: number;
@@ -7204,6 +7206,8 @@ const DEFAULT_FLAGS: FeatureFlags = {
   chat: AUDITED_FLAG_DEFAULTS.chat as boolean,
   chat_artifacts: AUDITED_FLAG_DEFAULTS.chat_artifacts as boolean,
   default_agent_chat: AUDITED_FLAG_DEFAULTS.default_agent_chat as boolean,
+  default_agent_preflight: AUDITED_FLAG_DEFAULTS.default_agent_preflight as boolean,
+  default_agent_kb_grounding_v2: AUDITED_FLAG_DEFAULTS.default_agent_kb_grounding_v2 as boolean,
   mcp: AUDITED_FLAG_DEFAULTS.mcp as boolean,
   skill_studio: AUDITED_FLAG_DEFAULTS.skill_studio as boolean,
   studio_max_files: 8,
