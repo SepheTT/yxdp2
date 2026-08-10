@@ -30,6 +30,12 @@ class DockerCliArchitecturePackagingTests(unittest.TestCase):
                 self.assertNotIn("prepare_docker_cli", content)
                 self.assertNotIn("docker-cli-bin", content)
 
+    def test_offline_build_disables_provenance_for_saveable_images(self) -> None:
+        build = _read("scripts/build.sh")
+        # Docker on an ARM builder otherwise stores an attested manifest list;
+        # docker save then cannot produce the single-architecture offline tar.
+        self.assertEqual(build.count("--provenance=false"), 7)
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
