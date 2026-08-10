@@ -36,6 +36,15 @@ class DockerCliArchitecturePackagingTests(unittest.TestCase):
         # docker save then cannot produce the single-architecture offline tar.
         self.assertEqual(build.count("--provenance=false"), 7)
 
+    def test_offline_build_selects_one_target_platform_for_every_saved_image(self) -> None:
+        build = _read("scripts/build.sh")
+        self.assertIn(
+            'OFFLINE_IMAGE_PLATFORM="${OFFLINE_IMAGE_PLATFORM:-${DOCKER_DEFAULT_PLATFORM:-linux/amd64}}"',
+            build,
+        )
+        self.assertEqual(build.count('--platform "$OFFLINE_IMAGE_PLATFORM"'), 8)
+        self.assertIn('docker pull --platform "$OFFLINE_IMAGE_PLATFORM" "$img"', build)
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

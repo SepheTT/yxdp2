@@ -29,6 +29,10 @@ TMPDIR_BUILD=""
 RERANKER_MODEL_REPO="${RERANKER_MODEL_REPO:-BAAI/bge-reranker-v2-m3}"
 RERANKER_MODEL_LOCAL_PATH="${RERANKER_MODEL_LOCAL_PATH:-/opt/medai/models/bge-reranker-v2-m3}"
 PREFETCH_RERANKER_MODEL="${PREFETCH_RERANKER_MODEL:-1}"
+# Hospital delivery targets the x86_64 cdai214 host.  Docker's implicit
+# default does not apply to `docker pull`, so keep every saved image on one
+# explicitly selected platform when building on a different host architecture.
+OFFLINE_IMAGE_PLATFORM="${OFFLINE_IMAGE_PLATFORM:-${DOCKER_DEFAULT_PLATFORM:-linux/amd64}}"
 
 # ---------------------------------------------------------------------------
 # 日志工具
@@ -109,11 +113,7 @@ print(f'  npm:    {len(DEFAULT_NPM_PACKAGES)} packages')
   cp "$ROOT_DIR/backend/Dockerfile.sandbox" "$sr_dir/"
 
   log "构建 skill-runtime:latest..."
-  local -a platform_args=()
-  if [[ -n "${SKILL_RUNTIME_PLATFORM:-}" ]]; then
-    platform_args+=(--platform "$SKILL_RUNTIME_PLATFORM")
-  fi
-  docker build --provenance=false "${platform_args[@]}" -f "$sr_dir/Dockerfile.sandbox" -t "skill-runtime:latest" "$sr_dir"
+  docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -f "$sr_dir/Dockerfile.sandbox" -t "skill-runtime:latest" "$sr_dir"
   rm -rf "$sr_dir"
   log "skill-runtime:latest 构建完成"
 }
@@ -135,33 +135,33 @@ build_images() {
 
   # --- 6 个独立镜像 ---
   log "构建 medai-backend:$tag ..."
-  docker build --provenance=false "${reranker_build_args[@]}" -t "medai-backend:$tag" -f "$ROOT_DIR/backend/Dockerfile" "$ROOT_DIR/backend"
+  docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" "${reranker_build_args[@]}" -t "medai-backend:$tag" -f "$ROOT_DIR/backend/Dockerfile" "$ROOT_DIR/backend"
 
   log "构建 medai-worker:$tag ..."
-  docker build --provenance=false "${reranker_build_args[@]}" -t "medai-worker:$tag" -f "$ROOT_DIR/backend/Dockerfile.worker" "$ROOT_DIR/backend"
+  docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" "${reranker_build_args[@]}" -t "medai-worker:$tag" -f "$ROOT_DIR/backend/Dockerfile.worker" "$ROOT_DIR/backend"
 
   log "构建 medai-frontend:$tag ..."
-  docker build --provenance=false -t "medai-frontend:$tag" \
+  docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "medai-frontend:$tag" \
     --build-arg NEXT_PUBLIC_API_BASE_URL=/api/v1 \
     -f "$ROOT_DIR/frontend/Dockerfile" "$ROOT_DIR/frontend"
 
   if [[ -f "$ROOT_DIR/infra/hmac-proxy/Dockerfile" ]]; then
     log "构建 medai-hmac-proxy:$tag ..."
-    docker build --provenance=false -t "medai-hmac-proxy:$tag" -f "$ROOT_DIR/infra/hmac-proxy/Dockerfile" "$ROOT_DIR/infra/hmac-proxy"
+    docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "medai-hmac-proxy:$tag" -f "$ROOT_DIR/infra/hmac-proxy/Dockerfile" "$ROOT_DIR/infra/hmac-proxy"
   else
     die "infra/hmac-proxy/Dockerfile 不存在；中间机仓库不完整，先 git pull 再重试"
   fi
 
   if [[ -f "$ROOT_DIR/infra/nanobot/Dockerfile" ]]; then
     log "构建 medai-nanobot:$tag ..."
-    docker build --provenance=false -t "medai-nanobot:$tag" -f "$ROOT_DIR/infra/nanobot/Dockerfile" "$ROOT_DIR/infra/nanobot"
+    docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "medai-nanobot:$tag" -f "$ROOT_DIR/infra/nanobot/Dockerfile" "$ROOT_DIR/infra/nanobot"
   else
     die "infra/nanobot/Dockerfile 不存在；中间机仓库不完整，先 git pull 再重试"
   fi
 
   if [[ -f "$ROOT_DIR/ocr-adapter/Dockerfile" ]]; then
     log "构建 medai-ocr-adapter:$tag ..."
-    docker build --provenance=false -t "medai-ocr-adapter:$tag" -f "$ROOT_DIR/ocr-adapter/Dockerfile" "$ROOT_DIR/ocr-adapter"
+    docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "medai-ocr-adapter:$tag" -f "$ROOT_DIR/ocr-adapter/Dockerfile" "$ROOT_DIR/ocr-adapter"
   else
     die "ocr-adapter/Dockerfile 不存在；OCR Adapter 构建上下文不完整，先 git pull 再重试"
   fi
@@ -224,7 +224,7 @@ pull_infra_images() {
   local img
   for img in "${INFRA_IMAGES[@]}"; do
     log "  拉取 $img"
-    docker pull "$img"
+    docker pull --platform "$OFFLINE_IMAGE_PLATFORM" "$img"
   done
   log "基础设施镜像就绪"
 }

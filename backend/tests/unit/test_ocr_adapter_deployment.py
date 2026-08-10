@@ -143,7 +143,10 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
     def test_build_script_builds_saves_and_records_adapter_image(self) -> None:
         build = _read("scripts/build.sh")
 
-        self.assertIn('docker build --provenance=false -t "medai-ocr-adapter:$tag"', build)
+        self.assertIn(
+            'docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "medai-ocr-adapter:$tag"',
+            build,
+        )
         self.assertIn("medai-ocr-adapter", build)
         self.assertIn('built = ["medai-backend", "medai-worker", "medai-frontend", "medai-ocr-adapter"]', build)
 
