@@ -220,12 +220,22 @@ INFRA_IMAGES=(
 )
 
 pull_infra_images() {
-  log "拉取基础设施镜像..."
+  # A direct `docker pull --platform` keeps an existing manifest-list tag on
+  # some ARM Docker daemons.  Rebuilding a zero-change leaf image from the
+  # selected platform replaces that tag with an archiveable image config.
+  local context
+  context="$(mktemp -d)"
+
+  log "物化基础设施镜像..."
   local img
   for img in "${INFRA_IMAGES[@]}"; do
-    log "  拉取 $img"
-    docker pull --platform "$OFFLINE_IMAGE_PLATFORM" "$img"
+    log "  物化 $img ($OFFLINE_IMAGE_PLATFORM)"
+    docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "$img" -f - "$context" <<EOF
+ARG TARGETPLATFORM
+FROM --platform=\$TARGETPLATFORM $img
+EOF
   done
+  rm -rf "$context"
   log "基础设施镜像就绪"
 }
 

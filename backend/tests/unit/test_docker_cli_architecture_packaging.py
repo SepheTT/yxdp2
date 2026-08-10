@@ -34,7 +34,9 @@ class DockerCliArchitecturePackagingTests(unittest.TestCase):
         build = _read("scripts/build.sh")
         # Docker on an ARM builder otherwise stores an attested manifest list;
         # docker save then cannot produce the single-architecture offline tar.
-        self.assertEqual(build.count("--provenance=false"), 7)
+        # Seven business/sandbox images plus the platform-leaf materializer
+        # used for each infrastructure image.
+        self.assertEqual(build.count("--provenance=false"), 8)
 
     def test_offline_build_selects_one_target_platform_for_every_saved_image(self) -> None:
         build = _read("scripts/build.sh")
@@ -43,7 +45,11 @@ class DockerCliArchitecturePackagingTests(unittest.TestCase):
             build,
         )
         self.assertEqual(build.count('--platform "$OFFLINE_IMAGE_PLATFORM"'), 8)
-        self.assertIn('docker pull --platform "$OFFLINE_IMAGE_PLATFORM" "$img"', build)
+        self.assertIn(
+            'docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "$img" -f - "$context"',
+            build,
+        )
+        self.assertIn('FROM --platform=\\$TARGETPLATFORM $img', build)
 
 
 if __name__ == "__main__":  # pragma: no cover
