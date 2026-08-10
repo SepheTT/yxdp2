@@ -1,999 +1,534 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import {
-  ArchiveRestore,
+  AlertTriangle,
+  Check,
   CheckCircle2,
-  Copy,
-  FileJson,
+  ChevronRight,
+  Circle,
+  Download,
+  FileArchive,
+  FileCheck2,
   Loader2,
-  PackageCheck,
+  PackageOpen,
   RefreshCw,
-  ShieldAlert,
-  UploadCloud,
+  RotateCcw,
+  ShieldCheck,
+  Upload,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
-import { EmptyState } from "@/components/shared/EmptyState";
-import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  createSkillAssetExport,
-  createSkillAssetImport,
-  distributeSkillAssetImport,
-  listSkills,
-  listSkillVersions,
-  runSkillAssetExport,
-  runSkillAssetImport,
-  type SkillAssetExportDryRunResult,
-  type SkillAssetExportDryRunSuccess,
-  type SkillAssetExportRunResult,
-  type SkillAssetExportType,
-  type SkillAssetImportedSkill,
-  type SkillAssetImportDryRunResult,
-  type SkillAssetImportRecord,
-  type SkillAssetImportRunResult,
-  type SkillAssetExportRecord,
-  type SkillItem,
+  activateContentDeployment,
+  createContentRelease,
+  createSandboxRun,
+  downloadContentAsset,
+  exportContentRelease,
+  getContentDeployment,
+  getContentReleaseCandidates,
+  getLatestSandboxRun,
+  importContentReceipt,
+  installContentDeployment,
+  preflightContentDeployment,
+  preflightContentRelease,
+  reconcileContentRestoreEvidence,
+  retryContentDeploymentSmoke,
+  runContentWorkflowValidation,
+  uploadContentDeployment,
+  uploadSandboxFiles,
+  validateContentDeploymentAsset,
+  type ContentDeployment,
+  type ContentDeploymentItem,
+  type ContentReleaseCandidates,
+  type ContentReleaseRecord,
 } from "@/lib/api";
-import {
-  activationReplacementNotice,
-  buildSkillAssetExportPayload,
-  buildSkillAssetImportPayload,
-  buildSkillAssetSkillListFilters,
-  exportStatusLabel,
-  formatSkillAssetWarning,
-  importStatusLabel,
-  installedSkillModeLabel,
-  isExportDryRunFailure,
-  isSelectableSkillForAssetExport,
-  publishedVersionsForAssetExport,
-  skillAssetErrorMessage,
-  summarizeInstalledSkills,
-  type SkillAssetSelectedItem,
-} from "@/lib/skill-assets";
 
-type ExportBusyAction = "load" | "versions" | "preflight" | "export";
-type ImportBusyAction = "create" | "import" | "activate" | "distribute";
+const DEPLOYMENT_STORAGE_KEY = "yxdp2:last-content-deployment";
+const RELEASE_STORAGE_KEY = "yxdp2:last-content-release";
+const STEPS = ["上传发布包", "自动检查", "安装与建索引", "院内验证", "正式启用"];
 
-const DEFAULT_SOURCE_ENV = "local";
-const DEFAULT_TARGET_ENV = "staging";
+const FAMILY_LABELS: Record<string, string> = {
+  clinical_method_bundle: "临床 Skill",
+  general_workflow_v2: "Workflow V2",
+  uploaded_knowledge: "上传知识库",
+  distilled_knowledge: "蒸馏知识库",
+};
 
-function fmtBytes(raw: number | null | undefined): string {
-  if (raw == null || Number.isNaN(raw)) return "-";
-  if (raw < 1024) return `${raw} B`;
-  if (raw < 1024 * 1024) return `${(raw / 1024).toFixed(1)} KB`;
-  return `${(raw / (1024 * 1024)).toFixed(1)} MB`;
+const STATUS_LABELS: Record<string, string> = {
+  uploaded: "发布包已上传",
+  preflight_failed: "自动检查未通过",
+  preflight_passed: "自动检查通过",
+  installing: "正在安装",
+  indexing: "正在重建知识索引",
+  install_failed: "安装未完成",
+  validation_required: "等待院内验证",
+  validation_failed: "院内验证未通过",
+  ready_to_activate: "验证完成，可正式启用",
+  activating: "正在启用",
+  activated_pending_smoke: "正在执行启用后检查",
+  activated: "已正式启用",
+  activated_degraded: "启用后检查异常",
+  restore_required: "需要宿主机恢复",
+};
+
+function formatBytes(value?: number | null): string {
+  if (value == null || Number.isNaN(value)) return "-";
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function shortId(value: string | null | undefined, length = 8): string {
+function shortHash(value?: string | null): string {
   if (!value) return "-";
-  return value.length > length ? `${value.slice(0, length)}...` : value;
+  const clean = value.replace(/^sha256:/, "");
+  return clean.length > 12 ? `${clean.slice(0, 12)}…` : clean;
 }
 
-function StatusBadge({ label, tone = "secondary" }: { label: string; tone?: "secondary" | "success" | "warning" | "destructive" | "outline" }) {
-  return <Badge variant={tone}>{label}</Badge>;
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : "操作未完成，请查看检查结论后重试";
 }
 
-function StepTitle({ children }: { children: React.ReactNode }) {
-  return <h2 className="text-sm font-semibold text-foreground">{children}</h2>;
+async function readJsonFile(file: File): Promise<Record<string, unknown>> {
+  const value: unknown = JSON.parse(await file.text());
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("请选择有效的 JSON 回执文件");
+  return value as Record<string, unknown>;
 }
 
-function InlineMeta({ label, value }: { label: string; value: React.ReactNode }) {
-  const displayValue = value === null || value === undefined || value === "" ? "-" : value;
+function stepState(step: number, current: number): "done" | "current" | "future" {
+  if (step < current) return "done";
+  if (step === current) return "current";
+  return "future";
+}
+
+function Stepper({ current, viewed, onView }: { current: number; viewed: number; onView: (step: number) => void }) {
   return (
-    <div className="min-w-0">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-1 truncate text-sm font-medium text-foreground">{displayValue}</div>
+    <ol className="grid grid-cols-5 rounded-lg border border-border bg-card px-5 py-4" aria-label="内容部署步骤">
+      {STEPS.map((label, index) => {
+        const step = index + 1;
+        const state = stepState(step, current);
+        const enabled = step <= current;
+        return (
+          <li key={label} className="relative flex min-w-0 items-center">
+            <button
+              type="button"
+              disabled={!enabled}
+              onClick={() => enabled && onView(step)}
+              aria-current={step === current ? "step" : undefined}
+              className="group flex min-w-0 items-center gap-2 text-left disabled:cursor-not-allowed"
+            >
+              <span className={`grid size-7 shrink-0 place-items-center rounded-full border text-xs font-semibold ${
+                state === "done"
+                  ? "border-emerald-600 bg-emerald-600 text-white"
+                  : state === "current"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-muted text-muted-foreground"
+              } ${viewed === step ? "ring-2 ring-primary/20 ring-offset-2" : ""}`}>
+                {state === "done" ? <Check className="size-4" /> : step}
+              </span>
+              <span className={`truncate text-sm ${state === "future" ? "text-muted-foreground" : "font-medium text-foreground"}`}>
+                {label}
+              </span>
+            </button>
+            {index < STEPS.length - 1 ? <ChevronRight className="mx-3 size-4 shrink-0 text-muted-foreground/45" /> : null}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function ItemStatus({ item }: { item: ContentDeploymentItem }) {
+  const passed = ["validated", "activated"].includes(item.status);
+  const failed = Boolean(item.error_code) || item.status.includes("failed");
+  return (
+    <div className="flex items-start gap-3 rounded-md border border-border bg-background px-3 py-2.5">
+      {passed ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" /> : failed ? <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between gap-3">
+          <span className="truncate text-sm font-medium">{FAMILY_LABELS[item.family] || item.family}</span>
+          <Badge variant={passed ? "success" : failed ? "destructive" : "secondary"}>{passed ? "通过" : failed ? "未通过" : "待完成"}</Badge>
+        </div>
+        <div className="mt-1 truncate text-xs text-muted-foreground">{item.asset_key}</div>
+        {item.error_detail ? <p className="mt-1 break-words text-xs text-destructive">{item.error_detail}</p> : null}
+      </div>
     </div>
   );
 }
 
-function CodeBlockLine({ value }: { value: string | null | undefined }) {
+function PackageStrip({ deployment, onDetails }: { deployment: ContentDeployment; onDetails: () => void }) {
   return (
-    <code className="block rounded-sm bg-muted px-2 py-1 text-xs text-foreground">
-      {value || "-"}
-    </code>
+    <section className="flex min-h-[104px] items-center justify-between gap-5 rounded-lg border border-border bg-card px-5 py-4">
+      <div className="flex min-w-0 items-center gap-4">
+        <div className="grid size-11 shrink-0 place-items-center rounded-md bg-primary/10 text-primary"><FileArchive className="size-5" /></div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="truncate text-base font-semibold">内容发布包 {deployment.release_id?.slice(0, 8)}</h2>
+            <Badge variant="secondary">{deployment.items.length} 项资产</Badge>
+          </div>
+          <p className="mt-1 truncate text-sm text-muted-foreground">目标环境 {deployment.target_environment_key} · 包哈希 {shortHash(deployment.archive_sha256)}</p>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-6">
+        <div className="hidden text-right lg:block"><div className="text-xs text-muted-foreground">文件 / 解压后</div><div className="mt-1 text-sm font-medium">{formatBytes(deployment.archive_bytes)} / {formatBytes(deployment.expanded_bytes)}</div></div>
+        <Button type="button" variant="outline" onClick={onDetails}>查看资产明细</Button>
+      </div>
+    </section>
   );
 }
 
-function exportStatusTone(status: string | null | undefined): "secondary" | "success" | "destructive" | "outline" {
-  if (status === "exported") return "success";
-  if (status === "failed") return "destructive";
-  if (status === "pending") return "outline";
-  return "secondary";
-}
+export default function ContentReleasePage() {
+  const [mode, setMode] = useState<"deploy" | "export">("deploy");
+  const [deployment, setDeployment] = useState<ContentDeployment | null>(null);
+  const [viewedStep, setViewedStep] = useState(1);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [packageFile, setPackageFile] = useState<File | null>(null);
+  const [backupReceipt, setBackupReceipt] = useState<Record<string, unknown> | null>(null);
+  const [maintenanceConfirmed, setMaintenanceConfirmed] = useState(false);
+  const [clinicalFile, setClinicalFile] = useState<File | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [recoveryFiles, setRecoveryFiles] = useState<Record<string, Record<string, unknown> | null>>({ handoff: null, backup_receipt: null, restore_result: null });
 
-function importStatusTone(status: string | null | undefined): "secondary" | "success" | "warning" | "destructive" | "outline" {
-  if (status === "activated") return "success";
-  if (status === "installed") return "warning";
-  if (status === "failed") return "destructive";
-  if (status === "pending") return "outline";
-  return "secondary";
-}
+  const [candidates, setCandidates] = useState<ContentReleaseCandidates | null>(null);
+  const [selectedAssets, setSelectedAssets] = useState<Set<string>>(new Set());
+  const [sourceQuery, setSourceQuery] = useState("");
+  const [targetEnvironment, setTargetEnvironment] = useState("");
+  const [targetCommit, setTargetCommit] = useState("");
+  const [sourceRelease, setSourceRelease] = useState<ContentReleaseRecord | null>(null);
+  const [sourceReceiptFile, setSourceReceiptFile] = useState<File | null>(null);
 
-function skippedKbDocsFromPreflight(preflight: SkillAssetExportDryRunSuccess | null): Array<{
-  skill_code?: string | null;
-  version_label?: string | null;
-  doc_id?: string | null;
-  title?: string | null;
-  file_name?: string | null;
-  reason?: string | null;
-}> {
-  if (!preflight?.manifest.skills?.length) return [];
-  return preflight.manifest.skills.flatMap((skill) => {
-    const skipped = skill.skipped_kb_docs ?? [];
-    return skipped.map((doc) => ({
-      skill_code: skill.skill_code,
-      version_label: skill.version_label,
-      doc_id: doc.doc_id,
-      title: doc.title,
-      file_name: doc.file_name,
-      reason: doc.reason,
-    }));
-  });
-}
-
-function WarningList({ warnings }: { warnings: unknown[] | undefined }) {
-  const items = (warnings ?? []).map(formatSkillAssetWarning).filter(Boolean);
-  if (!items.length) return null;
-  return (
-    <Alert className="border-warning-border bg-warning-bg">
-      <ShieldAlert className="size-4" />
-      <AlertTitle>导入提醒</AlertTitle>
-      <AlertDescription>
-        <ul className="list-disc space-y-1 pl-4">
-          {items.map((item, index) => (
-            <li key={`${item}-${index}`}>{item}</li>
-          ))}
-        </ul>
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-function InstalledSkillRows({ skills }: { skills: SkillAssetImportedSkill[] }) {
-  if (!skills.length) return null;
-  return (
-    <div className="overflow-x-auto rounded-sm border border-border">
-      <Table className="min-w-[860px]">
-        <TableHeader>
-          <TableRow>
-            <TableHead>能力</TableHead>
-            <TableHead className="w-[120px]">目标动作</TableHead>
-            <TableHead className="w-[160px]">版本</TableHead>
-            <TableHead className="w-[180px]">知识库 / 数据表</TableHead>
-            <TableHead>资产哈希</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {skills.map((skill) => (
-            <TableRow key={`${skill.skill_id}-${skill.skill_version_id}`}>
-              <TableCell>
-                <div className="font-medium">{skill.skill_name || skill.skill_code || skill.skill_id}</div>
-                <div className="text-xs text-muted-foreground">{skill.skill_code || shortId(skill.skill_id)}</div>
-              </TableCell>
-              <TableCell>
-                <Badge variant={skill.created_skill ? "success" : "warning"}>
-                  {installedSkillModeLabel(skill)}
-                </Badge>
-              </TableCell>
-              <TableCell>{skill.version_label || shortId(skill.skill_version_id)}</TableCell>
-              <TableCell>
-                <span className="text-xs text-muted-foreground">
-                  KB {(skill.kb_docs ?? []).length} / 表 {(skill.data_tables ?? []).length}
-                </span>
-              </TableCell>
-              <TableCell>
-                <code className="text-xs text-muted-foreground">{skill.asset_skill_hash || "-"}</code>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  );
-}
-
-export default function SkillAssetsPage(): JSX.Element {
-  const [skills, setSkills] = useState<SkillItem[]>([]);
-  const [skillQuery, setSkillQuery] = useState("");
-  const [selectedItems, setSelectedItems] = useState<SkillAssetSelectedItem[]>([]);
-  const [exportType, setExportType] = useState<SkillAssetExportType>("release");
-  const [sourceEnv, setSourceEnv] = useState(DEFAULT_SOURCE_ENV);
-  const [targetEnv, setTargetEnv] = useState(DEFAULT_TARGET_ENV);
-  const [exportRecord, setExportRecord] = useState<SkillAssetExportRecord | null>(null);
-  const [exportDryRun, setExportDryRun] = useState<SkillAssetExportDryRunSuccess | null>(null);
-  const [exportResult, setExportResult] = useState<SkillAssetExportRunResult | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
-  const [exportBusy, setExportBusy] = useState<ExportBusyAction | null>(null);
-  const [loadingVersionSkillId, setLoadingVersionSkillId] = useState<string | null>(null);
-
-  const [manifestPath, setManifestPath] = useState("");
-  const [sourceGitRepo, setSourceGitRepo] = useState("");
-  const [sourceGitCommitSha, setSourceGitCommitSha] = useState("");
-  const [importRecord, setImportRecord] = useState<SkillAssetImportRecord | null>(null);
-  const [importDryRun, setImportDryRun] = useState<SkillAssetImportDryRunResult | null>(null);
-  const [installResult, setInstallResult] = useState<SkillAssetImportRunResult | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
-  const [importBusy, setImportBusy] = useState<ImportBusyAction | null>(null);
-  const [activateDialogOpen, setActivateDialogOpen] = useState(false);
-
-  const candidateSkills = useMemo(() => {
-    const query = skillQuery.trim().toLowerCase();
-    const selectable = skills.filter(isSelectableSkillForAssetExport);
-    if (!query) return selectable;
-    return selectable.filter((skill) => {
-      const haystack = `${skill.skill_name} ${skill.skill_code} ${skill.skill_category}`.toLowerCase();
-      return haystack.includes(query);
-    });
-  }, [skillQuery, skills]);
-
-  const selectedSkillCodes = useMemo(
-    () => new Set(selectedItems.map((item) => item.skill_code || item.skill_id)),
-    [selectedItems],
-  );
-
-  const skippedKbDocs = useMemo(() => skippedKbDocsFromPreflight(exportDryRun), [exportDryRun]);
-  const installedSummary = useMemo(() => summarizeInstalledSkills(installResult), [installResult]);
-  const canRunExport = selectedItems.length > 0 && sourceEnv.trim() && (exportType === "backup" || targetEnv.trim());
-  const canImportPackage = Boolean(importRecord?.import_id && importDryRun && !importBusy);
-  const canActivate = Boolean(importRecord?.import_id && installResult?.skills?.length && !installResult.activated && !importBusy);
-  const canDistribute = Boolean(importRecord?.import_id && installResult?.activated && !installResult.distributed && !importBusy);
-
-  const loadSkills = useCallback(async () => {
-    setExportBusy("load");
-    setExportError(null);
+  const refreshDeployment = useCallback(async (id?: string) => {
+    const deploymentId = id || deployment?.deployment_id || (typeof window !== "undefined" ? localStorage.getItem(DEPLOYMENT_STORAGE_KEY) : null);
+    if (!deploymentId) return;
     try {
-      const skillList = await listSkills(buildSkillAssetSkillListFilters());
-      setSkills(skillList);
-    } catch (error) {
-      const message = skillAssetErrorMessage(error);
-      setExportError(message);
-      toast.error(message);
-    } finally {
-      setExportBusy(null);
+      const next = await getContentDeployment(deploymentId);
+      setDeployment(next);
+      setViewedStep((previous) => Math.min(previous, next.ui_step) || next.ui_step);
+      setError(null);
+    } catch (caught) {
+      if (!deployment) localStorage.removeItem(DEPLOYMENT_STORAGE_KEY);
+      setError(errorText(caught));
     }
+  }, [deployment]);
+
+  useEffect(() => {
+    void refreshDeployment();
+    const releaseId = localStorage.getItem(RELEASE_STORAGE_KEY);
+    if (releaseId) {
+      import("@/lib/api").then(({ getContentRelease }) => getContentRelease(releaseId).then(setSourceRelease).catch(() => localStorage.removeItem(RELEASE_STORAGE_KEY)));
+    }
+    void getContentReleaseCandidates().then((value) => {
+      setCandidates(value);
+      setTargetCommit(value.suggested_target_git_commit || "");
+    }).catch(() => undefined);
+    // Initial hydration only; later refreshes are explicit or status-polled.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    void loadSkills();
-  }, [loadSkills]);
+    if (!deployment || !["installing", "indexing", "activating", "activated_pending_smoke"].includes(deployment.status)) return;
+    const timer = window.setInterval(() => void refreshDeployment(deployment.deployment_id), 1800);
+    return () => window.clearInterval(timer);
+  }, [deployment, refreshDeployment]);
 
-  function resetExportResults(): void {
-    setExportRecord(null);
-    setExportDryRun(null);
-    setExportResult(null);
-    setExportError(null);
-  }
+  const currentStep = deployment?.ui_step || 1;
+  useEffect(() => {
+    if (viewedStep > currentStep) setViewedStep(currentStep);
+  }, [currentStep, viewedStep]);
 
-  function removeSelectedItem(skillId: string): void {
-    setSelectedItems((prev) => prev.filter((item) => item.skill_id !== skillId));
-    resetExportResults();
-  }
+  const selectedCandidates = useMemo(() => {
+    const all = candidates?.groups.flatMap((group) => group.items) || [];
+    return all.filter((item) => selectedAssets.has(item.asset_key));
+  }, [candidates, selectedAssets]);
+  const visibleCandidateGroups = useMemo(() => {
+    const needle = sourceQuery.trim().toLocaleLowerCase();
+    return (candidates?.groups || []).map((group) => ({
+      ...group,
+      visibleItems: group.items.filter((item) => {
+        if (selectedAssets.has(item.asset_key)) return true;
+        if (!needle) return false;
+        return `${item.label} ${item.detail || ""} ${item.asset_key}`.toLocaleLowerCase().includes(needle);
+      }).slice(0, 24),
+    }));
+  }, [candidates, selectedAssets, sourceQuery]);
 
-  async function addSkill(skill: SkillItem): Promise<void> {
-    const key = skill.skill_code || skill.skill_id;
-    if (selectedSkillCodes.has(key)) {
-      toast.info("该能力已在导出清单中");
-      return;
-    }
-    setLoadingVersionSkillId(skill.skill_id);
-    setExportError(null);
+  const run = useCallback(async (name: string, action: () => Promise<ContentDeployment>) => {
+    setBusy(name);
+    setError(null);
     try {
-      const versions = await listSkillVersions(skill.skill_id);
-      const published = publishedVersionsForAssetExport(versions);
-      if (!published.length) {
-        toast.error("该能力没有已发布版本，不能导出");
-        return;
+      const next = await action();
+      setDeployment(next);
+      setViewedStep(next.ui_step);
+      localStorage.setItem(DEPLOYMENT_STORAGE_KEY, next.deployment_id);
+      return next;
+    } catch (caught) {
+      const message = errorText(caught);
+      setError(message);
+      toast.error(message);
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  async function uploadPackage() {
+    if (!packageFile) return setError("请先选择内容发布 ZIP");
+    await run("upload", () => uploadContentDeployment(packageFile, crypto.randomUUID()));
+  }
+
+  async function preflight() {
+    if (!deployment) return;
+    await run("preflight", () => preflightContentDeployment(deployment.deployment_id, backupReceipt));
+  }
+
+  async function install() {
+    if (!deployment || !maintenanceConfirmed) return setError("安装会进入维护窗口，请先确认已通知院内用户并完成必要备份");
+    await run("install", () => installContentDeployment(deployment.deployment_id));
+  }
+
+  async function validateAll() {
+    if (!deployment) return;
+    const clinicalItems = deployment.items.filter((item) => item.family === "clinical_method_bundle" && item.status !== "validated");
+    if (clinicalItems.length && !clinicalFile) return setError("请选择一份不含真实患者信息的院内验证 PDF");
+    setBusy("validate");
+    setError(null);
+    try {
+      let next = deployment;
+      let testFileId: string | null = null;
+      if (clinicalItems.length && clinicalFile) testFileId = (await uploadSandboxFiles([clinicalFile]))[0] || null;
+      for (const item of next.items) {
+        if (item.status === "validated") continue;
+        let proofRunId: string | null = null;
+        if (item.family === "clinical_method_bundle") {
+          const versionId = String(item.target_refs.skill_version_id || "");
+          if (!versionId || !testFileId) throw new Error("临床 Skill 的目标版本或验证文件缺失");
+          await createSandboxRun({ skill_version_id: versionId, test_file_id: testFileId, run_mode: "full" });
+          const latest = await getLatestSandboxRun(versionId);
+          if (!latest?.sandbox_run_id) throw new Error("临床 Skill 未生成可核验的 Sandbox 记录");
+          proofRunId = latest.sandbox_run_id;
+        } else if (item.family === "general_workflow_v2") {
+          const skillId = String(item.target_refs.skill_id || "");
+          const versionId = String(item.target_refs.skill_version_id || "");
+          const inputs = (item.target_refs.validation_inputs || {}) as Record<string, string>;
+          proofRunId = await runContentWorkflowValidation(skillId, versionId, inputs);
+        }
+        next = await validateContentDeploymentAsset(next.deployment_id, item.asset_key, proofRunId);
       }
-      const version = published[0];
-      setSelectedItems((prev) => [
-        ...prev,
-        {
-          skill_id: skill.skill_id,
-          skill_name: skill.skill_name,
-          skill_code: skill.skill_code,
-          skill_version_id: version.skill_version_id,
-          version_label: version.version_label,
-          required: true,
-        },
-      ]);
-      resetExportResults();
-    } catch (error) {
-      const message = skillAssetErrorMessage(error);
-      setExportError(message);
+      setDeployment(next);
+      setViewedStep(next.ui_step);
+      toast.success(next.status === "ready_to_activate" ? "全部院内验证已通过" : "验证结果已保存");
+    } catch (caught) {
+      const message = errorText(caught);
+      setError(message);
       toast.error(message);
+      await refreshDeployment(deployment.deployment_id);
     } finally {
-      setLoadingVersionSkillId(null);
+      setBusy(null);
     }
   }
 
-  async function runExportPreflight(e?: React.FormEvent): Promise<void> {
-    e?.preventDefault();
-    if (!canRunExport) {
-      setExportError("请先选择要导出的能力，并填写环境信息。");
-      return;
-    }
-    setExportBusy("preflight");
-    setExportError(null);
-    setExportRecord(null);
-    setExportDryRun(null);
-    setExportResult(null);
+  async function buildSourceRelease() {
+    if (!candidates || selectedCandidates.length === 0) return setError("请至少选择一项要发布的资产");
+    if (!targetEnvironment.trim()) return setError("请填写院内目标环境标识");
+    if (!/^[0-9a-f]{40}$/.test(targetCommit)) return setError("目标应用构建必须填写 40 位 Git SHA");
+    setBusy("source-export");
+    setError(null);
     try {
-      const payload = buildSkillAssetExportPayload({
-        exportType,
-        sourceEnv,
-        targetEnv,
-        items: selectedItems,
-      });
-      const record = await createSkillAssetExport(payload);
-      setExportRecord(record);
-      const dryRun = await runSkillAssetExport(record.export_id, { dry_run: true }) as SkillAssetExportDryRunResult;
-      if (isExportDryRunFailure(dryRun)) {
-        const message = skillAssetErrorMessage(dryRun.error);
-        setExportError(message);
-        toast.error(message);
-        return;
+      let release = sourceRelease;
+      if (!release || release.status === "exported") {
+        release = await createContentRelease({
+          source_environment_key: candidates.source_environment_key,
+          target_environment_key: targetEnvironment.trim(),
+          target_git_commit_sha: targetCommit,
+          target_schema_capabilities: ["content_release_v1"],
+          selections: selectedCandidates.map((item) => item.selection),
+        }, crypto.randomUUID());
       }
-      setExportDryRun(dryRun);
-      toast.success("导出预检查通过");
-    } catch (error) {
-      const message = skillAssetErrorMessage(error);
-      setExportError(message);
-      toast.error(message);
-    } finally {
-      setExportBusy(null);
-    }
-  }
-
-  async function runExport(): Promise<void> {
-    if (!exportRecord || !exportDryRun) {
-      await runExportPreflight();
-      return;
-    }
-    setExportBusy("export");
-    setExportError(null);
-    try {
-      const result = await runSkillAssetExport(exportRecord.export_id, { dry_run: false }) as SkillAssetExportRunResult;
-      setExportResult(result);
-      if (result.relative_manifest_path || result.manifest_path) {
-        setManifestPath(result.relative_manifest_path || result.manifest_path);
+      release = await preflightContentRelease(release.release_id);
+      if (release.blockers.length) {
+        setSourceRelease(release);
+        throw new Error(release.blockers[0]?.detail || release.blockers[0]?.code || "发布前检查未通过");
       }
-      toast.success("资产包已生成");
-    } catch (error) {
-      const message = skillAssetErrorMessage(error);
-      setExportError(message);
+      release = await exportContentRelease(release.release_id);
+      setSourceRelease(release);
+      localStorage.setItem(RELEASE_STORAGE_KEY, release.release_id);
+      toast.success("完整内容发布包已生成");
+    } catch (caught) {
+      const message = errorText(caught);
+      setError(message);
       toast.error(message);
     } finally {
-      setExportBusy(null);
+      setBusy(null);
     }
   }
 
-  async function copyText(value: string | null | undefined): Promise<void> {
-    if (!value) return;
+  async function importReceipt() {
+    if (!sourceReceiptFile) return setError("请选择从院内带回的部署回执 JSON");
+    setBusy("receipt-import");
     try {
-      await navigator.clipboard.writeText(value);
-      toast.success("已复制");
-    } catch {
-      toast.error("复制失败");
-    }
-  }
-
-  function resetImportResults(): void {
-    setImportRecord(null);
-    setImportDryRun(null);
-    setInstallResult(null);
-    setImportError(null);
-  }
-
-  async function runImportPreflight(e?: React.FormEvent): Promise<void> {
-    e?.preventDefault();
-    if (!manifestPath.trim()) {
-      setImportError(skillAssetErrorMessage("manifest_path_required"));
-      return;
-    }
-    setImportBusy("create");
-    setImportError(null);
-    setImportRecord(null);
-    setImportDryRun(null);
-    setInstallResult(null);
-    try {
-      const record = await createSkillAssetImport(buildSkillAssetImportPayload({
-        manifest_path: manifestPath,
-        source_git_repo: sourceGitRepo,
-        source_git_commit_sha: sourceGitCommitSha,
-      }));
-      setImportRecord(record);
-      const dryRun = await runSkillAssetImport(record.import_id, { dry_run: true, activate: false }) as SkillAssetImportDryRunResult;
-      setImportDryRun(dryRun);
-      toast.success("导入预检查通过");
-    } catch (error) {
-      const message = skillAssetErrorMessage(error);
-      setImportError(message);
-      toast.error(message);
+      await importContentReceipt(await readJsonFile(sourceReceiptFile));
+      toast.success("院内状态回执已接入，下一包会自动以它为增量基线");
+    } catch (caught) {
+      setError(errorText(caught));
     } finally {
-      setImportBusy(null);
+      setBusy(null);
     }
   }
 
-  async function importPackage(): Promise<void> {
-    if (!importRecord) return;
-    setImportBusy("import");
-    setImportError(null);
-    try {
-      const result = await runSkillAssetImport(importRecord.import_id, { dry_run: false, activate: false }) as SkillAssetImportRunResult;
-      setInstallResult(result);
-      toast.success("资产包已导入到暂存区");
-    } catch (error) {
-      const message = skillAssetErrorMessage(error);
-      setImportError(message);
-      toast.error(message);
-    } finally {
-      setImportBusy(null);
-    }
+  async function reconcileRestore() {
+    if (!deployment) return;
+    const { handoff, backup_receipt, restore_result } = recoveryFiles;
+    if (!handoff || !backup_receipt || !restore_result) return setError("请上传恢复交接、备份回执和恢复结果三个 JSON 文件");
+    await run("restore-reconcile", () => reconcileContentRestoreEvidence(deployment.target_environment_key, { handoff, backup_receipt, restore_result }));
   }
 
-  async function activateImport(): Promise<void> {
-    if (!importRecord) return;
-    setImportBusy("activate");
-    setImportError(null);
-    try {
-      const result = await runSkillAssetImport(importRecord.import_id, { dry_run: false, activate: true }) as SkillAssetImportRunResult;
-      setInstallResult(result);
-      setActivateDialogOpen(false);
-      toast.success("导入版本已激活");
-    } catch (error) {
-      const message = skillAssetErrorMessage(error);
-      setImportError(message);
-      toast.error(message);
-    } finally {
-      setImportBusy(null);
-    }
-  }
+  const currentAction = !deployment
+    ? "upload"
+    : deployment.allowed_actions.includes("preflight")
+      ? "preflight"
+      : deployment.allowed_actions.includes("install")
+        ? "install"
+        : deployment.allowed_actions.includes("validate")
+          ? "validate"
+          : deployment.allowed_actions.includes("activate")
+            ? "activate"
+            : deployment.allowed_actions.includes("smoke_retry")
+              ? "smoke"
+              : deployment.allowed_actions.includes("restore_handoff")
+                ? "restore"
+                : deployment.allowed_actions.includes("download_receipt")
+                  ? "receipt"
+                  : "wait";
 
-  async function distributeImport(): Promise<void> {
-    if (!importRecord) return;
-    if (!confirm("确认分发为系统能力？分发后普通用户将可直接使用这些已激活能力。")) return;
-    setImportBusy("distribute");
-    setImportError(null);
-    try {
-      const result = await distributeSkillAssetImport(importRecord.import_id, { distribution_scope: "system" });
-      setInstallResult(result);
-      toast.success("已分发为系统能力");
-    } catch (error) {
-      const message = skillAssetErrorMessage(error);
-      setImportError(message);
-      toast.error(message);
-    } finally {
-      setImportBusy(null);
-    }
-  }
+  const evidenceTitle = STEPS[viewedStep - 1];
+  const statusLabel = deployment ? STATUS_LABELS[deployment.status] || deployment.status : "尚未上传发布包";
+  const isFailed = Boolean(deployment?.error_code) || Boolean(deployment?.blockers?.length) || ["install_failed", "validation_failed", "activated_degraded", "restore_required"].includes(deployment?.status || "");
+  const isDone = deployment?.status === "activated";
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "能力资产" }]} />
-      <Main className="space-y-6">
-        <section className="rounded-lg border border-border bg-card px-6 py-6">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-            <div className="space-y-3">
-              <Badge variant="outline" className="bg-card">能力资产</Badge>
-              <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">能力资产</h1>
-                <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
-                  生成可进入资产仓库的能力发布包，或从已同步的 manifest 导入、激活并显式分发到当前环境。
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button asChild variant="outline">
-                <Link href="/releases">
-                  <ArchiveRestore className="mr-2 size-4" />
-                  发布中心
-                </Link>
-              </Button>
-              <Button type="button" variant="outline" onClick={() => void loadSkills()} disabled={exportBusy === "load"}>
-                {exportBusy === "load" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <RefreshCw className="mr-2 size-4" />}
-                刷新能力
-              </Button>
-            </div>
+      <Header fixed />
+      <Main className="space-y-4 pb-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2"><PackageOpen className="size-5 text-primary" /><h1 className="text-2xl font-semibold tracking-tight">内容发布</h1></div>
+            <p className="mt-1 text-sm text-muted-foreground">将 Skill、Workflow 与知识资产以可校验发布包送入封闭院内环境。</p>
           </div>
-        </section>
+          <div className="inline-flex rounded-md border border-border bg-muted/40 p-1" aria-label="工作模式">
+            <Button size="sm" variant={mode === "deploy" ? "default" : "ghost"} onClick={() => setMode("deploy")}>院内部署</Button>
+            <Button size="sm" variant={mode === "export" ? "default" : "ghost"} onClick={() => setMode("export")}>测试平台导出</Button>
+          </div>
+        </div>
 
-        <Tabs defaultValue="export" className="space-y-4">
-          <TabsList>
-            <TabsTrigger value="export">生成资产包</TabsTrigger>
-            <TabsTrigger value="import">导入 / 激活 / 分发</TabsTrigger>
-          </TabsList>
+        {error ? <Alert variant="destructive"><AlertTriangle className="size-4" /><AlertTitle>当前操作未完成</AlertTitle><AlertDescription className="break-words">{error}</AlertDescription></Alert> : null}
 
-          <TabsContent value="export" className="space-y-4">
-            {exportError ? (
-              <Alert variant="destructive">
-                <XCircle className="size-4" />
-                <AlertTitle>导出流程异常</AlertTitle>
-                <AlertDescription>{exportError}</AlertDescription>
-              </Alert>
-            ) : null}
-
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
-              <PageSectionCard
-                title="选择能力"
-                description="候选列表只请求当前可用版本，避免归档和被替换的能力混入导出。"
-              >
-                <div className="space-y-4 px-6 py-5">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <Input
-                      value={skillQuery}
-                      onChange={(event) => setSkillQuery(event.target.value)}
-                      placeholder="搜索名称、code、分类"
-                      className="sm:max-w-[360px]"
-                    />
-                    <Badge variant="secondary" className="w-fit">候选 {candidateSkills.length}</Badge>
-                  </div>
-
-                  {candidateSkills.length ? (
-                    <div className="overflow-x-auto rounded-sm border border-border">
-                      <Table className="min-w-[760px]">
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>能力</TableHead>
-                            <TableHead className="w-[150px]">当前版本</TableHead>
-                            <TableHead className="w-[140px]">分类</TableHead>
-                            <TableHead className="w-[130px]">操作</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {candidateSkills.map((skill) => {
-                            const isSelected = selectedSkillCodes.has(skill.skill_code || skill.skill_id);
-                            const loadingVersion = loadingVersionSkillId === skill.skill_id;
-                            return (
-                              <TableRow key={skill.skill_id}>
-                                <TableCell>
-                                  <div className="font-medium">{skill.skill_name}</div>
-                                  <div className="text-xs text-muted-foreground">{skill.skill_code}</div>
-                                </TableCell>
-                                <TableCell>{skill.published_version || skill.current_version || "-"}</TableCell>
-                                <TableCell>{skill.skill_category || "-"}</TableCell>
-                                <TableCell>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant={isSelected ? "secondary" : "outline"}
-                                    disabled={isSelected || loadingVersion}
-                                    onClick={() => void addSkill(skill)}
-                                  >
-                                    {loadingVersion ? <Loader2 className="mr-2 size-4 animate-spin" /> : <PackageCheck className="mr-2 size-4" />}
-                                    {isSelected ? "已选择" : "加入"}
-                                  </Button>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })}
-                        </TableBody>
-                      </Table>
+        {mode === "export" ? (
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <section className="rounded-lg border border-border bg-card">
+              <div className="border-b border-border px-5 py-4"><h2 className="font-semibold">选择本次完整资产</h2><p className="mt-1 text-sm text-muted-foreground">每次都生成完整目标状态；导回上次院内回执后，系统自动形成增量链。</p></div>
+              <div className="space-y-5 p-5">
+                <div><Label htmlFor="source-asset-query">查找资产</Label><Input id="source-asset-query" className="mt-1.5" value={sourceQuery} onChange={(event) => setSourceQuery(event.target.value)} placeholder="输入名称、code 或资产标识；已选资产始终保留" /></div>
+                {visibleCandidateGroups.map((group) => (
+                  <div key={group.family}>
+                    <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-medium">{group.label}</h3><span className="text-xs text-muted-foreground">可选 {group.items.length}</span></div>
+                    <div className="grid gap-2 md:grid-cols-2">
+                      {group.visibleItems.map((item) => (
+                        <label key={item.asset_key} className="flex cursor-pointer items-start gap-3 rounded-md border border-border px-3 py-3 hover:bg-muted/40">
+                          <Checkbox checked={selectedAssets.has(item.asset_key)} onCheckedChange={(checked) => {
+                            setSelectedAssets((previous) => { const next = new Set(previous); if (checked === true) next.add(item.asset_key); else next.delete(item.asset_key); return next; });
+                            setSourceRelease(null);
+                          }} />
+                          <span className="min-w-0"><span className="block truncate text-sm font-medium">{item.label}</span><span className="block truncate text-xs text-muted-foreground">{item.detail || item.asset_key}</span></span>
+                        </label>
+                      ))}
+                      {!group.visibleItems.length ? <div className="rounded-md border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">{group.items.length ? "输入关键词查找，或查看已选资产" : "没有符合发布条件的资产"}</div> : null}
                     </div>
-                  ) : (
-                    <EmptyState
-                      icon={<PackageCheck />}
-                      title={exportBusy === "load" ? "正在加载能力" : "暂无可导出能力"}
-                      description="候选必须是当前发布、未归档、未被替换的能力。"
-                    />
+                  </div>
+                ))}
+              </div>
+            </section>
+            <aside className="space-y-4">
+              <section className="rounded-lg border border-border bg-card p-5">
+                <h2 className="font-semibold">发布设置</h2>
+                <div className="mt-4 space-y-4">
+                  <div><Label htmlFor="target-env">院内环境标识</Label><Input id="target-env" className="mt-1.5" value={targetEnvironment} onChange={(event) => { setTargetEnvironment(event.target.value); setSourceRelease(null); }} placeholder="例如 hospital-a-prod" /></div>
+                  <div><Label htmlFor="target-commit">目标应用 Git SHA</Label><Input id="target-commit" className="mt-1.5 font-mono text-xs" value={targetCommit} onChange={(event) => { setTargetCommit(event.target.value.trim()); setSourceRelease(null); }} /></div>
+                  <div className="rounded-md bg-muted/45 px-3 py-2 text-sm">已选 <strong>{selectedCandidates.length}</strong> 项 · 来源 {candidates?.source_environment_key || "-"}</div>
+                  <Button className="w-full" onClick={() => void buildSourceRelease()} disabled={Boolean(busy)}>{busy === "source-export" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileCheck2 className="mr-2 size-4" />}生成完整发布包</Button>
+                  {sourceRelease?.download_ready ? <div className="grid grid-cols-2 gap-2"><Button variant="outline" onClick={() => void downloadContentAsset(`/skill-assets/content-releases/${sourceRelease.release_id}/download`, `yxdp2-content-release-${sourceRelease.release_id}.zip`)}><Download className="mr-2 size-4" />ZIP</Button><Button variant="outline" onClick={() => void downloadContentAsset(`/skill-assets/content-releases/${sourceRelease.release_id}/checksum`, `yxdp2-content-release-${sourceRelease.release_id}.zip.sha256`)}><Download className="mr-2 size-4" />SHA256</Button></div> : null}
+                </div>
+              </section>
+              <section className="rounded-lg border border-border bg-card p-5">
+                <h2 className="font-semibold">接入院内部署回执</h2><p className="mt-1 text-sm text-muted-foreground">以后扩充前执行一次；重复回执会幂等处理。</p>
+                <Input className="mt-4" type="file" accept="application/json,.json" onChange={(event) => setSourceReceiptFile(event.target.files?.[0] || null)} />
+                <Button className="mt-3 w-full" variant="outline" disabled={!sourceReceiptFile || Boolean(busy)} onClick={() => void importReceipt()}>{busy === "receipt-import" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Upload className="mr-2 size-4" />}导入回执</Button>
+              </section>
+            </aside>
+          </div>
+        ) : (
+          <>
+            <Stepper current={currentStep} viewed={viewedStep} onView={setViewedStep} />
+            {deployment ? <PackageStrip deployment={deployment} onDetails={() => setDetailsOpen(true)} /> : (
+              <section className="flex min-h-[104px] items-center gap-4 rounded-lg border border-dashed border-border bg-card px-5 py-4"><div className="grid size-11 place-items-center rounded-md bg-muted"><FileArchive className="size-5 text-muted-foreground" /></div><div><h2 className="font-semibold">等待内容发布包</h2><p className="mt-1 text-sm text-muted-foreground">选择从测试平台导出的 ZIP；上传前不会创建任何业务资产。</p></div></section>
+            )}
+
+            <div className="grid min-h-[360px] gap-4 xl:grid-cols-[minmax(0,64fr)_minmax(320px,36fr)]">
+              <section className="min-w-0 rounded-lg border border-border bg-card">
+                <div className="flex items-center justify-between border-b border-border px-5 py-4"><div><h2 className="font-semibold">{evidenceTitle}</h2><p className="mt-1 text-sm text-muted-foreground">这里始终展示当前步骤的证据，不改变页面结构。</p></div>{deployment ? <Button size="sm" variant="ghost" onClick={() => void refreshDeployment(deployment.deployment_id)}><RefreshCw className="mr-2 size-4" />刷新</Button> : null}</div>
+                <div className="max-h-[430px] space-y-4 overflow-y-auto p-5">
+                  {viewedStep === 1 ? <div className="space-y-3"><Label htmlFor="package-file">内容发布 ZIP</Label><Input id="package-file" type="file" accept="application/zip,.zip" onChange={(event) => setPackageFile(event.target.files?.[0] || null)} /><p className="text-sm text-muted-foreground">上传时会先检查路径穿越、压缩炸弹、清单和逐文件哈希；失败不会创建 Skill 或知识文档。</p></div> : null}
+                  {viewedStep === 2 ? <div className="space-y-3"><div className="grid gap-2 sm:grid-cols-2"><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标环境</div><div className="mt-1 break-all text-sm font-medium">{deployment?.target_environment_key || "-"}</div></div><div className="rounded-md border p-3"><div className="text-xs text-muted-foreground">目标状态</div><div className="mt-1 font-mono text-sm">{shortHash(deployment?.desired_state_hash)}</div></div></div><div><Label htmlFor="backup-receipt">增量备份回执（首包无需）</Label><Input id="backup-receipt" className="mt-1.5" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then(setBackupReceipt).catch((caught) => setError(errorText(caught))); }} /></div>{currentAction === "install" ? <label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs text-muted-foreground">确认后才允许进入暂存安装。</span></span></label> : null}{deployment?.blockers.map((blocker) => <Alert key={blocker.code} variant="destructive"><AlertTriangle className="size-4" /><AlertTitle>{blocker.code}</AlertTitle><AlertDescription>{blocker.detail}</AlertDescription></Alert>)}</div> : null}
+                  {viewedStep === 3 ? <div className="space-y-3"><label className="flex items-start gap-3 rounded-md border border-border p-4"><Checkbox checked={maintenanceConfirmed} onCheckedChange={(value) => setMaintenanceConfirmed(Boolean(value))} /><span><span className="block text-sm font-medium">已确认维护窗口和必要备份</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">从安装开始阻断新的业务写入；知识索引完成前不会进入正式启用。</span></span></label>{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}</div> : null}
+                  {viewedStep === 4 ? <div className="space-y-3"><div><Label htmlFor="clinical-file">临床验证 PDF</Label><Input id="clinical-file" className="mt-1.5" type="file" accept="application/pdf,.pdf" onChange={(event) => setClinicalFile(event.target.files?.[0] || null)} /><p className="mt-1.5 text-xs text-muted-foreground">只用于目标版本 full Sandbox。请使用脱敏样例，不要上传真实患者资料。</p></div>{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}</div> : null}
+                  {viewedStep === 5 ? <div className="space-y-3">{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}{deployment?.receipt ? <div className="rounded-md border border-emerald-600/30 bg-emerald-500/5 p-4"><div className="flex items-center gap-2 text-sm font-medium text-emerald-700"><ShieldCheck className="size-4" />部署回执已生成</div><div className="mt-2 font-mono text-xs text-muted-foreground">{String(deployment.receipt.receipt_hash || "")}</div></div> : null}{deployment?.status === "restore_required" ? <div className="space-y-3 rounded-md border border-amber-500/35 bg-amber-500/5 p-4"><div className="text-sm font-medium">恢复后对账</div>{(["handoff", "backup_receipt", "restore_result"] as const).map((key) => <div key={key}><Label>{key === "handoff" ? "恢复交接" : key === "backup_receipt" ? "备份回执" : "宿主机恢复结果"}</Label><Input className="mt-1" type="file" accept="application/json,.json" onChange={(event) => { const file = event.target.files?.[0]; if (file) void readJsonFile(file).then((value) => setRecoveryFiles((previous) => ({ ...previous, [key]: value }))).catch((caught) => setError(errorText(caught))); }} /></div>)}<Button variant="outline" onClick={() => void reconcileRestore()} disabled={Boolean(busy)}>上传并验证恢复证据</Button></div> : null}</div> : null}
+                </div>
+              </section>
+
+              <aside className="flex min-w-0 flex-col rounded-lg border border-border bg-card">
+                <div className="border-b border-border px-5 py-4"><h2 className="font-semibold">检查结论</h2><p className="mt-1 text-sm text-muted-foreground">服务端持久状态决定下一步。</p></div>
+                <div className="flex flex-1 flex-col p-5">
+                  <div className={`rounded-md border p-4 ${isFailed ? "border-destructive/35 bg-destructive/5" : isDone ? "border-emerald-600/35 bg-emerald-500/5" : "border-border bg-muted/35"}`}>
+                    <div className="flex items-start gap-3">{isFailed ? <AlertTriangle className="mt-0.5 size-5 text-destructive" /> : isDone ? <CheckCircle2 className="mt-0.5 size-5 text-emerald-600" /> : <ShieldCheck className="mt-0.5 size-5 text-primary" />}<div><div className="font-medium">{statusLabel}</div><p className="mt-1 break-words text-sm leading-6 text-muted-foreground">{deployment?.error_detail || (isDone ? "四类资产已启用，启用后 smoke 与回执均已完成。" : deployment?.status === "activated_degraded" ? "可以重试启用后检查，或下载恢复交接文件退出维护窗口。" : "完成左侧证据要求后，系统只开放一个可执行的下一步。")}</p></div></div>
+                  </div>
+                  {viewedStep !== currentStep ? <Button className="mt-auto" onClick={() => setViewedStep(currentStep)}>回到当前第 {currentStep} 步</Button> : (
+                    <div className="mt-auto space-y-2 pt-5">
+                      {currentAction === "upload" ? <Button className="w-full" onClick={() => void uploadPackage()} disabled={!packageFile || Boolean(busy)}>{busy === "upload" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Upload className="mr-2 size-4" />}上传并登记发布包</Button> : null}
+                      {currentAction === "preflight" ? <Button className="w-full" onClick={() => void preflight()} disabled={Boolean(busy)}>{busy === "preflight" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldCheck className="mr-2 size-4" />}开始自动检查</Button> : null}
+                      {currentAction === "install" ? <Button className="w-full" onClick={() => void install()} disabled={!maintenanceConfirmed || Boolean(busy)}>{busy === "install" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <PackageOpen className="mr-2 size-4" />}安装到暂存区</Button> : null}
+                      {currentAction === "validate" ? <Button className="w-full" onClick={() => void validateAll()} disabled={Boolean(busy)}>{busy === "validate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileCheck2 className="mr-2 size-4" />}开始院内验证</Button> : null}
+                      {currentAction === "activate" && deployment ? <Button className="w-full" onClick={() => void run("activate", () => activateContentDeployment(deployment.deployment_id))} disabled={Boolean(busy)}>{busy === "activate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <CheckCircle2 className="mr-2 size-4" />}正式启用</Button> : null}
+                      {currentAction === "smoke" && deployment ? <Button className="w-full" onClick={() => void run("smoke", () => retryContentDeploymentSmoke(deployment.deployment_id))} disabled={Boolean(busy)}><RefreshCw className="mr-2 size-4" />重试启用后检查</Button> : null}
+                      {deployment?.allowed_actions.includes("restore_handoff") ? <Button className="w-full" variant="destructive" onClick={() => void downloadContentAsset(`/skill-assets/content-deployments/${deployment.deployment_id}/restore-handoff`, "restore-handoff.json", "POST")}><RotateCcw className="mr-2 size-4" />下载恢复交接文件</Button> : null}
+                      {currentAction === "receipt" && deployment ? <><Button className="w-full" onClick={() => void downloadContentAsset(`/skill-assets/content-deployments/${deployment.deployment_id}/receipt`, "content-deployment-receipt.json")}><Download className="mr-2 size-4" />下载部署回执</Button><Button className="w-full" variant="outline" onClick={() => void downloadContentAsset(`/skill-assets/content-environments/${encodeURIComponent(deployment.target_environment_key)}/state-receipt`, "content-state-receipt.json")}><Download className="mr-2 size-4" />下载增量备份锚点</Button></> : null}
+                      {currentAction === "wait" ? <Button className="w-full" variant="secondary" disabled><Loader2 className="mr-2 size-4 animate-spin" />等待后台任务完成</Button> : null}
+                    </div>
                   )}
                 </div>
-              </PageSectionCard>
-
-              <PageSectionCard title="导出设置" description="release 包需要目标环境；backup 包可只保留来源环境。">
-                <form className="space-y-4 px-6 py-5" onSubmit={(event) => void runExportPreflight(event)}>
-                  <div className="space-y-2">
-                    <Label>类型</Label>
-                    <Select
-                      value={exportType}
-                      onValueChange={(value) => {
-                        setExportType(value as SkillAssetExportType);
-                        resetExportResults();
-                      }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="release">release</SelectItem>
-                        <SelectItem value="backup">backup</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-                    <div className="space-y-2">
-                      <Label>来源环境</Label>
-                      <Input value={sourceEnv} onChange={(event) => { setSourceEnv(event.target.value); resetExportResults(); }} />
-                    </div>
-                    <div className="space-y-2">
-                      <Label>目标环境</Label>
-                      <Input
-                        value={targetEnv}
-                        onChange={(event) => { setTargetEnv(event.target.value); resetExportResults(); }}
-                        disabled={exportType === "backup"}
-                        placeholder={exportType === "backup" ? "backup 可留空" : "staging / production"}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="rounded-sm border border-border bg-muted/30 p-3">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <StepTitle>导出清单</StepTitle>
-                      <Badge variant="secondary">{selectedItems.length} 个能力</Badge>
-                    </div>
-                    {selectedItems.length ? (
-                      <div className="space-y-2">
-                        {selectedItems.map((item) => (
-                          <div key={item.skill_id} className="flex items-start justify-between gap-3 rounded-sm border border-border bg-card px-3 py-2">
-                            <div className="min-w-0">
-                              <div className="truncate text-sm font-medium">{item.skill_name || item.skill_code}</div>
-                              <div className="truncate text-xs text-muted-foreground">
-                                {item.skill_code} / {item.version_label || shortId(item.skill_version_id)}
-                              </div>
-                            </div>
-                            <Button type="button" size="sm" variant="ghost" onClick={() => removeSelectedItem(item.skill_id)}>
-                              移除
-                            </Button>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">尚未选择能力。</p>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="submit" disabled={!canRunExport || exportBusy === "preflight" || exportBusy === "export"}>
-                      {exportBusy === "preflight" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <CheckCircle2 className="mr-2 size-4" />}
-                      预检查
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!exportDryRun || exportBusy === "export"}
-                      onClick={() => void runExport()}
-                    >
-                      {exportBusy === "export" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <FileJson className="mr-2 size-4" />}
-                      生成资产包
-                    </Button>
-                  </div>
-                </form>
-              </PageSectionCard>
+              </aside>
             </div>
-
-            {exportDryRun ? (
-              <PageSectionCard title="导出预检查" description="预检查会完整打包并计算哈希，大包可能耗时。">
-                <div className="space-y-4 px-6 py-5">
-                  <div className="grid gap-3 md:grid-cols-4">
-                    <InlineMeta label="Export ID" value={shortId(exportDryRun.export_id, 12)} />
-                    <InlineMeta label="能力数" value={exportDryRun.summary.skill_count ?? exportDryRun.manifest.skills?.length ?? 0} />
-                    <InlineMeta label="文件数" value={exportDryRun.summary.file_count ?? 0} />
-                    <InlineMeta label="总大小" value={fmtBytes(exportDryRun.summary.total_size_bytes)} />
-                  </div>
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <InlineMeta label="package_hash" value={<code>{exportDryRun.manifest.package_hash || "-"}</code>} />
-                    <InlineMeta label="目标环境" value={exportDryRun.manifest.target_env || "-"} />
-                  </div>
-
-                  {skippedKbDocs.length ? (
-                    <Alert className="border-warning-border bg-warning-bg">
-                      <ShieldAlert className="size-4" />
-                      <AlertTitle>部分知识库不会进入资产包</AlertTitle>
-                      <AlertDescription>
-                        <div className="space-y-2">
-                          <p>预检查发现 {skippedKbDocs.length} 个 KB 文档被跳过。</p>
-                          <div className="overflow-x-auto rounded-sm border border-border bg-card">
-                            <Table className="min-w-[760px]">
-                              <TableHeader>
-                                <TableRow>
-                                  <TableHead>能力</TableHead>
-                                  <TableHead>文档</TableHead>
-                                  <TableHead>原因</TableHead>
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {skippedKbDocs.map((doc, index) => (
-                                  <TableRow key={`${doc.doc_id || doc.file_name || "doc"}-${index}`}>
-                                    <TableCell>{doc.skill_code || "-"}</TableCell>
-                                    <TableCell>{doc.title || doc.file_name || doc.doc_id || "-"}</TableCell>
-                                    <TableCell>{doc.reason || "-"}</TableCell>
-                                  </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
-                          </div>
-                        </div>
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
-
-                  {exportDryRun.manifest.skills?.length ? (
-                    <div className="overflow-x-auto rounded-sm border border-border">
-                      <Table className="min-w-[960px]">
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>能力</TableHead>
-                            <TableHead className="w-[140px]">版本</TableHead>
-                            <TableHead className="w-[170px]">KB / 数据表</TableHead>
-                            <TableHead>资产路径</TableHead>
-                            <TableHead>asset_skill_hash</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {exportDryRun.manifest.skills.map((skill) => (
-                            <TableRow key={`${skill.skill_id}-${skill.skill_version_id}`}>
-                              <TableCell>{skill.skill_code || skill.skill_id || "-"}</TableCell>
-                              <TableCell>{skill.version_label || "-"}</TableCell>
-                              <TableCell>
-                                KB {(skill.kb_docs ?? []).length} / 表 {(skill.data_tables ?? []).length}
-                              </TableCell>
-                              <TableCell>{skill.asset_path || "-"}</TableCell>
-                              <TableCell><code className="text-xs text-muted-foreground">{skill.asset_skill_hash || "-"}</code></TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  ) : null}
-                </div>
-              </PageSectionCard>
-            ) : null}
-
-            {exportResult ? (
-              <PageSectionCard title="生成结果" description="提交并推送资产仓库，由 SKILL_ASSET_REPO_ROOT 配置；目标环境用相对 manifest 路径导入。">
-                <div className="space-y-4 px-6 py-5">
-                  <Alert className="border-success-border bg-success-bg">
-                    <CheckCircle2 className="size-4" />
-                    <AlertTitle>资产包已生成</AlertTitle>
-                    <AlertDescription>请确认资产仓库已同步到目标环境后再执行导入。</AlertDescription>
-                  </Alert>
-                  <div className="grid gap-3 md:grid-cols-3">
-                    <InlineMeta label="状态" value={<StatusBadge label={exportStatusLabel(exportRecord?.status || "exported")} tone={exportStatusTone(exportRecord?.status || "exported")} />} />
-                    <InlineMeta label="package_hash" value={<code>{exportResult.package_hash || "-"}</code>} />
-                    <InlineMeta label="relative_manifest_path" value={exportResult.relative_manifest_path || "-"} />
-                  </div>
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label>导入路径</Label>
-                      <Button type="button" size="sm" variant="outline" onClick={() => void copyText(exportResult.relative_manifest_path || exportResult.manifest_path)}>
-                        <Copy className="mr-2 size-4" />
-                        复制
-                      </Button>
-                    </div>
-                    <CodeBlockLine value={exportResult.relative_manifest_path || exportResult.manifest_path} />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>manifest_path</Label>
-                    <CodeBlockLine value={exportResult.manifest_path} />
-                  </div>
-                </div>
-              </PageSectionCard>
-            ) : null}
-          </TabsContent>
-
-          <TabsContent value="import" className="space-y-4">
-            {importError ? (
-              <Alert variant="destructive">
-                <XCircle className="size-4" />
-                <AlertTitle>导入流程异常</AlertTitle>
-                <AlertDescription>{importError}</AlertDescription>
-              </Alert>
-            ) : null}
-
-            <div className="grid gap-4 xl:grid-cols-[420px_minmax(0,1fr)]">
-              <PageSectionCard title="导入 manifest" description="manifest 路径相对于 SKILL_ASSET_REPO_ROOT，可从生成结果直接带入。">
-                <form className="space-y-4 px-6 py-5" onSubmit={(event) => void runImportPreflight(event)}>
-                  <div className="space-y-2">
-                    <Label>manifest 路径</Label>
-                    <Textarea
-                      value={manifestPath}
-                      onChange={(event) => { setManifestPath(event.target.value); resetImportResults(); }}
-                      placeholder="releases/<export_id>/manifest.json"
-                      className="min-h-[88px]"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>来源 Git 仓库</Label>
-                    <Input
-                      value={sourceGitRepo}
-                      onChange={(event) => { setSourceGitRepo(event.target.value); resetImportResults(); }}
-                      placeholder="可选"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>来源 Git Commit</Label>
-                    <Input
-                      value={sourceGitCommitSha}
-                      onChange={(event) => { setSourceGitCommitSha(event.target.value); resetImportResults(); }}
-                      placeholder="可选"
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button type="submit" disabled={!manifestPath.trim() || importBusy === "create"}>
-                      {importBusy === "create" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <CheckCircle2 className="mr-2 size-4" />}
-                      预检查
-                    </Button>
-                    <Button type="button" variant="outline" onClick={() => void copyText(manifestPath)} disabled={!manifestPath.trim()}>
-                      <Copy className="mr-2 size-4" />
-                      复制路径
-                    </Button>
-                  </div>
-                </form>
-              </PageSectionCard>
-
-              <div className="space-y-4">
-                <PageSectionCard title="导入预检查" description="目标环境不会被后端强制校验，请在此处人工核对。">
-                  <div className="space-y-4 px-6 py-5">
-                    {importDryRun ? (
-                      <>
-                        <div className="grid gap-3 md:grid-cols-4">
-                          <InlineMeta label="Import ID" value={shortId(importRecord?.import_id, 12)} />
-                          <InlineMeta label="状态" value={<StatusBadge label={importStatusLabel(importRecord?.status || "pending")} tone={importStatusTone(importRecord?.status || "pending")} />} />
-                          <InlineMeta label="来源环境" value={importDryRun.source_env || "-"} />
-                          <InlineMeta label="目标环境" value={importDryRun.target_env || "-"} />
-                        </div>
-                        <div className="grid gap-3 md:grid-cols-2">
-                          <InlineMeta label="package_hash" value={<code>{importDryRun.package_hash || "-"}</code>} />
-                          <InlineMeta label="能力数" value={importDryRun.skill_count ?? importDryRun.skills?.length ?? 0} />
-                        </div>
-                        {importDryRun.skills?.length ? (
-                          <div className="overflow-x-auto rounded-sm border border-border">
-                            <Table className="min-w-[860px]">
-                              <TableHeader>
-                                <TableRow>
-                                  <TableHead>能力</TableHead>
-                                  <TableHead className="w-[150px]">版本</TableHead>
-                                  <TableHead className="w-[170px]">KB / 数据表</TableHead>
-                                  <TableHead>asset_skill_hash</TableHead>
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {importDryRun.skills.map((skill) => (
-                                  <TableRow key={`${skill.skill_code}-${skill.source_version_id}`}>
-                                    <TableCell>
-                                      <div className="font-medium">{skill.skill_name || skill.skill_code || "-"}</div>
-                                      <div className="text-xs text-muted-foreground">{skill.skill_code || "-"}</div>
-                                    </TableCell>
-                                    <TableCell>{skill.version_label || "-"}</TableCell>
-                                    <TableCell>KB {skill.kb_doc_count ?? 0} / 表 {skill.data_table_count ?? 0}</TableCell>
-                                    <TableCell><code className="text-xs text-muted-foreground">{skill.asset_skill_hash || "-"}</code></TableCell>
-                                  </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
-                          </div>
-                        ) : null}
-                        <div className="flex flex-wrap gap-2">
-                          <Button type="button" onClick={() => void importPackage()} disabled={!canImportPackage}>
-                            {importBusy === "import" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <UploadCloud className="mr-2 size-4" />}
-                            导入到暂存
-                          </Button>
-                        </div>
-                      </>
-                    ) : (
-                      <EmptyState
-                        icon={<FileJson />}
-                        title="等待 manifest 预检查"
-                        description="预检查通过后会展示包内能力、目标环境和 package_hash。"
-                      />
-                    )}
-                  </div>
-                </PageSectionCard>
-
-                {installResult ? (
-                  <PageSectionCard title="导入结果" description="导入只写入暂存资源；激活发布本地版本；分发才会变成系统能力。">
-                    <div className="space-y-4 px-6 py-5">
-                      <div className="grid gap-3 md:grid-cols-4">
-                        <InlineMeta
-                          label="状态"
-                          value={(
-                            <StatusBadge
-                              label={installResult.distributed ? "已分发" : installResult.activated ? "已激活，未分发" : "已导入，未激活"}
-                              tone={installResult.distributed ? "success" : "warning"}
-                            />
-                          )}
-                        />
-                        <InlineMeta label="能力数" value={installedSummary.total} />
-                        <InlineMeta label="新建" value={installedSummary.createdCount} />
-                        <InlineMeta label="更新现有" value={installedSummary.updatedCount} />
-                      </div>
-                      <Alert className="border-warning-border bg-warning-bg">
-                        <ShieldAlert className="size-4" />
-                        <AlertTitle>激活影响</AlertTitle>
-                        <AlertDescription>
-                          {activationReplacementNotice(installResult.skills)}
-                          激活不会自动分发给全员。
-                        </AlertDescription>
-                      </Alert>
-                      <WarningList warnings={installResult.warnings} />
-                      <InstalledSkillRows skills={installResult.skills ?? []} />
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          disabled={!canActivate}
-                          onClick={() => setActivateDialogOpen(true)}
-                        >
-                          {importBusy === "activate" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <PackageCheck className="mr-2 size-4" />}
-                          激活导入版本
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          disabled={!canDistribute}
-                          onClick={() => void distributeImport()}
-                        >
-                          {importBusy === "distribute" ? <Loader2 className="mr-2 size-4 animate-spin" /> : <ShieldAlert className="mr-2 size-4" />}
-                          分发为系统能力
-                        </Button>
-                      </div>
-                    </div>
-                  </PageSectionCard>
-                ) : null}
-              </div>
-            </div>
-          </TabsContent>
-        </Tabs>
+          </>
+        )}
       </Main>
 
-      <AlertDialog open={activateDialogOpen} onOpenChange={setActivateDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认激活导入版本</AlertDialogTitle>
-            <AlertDialogDescription>
-              {activationReplacementNotice(installResult?.skills)}
-              激活后导入版本会成为当前已发布版本，目标环境同 code 的能力原已发布版本会被下线；激活不会自动全员可见。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={importBusy === "activate"}>取消</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={importBusy === "activate"}
-              onClick={(event) => {
-                event.preventDefault();
-                void activateImport();
-              }}
-            >
-              {importBusy === "activate" ? "激活中..." : "确认激活"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>发布包资产明细</DialogTitle><DialogDescription>这里只展示清单与目标映射，不改变部署状态。</DialogDescription></DialogHeader><div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">{deployment?.items.map((item) => <ItemStatus key={item.asset_key} item={item} />)}</div></DialogContent>
+      </Dialog>
     </>
   );
 }

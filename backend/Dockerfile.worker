@@ -62,6 +62,8 @@ RUN if [ -f /tmp/docker-cli-bin ]; then \
 # Stage 2: Final image — clean /app with only source code
 FROM python:3.11-slim
 
+ARG YXDP2_GIT_COMMIT=unknown
+
 ENV HF_HOME=/opt/medai/hf_cache \
     TRANSFORMERS_CACHE=/opt/medai/hf_cache/transformers \
     HF_HUB_DISABLE_TELEMETRY=1 \
@@ -69,7 +71,8 @@ ENV HF_HOME=/opt/medai/hf_cache \
     TRANSFORMERS_OFFLINE=1 \
     RERANKER_MODEL_NAME=/opt/medai/models/bge-reranker-v2-m3 \
     RERANKER_USE_FP16=false \
-    EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false
+    EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false \
+    YXDP2_GIT_COMMIT=${YXDP2_GIT_COMMIT}
 
 # Installed Python packages and binaries
 COPY --from=deps /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages

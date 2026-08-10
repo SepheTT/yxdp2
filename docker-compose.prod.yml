@@ -2,6 +2,7 @@ name: medai-os-prod
 
 x-backend-env: &backend-env
   APP_ENV: ${APP_ENV:-production}
+  CONTENT_ENVIRONMENT_KEY: ${CONTENT_ENVIRONMENT_KEY:-hospital-default}
   STORAGE_ROOT: /data/storage
   RETRIEVAL_STACK: ${RETRIEVAL_STACK:-pg_qdrant}
   RETRIEVAL_STRICT: ${RETRIEVAL_STRICT:-true}

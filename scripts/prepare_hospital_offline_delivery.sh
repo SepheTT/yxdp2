@@ -17,10 +17,12 @@ SEED_PATH="${SEED_PATH:-$DEFAULT_SEED}"
 OUTPUT_DIR="${OUTPUT_DIR:-$DEFAULT_OUTPUT}"
 COPY_MODE="${COPY_MODE:-hardlink}"
 ALLOW_UNPROVABLE_RELEASE="false"
+CONTENT_RELEASE_PATH="${CONTENT_RELEASE_PATH:-}"
+CONTENT_RELEASE_CHECKSUM_PATH="${CONTENT_RELEASE_CHECKSUM_PATH:-}"
 
 # Version of this prepare script; recorded in DEPLOYMENT_MANIFEST.json as
 # generated_by_script_version. Bump when the delivery layout changes.
-PREPARE_SCRIPT_VERSION="prepare_hospital_offline_delivery/v4"
+PREPARE_SCRIPT_VERSION="prepare_hospital_offline_delivery/v5"
 SEED_FORMAT_VERSION="runtime-seed/v1"
 
 log() { printf '[prepare-offline] %s\n' "$*" >&2; }
@@ -29,7 +31,8 @@ die() { printf '[prepare-offline][error] %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
 Usage:
-  scripts/prepare_hospital_offline_delivery.sh [--release PATH] [--seed PATH] [--output DIR] [--copy|--hardlink]
+  scripts/prepare_hospital_offline_delivery.sh [--release PATH] [--seed PATH] [--output DIR]
+      [--content-release PATH] [--content-release-checksum PATH] [--copy|--hardlink]
 
 Defaults are the currently verified middle-machine artifacts:
   release: /opt/yxdp2-main.new/releases/medai-release-fbf076d5.tar.gz
@@ -46,6 +49,10 @@ while [[ $# -gt 0 ]]; do
       SEED_PATH="${2:-}"; shift 2 ;;
     --output)
       OUTPUT_DIR="${2:-}"; shift 2 ;;
+    --content-release)
+      CONTENT_RELEASE_PATH="${2:-}"; shift 2 ;;
+    --content-release-checksum)
+      CONTENT_RELEASE_CHECKSUM_PATH="${2:-}"; shift 2 ;;
     --copy)
       COPY_MODE="copy"; shift ;;
     --hardlink)
@@ -61,6 +68,13 @@ done
 
 [[ -f "$RELEASE_PATH" ]] || die "release package not found: $RELEASE_PATH"
 [[ -f "$SEED_PATH" ]] || die "runtime seed package not found: $SEED_PATH"
+if [[ -n "$CONTENT_RELEASE_PATH" ]]; then
+  [[ -f "$CONTENT_RELEASE_PATH" ]] || die "content release package not found: $CONTENT_RELEASE_PATH"
+  CONTENT_RELEASE_CHECKSUM_PATH="${CONTENT_RELEASE_CHECKSUM_PATH:-${CONTENT_RELEASE_PATH}.sha256}"
+  [[ -f "$CONTENT_RELEASE_CHECKSUM_PATH" ]] || die "content release checksum not found: $CONTENT_RELEASE_CHECKSUM_PATH"
+elif [[ -n "$CONTENT_RELEASE_CHECKSUM_PATH" ]]; then
+  die "--content-release-checksum requires --content-release"
+fi
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
@@ -282,6 +296,11 @@ vi hospital.env
 ./verify.sh
 ```
 
+7. If `content_release` is present in `DEPLOYMENT_MANIFEST.json`, open
+   `/skill-assets`, upload the ZIP from `content-release/`, and complete the
+   five guided steps. The adjacent `.sha256` file is transfer evidence; the
+   platform validates the ZIP again before it creates a deployment record.
+
 ## Notes
 
 - `medai-release-fbf076d5.tar.gz` is the verified application package.
@@ -312,6 +331,23 @@ log "copying release package"
 copy_artifact "$RELEASE_PATH" "$release_dest"
 log "copying runtime seed package"
 copy_artifact "$SEED_PATH" "$seed_dest"
+
+content_release_name=""
+content_release_checksum_name=""
+content_release_sha=""
+content_release_checksum_sha=""
+if [[ -n "$CONTENT_RELEASE_PATH" ]]; then
+  mkdir -p "$OUTPUT_DIR/content-release"
+  content_release_name="$(basename "$CONTENT_RELEASE_PATH")"
+  content_release_checksum_name="$(basename "$CONTENT_RELEASE_CHECKSUM_PATH")"
+  content_release_dest="$OUTPUT_DIR/content-release/$content_release_name"
+  content_release_checksum_dest="$OUTPUT_DIR/content-release/$content_release_checksum_name"
+  log "copying content release package"
+  copy_artifact "$CONTENT_RELEASE_PATH" "$content_release_dest"
+  copy_artifact "$CONTENT_RELEASE_CHECKSUM_PATH" "$content_release_checksum_dest"
+  content_release_sha="$(sha256sum "$content_release_dest" | awk '{print $1}')"
+  content_release_checksum_sha="$(sha256sum "$content_release_checksum_dest" | awk '{print $1}')"
+fi
 
 for script in \
   hospital-offline-install.sh \
@@ -433,18 +469,44 @@ PM_IMAGE_TAG="$image_tag" \
 PM_EXPORT_CODE_SHA="$export_code_sha" \
 PM_PROVENANCE_WARNINGS="$provenance_warnings" \
 PM_ROOT_DIR="$ROOT_DIR" \
-python3 - "$OUTPUT_DIR/DEPLOYMENT_MANIFEST.json" "$release_name" "$release_sha" "$seed_name" "$seed_sha" "$RELEASE_PATH" "$SEED_PATH" <<'PY'
+python3 - "$OUTPUT_DIR/DEPLOYMENT_MANIFEST.json" "$release_name" "$release_sha" "$seed_name" "$seed_sha" "$RELEASE_PATH" "$SEED_PATH" "$content_release_name" "$content_release_sha" "$content_release_checksum_name" "$content_release_checksum_sha" <<'PY'
 import json
 import os
 import sys
+import zipfile
 from pathlib import Path
 from datetime import datetime, timezone
 
 sys.path.insert(0, str(Path(os.environ["PM_ROOT_DIR"]) / "scripts" / "lib"))
 from deployment_profile import default_deployment_profile  # noqa: E402
 
-target, release_name, release_sha, seed_name, seed_sha, release_source, seed_source = sys.argv[1:]
+(
+    target,
+    release_name,
+    release_sha,
+    seed_name,
+    seed_sha,
+    release_source,
+    seed_source,
+    content_release_name,
+    content_release_sha,
+    content_release_checksum_name,
+    content_release_checksum_sha,
+) = sys.argv[1:]
 deployment_profile = default_deployment_profile()
+content_release_metadata = {}
+if content_release_name:
+    content_path = Path(target).parent / "content-release" / content_release_name
+    with zipfile.ZipFile(content_path, "r") as package:
+        content_manifest = json.loads(package.read("manifest.json"))
+    content_release_metadata = {
+        "release_id": content_manifest.get("release_id"),
+        "target_environment_key": content_manifest.get("target_environment_key"),
+        "desired_state_hash": content_manifest.get("desired_state_hash"),
+        "manifest_hash": content_manifest.get("manifest_hash"),
+        "target_git_commit_sha": (content_manifest.get("target_requirements") or {}).get("git_commit_sha"),
+        "schema_capabilities": (content_manifest.get("target_requirements") or {}).get("schema_capabilities") or [],
+    }
 manifest = {
     "schema_version": "hospital-offline-delivery/v1",
     "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -471,6 +533,17 @@ manifest = {
             "warnings": ["llm_provider skeleton mode; re-enter provider keys in hospital environment"],
         },
     },
+    "content_release": (
+        {
+            "package": f"content-release/{content_release_name}",
+            "package_sha256": content_release_sha,
+            "checksum_file": f"content-release/{content_release_checksum_name}",
+            "checksum_file_sha256": content_release_checksum_sha,
+            **content_release_metadata,
+        }
+        if content_release_name
+        else None
+    ),
     "deployment_profile": deployment_profile,
     # Legacy compatibility: required external ids only. Optional skills live
     # only in deployment_profile.external_skills.

@@ -1,0 +1,5 @@
+entries:
+  - skill_code_or_id: chart_qc_0603
+    contract_id: chart_qc_0603_v1
+    allowed_bypass:
+      - legacy_republish_only

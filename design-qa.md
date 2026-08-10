@@ -186,3 +186,68 @@ final result: passed
 - [x] Post-fix recapture.
 
 final result: passed
+
+---
+
+# Offline content release V1 design QA
+
+**Comparison artifacts**
+
+- Source visual truth path: unavailable. The approved mockup exists only in prior conversation state and is not present as an openable workspace file or current-session image artifact.
+- Implementation: `http://127.0.0.1:3000/skill-assets`, authenticated local application.
+- Implementation screenshot path: not persisted; captured through the in-app Browser during this QA run.
+- Viewports captured: 1440 × 900 CSS px and 1280 × 800 CSS px.
+- Source pixel dimensions / density: unavailable.
+- Implementation pixel dimensions / density: browser captures matched the CSS viewport dimensions; device density was not exposed.
+- States captured: target initial upload state; source export empty state; source search result for `chart_qc_0603`.
+
+**Findings**
+
+- No actionable P0/P1/P2 implementation-only layout issue was observed at either viewport.
+- QA blocker: the approved source image cannot be opened alongside the implementation, so exact visual fidelity cannot be judged under the required comparison protocol.
+
+**Full-view implementation evidence**
+
+- At 1440 × 900, the fixed five-step horizontal stepper, 104 px package strip, and lower evidence/conclusion areas were fully visible without horizontal overflow. The lower columns preserved the intended approximately 64/36 balance.
+- At 1280 × 800, the same hierarchy remained intact with no horizontal overflow, clipping, overlapping controls, or off-screen primary action.
+- The package strip stays compact and does not dominate the page. The lower right conclusion panel remains occupied rather than collapsing to blank space.
+
+**Focused region evidence**
+
+- Stepper: one horizontal progress owner; future steps are visibly disabled and there is no duplicated vertical deployment flow or floating bottom deployment button.
+- Package/detail region: the asset-detail entry is colocated with package identity and summary data.
+- Lower panels: evidence/action content remains on the left and the server-owned conclusion/unique next action remains on the right.
+- Source mode: candidate groups, search field, target environment, target Git SHA, package generation, and receipt import remain within one screen at 1280 × 800.
+- A source-to-implementation focused pixel comparison was not possible because the source visual artifact is unavailable.
+
+**Required fidelity surfaces**
+
+- Fonts and typography: existing yxdp2 font stack, weights, sizes, line heights, truncation, and hierarchy rendered consistently; no broken wrapping was observed.
+- Spacing and layout rhythm: page margin, 16 px section gaps, card padding, borders, radii, step spacing, and column proportions were internally consistent at both viewports.
+- Colors and visual tokens: the implementation uses the existing semantic background, border, muted, primary, success, warning, and destructive tokens; active/disabled states were visually distinct.
+- Image quality and asset fidelity: the approved interface does not require raster imagery. Visible controls use the existing Lucide icon library; no emoji, CSS illustration, custom SVG substitute, or placeholder image was introduced.
+- Copy and content: labels follow the approved five-step user flow and clearly distinguish test-platform export from hospital deployment, automated evidence from conclusion, and activation from host-owned restore.
+
+**Interactions and runtime checks**
+
+- Mode switching between `院内部署` and `测试平台导出`: passed.
+- Candidate API load and search narrowing to the `chart_qc_0603` clinical Skill: passed.
+- Target initial-state disabled primary action and explanatory conclusion: passed.
+- Console errors/warnings after both viewport captures and mode/search interactions: none.
+- The Radix checkbox was clicked without a browser action error, but the follow-up probe read the non-existent native `checked` property instead of `aria-checked`; selected-state persistence is therefore recorded as an unverified probe, not as a product defect or a pass.
+
+**Comparison history**
+
+- No P0/P1/P2 visual fix iteration was made during this QA pass. The implementation-only review found no such issue, while source comparison was blocked before a valid first comparison could occur.
+
+**Implementation checklist**
+
+- Reattach or save the approved mockup as a workspace image.
+- Capture the same target state at the same viewport.
+- Run one combined source/implementation comparison and update this report to `passed` only if no actionable P0/P1/P2 mismatch remains.
+
+**Follow-up polish**
+
+- None identified from the implementation-only captures.
+
+final result: blocked

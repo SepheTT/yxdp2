@@ -1,0 +1,2229 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Any, Mapping
+
+from app.core.config import get_settings
+from app.core.database import dumps_json, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.services.content_release_contract import (
+    CONTENT_RECEIPT_SCHEMA_VERSION,
+    ContentReleaseError,
+    canonical_json_bytes,
+    extract_validated_content_archive,
+    manifest_hash,
+    sha256_file,
+    sha256_uri,
+    validate_content_archive,
+)
+
+
+CONTENT_DEPLOYMENT_SOURCE_CHANNEL = "content_release"
+CONTENT_RELEASE_SCHEMA_CAPABILITIES = frozenset({"content_release_v1"})
+CONTENT_INSTALL_LEASE_SECONDS = 300
+
+_PRE_INSTALL_STATES = frozenset({"uploaded", "preflight_failed", "preflight_passed", "install_failed"})
+_VALIDATION_STATES = frozenset({"validation_required", "validation_failed", "ready_to_activate"})
+_TERMINAL_STATES = frozenset({"activated", "activated_degraded", "restore_required"})
+
+
+def current_build_git_commit() -> str:
+    configured = str(get_settings().build_git_commit or "").strip()
+    if len(configured) == 40 and all(char in "0123456789abcdef" for char in configured):
+        return configured
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(get_settings().repo_root), "rev-parse", "HEAD"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    value = completed.stdout.strip() if completed.returncode == 0 else ""
+    return value if len(value) == 40 else ""
+
+
+def _load_deployment(conn: Any, deployment_id: str, *, lock: bool = False) -> dict[str, Any]:
+    suffix = " FOR UPDATE" if lock else ""
+    row = fetch_one(
+        conn,
+        "SELECT * FROM skill_asset_imports WHERE import_id=%s" + suffix,
+        (deployment_id,),
+    )
+    if not row or not str(row.get("archive_path") or "").strip():
+        raise ContentReleaseError("content_deployment_not_found")
+    return dict(row)
+
+
+def _items(conn: Any, deployment_id: str) -> list[dict[str, Any]]:
+    return fetch_all(
+        conn,
+        """SELECT * FROM content_deployment_items
+           WHERE import_id=%s ORDER BY asset_type,asset_key""",
+        (deployment_id,),
+    )
+
+
+def _project_item(row: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "asset_type": row.get("asset_type"),
+        "asset_key": row.get("asset_key"),
+        "family": row.get("family"),
+        "content_hash": row.get("content_hash"),
+        "required": bool(row.get("required")),
+        "status": row.get("status"),
+        "target_refs": loads_json(row.get("target_refs_json"), {}) or {},
+        "proof_refs": loads_json(row.get("proof_refs_json"), {}) or {},
+        "error_code": row.get("error_code"),
+        "error_detail": row.get("error_detail"),
+        "job_generation": int(row.get("job_generation") or 0),
+        "attempt_count": int(row.get("attempt_count") or 0),
+        "row_version": int(row.get("row_version") or 1),
+    }
+
+
+def _allowed_actions(status: str, items: list[dict[str, Any]]) -> list[str]:
+    if status in {"uploaded", "preflight_failed"}:
+        return ["preflight"]
+    if status in {"preflight_passed", "install_failed"}:
+        return ["install"]
+    if status in {"installing", "indexing"}:
+        return []
+    if status in _VALIDATION_STATES:
+        actions = ["validate"] if any(item.get("status") != "validated" for item in items) else []
+        if status == "ready_to_activate":
+            actions.append("activate")
+        return actions
+    if status == "activated_pending_smoke":
+        return ["smoke_retry"]
+    if status == "activated_degraded":
+        return ["smoke_retry", "restore_handoff"]
+    if status == "restore_required":
+        return ["restore_handoff"]
+    if status == "activated":
+        return ["download_receipt"]
+    return []
+
+
+def _ui_step(status: str) -> int:
+    if status == "uploaded":
+        return 1
+    if status.startswith("preflight"):
+        return 2
+    if status in {"installing", "indexing", "install_failed", "staged"}:
+        return 3
+    if status in _VALIDATION_STATES:
+        return 4
+    return 5
+
+
+def _project_deployment(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
+    item_rows = [_project_item(item) for item in _items(conn, str(row["import_id"]))]
+    result = loads_json(row.get("result_json"), {}) or {}
+    status = str(row.get("status") or "")
+    return {
+        "deployment_id": row.get("import_id"),
+        "release_id": row.get("release_id") or row.get("source_export_id"),
+        "target_environment_key": row.get("target_environment_key"),
+        "status": status,
+        "ui_step": _ui_step(status),
+        "allowed_actions": _allowed_actions(status, item_rows),
+        "base_desired_state_hash": row.get("base_desired_state_hash"),
+        "desired_state_hash": row.get("desired_state_hash"),
+        "manifest_hash": row.get("manifest_hash"),
+        "archive_sha256": row.get("package_hash"),
+        "archive_bytes": row.get("archive_bytes"),
+        "expanded_bytes": row.get("expanded_bytes"),
+        "file_count": row.get("file_count"),
+        "is_current": bool(row.get("is_current")),
+        "job_generation": int(row.get("job_generation") or 0),
+        "job_id": row.get("job_id"),
+        "error_code": row.get("error_code"),
+        "error_detail": row.get("error_detail"),
+        "summary": result.get("summary") or {},
+        "blockers": result.get("blockers") or [],
+        "maintenance": result.get("maintenance") or {},
+        "receipt": result.get("receipt"),
+        "items": item_rows,
+        "row_version": int(row.get("row_version") or 1),
+        "created_by": row.get("created_by"),
+        "created_at": row.get("created_at"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+def get_content_deployment(conn: Any, deployment_id: str) -> dict[str, Any]:
+    return _project_deployment(conn, _load_deployment(conn, deployment_id))
+
+
+def create_content_deployment_from_archive(
+    conn: Any,
+    *,
+    incoming_path: Path,
+    created_by: str,
+    idempotency_key: str | None = None,
+) -> dict[str, Any]:
+    validated = validate_content_archive(incoming_path)
+    manifest = validated.manifest
+    target_environment_key = str(manifest["target_environment_key"])
+    idempotency_key = str(idempotency_key or "").strip() or None
+    if idempotency_key:
+        existing = fetch_one(
+            conn,
+            """SELECT * FROM skill_asset_imports
+               WHERE target_environment_key=%s AND idempotency_key=%s""",
+            (target_environment_key, idempotency_key),
+        )
+        if existing:
+            return _project_deployment(conn, existing)
+    duplicate = fetch_one(
+        conn,
+        """SELECT * FROM skill_asset_imports
+           WHERE release_id=%s AND package_hash=%s AND target_environment_key=%s
+           ORDER BY created_at DESC LIMIT 1""",
+        (manifest["release_id"], validated.archive_sha256, target_environment_key),
+    )
+    if duplicate:
+        return _project_deployment(conn, duplicate)
+
+    deployment_id = str(uuid.uuid4())
+    root = get_settings().skill_asset_repo_root / "content-deployments" / deployment_id
+    root.mkdir(parents=True, exist_ok=False)
+    archive_path = root / "release.zip"
+    try:
+        shutil.copyfile(incoming_path, archive_path)
+        os.chmod(archive_path, 0o600)
+        if sha256_file(archive_path) != validated.archive_sha256:
+            raise ContentReleaseError("archive_copy_hash_mismatch")
+        now = utc_now_iso()
+        result = {
+            "manifest": manifest,
+            "summary": {
+                "asset_count": len(manifest["assets"]),
+                "required_asset_count": sum(1 for item in manifest["assets"] if item.get("required")),
+                "families": sorted({str(item.get("family")) for item in manifest["assets"]}),
+            },
+            "blockers": [],
+            "maintenance": {
+                "required_from_step": 3,
+                "operator_confirmation_required": True,
+                "write_fence_active": False,
+            },
+        }
+        based_on = manifest.get("based_on") if isinstance(manifest.get("based_on"), dict) else {}
+        conn.execute(
+            """INSERT INTO skill_asset_imports(
+                 import_id,source_export_id,source_git_commit_sha,manifest_path,package_hash,
+                 status,result_json,release_id,target_environment_key,base_desired_state_hash,
+                 desired_state_hash,manifest_hash,archive_path,archive_bytes,expanded_bytes,
+                 file_count,is_current,job_generation,idempotency_key,row_version,
+                 created_by,created_at,updated_at
+               ) VALUES(%s,%s,%s,%s,%s,'uploaded',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                        FALSE,0,%s,1,%s,%s,%s)""",
+            (
+                deployment_id,
+                manifest["release_id"],
+                manifest["target_requirements"]["git_commit_sha"],
+                str(root / "manifest.json"),
+                validated.archive_sha256,
+                dumps_json(result),
+                manifest["release_id"],
+                target_environment_key,
+                based_on.get("desired_state_hash"),
+                manifest["desired_state_hash"],
+                manifest["manifest_hash"],
+                str(archive_path),
+                validated.archive_bytes,
+                validated.expanded_bytes,
+                validated.file_count,
+                idempotency_key,
+                created_by,
+                now,
+                now,
+            ),
+        )
+        for asset in manifest["assets"]:
+            conn.execute(
+                """INSERT INTO content_deployment_items(
+                     import_id,asset_type,asset_key,family,content_hash,required,status,
+                     job_generation,attempt_count,row_version,created_at,updated_at
+                   ) VALUES(%s,%s,%s,%s,%s,%s,'uploaded',0,0,1,%s,%s)""",
+                (
+                    deployment_id,
+                    asset["asset_type"],
+                    asset["asset_key"],
+                    asset["family"],
+                    asset["content_hash"],
+                    bool(asset.get("required", True)),
+                    now,
+                    now,
+                ),
+            )
+        (root / "manifest.json").write_bytes(canonical_json_bytes(manifest) + b"\n")
+        os.chmod(root / "manifest.json", 0o600)
+    except Exception:
+        shutil.rmtree(root, ignore_errors=True)
+        raise
+    return get_content_deployment(conn, deployment_id)
+
+
+def _live_ref_exists(conn: Any, managed: Mapping[str, Any]) -> bool:
+    refs = loads_json(managed.get("target_refs_json"), {}) or {}
+    asset_type = str(managed.get("asset_type") or "")
+    if asset_type in {"skill", "workflow"}:
+        return bool(
+            fetch_one(
+                conn,
+                """SELECT 1 FROM skill_versions
+                   WHERE skill_id=%s AND skill_version_id=%s""",
+                (refs.get("skill_id"), refs.get("skill_version_id")),
+            )
+        )
+    if asset_type == "knowledge":
+        return bool(fetch_one(conn, "SELECT 1 FROM kb_documents WHERE doc_id=%s", (refs.get("kb_doc_id"),)))
+    return False
+
+
+def _staged_target_refs_exist(
+    conn: Any,
+    item: Mapping[str, Any],
+    refs: Mapping[str, Any],
+) -> bool:
+    family = str(item.get("family") or "")
+    if family in {"clinical_method_bundle", "general_workflow_v2"}:
+        return bool(
+            refs.get("skill_id")
+            and refs.get("skill_version_id")
+            and fetch_one(
+                conn,
+                """SELECT 1 FROM skill_versions
+                   WHERE skill_id=%s AND skill_version_id=%s""",
+                (refs.get("skill_id"), refs.get("skill_version_id")),
+            )
+        )
+    if family == "uploaded_knowledge":
+        return bool(
+            refs.get("kb_doc_id")
+            and refs.get("file_id")
+            and fetch_one(
+                conn,
+                """SELECT 1 FROM kb_documents d JOIN files f ON f.file_id=d.source_file_id
+                   WHERE d.doc_id=%s AND f.file_id=%s""",
+                (refs.get("kb_doc_id"), refs.get("file_id")),
+            )
+        )
+    if family == "distilled_knowledge":
+        return bool(
+            refs.get("kb_doc_id")
+            and refs.get("distilled_document_id")
+            and refs.get("distilled_version_id")
+            and fetch_one(
+                conn,
+                """SELECT 1
+                   FROM distilled_document_versions v
+                   JOIN distilled_documents d ON d.document_id=v.document_id
+                   JOIN kb_documents k ON k.doc_id=%s
+                   WHERE d.document_id=%s AND v.version_id=%s""",
+                (
+                    refs.get("kb_doc_id"),
+                    refs.get("distilled_document_id"),
+                    refs.get("distilled_version_id"),
+                ),
+            )
+        )
+    return False
+
+
+def _unmanaged_collision(conn: Any, asset: Mapping[str, Any]) -> str | None:
+    asset_key = str(asset.get("asset_key") or "")
+    family = str(asset.get("family") or "")
+    if family in {"clinical_method_bundle", "general_workflow_v2"}:
+        skill_code = asset_key.removeprefix("skill:")
+        if fetch_one(conn, "SELECT 1 FROM skills WHERE skill_code=%s", (skill_code,)):
+            return "unmanaged_asset_key_collision"
+    elif family == "uploaded_knowledge":
+        source_doc_id = asset_key.removeprefix("kb:")
+        if fetch_one(conn, "SELECT 1 FROM kb_documents WHERE doc_id=%s", (source_doc_id,)):
+            return "unmanaged_asset_key_collision"
+    elif family == "distilled_knowledge":
+        source_document_id = asset_key.removeprefix("distilled:")
+        if fetch_one(conn, "SELECT 1 FROM distilled_documents WHERE document_id=%s", (source_document_id,)):
+            return "unmanaged_asset_key_collision"
+    return None
+
+
+def preflight_content_deployment(
+    conn: Any,
+    deployment_id: str,
+    *,
+    backup_receipt: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    row = _load_deployment(conn, deployment_id, lock=True)
+    status = str(row.get("status") or "")
+    if status not in _PRE_INSTALL_STATES:
+        raise ContentReleaseError(
+            "content_deployment_preflight_state_invalid",
+            current_state=status,
+            target_step=_ui_step(status),
+        )
+    archive = Path(str(row["archive_path"])).resolve(strict=True)
+    validated = validate_content_archive(archive)
+    manifest = validated.manifest
+    blockers: list[dict[str, Any]] = []
+
+    def block(code: str, detail: str) -> None:
+        blockers.append(
+            ContentReleaseError(
+                code,
+                category="remediation_required",
+                detail=detail,
+                current_state=status,
+                target_step=2,
+            ).as_dict()
+        )
+
+    if validated.archive_sha256 != row.get("package_hash"):
+        block("archive_hash_mismatch", "上传后的发布包 SHA256 已变化")
+    if manifest["manifest_hash"] != row.get("manifest_hash") or manifest_hash(manifest) != row.get("manifest_hash"):
+        block("manifest_hash_mismatch", "manifest 与上传记录不一致")
+    configured_environment = str(get_settings().content_environment_key)
+    if manifest["target_environment_key"] != configured_environment:
+        block(
+            "target_environment_mismatch",
+            f"发布包目标为 {manifest['target_environment_key']}，本机为 {configured_environment}",
+        )
+    live_commit = current_build_git_commit()
+    required_commit = str(manifest["target_requirements"]["git_commit_sha"])
+    if not live_commit:
+        block("target_build_identity_unavailable", "本机无法证明当前应用构建身份")
+    elif live_commit != required_commit:
+        block("target_build_mismatch", f"发布包要求 {required_commit[:12]}，本机为 {live_commit[:12]}")
+    required_capabilities = set(manifest["target_requirements"]["schema_capabilities"])
+    if not required_capabilities.issubset(CONTENT_RELEASE_SCHEMA_CAPABILITIES):
+        block("target_schema_capability_mismatch", "本机缺少发布包要求的 schema capability")
+    if any(
+        str(asset.get("family") or "") in {"uploaded_knowledge", "distilled_knowledge"}
+        for asset in manifest.get("assets") or []
+        if isinstance(asset, dict)
+    ):
+        from app.services.knowledge_ocr_policy_service import cutover_allowed, get_ocr_policy
+
+        if not cutover_allowed(get_ocr_policy(conn)):
+            block(
+                "knowledge_ocr_policy_confirmation_required",
+                "院内管理员必须先明确保存知识文档 OCR 策略（可选择禁用、院内可信或外部已授权）",
+            )
+
+    current = fetch_one(
+        conn,
+        """SELECT * FROM skill_asset_imports
+           WHERE target_environment_key=%s AND is_current IS TRUE
+           FOR UPDATE""",
+        (configured_environment,),
+    )
+    based_on = manifest.get("based_on") if isinstance(manifest.get("based_on"), dict) else None
+    if current is None and based_on is not None:
+        block("deployment_base_missing", "目标没有 current state，但发布包声明了增量 base")
+    elif current is not None and based_on is None:
+        block("fresh_baseline_requires_empty_target", "目标已有 current state，不能部署无 base 的基线包")
+    elif current is not None and based_on is not None:
+        current_result = loads_json(current.get("result_json"), {}) or {}
+        current_receipt = current_result.get("receipt") if isinstance(current_result.get("receipt"), dict) else {}
+        if based_on.get("desired_state_hash") != current.get("desired_state_hash"):
+            block("deployment_base_mismatch", "发布包 base hash 不是目标当前状态")
+        if based_on.get("receipt_id") != current_receipt.get("receipt_id"):
+            block("deployment_base_receipt_mismatch", "发布包 base receipt 不是目标当前回执")
+        receipt = dict(backup_receipt or {})
+        if not (
+            receipt.get("status") == "verified"
+            and receipt.get("target_environment_key") == configured_environment
+            and str(receipt.get("backup_id") or "").strip()
+            and str(receipt.get("manifest_hash") or "").startswith("sha256:")
+            and receipt.get("current_release_id") == current.get("release_id")
+            and receipt.get("current_desired_state_hash") == current.get("desired_state_hash")
+            and receipt.get("current_receipt_id") == current_receipt.get("receipt_id")
+        ):
+            block("verified_backup_receipt_required", "增量安装前必须提供本目标刚完成的可恢复备份回执")
+
+    for item in _items(conn, deployment_id):
+        managed = fetch_one(
+            conn,
+            """SELECT * FROM content_managed_assets
+               WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s""",
+            (configured_environment, item["asset_type"], item["asset_key"]),
+        )
+        if managed:
+            if not _live_ref_exists(conn, managed):
+                block("managed_asset_drift", f"受管资产 {item['asset_key']} 的目标引用已漂移")
+        else:
+            collision = _unmanaged_collision(conn, item)
+            if collision:
+                block(collision, f"目标已存在同 key 的非受管资产 {item['asset_key']}")
+
+    free_bytes = shutil.disk_usage(get_settings().storage_root).free
+    required_free = int(validated.expanded_bytes * 3 + validated.archive_bytes)
+    if free_bytes < required_free:
+        block("insufficient_disk_space", f"至少需要 {required_free} 字节空闲空间")
+
+    result = loads_json(row.get("result_json"), {}) or {}
+    result["blockers"] = blockers
+    result["preflight"] = {
+        "checked_at": utc_now_iso(),
+        "live_git_commit": live_commit,
+        "required_git_commit": required_commit,
+        "free_bytes": free_bytes,
+        "required_free_bytes": required_free,
+        "base_release_id": (current or {}).get("release_id"),
+        "backup_receipt": dict(backup_receipt or {}) if current else None,
+    }
+    next_status = "preflight_failed" if blockers else "preflight_passed"
+    conn.execute(
+        """UPDATE skill_asset_imports
+           SET status=%s,result_json=%s,error_code=%s,error_detail=%s,
+               row_version=row_version+1,updated_at=%s WHERE import_id=%s""",
+        (
+            next_status,
+            dumps_json(result),
+            blockers[0]["code"] if blockers else None,
+            blockers[0]["detail"] if blockers else None,
+            utc_now_iso(),
+            deployment_id,
+        ),
+    )
+    conn.execute(
+        """UPDATE content_deployment_items
+           SET status=%s,error_code=NULL,error_detail=NULL,row_version=row_version+1,updated_at=%s
+           WHERE import_id=%s""",
+        ("preflight_failed" if blockers else "preflight_passed", utc_now_iso(), deployment_id),
+    )
+    return get_content_deployment(conn, deployment_id)
+
+
+def _safe_staging_path(root: Path, relative: str) -> Path:
+    pure = PurePosixPath(str(relative or ""))
+    if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
+        raise ContentReleaseError("staging_payload_path_unsafe")
+    target = (root / pure.as_posix()).resolve(strict=True)
+    try:
+        target.relative_to(root.resolve(strict=True))
+    except ValueError as exc:
+        raise ContentReleaseError("staging_payload_path_unsafe") from exc
+    return target
+
+
+def _read_json_file(path: Path, code: str) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ContentReleaseError(code) from exc
+    if not isinstance(value, dict):
+        raise ContentReleaseError(code)
+    return value
+
+
+def _manifest_asset(manifest: Mapping[str, Any], item: Mapping[str, Any]) -> dict[str, Any]:
+    for asset in manifest.get("assets") or []:
+        if (
+            isinstance(asset, dict)
+            and asset.get("asset_type") == item.get("asset_type")
+            and asset.get("asset_key") == item.get("asset_key")
+        ):
+            return dict(asset)
+    raise ContentReleaseError("deployment_asset_manifest_missing")
+
+
+def _materialize_clinical_method(
+    conn: Any,
+    *,
+    deployment_id: str,
+    item: Mapping[str, Any],
+    asset: Mapping[str, Any],
+    staging_root: Path,
+    created_by: str,
+) -> dict[str, Any]:
+    prefix = str(asset["payload_prefix"])
+    metadata = _read_json_file(
+        _safe_staging_path(staging_root, f"{prefix}/asset.json"),
+        "clinical_method_metadata_invalid",
+    )
+    if metadata.get("schema_version") != "yxdp2_clinical_method_asset/v1":
+        raise ContentReleaseError("clinical_method_metadata_schema_unsupported")
+    method_root = _safe_staging_path(staging_root, f"{prefix}/method")
+    if not method_root.is_dir():
+        raise ContentReleaseError("clinical_method_payload_missing")
+    method_files = {
+        path.relative_to(method_root).as_posix(): path.read_bytes()
+        for path in sorted(method_root.rglob("*"))
+        if path.is_file()
+    }
+    try:
+        method_manifest = json.loads(method_files["skill.pkg.json"])
+    except (KeyError, json.JSONDecodeError) as exc:
+        raise ContentReleaseError("clinical_method_manifest_invalid") from exc
+    from app.services.skill_asset_import_service import _materialize_method_package
+
+    try:
+        materialized = _materialize_method_package(
+            conn,
+            package={},
+            item={
+                "asset_path": prefix,
+                "method_files": method_files,
+                "method_manifest": method_manifest,
+            },
+            import_id=deployment_id,
+            created_by=created_by,
+        )
+    except Exception as exc:
+        raise ContentReleaseError("clinical_method_materialize_failed", detail=str(exc)) from exc
+    conn.execute(
+        """UPDATE skill_versions
+           SET source_type=%s,source_ref=%s,authoring_source=%s,
+               facts_contract_id=%s,catalog_id=%s,report_template_id=%s,
+               bundle_status='staging',is_published=0
+           WHERE skill_version_id=%s""",
+        (
+            CONTENT_DEPLOYMENT_SOURCE_CHANNEL,
+            f"content_release:{deployment_id}:{item['asset_key']}",
+            str(metadata.get("authoring_source") or "manual"),
+            metadata.get("facts_contract_id"),
+            metadata.get("catalog_id"),
+            metadata.get("report_template_id"),
+            materialized["skill_version_id"],
+        ),
+    )
+    conn.execute(
+        "UPDATE skills SET visibility_scope='system',updated_at=%s WHERE skill_id=%s",
+        (utc_now_iso(), materialized["skill_id"]),
+    )
+    return {
+        "skill_id": materialized["skill_id"],
+        "skill_version_id": materialized["skill_version_id"],
+        "package_id": materialized["package_id"],
+        "skill_code": materialized["skill_code"],
+    }
+
+
+def _materialize_workflow_v2(
+    conn: Any,
+    *,
+    deployment_id: str,
+    item: Mapping[str, Any],
+    asset: Mapping[str, Any],
+    staging_root: Path,
+    created_by: str,
+    managed: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    prefix = str(asset["payload_prefix"])
+    payload = _read_json_file(
+        _safe_staging_path(staging_root, f"{prefix}/workflow.json"),
+        "workflow_v2_payload_invalid",
+    )
+    if payload.get("schema_version") != "yxdp2_workflow_v2_asset/v1":
+        raise ContentReleaseError("workflow_v2_payload_schema_unsupported")
+    skill_payload = payload.get("skill") if isinstance(payload.get("skill"), dict) else {}
+    version_payload = payload.get("version") if isinstance(payload.get("version"), dict) else {}
+    definition = payload.get("editable_definition")
+    if not isinstance(definition, dict) or definition.get("format") != "general_workflow_v2":
+        raise ContentReleaseError("workflow_v2_definition_required")
+    skill_config = version_payload.get("skill_config")
+    if not isinstance(skill_config, dict):
+        skill_config = {}
+    if skill_config.get("external_operations"):
+        raise ContentReleaseError("workflow_v2_external_operation_unsupported")
+    from app.services.skill_service import create_skill, create_skill_version
+
+    managed_refs = loads_json((managed or {}).get("target_refs_json"), {}) or {}
+    skill_id = str(managed_refs.get("skill_id") or "")
+    if skill_id:
+        existing = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id=%s", (skill_id,))
+        if not existing:
+            raise ContentReleaseError("managed_asset_drift")
+    else:
+        try:
+            skill_id = create_skill(
+                conn,
+                {
+                    "skill_name": skill_payload.get("skill_name"),
+                    "skill_code": skill_payload.get("skill_code"),
+                    "skill_category": skill_payload.get("skill_category") or "general",
+                    "applicable_review_type": skill_payload.get("applicable_review_type") or "general_task",
+                    "skill_scope": skill_payload.get("skill_scope") or "general",
+                    "capability_type": skill_payload.get("capability_type"),
+                    "execution_profile": skill_payload.get("execution_profile") or "general_flexible",
+                    "skill_kind": skill_payload.get("skill_kind") or "workflow",
+                    "domain_engine": skill_payload.get("domain_engine") or "general",
+                    "capability_family": skill_payload.get("capability_family"),
+                    "domain_profile": skill_payload.get("domain_profile"),
+                    "default_launch_contract": skill_payload.get("default_launch_contract"),
+                    "visibility_scope": "system",
+                    "owner_user_id": created_by,
+                    "updated_by": created_by,
+                },
+            )
+        except Exception as exc:
+            raise ContentReleaseError("workflow_v2_skill_materialize_failed", detail=str(exc)) from exc
+    create_payload = {
+        "version_label": version_payload.get("version_label") or "content-release",
+        "clinical_intent": version_payload.get("clinical_intent"),
+        "logic_notes": version_payload.get("logic_notes"),
+        "contraindication_notes": version_payload.get("contraindication_notes"),
+        "input_schema": version_payload.get("input_schema") or {},
+        "output_schema": version_payload.get("output_schema") or {},
+        "skill_config": skill_config,
+        "section_schema": version_payload.get("section_schema"),
+        "facts_contract": version_payload.get("facts_contract"),
+        "report_template": version_payload.get("report_template"),
+        "authoring_meta": version_payload.get("authoring_meta"),
+        "reasoning_schema": version_payload.get("reasoning_schema"),
+        "rule_templates": version_payload.get("rule_templates") or [],
+        "risk_mapping_rules": version_payload.get("risk_mapping_rules") or [],
+        "runtime_mode": "workflow",
+        "runtime_adapter": "workflow",
+        "execution_protocol": version_payload.get("execution_protocol") or "code_block_v1",
+        "launch_contract": version_payload.get("launch_contract"),
+        "entry_shell_policy": version_payload.get("entry_shell_policy"),
+        "output_object_types": version_payload.get("output_object_types") or [],
+        "method_version": version_payload.get("method_version"),
+        "method_compile_hash": version_payload.get("method_compile_hash"),
+        "evidence_convergence": version_payload.get("evidence_convergence"),
+        "tool_runtime_tools": version_payload.get("tool_runtime_tools"),
+        "workflow_definition": definition,
+    }
+    try:
+        version_id = create_skill_version(conn, skill_id, create_payload, caller_is_admin=True)
+    except Exception as exc:
+        raise ContentReleaseError("workflow_v2_version_materialize_failed", detail=str(exc)) from exc
+    conn.execute(
+        """UPDATE skill_versions
+           SET source_type=%s,source_ref=%s,authoring_source=%s,bundle_status='staging',is_published=0
+           WHERE skill_version_id=%s""",
+        (
+            CONTENT_DEPLOYMENT_SOURCE_CHANNEL,
+            f"content_release:{deployment_id}:{item['asset_key']}",
+            str(version_payload.get("authoring_source") or "manual"),
+            version_id,
+        ),
+    )
+    input_schema = version_payload.get("input_schema") if isinstance(version_payload.get("input_schema"), dict) else {}
+    validation_inputs = {
+        str(field.get("key")): str(field.get("default") or "院内部署验证")
+        for field in (input_schema.get("fields") or [])
+        if isinstance(field, dict) and field.get("required") and str(field.get("key") or "").strip()
+    }
+    return {
+        "skill_id": skill_id,
+        "skill_version_id": version_id,
+        "skill_code": skill_payload.get("skill_code"),
+        "owner_user_id": created_by,
+        "validation_inputs": validation_inputs,
+    }
+
+
+def _materialize_kb_source(
+    conn: Any,
+    *,
+    source_path: Path,
+    original_name: str,
+    doc_title: str,
+    doc_type: str,
+    version_label: str | None,
+    effective_date: str | None,
+    created_by: str,
+) -> dict[str, Any]:
+    from app.services.upload_service import create_pending_kb_document, register_copied_file
+
+    file_record = register_copied_file(
+        conn,
+        source_path=source_path,
+        original_name=original_name,
+        user_id=created_by,
+        source_channel=CONTENT_DEPLOYMENT_SOURCE_CHANNEL,
+        visibility_scope="system",
+        owner_user_id=created_by,
+    )
+    doc = create_pending_kb_document(
+        conn,
+        file_record=file_record,
+        doc_type=doc_type,
+        version_label=version_label,
+        effective_date=effective_date,
+        kb_tier="system",
+    )
+    conn.execute(
+        "UPDATE kb_documents SET doc_title=%s WHERE doc_id=%s",
+        (doc_title, doc["doc_id"]),
+    )
+    return {"file_id": file_record["file_id"], "kb_doc_id": doc["doc_id"]}
+
+
+def _materialize_uploaded_knowledge(
+    conn: Any,
+    *,
+    asset: Mapping[str, Any],
+    staging_root: Path,
+    created_by: str,
+) -> dict[str, Any]:
+    prefix = str(asset["payload_prefix"])
+    asset_root = _safe_staging_path(staging_root, prefix)
+    metadata = _read_json_file(asset_root / "asset.json", "uploaded_knowledge_metadata_invalid")
+    source_files = [path for path in asset_root.iterdir() if path.is_file() and path.name != "asset.json"]
+    if len(source_files) != 1:
+        raise ContentReleaseError("uploaded_knowledge_source_file_invalid")
+    source = source_files[0]
+    if sha256_file(source) != metadata.get("source_sha256"):
+        raise ContentReleaseError("uploaded_knowledge_source_hash_mismatch")
+    refs = _materialize_kb_source(
+        conn,
+        source_path=source,
+        original_name=str(metadata.get("original_name") or source.name),
+        doc_title=str(metadata.get("doc_title") or metadata.get("original_name") or source.name),
+        doc_type=str(metadata.get("doc_type") or "other"),
+        version_label=metadata.get("version_label"),
+        effective_date=metadata.get("effective_date"),
+        created_by=created_by,
+    )
+    refs["retrieval_probe"] = metadata.get("retrieval_probe") or {}
+    return refs
+
+
+def _target_item_id(stable_item_key: str, content_hash: str) -> str:
+    return "content_item_" + sha256_uri(f"{stable_item_key}|{content_hash}".encode("utf-8"))[7:39]
+
+
+def _materialize_distilled_knowledge(
+    conn: Any,
+    *,
+    deployment_id: str,
+    item: Mapping[str, Any],
+    asset: Mapping[str, Any],
+    staging_root: Path,
+    created_by: str,
+) -> dict[str, Any]:
+    prefix = str(asset["payload_prefix"])
+    asset_root = _safe_staging_path(staging_root, prefix)
+    provenance = _read_json_file(asset_root / "provenance.json", "distilled_provenance_invalid")
+    items_payload = _read_json_file(asset_root / "knowledge-items.json", "distilled_items_invalid")
+    knowledge_items = items_payload.get("items")
+    if not isinstance(knowledge_items, list) or not knowledge_items:
+        raise ContentReleaseError("distilled_items_required")
+    markdown = asset_root / "portable-knowledge.md"
+    if sha256_file(markdown) != provenance.get("portable_markdown_sha256"):
+        raise ContentReleaseError("distilled_markdown_hash_mismatch")
+    target_document_id = "content_doc_" + uuid.uuid4().hex
+    target_collection_id = "content_collection_" + uuid.uuid4().hex
+    target_version_id = "content_version_" + uuid.uuid4().hex
+    target_manifest_id = "content_manifest_" + sha256_uri(
+        f"{deployment_id}|{item['asset_key']}|{item['content_hash']}".encode("utf-8")
+    )[7:39]
+    now = utc_now_iso()
+    collection = provenance.get("collection") if isinstance(provenance.get("collection"), dict) else {}
+    conn.execute(
+        """INSERT INTO knowledge_item_collections(
+             collection_id,collection_name,domain,knowledge_scope,source_batch_id,
+             source_summary_json,status,version,content_hash,signed_by,signed_at,stale,
+             owner_user_id,created_at,updated_at
+           ) VALUES(%s,%s,%s,%s,%s,%s,'signed',%s,%s,%s,NOW(),FALSE,%s,%s,%s)""",
+        (
+            target_collection_id,
+            str(collection.get("collection_name") or provenance.get("title") or item["asset_key"]),
+            str(collection.get("domain") or "clinical"),
+            str(collection.get("knowledge_scope") or "document_distillation"),
+            deployment_id,
+            dumps_json({"content_release_asset_key": item["asset_key"]}),
+            str(provenance.get("source_identity", {}).get("version_id") or "imported"),
+            item["content_hash"],
+            created_by,
+            created_by,
+            now,
+            now,
+        ),
+    )
+    conn.execute(
+        """INSERT INTO distilled_documents(
+             document_id,title,owner_user_id,source_authority,logical_source_key,
+             source_document_id,status,created_at,updated_at
+           ) VALUES(%s,%s,%s,%s,%s,NULL,'active',%s,%s)""",
+        (
+            target_document_id,
+            str(provenance.get("title") or item["asset_key"]),
+            created_by,
+            "content_release",
+            str(item["asset_key"]),
+            now,
+            now,
+        ),
+    )
+    conn.execute(
+        """INSERT INTO distilled_document_versions(
+             version_id,document_id,version_number,parent_version_id,run_id,collection_id,
+             source_manifest_id,source_file_sha256,scope_hash,coverage_hash,table_asset_hash,
+             distillation_config_hash,collection_content_hash,coverage_complete,
+             structure_blocker_count,unsupported_table_count,lifecycle_status,created_by,
+             created_at,updated_at,activated_at
+           ) VALUES(%s,%s,1,NULL,%s,%s,%s,%s,%s,%s,%s,%s,%s,TRUE,0,0,'current',%s,%s,%s,%s)""",
+        (
+            target_version_id,
+            target_document_id,
+            f"content_release:{deployment_id}:{item['asset_key']}",
+            target_collection_id,
+            target_manifest_id,
+            str(collection.get("source_file_sha256") or sha256_uri(markdown.read_bytes())),
+            collection.get("scope_hash"),
+            collection.get("coverage_hash"),
+            collection.get("table_asset_hash"),
+            collection.get("distillation_config_hash"),
+            item["content_hash"],
+            created_by,
+            now,
+            now,
+            now,
+        ),
+    )
+    for source_item in knowledge_items:
+        if not isinstance(source_item, dict):
+            raise ContentReleaseError("distilled_item_invalid")
+        stable_key = str(source_item.get("stable_item_key") or "").strip()
+        if not stable_key:
+            raise ContentReleaseError("distilled_item_stable_key_required")
+        conn.execute(
+            """INSERT INTO knowledge_items(
+                 item_id,collection_id,source_authority,source_manifest_id,source_record_id,
+                 stable_item_key,identity_quality,domain,knowledge_scope,source_doc_type,
+                 evidence_capsule_ids_json,item_type,subject_json,claim_text,
+                 normalized_payload_json,applicability_json,condition_expression_json,
+                 required_facts_json,evidence_grade,alert_level,source_refs_json,
+                 source_refs_hash,item_hash,max_execution_class,usage_tags_json,
+                 runtime_projection_json,capability_match_json,intended_consumers_json,
+                 review_status,reviewer_user_id,reviewed_at,review_note,normalization_status,
+                 stale,created_at,updated_at
+               ) VALUES(%s,%s,'content_release',%s,%s,%s,'source_record_id',%s,%s,NULL,
+                        '[]',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                        'approved',%s,NOW(),'content release approved','complete',FALSE,%s,%s)""",
+            (
+                _target_item_id(stable_key, str(item["content_hash"])),
+                target_collection_id,
+                target_manifest_id,
+                str(source_item.get("item_id") or stable_key),
+                stable_key,
+                str(collection.get("domain") or "clinical"),
+                str(collection.get("knowledge_scope") or "document_distillation"),
+                str(source_item.get("item_type") or "other"),
+                dumps_json(source_item.get("subject")),
+                str(source_item.get("claim_text") or ""),
+                dumps_json(source_item.get("normalized_payload")),
+                dumps_json(source_item.get("applicability")),
+                dumps_json(source_item.get("condition_expression")),
+                dumps_json(source_item.get("required_facts")),
+                source_item.get("evidence_grade"),
+                source_item.get("alert_level"),
+                dumps_json(source_item.get("source_refs")),
+                source_item.get("source_refs_hash"),
+                source_item.get("item_hash"),
+                str(source_item.get("max_execution_class") or "support_only"),
+                dumps_json(source_item.get("usage_tags")),
+                dumps_json(source_item.get("runtime_projection")),
+                dumps_json(source_item.get("capability_match")),
+                dumps_json(source_item.get("intended_consumers")),
+                created_by,
+                now,
+                now,
+            ),
+        )
+    kb_refs = _materialize_kb_source(
+        conn,
+        source_path=markdown,
+        original_name=f"{target_document_id}.md",
+        doc_title=str(provenance.get("title") or item["asset_key"]),
+        doc_type="guideline",
+        version_label=str(provenance.get("source_identity", {}).get("version_id") or "imported"),
+        effective_date=None,
+        created_by=created_by,
+    )
+    return {
+        **kb_refs,
+        "distilled_document_id": target_document_id,
+        "distilled_version_id": target_version_id,
+        "collection_id": target_collection_id,
+        "retrieval_probe": {"query": str(provenance.get("title") or "")[:160]},
+    }
+
+
+def _set_content_write_fence(conn: Any, *, deployment_id: str, active: bool) -> None:
+    payload = {
+        "active": bool(active),
+        "deployment_id": deployment_id if active else None,
+        "updated_at": utc_now_iso(),
+    }
+    conn.execute(
+        """INSERT INTO system_settings(setting_key,setting_value_json,updated_at,updated_by)
+           VALUES('content_release_write_fence',%s,%s,'content-release')
+           ON CONFLICT(setting_key) DO UPDATE SET
+             setting_value_json=EXCLUDED.setting_value_json,
+             updated_at=EXCLUDED.updated_at,
+             updated_by=EXCLUDED.updated_by""",
+        (dumps_json(payload), utc_now_iso()),
+    )
+
+
+def get_content_write_fence(conn: Any) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        "SELECT setting_value_json FROM system_settings WHERE setting_key='content_release_write_fence'",
+    )
+    value = loads_json((row or {}).get("setting_value_json"), {}) or {}
+    return {
+        "active": value.get("active") is True,
+        "deployment_id": value.get("deployment_id"),
+        "updated_at": value.get("updated_at"),
+    }
+
+
+def _release_content_write_fence_if_owned(conn: Any, deployment_id: str) -> bool:
+    row = fetch_one(
+        conn,
+        """SELECT setting_value_json FROM system_settings
+           WHERE setting_key='content_release_write_fence' FOR UPDATE""",
+    )
+    value = loads_json((row or {}).get("setting_value_json"), {}) or {}
+    if value.get("active") is not True or str(value.get("deployment_id") or "") != deployment_id:
+        return False
+    _set_content_write_fence(conn, deployment_id=deployment_id, active=False)
+    return True
+
+
+def _acquire_content_write_fence(conn: Any, deployment_id: str) -> None:
+    conn.execute(
+        """INSERT INTO system_settings(setting_key,setting_value_json,updated_at,updated_by)
+           VALUES('content_release_write_fence',%s,%s,'content-release')
+           ON CONFLICT(setting_key) DO NOTHING""",
+        (
+            dumps_json({"active": False, "deployment_id": None, "updated_at": utc_now_iso()}),
+            utc_now_iso(),
+        ),
+    )
+    row = fetch_one(
+        conn,
+        """SELECT setting_value_json FROM system_settings
+           WHERE setting_key='content_release_write_fence' FOR UPDATE""",
+    )
+    value = loads_json((row or {}).get("setting_value_json"), {}) or {}
+    owner = str(value.get("deployment_id") or "")
+    if value.get("active") is True and owner != deployment_id:
+        raise ContentReleaseError(
+            "content_release_maintenance_busy",
+            category="retryable",
+            detail=f"另一个内容部署正在维护窗口中: {owner}",
+        )
+    _set_content_write_fence(conn, deployment_id=deployment_id, active=True)
+
+
+def _renew_content_install_lease_or_raise(
+    conn: Any,
+    deployment_id: str,
+    *,
+    generation: int,
+    owner_token: str,
+) -> None:
+    cursor = conn.execute(
+        """UPDATE skill_asset_imports
+           SET lease_until=NOW()+(%s * INTERVAL '1 second'),updated_at=%s
+           WHERE import_id=%s AND status='installing' AND job_generation=%s AND job_id=%s""",
+        (
+            CONTENT_INSTALL_LEASE_SECONDS,
+            utc_now_iso(),
+            deployment_id,
+            generation,
+            owner_token,
+        ),
+    )
+    if cursor.rowcount != 1:
+        raise ContentReleaseError(
+            "content_install_owner_lost",
+            category="retryable",
+            detail="安装租约已由恢复任务或新一代重试接管",
+        )
+
+
+def _mark_content_install_failed(
+    conn: Any,
+    deployment_id: str,
+    error: ContentReleaseError,
+    *,
+    expected_generation: int | None = None,
+    expected_statuses: frozenset[str] | None = None,
+) -> bool:
+    current = _load_deployment(conn, deployment_id, lock=True)
+    if expected_generation is not None and int(current.get("job_generation") or 0) != int(expected_generation):
+        return False
+    if expected_statuses is not None and str(current.get("status") or "") not in expected_statuses:
+        return False
+    result = loads_json(current.get("result_json"), {}) or {}
+    result["blockers"] = [error.as_dict()]
+    released = _release_content_write_fence_if_owned(conn, deployment_id)
+    result["maintenance"] = {
+        **(result.get("maintenance") or {}),
+        "write_fence_active": False,
+        "ended_at": utc_now_iso(),
+        "ended_reason": error.code,
+        "fence_released": released,
+    }
+    conn.execute(
+        """UPDATE skill_asset_imports
+           SET status='install_failed',error_code=%s,error_detail=%s,result_json=%s,
+               lease_until=NULL,row_version=row_version+1,updated_at=%s WHERE import_id=%s""",
+        (error.code, error.detail, dumps_json(result), utc_now_iso(), deployment_id),
+    )
+    conn.execute(
+        "UPDATE content_deployment_items SET lease_until=NULL WHERE import_id=%s",
+        (deployment_id,),
+    )
+    return True
+
+
+def recover_stale_installing_content_deployment(
+    conn: Any,
+    deployment_id: str,
+    *,
+    generation: int,
+    owner_token: str,
+) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        """SELECT *, (lease_until IS NULL OR lease_until < NOW()) AS lease_expired
+           FROM skill_asset_imports WHERE import_id=%s FOR UPDATE""",
+        (deployment_id,),
+    )
+    if not row or not str(row.get("archive_path") or "").strip():
+        return {"deployment_id": deployment_id, "status": "not_found"}
+    if int(row.get("job_generation") or 0) != int(generation):
+        return {"deployment_id": deployment_id, "status": "stale_generation_ignored"}
+    if str(row.get("job_id") or "") != str(owner_token or ""):
+        return {"deployment_id": deployment_id, "status": "stale_owner_ignored"}
+    if str(row.get("status") or "") != "installing":
+        return get_content_deployment(conn, deployment_id)
+    if row.get("lease_expired") is not True:
+        return {"deployment_id": deployment_id, "status": "lease_active"}
+    _mark_content_install_failed(
+        conn,
+        deployment_id,
+        ContentReleaseError(
+            "content_install_lease_expired",
+            category="retryable",
+            detail="安装进程未在租约内完成；维护写栅栏已解除，可重新安装",
+        ),
+        expected_generation=generation,
+        expected_statuses=frozenset({"installing"}),
+    )
+    return get_content_deployment(conn, deployment_id)
+
+
+def install_content_deployment(
+    conn: Any,
+    deployment_id: str,
+    *,
+    maintenance_confirmed: bool,
+) -> dict[str, Any]:
+    row = _load_deployment(conn, deployment_id, lock=True)
+    status = str(row.get("status") or "")
+    if status not in {"preflight_passed", "install_failed"}:
+        raise ContentReleaseError(
+            "content_deployment_install_state_invalid",
+            current_state=status,
+            target_step=_ui_step(status),
+        )
+    if not maintenance_confirmed:
+        raise ContentReleaseError(
+            "maintenance_confirmation_required",
+            category="remediation_required",
+            current_state=status,
+            target_step=3,
+        )
+    result = loads_json(row.get("result_json"), {}) or {}
+    backup = (result.get("preflight") or {}).get("backup_receipt")
+    current = fetch_one(
+        conn,
+        "SELECT import_id FROM skill_asset_imports WHERE target_environment_key=%s AND is_current IS TRUE",
+        (row["target_environment_key"],),
+    )
+    if current and not isinstance(backup, dict):
+        raise ContentReleaseError("verified_backup_receipt_required", category="remediation_required")
+
+    generation = int(row.get("job_generation") or 0) + 1
+    job_id = f"content-install:{deployment_id}:{generation}"
+    _acquire_content_write_fence(conn, deployment_id)
+    result["maintenance"] = {
+        "required_from_step": 3,
+        "operator_confirmation_required": True,
+        "confirmed_at": utc_now_iso(),
+        "write_fence_active": True,
+    }
+    conn.execute(
+        """UPDATE skill_asset_imports
+           SET status='installing',job_generation=%s,job_id=%s,
+               lease_until=NOW()+(%s * INTERVAL '1 second'),result_json=%s,
+               error_code=NULL,error_detail=NULL,row_version=row_version+1,updated_at=%s
+           WHERE import_id=%s""",
+        (
+            generation,
+            job_id,
+            CONTENT_INSTALL_LEASE_SECONDS,
+            dumps_json(result),
+            utc_now_iso(),
+            deployment_id,
+        ),
+    )
+    conn.execute(
+        """UPDATE content_deployment_items
+           SET job_generation=%s,job_id=%s,attempt_count=attempt_count+1,
+               lease_until=NOW()+(%s * INTERVAL '1 second'),error_code=NULL,
+               error_detail=NULL,row_version=row_version+1,updated_at=%s
+           WHERE import_id=%s""",
+        (generation, job_id, CONTENT_INSTALL_LEASE_SECONDS, utc_now_iso(), deployment_id),
+    )
+    conn.commit()
+
+    root = Path(str(row["archive_path"])).resolve(strict=True).parent
+    staging_root = root / "staging" / f"generation-{generation}"
+    try:
+        extract_validated_content_archive(Path(str(row["archive_path"])), staging_root)
+        manifest = _read_json_file(staging_root / "manifest.json", "staged_manifest_invalid")
+        if manifest.get("manifest_hash") != row.get("manifest_hash"):
+            raise ContentReleaseError("staged_manifest_hash_mismatch")
+        pending_kb: list[tuple[str, str]] = []
+        knowledge_items_present = False
+        for item in _items(conn, deployment_id):
+            # This conditional UPDATE both proves generation/owner and holds the
+            # header row lock until the item refs commit. A lease reaper that
+            # won the race makes this generation exit without writing.
+            _renew_content_install_lease_or_raise(
+                conn,
+                deployment_id,
+                generation=generation,
+                owner_token=job_id,
+            )
+            asset = _manifest_asset(manifest, item)
+            staged_refs = loads_json(item.get("target_refs_json"), {}) or {}
+            managed = fetch_one(
+                conn,
+                """SELECT * FROM content_managed_assets
+                   WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s""",
+                (row["target_environment_key"], item["asset_type"], item["asset_key"]),
+            )
+            if staged_refs:
+                if not _staged_target_refs_exist(conn, item, staged_refs):
+                    raise ContentReleaseError("staged_asset_drift")
+                refs = dict(staged_refs)
+                unchanged = bool(refs.get("unchanged"))
+            elif managed and managed.get("current_content_hash") == item.get("content_hash"):
+                unchanged = True
+                refs = loads_json(managed.get("target_refs_json"), {}) or {}
+            else:
+                unchanged = False
+            if not staged_refs and not unchanged and item["family"] == "clinical_method_bundle":
+                refs = _materialize_clinical_method(
+                    conn,
+                    deployment_id=deployment_id,
+                    item=item,
+                    asset=asset,
+                    staging_root=staging_root,
+                    created_by=str(row.get("created_by") or "system"),
+                )
+            elif not staged_refs and not unchanged and item["family"] == "general_workflow_v2":
+                refs = _materialize_workflow_v2(
+                    conn,
+                    deployment_id=deployment_id,
+                    item=item,
+                    asset=asset,
+                    staging_root=staging_root,
+                    created_by=str(row.get("created_by") or "system"),
+                    managed=managed,
+                )
+            elif not staged_refs and not unchanged and item["family"] == "uploaded_knowledge":
+                refs = _materialize_uploaded_knowledge(
+                    conn,
+                    asset=asset,
+                    staging_root=staging_root,
+                    created_by=str(row.get("created_by") or "system"),
+                )
+            elif not staged_refs and not unchanged and item["family"] == "distilled_knowledge":
+                refs = _materialize_distilled_knowledge(
+                    conn,
+                    deployment_id=deployment_id,
+                    item=item,
+                    asset=asset,
+                    staging_root=staging_root,
+                    created_by=str(row.get("created_by") or "system"),
+                )
+            elif not staged_refs and not unchanged:
+                raise ContentReleaseError("unsupported_asset_family")
+            refs["unchanged"] = unchanged
+            is_knowledge = item["family"] in {"uploaded_knowledge", "distilled_knowledge"}
+            knowledge_items_present = knowledge_items_present or is_knowledge
+            next_item_status = "indexing" if is_knowledge else "validation_required"
+            item_update = conn.execute(
+                """UPDATE content_deployment_items
+                   SET status=%s,target_refs_json=%s,error_code=NULL,error_detail=NULL,
+                       lease_until=NOW()+(%s * INTERVAL '1 second'),
+                       row_version=row_version+1,updated_at=%s
+                   WHERE import_id=%s AND asset_type=%s AND asset_key=%s
+                     AND job_generation=%s AND job_id=%s""",
+                (
+                    next_item_status,
+                    dumps_json(refs),
+                    CONTENT_INSTALL_LEASE_SECONDS,
+                    utc_now_iso(),
+                    deployment_id,
+                    item["asset_type"],
+                    item["asset_key"],
+                    generation,
+                    job_id,
+                ),
+            )
+            if item_update.rowcount != 1:
+                raise ContentReleaseError(
+                    "content_install_owner_lost",
+                    category="retryable",
+                    detail="资产安装结果属于已失效的 generation",
+                )
+            if next_item_status == "indexing" and not unchanged:
+                pending_kb.append((str(item["asset_key"]), str(refs["kb_doc_id"])))
+            conn.commit()
+        final_update = conn.execute(
+            """UPDATE skill_asset_imports
+               SET status=%s,lease_until=NULL,row_version=row_version+1,updated_at=%s
+               WHERE import_id=%s AND status='installing' AND job_generation=%s AND job_id=%s""",
+            (
+                "indexing" if knowledge_items_present else "validation_required",
+                utc_now_iso(),
+                deployment_id,
+                generation,
+                job_id,
+            ),
+        )
+        if final_update.rowcount != 1:
+            raise ContentReleaseError(
+                "content_install_owner_lost",
+                category="retryable",
+                detail="安装终态属于已失效的 generation",
+            )
+        conn.execute(
+            """UPDATE content_deployment_items SET lease_until=NULL
+               WHERE import_id=%s AND job_generation=%s AND job_id=%s""",
+            (deployment_id, generation, job_id),
+        )
+        conn.commit()
+        from app.services.kb_service import enqueue_canonical_ingest
+
+        for asset_key, doc_id in pending_kb:
+            try:
+                enqueue_canonical_ingest(
+                    conn,
+                    doc_id=doc_id,
+                    operation_kind="ensure",
+                    created_by=f"content_release:{deployment_id}:{generation}:{asset_key}",
+                    job_action="parse",
+                )
+            except Exception as exc:
+                raise ContentReleaseError("content_kb_enqueue_failed", detail=str(exc)) from exc
+        if knowledge_items_present:
+            try:
+                from arq.constants import default_queue_name
+                from app.services.kb_service import _sync_enqueue
+
+                reconcile_job_id = f"content-reconcile:{deployment_id}:{generation}"
+                conn.execute(
+                    """UPDATE skill_asset_imports
+                       SET job_id=%s,lease_until=NULL,row_version=row_version+1,updated_at=%s
+                       WHERE import_id=%s AND job_generation=%s""",
+                    (reconcile_job_id, utc_now_iso(), deployment_id, generation),
+                )
+                conn.execute(
+                    """UPDATE content_deployment_items
+                       SET job_id=%s,lease_until=NULL,row_version=row_version+1,updated_at=%s
+                       WHERE import_id=%s AND job_generation=%s""",
+                    (reconcile_job_id, utc_now_iso(), deployment_id, generation),
+                )
+                conn.commit()
+                _sync_enqueue(
+                    "reconcile_content_deployment_job",
+                    deployment_id,
+                    generation,
+                    _job_id=reconcile_job_id,
+                    _queue_name=default_queue_name,
+                )
+            except Exception as exc:
+                raise ContentReleaseError("content_reconcile_enqueue_failed", detail=str(exc)) from exc
+    except Exception as exc:
+        error = exc if isinstance(exc, ContentReleaseError) else ContentReleaseError("content_install_failed", detail=str(exc))
+        conn.rollback()
+        if error.code == "content_install_owner_lost":
+            return get_content_deployment(conn, deployment_id)
+        _mark_content_install_failed(
+            conn,
+            deployment_id,
+            error,
+            expected_generation=generation,
+            expected_statuses=frozenset({"installing", "indexing", "validation_required"}),
+        )
+        conn.commit()
+    return get_content_deployment(conn, deployment_id)
+
+
+def reconcile_content_deployment(
+    conn: Any,
+    deployment_id: str,
+    *,
+    generation: int,
+    owner_token: str | None = None,
+) -> dict[str, Any]:
+    row = _load_deployment(conn, deployment_id, lock=True)
+    if int(row.get("job_generation") or 0) != int(generation):
+        return {"deployment_id": deployment_id, "status": "stale_generation_ignored"}
+    expected_owner = f"content-reconcile:{deployment_id}:{generation}"
+    effective_owner = str(owner_token or expected_owner)
+    if str(row.get("job_id") or "") != effective_owner:
+        return {"deployment_id": deployment_id, "status": "stale_owner_ignored"}
+    status = str(row.get("status") or "")
+    if status not in {"indexing", "validation_required", "validation_failed", "ready_to_activate"}:
+        return get_content_deployment(conn, deployment_id)
+    conn.execute(
+        """UPDATE skill_asset_imports
+           SET lease_until=NOW()+INTERVAL '60 seconds',row_version=row_version+1,updated_at=%s
+           WHERE import_id=%s AND job_generation=%s AND job_id=%s""",
+        (utc_now_iso(), deployment_id, generation, effective_owner),
+    )
+    conn.execute(
+        """UPDATE content_deployment_items
+           SET lease_until=NOW()+INTERVAL '60 seconds',row_version=row_version+1,updated_at=%s
+           WHERE import_id=%s AND job_generation=%s AND job_id=%s""",
+        (utc_now_iso(), deployment_id, generation, effective_owner),
+    )
+    failed: ContentReleaseError | None = None
+    pending = False
+    from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+
+    for item in _items(conn, deployment_id):
+        if item["family"] not in {"uploaded_knowledge", "distilled_knowledge"}:
+            continue
+        refs = loads_json(item.get("target_refs_json"), {}) or {}
+        doc = fetch_one(
+            conn,
+            """SELECT doc_id,index_status,is_searchable,availability_state,active_parse_run_id
+               FROM kb_documents WHERE doc_id=%s""",
+            (refs.get("kb_doc_id"),),
+        )
+        if not doc:
+            failed = ContentReleaseError("content_kb_target_missing")
+            break
+        if str(doc.get("index_status") or "") == "failed" or str(doc.get("availability_state") or "") == "failed":
+            failed = ContentReleaseError("content_kb_index_failed", category="retryable")
+            break
+        if not (
+            str(doc.get("index_status") or "") == "success"
+            and bool(doc.get("is_searchable"))
+            and str(doc.get("availability_state") or "") in {"ready", "ready_with_warnings"}
+        ):
+            pending = True
+            continue
+        probe = refs.get("retrieval_probe") if isinstance(refs.get("retrieval_probe"), dict) else {}
+        query = str(probe.get("query") or item["asset_key"]).strip()
+        try:
+            hits = search_kb_hybrid(query=query, doc_ids=[str(doc["doc_id"])], top_k=5, conn=conn)
+        except Exception as exc:
+            failed = ContentReleaseError("content_kb_probe_failed", category="retryable", detail=str(exc))
+            break
+        if not any(str(hit.get("doc_id") or "") == str(doc["doc_id"]) for hit in hits):
+            failed = ContentReleaseError("content_kb_probe_no_match", category="remediation_required")
+            break
+        proof = {
+            "kind": "deterministic_retrieval_probe",
+            "query_hash": sha256_uri(query.encode("utf-8")),
+            "doc_id": doc["doc_id"],
+            "active_parse_run_id": doc.get("active_parse_run_id"),
+            "availability_state": doc.get("availability_state"),
+            "hit_count": len(hits),
+            "validated_at": utc_now_iso(),
+        }
+        conn.execute(
+            """UPDATE content_deployment_items
+               SET status='validated',proof_refs_json=%s,error_code=NULL,error_detail=NULL,
+                   row_version=row_version+1,updated_at=%s
+               WHERE import_id=%s AND asset_type=%s AND asset_key=%s AND job_generation=%s""",
+            (
+                dumps_json(proof),
+                utc_now_iso(),
+                deployment_id,
+                item["asset_type"],
+                item["asset_key"],
+                generation,
+            ),
+        )
+    if failed:
+        _mark_content_install_failed(
+            conn,
+            deployment_id,
+            failed,
+            expected_generation=generation,
+            expected_statuses=frozenset(
+                {"indexing", "validation_required", "validation_failed", "ready_to_activate"}
+            ),
+        )
+    elif pending:
+        conn.execute(
+            """UPDATE skill_asset_imports
+               SET status='indexing',lease_until=NOW()+INTERVAL '10 seconds',updated_at=%s
+               WHERE import_id=%s""",
+            (utc_now_iso(), deployment_id),
+        )
+    else:
+        remaining = fetch_one(
+            conn,
+            """SELECT COUNT(*) AS n FROM content_deployment_items
+               WHERE import_id=%s AND required IS TRUE AND status<>'validated'""",
+            (deployment_id,),
+        )
+        next_status = "ready_to_activate" if int((remaining or {}).get("n") or 0) == 0 else "validation_required"
+        conn.execute(
+            """UPDATE skill_asset_imports
+               SET status=%s,error_code=NULL,error_detail=NULL,lease_until=NULL,
+                   row_version=row_version+1,updated_at=%s
+               WHERE import_id=%s""",
+            (next_status, utc_now_iso(), deployment_id),
+        )
+        conn.execute(
+            "UPDATE content_deployment_items SET lease_until=NULL WHERE import_id=%s",
+            (deployment_id,),
+        )
+    return get_content_deployment(conn, deployment_id)
+
+
+def validate_content_deployment_asset(
+    conn: Any,
+    deployment_id: str,
+    *,
+    asset_key: str,
+    proof_run_id: str | None,
+) -> dict[str, Any]:
+    row = _load_deployment(conn, deployment_id, lock=True)
+    status = str(row.get("status") or "")
+    if status not in _VALIDATION_STATES:
+        raise ContentReleaseError(
+            "content_validation_state_invalid",
+            current_state=status,
+            target_step=_ui_step(status),
+        )
+    item = fetch_one(
+        conn,
+        "SELECT * FROM content_deployment_items WHERE import_id=%s AND asset_key=%s",
+        (deployment_id, asset_key),
+    )
+    if not item:
+        raise ContentReleaseError("content_deployment_asset_not_found")
+    if str(item.get("status") or "") == "validated":
+        return get_content_deployment(conn, deployment_id)
+    refs = loads_json(item.get("target_refs_json"), {}) or {}
+    family = str(item.get("family") or "")
+    proof_run_id = str(proof_run_id or "").strip() or None
+    proof: dict[str, Any]
+    try:
+        if family == "clinical_method_bundle":
+            if not proof_run_id:
+                raise ContentReleaseError("clinical_full_sandbox_proof_required", category="remediation_required")
+            run = fetch_one(
+                conn,
+                """SELECT sandbox_run_id,skill_version_id,test_file_id,run_mode,passed,response_json,created_at
+                   FROM sandbox_runs WHERE sandbox_run_id=%s""",
+                (proof_run_id,),
+            )
+            if not run or str(run.get("skill_version_id") or "") != str(refs.get("skill_version_id") or ""):
+                raise ContentReleaseError("clinical_sandbox_proof_version_mismatch")
+            if str(run.get("run_mode") or "") != "full" or not bool(run.get("passed")):
+                raise ContentReleaseError("clinical_full_sandbox_proof_failed")
+            response = loads_json(run.get("response_json"), {}) or {}
+            if response.get("hard_blockers"):
+                raise ContentReleaseError("clinical_full_sandbox_proof_blocked")
+            from app.services.skill_normalizer.fake_sandbox_blocklist import (
+                sandbox_response_is_fake,
+            )
+
+            if sandbox_response_is_fake(response):
+                raise ContentReleaseError("clinical_full_sandbox_proof_fake")
+            proof = {
+                "kind": "clinical_full_sandbox",
+                "run_id": proof_run_id,
+                "skill_version_id": refs.get("skill_version_id"),
+                "test_file_id": run.get("test_file_id"),
+                "response_hash": sha256_uri(canonical_json_bytes(response)),
+                "validated_at": utc_now_iso(),
+            }
+        elif family == "general_workflow_v2":
+            if not proof_run_id:
+                raise ContentReleaseError("workflow_v2_studio_eval_proof_required", category="remediation_required")
+            skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id=%s", (refs.get("skill_id"),))
+            version = fetch_one(
+                conn,
+                "SELECT * FROM skill_versions WHERE skill_id=%s AND skill_version_id=%s",
+                (refs.get("skill_id"), refs.get("skill_version_id")),
+            )
+            run = fetch_one(
+                conn,
+                """SELECT run_id,user_id,status,run_purpose,skill_id,skill_version_id,ended_at
+                   FROM general_runs WHERE run_id=%s""",
+                (proof_run_id,),
+            )
+            if not skill or not version or not run:
+                raise ContentReleaseError("workflow_v2_studio_eval_proof_not_found")
+            if not all(
+                (
+                    str(run.get("status") or "") == "success",
+                    str(run.get("run_purpose") or "") == "studio_eval",
+                    str(run.get("skill_id") or "") == str(refs.get("skill_id") or ""),
+                    str(run.get("skill_version_id") or "") == str(refs.get("skill_version_id") or ""),
+                    str(run.get("user_id") or "") == str(refs.get("owner_user_id") or ""),
+                )
+            ):
+                raise ContentReleaseError("workflow_v2_studio_eval_proof_mismatch")
+            from app.services.general_workflow_v2_service import (
+                compile_workflow_v2_for_version,
+                match_workflow_v2_proof_runs,
+                workflow_v2_hashes,
+            )
+
+            definition = loads_json(version.get("compiled_dsl_json"), {}) or {}
+            validation, issues, frozen = compile_workflow_v2_for_version(
+                conn,
+                parent_skill=dict(skill),
+                workflow_definition=definition,
+                user_id=str(refs.get("owner_user_id") or ""),
+                is_admin=True,
+                freeze_dependencies=True,
+            )
+            if validation == "error" or issues:
+                raise ContentReleaseError("workflow_v2_target_freeze_failed")
+            matched = match_workflow_v2_proof_runs(
+                conn,
+                skill_id=str(refs["skill_id"]),
+                version_id=str(refs["skill_version_id"]),
+                workflow_definition=frozen,
+                owner_user_id=str(refs["owner_user_id"]),
+            )
+            if proof_run_id not in matched["matched_runs"]:
+                raise ContentReleaseError("workflow_v2_studio_eval_proof_hash_mismatch")
+            proof = {
+                "kind": "workflow_v2_full_studio_eval",
+                "run_id": proof_run_id,
+                "skill_version_id": refs.get("skill_version_id"),
+                "hashes": workflow_v2_hashes(frozen),
+                "validated_at": utc_now_iso(),
+            }
+        elif family in {"uploaded_knowledge", "distilled_knowledge"}:
+            existing = loads_json(item.get("proof_refs_json"), {}) or {}
+            if existing.get("kind") != "deterministic_retrieval_probe":
+                raise ContentReleaseError("knowledge_retrieval_probe_required")
+            proof = existing
+        else:
+            raise ContentReleaseError("unsupported_asset_family")
+    except ContentReleaseError as exc:
+        conn.execute(
+            """UPDATE content_deployment_items
+               SET status='validation_failed',error_code=%s,error_detail=%s,
+                   row_version=row_version+1,updated_at=%s
+               WHERE import_id=%s AND asset_key=%s""",
+            (exc.code, exc.detail, utc_now_iso(), deployment_id, asset_key),
+        )
+        conn.execute(
+            """UPDATE skill_asset_imports
+               SET status='validation_failed',error_code=%s,error_detail=%s,
+                   row_version=row_version+1,updated_at=%s WHERE import_id=%s""",
+            (exc.code, exc.detail, utc_now_iso(), deployment_id),
+        )
+        return get_content_deployment(conn, deployment_id)
+    conn.execute(
+        """UPDATE content_deployment_items
+           SET status='validated',proof_refs_json=%s,error_code=NULL,error_detail=NULL,
+               row_version=row_version+1,updated_at=%s
+           WHERE import_id=%s AND asset_key=%s""",
+        (dumps_json(proof), utc_now_iso(), deployment_id, asset_key),
+    )
+    remaining = fetch_one(
+        conn,
+        """SELECT COUNT(*) AS n FROM content_deployment_items
+           WHERE import_id=%s AND required IS TRUE AND asset_key<>%s AND status<>'validated'""",
+        (deployment_id, asset_key),
+    )
+    next_status = "ready_to_activate" if int((remaining or {}).get("n") or 0) == 0 else "validation_required"
+    conn.execute(
+        """UPDATE skill_asset_imports
+           SET status=%s,error_code=NULL,error_detail=NULL,row_version=row_version+1,updated_at=%s
+           WHERE import_id=%s""",
+        (next_status, utc_now_iso(), deployment_id),
+    )
+    return get_content_deployment(conn, deployment_id)
+
+
+def _removal_blockers(
+    conn: Any,
+    *,
+    target_environment_key: str,
+    desired_items: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    desired_identities = {(str(item["asset_type"]), str(item["asset_key"])) for item in desired_items}
+    desired_skill_ids = {
+        str((loads_json(item.get("target_refs_json"), {}) or {}).get("skill_id") or "")
+        for item in desired_items
+        if item.get("asset_type") in {"skill", "workflow"}
+    }
+    current = fetch_all(
+        conn,
+        """SELECT * FROM content_managed_assets
+           WHERE target_environment_key=%s AND lifecycle_state='active'""",
+        (target_environment_key,),
+    )
+    removals = [
+        item
+        for item in current
+        if (str(item["asset_type"]), str(item["asset_key"])) not in desired_identities
+    ]
+    blockers: list[dict[str, Any]] = []
+    for managed in removals:
+        refs = loads_json(managed.get("target_refs_json"), {}) or {}
+        if managed["asset_type"] == "knowledge":
+            inbound = fetch_all(
+                conn,
+                """SELECT DISTINCT s.skill_id,s.skill_code
+                   FROM skill_kb_bindings b JOIN skills s ON s.skill_id=b.skill_id
+                   WHERE b.doc_id=%s AND b.enabled IS TRUE""",
+                (refs.get("kb_doc_id"),),
+            )
+            unmanaged = [row for row in inbound if str(row.get("skill_id") or "") not in desired_skill_ids]
+            if unmanaged:
+                blockers.append(
+                    {
+                        "code": "managed_asset_in_use_by_unmanaged_consumer",
+                        "asset_key": managed["asset_key"],
+                        "consumer_keys": [str(row.get("skill_code") or row.get("skill_id")) for row in unmanaged],
+                    }
+                )
+        elif managed["asset_type"] in {"skill", "workflow"}:
+            skill_id = str(refs.get("skill_id") or "")
+            inbound = fetch_all(
+                conn,
+                """SELECT DISTINCT s.skill_id,s.skill_code
+                   FROM skill_versions v JOIN skills s ON s.skill_id=v.skill_id
+                   WHERE v.is_published=1 AND v.compiled_dsl_json LIKE %s AND s.skill_id<>%s""",
+                (f"%{skill_id}%", skill_id),
+            )
+            unmanaged = [row for row in inbound if str(row.get("skill_id") or "") not in desired_skill_ids]
+            if unmanaged:
+                blockers.append(
+                    {
+                        "code": "managed_asset_in_use_by_unmanaged_consumer",
+                        "asset_key": managed["asset_key"],
+                        "consumer_keys": [str(row.get("skill_code") or row.get("skill_id")) for row in unmanaged],
+                    }
+                )
+    return removals, blockers
+
+
+def _receipt_hash(receipt: Mapping[str, Any]) -> str:
+    value = dict(receipt)
+    value.pop("receipt_hash", None)
+    return sha256_uri(canonical_json_bytes(value))
+
+
+def _write_receipt_file(row: Mapping[str, Any], receipt: Mapping[str, Any]) -> Path:
+    root = Path(str(row["archive_path"])).resolve(strict=True).parent
+    path = root / "target-state-receipt.json"
+    temp = root / f".target-state-receipt.{uuid.uuid4().hex}.tmp"
+    temp.write_bytes(canonical_json_bytes(receipt) + b"\n")
+    os.chmod(temp, 0o600)
+    os.replace(temp, path)
+    return path
+
+
+def _build_activated_receipt(
+    conn: Any,
+    row: Mapping[str, Any],
+    *,
+    smoke: Mapping[str, Any],
+) -> dict[str, Any]:
+    result = loads_json(row.get("result_json"), {}) or {}
+    previous = fetch_one(
+        conn,
+        """SELECT result_json FROM skill_asset_imports
+           WHERE target_environment_key=%s AND import_id<>%s
+             AND status IN ('activated','restore_required','activated_degraded')
+           ORDER BY updated_at DESC LIMIT 1""",
+        (row["target_environment_key"], row["import_id"]),
+    )
+    previous_receipt = (loads_json((previous or {}).get("result_json"), {}) or {}).get("receipt") or {}
+    receipt = {
+        "schema_version": CONTENT_RECEIPT_SCHEMA_VERSION,
+        "receipt_id": str(uuid.uuid4()),
+        "receipt_kind": "activated",
+        "target_environment_key": row["target_environment_key"],
+        "release_id": row["release_id"],
+        "deployment_id": row["import_id"],
+        "desired_state_hash": row["desired_state_hash"],
+        "manifest_hash": row["manifest_hash"],
+        "package_hash": row["package_hash"],
+        "previous_receipt_id": previous_receipt.get("receipt_id"),
+        "activated_at": utc_now_iso(),
+        "smoke": dict(smoke),
+        "assets": [
+            {
+                "asset_type": item["asset_type"],
+                "asset_key": item["asset_key"],
+                "content_hash": item["content_hash"],
+                "target_refs": loads_json(item.get("target_refs_json"), {}) or {},
+                "proof_hash": sha256_uri(canonical_json_bytes(loads_json(item.get("proof_refs_json"), {}) or {})),
+            }
+            for item in _items(conn, str(row["import_id"]))
+        ],
+    }
+    receipt["receipt_hash"] = _receipt_hash(receipt)
+    return receipt
+
+
+def _post_activation_smoke(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
+    checks: list[dict[str, Any]] = []
+    for item in _items(conn, str(row["import_id"])):
+        refs = loads_json(item.get("target_refs_json"), {}) or {}
+        if item["asset_type"] in {"skill", "workflow"}:
+            live = fetch_one(
+                conn,
+                """SELECT s.status,s.visibility_scope,v.is_published
+                   FROM skills s JOIN skill_versions v ON v.skill_id=s.skill_id
+                   WHERE s.skill_id=%s AND v.skill_version_id=%s""",
+                (refs.get("skill_id"), refs.get("skill_version_id")),
+            )
+            passed = bool(
+                live
+                and live.get("status") == "published"
+                and live.get("visibility_scope") == "system"
+                and live.get("is_published")
+            )
+        else:
+            live = fetch_one(
+                conn,
+                """SELECT index_status,is_searchable,availability_state
+                   FROM kb_documents WHERE doc_id=%s""",
+                (refs.get("kb_doc_id"),),
+            )
+            passed = bool(
+                live
+                and live.get("index_status") == "success"
+                and live.get("is_searchable")
+                and live.get("availability_state") in {"ready", "ready_with_warnings"}
+            )
+        checks.append({"asset_key": item["asset_key"], "passed": passed})
+    return {
+        "status": "pass" if all(item["passed"] for item in checks) else "failed",
+        "checked_at": utc_now_iso(),
+        "checks": checks,
+    }
+
+
+def activate_content_deployment(conn: Any, deployment_id: str) -> dict[str, Any]:
+    row = _load_deployment(conn, deployment_id, lock=True)
+    status = str(row.get("status") or "")
+    if status == "activated":
+        return get_content_deployment(conn, deployment_id)
+    if status != "ready_to_activate":
+        raise ContentReleaseError(
+            "content_activation_state_invalid",
+            current_state=status,
+            target_step=_ui_step(status),
+        )
+    missing = fetch_one(
+        conn,
+        """SELECT COUNT(*) AS n FROM content_deployment_items
+           WHERE import_id=%s AND required IS TRUE AND status<>'validated'""",
+        (deployment_id,),
+    )
+    if int((missing or {}).get("n") or 0):
+        raise ContentReleaseError("content_activation_validation_required")
+    current = fetch_one(
+        conn,
+        """SELECT * FROM skill_asset_imports
+           WHERE target_environment_key=%s AND is_current IS TRUE FOR UPDATE""",
+        (row["target_environment_key"],),
+    )
+    if current:
+        current_result = loads_json(current.get("result_json"), {}) or {}
+        receipt = current_result.get("receipt") if isinstance(current_result.get("receipt"), dict) else {}
+        manifest = (loads_json(row.get("result_json"), {}) or {}).get("manifest") or {}
+        based_on = manifest.get("based_on") if isinstance(manifest.get("based_on"), dict) else {}
+        if not (
+            based_on.get("desired_state_hash") == current.get("desired_state_hash")
+            and based_on.get("receipt_id") == receipt.get("receipt_id")
+        ):
+            raise ContentReleaseError("deployment_base_changed_before_activation")
+    desired_items = _items(conn, deployment_id)
+    removals, removal_blockers = _removal_blockers(
+        conn,
+        target_environment_key=str(row["target_environment_key"]),
+        desired_items=desired_items,
+    )
+    if removal_blockers:
+        raise ContentReleaseError(
+            "managed_asset_removal_blocked",
+            category="remediation_required",
+            blockers=removal_blockers,
+        )
+    result = loads_json(row.get("result_json"), {}) or {}
+    activation_snapshot = {
+        "schema_version": "yxdp2_content_activation_snapshot/v1",
+        "deployment_id": deployment_id,
+        "before": {
+            "deployment_id": (current or {}).get("import_id"),
+            "release_id": (current or {}).get("release_id"),
+            "desired_state_hash": (current or {}).get("desired_state_hash"),
+        },
+        "after": {"release_id": row["release_id"], "desired_state_hash": row["desired_state_hash"]},
+        "items": [
+            {
+                "asset_type": item["asset_type"],
+                "asset_key": item["asset_key"],
+                "content_hash": item["content_hash"],
+                "target_refs": loads_json(item.get("target_refs_json"), {}) or {},
+            }
+            for item in desired_items
+        ],
+        "removals": [item["asset_key"] for item in removals],
+        "backup_receipt": (result.get("preflight") or {}).get("backup_receipt"),
+        "created_at": utc_now_iso(),
+    }
+    conn.execute(
+        """UPDATE skill_asset_imports
+           SET status='activating',activation_snapshot_json=%s,row_version=row_version+1,updated_at=%s
+           WHERE import_id=%s""",
+        (dumps_json(activation_snapshot), utc_now_iso(), deployment_id),
+    )
+    from app.services.skill_service import publish_version
+
+    ordered = sorted(
+        desired_items,
+        key=lambda item: 1 if item["family"] == "general_workflow_v2" else 0,
+    )
+    for item in ordered:
+        if item["family"] not in {"clinical_method_bundle", "general_workflow_v2"}:
+            continue
+        refs = loads_json(item.get("target_refs_json"), {}) or {}
+        if refs.get("unchanged"):
+            continue
+        try:
+            publish_version(
+                conn,
+                str(refs["skill_id"]),
+                str(refs["skill_version_id"]),
+                f"content release {row['release_id']}",
+                user_id=str(row.get("created_by") or "system"),
+                is_admin=True,
+                caller="content_release_activation",
+            )
+        except Exception as exc:
+            raise ContentReleaseError("content_asset_publish_gate_failed", detail=str(exc)) from exc
+    for managed in removals:
+        refs = loads_json(managed.get("target_refs_json"), {}) or {}
+        if managed["asset_type"] in {"skill", "workflow"}:
+            conn.execute("UPDATE skill_versions SET is_published=0 WHERE skill_id=%s", (refs.get("skill_id"),))
+            conn.execute("UPDATE skills SET status='archived',updated_at=%s WHERE skill_id=%s", (utc_now_iso(), refs.get("skill_id")))
+        elif managed["asset_type"] == "knowledge":
+            conn.execute(
+                "UPDATE kb_documents SET is_searchable=FALSE,availability_state='archived' WHERE doc_id=%s",
+                (refs.get("kb_doc_id"),),
+            )
+            if refs.get("distilled_document_id"):
+                conn.execute(
+                    "UPDATE distilled_documents SET status='archived',updated_at=%s WHERE document_id=%s",
+                    (utc_now_iso(), refs.get("distilled_document_id")),
+                )
+        conn.execute(
+            """UPDATE content_managed_assets
+               SET lifecycle_state='disabled',row_version=row_version+1,updated_at=%s
+               WHERE target_environment_key=%s AND asset_type=%s AND asset_key=%s""",
+            (utc_now_iso(), row["target_environment_key"], managed["asset_type"], managed["asset_key"]),
+        )
+    now = utc_now_iso()
+    for item in desired_items:
+        refs = loads_json(item.get("target_refs_json"), {}) or {}
+        conn.execute(
+            """INSERT INTO content_managed_assets(
+                 target_environment_key,asset_type,asset_key,current_content_hash,target_refs_json,
+                 managed_release_id,managed_desired_state_hash,last_import_id,lifecycle_state,
+                 row_version,created_at,updated_at
+               ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,'active',1,%s,%s)
+               ON CONFLICT(target_environment_key,asset_type,asset_key) DO UPDATE SET
+                 current_content_hash=EXCLUDED.current_content_hash,
+                 target_refs_json=EXCLUDED.target_refs_json,
+                 managed_release_id=EXCLUDED.managed_release_id,
+                 managed_desired_state_hash=EXCLUDED.managed_desired_state_hash,
+                 last_import_id=EXCLUDED.last_import_id,
+                 lifecycle_state='active',row_version=content_managed_assets.row_version+1,
+                 updated_at=EXCLUDED.updated_at""",
+            (
+                row["target_environment_key"],
+                item["asset_type"],
+                item["asset_key"],
+                item["content_hash"],
+                dumps_json(refs),
+                row["release_id"],
+                row["desired_state_hash"],
+                deployment_id,
+                now,
+                now,
+            ),
+        )
+        conn.execute(
+            """UPDATE content_deployment_items SET status='activated',updated_at=%s,
+               row_version=row_version+1 WHERE import_id=%s AND asset_type=%s AND asset_key=%s""",
+            (now, deployment_id, item["asset_type"], item["asset_key"]),
+        )
+    conn.execute(
+        "UPDATE skill_asset_imports SET is_current=FALSE,row_version=row_version+1 WHERE target_environment_key=%s AND is_current IS TRUE",
+        (row["target_environment_key"],),
+    )
+    conn.execute(
+        """UPDATE skill_asset_imports
+           SET is_current=TRUE,status='activated_pending_smoke',activation_snapshot_json=%s,
+               row_version=row_version+1,updated_at=%s WHERE import_id=%s""",
+        (dumps_json(activation_snapshot), now, deployment_id),
+    )
+    conn.commit()
+    return retry_content_deployment_smoke(conn, deployment_id)
+
+
+def retry_content_deployment_smoke(conn: Any, deployment_id: str) -> dict[str, Any]:
+    row = _load_deployment(conn, deployment_id, lock=True)
+    status = str(row.get("status") or "")
+    if status not in {"activated_pending_smoke", "activated", "activated_degraded"}:
+        raise ContentReleaseError("content_smoke_state_invalid", current_state=status, target_step=5)
+    smoke = _post_activation_smoke(conn, row)
+    result = loads_json(row.get("result_json"), {}) or {}
+    result["post_activation_smoke"] = smoke
+    if smoke["status"] == "pass":
+        receipt = result.get("receipt") if isinstance(result.get("receipt"), dict) else None
+        if not receipt:
+            receipt = _build_activated_receipt(conn, row, smoke=smoke)
+        result["receipt"] = receipt
+        history = list(result.get("receipt_history") or [])
+        if not any(item.get("receipt_id") == receipt["receipt_id"] for item in history if isinstance(item, dict)):
+            history.append(receipt)
+        result["receipt_history"] = history
+        result["receipt_path"] = str(_write_receipt_file(row, receipt))
+        result["maintenance"] = {**(result.get("maintenance") or {}), "write_fence_active": False, "ended_at": utc_now_iso()}
+        _release_content_write_fence_if_owned(conn, deployment_id)
+        next_status = "activated"
+        error_code = None
+        error_detail = None
+    else:
+        next_status = "activated_degraded"
+        error_code = "post_activation_smoke_failed"
+        error_detail = "正式启用已提交，但 smoke 未通过；只能重试 smoke 或进入宿主机恢复"
+    conn.execute(
+        """UPDATE skill_asset_imports
+           SET status=%s,result_json=%s,error_code=%s,error_detail=%s,
+               row_version=row_version+1,updated_at=%s WHERE import_id=%s""",
+        (next_status, dumps_json(result), error_code, error_detail, utc_now_iso(), deployment_id),
+    )
+    return get_content_deployment(conn, deployment_id)
+
+
+def content_deployment_receipt_path(conn: Any, deployment_id: str) -> Path:
+    row = _load_deployment(conn, deployment_id)
+    result = loads_json(row.get("result_json"), {}) or {}
+    receipt = result.get("receipt") if isinstance(result.get("receipt"), dict) else None
+    if not receipt or receipt.get("receipt_kind") not in {"activated", "restored"}:
+        raise ContentReleaseError("target_state_receipt_not_ready")
+    if receipt.get("receipt_hash") != _receipt_hash(receipt):
+        raise ContentReleaseError("target_state_receipt_hash_mismatch")
+    return _write_receipt_file(row, receipt)
+
+
+def prepare_content_restore_handoff(conn: Any, deployment_id: str) -> Path:
+    row = _load_deployment(conn, deployment_id, lock=True)
+    if str(row.get("status") or "") not in {"activated_degraded", "restore_required"}:
+        raise ContentReleaseError("restore_handoff_state_invalid", current_state=str(row.get("status") or ""), target_step=5)
+    result = loads_json(row.get("result_json"), {}) or {}
+    backup = (result.get("preflight") or {}).get("backup_receipt")
+    receipt = result.get("receipt") if isinstance(result.get("receipt"), dict) else None
+    if not isinstance(backup, dict) or not backup.get("backup_id"):
+        raise ContentReleaseError("restore_backup_receipt_missing", category="restore_required")
+    from_receipt_id = (receipt or {}).get("receipt_id") or backup.get("current_receipt_id")
+    handoff = {
+        "schema_version": "yxdp2_content_restore_handoff/v1",
+        "handoff_id": str(uuid.uuid4()),
+        "target_environment_key": row["target_environment_key"],
+        "from_receipt_id": from_receipt_id,
+        "from_release_id": row["release_id"],
+        "from_desired_state_hash": row["desired_state_hash"],
+        "to_backup_id": backup["backup_id"],
+        "to_release_id": backup.get("current_release_id"),
+        "to_desired_state_hash": backup.get("current_desired_state_hash"),
+        "to_receipt_id": backup.get("current_receipt_id"),
+        "backup_manifest_hash": backup.get("manifest_hash"),
+        "created_at": utc_now_iso(),
+    }
+    if not all(handoff.get(key) for key in ("to_release_id", "to_desired_state_hash", "to_receipt_id")):
+        raise ContentReleaseError("restore_backup_state_anchor_missing", category="restore_required")
+    handoff["handoff_hash"] = sha256_uri(canonical_json_bytes(handoff))
+    result["restore_handoff"] = handoff
+    conn.execute(
+        """UPDATE skill_asset_imports
+           SET status='restore_required',result_json=%s,error_code='restore_required',
+               error_detail='请由院内宿主机运维执行 restore.sh，重启后上传恢复证据',
+               row_version=row_version+1,updated_at=%s WHERE import_id=%s""",
+        (dumps_json(result), utc_now_iso(), deployment_id),
+    )
+    root = Path(str(row["archive_path"])).resolve(strict=True).parent
+    path = root / "restore-handoff.json"
+    path.write_bytes(canonical_json_bytes(handoff) + b"\n")
+    os.chmod(path, 0o600)
+    return path
+
+
+def _evidence_hash(value: Mapping[str, Any], hash_field: str) -> str:
+    projected = dict(value)
+    projected.pop(hash_field, None)
+    return sha256_uri(canonical_json_bytes(projected))
+
+
+def reconcile_content_restore_evidence(
+    conn: Any,
+    *,
+    target_environment_key: str,
+    handoff: Mapping[str, Any],
+    backup_receipt: Mapping[str, Any],
+    restore_result: Mapping[str, Any],
+) -> dict[str, Any]:
+    environment = str(target_environment_key or "").strip()
+    if environment != str(get_settings().content_environment_key):
+        raise ContentReleaseError("restore_target_environment_mismatch")
+    handoff = dict(handoff)
+    backup = dict(backup_receipt)
+    restored = dict(restore_result)
+    if handoff.get("schema_version") != "yxdp2_content_restore_handoff/v1":
+        raise ContentReleaseError("restore_handoff_schema_unsupported")
+    if handoff.get("target_environment_key") != environment:
+        raise ContentReleaseError("restore_handoff_environment_mismatch")
+    if handoff.get("handoff_hash") != _evidence_hash(handoff, "handoff_hash"):
+        raise ContentReleaseError("restore_handoff_hash_mismatch")
+    if backup.get("schema_version") != "yxdp2_content_backup_receipt/v1":
+        raise ContentReleaseError("restore_backup_receipt_schema_unsupported")
+    if backup.get("receipt_hash") != _evidence_hash(backup, "receipt_hash"):
+        raise ContentReleaseError("restore_backup_receipt_hash_mismatch")
+    if not (
+        backup.get("status") == "verified"
+        and backup.get("backup_id") == handoff.get("to_backup_id")
+        and backup.get("manifest_hash") == handoff.get("backup_manifest_hash")
+        and backup.get("target_environment_key") == environment
+    ):
+        raise ContentReleaseError("restore_backup_receipt_mismatch")
+    if not (
+        restored.get("schema_version") == "yxdp2_restore_result/v1"
+        and restored.get("status") == "success"
+        and restored.get("backup_id") == handoff.get("to_backup_id")
+        and restored.get("target_environment_key") == environment
+        and restored.get("handoff_hash") == handoff.get("handoff_hash")
+        and restored.get("backup_manifest_hash") == backup.get("manifest_hash")
+    ):
+        raise ContentReleaseError("restore_result_invalid")
+    declared_restore_hash = restored.get("restore_result_hash")
+    if declared_restore_hash and declared_restore_hash != _evidence_hash(restored, "restore_result_hash"):
+        raise ContentReleaseError("restore_result_hash_mismatch")
+
+    current = fetch_one(
+        conn,
+        """SELECT * FROM skill_asset_imports
+           WHERE target_environment_key=%s AND is_current IS TRUE FOR UPDATE""",
+        (environment,),
+    )
+    if not current:
+        raise ContentReleaseError("restored_current_state_missing")
+    current_result = loads_json(current.get("result_json"), {}) or {}
+    current_receipt = current_result.get("receipt") if isinstance(current_result.get("receipt"), dict) else {}
+    if not all(
+        (
+            current.get("release_id") == handoff.get("to_release_id"),
+            current.get("desired_state_hash") == handoff.get("to_desired_state_hash"),
+            current_receipt.get("receipt_id") == handoff.get("to_receipt_id"),
+            backup.get("current_release_id") == current.get("release_id"),
+            backup.get("current_desired_state_hash") == current.get("desired_state_hash"),
+            backup.get("current_receipt_id") == current_receipt.get("receipt_id"),
+        )
+    ):
+        raise ContentReleaseError("restored_live_state_mismatch")
+    smoke = _post_activation_smoke(conn, current)
+    if smoke.get("status") != "pass":
+        raise ContentReleaseError("restored_state_smoke_failed", category="restore_required")
+    receipt = {
+        "schema_version": CONTENT_RECEIPT_SCHEMA_VERSION,
+        "receipt_id": str(uuid.uuid4()),
+        "receipt_kind": "restored",
+        "target_environment_key": environment,
+        "from_receipt_id": handoff.get("from_receipt_id"),
+        "release_id": current.get("release_id"),
+        "deployment_id": current.get("import_id"),
+        "desired_state_hash": current.get("desired_state_hash"),
+        "manifest_hash": current.get("manifest_hash"),
+        "package_hash": current.get("package_hash"),
+        "handoff_hash": handoff.get("handoff_hash"),
+        "backup_receipt_hash": _evidence_hash(backup, "receipt_hash"),
+        "restore_result_hash": declared_restore_hash or _evidence_hash(restored, "restore_result_hash"),
+        "restored_at": utc_now_iso(),
+        "smoke": smoke,
+    }
+    receipt["receipt_hash"] = _receipt_hash(receipt)
+    history = [item for item in (current_result.get("receipt_history") or []) if isinstance(item, dict)]
+    history.append(receipt)
+    current_result.update(
+        {
+            "receipt": receipt,
+            "receipt_history": history,
+            "restore_reconciliation": {
+                "handoff_hash": handoff.get("handoff_hash"),
+                "backup_id": backup.get("backup_id"),
+                "restore_result_hash": receipt["restore_result_hash"],
+                "validated_at": utc_now_iso(),
+            },
+            "maintenance": {
+                **(current_result.get("maintenance") or {}),
+                "write_fence_active": False,
+                "ended_at": utc_now_iso(),
+            },
+        }
+    )
+    _release_content_write_fence_if_owned(conn, str(current["import_id"]))
+    conn.execute(
+        """UPDATE skill_asset_imports
+           SET status='activated',result_json=%s,error_code=NULL,error_detail=NULL,
+               row_version=row_version+1,updated_at=%s WHERE import_id=%s""",
+        (dumps_json(current_result), utc_now_iso(), current["import_id"]),
+    )
+    _write_receipt_file(current, receipt)
+    return get_content_deployment(conn, str(current["import_id"]))
+
+
+def get_content_environment_state_receipt(conn: Any, target_environment_key: str) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        """SELECT * FROM skill_asset_imports
+           WHERE target_environment_key=%s AND is_current IS TRUE""",
+        (target_environment_key,),
+    )
+    if not row:
+        raise ContentReleaseError("content_environment_state_missing")
+    result = loads_json(row.get("result_json"), {}) or {}
+    receipt = result.get("receipt") if isinstance(result.get("receipt"), dict) else None
+    if not receipt or receipt.get("receipt_hash") != _receipt_hash(receipt):
+        raise ContentReleaseError("target_state_receipt_not_ready")
+    return receipt

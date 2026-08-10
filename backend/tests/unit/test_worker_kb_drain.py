@@ -58,6 +58,98 @@ class TestLegacyKbDrainHandler(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["doc_id"], "doc-2")
         mock_new_index.assert_awaited_once_with({}, "doc-2")
 
+    @patch("app.kb_worker.index_kb_document", new_callable=AsyncMock)
+    async def test_index_kb_document_forwards_canonical_request_id(self, mock_new_index):
+        from app.worker import index_kb_document
+
+        mock_new_index.return_value = {"doc_id": "doc-3", "status": "success"}
+
+        result = await index_kb_document({}, "doc-3", "dir_request_3")
+
+        self.assertEqual(result["doc_id"], "doc-3")
+        mock_new_index.assert_awaited_once_with({}, "doc-3", "dir_request_3")
+
+
+class TestContentDeploymentReconcileSweep(unittest.IsolatedAsyncioTestCase):
+    @patch("app.services.content_deployment_service.reconcile_content_deployment")
+    @patch("app.worker.fetch_all")
+    @patch("app.worker.get_conn")
+    async def test_expired_indexing_leases_are_reconciled_with_persisted_owner(
+        self,
+        mock_get_conn,
+        mock_fetch_all,
+        mock_reconcile,
+    ):
+        from app.worker import reconcile_pending_content_deployments_job
+
+        conn = MagicMock()
+        mock_get_conn.return_value.__enter__.return_value = conn
+        mock_fetch_all.return_value = [
+            {
+                "import_id": "deployment-1",
+                "status": "indexing",
+                "job_generation": 4,
+                "job_id": "content-reconcile:deployment-1:4",
+            }
+        ]
+        mock_reconcile.return_value = {"status": "validation_required"}
+
+        result = await reconcile_pending_content_deployments_job({"job_id": "cron-job"})
+
+        self.assertEqual(
+            result,
+            {
+                "processed": [
+                    {"deployment_id": "deployment-1", "status": "validation_required"}
+                ],
+                "count": 1,
+            },
+        )
+        mock_reconcile.assert_called_once_with(
+            conn,
+            "deployment-1",
+            generation=4,
+            owner_token="content-reconcile:deployment-1:4",
+        )
+        conn.commit.assert_called_once_with()
+
+    @patch("app.services.content_deployment_service.recover_stale_installing_content_deployment")
+    @patch("app.services.content_deployment_service.reconcile_content_deployment")
+    @patch("app.worker.fetch_all")
+    @patch("app.worker.get_conn")
+    async def test_expired_installing_lease_is_failed_by_existing_worker(
+        self,
+        mock_get_conn,
+        mock_fetch_all,
+        mock_reconcile,
+        mock_recover,
+    ):
+        from app.worker import reconcile_pending_content_deployments_job
+
+        conn = MagicMock()
+        mock_get_conn.return_value.__enter__.return_value = conn
+        mock_fetch_all.return_value = [
+            {
+                "import_id": "deployment-2",
+                "status": "installing",
+                "job_generation": 2,
+                "job_id": "content-install:deployment-2:2",
+            }
+        ]
+        mock_recover.return_value = {"status": "install_failed"}
+
+        result = await reconcile_pending_content_deployments_job({"job_id": "cron-job"})
+
+        self.assertEqual(result["processed"][0]["status"], "install_failed")
+        mock_recover.assert_called_once_with(
+            conn,
+            "deployment-2",
+            generation=2,
+            owner_token="content-install:deployment-2:2",
+        )
+        mock_reconcile.assert_not_called()
+        conn.commit.assert_called_once_with()
+
 
 class TestReviewWorkerReaper(unittest.IsolatedAsyncioTestCase):
     @patch("app.worker.start_http_server")

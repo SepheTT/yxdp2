@@ -88,10 +88,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
 import sys
 import tarfile
+import unicodedata
+import zipfile
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 delivery = Path(sys.argv[1])
 report_path = Path(sys.argv[2])
@@ -177,6 +180,129 @@ def release_payload_names(path: Path) -> set[str]:
             if rel:
                 names.add(rel)
     return names
+
+
+def canonical_json_bytes(value: object) -> bytes:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def sha256_uri(value: bytes) -> str:
+    return "sha256:" + hashlib.sha256(value).hexdigest()
+
+
+def delivery_member_path(raw: str) -> Path:
+    pure = PurePosixPath(raw)
+    if not raw or pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
+        raise ValueError(f"unsafe delivery manifest path: {raw!r}")
+    candidate = (delivery / pure.as_posix()).resolve(strict=False)
+    candidate.relative_to(delivery.resolve(strict=True))
+    return candidate
+
+
+def validate_content_release_package(path: Path) -> dict:
+    if path.stat().st_size <= 0 or path.stat().st_size > 256 * 1024 * 1024:
+        raise ValueError("content release archive size is outside the supported range")
+    with zipfile.ZipFile(path, "r") as package:
+        infos = package.infolist()
+        files = [item for item in infos if not item.is_dir()]
+        if len(files) > 2_000:
+            raise ValueError("content release archive contains too many files")
+        names: set[str] = set()
+        expanded = 0
+        compressed = 0
+        for info in infos:
+            name = info.filename
+            posix = PurePosixPath(name)
+            if (
+                not name
+                or "\x00" in name
+                or "\\" in name
+                or posix.is_absolute()
+                or any(part in {"", ".", ".."} for part in posix.parts)
+            ):
+                raise ValueError(f"unsafe content release path: {name!r}")
+            if name in names:
+                raise ValueError(f"duplicate content release path: {name}")
+            names.add(name)
+            if info.flag_bits & 0x1:
+                raise ValueError("encrypted content release entries are unsupported")
+            mode = info.external_attr >> 16
+            if mode and stat.S_ISLNK(mode):
+                raise ValueError("content release symlinks are forbidden")
+            if info.is_dir():
+                continue
+            if name not in {"manifest.json", "CHECKSUMS.json"} and not name.startswith("payload/"):
+                raise ValueError(f"unknown content release root entry: {name}")
+            if info.file_size > 50 * 1024 * 1024:
+                raise ValueError(f"content release member too large: {name}")
+            expanded += info.file_size
+            compressed += info.compress_size
+            if expanded > 500 * 1024 * 1024:
+                raise ValueError("content release expanded size exceeds limit")
+            if info.file_size and (info.compress_size == 0 or info.file_size / info.compress_size > 100):
+                raise ValueError(f"content release compression ratio exceeds limit: {name}")
+        if expanded and compressed and expanded / compressed > 100:
+            raise ValueError("content release total compression ratio exceeds limit")
+        if not {"manifest.json", "CHECKSUMS.json"}.issubset(names):
+            raise ValueError("content release contract files are missing")
+        manifest = json.loads(package.read("manifest.json"))
+        checksums = json.loads(package.read("CHECKSUMS.json"))
+        if not isinstance(manifest, dict) or manifest.get("schema_version") != "yxdp2_content_release/v1":
+            raise ValueError("unsupported content release manifest schema")
+        if not isinstance(checksums, dict) or checksums.get("schema_version") != "yxdp2_content_checksums/v1":
+            raise ValueError("unsupported content release checksums schema")
+        projected = dict(manifest)
+        expected_manifest_hash = projected.pop("manifest_hash", None)
+        if expected_manifest_hash != sha256_uri(canonical_json_bytes(projected)):
+            raise ValueError("content release manifest hash mismatch")
+        manifest_files = manifest.get("files")
+        checksum_files = checksums.get("files")
+        if not isinstance(manifest_files, list) or canonical_json_bytes(manifest_files) != canonical_json_bytes(checksum_files):
+            raise ValueError("content release checksum inventory mismatch")
+        expected_paths: set[str] = set()
+        for item in manifest_files:
+            if not isinstance(item, dict):
+                raise ValueError("invalid content release file entry")
+            member = str(item.get("path") or "")
+            if not member.startswith("payload/"):
+                raise ValueError(f"invalid content release payload path: {member}")
+            if member in expected_paths:
+                raise ValueError(f"duplicate content release manifest path: {member}")
+            expected_paths.add(member)
+            data = package.read(member)
+            if len(data) != item.get("size_bytes") or sha256_uri(data) != item.get("sha256"):
+                raise ValueError(f"content release payload verification failed: {member}")
+        actual_paths = {name for name in names if name.startswith("payload/")}
+        if actual_paths != expected_paths:
+            raise ValueError("content release payload inventory mismatch")
+        assets = manifest.get("assets")
+        if not isinstance(assets, list) or not assets:
+            raise ValueError("content release assets are missing")
+        supported = {
+            "clinical_method_bundle",
+            "general_workflow_v2",
+            "uploaded_knowledge",
+            "distilled_knowledge",
+        }
+        if any(not isinstance(item, dict) or item.get("family") not in supported for item in assets):
+            raise ValueError("content release contains an unsupported asset family")
+        return {
+            "release_id": manifest.get("release_id"),
+            "target_environment_key": manifest.get("target_environment_key"),
+            "desired_state_hash": manifest.get("desired_state_hash"),
+            "manifest_hash": manifest.get("manifest_hash"),
+            "target_git_commit_sha": (manifest.get("target_requirements") or {}).get("git_commit_sha"),
+            "schema_capabilities": (manifest.get("target_requirements") or {}).get("schema_capabilities") or [],
+            "asset_count": len(assets),
+            "file_count": len(files),
+            "expanded_bytes": expanded,
+        }
 
 
 manifest = None
@@ -318,6 +444,70 @@ if isinstance(manifest, dict):
                 )
             else:
                 add_check("seed_package_sha256", "pass", actual)
+
+    # --- optional content release package ---
+    content_release = manifest.get("content_release")
+    if content_release is not None:
+        if not isinstance(content_release, dict):
+            add_check("content_release", "fail", "manifest content_release is not an object")
+            blockers.append("manifest content_release is invalid")
+        else:
+            package_name = str(content_release.get("package") or "")
+            package_sha = str(content_release.get("package_sha256") or "")
+            checksum_name = str(content_release.get("checksum_file") or "")
+            checksum_sha = str(content_release.get("checksum_file_sha256") or "")
+            try:
+                package_path = delivery_member_path(package_name)
+                checksum_path = delivery_member_path(checksum_name)
+            except (ValueError, OSError) as exc:
+                add_check("content_release_paths", "fail", str(exc))
+                blockers.append("content release manifest paths are unsafe")
+                package_path = delivery / "__invalid_content_release__"
+                checksum_path = delivery / "__invalid_content_checksum__"
+            if not package_name or not package_path.is_file():
+                add_check("content_release_package_exists", "fail", package_name or "missing manifest path")
+                blockers.append("content release package is declared but missing")
+            elif sha256_file(package_path) != package_sha:
+                add_check("content_release_package_sha256", "fail", package_name)
+                blockers.append("content release package SHA256 mismatch")
+            else:
+                add_check("content_release_package_sha256", "pass", package_sha)
+                try:
+                    metadata = validate_content_release_package(package_path)
+                except Exception as exc:  # noqa: BLE001
+                    add_check("content_release_contract", "fail", f"{type(exc).__name__}: {exc}")
+                    blockers.append(f"content release package validation failed: {type(exc).__name__}: {exc}")
+                else:
+                    declared_metadata = {
+                        key: content_release.get(key)
+                        for key in (
+                            "release_id",
+                            "target_environment_key",
+                            "desired_state_hash",
+                            "manifest_hash",
+                            "target_git_commit_sha",
+                            "schema_capabilities",
+                        )
+                    }
+                    if metadata != {**metadata, **declared_metadata}:
+                        add_check("content_release_manifest_binding", "fail", "outer delivery metadata differs from content manifest")
+                        blockers.append("content release outer manifest metadata does not match the inner manifest")
+                    else:
+                        add_check("content_release_manifest_binding", "pass", json.dumps(metadata, ensure_ascii=False, sort_keys=True))
+                    add_check("content_release_contract", "pass", json.dumps(metadata, ensure_ascii=False, sort_keys=True))
+            if not checksum_name or not checksum_path.is_file():
+                add_check("content_release_checksum_exists", "fail", checksum_name or "missing manifest path")
+                blockers.append("content release checksum sidecar is declared but missing")
+            elif sha256_file(checksum_path) != checksum_sha:
+                add_check("content_release_checksum_sha256", "fail", checksum_name)
+                blockers.append("content release checksum sidecar SHA256 mismatch")
+            else:
+                sidecar_parts = checksum_path.read_text(encoding="ascii").strip().split()
+                if not sidecar_parts or sidecar_parts[0] != package_sha:
+                    add_check("content_release_checksum_binding", "fail", checksum_name)
+                    blockers.append("content release checksum sidecar does not bind the declared package hash")
+                else:
+                    add_check("content_release_checksum_binding", "pass", package_sha)
 
     # --- scripts_included: exist + executable ---
     scripts_included = manifest.get("scripts_included")

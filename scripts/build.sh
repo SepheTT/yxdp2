@@ -139,6 +139,7 @@ print(f'  npm:    {len(DEFAULT_NPM_PACKAGES)} packages')
 build_images() {
   local tag="$SHA_SHORT"
   local -a reranker_build_args=(
+    --build-arg "YXDP2_GIT_COMMIT=$SHA_FULL"
     --build-arg "RERANKER_MODEL_REPO=$RERANKER_MODEL_REPO"
     --build-arg "RERANKER_MODEL_LOCAL_PATH=$RERANKER_MODEL_LOCAL_PATH"
     --build-arg "PREFETCH_RERANKER_MODEL=$PREFETCH_RERANKER_MODEL"
@@ -212,7 +213,7 @@ build_images() {
 verify_reranker_image() {
   local tag="$SHA_SHORT"
   if [[ "${PREFETCH_RERANKER_MODEL:-1}" != "1" ]]; then
-    warn "PREFETCH_RERANKER_MODEL=$PREFETCH_RERANKER_MODEL，跳过 worker 镜像内 BGE 模型加载校验"
+    warn "PREFETCH_RERANKER_MODEL=${PREFETCH_RERANKER_MODEL}，跳过 worker 镜像内 BGE 模型加载校验"
     return 0
   fi
   local image
