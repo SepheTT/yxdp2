@@ -127,6 +127,10 @@ x-backend-env: &backend-env
   NSJAIL_CFG: ${NSJAIL_CFG:-/etc/nsjail/skill-sandbox.cfg}
   PDF_ENGINE_ROUTER_ENABLED: ${PDF_ENGINE_ROUTER_ENABLED:-}
   KB_PDF_ENGINE_ROUTER_ENABLED: ${KB_PDF_ENGINE_ROUTER_ENABLED:-true}
+  # Explicitly forward the Document IR cutover mode.  It is intentionally
+  # shadow by default; a hospital delivery writes active in hospital.env only
+  # after its operator has chosen to enable knowledge-document activation.
+  DOCUMENT_IR_UNIFIED_INGEST_MODE: ${DOCUMENT_IR_UNIFIED_INGEST_MODE:-shadow}
   PDF_PARSE_ENGINE_DEFAULT: ${PDF_PARSE_ENGINE_DEFAULT:-vlm_ocr}
   VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-false}
   VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-http://ocr-adapter:8090/api/paas/v4}

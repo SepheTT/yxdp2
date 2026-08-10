@@ -128,6 +128,18 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
         self.assertIn("VLM_OCR_BATCH_MAX_PAGES:", prod)
         self.assertIn("VLM_OCR_BATCH_MAX_SIZE_MB:", prod)
 
+    def test_hospital_document_ir_cutover_mode_reaches_prod_containers(self) -> None:
+        prod = _read("docker-compose.prod.yml")
+        template = _read(".env.production.template")
+        prepare = _read("scripts/prepare_hospital_offline_delivery.sh")
+
+        self.assertIn(
+            "DOCUMENT_IR_UNIFIED_INGEST_MODE: ${DOCUMENT_IR_UNIFIED_INGEST_MODE:-shadow}",
+            prod,
+        )
+        self.assertIn("DOCUMENT_IR_UNIFIED_INGEST_MODE=shadow", template)
+        self.assertIn("DOCUMENT_IR_UNIFIED_INGEST_MODE=active", prepare)
+
     def test_build_script_builds_saves_and_records_adapter_image(self) -> None:
         build = _read("scripts/build.sh")
 

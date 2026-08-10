@@ -167,6 +167,10 @@ LLM_FORCE_DEFAULT_MODEL_FOR_TASKS=true
 CHAT_AVAILABLE_MODELS=Qwen3.6-27B
 LLM_MOCK_MODE=false
 RERANKER_ENABLED=false
+# The hospital delivery intentionally enables Document IR cutover. The
+# administrator still has to save the knowledge-document OCR policy before a
+# version can become searchable, so this does not authorize OCR by itself.
+DOCUMENT_IR_UNIFIED_INGEST_MODE=active
 
 # OCR, recommended for closed hospital network: self-hosted MinerU pipeline.
 VLM_OCR_ENABLED=true
