@@ -48,6 +48,8 @@ _CHART_QC_INPATIENT_V2 = "chart_qc_inpatient_v2"
 # enable the `reasoning_only` empty-response class; an unconfirmed empty
 # response must stay unclassified rather than guessed into that class.
 CONFIRMED_REASONING_FIELDS: tuple[str, ...] = ("reasoning_content",)
+_VISIBLE_OUTPUT_RECOVERY_FLOOR = 256
+_VISIBLE_OUTPUT_RECOVERY_CAP = 8192
 
 
 class LLMProviderResponseError(RuntimeError):
@@ -798,6 +800,67 @@ def describe_chat_completion_response(
     tool_calls = message.get("tool_calls")
     metadata["tool_calls_present"] = bool(isinstance(tool_calls, list) and tool_calls)
     return metadata
+
+
+def next_visible_output_recovery_budget(
+    *,
+    requested_max_tokens: int | None,
+    finish_reason: str | None,
+    raw_content_present: bool,
+    reasoning_present: bool,
+    tool_calls_present: bool,
+    response_schema_valid: bool = True,
+    floor: int = _VISIBLE_OUTPUT_RECOVERY_FLOOR,
+    cap: int = _VISIBLE_OUTPUT_RECOVERY_CAP,
+) -> int | None:
+    """Return one larger budget when the provider proved visible output was starved.
+
+    This is deliberately response-driven rather than model-name-driven. Any
+    OpenAI-compatible model can recover when it either hits ``finish_reason=length``
+    or returns confirmed reasoning without user-visible content. Tool calls are
+    excluded because their completion contract is owned by the tool runtime.
+    """
+
+    if not response_schema_valid or tool_calls_present:
+        return None
+    truncated = str(finish_reason or "").strip().lower() == "length"
+    reasoning_only = reasoning_present and not raw_content_present
+    if not truncated and not reasoning_only:
+        return None
+    try:
+        current = int(requested_max_tokens or 0)
+    except (TypeError, ValueError):
+        current = 0
+    safe_floor = max(1, int(floor))
+    safe_cap = max(safe_floor, int(cap))
+    if current >= safe_cap:
+        return None
+    return min(safe_cap, max(safe_floor, max(1, current) * 2))
+
+
+def visible_output_recovery_budget_from_response(
+    data: Any,
+    *,
+    requested_max_tokens: int | None,
+    floor: int = _VISIBLE_OUTPUT_RECOVERY_FLOOR,
+    cap: int = _VISIBLE_OUTPUT_RECOVERY_CAP,
+) -> int | None:
+    """Inspect a response without exposing its content and return a retry budget."""
+
+    metadata = describe_chat_completion_response(
+        data,
+        requested_max_tokens=requested_max_tokens,
+    )
+    return next_visible_output_recovery_budget(
+        requested_max_tokens=requested_max_tokens,
+        finish_reason=metadata.get("finish_reason"),
+        raw_content_present=bool(metadata.get("raw_content_present")),
+        reasoning_present=bool(metadata.get("reasoning_present")),
+        tool_calls_present=bool(metadata.get("tool_calls_present")),
+        response_schema_valid=bool(metadata.get("response_schema_valid")),
+        floor=floor,
+        cap=cap,
+    )
 
 
 def assistant_content(data: dict[str, Any]) -> str:

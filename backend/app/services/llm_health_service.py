@@ -7,25 +7,65 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one
-from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target
+from app.llm.registry_runtime import (
+    ChatCompletionTarget,
+    describe_chat_completion_response,
+    post_chat_completion_to_target,
+    visible_output_recovery_budget_from_response,
+)
 from app.services.llm_registry_service import get_config_version, resolve_provider_model_for_test
 
 
 def _health_case(target: ChatCompletionTarget, name: str, *, messages: list[dict[str, Any]], validator, **kwargs: Any) -> dict[str, Any]:
     started = time.monotonic()
+    attempt_count = 0
+    recovery_budget: int | None = None
     try:
+        attempt_count = 1
         data = post_chat_completion_to_target(target, messages=messages, timeout=60.0, **kwargs)
+        recovery_budget = visible_output_recovery_budget_from_response(
+            data,
+            requested_max_tokens=kwargs.get("max_tokens"),
+        )
+        if recovery_budget is not None:
+            retry_kwargs = dict(kwargs)
+            retry_kwargs["max_tokens"] = recovery_budget
+            attempt_count = 2
+            data = post_chat_completion_to_target(
+                target,
+                messages=messages,
+                timeout=60.0,
+                **retry_kwargs,
+            )
+        metadata = describe_chat_completion_response(
+            data,
+            requested_max_tokens=recovery_budget or kwargs.get("max_tokens"),
+        )
+        if str(metadata.get("finish_reason") or "").strip().lower() == "length":
+            raise ValueError("response_truncated")
         content = str(data.get("choices", [{}])[0].get("message", {}).get("content") or "")
         validator(content)
-        return {"name": name, "passed": True, "elapsed_ms": int((time.monotonic() - started) * 1000)}
+        result = {
+            "name": name,
+            "passed": True,
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "attempt_count": attempt_count,
+        }
+        if recovery_budget is not None:
+            result["recovery_max_tokens"] = recovery_budget
+        return result
     except Exception as exc:  # noqa: BLE001
-        return {
+        result = {
             "name": name,
             "passed": False,
             "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "attempt_count": attempt_count,
             "error_kind": type(exc).__name__,
             "error_text": str(exc)[:300],
         }
+        if recovery_budget is not None:
+            result["recovery_max_tokens"] = recovery_budget
+        return result
 
 
 def _non_empty(content: str) -> None:

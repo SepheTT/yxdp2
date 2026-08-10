@@ -6,6 +6,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -1970,6 +1971,51 @@ class TestChatServiceUnit(unittest.TestCase):
         conn = self._make_mock_conn()
         result = create_session(conn, user_id="user1")
         self.assertEqual(result["title"], "新对话")
+
+    def test_auto_title_recovers_from_reasoning_budget_exhaustion(self):
+        from app.services.chat_service import auto_generate_title
+
+        first = {
+            "choices": [{
+                "finish_reason": "length",
+                "message": {"content": "", "reasoning_content": "private"},
+            }]
+        }
+        second = {
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {"content": "DeepSeek测试", "reasoning_content": "private"},
+            }]
+        }
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+
+        with patch(
+            "app.llm.client.LLMClient",
+            return_value=SimpleNamespace(
+                settings=SimpleNamespace(llm_mock_mode=False, llm_enabled=True)
+            ),
+        ), patch(
+            "app.llm.registry_runtime.post_chat_completion",
+            side_effect=[first, second],
+        ) as post_completion, patch(
+            "app.services.chat_service.get_conn",
+            return_value=mock_conn,
+        ), patch(
+            "app.services.chat_service.update_session",
+        ) as update_session:
+            auto_generate_title("session-1", "测试 DeepSeek 标题")
+
+        self.assertEqual(
+            [call.kwargs["max_tokens"] for call in post_completion.call_args_list],
+            [128, 256],
+        )
+        update_session.assert_called_once_with(
+            mock_conn,
+            "session-1",
+            title="DeepSeek测试",
+        )
 
     def test_delete_session_calls_both_deletes(self):
         from app.services.chat_service import delete_session

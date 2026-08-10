@@ -16,6 +16,7 @@ from typing import Any, Optional
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import FILE_RESOLVER_MODE_STRICT, FileResolverError, require_local_path, resolver_error_code
+from app.llm.registry_runtime import next_visible_output_recovery_budget
 from app.services.artifact_file_validation import (
     build_persist_receipt,
     filter_valid_output_artifacts,
@@ -28,6 +29,7 @@ _LEGACY_ASSEMBLE_REPORT_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/s
 _LEGACY_SCAN_STRUCTURE_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?scan_structure\.py(?:\s|$)")
 _EXECUTION_STDERR_EXCERPT_CHARS = 2000
 _EXECUTION_RECOVERY_MAX_TOKENS = 4096
+_ENVELOPE_RECOVERY_MAX_TOKENS = 8192
 # Empty-response classes that carry current-response evidence of a recoverable
 # cause. Everything else fails closed rather than burning another blind round.
 _EMPTY_ENVELOPE_BUDGET_RECOVERABLE = frozenset({"truncated", "reasoning_only"})
@@ -1219,13 +1221,22 @@ def run_deep_agent(
                         )
                     execution_recovery_budget_pending = False
                 if envelope_budget_pending:
-                    # This one recovery call is raised to the 4096 floor even when
-                    # max_tokens was configured explicitly: the live envelope of the
-                    # previous call already proved the budget was the cause. It
-                    # applies to this call only and changes no global setting.
+                    # The previous response proved its own budget was insufficient.
+                    # Raise this one recovery call to at least 4096 and double an
+                    # already-large budget, capped at 8192. This remains model-name
+                    # agnostic and changes no global setting.
+                    recovery_budget = next_visible_output_recovery_budget(
+                        requested_max_tokens=envelope.requested_max_tokens,
+                        finish_reason=envelope.finish_reason,
+                        raw_content_present=envelope.raw_content_present,
+                        reasoning_present=envelope.reasoning_present,
+                        tool_calls_present=envelope.tool_calls_present,
+                        floor=_EXECUTION_RECOVERY_MAX_TOKENS,
+                        cap=_ENVELOPE_RECOVERY_MAX_TOKENS,
+                    )
                     effective_llm_kwargs["max_tokens"] = max(
                         int(effective_llm_kwargs.get("max_tokens") or 0),
-                        _EXECUTION_RECOVERY_MAX_TOKENS,
+                        recovery_budget or _EXECUTION_RECOVERY_MAX_TOKENS,
                     )
                     envelope_budget_pending = False
 
