@@ -1,0 +1,189 @@
+{
+  "schema_version": "yxdp2_content_release_phase_minus_1_inventory/v1",
+  "observed_at": "2026-08-09T13:14:05Z",
+  "phase_status": "awaiting_user_confirmation_and_restore_rehearsal",
+  "source": {
+    "worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2",
+    "branch": "main",
+    "head": "66c1c3e58182209582072f8a0cbf0e6c3df0e7c5",
+    "main": "66c1c3e58182209582072f8a0cbf0e6c3df0e7c5",
+    "origin_main": "66c1c3e58182209582072f8a0cbf0e6c3df0e7c5",
+    "main_origin_main_left_right": [0, 0],
+    "database_access": "read_only_transaction",
+    "api_access": "localhost_read_only"
+  },
+  "live_capability_snapshot": {
+    "general_workflow_v2": true,
+    "product_registry_v1": true,
+    "model_registry_enabled": "true",
+    "phase0_startup_check_passed": true,
+    "phase0_runtime_check_passed": true,
+    "forbidden_model_name_rows": 0,
+    "enabled_models": [
+      "qwen3.6-27b",
+      "qwen3.6-35b-a3b",
+      "deepseek-v4-flash"
+    ],
+    "document_distillation_runtime": {
+      "status": "unhealthy",
+      "reason": "producer_worker_code_commit_mismatch",
+      "backend_commit": "66c1c3e58182209582072f8a0cbf0e6c3df0e7c5",
+      "worker_commit": "4c6f9a36d92b6e27fc653abbdb8d42e0dc40a705",
+      "queued_jobs": 0,
+      "impact": "read-only inventory is valid; no new distillation run may be claimed healthy"
+    }
+  },
+  "inventory_scope": {
+    "skills_by_status": {
+      "archived": 3,
+      "draft": 1195,
+      "published": 1794
+    },
+    "skill_versions_total": 3050,
+    "selection_rule": "Do not infer formal content from status counts. Only the exact versions below are proposed, and user confirmation is required.",
+    "test_pollution_observed": true
+  },
+  "proposed_pilot_release": {
+    "status": "proposed_not_confirmed",
+    "top_level_assets": [
+      {
+        "asset_type": "skill",
+        "asset_key": "skill:chart_qc_0603",
+        "skill_id": "328845fe-826a-41d2-a714-438780e72ee9",
+        "skill_code": "chart_qc_0603",
+        "name": "病历质控0603",
+        "skill_version_id": "8356bec4-6009-4984-b61b-97f42f98fe87",
+        "version_label": "0603-llm-first-20260603174635",
+        "status": "published",
+        "runtime_mode": "default",
+        "runtime_adapter": "clinical_case",
+        "execution_protocol": "code_block_v1",
+        "runtime_status": "ready",
+        "compatibility_status": "compatible",
+        "snapshot_digest": "sha256:5115eea5465d97333f92a2d4611d536496618919d5b67608b08a162e36a36475",
+        "portable_export": {
+          "schema_version": "portable-skill-package/v2",
+          "export_kind": "clinical_method_bundle",
+          "deterministic_exported_at": "2026-08-09T00:00:00+00:00",
+          "package_hash": "sha256:6c0611aab1ec4f3963fcf3a8c1c552aeb53f4cfc7c7134260337780b15e887c0",
+          "file_count": 20,
+          "expanded_bytes": 578263,
+          "zip_bytes": 79828
+        },
+        "dependency_closure": {
+          "bundle_local_rules": true,
+          "required_kb_documents": [],
+          "bound_data_tables": [],
+          "external_operations": [],
+          "runtime_requirements": [
+            "postgres",
+            "redis_worker",
+            "llm_provider",
+            "pdf_parser"
+          ],
+          "human_review_required": true
+        }
+      },
+      {
+        "asset_type": "workflow_v2",
+        "asset_key": "skill:ga_1abf081037716457cd092613",
+        "skill_id": "b5cc56d1-5837-4125-a31f-4c5cbf4f146b",
+        "skill_code": "ga_1abf081037716457cd092613",
+        "name": "简洁回答生成器",
+        "skill_version_id": "422a79fc-fa3a-4393-90e6-7ee181d1de8d",
+        "version_label": "authoring-revise",
+        "status": "published",
+        "owner_user_id": "default",
+        "runtime_mode": "workflow",
+        "runtime_adapter": "workflow",
+        "snapshot_digest": "sha256:299e472b74e3714ecdb628aeaebc43e3893361076c5f0572e6e6f69700fc33ea",
+        "definition_hash": "sha256:bd5a37e08abfd9c242fd32ceec216e50ef9acd9e117e239030f4abb25b43039f",
+        "dependency_closure": {
+          "child_skills": [],
+          "knowledge_scopes": [],
+          "external_operations": [],
+          "model_route": {
+            "task_name": "general_task",
+            "capability": "chat",
+            "source_resolved_model": "deepseek-v4-flash",
+            "source_model_id": "llmm_fd28938daa834fe4953913234105722e",
+            "source_provider_id": "llmp_0129f5bdaaf34b03bc89f4185efb68ef",
+            "config_version": 23,
+            "target_requirement": "map the same logical route to an allowed local model; never copy credentials"
+          }
+        },
+        "source_publish_proof": {
+          "run_id": "84c0f9d2-bc37-4f8b-bda4-a701bc770d0d",
+          "run_purpose": "studio_eval",
+          "status": "success",
+          "owner": "default",
+          "current_publish_gate_recheck": "pass"
+        },
+        "target_rule": "source proof is provenance only; target must create a local full studio_eval proof before publish"
+      },
+      {
+        "asset_type": "uploaded_knowledge",
+        "asset_key": "kb:4c05a6e5-00e3-4a43-aa6a-e7aaff8acd06",
+        "doc_id": "4c05a6e5-00e3-4a43-aa6a-e7aaff8acd06",
+        "title": "【2023年7月发布】颅内曲霉菌病诊治中国专家共识.pdf",
+        "source_file_id": "637f9128-36a2-41dc-9097-241b0c6ee341",
+        "active_parse_run_id": "prun_5812e65bb702a2e897ccd36e2e75c7bd",
+        "file_sha256": "03a621212bd35993875a177d679521d73d6e6d17e560cea47d0162cdb2a90800",
+        "file_size_bytes": 1714391,
+        "storage_status": "available",
+        "parse_status": "success",
+        "index_status": "success",
+        "is_searchable": true,
+        "availability_state": "ready",
+        "formal_approval": "pending_user_confirmation",
+        "relationship": "independent top-level pilot asset; not a dependency of the selected Skill or Workflow"
+      },
+      {
+        "asset_type": "distilled_knowledge",
+        "asset_key": "distilled:doc_f0fbed99b708f90681006c7df1ae5a2d",
+        "document_id": "doc_f0fbed99b708f90681006c7df1ae5a2d",
+        "title": "【2024年5月发布】慢性酒精相关性脑损害的中国诊疗指南（2024）",
+        "version_id": "version_538fe3d3dd8973a059b0994b523ecf0f",
+        "version_number": 1,
+        "lifecycle_status": "current",
+        "coverage_complete": true,
+        "structure_blocker_count": 0,
+        "unsupported_table_count": 0,
+        "collection_id": "knowledge-merge-a7e087f553242aebb684029f",
+        "collection_status": "in_review",
+        "collection_signed_by": null,
+        "collection_content_hash": "sha256:1d551862a3233a9bfb250fba63511ad6a49bb6cd8c603ffb4dd1653653369e3e",
+        "portable_projection": {
+          "schema_version": "yxdp2_portable_knowledge/v1-poc",
+          "selection": "approved and non-stale items, ordered by stable_item_key then item_id",
+          "item_count": 15,
+          "bytes": 57005,
+          "sha256": "sha256:d30394428d8833b5d920ff82e785b2f9cc008a567f9da3338b86314dd8defbe4",
+          "repeat_hash_match": true
+        },
+        "formal_approval": "pending_user_confirmation_and_collection_signoff_decision",
+        "relationship": "independent top-level pilot asset; not a dependency of the selected Skill or Workflow"
+      }
+    ],
+    "external_requirements": [],
+    "secrets_in_package": false,
+    "rule_collection_assets": [],
+    "data_table_assets": []
+  },
+  "explicitly_out_of_scope_for_v1_pilot": [
+    "all other draft/published test Skills",
+    "Workflow V1",
+    "deep_agent and Skill.md bundles",
+    "standalone rule collections",
+    "data tables",
+    "managed external connection definitions or credentials",
+    "chunks, FTS rows, embeddings, and Qdrant vectors",
+    "users, cases, runs, audit history, site settings, and secrets"
+  ],
+  "phase_minus_1_exit_blockers": [
+    "user has not yet confirmed these four exact top-level assets",
+    "threat-model choice between accepted manual dual-SHA chain and mandatory digital signatures is not accepted",
+    "real backup/restore/re-anchor rehearsal and measured RTO require a disposable hospital-like validation deployment",
+    "document-distillation worker must be restarted from the current main commit before any new distillation proof"
+  ]
+}

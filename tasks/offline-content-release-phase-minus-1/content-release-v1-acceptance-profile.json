@@ -1,0 +1,77 @@
+{
+  "schema_version": "yxdp2_content_release_acceptance_profile/v1",
+  "observed_at": "2026-08-09T13:14:05Z",
+  "status": "incomplete_blocked",
+  "pilot_measurement": {
+    "method": "in-memory deterministic ZIP with fixed timestamps; no archive or knowledge body persisted",
+    "asset_count": 4,
+    "file_count": 28,
+    "archive_bytes": 1793340,
+    "expanded_bytes": 2364348,
+    "largest_file_bytes": 1714391,
+    "archive_sha256": "sha256:f8a909585872ca9e8272f9ba0b14944701d7768604edc460e9f97463d6899bad",
+    "repeat_archive_sha256": "sha256:f8a909585872ca9e8272f9ba0b14944701d7768604edc460e9f97463d6899bad",
+    "deterministic_repeat_match": true,
+    "note": "This measures a proposed payload layout, not a production content-release exporter."
+  },
+  "current_asset_limits": {
+    "max_file_bytes": 52428800,
+    "max_total_expanded_bytes": 524288000,
+    "max_file_count": 2000,
+    "pilot_within_all_limits": true,
+    "upload_archive_limit": null,
+    "compression_ratio_limit": null,
+    "status": "new streaming ZIP upload must add pre-extraction archive and compression-ratio gates"
+  },
+  "live_source_footprint_not_backup_measurement": {
+    "postgres_database_bytes": 381590551,
+    "postgres_data_directory_allocated_bytes": 612052992,
+    "yxdp2_storage_allocated_bytes": 466698240,
+    "uploads_allocated_bytes": 43294720,
+    "redis_data_directory_allocated_bytes": 39878656,
+    "qdrant_data_directory_allocated_bytes": 187531264,
+    "warning": "These are source footprint observations, not the size of a verified hospital backup."
+  },
+  "source_host_capacity": {
+    "filesystem_capacity_percent": 90,
+    "available_bytes": 21995819008,
+    "available_gib": 20.49,
+    "warning": "High utilization; do not use this host as the disposable restore validation target."
+  },
+  "worker_defaults": {
+    "kb_ingest": {
+      "queue": "arq:kb_ingest",
+      "max_jobs": 2,
+      "job_timeout_seconds": 1800
+    },
+    "document_distillation": {
+      "max_jobs": 1,
+      "job_timeout_seconds": 3600,
+      "current_health": "unhealthy_producer_worker_code_commit_mismatch"
+    }
+  },
+  "required_measured_values": {
+    "verified_backup_bytes": null,
+    "backup_elapsed_seconds": null,
+    "uploaded_kb_reindex_elapsed_seconds": null,
+    "distilled_kb_materialize_and_probe_elapsed_seconds": null,
+    "workflow_target_studio_eval_elapsed_seconds": null,
+    "post_activation_smoke_elapsed_seconds": null,
+    "maintenance_window_seconds": null,
+    "rpo_seconds": null,
+    "rto_seconds": null,
+    "minimum_free_disk_bytes": null,
+    "queue_stall_alert_seconds": null
+  },
+  "semantic_gates_already_frozen": {
+    "rpo_rule": "A recoverable backup must be completed and verified immediately before Step 3 starts.",
+    "maintenance_window_rule": "Production content access is blocked from Step 3 until activation smoke or completed host restore reconciliation.",
+    "timeout_rule": "A worker timeout is a failed deployment item, never an implicit success or background continuation.",
+    "disk_rule": "Preflight must reserve verified backup size plus extraction/staging/index headroom; the numeric threshold comes from the real rehearsal."
+  },
+  "exit_blocker": {
+    "code": "dedicated_restore_validation_environment_required",
+    "reason": "A real backup/restore would stop services and replace the database; existing local/prod stacks are not disposable.",
+    "next_evidence": "Run the full baseline/increment/fault/restore rehearsal on a disposable hospital-like deployment and fill every null measured value."
+  }
+}

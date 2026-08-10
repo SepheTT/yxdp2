@@ -1,0 +1,60 @@
+{
+  "schema_version": "yxdp2_content_recovery_drill_evidence/v1",
+  "status": "pass",
+  "executed_at": "2026-08-09T15:49:28Z",
+  "scope": {
+    "target_environment_key": "content-validation-v4",
+    "target_database": "pharmacy_review_content_v4",
+    "isolated_postgres_port": 55432,
+    "isolated_redis_port": 56379,
+    "isolated_qdrant_port": 56333,
+    "git_commit_sha": "66c1c3e58182209582072f8a0cbf0e6c3df0e7c5"
+  },
+  "before_failure": {
+    "release_id": "374f6dbb-6f69-494a-bdd5-fff8b013dd6a",
+    "receipt_id": "1ce9fd77-afd3-419d-ba21-67e27d604e7d",
+    "desired_state_hash": "sha256:f6e026c7c4153af63c7b82064df96efa00dae0c6f24c75ee064c32c5e5b4c336"
+  },
+  "forced_degraded_release": {
+    "release_id": "53b9b8be-b2b9-405b-ab4e-01f8993f6482",
+    "deployment_id": "5eca8feb-5f38-42e3-a44d-fdc8cfd8c4f7",
+    "status_before_restore": "restore_required",
+    "handoff_hash": "sha256:82dd8384eb8fd897689c7019abb57beb6d30bd9c104414314907a5225f33afbf"
+  },
+  "backup": {
+    "backup_id": "backup-content-v4-9cad520f60cc",
+    "postgres_dump_sha256": "sha256:06fc26d902785e3a5eaf8b884dd55387b8107612f87e187c6b308fec84a4a30a",
+    "manifest_hash": "sha256:64041fb927cee69bca3a145e38b68b5e02d352b34da82efac0521221e20de1f0",
+    "backup_receipt_hash": "sha256:23928dff26db6482095ec923e01041ac93836fbb2de76285ee87ce16e223cce0"
+  },
+  "restore": {
+    "database_replaced_from_dump": true,
+    "degraded_deployment_absent_after_restore": true,
+    "restored_live_release_id": "374f6dbb-6f69-494a-bdd5-fff8b013dd6a",
+    "restore_result_hash": "sha256:1b32afe1cca776dd9cb57c63c8a1b33a1f087c736a96ad558c0fb78cb1b83cd4",
+    "restored_receipt_id": "38a248f4-3121-4d36-9013-dba5f4c77a3d",
+    "restored_receipt_hash": "sha256:a500211092506eff7a77cb9118dbeee1f44b57f6bbff777f1f81a0b8bed860ba",
+    "from_receipt_id": "1ce9fd77-afd3-419d-ba21-67e27d604e7d",
+    "post_restore_smoke": "pass",
+    "write_fence_active": false
+  },
+  "reanchor": {
+    "source_receipt_imported": true,
+    "next_release_id": "83794d52-3917-4451-96c1-c45589f94f6f",
+    "next_based_on_receipt_id": "38a248f4-3121-4d36-9013-dba5f4c77a3d",
+    "next_based_on_desired_state_hash": "sha256:f6e026c7c4153af63c7b82064df96efa00dae0c6f24c75ee064c32c5e5b4c336",
+    "next_archive_sha256": "sha256:fa59e0af5830d989effe1a0a92f454bc429d9719b496316d49c709eb692dfa58"
+  },
+  "source_database_residue": {
+    "content_release_export_rows_after_rollback": 0
+  },
+  "raw_report": {
+    "path": "/tmp/yxdp2-content-recovery-drill-v4/recovery-drill-report.json",
+    "sha256": "sha256:0330a0f29a65b9711db13e26b39ef96a5da8da20061b3b93ef2bdb84a24da657"
+  },
+  "limitations": [
+    "The drill used the isolated validation database only.",
+    "The deployed increment contained unchanged content hashes, so PostgreSQL was replaced from a real dump while Qdrant and storage required no rollback mutation.",
+    "Production restore.sh remains the hospital host owner; this drill exercised the same evidence contracts and an explicit isolated PostgreSQL replacement."
+  ]
+}

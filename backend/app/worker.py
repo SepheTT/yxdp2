@@ -22,7 +22,7 @@ except Exception:  # pragma: no cover - metrics fallback
     start_http_server = None  # type: ignore[assignment]
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_one, get_conn, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.graph.cancellation import ReviewRunCancelled
 from app.graph.profile_router import run_engine_workflow
 from app.graph.progress import ProgressEvent, push_complete, push_error, push_event
@@ -51,6 +51,61 @@ from app.skills_runtime.dispatch import should_use_v2_runner
 from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
 
 logger = logging.getLogger(__name__)
+
+
+async def reconcile_content_deployment_job(
+    ctx: dict[str, Any], deployment_id: str, generation: int
+) -> dict[str, Any]:
+    """Poll KB ingest receipts without letting stale generations overwrite state."""
+    from app.services.content_deployment_service import reconcile_content_deployment
+
+    with get_conn() as conn:
+        result = reconcile_content_deployment(
+            conn,
+            deployment_id,
+            generation=int(generation),
+            owner_token=str(ctx.get("job_id") or "") or None,
+        )
+        conn.commit()
+    return result
+
+
+async def reconcile_pending_content_deployments_job(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Lease-based recovery for installing/indexing deployments on the existing worker."""
+    del ctx
+    from app.services.content_deployment_service import (
+        reconcile_content_deployment,
+        recover_stale_installing_content_deployment,
+    )
+
+    processed: list[dict[str, Any]] = []
+    with get_conn() as conn:
+        rows = fetch_all(
+            conn,
+            """SELECT import_id,status,job_generation,job_id
+               FROM skill_asset_imports
+               WHERE status IN ('installing','indexing')
+                 AND (lease_until IS NULL OR lease_until < NOW())
+               ORDER BY updated_at LIMIT 20""",
+        )
+        for row in rows:
+            if row.get("status") == "installing":
+                result = recover_stale_installing_content_deployment(
+                    conn,
+                    str(row["import_id"]),
+                    generation=int(row.get("job_generation") or 0),
+                    owner_token=str(row.get("job_id") or ""),
+                )
+            else:
+                result = reconcile_content_deployment(
+                    conn,
+                    str(row["import_id"]),
+                    generation=int(row.get("job_generation") or 0),
+                    owner_token=str(row.get("job_id") or "") or None,
+                )
+            processed.append({"deployment_id": row["import_id"], "status": result.get("status")})
+            conn.commit()
+    return {"processed": processed, "count": len(processed)}
 
 _WORKER_METRIC_COUNTER = (
     Counter(
@@ -782,14 +837,25 @@ async def index_kb_document(
     doc_id: str,
     stored_path: str = "",
     storage_key: str = "",
+    request_id: str | None = None,
 ) -> dict[str, Any]:
-    """Drain handler for legacy KB index jobs still on the default queue.
+    """Canonical KB fallback handler for installs without a dedicated worker.
 
-    During migration, old jobs may still be queued with legacy payloads
-    such as (doc_id, stored_path). This handler delegates to the new kb_worker
-    implementation, which only needs doc_id.
+    The canonical enqueue contract is ``doc_id + request_id``.  Forward both
+    values unchanged so the dedicated and fallback queues enforce the same
+    persisted-request safety boundary.  A historical path-shaped second
+    argument is deliberately rejected by ``kb_worker`` as an unknown request;
+    it must be resubmitted through a current ingest entry point.
     """
+    del storage_key
     from app.kb_worker import index_kb_document as _new_index
+
+    canonical_request_id = str(request_id or "").strip()
+    positional_candidate = str(stored_path or "").strip()
+    if not canonical_request_id and positional_candidate.startswith("dir_"):
+        canonical_request_id = positional_candidate
+    if canonical_request_id:
+        return await _new_index(ctx, doc_id, canonical_request_id)
     return await _new_index(ctx, doc_id)
 
 
@@ -820,10 +886,22 @@ class WorkerSettings:
     path and to drain any older default-queue KB jobs.
     """
 
-    functions = [run_review_workflow, index_kb_document, run_llm_capability_health, purge_llm_call_audit_retention_job]
+    functions = [
+        run_review_workflow,
+        index_kb_document,
+        run_llm_capability_health,
+        purge_llm_call_audit_retention_job,
+        reconcile_content_deployment_job,
+    ]
     cron_jobs = [
         cron(run_llm_capability_health, hour=2, minute=15),
         cron(purge_llm_call_audit_retention_job, hour=3, minute=5),
+        cron(
+            reconcile_pending_content_deployments_job,
+            second={0, 15, 30, 45},
+            run_at_startup=True,
+            unique=True,
+        ),
     ]
     # Use the shared parser so prod Redis URLs with passwords / DB index / TLS
     # are handled exactly the same way as other ARQ workers.

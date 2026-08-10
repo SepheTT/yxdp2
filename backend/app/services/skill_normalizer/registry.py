@@ -78,6 +78,7 @@ class ChartQcCompatibilityEntry:
     facts_contract_id: str
     report_template_id: str
     recommended: bool = False
+    legacy: bool = False
 
 
 _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
@@ -339,6 +340,7 @@ def _normalize_compatibility_entry(raw: dict[str, Any], *, index: int) -> ChartQ
         facts_contract_id=facts_contract_id,
         report_template_id=str(raw.get("report_template_id") or "").strip(),
         recommended=bool(raw.get("recommended")),
+        legacy=bool(raw.get("legacy")),
     )
 
 
@@ -373,7 +375,11 @@ def list_chart_qc_compatibility_entries(*, include_legacy: bool = False) -> tupl
     entries = _chart_qc_compatibility_entries()
     if include_legacy:
         return entries
-    return tuple(entry for entry in entries if entry.catalog_id != LEGACY_NO_CATALOG)
+    return tuple(
+        entry
+        for entry in entries
+        if entry.catalog_id != LEGACY_NO_CATALOG and not entry.legacy
+    )
 
 
 def normalize_catalog_id(skill_versions_row: dict[str, Any]) -> str:

@@ -64,6 +64,51 @@ preflight_check_env_and_keys(settings)
 app = FastAPI(title=settings.app_name, version="0.1.0")
 
 
+_CONTENT_MAINTENANCE_ALLOWED_MUTATIONS = (
+    f"{settings.api_prefix}/skill-assets/content-deployments/",
+    f"{settings.api_prefix}/sandbox/runs",
+    f"{settings.api_prefix}/skill-editor/",
+    f"{settings.api_prefix}/auth/",
+)
+
+
+def _content_maintenance_mutation_allowed(path: str) -> bool:
+    if path in {
+        f"{settings.api_prefix}/files",
+        f"{settings.api_prefix}/library/files/upload",
+    }:
+        # Transient case upload used by the target-side full sandbox proof.
+        return True
+    if path.startswith(f"{settings.api_prefix}/skill-editor/"):
+        return path.endswith("/preview-stream") or "/previews/" in path
+    return any(
+        path.startswith(prefix)
+        for prefix in _CONTENT_MAINTENANCE_ALLOWED_MUTATIONS
+        if prefix != f"{settings.api_prefix}/skill-editor/"
+    )
+
+
+@app.middleware("http")
+async def content_release_write_fence(request: Request, call_next):
+    if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+        path = request.url.path
+        if not _content_maintenance_mutation_allowed(path):
+            from app.services.content_deployment_service import get_content_write_fence
+
+            with get_conn() as conn:
+                fence = get_content_write_fence(conn)
+            if fence["active"]:
+                return JSONResponse(
+                    status_code=423,
+                    content=fail(
+                        "内容发布维护窗口已开启，新的业务写入暂时不可用",
+                        "content_release_maintenance_active",
+                        data={"deployment_id": fence.get("deployment_id")},
+                    ),
+                )
+    return await call_next(request)
+
+
 @app.exception_handler(ForbiddenModelError)
 def _handle_forbidden_model(request: Request, exc: ForbiddenModelError) -> JSONResponse:
     """Banned model/endpoint is a rejected request, not a server fault.

@@ -9,6 +9,7 @@ BACKUP_TRACK_FILE="$STATE_DIR/last_backup_path.txt"
 
 RESTORE_DIR=""
 USE_LATEST=false
+CONTENT_RESTORE_HANDOFF=""
 
 log() {
   printf '[restore] %s\n' "$*"
@@ -201,6 +202,11 @@ parse_args() {
       --latest)
         USE_LATEST=true
         ;;
+      --content-restore-handoff)
+        shift
+        [[ $# -gt 0 ]] || die "--content-restore-handoff 需要 JSON 文件路径"
+        CONTENT_RESTORE_HANDOFF="$1"
+        ;;
       *)
         if [[ -z "$RESTORE_DIR" ]]; then
           RESTORE_DIR="$1"
@@ -211,6 +217,69 @@ parse_args() {
     esac
     shift
   done
+}
+
+write_content_restore_result() {
+  local mode="${1:-write}"
+  [[ -n "$CONTENT_RESTORE_HANDOFF" ]] || return 0
+  [[ -f "$CONTENT_RESTORE_HANDOFF" ]] || die "内容恢复交接文件不存在: $CONTENT_RESTORE_HANDOFF"
+  [[ -f "$RESTORE_DIR/backup-receipt.json" ]] || die "备份目录缺少 backup-receipt.json"
+
+  python3 - "$RESTORE_DIR" "$CONTENT_RESTORE_HANDOFF" "$mode" <<'PY'
+import hashlib
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+backup_dir = Path(sys.argv[1]).resolve(strict=True)
+handoff = json.loads(Path(sys.argv[2]).resolve(strict=True).read_text(encoding="utf-8"))
+backup = json.loads((backup_dir / "backup-receipt.json").read_text(encoding="utf-8"))
+mode = sys.argv[3]
+
+
+def canonical(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def digest(value):
+    return "sha256:" + hashlib.sha256(value).hexdigest()
+
+
+handoff_body = dict(handoff)
+handoff_hash = handoff_body.pop("handoff_hash", None)
+if handoff.get("schema_version") != "yxdp2_content_restore_handoff/v1" or handoff_hash != digest(canonical(handoff_body)):
+    raise SystemExit("content restore handoff is invalid")
+backup_body = dict(backup)
+backup_hash = backup_body.pop("receipt_hash", None)
+if backup.get("schema_version") != "yxdp2_content_backup_receipt/v1" or backup_hash != digest(canonical(backup_body)):
+    raise SystemExit("content backup receipt is invalid")
+manifest_hash = digest((backup_dir / "manifest.json").read_bytes())
+if not all((
+    backup.get("status") == "verified",
+    backup.get("backup_id") == backup_dir.name,
+    backup.get("backup_id") == handoff.get("to_backup_id"),
+    backup.get("manifest_hash") == manifest_hash,
+    backup.get("manifest_hash") == handoff.get("backup_manifest_hash"),
+    backup.get("target_environment_key") == handoff.get("target_environment_key"),
+)):
+    raise SystemExit("content restore evidence does not match the selected backup")
+if mode == "preflight":
+    raise SystemExit(0)
+result = {
+    "schema_version": "yxdp2_restore_result/v1",
+    "status": "success",
+    "backup_id": backup.get("backup_id"),
+    "target_environment_key": backup.get("target_environment_key"),
+    "handoff_hash": handoff_hash,
+    "backup_manifest_hash": manifest_hash,
+    "completed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+}
+result["restore_result_hash"] = digest(canonical(result))
+target = backup_dir / "restore-result.json"
+target.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+print(target)
+PY
 }
 
 clear_storage_paths() {
@@ -381,6 +450,7 @@ main() {
   load_env
   resolve_backup_dir
   detect_image_tag_from_manifest
+  write_content_restore_result preflight
 
   log "停止全部服务"
   compose down --remove-orphans
@@ -414,6 +484,7 @@ main() {
   run_acceptance_gates
 
   printf '%s\n' "$RESTORE_DIR" >"$BACKUP_TRACK_FILE"
+  write_content_restore_result
   log "恢复完成: $RESTORE_DIR"
 }
 

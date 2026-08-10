@@ -116,6 +116,10 @@ def _build_sandbox_result(state: GraphState) -> dict:
             hard_blockers.append(str(err.get("message") or "bind_evidence blocked"))
 
     return {
+        # Persist a non-empty, non-blocklisted provenance marker so the normal
+        # publish-readiness gate can distinguish this real sandbox execution
+        # from historical synthetic auto-pass rows.
+        "source": "sandbox_service",
         "matched_rules": matched_rules,
         "generated_findings": generated_findings,
         "evidence_hits": evidence_hits[:60],

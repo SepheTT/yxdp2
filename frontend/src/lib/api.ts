@@ -1693,6 +1693,117 @@ export type SkillAssetImportRecord = {
   updated_at?: string | null;
 };
 
+export type ContentAssetFamily =
+  | "clinical_method_bundle"
+  | "general_workflow_v2"
+  | "uploaded_knowledge"
+  | "distilled_knowledge";
+
+export type ContentReleaseSelection = {
+  family: ContentAssetFamily;
+  skill_id?: string;
+  skill_version_id?: string;
+  doc_id?: string;
+  document_id?: string;
+  version_id?: string;
+  required?: boolean;
+};
+
+export type ContentReleaseCandidate = {
+  family: ContentAssetFamily;
+  asset_key: string;
+  label: string;
+  detail?: string | null;
+  selection: ContentReleaseSelection;
+};
+
+export type ContentReleaseCandidates = {
+  source_environment_key: string;
+  suggested_target_git_commit?: string | null;
+  groups: Array<{
+    family: ContentAssetFamily;
+    label: string;
+    items: ContentReleaseCandidate[];
+  }>;
+};
+
+export type ContentBlocker = {
+  code: string;
+  category?: "fatal" | "retryable" | "remediation_required" | "restore_required" | string;
+  detail?: string | null;
+  current_state?: string | null;
+  target_step?: number | null;
+};
+
+export type ContentReleaseRecord = {
+  release_id: string;
+  source_environment_key: string;
+  target_environment_key: string;
+  status: string;
+  target_git_commit_sha: string;
+  target_schema_capabilities: string[];
+  based_on_receipt_id?: string | null;
+  base_desired_state_hash?: string | null;
+  desired_state_hash?: string | null;
+  manifest_hash?: string | null;
+  package_hash?: string | null;
+  items: ContentReleaseSelection[];
+  summary?: {
+    asset_count?: number;
+    file_count?: number;
+    expanded_bytes?: number;
+    required_asset_count?: number;
+    families?: string[];
+  } | null;
+  blockers: ContentBlocker[];
+  download_ready: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type ContentDeploymentItem = {
+  asset_type: string;
+  asset_key: string;
+  family: ContentAssetFamily;
+  content_hash: string;
+  required: boolean;
+  status: string;
+  target_refs: Record<string, unknown>;
+  proof_refs: Record<string, unknown>;
+  error_code?: string | null;
+  error_detail?: string | null;
+  job_generation: number;
+  attempt_count: number;
+};
+
+export type ContentDeployment = {
+  deployment_id: string;
+  release_id: string;
+  target_environment_key: string;
+  status: string;
+  ui_step: number;
+  allowed_actions: string[];
+  base_desired_state_hash?: string | null;
+  desired_state_hash: string;
+  manifest_hash: string;
+  archive_sha256: string;
+  archive_bytes: number;
+  expanded_bytes: number;
+  file_count: number;
+  is_current: boolean;
+  job_generation: number;
+  job_id?: string | null;
+  error_code?: string | null;
+  error_detail?: string | null;
+  summary: Record<string, unknown>;
+  blockers: ContentBlocker[];
+  maintenance: Record<string, unknown>;
+  receipt?: Record<string, unknown> | null;
+  items: ContentDeploymentItem[];
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
 export type SkillPackage = {
   package_id: string;
   owner_user_id: string;
@@ -4853,6 +4964,164 @@ export async function distributeSkillAssetImport(
     }),
     { method: "POST" },
   );
+}
+
+export async function getContentReleaseCandidates(): Promise<ContentReleaseCandidates> {
+  return requestJson<ContentReleaseCandidates>("/skill-assets/content-release-candidates");
+}
+
+export async function createContentRelease(payload: {
+  source_environment_key: string;
+  target_environment_key: string;
+  target_git_commit_sha: string;
+  target_schema_capabilities?: string[];
+  selections: ContentReleaseSelection[];
+}, idempotencyKey?: string): Promise<ContentReleaseRecord> {
+  return requestJson<ContentReleaseRecord>("/skill-assets/content-releases", {
+    method: "POST",
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getContentRelease(releaseId: string): Promise<ContentReleaseRecord> {
+  return requestJson<ContentReleaseRecord>(`/skill-assets/content-releases/${encodeURIComponent(releaseId)}`);
+}
+
+export async function preflightContentRelease(releaseId: string): Promise<ContentReleaseRecord> {
+  return requestJson<ContentReleaseRecord>(`/skill-assets/content-releases/${encodeURIComponent(releaseId)}/preflight`, {
+    method: "POST",
+  });
+}
+
+export async function exportContentRelease(releaseId: string): Promise<ContentReleaseRecord> {
+  return requestJson<ContentReleaseRecord>(`/skill-assets/content-releases/${encodeURIComponent(releaseId)}/export`, {
+    method: "POST",
+  });
+}
+
+export async function uploadContentDeployment(file: File, idempotencyKey?: string): Promise<ContentDeployment> {
+  const body = new FormData();
+  body.append("archive", file);
+  return requestFormData<ContentDeployment>(
+    "/skill-assets/content-deployments/upload",
+    body,
+    idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
+  );
+}
+
+export async function getContentDeployment(deploymentId: string): Promise<ContentDeployment> {
+  return requestJson<ContentDeployment>(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}`);
+}
+
+export async function preflightContentDeployment(
+  deploymentId: string,
+  backupReceipt?: Record<string, unknown> | null,
+): Promise<ContentDeployment> {
+  return requestJson<ContentDeployment>(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/preflight`, {
+    method: "POST",
+    body: JSON.stringify({ backup_receipt: backupReceipt ?? null }),
+  });
+}
+
+export async function installContentDeployment(deploymentId: string): Promise<ContentDeployment> {
+  return requestJson<ContentDeployment>(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/install`, {
+    method: "POST",
+    body: JSON.stringify({ maintenance_confirmed: true }),
+  });
+}
+
+export async function validateContentDeploymentAsset(
+  deploymentId: string,
+  assetKey: string,
+  proofRunId?: string | null,
+): Promise<ContentDeployment> {
+  return requestJson<ContentDeployment>(
+    `/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/validations/${encodeURIComponent(assetKey)}`,
+    { method: "POST", body: JSON.stringify({ proof_run_id: proofRunId ?? null }) },
+  );
+}
+
+export async function activateContentDeployment(deploymentId: string): Promise<ContentDeployment> {
+  return requestJson<ContentDeployment>(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/activate`, {
+    method: "POST",
+  });
+}
+
+export async function retryContentDeploymentSmoke(deploymentId: string): Promise<ContentDeployment> {
+  return requestJson<ContentDeployment>(`/skill-assets/content-deployments/${encodeURIComponent(deploymentId)}/smoke/retry`, {
+    method: "POST",
+  });
+}
+
+export async function importContentReceipt(receipt: Record<string, unknown>): Promise<Record<string, unknown>> {
+  return requestJson<Record<string, unknown>>("/skill-assets/content-receipts/import", {
+    method: "POST",
+    body: JSON.stringify({ receipt }),
+  });
+}
+
+export async function reconcileContentRestoreEvidence(
+  targetEnvironmentKey: string,
+  payload: {
+    handoff: Record<string, unknown>;
+    backup_receipt: Record<string, unknown>;
+    restore_result: Record<string, unknown>;
+  },
+): Promise<ContentDeployment> {
+  return requestJson<ContentDeployment>(
+    `/skill-assets/content-environments/${encodeURIComponent(targetEnvironmentKey)}/restore-evidence`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+}
+
+export async function runContentWorkflowValidation(
+  skillId: string,
+  versionId: string,
+  inputs: Record<string, string>,
+): Promise<string> {
+  const response = await fetch(
+    `${API_BASE}/skill-editor/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(versionId)}/preview-stream`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...userHeaders() },
+      body: JSON.stringify({ inputs, input_files: [], runtime_options: {} }),
+    },
+  );
+  if (!response.ok) {
+    throw new ApiRequestError(response.status, (await response.text()) || response.statusText);
+  }
+  const runId = response.headers.get("X-Run-Id");
+  if (!runId) throw new ApiRequestError(500, "院内验证未返回运行编号");
+  const reader = response.body?.getReader();
+  if (!reader) throw new ApiRequestError(500, "院内验证响应不可读");
+  while (!(await reader.read()).done) {
+    // Consume the audited Studio stream; the persisted run is verified below.
+  }
+  const deadline = Date.now() + 120_000;
+  while (Date.now() < deadline) {
+    const detail = await getSavedVersionPreview(runId);
+    if (detail.status === "success") return runId;
+    if (["failed", "blocked", "cancelled"].includes(detail.status)) {
+      throw new ApiRequestError(422, detail.error_text || "Workflow V2 院内验证失败");
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 500));
+  }
+  throw new ApiRequestError(504, "Workflow V2 院内验证超时");
+}
+
+export async function downloadContentAsset(path: string, filename: string, method: "GET" | "POST" = "GET"): Promise<void> {
+  const response = await fetch(`${API_BASE}${path}`, { method, headers: userHeaders() });
+  if (!response.ok) throw new ApiRequestError(response.status, response.statusText || "下载失败");
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 export type ExternalExposureReadiness = {

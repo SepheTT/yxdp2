@@ -10,6 +10,7 @@ BACKUP_TRACK_FILE="$STATE_DIR/last_backup_path.txt"
 DB_ONLY=false
 RETENTION=7
 APP_STOPPED=0
+CONTENT_STATE_RECEIPT=""
 
 log() {
   printf '[backup] %s\n' "$*"
@@ -363,6 +364,69 @@ if _qdrant_inner.exists():
     encoding="utf-8",
 )
 PY
+
+  if [[ -n "$CONTENT_STATE_RECEIPT" ]]; then
+    python3 - "$backup_dir" "$CONTENT_STATE_RECEIPT" <<'PY'
+import hashlib
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+backup_dir = Path(sys.argv[1]).resolve(strict=True)
+state_path = Path(sys.argv[2]).resolve(strict=True)
+manifest_path = backup_dir / "manifest.json"
+state = json.loads(state_path.read_text(encoding="utf-8"))
+if not isinstance(state, dict) or state.get("schema_version") != "yxdp2_content_receipt/v1":
+    raise SystemExit("content state receipt schema is unsupported")
+if state.get("receipt_kind") not in {"activated", "restored"}:
+    raise SystemExit("content state receipt is not a target-state receipt")
+
+
+def canonical(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def digest(value):
+    return "sha256:" + hashlib.sha256(value).hexdigest()
+
+
+state_without_hash = dict(state)
+declared_state_hash = state_without_hash.pop("receipt_hash", None)
+if declared_state_hash != digest(canonical(state_without_hash)):
+    raise SystemExit("content state receipt hash mismatch")
+
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+for name in (manifest.get("files") or {}).values():
+    if name and not (backup_dir / str(name)).exists():
+        raise SystemExit(f"backup manifest references a missing artifact: {name}")
+manifest_hash = digest(manifest_path.read_bytes())
+receipt = {
+    "schema_version": "yxdp2_content_backup_receipt/v1",
+    "status": "verified",
+    "backup_id": backup_dir.name,
+    "target_environment_key": state.get("target_environment_key"),
+    "manifest_hash": manifest_hash,
+    "current_release_id": state.get("release_id"),
+    "current_desired_state_hash": state.get("desired_state_hash"),
+    "current_receipt_id": state.get("receipt_id"),
+    "current_receipt_hash": state.get("receipt_hash"),
+    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+}
+if not all(receipt.get(field) for field in (
+    "target_environment_key",
+    "current_release_id",
+    "current_desired_state_hash",
+    "current_receipt_id",
+)):
+    raise SystemExit("content state receipt is missing a required state anchor")
+receipt["receipt_hash"] = digest(canonical(receipt))
+(backup_dir / "backup-receipt.json").write_text(
+    json.dumps(receipt, ensure_ascii=False, indent=2) + "\n",
+    encoding="utf-8",
+)
+PY
+  fi
 }
 
 cleanup_old_backups() {
@@ -395,6 +459,11 @@ parse_args() {
         [[ $# -gt 0 ]] || die "--retention 需要一个数字参数"
         RETENTION="$1"
         ;;
+      --content-state-receipt)
+        shift
+        [[ $# -gt 0 ]] || die "--content-state-receipt 需要 JSON 文件路径"
+        CONTENT_STATE_RECEIPT="$1"
+        ;;
       *)
         die "未知参数: $1"
         ;;
@@ -407,6 +476,9 @@ main() {
   parse_args "$@"
   ensure_prereqs
   load_env
+  if [[ -n "$CONTENT_STATE_RECEIPT" ]]; then
+    [[ -f "$CONTENT_STATE_RECEIPT" ]] || die "内容状态回执不存在: $CONTENT_STATE_RECEIPT"
+  fi
   ensure_directories
 
   trap cleanup_on_exit EXIT
@@ -451,6 +523,9 @@ main() {
   cleanup_old_backups
 
   log "备份完成: $backup_dir"
+  if [[ -f "$backup_dir/backup-receipt.json" ]]; then
+    log "内容增量备份回执: $backup_dir/backup-receipt.json"
+  fi
   printf '%s\n' "$backup_dir"
 }
 
