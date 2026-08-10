@@ -15,6 +15,7 @@ from app.services.content_deployment_service import (
     _materialize_workflow_v2,
     _post_activation_smoke,
     _release_content_write_fence_if_owned,
+    _rebuild_clinical_method_kb_bindings,
     _renew_content_install_lease_or_raise,
     _ui_step,
     install_content_deployment,
@@ -367,6 +368,82 @@ class ContentDeploymentServiceTests(unittest.TestCase):
             if "UPDATE skills SET visibility_scope='system'" in sql
         ]
         self.assertEqual(visibility[0][1], "skill-target")
+
+    @patch("app.services.kb_service.bind_existing_doc")
+    def test_install_rebuilds_clinical_kb_binding_from_target_knowledge_ref(self, bind) -> None:
+        bind.return_value = {"binding_id": "binding-target"}
+        conn = MagicMock()
+        conn.execute.return_value.rowcount = 1
+        clinical_refs = {
+            "skill_id": "skill-target",
+            "kb_binding_dependencies": [
+                {
+                    "asset_key": "kb:doc-source",
+                    "source_doc_id": "doc-source",
+                    "binding_scope": "specific_skill",
+                    "enabled": True,
+                    "priority": 3,
+                    "binding_role": "reference",
+                }
+            ],
+        }
+        _rebuild_clinical_method_kb_bindings(
+            conn,
+            deployment_id="dep-1",
+            generation=2,
+            owner_token="content-install:dep-1:2",
+            item_refs=[
+                (
+                    {
+                        "asset_type": "skill",
+                        "asset_key": "skill:chart_qc_0603",
+                        "family": "clinical_method_bundle",
+                    },
+                    clinical_refs,
+                ),
+                (
+                    {
+                        "asset_type": "knowledge",
+                        "asset_key": "kb:doc-source",
+                        "family": "uploaded_knowledge",
+                    },
+                    {"kb_doc_id": "doc-target"},
+                ),
+            ],
+        )
+        bind.assert_called_once_with(
+            conn,
+            "skill-target",
+            "doc-target",
+            binding_scope="specific_skill",
+            enabled=True,
+            priority=3,
+            binding_role="reference",
+        )
+        self.assertEqual(clinical_refs["kb_binding_refs"][0]["target_doc_id"], "doc-target")
+
+    def test_install_rejects_clinical_binding_without_target_knowledge_ref(self) -> None:
+        with self.assertRaises(ContentReleaseError) as raised:
+            _rebuild_clinical_method_kb_bindings(
+                MagicMock(),
+                deployment_id="dep-1",
+                generation=2,
+                owner_token="content-install:dep-1:2",
+                item_refs=[
+                    (
+                        {
+                            "asset_type": "skill",
+                            "asset_key": "skill:chart_qc_0603",
+                            "family": "clinical_method_bundle",
+                        },
+                        {
+                            "skill_id": "skill-target",
+                            "kb_binding_dependencies": [{"asset_key": "kb:missing"}],
+                        },
+                    )
+                ],
+            )
+        self.assertEqual(raised.exception.code, "clinical_method_kb_dependency_missing")
 
     @patch("app.services.content_deployment_service.fetch_one")
     @patch("app.services.content_deployment_service._items")

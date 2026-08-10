@@ -179,6 +179,17 @@ def validate_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     calculated_state_hash = desired_state_hash(assets)
     if value.get("desired_state_hash") != calculated_state_hash:
         raise ContentReleaseError("desired_state_hash_mismatch")
+    asset_keys = {
+        normalize_asset_key(asset.get("asset_key"))
+        for asset in assets
+        if isinstance(asset, dict)
+    }
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        for dependency in asset.get("dependencies") or []:
+            if normalize_asset_key(dependency) not in asset_keys:
+                raise ContentReleaseError("manifest_dependency_asset_missing")
 
     target = value.get("target_requirements")
     if not isinstance(target, dict):

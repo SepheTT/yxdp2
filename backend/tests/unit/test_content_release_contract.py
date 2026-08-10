@@ -15,6 +15,7 @@ from app.services.content_release_contract import (
     desired_state_hash,
     extract_validated_content_archive,
     sha256_uri,
+    validate_manifest,
     validate_content_archive,
 )
 
@@ -148,6 +149,28 @@ class ContentReleaseContractTests(unittest.TestCase):
         with self.assertRaises(ContentReleaseError) as raised:
             desired_state_hash([self._asset(), self._asset()])
         self.assertEqual(raised.exception.code, "duplicate_asset_key")
+
+    def test_manifest_rejects_dependency_that_is_not_a_packaged_asset(self) -> None:
+        asset = self._asset()
+        asset["dependencies"] = ["kb:missing"]
+        with self.assertRaises(ContentReleaseError) as raised:
+            build_manifest(
+                release_id="release-1",
+                source_environment_key="test",
+                target_environment_key="hospital-a",
+                created_at="2026-08-10T00:00:00Z",
+                target_git_commit_sha="66c1c3e58182209582072f8a0cbf0e6c3df0e7c5",
+                target_schema_capabilities=["content_release_v1"],
+                assets=[asset],
+                files=[
+                    {
+                        "path": "payload/skill.json",
+                        "sha256": sha256_uri(b"payload"),
+                        "size_bytes": len(b"payload"),
+                    }
+                ],
+            )
+        self.assertEqual(raised.exception.code, "manifest_dependency_asset_missing")
 
 
 if __name__ == "__main__":

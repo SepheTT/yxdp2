@@ -131,7 +131,29 @@ def _source_doc_ids(version: Mapping[str, Any]) -> list[str]:
 
 
 def _kb_dependency_manifest(conn: Any, version: Mapping[str, Any]) -> dict[str, Any]:
-    doc_ids = _source_doc_ids(version)
+    source_doc_ids = _source_doc_ids(version)
+    binding_rows = fetch_all(
+        conn,
+        """
+        SELECT doc_id, binding_scope, enabled, priority, binding_role
+        FROM skill_kb_bindings
+        WHERE skill_id = %s
+          AND enabled IS TRUE
+          AND (binding_role IS NULL OR binding_role = 'reference')
+        ORDER BY priority DESC, created_at ASC, doc_id ASC
+        """,
+        (str(version.get("skill_id") or ""),),
+    )
+    bindings_by_doc_id = {
+        str(row.get("doc_id")): dict(row)
+        for row in binding_rows
+        if str(row.get("doc_id") or "").strip()
+    }
+    doc_ids = list(dict.fromkeys(source_doc_ids))
+    known_doc_ids = set(doc_ids)
+    doc_ids.extend(
+        doc_id for doc_id in bindings_by_doc_id if doc_id not in known_doc_ids
+    )
     docs_by_id: dict[str, dict[str, Any]] = {}
     if doc_ids:
         rows = fetch_all(
@@ -148,6 +170,7 @@ def _kb_dependency_manifest(conn: Any, version: Mapping[str, Any]) -> dict[str, 
     dependencies: list[dict[str, Any]] = []
     for doc_id in doc_ids:
         row = docs_by_id.get(doc_id, {})
+        binding = bindings_by_doc_id.get(doc_id, {})
         dependencies.append({
             "doc_id": doc_id,
             "doc_title": str(row.get("doc_title") or ""),
@@ -156,8 +179,14 @@ def _kb_dependency_manifest(conn: Any, version: Mapping[str, Any]) -> dict[str, 
             "kb_tier": row.get("kb_tier"),
             "source_scope": str(row.get("visibility_scope") or ""),
             "required": True,
-            "binding_scope": "evidence",
-            "reason": "portable_method_source_dependency",
+            "binding_scope": str(binding.get("binding_scope") or "evidence"),
+            "priority": int(binding.get("priority") or 0),
+            "binding_role": str(binding.get("binding_role") or "reference"),
+            "reason": (
+                "portable_method_bound_knowledge_dependency"
+                if binding
+                else "portable_method_source_dependency"
+            ),
         })
     return {
         "schema_version": "kb-dependencies/v1",

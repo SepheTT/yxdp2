@@ -93,6 +93,56 @@ class TestPortableMethodPackageExportService(unittest.TestCase):
 
     @patch("app.services.portable_method_package_export_service.fetch_all")
     @patch("app.services.portable_method_package_export_service.fetch_one")
+    def test_export_includes_enabled_reference_binding_as_kb_dependency(
+        self, mock_fetch_one, mock_fetch_all
+    ) -> None:
+        mock_fetch_one.side_effect = [
+            skill_row(),
+            version_row(source_doc_ids_json=json_text([])),
+        ]
+        mock_fetch_all.side_effect = [
+            [
+                {
+                    "doc_id": "doc-bound",
+                    "binding_scope": "specific_skill",
+                    "enabled": True,
+                    "priority": 7,
+                    "binding_role": "reference",
+                }
+            ],
+            [
+                {
+                    "doc_id": "doc-bound",
+                    "doc_title": "Bound guideline",
+                    "doc_type": "guideline",
+                    "version_label": "2025",
+                    "kb_tier": "system",
+                    "visibility_scope": "system",
+                }
+            ],
+        ]
+
+        result = export_portable_method_package(MagicMock(), skill_id="skill-1", version_id="ver-1")
+
+        kb_deps = json.loads(result.files["dependencies/kb_dependencies.json"].decode("utf-8"))
+        self.assertEqual(kb_deps["dependencies"], [
+            {
+                "binding_role": "reference",
+                "binding_scope": "specific_skill",
+                "doc_id": "doc-bound",
+                "doc_title": "Bound guideline",
+                "doc_type": "guideline",
+                "kb_tier": "system",
+                "priority": 7,
+                "reason": "portable_method_bound_knowledge_dependency",
+                "required": True,
+                "source_scope": "system",
+                "version_label": "2025",
+            }
+        ])
+
+    @patch("app.services.portable_method_package_export_service.fetch_all")
+    @patch("app.services.portable_method_package_export_service.fetch_one")
     def test_export_falls_back_to_bundle_source_json_when_db_field_missing(self, mock_fetch_one, mock_fetch_all) -> None:
         reasoning_schema = {
             "schema_version": "reasoning_schema_v0",

@@ -412,6 +412,33 @@ def _portable_clinical_method(
     asset_key = normalize_asset_key(f"skill:{row['skill_code']}")
     prefix = _asset_prefix(asset_key)
     files = {f"{prefix}/method/{path}": data for path, data in portable.files.items()}
+    try:
+        kb_dependency_manifest = json.loads(
+            portable.files["dependencies/kb_dependencies.json"].decode("utf-8")
+        )
+    except (KeyError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ContentReleaseError("clinical_method_kb_dependencies_invalid") from exc
+    raw_kb_dependencies = kb_dependency_manifest.get("dependencies")
+    if not isinstance(raw_kb_dependencies, list):
+        raise ContentReleaseError("clinical_method_kb_dependencies_invalid")
+    kb_binding_dependencies: list[dict[str, Any]] = []
+    for dependency in raw_kb_dependencies:
+        if not isinstance(dependency, dict) or not bool(dependency.get("required", True)):
+            continue
+        doc_id = str(dependency.get("doc_id") or "").strip()
+        if not doc_id:
+            raise ContentReleaseError("clinical_method_kb_dependencies_invalid")
+        kb_binding_dependencies.append(
+            {
+                "asset_key": normalize_asset_key(f"kb:{doc_id}"),
+                "source_doc_id": doc_id,
+                "binding_scope": str(dependency.get("binding_scope") or "specific_skill"),
+                "enabled": bool(dependency.get("enabled", True)),
+                "priority": int(dependency.get("priority") or 0),
+                "binding_role": str(dependency.get("binding_role") or "reference"),
+            }
+        )
+    kb_binding_dependencies.sort(key=lambda item: item["asset_key"])
     facts_contract = loads_json(row.get("facts_contract_json"), {}) or {}
     facts_contract_id = str(row.get("facts_contract_id") or facts_contract.get("contract_id") or "").strip() or None
     catalog_id = str(row.get("catalog_id") or "").strip() or None
@@ -452,6 +479,7 @@ def _portable_clinical_method(
         "report_template_id": report_template_id,
         "package_hash": portable.package_hash,
         "snapshot_digest": row.get("snapshot_digest"),
+        "kb_binding_dependencies": kb_binding_dependencies,
     }
     files[f"{prefix}/asset.json"] = canonical_json_bytes(metadata)
     method_content_hash = str(row.get("snapshot_digest") or "").strip()
@@ -473,6 +501,7 @@ def _portable_clinical_method(
                 "facts_contract_id": facts_contract_id,
                 "catalog_id": catalog_id,
                 "report_template_id": report_template_id,
+                "kb_binding_dependencies": kb_binding_dependencies,
             }
         )
     )
@@ -483,7 +512,7 @@ def _portable_clinical_method(
             "family": "clinical_method_bundle",
             "content_hash": stable_content_hash,
             "required": bool(selection.get("required", True)),
-            "dependencies": [],
+            "dependencies": [entry["asset_key"] for entry in kb_binding_dependencies],
             "payload_prefix": prefix,
             "source_identity": {"skill_id": skill_id, "skill_version_id": version_id},
         },
@@ -843,6 +872,24 @@ def _serialize_release(conn: Any, row: Mapping[str, Any]) -> dict[str, Any]:
             raise ContentReleaseError("duplicate_payload_path")
         files.update(payload.files)
         assets.append(payload.manifest)
+
+    assets_by_key = {
+        str(asset.get("asset_key") or ""): asset
+        for asset in assets
+    }
+    for asset in assets:
+        if str(asset.get("family") or "") != "clinical_method_bundle":
+            continue
+        for dependency_key in asset.get("dependencies") or []:
+            dependency = assets_by_key.get(str(dependency_key))
+            if not dependency or str(dependency.get("family") or "") != "uploaded_knowledge":
+                raise ContentReleaseError(
+                    "clinical_method_kb_dependency_asset_missing",
+                    detail=(
+                        f"临床 Skill {asset.get('asset_key')} 依赖知识资产 {dependency_key}，"
+                        "但本次发布包未包含可绑定的上传知识文档"
+                    ),
+                )
 
     total_size = sum(len(value) for value in files.values())
     if len(files) > 2_000 or total_size > 500 * 1024 * 1024:
