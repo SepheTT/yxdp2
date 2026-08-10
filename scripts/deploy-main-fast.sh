@@ -527,19 +527,6 @@ derive_data_work() {
   fi
 }
 
-prepare_docker_cli() {
-  local dest="$SOURCE_DIR/backend/docker-cli-bin"
-  local host_docker
-  host_docker="$(command -v docker 2>/dev/null || true)"
-  [[ -n "$host_docker" ]] || die "host Docker CLI not found"
-  cp "$host_docker" "$dest"
-}
-
-cleanup_build_context() {
-  rm -f "$SOURCE_DIR/backend/docker-cli-bin"
-}
-trap cleanup_build_context EXIT
-
 reranker_build_args() {
   printf '%s\n' \
     --build-arg "RERANKER_MODEL_REPO=$RERANKER_MODEL_REPO" \
@@ -581,8 +568,6 @@ with open('$sr_dir/sandbox-npm-packages.txt', 'w', encoding='utf-8') as f:
 build_backend_and_worker() {
   local -a args=()
   mapfile -t args < <(reranker_build_args)
-  prepare_docker_cli
-
   if [[ "$BUILD_BACKEND" == "true" ]]; then
     log "building medai-backend:$SHA_SHORT"
     docker build "${args[@]}" -t "medai-backend:$SHA_SHORT" -f "$SOURCE_DIR/backend/Dockerfile" "$SOURCE_DIR/backend"

@@ -53,7 +53,6 @@ cleanup() {
   if [[ -n "${TMPDIR_BUILD:-}" && -d "$TMPDIR_BUILD" ]]; then
     rm -rf "$TMPDIR_BUILD"
   fi
-  rm -f "$ROOT_DIR/backend/docker-cli-bin"
 }
 
 trap cleanup EXIT
@@ -87,21 +86,7 @@ resolve_git_ref() {
 }
 
 # ---------------------------------------------------------------------------
-# 3. prepare_docker_cli — 复制宿主机 docker 二进制到 backend 构建上下文
-# ---------------------------------------------------------------------------
-prepare_docker_cli() {
-  local dest="$ROOT_DIR/backend/docker-cli-bin"
-  local host_docker
-  host_docker="$(command -v docker 2>/dev/null || true)"
-  if [[ -z "$host_docker" ]]; then
-    die "宿主机未安装 Docker CLI"
-  fi
-  cp "$host_docker" "$dest"
-  log "已复制 Docker CLI 到构建上下文: $dest"
-}
-
-# ---------------------------------------------------------------------------
-# 4. build_skill_runtime — 生成包列表并构建 skill-runtime:latest
+# 3. build_skill_runtime — 生成包列表并构建 skill-runtime:latest
 # ---------------------------------------------------------------------------
 build_skill_runtime() {
   local sr_dir
@@ -463,15 +448,11 @@ main() {
   check_prereqs
   resolve_git_ref "$git_ref"
 
-  prepare_docker_cli
   build_skill_runtime
   build_images
   verify_reranker_image
   pull_infra_images
   assemble_package
-
-  # 清理 docker-cli-bin（trap 也会清理，这里显式做一次）
-  rm -f "$ROOT_DIR/backend/docker-cli-bin"
 
   log "========================================="
   log "构建完成！"
