@@ -64,16 +64,33 @@ def auto_generate_title(session_id: str, first_message: str) -> None:
         if client.settings.llm_mock_mode or not client.settings.llm_enabled:
             title = first_message[:10].strip() or "新对话"
         else:
-            from app.llm.registry_runtime import post_chat_completion
+            from app.llm.registry_runtime import (
+                post_chat_completion,
+                visible_output_recovery_budget_from_response,
+            )
 
+            initial_max_tokens = 128
             data = post_chat_completion(
                 task_name="chat_title",
                 source_context={"source_kind": "chat_session", "source_id": session_id, "session_id": session_id},
                 messages=[{"role": "user", "content": prompt}],
-                max_tokens=30,
+                max_tokens=initial_max_tokens,
                 temperature=0.3,
                 timeout=15.0,
             )
+            recovery_budget = visible_output_recovery_budget_from_response(
+                data,
+                requested_max_tokens=initial_max_tokens,
+            )
+            if recovery_budget is not None:
+                data = post_chat_completion(
+                    task_name="chat_title",
+                    source_context={"source_kind": "chat_session", "source_id": session_id, "session_id": session_id},
+                    messages=[{"role": "user", "content": prompt}],
+                    max_tokens=recovery_budget,
+                    temperature=0.3,
+                    timeout=15.0,
+                )
             title = data["choices"][0]["message"]["content"].strip()
 
         # Sanitize: strip quotes, limit length

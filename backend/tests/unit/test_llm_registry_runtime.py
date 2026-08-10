@@ -1004,6 +1004,62 @@ class TestChatCompletionResponseMetadata(unittest.TestCase):
         self.assertFalse(metadata["raw_content_present"])
         self.assertEqual(metadata["reasoning_length"], 59)
 
+    def test_visible_output_recovery_budget_is_model_agnostic(self):
+        from app.llm.registry_runtime import visible_output_recovery_budget_from_response
+
+        data = {
+            "choices": [{
+                "finish_reason": "length",
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "reasoning_content": "internal reasoning",
+                },
+            }]
+        }
+
+        self.assertEqual(
+            visible_output_recovery_budget_from_response(
+                data,
+                requested_max_tokens=64,
+            ),
+            256,
+        )
+
+    def test_visible_output_recovery_doubles_large_budget_and_caps(self):
+        from app.llm.registry_runtime import next_visible_output_recovery_budget
+
+        kwargs = {
+            "finish_reason": "length",
+            "raw_content_present": False,
+            "reasoning_present": True,
+            "tool_calls_present": False,
+        }
+        self.assertEqual(
+            next_visible_output_recovery_budget(requested_max_tokens=4000, **kwargs),
+            8000,
+        )
+        self.assertEqual(
+            next_visible_output_recovery_budget(requested_max_tokens=5000, **kwargs),
+            8192,
+        )
+        self.assertIsNone(
+            next_visible_output_recovery_budget(requested_max_tokens=8192, **kwargs)
+        )
+
+    def test_visible_output_recovery_never_retries_tool_calls(self):
+        from app.llm.registry_runtime import next_visible_output_recovery_budget
+
+        self.assertIsNone(
+            next_visible_output_recovery_budget(
+                requested_max_tokens=64,
+                finish_reason="length",
+                raw_content_present=False,
+                reasoning_present=True,
+                tool_calls_present=True,
+            )
+        )
+
     def test_unconfirmed_reasoning_key_is_never_reported_as_reasoning(self):
         metadata = self._describe({"role": "assistant", "content": "", "thinking": "hidden"})
 
@@ -1135,6 +1191,47 @@ class TestChatCompletionResponseMetadata(unittest.TestCase):
 
 
 class TestRegistryHealthGate(unittest.TestCase):
+    def test_health_case_recovers_once_from_reasoning_truncation(self):
+        from app.services.llm_health_service import _health_case, _reasoning_split_ok
+
+        responses = [
+            {
+                "choices": [{
+                    "finish_reason": "length",
+                    "message": {"content": "", "reasoning_content": "private"},
+                }]
+            },
+            {
+                "choices": [{
+                    "finish_reason": "stop",
+                    "message": {"content": "visible", "reasoning_content": "private"},
+                }]
+            },
+        ]
+        captured_budgets: list[int] = []
+
+        def fake_post(_target, **kwargs):
+            captured_budgets.append(kwargs["max_tokens"])
+            return responses.pop(0)
+
+        with patch(
+            "app.services.llm_health_service.post_chat_completion_to_target",
+            side_effect=fake_post,
+        ):
+            result = _health_case(
+                object(),
+                "reasoning_split",
+                messages=[{"role": "user", "content": "visible"}],
+                validator=_reasoning_split_ok,
+                max_tokens=64,
+                temperature=0.0,
+            )
+
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["attempt_count"], 2)
+        self.assertEqual(result["recovery_max_tokens"], 256)
+        self.assertEqual(captured_budgets, [64, 256])
+
     def test_daily_health_all_budget_skipped_does_not_pass(self):
         from app.services.llm_health_service import run_daily_capability_health
 

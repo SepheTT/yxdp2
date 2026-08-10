@@ -10800,6 +10800,27 @@ class TestEmptyResponseEnvelopeClassification(unittest.TestCase):
         self.assertEqual(captured_kwargs[0]["max_tokens"], 1024)
         self.assertEqual(captured_kwargs[1]["max_tokens"], 4096)
 
+    def test_reasoning_truncation_doubles_an_already_large_budget(self):
+        result, captured_kwargs, error = self._run(
+            [
+                self._envelope(
+                    "",
+                    empty_class="truncated",
+                    finish_reason="length",
+                    reasoning_length=6000,
+                    reasoning_field="reasoning_content",
+                    requested_max_tokens=4000,
+                ),
+                self._envelope("最终结果"),
+            ],
+            llm_config={"model": "", "temperature": None, "max_tokens": 4000},
+        )
+
+        self.assertIsNone(error)
+        self.assertEqual(result["output"], "最终结果")
+        self.assertEqual(captured_kwargs[0]["max_tokens"], 4000)
+        self.assertEqual(captured_kwargs[1]["max_tokens"], 8000)
+
     def test_sanitized_away_never_raises_an_explicitly_configured_budget(self):
         _result, captured_kwargs, error = self._run(
             [
