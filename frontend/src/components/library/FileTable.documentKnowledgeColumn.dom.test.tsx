@@ -98,7 +98,12 @@ Object.defineProperty(globalThis, "fetch", {
   configurable: true,
 });
 
-function makeFile(fileId: string, documentId: string | null, availability: string) {
+function makeFile(
+  fileId: string,
+  documentId: string | null,
+  availability: string,
+  overrides: Record<string, unknown> = {},
+) {
   return {
     file_id: fileId,
     original_name: `${fileId}.pdf`,
@@ -114,6 +119,7 @@ function makeFile(fileId: string, documentId: string | null, availability: strin
     parse_status: "success",
     index_status: "success",
     is_searchable: true,
+    availability_state: "ready",
     graph_status: null,
     stored_file_exists: true,
     storage_backend: "local",
@@ -121,6 +127,7 @@ function makeFile(fileId: string, documentId: string | null, availability: strin
     document_knowledge_summary: documentId
       ? { availability, chat_status: "ready", document_id: documentId }
       : { availability: "none", chat_status: null, document_id: null },
+    ...overrides,
   };
 }
 
@@ -340,7 +347,14 @@ async function run() {
   filesPayload = {
     items: [
       makeFile("file-1", "doc-1", "available"),
-      makeFile("file-2", "doc-2", "building"),
+      makeFile("file-2", "doc-2", "building", {
+        parse_status: "pending",
+        index_status: "pending",
+        is_searchable: false,
+        availability_state: "processing",
+        latest_ingest_request_status: "running",
+        latest_ingest_stage: "request_created",
+      }),
       makeFile("file-3", null, "none"),
     ],
     total: 3,
@@ -419,6 +433,11 @@ async function run() {
   });
   {
     const row2 = adminView.getByTestId("library-file-row-file-2");
+    assert.equal(within(row2).getByTestId("library-file-status").textContent, "OCR / 解析中");
+    assert.match(
+      within(row2).getByTestId("library-file-status").getAttribute("title") || "",
+      /原文件已上传/,
+    );
     assert.equal(within(row2).getByTestId("document-knowledge-primary").textContent, "构建中");
     assert.equal(within(row2).getByTestId("document-knowledge-primary-progress").textContent, "62%");
     assert.equal(within(row2).getByTestId("document-knowledge-secondary").textContent, "目标：进行中 1");

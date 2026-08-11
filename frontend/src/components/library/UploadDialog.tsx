@@ -1,20 +1,39 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
-import { Upload, FolderOpen } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type MutableRefObject,
+} from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clock3,
+  FileText,
+  FolderOpen,
+  LoaderCircle,
+  Upload,
+  UserRound,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import {
+  getLibraryFile,
   getUserId,
   listLibraryFolders,
+  type LibraryFile,
   type LibraryFolder,
   uploadLibraryFiles,
   type LibraryFileCategory,
@@ -22,6 +41,7 @@ import {
   type UploadSkippedItem,
   type UploadFailedItem,
 } from "@/lib/api";
+import { ingestStageBadge, resolveAvailabilityState } from "@/lib/document-availability";
 
 type UploadDialogProps = {
   open: boolean;
@@ -31,6 +51,85 @@ type UploadDialogProps = {
   targetFolderId: string | null;
   libraryCategory?: LibraryFileCategory;
 };
+
+type PendingFile = {
+  name: string;
+  size: number;
+  relativePath?: string;
+};
+
+type FileWithPath = LibraryUploadResponse["files"][number] & {
+  _relative_path?: string;
+  _file_size_bytes?: number;
+};
+
+type QueueRowKind = "pending" | "uploading" | "processing" | "success" | "warning" | "failed";
+
+type QueueRow = {
+  key: string;
+  name: string;
+  size?: number;
+  label: string;
+  helper: string;
+  kind: QueueRowKind;
+};
+
+const MAX_FILES = 20;
+const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
+const MAX_FILE_BYTES = 100 * 1024 * 1024;
+function formatBytes(bytes?: number): string {
+  if (bytes == null) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function skippedLabel(reason: string): string {
+  if (reason === "skipped_duplicate") return "重复文件已跳过";
+  if (reason === "skipped_unsupported") return "文件类型不支持";
+  if (reason === "skipped_empty") return "空文件已跳过";
+  return "已跳过";
+}
+
+function terminalHelper(state: ReturnType<typeof resolveAvailabilityState>): string {
+  if (state === "ready") return "后台处理完成，可在文件列表中使用";
+  if (state === "ready_with_warnings") return "处理已完成，部分内容需要关注";
+  if (state === "failed") return "处理未完成，可在文件列表中查看原因并重试";
+  if (state === "deferred") return "原文件已保存，当前处理暂缓";
+  return "上传已完成，关闭窗口不会中断处理";
+}
+
+function QueueStatus({ row }: { row: QueueRow }) {
+  const textClass = row.kind === "success"
+    ? "text-success-fg"
+    : row.kind === "warning"
+      ? "text-warning-fg"
+      : row.kind === "failed"
+        ? "text-danger-fg"
+        : row.kind === "pending"
+          ? "text-muted-foreground"
+          : "text-primary";
+
+  return (
+    <div className="min-w-0" data-testid="upload-queue-status">
+      <div className={cn("flex items-center gap-2 text-base font-medium", textClass)}>
+        {row.kind === "success" ? (
+          <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+        ) : row.kind === "warning" ? (
+          <Clock3 className="size-4 shrink-0" aria-hidden="true" />
+        ) : row.kind === "failed" ? (
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+        ) : row.kind === "pending" ? (
+          <Clock3 className="size-4 shrink-0" aria-hidden="true" />
+        ) : (
+          <LoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden="true" />
+        )}
+        <span>{row.label}</span>
+      </div>
+      <p className="mt-1 text-sm leading-5 text-muted-foreground">{row.helper}</p>
+    </div>
+  );
+}
 
 export default function UploadDialog({
   open,
@@ -44,15 +143,13 @@ export default function UploadDialog({
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [result, setResult] = useState<LibraryUploadResponse | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [targetFolders, setTargetFolders] = useState<LibraryFolder[]>([]);
-  type FileWithPath = LibraryUploadResponse["files"][number] & { _relative_path?: string };
+  const [fileStatuses, setFileStatuses] = useState<Record<string, LibraryFile>>({});
+  const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const allFilesRef = useRef<FileWithPath[]>([]) as MutableRefObject<FileWithPath[]>;
-
-  const MAX_FILES = 20;
-  const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
-  const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
   useEffect(() => {
     if (!open || !targetFolderId) {
@@ -64,13 +161,9 @@ export default function UploadDialog({
     async function loadTargetFolders() {
       try {
         const res = await listLibraryFolders();
-        if (!cancelled) {
-          setTargetFolders(res.folders);
-        }
+        if (!cancelled) setTargetFolders(res.folders);
       } catch {
-        if (!cancelled) {
-          setTargetFolders([]);
-        }
+        if (!cancelled) setTargetFolders([]);
       }
     }
 
@@ -80,29 +173,66 @@ export default function UploadDialog({
     };
   }, [open, targetFolderId]);
 
-  function buildTargetFolderLabel(folderId: string | null): string {
-    if (!folderId) {
-      return "根目录";
+  const resetBatch = useCallback(() => {
+    setResult(null);
+    setPendingFiles([]);
+    setFileStatuses({});
+    allFilesRef.current = [];
+    setProgress({ done: 0, total: 0 });
+  }, []);
+
+  useEffect(() => {
+    if (!open || !result || allFilesRef.current.length === 0) return;
+
+    let cancelled = false;
+    let timer: number | undefined;
+
+    async function refreshStages() {
+      const files = allFilesRef.current;
+      const settled = await Promise.allSettled(files.map((file) => getLibraryFile(file.file_id)));
+      if (cancelled) return;
+
+      const next: Record<string, LibraryFile> = {};
+      settled.forEach((entry, index) => {
+        if (entry.status === "fulfilled") next[files[index].file_id] = entry.value;
+      });
+      if (Object.keys(next).length > 0) {
+        setFileStatuses((current) => ({ ...current, ...next }));
+      }
+
+      const hasProcessing = files.some((file) => {
+        const detail = next[file.file_id];
+        return !detail || resolveAvailabilityState(detail) === "processing";
+      });
+      if (hasProcessing) {
+        timer = window.setTimeout(() => void refreshStages(), 2500);
+      }
     }
 
-    const folder = targetFolders.find((f) => f.folder_id === folderId);
-    if (!folder) {
-      return `文件夹 ${folderId.slice(0, 8)}`;
-    }
+    void refreshStages();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [open, result]);
+
+  function buildTargetFolderLabel(folderId: string | null): string {
+    if (!folderId) return "根目录";
+
+    const folder = targetFolders.find((item) => item.folder_id === folderId);
+    if (!folder) return `文件夹 ${folderId.slice(0, 8)}`;
 
     const parts: string[] = [folder.folder_name];
     let parentId = folder.parent_folder_id;
     while (parentId) {
-      const parent = targetFolders.find((f) => f.folder_id === parentId);
+      const parent = targetFolders.find((item) => item.folder_id === parentId);
       if (!parent) break;
       parts.unshift(parent.folder_name);
       parentId = parent.parent_folder_id;
     }
 
     if (folder.visibility_scope === "user") {
-      const ownerLabel = folder.owner_user_id === getUserId()
-        ? "当前用户"
-        : folder.owner_user_id;
+      const ownerLabel = folder.owner_user_id === getUserId() ? "当前用户" : folder.owner_user_id;
       return `${parts.join(" / ")} (${ownerLabel})`;
     }
 
@@ -110,6 +240,11 @@ export default function UploadDialog({
   }
 
   const targetFolderLabel = buildTargetFolderLabel(targetFolderId);
+  const targetLabel = libraryCategory === "system_knowledge_base"
+    ? "系统知识库"
+    : targetScope === "system"
+      ? "系统文件"
+      : "个人文件";
 
   const doUpload = useCallback(
     async (files: File[], relativePaths?: string[]) => {
@@ -118,12 +253,12 @@ export default function UploadDialog({
         toast.error(`单批最多 ${MAX_FILES} 个文件`);
         return;
       }
-      const totalSize = files.reduce((s, f) => s + f.size, 0);
+      const totalSize = files.reduce((sum, file) => sum + file.size, 0);
       if (totalSize > MAX_TOTAL_BYTES) {
-        toast.error(`总大小不能超过 200MB`);
+        toast.error("总大小不能超过 200MB");
         return;
       }
-      const oversize = files.find((f) => f.size > MAX_FILE_BYTES);
+      const oversize = files.find((file) => file.size > MAX_FILE_BYTES);
       if (oversize) {
         toast.error(`文件 ${oversize.name} 超过 100MB 限制`);
         return;
@@ -131,51 +266,60 @@ export default function UploadDialog({
 
       setUploading(true);
       setResult(null);
+      setFileStatuses({});
+      allFilesRef.current = [];
+      setPendingFiles(files.map((file, index) => ({
+        name: file.name,
+        size: file.size,
+        relativePath: relativePaths?.[index],
+      })));
       setProgress({ done: 0, total: files.length });
 
       try {
-        // Upload file by file for progress tracking
         const allFiles: FileWithPath[] = [];
         const allSkipped: UploadSkippedItem[] = [];
         const allFailed: UploadFailedItem[] = [];
 
-        for (let i = 0; i < files.length; i++) {
+        for (let index = 0; index < files.length; index += 1) {
           try {
-            const rp = relativePaths ? [relativePaths[i]] : undefined;
-            const res = await uploadLibraryFiles({
-              files: [files[i]],
+            const relativePath = relativePaths ? [relativePaths[index]] : undefined;
+            const response = await uploadLibraryFiles({
+              files: [files[index]],
               folder_id: targetFolderId ?? undefined,
               visibility_scope: targetScope,
               library_category: libraryCategory,
               doc_type: docType,
               skip_dedup: true,
-              relative_paths: rp,
+              relative_paths: relativePath,
             });
-            // Attach relative path to successful files for display
-            for (const f of res.files) {
-              allFiles.push({ ...f, _relative_path: relativePaths?.[i] });
+            for (const file of response.files) {
+              allFiles.push({
+                ...file,
+                _relative_path: relativePaths?.[index],
+                _file_size_bytes: files[index].size,
+              });
             }
-            allSkipped.push(...res.skipped);
-            allFailed.push(...res.failed);
-          } catch (err: unknown) {
+            allSkipped.push(...response.skipped);
+            allFailed.push(...response.failed);
+          } catch (error: unknown) {
             allFailed.push({
-              original_name: files[i].name,
-              relative_path: relativePaths?.[i] ?? null,
-              reason: err instanceof Error ? err.message : "上传失败",
+              original_name: files[index].name,
+              relative_path: relativePaths?.[index] ?? null,
+              reason: error instanceof Error ? error.message : "上传失败",
             });
           }
-          setProgress({ done: i + 1, total: files.length });
+          setProgress({ done: index + 1, total: files.length });
         }
 
         const combined: LibraryUploadResponse = {
           summary: {
             received: files.length,
             accepted: allFiles.length,
-            uploaded: allFiles.filter((f) => !f.dedup_hit).length,
-            deduped: allFiles.filter((f) => f.dedup_hit).length,
-            skipped_duplicate: allSkipped.filter((s) => s.reason === "skipped_duplicate").length,
-            skipped_unsupported: allSkipped.filter((s) => s.reason === "skipped_unsupported").length,
-            skipped_empty: allSkipped.filter((s) => s.reason === "skipped_empty").length,
+            uploaded: allFiles.filter((file) => !file.dedup_hit).length,
+            deduped: allFiles.filter((file) => file.dedup_hit).length,
+            skipped_duplicate: allSkipped.filter((item) => item.reason === "skipped_duplicate").length,
+            skipped_unsupported: allSkipped.filter((item) => item.reason === "skipped_unsupported").length,
+            skipped_empty: allSkipped.filter((item) => item.reason === "skipped_empty").length,
             failed: allFailed.length,
           },
           files: allFiles,
@@ -186,141 +330,251 @@ export default function UploadDialog({
         setResult(combined);
 
         if (allFiles.length > 0) {
-          toast.success(`成功上传 ${allFiles.length} 个文件`);
+          toast.success(`已上传 ${allFiles.length} 个文件，后台处理中`);
           onUploadComplete();
         } else if (allSkipped.length > 0) {
           toast.info("所有文件已跳过（重复或不支持）");
         } else {
           toast.error("上传失败");
         }
-      } catch (err: unknown) {
-        toast.error(err instanceof Error ? err.message : "上传失败");
+      } catch (error: unknown) {
+        toast.error(error instanceof Error ? error.message : "上传失败");
       } finally {
         setUploading(false);
       }
     },
-    [targetScope, targetFolderId, libraryCategory, docType, onUploadComplete]
+    [targetScope, targetFolderId, libraryCategory, docType, onUploadComplete],
   );
 
   const handleFileSelect = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const fileList = e.target.files;
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const fileList = event.target.files;
       if (!fileList || fileList.length === 0) return;
-      doUpload(Array.from(fileList));
-      e.target.value = "";
+      void doUpload(Array.from(fileList));
+      event.target.value = "";
     },
-    [doUpload]
+    [doUpload],
   );
 
   const handleFolderSelect = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const fileList = e.target.files;
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const fileList = event.target.files;
       if (!fileList || fileList.length === 0) return;
       const files = Array.from(fileList);
-      // Extract relative paths from webkitRelativePath
-      const relativePaths = files.map((f) => {
-        const wrp = (f as File & { webkitRelativePath?: string }).webkitRelativePath;
-        return wrp || f.name;
+      const relativePaths = files.map((file) => {
+        const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath;
+        return path || file.name;
       });
-      doUpload(files, relativePaths);
-      e.target.value = "";
+      void doUpload(files, relativePaths);
+      event.target.value = "";
     },
-    [doUpload]
+    [doUpload],
   );
 
-  const handleClose = () => {
-    if (!uploading) {
-      setResult(null);
-      allFilesRef.current = [];
-      setProgress({ done: 0, total: 0 });
-      onClose();
-    }
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragActive(false);
+    if (uploading) return;
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length > 0) void doUpload(files);
   };
 
-  const progressPercent = Math.round((progress.done / Math.max(progress.total, 1)) * 100);
+  const handleClose = () => {
+    if (!uploading) resetBatch();
+    // Closing remains a UI action while the request continues in the mounted
+    // component. Completion still refreshes the library in the background.
+    onClose();
+  };
+
+  const pendingSize = (name: string, relativePath?: string | null) => pendingFiles.find((file) => (
+    (relativePath && file.relativePath === relativePath) || (!relativePath && file.name === name)
+  ))?.size;
+
+  const queueRows: QueueRow[] = result
+    ? [
+        ...allFilesRef.current.map((file) => {
+          const detail = fileStatuses[file.file_id];
+          const state = detail ? resolveAvailabilityState(detail) : "processing";
+          const presentation = detail ? ingestStageBadge(detail) : null;
+          const kind: QueueRowKind = state === "ready"
+            ? "success"
+            : state === "ready_with_warnings" || state === "deferred"
+              ? "warning"
+              : state === "failed"
+                ? "failed"
+                : "processing";
+          return {
+            key: `uploaded-${file.file_id}`,
+            name: file._relative_path || file.original_name,
+            size: file._file_size_bytes,
+            label: presentation?.label || "等待后台处理",
+            helper: terminalHelper(state),
+            kind,
+          };
+        }),
+        ...result.skipped.map((item, index) => ({
+          key: `skipped-${index}-${item.original_name}`,
+          name: item.relative_path || item.original_name,
+          size: pendingSize(item.original_name, item.relative_path),
+          label: skippedLabel(item.reason),
+          helper: "原文件未进入后台处理",
+          kind: "warning" as const,
+        })),
+        ...result.failed.map((item, index) => ({
+          key: `failed-${index}-${item.original_name}`,
+          name: item.relative_path || item.original_name,
+          size: pendingSize(item.original_name, item.relative_path),
+          label: "上传失败",
+          helper: item.reason || "请重新选择文件后再试",
+          kind: "failed" as const,
+        })),
+      ]
+    : pendingFiles.map((file, index) => {
+        if (index < progress.done) {
+          return {
+            key: `pending-${index}-${file.name}`,
+            name: file.relativePath || file.name,
+            size: file.size,
+            label: "等待后台处理",
+            helper: "原文件已保存，正在创建后台任务",
+            kind: "processing" as const,
+          };
+        }
+        if (uploading && index === progress.done) {
+          return {
+            key: `pending-${index}-${file.name}`,
+            name: file.relativePath || file.name,
+            size: file.size,
+            label: "正在上传",
+            helper: "正在保存原文件",
+            kind: "uploading" as const,
+          };
+        }
+        return {
+          key: `pending-${index}-${file.name}`,
+          name: file.relativePath || file.name,
+          size: file.size,
+          label: "等待上传",
+          helper: "将在前一个文件上传后开始",
+          kind: "pending" as const,
+        };
+      });
+
+  const acceptedCount = result?.summary.accepted ?? allFilesRef.current.length;
+  const subtitle = result
+    ? acceptedCount > 0 && result.summary.failed === 0 && result.skipped.length === 0
+      ? `${acceptedCount} 个文件已上传，正在后台处理`
+      : "上传已结束，请查看处理队列"
+    : uploading
+      ? `正在上传 ${progress.done + 1 > progress.total ? progress.total : progress.done + 1} / ${progress.total} 个文件`
+      : "上传完成后，OCR、解析和索引将在后台进行";
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) handleClose(); }}>
-      <DialogContent className="sm:max-w-[520px]">
-        <DialogHeader>
-          <DialogTitle>上传文件</DialogTitle>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) handleClose(); }}>
+      <DialogContent
+        className={cn(
+          "flex max-h-[calc(100vh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[1040px]",
+          queueRows.length > 0 && "sm:min-h-[600px]",
+        )}
+      >
+        <DialogHeader className="shrink-0 border-b border-faint px-8 pb-6 pt-7 sm:px-10 sm:pt-8">
+          <DialogTitle className="text-2xl leading-tight sm:text-[28px]">上传文件</DialogTitle>
+          <DialogDescription className="mt-1 text-base leading-6">{subtitle}</DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-4">
-          {/* Target info */}
-          <div>
-            <strong className="text-caption">上传目标：</strong>
-            <Badge
-              variant={targetScope === "system" ? "info" : "success"}
-              className="ml-1"
-            >
-              {libraryCategory === "system_knowledge_base" ? "系统知识库" : targetScope === "system" ? "系统文件" : "个人文件"}
-            </Badge>
-            <span className="text-muted-foreground ml-2 text-caption-light">
-              {targetFolderLabel}
-            </span>
+        <div className="flex-1 overflow-y-auto px-8 py-6 sm:px-10">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3 text-base text-muted-foreground">
+              <span className="flex items-center gap-2 font-medium text-success-fg">
+                <UserRound className="size-5" aria-hidden="true" />
+                {targetLabel}
+              </span>
+              <span className="text-text-tertiary" aria-hidden="true">/</span>
+              <span className="truncate" title={targetFolderLabel}>{targetFolderLabel}</span>
+            </div>
+
+            {result ? (
+              <Badge variant="outline" className="h-8 rounded-sm bg-surface px-3 text-sm text-foreground">
+                {docType === "paper" ? "医疗文献" : "通用文件"}
+              </Badge>
+            ) : (
+              <div className="inline-flex rounded-sm border border-border bg-surface-subtle p-0.5" role="group" aria-label="文件类型">
+                <button
+                  type="button"
+                  className={cn(
+                    "rounded-[6px] px-4 py-2 text-sm font-medium transition-colors",
+                    docType === "other" ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  )}
+                  onClick={() => setDocType("other")}
+                  disabled={uploading}
+                  aria-pressed={docType === "other"}
+                >
+                  通用文件
+                </button>
+                <button
+                  type="button"
+                  className={cn(
+                    "rounded-[6px] px-4 py-2 text-sm font-medium transition-colors",
+                    docType === "paper" ? "bg-surface text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  )}
+                  onClick={() => setDocType("paper")}
+                  disabled={uploading}
+                  aria-pressed={docType === "paper"}
+                >
+                  医疗文献
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Doc type selector */}
-          <div>
-            <strong className="text-caption">文件类型：</strong>
-            <div className="inline-flex border rounded-lg overflow-hidden ml-2">
-              <button
+          <div
+            aria-disabled={uploading}
+            className={cn(
+              "mt-6 flex min-h-20 flex-col items-stretch justify-between gap-3 rounded-md border border-dashed border-border px-5 py-4 transition-colors sm:flex-row sm:items-center sm:gap-4 sm:px-6",
+              uploading ? "opacity-60" : "hover:border-primary/60 hover:bg-primary/[0.025]",
+              dragActive && !uploading && "border-primary bg-primary/[0.045]",
+            )}
+            onDragEnter={(event) => { event.preventDefault(); if (!uploading) setDragActive(true); }}
+            onDragOver={(event) => event.preventDefault()}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragActive(false);
+            }}
+            onDrop={handleDrop}
+          >
+            <div className="flex min-w-0 flex-1 items-center justify-center gap-3 text-center text-base text-muted-foreground sm:justify-start sm:text-left">
+              <Upload className="size-5 shrink-0" aria-hidden="true" />
+              <span>拖放文件到此处</span>
+            </div>
+            <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row">
+              <Button
                 type="button"
-                className={cn(
-                  "px-3 py-1.5 text-caption-light transition-colors",
-                  docType === "other"
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-background hover:bg-secondary"
-                )}
-                onClick={() => setDocType("other")}
+                size="lg"
+                className="w-full sm:w-auto"
                 disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
               >
-                通用文件
-              </button>
-              <button
+                <Upload className="size-4" aria-hidden="true" />
+                选择文件
+              </Button>
+              <Button
                 type="button"
-                className={cn(
-                  "px-3 py-1.5 text-caption-light border-l transition-colors",
-                  docType === "paper"
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-background hover:bg-secondary"
-                )}
-                onClick={() => setDocType("paper")}
+                variant="outline"
+                size="lg"
+                className="w-full bg-surface sm:w-auto"
                 disabled={uploading}
+                onClick={() => folderInputRef.current?.click()}
               >
-                医疗文献
-              </button>
+                <FolderOpen className="size-4" aria-hidden="true" />
+                选择文件夹（仅目录）
+              </Button>
             </div>
           </div>
 
-          {/* Upload buttons */}
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-            >
-              <Upload className="mr-2 h-4 w-4" />
-              选择文件
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => folderInputRef.current?.click()}
-              disabled={uploading}
-            >
-              <FolderOpen className="mr-2 h-4 w-4" />
-              选择文件夹
-            </Button>
-          </div>
-
-          {/* Hidden file inputs */}
           <input
             ref={fileInputRef}
             type="file"
             multiple
-            accept=".pdf,.doc,.docx,.rtf,.txt,.md,.csv,.tsv,.xlsx,.xls,.json,.jsonl,.xml,.html,.htm,.png,.jpg,.jpeg,.bmp,.tif,.tiff"
-            style={{ display: "none" }}
+            className="hidden"
             onChange={handleFileSelect}
           />
           <input
@@ -329,90 +583,58 @@ export default function UploadDialog({
             // @ts-expect-error webkitdirectory is not in standard types
             webkitdirectory=""
             multiple
-            style={{ display: "none" }}
+            className="hidden"
             onChange={handleFolderSelect}
           />
 
-          {/* Upload progress */}
-          {uploading && (
-            <div>
-              <div className="flex justify-between text-caption-light text-muted-foreground mb-1">
-                <span>上传进度</span>
-                <span>{progress.done} / {progress.total}</span>
-              </div>
-              <div className="h-2 bg-secondary rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-primary transition-all"
-                  style={{ width: `${progressPercent}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Results */}
-          {result && (
-            <div className="max-h-[300px] overflow-auto">
-              <div className="flex flex-wrap gap-1 mb-2">
-                <Badge variant="success">
-                  成功 {result.summary.accepted ?? result.summary.uploaded}
-                </Badge>
-                {(result.summary.deduped ?? 0) > 0 && (
-                  <Badge variant="secondary">
-                    已存在 {result.summary.deduped}
-                  </Badge>
-                )}
-                {result.summary.skipped_duplicate > 0 && (
-                  <Badge variant="warning">
-                    重复跳过 {result.summary.skipped_duplicate}
-                  </Badge>
-                )}
-                {result.summary.skipped_unsupported > 0 && (
-                  <Badge variant="secondary">
-                    不支持 {result.summary.skipped_unsupported}
-                  </Badge>
-                )}
-                {result.summary.failed > 0 && (
-                  <Badge variant="danger">
-                    失败 {result.summary.failed}
-                  </Badge>
-                )}
+          {queueRows.length > 0 ? (
+            <section className="mt-7" aria-labelledby="upload-queue-title">
+              <div className="flex items-baseline gap-3">
+                <h3 id="upload-queue-title" className="text-lg font-semibold text-foreground">处理队列</h3>
+                <span className="text-base text-muted-foreground">{queueRows.length} 个文件</span>
               </div>
 
-              {allFilesRef.current.length > 0 && (
-                <div className="mb-2">
-                  <strong className="text-caption">成功文件：</strong>
-	                  {allFilesRef.current.map((f, i) => (
-	                    <div key={i} className="text-badge text-success-fg">
-	                      {f._relative_path || f.original_name}{f.dedup_hit ? "（已存在）" : ""}
-	                    </div>
-	                  ))}
-                </div>
-              )}
+              <div className="mt-4 hidden grid-cols-[minmax(0,1.4fr)_110px_minmax(260px,1fr)] gap-6 border-b border-faint px-1 pb-3 text-sm text-muted-foreground sm:grid">
+                <span>文件名称</span>
+                <span>大小</span>
+                <span>状态</span>
+              </div>
 
-              {result.skipped.length > 0 && (
-                <div className="mb-2">
-                  <strong className="text-caption">跳过文件：</strong>
-                  {result.skipped.map((s, i) => (
-                    <div key={i} className="text-badge text-muted-foreground">
-                      {s.relative_path || s.original_name} — {s.reason === "skipped_duplicate" ? "重复" : s.reason === "skipped_unsupported" ? "不支持" : "空文件"}
+              <div className="divide-y divide-border-faint">
+                {queueRows.map((row) => (
+                  <div
+                    key={row.key}
+                    className="grid gap-3 px-1 py-5 sm:grid-cols-[minmax(0,1.4fr)_110px_minmax(260px,1fr)] sm:items-start sm:gap-6"
+                    data-testid="upload-queue-row"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="flex size-11 shrink-0 items-center justify-center rounded-sm bg-danger-bg text-danger-fg">
+                        <FileText className="size-6" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 truncate text-base font-medium text-foreground" title={row.name}>{row.name}</span>
                     </div>
-                  ))}
-                </div>
-              )}
-
-              {result.failed.length > 0 && (
-                <div>
-                  <strong className="text-caption">失败文件：</strong>
-                  {result.failed.map((f, i) => (
-                    <div key={i} className="text-badge text-danger-fg">
-                      {f.relative_path || f.original_name} — {f.reason}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                    <span className="pl-[56px] text-base tabular-nums text-muted-foreground sm:pl-0 sm:pt-2">{formatBytes(row.size)}</span>
+                    <QueueStatus row={row} />
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : (
+            <p className="mt-5 text-sm leading-6 text-muted-foreground">
+              单个文件最大 100MB，单批最多 20 个文件；原文件保存后即可关闭窗口。
+            </p>
           )}
         </div>
+
+        {queueRows.length > 0 ? (
+          <div className="flex shrink-0 flex-col-reverse gap-3 border-t border-faint px-8 py-5 sm:flex-row sm:justify-end sm:px-10">
+            <Button type="button" size="lg" variant="outline" className="bg-surface" onClick={resetBatch} disabled={uploading}>
+              <Upload className="size-4" aria-hidden="true" />
+              继续上传
+            </Button>
+            <Button type="button" size="lg" onClick={handleClose}>关闭窗口</Button>
+          </div>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

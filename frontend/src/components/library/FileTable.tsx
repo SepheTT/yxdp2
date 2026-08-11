@@ -42,6 +42,8 @@ import {
   type LibraryDocumentKnowledgeCell,
 } from "@/lib/library-document-knowledge-column";
 import { getFileAvailabilityLabel } from "@/components/library/storage-status";
+import { ingestStageBadge, resolveAvailabilityState } from "@/lib/document-availability";
+import { statusBadgeVariant } from "@/lib/badge-styles";
 
 type FileTableProps = {
   category?: LibraryFileCategory;
@@ -65,6 +67,10 @@ type FileTableProps = {
    * handed to the page so the 管理 badge does not need a second workbench scan.
    */
   onDocumentTaskActivity?: (activity: DocumentTargetActivitySummary | null) => void;
+};
+
+type FileLoadOptions = {
+  background?: boolean;
 };
 
 function formatBytes(bytes: number): string {
@@ -176,7 +182,7 @@ export default function FileTable({
   const [projections, setProjections] = useState<Record<string, LibraryDocumentProjection>>({});
   const [projectionLoading, setProjectionLoading] = useState(false);
   const [projectionFailed, setProjectionFailed] = useState(false);
-  // Incremented once per completed file load. It is what makes the projection
+  // Incremented once per completed foreground file load. It is what makes the projection
   // follow the file list exactly: no request before the first page exists (which
   // would scan the workbench twice per page load), and one request when the user
   // presses 刷新 even though the document ids did not change.
@@ -186,8 +192,9 @@ export default function FileTable({
     setSearchText(initialSearchText ?? "");
   }, [initialSearchText]);
 
-  const loadFiles = useCallback(async () => {
-    setLoading(true);
+  const loadFiles = useCallback(async (options: FileLoadOptions = {}) => {
+    const background = options.background === true;
+    if (!background) setLoading(true);
     try {
       const query: LibraryFileQuery = {
         category,
@@ -222,16 +229,35 @@ export default function FileTable({
       setFiles(res.items);
       setTotal(res.total);
     } catch (err: any) {
-      toast.error(err?.status === 403 ? "没有权限查看此文件夹的内容" : "加载文件列表失败");
+      if (!background) {
+        toast.error(err?.status === 403 ? "没有权限查看此文件夹的内容" : "加载文件列表失败");
+      }
     } finally {
-      setLoading(false);
-      setFileLoadToken((token) => token + 1);
+      if (!background) {
+        setLoading(false);
+        setFileLoadToken((token) => token + 1);
+      }
     }
   }, [page, pageSize, category, folderId, scope, searchText, lifecycleFilter, storageStatusFilter, indexFilter, docTypeFilter, documentKnowledgeFilter, refreshKey]);
 
   useEffect(() => {
     void loadFiles();
   }, [loadFiles]);
+
+  // A successful upload response means "original saved + ingest queued", not
+  // "document ready". While this page contains an in-flight ingest, refresh
+  // the existing list projection so the row advances to its terminal result
+  // without requiring a manual reload.
+  const hasProcessingFiles = files.some(
+    (file) => Boolean(file.doc_id) && resolveAvailabilityState(file) === "processing",
+  );
+  useEffect(() => {
+    if (!hasProcessingFiles) return;
+    const timer = window.setTimeout(() => {
+      void loadFiles({ background: true });
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [hasProcessingFiles, loadFiles, files]);
 
   // Reset page when filters change
   useEffect(() => {
@@ -388,14 +414,15 @@ export default function FileTable({
                   <TableHead>文件名</TableHead>
                   <TableHead className="w-[92px]">类型</TableHead>
                   <TableHead className="w-[80px]">大小</TableHead>
-                  <TableHead className="w-[86px] whitespace-nowrap">状态</TableHead>
+                  <TableHead className="w-[96px] whitespace-nowrap">处理状态</TableHead>
                   <TableHead className="w-[124px] whitespace-nowrap">文档知识</TableHead>
                   <TableHead className="w-[104px] whitespace-nowrap">时间</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {files.map((file) => {
-                  const availabilityLabel = getFileAvailabilityLabel(file);
+                  const sourceAvailability = getFileAvailabilityLabel(file);
+                  const ingestAvailability = file.doc_id ? ingestStageBadge(file) : null;
                   const documentId = file.document_knowledge_summary?.document_id || "";
                   const cell = resolveLibraryDocumentKnowledgeCell({
                     availability: file.document_knowledge_summary?.availability,
@@ -437,19 +464,28 @@ export default function FileTable({
                     </TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums">{formatBytes(file.file_size_bytes)}</TableCell>
                     <TableCell className="whitespace-nowrap">
-                      {/* One user-facing sentence about whether the file itself is
-                          usable. The raw lifecycle / index / storage tokens are
-                          not flattened into the row any more; they remain
-                          separate *filters*, and the detail panel's 更多元数据
-                          still carries every original value. */}
+                      {/* Upload completion and content readiness are different
+                          facts. Durable documents show the canonical ingest
+                          result; non-ingested attachments keep the source-file
+                          availability contract. Source failures remain visible
+                          below an ingest badge instead of being overwritten. */}
                       <Badge
-                        variant={availabilityLabel.tone}
+                        variant={ingestAvailability
+                          ? statusBadgeVariant(ingestAvailability.tone)
+                          : sourceAvailability.tone}
                         className="text-[11px] px-1.5 py-0 h-5"
                         data-testid="library-file-status"
-                        title={availabilityLabel.detail}
+                        title={ingestAvailability
+                          ? `原文件已上传；${ingestAvailability.label}`
+                          : sourceAvailability.detail}
                       >
-                        {availabilityLabel.label}
+                        {ingestAvailability?.label ?? sourceAvailability.label}
                       </Badge>
+                      {ingestAvailability && sourceAvailability.label !== "可用" ? (
+                        <div className="mt-1 text-[10px] text-danger-fg" data-testid="library-source-status">
+                          源文件{sourceAvailability.label}
+                        </div>
+                      ) : null}
                     </TableCell>
                     <TableCell>
                       <DocumentKnowledgeCell cell={cell} />

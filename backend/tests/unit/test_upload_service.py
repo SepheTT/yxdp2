@@ -1039,6 +1039,10 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         self.mock_pending.assert_not_called()
         self.mock_ingest.assert_not_called()
         self.mock_worker.assert_not_called()
+        self.mock_extract.assert_called_once_with(
+            unittest.mock.ANY,
+            pdf_mode="text_layer_only",
+        )
         attachment = resp.json()["data"]["files"][0]
         self.assertTrue(attachment["is_ready"])
         self.assertEqual(attachment["source_kind"], "temporary_chat_pdf")
