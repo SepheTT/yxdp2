@@ -296,7 +296,8 @@ def _attach_document_knowledge_summary(
 
 def _attach_latest_ingest_request_fields(conn, rows: list[dict[str, Any]]) -> None:
     """Batch-lookup each row's most recent ingest request and merge in
-    ``latest_ingest_request_status`` / ``latest_ingest_failure_code``.
+    ``latest_ingest_request_status`` / ``latest_ingest_stage`` /
+    ``latest_ingest_failure_code``.
 
     One query for the whole page (no N+1). This is how the API surfaces
     *why* a `deferred` document is deferred — shadow-mode / OCR-policy
@@ -311,7 +312,7 @@ def _attach_latest_ingest_request_fields(conn, rows: list[dict[str, Any]]) -> No
     latest_rows = fetch_all(
         conn,
         f"""SELECT DISTINCT ON (source_document_id)
-                   source_document_id, request_status, failure_code
+                   source_document_id, request_status, last_completed_stage, failure_code
               FROM document_ingest_requests
              WHERE source_document_id IN ({placeholders})
              ORDER BY source_document_id, created_at DESC, request_id DESC""",
@@ -328,6 +329,7 @@ def _attach_latest_ingest_request_fields(conn, rows: list[dict[str, Any]]) -> No
     for row in rows:
         latest = by_doc_id.get(str(row.get("doc_id") or ""))
         row["latest_ingest_request_status"] = (latest or {}).get("request_status")
+        row["latest_ingest_stage"] = (latest or {}).get("last_completed_stage")
         row["latest_ingest_failure_code"] = (latest or {}).get("failure_code")
 
 
@@ -447,10 +449,11 @@ def _serialize_library_file_row(row: dict[str, Any], *, include_probe: bool = Tr
         "parse_strategy": row.get("parse_strategy"),
         "is_searchable": bool(row.get("is_searchable")),
         # Batch-looked-up by doc_id (see _attach_latest_ingest_request_fields);
-        # absent unless the caller attached it. Lets the UI distinguish
-        # "verified, waiting on activation config" from a real parse failure
-        # without re-deriving it from cleared current_ingest_request_id.
+        # absent unless the caller attached it. Lets the UI show the active
+        # worker stage and distinguish "verified, waiting on activation config"
+        # from a real parse failure without depending on the current pointer.
         "latest_ingest_request_status": row.get("latest_ingest_request_status"),
+        "latest_ingest_stage": row.get("latest_ingest_stage"),
         "latest_ingest_failure_code": row.get("latest_ingest_failure_code"),
         # Phase 6: the UI distinguishes ready / warning / deferred from these two
         # fields alone. It must never re-derive them from `index_status`, whose

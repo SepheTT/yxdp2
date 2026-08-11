@@ -8247,8 +8247,9 @@ export type LibraryFile = {
   active_parse_run_id?: string | null;
   latest_parse_run_id?: string | null;
   has_newer_attempt?: boolean;
-  /** Most recent terminal ingest request for this doc, batch-looked-up by doc_id. */
+  /** Most recent ingest request for this doc, batch-looked-up by doc_id. */
   latest_ingest_request_status?: string | null;
+  latest_ingest_stage?: string | null;
   latest_ingest_failure_code?: string | null;
   graph_status: string | null;
   storage_backend?: "local" | "virtual" | "s3" | "oss" | "minio" | string | null;

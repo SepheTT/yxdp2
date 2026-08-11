@@ -20,6 +20,7 @@ import {
   canReprocessDocument,
   countByAvailability,
   hasNewerFailedAttempt,
+  ingestStageBadge,
   isActivationBlockedDeferred,
   resolveAvailabilityState,
   warningMessages,
@@ -42,6 +43,37 @@ function run() {
   );
   assert.equal(availabilityBadge({ availability_state: "ready_with_warnings" }).label, "可用（有降级）");
   assert.equal(availabilityBadge({ availability_state: "ready_with_warnings" }).tone, "warning");
+
+  // ── in-flight stage labels ─────────────────────────────────────────
+  assert.equal(
+    ingestStageBadge({
+      availability_state: "processing",
+      latest_ingest_request_status: "queued",
+      latest_ingest_stage: "request_created",
+    }).label,
+    "等待后台处理",
+  );
+  assert.equal(
+    ingestStageBadge({
+      availability_state: "processing",
+      latest_ingest_request_status: "running",
+      latest_ingest_stage: "request_created",
+    }).label,
+    "OCR / 解析中",
+  );
+  assert.equal(
+    ingestStageBadge({ availability_state: "processing", latest_ingest_stage: "ir_persisted" }).label,
+    "切片 / 索引中",
+  );
+  assert.equal(
+    ingestStageBadge({ availability_state: "processing", latest_ingest_stage: "verified" }).label,
+    "校验完成，正在启用",
+  );
+  assert.equal(
+    ingestStageBadge({ availability_state: "ready", latest_ingest_stage: "activated" }).label,
+    "已索引",
+    "terminal availability still wins over the stage ledger",
+  );
 
   // ── deferred is not "已索引" and not "处理中" ─────────────────────────
   const deferred = availabilityBadge({

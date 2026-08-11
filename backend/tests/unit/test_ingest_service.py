@@ -407,10 +407,10 @@ class TestStoreInlineContext(unittest.TestCase):
 
 
 class TestUploadFastPathFlow(unittest.TestCase):
-    """Test that upload triggers inline context extraction + storage."""
+    """Test the request-time extraction boundary for durable Library PDFs."""
 
     @patch("app.services.ingest_service._is_worker_alive", return_value=True)
-    @patch("app.api.v1.library.require_local_path", return_value=Path("/resolved/test.pdf"))
+    @patch("app.api.v1.library.require_local_path", return_value=Path("/resolved/test.docx"))
     @patch("app.api.v1.library.store_inline_context")
     @patch("app.api.v1.library.extract_inline_context", return_value="inline text")
     @patch("app.api.v1.library.enqueue_library_ingest", return_value="queued")
@@ -419,13 +419,13 @@ class TestUploadFastPathFlow(unittest.TestCase):
         "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
     })
     @patch("app.api.v1.library.save_uploaded_files", return_value=_mock_batch_result([{
-        "file_id": "f1", "original_name": "test.pdf", "stored_path": None,
-        "storage_backend": "local", "storage_key": "uploads/test.pdf",
+        "file_id": "f1", "original_name": "test.docx", "stored_path": None,
+        "storage_backend": "local", "storage_key": "uploads/test.docx",
         "file_sha256": "abc", "file_size_bytes": 1000,
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
     }]))
-    def test_fast_path_extracts_and_stores(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store, mock_require_path, _mock_worker_alive):
+    def test_library_pdf_skips_request_time_ocr(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store, mock_require_path, _mock_worker_alive):
         from fastapi.testclient import TestClient
         from app.api.deps import get_db, get_current_user
         from app.schemas.auth import CurrentUser
@@ -441,12 +441,11 @@ class TestUploadFastPathFlow(unittest.TestCase):
                 resp = client.post("/api/v1/library/files/upload", files=files)
 
                 self.assertEqual(resp.status_code, 200)
-                mock_require_path.assert_called_once()
-                mock_extract.assert_called_once_with(Path("/resolved/test.pdf"), pdf_mode="legacy")
-                # Verify store was called with file_id and extracted content
-                mock_store.assert_called_once_with(
-                    unittest.mock.ANY, file_id="f1", inline_context="inline text",
-                )
+                mock_require_path.assert_not_called()
+                mock_extract.assert_not_called()
+                mock_store.assert_not_called()
+                mock_pending.assert_called_once()
+                mock_ingest.assert_called_once_with(unittest.mock.ANY, doc_id="d1")
             finally:
                 app.dependency_overrides.clear()
 
@@ -466,7 +465,7 @@ class TestUploadFastPathFlow(unittest.TestCase):
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
     }]))
-    def test_empty_context_not_stored(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store, mock_require_path, _mock_worker_alive):
+    def test_library_non_pdf_skips_request_time_extraction(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store, mock_require_path, _mock_worker_alive):
         from fastapi.testclient import TestClient
         from app.api.deps import get_db, get_current_user
         from app.schemas.auth import CurrentUser
@@ -478,13 +477,12 @@ class TestUploadFastPathFlow(unittest.TestCase):
             try:
                 client = TestClient(app)
                 import io
-                files = [("files", ("test.pdf", io.BytesIO(b"fake pdf"), "application/pdf"))]
+                files = [("files", ("test.docx", io.BytesIO(b"fake docx"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))]
                 resp = client.post("/api/v1/library/files/upload", files=files)
 
                 self.assertEqual(resp.status_code, 200)
-                mock_require_path.assert_called_once()
-                mock_extract.assert_called_once()
-                # store should NOT be called when extract returns empty
+                mock_require_path.assert_not_called()
+                mock_extract.assert_not_called()
                 mock_store.assert_not_called()
             finally:
                 app.dependency_overrides.clear()
@@ -703,7 +701,7 @@ class TestLegacyFilesEndpointNoIngest(unittest.TestCase):
 
 
 class TestChatUsesLibraryUpload(unittest.TestCase):
-    """Chat uploads should go through /library/files/upload, not /files."""
+    """Keep Chat's temporary PDF fast path separate from Library ingest."""
 
     @patch("app.services.ingest_service._is_worker_alive", return_value=True)
     @patch("app.api.v1.library.require_local_path", return_value=Path("/resolved/doc.pdf"))
@@ -726,8 +724,8 @@ class TestChatUsesLibraryUpload(unittest.TestCase):
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
     }]))
-    def test_library_upload_has_full_pipeline(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store, mock_require_path, _mock_worker_alive):
-        """Library upload (used by chat) creates placeholder + ingest + inline_context."""
+    def test_chat_pdf_uses_text_layer_without_library_ingest(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store, mock_require_path, _mock_worker_alive):
+        """Chat PDF extracts fast text but never creates a durable ingest job."""
         from fastapi.testclient import TestClient
         from app.api.deps import get_db, get_current_user
         from app.schemas.auth import CurrentUser
@@ -740,16 +738,18 @@ class TestChatUsesLibraryUpload(unittest.TestCase):
                 client = TestClient(app)
                 import io
                 files = [("files", ("doc.pdf", io.BytesIO(b"pdf"), "application/pdf"))]
-                resp = client.post("/api/v1/library/files/upload", files=files)
+                resp = client.post(
+                    "/api/v1/library/files/upload",
+                    files=files,
+                    data={"upload_origin": "chat"},
+                )
 
                 self.assertEqual(resp.status_code, 200)
                 mock_require_path.assert_called_once()
-                mock_extract.assert_called_once_with(Path("/resolved/doc.pdf"), pdf_mode="legacy")
+                mock_extract.assert_called_once_with(Path("/resolved/doc.pdf"), pdf_mode="text_layer_only")
                 mock_store.assert_called_once()
-                mock_pending.assert_called_once()
-                mock_ingest.assert_called_once_with(
-                    unittest.mock.ANY, doc_id="d1",
-                )
+                mock_pending.assert_not_called()
+                mock_ingest.assert_not_called()
             finally:
                 app.dependency_overrides.clear()
 

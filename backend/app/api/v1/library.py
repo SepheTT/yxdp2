@@ -532,13 +532,16 @@ def upload_library_files(
                 raise HTTPException(status_code=400, detail=msg)
             raise
 
-    # Fast path: extract inline context immediately.
-    # Chat PDF uses text_layer_only (PyMuPDF, <1s) for its whole temporary
-    # attachment lifecycle; only non-Chat library files continue to async
-    # canonical ingest below.
+    # Request-time extraction belongs only to temporary Chat attachments. A
+    # durable Library upload ends after the original file is saved and the
+    # canonical ingest request is queued; OCR, parsing, chunking and indexing
+    # all run in the worker. Keeping even "fast" non-PDF extraction here would
+    # blur that boundary and let document size stall the upload response again.
     # Commit after each file so results survive even if client disconnects.
     chat_pdf_fast_status: dict[str, dict[str, Any]] = {}
     for rec in result.uploaded:
+        if not is_chat_upload:
+            continue
         file_name = str(
             rec.get("original_name")
             or rec.get("storage_key")
@@ -569,8 +572,8 @@ def upload_library_files(
     # Create placeholder kb_documents and enqueue async ingest.
     # Chat uploads stay session-only: no kb_documents row, no ingest queue task,
     # no durable OCR/MinerU parse — they only ever get the inline text extracted
-    # above. Library PDFs get their MinerU default from create_pending_kb_document
-    # itself (see resolve_library_pdf_default_strategy).
+    # above. Durable Library documents get their canonical strategy from
+    # create_pending_kb_document itself.
     from app.services.kb_service import IngestEnqueueError
     enqueue_failed: list[dict] = []
     enqueue_failed_file_ids: set[str] = set()

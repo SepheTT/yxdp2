@@ -526,11 +526,13 @@ class TestListLibraryFiles(unittest.TestCase):
             {
                 "source_document_id": "d1",
                 "request_status": "partial",
+                "last_completed_stage": "verified",
                 "failure_code": "shadow_mode_no_activation",
             },
             {
                 "source_document_id": "d2",
                 "request_status": "success",
+                "last_completed_stage": "activated",
                 "failure_code": None,
             },
         ]
@@ -538,8 +540,11 @@ class TestListLibraryFiles(unittest.TestCase):
         _attach_latest_ingest_request_fields(_mock_conn(), rows)
 
         self.assertEqual(rows[0]["latest_ingest_request_status"], "partial")
+        self.assertEqual(rows[0]["latest_ingest_stage"], "verified")
         self.assertEqual(rows[0]["latest_ingest_failure_code"], "shadow_mode_no_activation")
         self.assertEqual(rows[1]["latest_ingest_request_status"], "success")
+        self.assertEqual(rows[1]["latest_ingest_stage"], "activated")
+        self.assertIsNone(rows[2]["latest_ingest_stage"])
         self.assertIsNone(rows[2]["latest_ingest_failure_code"])
         query = mock_all.call_args.args[1]
         self.assertIn("DISTINCT ON (source_document_id)", query)

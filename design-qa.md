@@ -251,3 +251,74 @@ final result: passed
 - None identified from the implementation-only captures.
 
 final result: blocked
+
+---
+
+# 资料库上传弹窗 Design QA（2026-08-11）
+
+**Source visual truth**
+
+- `/Users/ryan/.codex/generated_images/019ff0e6-4ebe-75c1-aa5e-e07d22768c39/exec-c943327b-d1e8-4ee0-a3ee-07658e7fd30a.png`
+
+**Implementation evidence**
+
+- Desktop processing state: `tasks/ui-qa/library-upload-dialog-2026-08-11-final-processing.png`
+- Same-input comparison: `tasks/ui-qa/library-upload-dialog-2026-08-11-final-comparison.png`
+- Final narrow-screen state: `tasks/ui-qa/library-upload-dialog-2026-08-11-mobile-v2.png`
+
+**Capture normalization**
+
+- Desktop CSS viewport and implementation pixels: `1300 × 867`, light theme, authenticated local `/library`.
+- Source pixels: `1536 × 1024`; aspect-preserving normalization to `1300 × 867` is stored at `tasks/ui-qa/library-upload-dialog-2026-08-11-source-normalized.png`.
+- Combined comparison pixels: `2600 × 867`; source is left and browser-rendered implementation is right.
+- Source state is one uploaded PDF in `OCR / 解析中`; implementation captures a real uploaded PDF in the same non-terminal processing bucket at `等待后台处理`. The live presenter subsequently advanced without reload and reached a terminal failure for that deliberately synthetic repeated-page fixture. The state-label difference is real runtime data, not a layout substitution.
+
+**Full-view comparison evidence**
+
+- The implementation preserves the selected hierarchy: upload title and background-processing summary, compact target/type context, one lightweight add-more surface, one three-column processing queue, and a separated two-action footer.
+- It removes the old duplicated success badge, long explanatory paragraph, repeated file heading, determinate parsing percentage, row-level cancel action, and misleading `完成` button.
+- The final desktop modal uses the same large, calm footprint as the selected visual while retaining the real `/library` shell beneath the standard blurred dialog overlay.
+
+**Focused region comparison evidence**
+
+- The queue row and footer are legible at native `1300 × 867` inside the combined image; a separate crop was not needed because the source and implementation are component-only and every label remains readable at the normalized size.
+- A separate `390 × 844` browser capture verifies the compact context controls and both file actions. The final document has `scrollWidth == innerWidth == 390`; the dialog measures `362 px` wide and remains fully inside the viewport.
+
+**Required fidelity surfaces**
+
+- Fonts and typography: the implementation uses the existing yxdp2 Chinese/system font stack with the selected title/body/status hierarchy. No clipping, collision, or unreadable helper copy remains.
+- Spacing and layout rhythm: header, context, drop surface, queue and footer are separated by spacing and hairlines instead of nested cards. The final `1040 px` desktop width and `600 px` processing-state minimum height close the initial scale/density mismatch.
+- Colors and visual tokens: porcelain white surfaces, ink foreground, cobalt active state, teal success state, muted blue-gray text and faint satin borders all use existing product tokens.
+- Image quality and asset fidelity: the target has no photographic or illustrative assets. The implementation uses the product's existing Lucide icon family; no handcrafted SVG, CSS drawing, emoji, gradient, or placeholder asset was introduced.
+- Copy and content: `关闭窗口` accurately describes the action while background work continues; status labels come from the canonical ingest ledger and never expose a fabricated percentage.
+- Accessibility and interaction: file/type controls are semantic buttons, the drop surface uses two sibling actions rather than nested interactive elements, the dialog has a real description, and focus/disabled states remain visible.
+
+**Primary interactions and runtime checks**
+
+- Switched the document type to `医疗文献`, opened the native file chooser and uploaded real de-identified fixture PDFs.
+- Verified the queue states `正在上传`, `等待后台处理`, a later canonical stage, and terminal handling without reloading the dialog.
+- Verified `继续上传`, `关闭窗口`, and close-while-uploading through browser and DOM tests; closing never cancels the request or worker.
+- Verified the final `390 × 844` narrow-screen layout with no horizontal overflow and fully visible `选择文件` / `选择文件夹` actions.
+- Browser console errors after upload, polling, close and responsive checks: zero.
+- Both temporary live-upload records were soft-deleted through the product API after validation; the generated multi-page fixture was moved to Trash.
+
+**Findings**
+
+- No actionable P0/P1/P2 visual, copy, accessibility, responsive, or interaction findings remain.
+- [P3] The implementation uses the existing outline `FileText` icon instead of the illustrative mock's solid red PDF glyph. This intentionally preserves the product icon family and does not affect file recognition.
+
+**Comparison history**
+
+1. First desktop comparison found a P2: the `760 px` modal and smaller typography made the implementation materially denser than the selected visual. Fix: expanded the processing modal to `1040 px`, added a `600 px` processing-state minimum height, and increased title, body, row and footer rhythm. The post-fix combined comparison shows equivalent information hierarchy and comparable modal scale.
+2. First `390 × 844` pass found a P2: the horizontal folder action truncated the visible `选择文件` call to action. Fix: stacked the two actions on narrow screens and then separated them into semantic sibling buttons. The final narrow-screen capture shows both complete labels with zero horizontal overflow.
+3. Post-fix component tests, browser interactions, console check and production build found no remaining P0/P1/P2 issue.
+
+**Implementation checklist**
+
+- [x] Same-size source/implementation comparison.
+- [x] Real upload and canonical-stage polling.
+- [x] Close and continue-upload interactions.
+- [x] Narrow-screen overflow and action-label check.
+- [x] Console error check and post-fix recapture.
+
+final result: passed

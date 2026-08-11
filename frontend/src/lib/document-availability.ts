@@ -41,9 +41,10 @@ export type DocumentIngestLike = {
   active_parse_run_id?: string | null;
   latest_parse_run_id?: string | null;
   has_newer_attempt?: boolean | null;
-  /** Most recent terminal ingest request's failure code, batch-looked-up by doc_id. */
+  /** Most recent ingest request's failure code, batch-looked-up by doc_id. */
   latest_ingest_failure_code?: string | null;
   latest_ingest_request_status?: string | null;
+  latest_ingest_stage?: string | null;
   parse_strategy?: string | null;
 };
 
@@ -154,6 +155,40 @@ export function availabilityBadge(
     default:
       return { state, label: "处理中", tone: "processing" };
   }
+}
+
+/**
+ * Refine the broad processing bucket with the canonical ingest ledger. The
+ * stage is display-only: terminal safety and readiness still come exclusively
+ * from `availability_state` via `availabilityBadge()`.
+ */
+export function ingestStageBadge(
+  doc: DocumentIngestLike | null | undefined,
+): AvailabilityBadge {
+  const availability = availabilityBadge(doc);
+  if (availability.state !== "processing") return availability;
+
+  const requestStatus = String(doc?.latest_ingest_request_status ?? "").trim();
+  const stage = String(doc?.latest_ingest_stage ?? "").trim();
+  if (!stage || stage === "request_created") {
+    return {
+      ...availability,
+      label: requestStatus === "running" ? "OCR / 解析中" : "等待后台处理",
+    };
+  }
+  if (stage === "parser_completed") {
+    return { ...availability, label: "文档结构化中" };
+  }
+  if (stage === "ir_persisted" || stage === "local_projected") {
+    return { ...availability, label: "切片 / 索引中" };
+  }
+  if (stage === "pg_staged" || stage === "qdrant_staged" || stage === "graph_staged") {
+    return { ...availability, label: "索引校验中" };
+  }
+  if (stage === "verified") {
+    return { ...availability, label: "校验完成，正在启用" };
+  }
+  return availability;
 }
 
 /**
