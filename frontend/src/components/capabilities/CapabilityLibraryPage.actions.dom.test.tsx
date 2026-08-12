@@ -143,7 +143,9 @@ const EXPECTED_ITEMS: [string, string][] = [
 async function run() {
   const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
   const { CapabilityLibraryPage } = await import("./CapabilityLibraryPage");
-  const { SidebarProvider } = await import("../ui/sidebar");
+  // Match Header's alias import exactly so tsx cannot instantiate a second
+  // SidebarContext under a separate relative module identity in clean CI.
+  const { SidebarProvider } = await import("@/components/ui/sidebar");
 
   async function mount(role: string, productRegistryEnabled: boolean) {
     currentRole = role;
