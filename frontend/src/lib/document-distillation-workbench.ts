@@ -519,12 +519,19 @@ export function getDocumentKnowledgeFileAction(input: {
         hint: "无法确认这次处理的状态，请先在任务列表中核对后再决定是否恢复。",
       };
     }
+    // Reached only when a *content-hash* candidate matched on authority alone —
+    // never from the 资料库 references projection, which passes no authority at
+    // all. The document it points at was not proven to come from this file, so
+    // both creating and recovering would be a guess: one risks a second
+    // document, the other rebuilds a stranger's 原文. It fails closed into the
+    // same 核对 path as the other unproven identities.
     case "identity_only_orphan":
       return {
-        label: "恢复文档知识",
-        kind: "recover",
+        label: "需要核对关联",
+        kind: "inspect",
         disabled: false,
-        hint: "已存在同一份文档知识但缺少处理记录，将在原文档上重新解析。",
+        href: "/document-distillation",
+        hint: "已有内容相同的文档知识，但它与这份文件的关联尚未证明，请先前往列表核对。",
       };
     case "identity_unproven":
       return {
@@ -564,16 +571,29 @@ export function getDocumentKnowledgeFileAction(input: {
  *
  * Recovery is two different actions, not one. A file whose document still has an
  * exact, retryable run must re-run *that* run through the document-scoped retry
- * endpoint; opening the "建立文档知识" intake dialog there describes creating a
- * document that already exists. Only the cases with no run to retry
- * (`no_run_artifact`, `identity_only_orphan`) belong in intake, whose job is to
- * make sure the file's canonical source ingest exists and stays wired to the
- * original document.
+ * endpoint; opening a creation form there describes creating a document that
+ * already exists. Only the case with no run to retry (`no_run_artifact`) rebuilds
+ * the 原文 through the file-scoped intake, whose job is to make sure the file's
+ * canonical source ingest exists and stays wired to the *original* document.
+ *
+ * Creation and recovery are therefore separate outcomes, not one `intake` value:
+ * the old shared value made "ask the user for a title" and "recover the document
+ * that already exists" indistinguishable at the call site, which is exactly how a
+ * recovery ends up rendering a 建立 form.
  */
 export type DocumentKnowledgeNavigation =
+  /** Open the existing document. */
   | { kind: "open"; documentId: string }
+  /** Re-run the document's own exact run through the document-scoped endpoint. */
   | { kind: "retry_run"; documentId: string }
-  | { kind: "intake" }
+  /**
+   * Rebuild the 原文 of a document that already exists, through the file-scoped
+   * idempotent intake. `documentId` is the one the response must come back with;
+   * it is a verification target, never a request field the client aims.
+   */
+  | { kind: "recover_file_source"; documentId: string }
+  /** First-time creation: the only case that may ask the user for metadata. */
+  | { kind: "create_metadata" }
   | { kind: "inspect"; href: string };
 
 export type DocumentKnowledgeNavigationContext = {
@@ -597,21 +617,35 @@ export function resolveDocumentKnowledgeNavigation(
   if (action.kind === "open" && documentId) {
     return { kind: "open", documentId };
   }
-  if (
-    action.kind === "recover"
-    && status === "recoverable_run"
-    && documentId
-    && runId
-    && DOCUMENT_KNOWLEDGE_RETRYABLE_RUN_STATES.has(String(runState ?? ""))
-  ) {
-    // Only the document id is submitted; the backend re-resolves and re-verifies
-    // the document's own exact run, so a client can never aim this elsewhere.
-    return { kind: "retry_run", documentId };
+  if (action.kind === "recover") {
+    // Recovery without a document to recover onto is not recovery. Falling back
+    // to creation here is how "恢复" quietly creates a second document.
+    if (status !== "recoverable_run" || !documentId) {
+      return { kind: "inspect", href: "/document-distillation" };
+    }
+    if (runId && DOCUMENT_KNOWLEDGE_RETRYABLE_RUN_STATES.has(String(runState ?? ""))) {
+      // Only the document id is submitted; the backend re-resolves and re-verifies
+      // the document's own exact run, so a client can never aim this elsewhere.
+      return { kind: "retry_run", documentId };
+    }
+    if (String(runState ?? "") === DOCUMENT_KNOWLEDGE_NO_RUN_ARTIFACT_STATE) {
+      // The one state with nothing to retry: the file-scoped intake rebuilds the
+      // 原文 on the document that already exists. The id travels only as the
+      // value the response has to come back with.
+      return { kind: "recover_file_source", documentId };
+    }
+    // A run state that claims a retryable run but carries no run id describes a
+    // run this client cannot address. Sending it through the file-scoped intake
+    // would hand the decision to the backend's own resolution of "what should
+    // happen to this file", which is a guess dressed as a recovery.
+    return { kind: "inspect", href: "/document-distillation" };
   }
-  // create, `no_run_artifact` recovery, identity-only orphan recovery, and any
-  // open with nothing to open: all of these go through intake, which owns the
-  // file-scoped idempotent path.
-  return { kind: "intake" };
+  if (action.kind === "create") {
+    return { kind: "create_metadata" };
+  }
+  // An `open` with nothing to open, or any action kind this mapping does not
+  // know: send the user to check rather than guess at creating or recovering.
+  return { kind: "inspect", href: "/document-distillation" };
 }
 
 export type DocumentSourceRunPending = {

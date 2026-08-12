@@ -11105,36 +11105,95 @@ export async function createDocumentDistillationIntake(payload: {
   return requestFormData("/document-distillation/intakes", form);
 }
 
-/**
- * Establish 文档知识 on a file that already lives in 资料库.
- *
- * Reuses the existing file_id — no re-upload, no second files row. There is
- * deliberately no `document_id`: adding a new version of an existing document
- * stays in the document workbench, so the library entry cannot re-point a
- * document at a different file.
- */
-export async function createDocumentKnowledgeFromLibraryFile(
-  fileId: string,
-  payload: {
-    source_title: string;
-    source_doc_type: string;
-    source_authority: string;
-    source_clearance: "cleared" | "local_only";
-    parse_strategy: "fast" | "vlm_ocr" | "force_vlm_ocr" | "mineru_table_first";
-    ocr_transmission_authorized: boolean;
-  },
-): Promise<{
+export type LibraryFileIntakeResult = {
   document_id: string;
   run_id: string | null;
   stage: string;
   next_action: string;
   reused_existing_document: boolean;
   recovery_action?: string;
-}> {
+};
+
+/**
+ * Fields the library-file endpoint still accepts but this entry point does not
+ * let the user choose.
+ *
+ * `source_doc_type` is not consumed when the canonical path creates the
+ * workbench document; `source_clearance` only ever rejects `blocked`, which this
+ * UI never offers; `parse_strategy` / `ocr_transmission_authorized` feed the
+ * intake-time parse-plan pre-check only — the canonical ingest's real strategy
+ * belongs to the file's existing 资料库 record or the system default. They are
+ * kept in one place so no component or page can drift into implying the user
+ * chose them. Narrowing the request DTO itself is deliberately Later.
+ */
+const LIBRARY_FILE_INTAKE_COMPAT = {
+  source_doc_type: "other",
+  source_clearance: "local_only",
+  parse_strategy: "fast",
+  ocr_transmission_authorized: false,
+} as const;
+
+/**
+ * Establish 文档知识 on a file that already lives in 资料库, for the first time.
+ *
+ * Reuses the existing file_id — no re-upload, no second files row. There is
+ * deliberately no `document_id`: adding a new version of an existing document
+ * stays in the document workbench, so the library entry cannot re-point a
+ * document at a different file. Only the two values that cannot be safely
+ * deferred are exposed: the title and the source authority, both of which enter
+ * the new document's identity.
+ */
+export async function createDocumentKnowledgeFromLibraryFile(
+  fileId: string,
+  payload: { source_title: string; source_authority: string },
+): Promise<LibraryFileIntakeResult> {
   return requestJson(
     `/document-distillation/library-files/${encodeURIComponent(fileId)}/intake`,
-    { method: "POST", body: JSON.stringify(payload) },
+    {
+      method: "POST",
+      body: JSON.stringify({
+        source_title: payload.source_title,
+        source_authority: payload.source_authority,
+        ...LIBRARY_FILE_INTAKE_COMPAT,
+      }),
+    },
   );
+}
+
+/**
+ * Recover a 文档知识 whose run left no artefact to retry, on the *original*
+ * document.
+ *
+ * Same idempotent file-scoped endpoint, different action: nothing is being
+ * created, so nothing is asked of the user. The exact binding this file already
+ * has decides the outcome server-side — `source_authority` is only consulted
+ * when there is no exact binding, so the compat `unknown` cannot move an
+ * exactly-bound file onto another document, and the compat title is never
+ * written on the recovery branch.
+ *
+ * The response is verified rather than trusted: a reply that is not the same
+ * document, or not marked as reused, means the click created something instead
+ * of recovering it, and the caller must not navigate to it.
+ */
+export async function recoverDocumentKnowledgeFromLibraryFile(
+  fileId: string,
+  payload: { original_name: string; expected_document_id: string },
+): Promise<LibraryFileIntakeResult> {
+  const result = await requestJson<LibraryFileIntakeResult>(
+    `/document-distillation/library-files/${encodeURIComponent(fileId)}/intake`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        source_title: payload.original_name,
+        source_authority: "unknown",
+        ...LIBRARY_FILE_INTAKE_COMPAT,
+      }),
+    },
+  );
+  if (!result.reused_existing_document || result.document_id !== payload.expected_document_id) {
+    throw new Error("恢复没有落回原来的文档知识，已停止跳转，请刷新后在文档知识任务中核对。");
+  }
+  return result;
 }
 
 export async function registerDocumentDistillationRun(runId: string, documentId?: string): Promise<{ document: DistilledDocument }> {
