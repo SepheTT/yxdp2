@@ -78,11 +78,19 @@ type FileDetailPanelProps = {
   category?: string;
   onClose: () => void;
   onFileChanged: () => void;
-  /** Owner of the 文档知识 flow: create dialog, open, recover, or inspect. */
+  /** Owner of the 文档知识 flow: create form, open, file-scoped recover, or inspect. */
   onOpenDocumentKnowledge?: (
     action: DocumentKnowledgeFileAction,
     refs: FileReferences | null,
   ) => void;
+  /**
+   * A file-scoped 原文 recovery the page submitted *for this file*. The page owns
+   * that request because it also owns the navigation it ends in; the panel only
+   * has to stop offering the action again while it is in flight.
+   */
+  documentKnowledgeRecoveryBusy?: boolean;
+  /** That recovery's failure, kept on the file it was submitted for. */
+  documentKnowledgeRecoveryError?: string | null;
   /** 问答 on this document's 原文. Only offered while the knowledge can answer. */
   onAskDocument?: (documentId: string) => void;
   /** 按目标整理: the single-document workbench with a one-shot new-target intent. */
@@ -138,6 +146,8 @@ export default function FileDetailPanel({
   onClose,
   onFileChanged,
   onOpenDocumentKnowledge,
+  documentKnowledgeRecoveryBusy = false,
+  documentKnowledgeRecoveryError = null,
   onAskDocument,
   onOrganizeByTarget,
   askDocumentBusy = false,
@@ -405,8 +415,8 @@ export default function FileDetailPanel({
       void handleRetryDocumentSourceRun(navigation.documentId);
       return;
     }
-    // open / inspect / intake stay with the page, which owns routing and the
-    // existing-file intake dialog.
+    // open / inspect / create / file-scoped recover stay with the page, which
+    // owns routing, the 资料库 creation form and the recovery request.
     onOpenDocumentKnowledge?.(action, refs);
   }
 
@@ -527,7 +537,9 @@ export default function FileDetailPanel({
   // still converging: repeated `recoverable_run/needs_verification` reads are the
   // normal waiting state, not an invitation to submit again.
   const documentKnowledgeActionBusy =
-    actionLoading === "document-source-run-retry" || sourceRunPending !== null;
+    actionLoading === "document-source-run-retry"
+    || sourceRunPending !== null
+    || documentKnowledgeRecoveryBusy;
   // The 原文切片 are the document's processed source text — what 文档问答 reads.
   // Readiness, not the upload channel, decides whether they can be opened: a
   // 文档知识 built from an ordinary 资料库 upload has exactly the same slices.
@@ -596,7 +608,7 @@ export default function FileDetailPanel({
                   data-action-kind={knowledgeAction.kind}
                   onClick={() => handleDocumentKnowledgeAction(knowledgeAction)}
                 >
-                  {actionLoading === "document-source-run-retry" ? (
+                  {actionLoading === "document-source-run-retry" || documentKnowledgeRecoveryBusy ? (
                     <Loader2 className="mr-2 h-3 w-3 animate-spin" />
                   ) : null}
                   {knowledgeAction.label}
@@ -620,6 +632,14 @@ export default function FileDetailPanel({
                 data-testid="document-source-run-notice"
               >
                 {sourceRunNotice}
+              </div>
+            ) : null}
+            {documentKnowledgeRecoveryError ? (
+              <div
+                className="text-xs leading-5 text-danger-fg"
+                data-testid="document-source-recovery-error"
+              >
+                {documentKnowledgeRecoveryError}
               </div>
             ) : null}
           </div>

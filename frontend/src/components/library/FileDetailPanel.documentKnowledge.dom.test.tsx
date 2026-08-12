@@ -102,9 +102,13 @@ function sourceChunkPage(offset: number) {
   };
 }
 
+/** Any file-scoped intake the panel would have sent on its own. */
+const intakePosts: string[] = [];
+
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown) => {
     const url = String(input);
+    if (url.includes("/library-files/")) intakePosts.push(url);
     if (url.includes("/source-chunks")) {
       sourceChunkUrls.push(url);
       return sourceChunksResponder(url);
@@ -257,6 +261,11 @@ async function run() {
     // workspace and must not promise a build that already happened.
     assert.match(text, /开始文档整理/, "a served unlinked file offers derivation");
     assert.doesNotMatch(text, /建立文档知识/, "the manual build action is gone");
+    assert.equal(
+      view.getByTestId("document-knowledge-action").getAttribute("data-action-kind"),
+      "create",
+      "only a file with no document at all may resolve to creation",
+    );
     assert.match(text, /重建资料库索引/, "plain library files keep the generic rebuild");
     assert.doesNotMatch(text, /未建立资料库索引/, "this one does have a kb index");
     assert.match(text, /资料库解析状态/);
@@ -575,7 +584,9 @@ async function run() {
     }
 
     // A run with no artefact to retry still recovers onto *this* document
-    // through the existing file-scoped intake, never a second document.
+    // through the existing file-scoped intake, never a second document. The
+    // outcome carries that document id, so "recovered" and "created another one"
+    // cannot be confused at the call site.
     const noRunArtifact = await clickAction({
       document_knowledge_count: 1,
       document_knowledge_document_id: "doc-1",
@@ -584,8 +595,11 @@ async function run() {
       document_knowledge_run_state: "no_run_artifact",
     });
     assert.equal(noRunArtifact.label, "恢复文档知识处理");
-    assert.deepEqual(noRunArtifact.nav, { kind: "intake" });
+    assert.deepEqual(noRunArtifact.nav, { kind: "recover_file_source", documentId: "doc-1" });
 
+    // An identity proven only by a content hash is not this file's document:
+    // creating would risk a second one and recovering would rebuild a stranger's
+    // 原文, so it goes to 核对 like the other unproven identities.
     const orphan = await clickAction({
       document_knowledge_count: 1,
       document_knowledge_document_id: "doc-1",
@@ -593,7 +607,8 @@ async function run() {
       document_knowledge_run_id: null,
       document_knowledge_run_state: null,
     });
-    assert.deepEqual(orphan.nav, { kind: "intake" });
+    assert.equal(orphan.label, "需要核对关联");
+    assert.deepEqual(orphan.nav, { kind: "inspect", href: "/document-distillation" });
 
     const terminal = await clickAction({
       document_knowledge_count: 1,
@@ -641,6 +656,11 @@ async function run() {
       );
       assert.equal((gated.nav as { kind: string }).kind, "inspect");
     }
+
+    // Whatever the state, the panel itself never posts an intake: creation and
+    // file-scoped recovery belong to the page, which owns the navigation each of
+    // them ends in.
+    assert.equal(intakePosts.length, 0);
   }
 
   console.log("FileDetailPanel document-knowledge DOM test: passed");

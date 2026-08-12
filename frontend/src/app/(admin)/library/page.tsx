@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FolderKanban, Upload as UploadIcon } from "lucide-react";
 import { Header } from "@/components/layout/header";
@@ -19,14 +19,16 @@ import FileTable from "@/components/library/FileTable";
 import FileDetailPanel from "@/components/library/FileDetailPanel";
 import { StorageIntegrityManagerDialog } from "@/components/library/StorageIntegrityManagerDialog";
 import UploadDialog from "@/components/library/UploadDialog";
-import { DocumentDistillationIntakeDialog } from "@/components/document-distillation/DocumentDistillationIntakeDialog";
+import { LibraryDocumentOrganizationDialog } from "@/components/document-distillation/LibraryDocumentOrganizationDialog";
 import { LibraryManagementMenu } from "./LibraryManagementMenu";
 import type { LibraryFile, LibraryFileCategory } from "@/lib/api";
 import {
+  ApiRequestError,
   createCurrentDocumentChatSession,
   getFeatureFlags,
   getLibraryFile,
   getUserId,
+  recoverDocumentKnowledgeFromLibraryFile,
   type DocumentTargetActivitySummary,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -65,13 +67,43 @@ export default function LibraryPage() {
     initialScope === "system" ? "system" : "user",
   );
   const [selectedFolderOwner, setSelectedFolderOwner] = useState<string | undefined>(undefined);
-  const [selectedFile, setSelectedFile] = useState<LibraryFile | null>(null);
+  const [selectedFile, setSelectedFileState] = useState<LibraryFile | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [duplicateManagerOpen, setDuplicateManagerOpen] = useState(false);
   const [storageManagerOpen, setStorageManagerOpen] = useState(false);
   const [directoryOpen, setDirectoryOpen] = useState(false);
-  const [intakeFileId, setIntakeFileId] = useState<string | null>(null);
+  // First-time creation only: the compact 开始文档整理 form. Recovery of an
+  // existing document never opens it.
+  const [organizeFileId, setOrganizeFileId] = useState<string | null>(null);
+  // 原文 recoveries in flight, and their failures, both keyed by file_id. A
+  // single "is something recovering" flag would either block a second file's
+  // recovery outright or show the wrong file as busy; a response that lands
+  // after the user moved on may update neither the current file nor the route.
+  const [recoveringFileIds, setRecoveringFileIds] = useState<string[]>([]);
+  const [recoveryErrors, setRecoveryErrors] = useState<Record<string, string>>({});
+  // Synchronous guard, also per file: a second click lands before React
+  // re-renders the disabled action, and two POSTs for one intent is exactly what
+  // the files-row lock exists to make expensive.
+  const recoveryInFlight = useRef<Set<string>>(new Set());
+  // The *current* selection, readable from an async continuation. The handler's
+  // own closure holds the file the click started on, which is the other half of
+  // the comparison.
+  const selectedFileIdRef = useRef<string | null>(null);
+  /**
+   * The one way the selection changes.
+   *
+   * The ref is updated in the same synchronous call, not from an effect: an
+   * effect-synced ref is a commit behind, and a response that lands in that gap
+   * still believes the user is on the file they just left — which is how a
+   * finished recovery drags the page away from the list the user went back to.
+   * `setSelectedFileState` is used directly only where the *same* file's detail
+   * is refreshed, which does not change the selected id.
+   */
+  const selectFile = useCallback((next: LibraryFile | null) => {
+    selectedFileIdRef.current = next?.file_id ?? null;
+    setSelectedFileState(next);
+  }, []);
   // Unfinished-task counts, delivered by the *same* projection response the file
   // table already requested. A second workbench scan per page load was the price
   // of the old standalone activity request.
@@ -90,7 +122,7 @@ export default function LibraryPage() {
     setSelectedScope(nextScope === "system" ? "system" : "user");
     setSelectedFolderId(null);
     setSelectedFolderOwner(undefined);
-    setSelectedFile(null);
+    selectFile(null);
   }, [searchParamString]);
 
   // Returning from a single-document page: re-select the file the user came
@@ -104,7 +136,7 @@ export default function LibraryPage() {
     let cancelled = false;
     void getLibraryFile(fileId)
       .then((detail) => {
-        if (!cancelled) setSelectedFile(detail);
+        if (!cancelled) selectFile(detail);
       })
       .catch(() => {
         if (!cancelled) toast.info("原来的文件已不可访问，已返回资料库列表。");
@@ -142,7 +174,7 @@ export default function LibraryPage() {
     setSelectedScope("user");
     setSelectedFolderId(null);
     setSelectedFolderOwner(undefined);
-    setSelectedFile(null);
+    selectFile(null);
   }, [activeCategory, featureFlagsLoaded, systemKbEnabled]);
 
   // Breakpoint detection via proper effect + listener.
@@ -176,11 +208,11 @@ export default function LibraryPage() {
     setSelectedFolderId(folderId);
     setSelectedScope(scope);
     setSelectedFolderOwner(ownerUserId);
-    setSelectedFile(null);
+    selectFile(null);
   }
 
   function handleFileSelect(file: LibraryFile) {
-    setSelectedFile(file);
+    selectFile(file);
   }
 
   useEffect(() => {
@@ -190,7 +222,8 @@ export default function LibraryPage() {
     void getLibraryFile(fileId)
       .then((detail) => {
         if (cancelled) return;
-        setSelectedFile((current) => (current?.file_id === fileId ? detail : current));
+        // Same file, fuller record: the selected id does not change.
+        setSelectedFileState((current) => (current?.file_id === fileId ? detail : current));
       })
       .catch(() => {
         // Keep the lightweight row if detail hydration fails; download/preview
@@ -229,10 +262,66 @@ export default function LibraryPage() {
       // references refresh. Reaching here means the panel already handled it.
       return;
     }
-    // Creation and the recovery cases with no run to retry (`no_run_artifact`,
-    // identity-only orphan) go through intake: it owns the file-scoped
-    // idempotent path and keeps the original document.
-    setIntakeFileId(selectedFile.file_id);
+    if (nav.kind === "recover_file_source") {
+      // The document already exists; asking for a title and an authority again
+      // would describe creating a second one.
+      void handleRecoverFileSource(selectedFile.file_id, selectedFile.original_name, nav.documentId);
+      return;
+    }
+    // First-time creation is the only case that may ask the user for anything.
+    setOrganizeFileId(selectedFile.file_id);
+  }
+
+  /**
+   * 恢复文档知识处理 for a document whose run left nothing to retry: the
+   * file-scoped idempotent intake, verified to have landed on the *original*
+   * document before anything navigates.
+   */
+  async function handleRecoverFileSource(
+    fileId: string,
+    originalName: string,
+    expectedDocumentId: string,
+  ) {
+    if (recoveryInFlight.current.has(fileId)) return;
+    recoveryInFlight.current.add(fileId);
+    setRecoveringFileIds((current) => (current.includes(fileId) ? current : [...current, fileId]));
+    setRecoveryErrors((current) => {
+      if (!(fileId in current)) return current;
+      const next = { ...current };
+      delete next[fileId];
+      return next;
+    });
+    try {
+      const result = await recoverDocumentKnowledgeFromLibraryFile(fileId, {
+        original_name: originalName,
+        expected_document_id: expectedDocumentId,
+      });
+      // The recovery may finish after the user opened another file or closed the
+      // detail: it is allowed to finish, but it may not drag the current view
+      // somewhere the user did not ask to go.
+      if (selectedFileIdRef.current !== fileId) return;
+      router.push(
+        buildDocumentWorkbenchDocumentUrl(result.document_id, {
+          entry: "library",
+          libraryFileId: fileId,
+        }),
+      );
+    } catch (error) {
+      const status = error instanceof ApiRequestError ? error.status : 0;
+      const detail = error instanceof Error && error.message ? error.message : "";
+      const message =
+        status === 409
+          ? detail || "当前状态不能直接恢复，请刷新后在文档知识任务中核对。"
+          : status === 503
+            ? detail || "暂时无法提交原文恢复，请稍后再试。"
+            : detail || "恢复文档知识处理失败。";
+      // The failure belongs to the file it was submitted for, and stays on the
+      // page rather than in a toast that disappears.
+      setRecoveryErrors((current) => ({ ...current, [fileId]: message }));
+    } finally {
+      recoveryInFlight.current.delete(fileId);
+      setRecoveringFileIds((current) => current.filter((id) => id !== fileId));
+    }
   }
 
   /** 问答: the existing single-document chat session, opened in place. */
@@ -272,7 +361,7 @@ export default function LibraryPage() {
 
   function handleFileChanged() {
     setRefreshKey((k) => k + 1);
-    setSelectedFile(null);
+    selectFile(null);
   }
 
   // Upload is enabled when a scope or folder is selected,
@@ -306,9 +395,11 @@ export default function LibraryPage() {
     <FileDetailPanel
       file={selectedFile}
       category={activeCategory}
-      onClose={() => setSelectedFile(null)}
+      onClose={() => selectFile(null)}
       onFileChanged={handleFileChanged}
       onOpenDocumentKnowledge={handleOpenDocumentKnowledge}
+      documentKnowledgeRecoveryBusy={recoveringFileIds.includes(selectedFile.file_id)}
+      documentKnowledgeRecoveryError={recoveryErrors[selectedFile.file_id] ?? null}
       onAskDocument={handleAskDocument}
       onOrganizeByTarget={handleOrganizeByTarget}
       askDocumentBusy={openingChat}
@@ -330,7 +421,7 @@ export default function LibraryPage() {
               value={activeCategory}
               onValueChange={(value) => {
                 setActiveCategory(value as LibraryFileCategory);
-                setSelectedFile(null);
+                selectFile(null);
                 if (value === "my_files") {
                   setSelectedScope("user");
                 } else if (value === "system_knowledge_base") {
@@ -441,7 +532,7 @@ export default function LibraryPage() {
           </main>
 
           {isCompact ? (
-            <Sheet open={!!selectedFile} onOpenChange={(open) => { if (!open) setSelectedFile(null); }}>
+            <Sheet open={!!selectedFile} onOpenChange={(open) => { if (!open) selectFile(null); }}>
               <SheetContent side="right">
                 <SheetHeader>
                   <SheetTitle>{selectedFile?.original_name}</SheetTitle>
@@ -486,20 +577,16 @@ export default function LibraryPage() {
 
         {canManage ? (
           <>
-            {intakeFileId && selectedFile ? (
-              <DocumentDistillationIntakeDialog
-                documents={[]}
-                mode="existing_file"
-                existingFile={{
-                  file_id: selectedFile.file_id,
-                  original_name: selectedFile.original_name,
-                }}
+            {organizeFileId && selectedFile ? (
+              <LibraryDocumentOrganizationDialog
                 open
+                fileId={selectedFile.file_id}
+                originalName={selectedFile.original_name}
                 onOpenChange={(next) => {
-                  if (!next) setIntakeFileId(null);
+                  if (!next) setOrganizeFileId(null);
                 }}
                 onCreated={(result) => {
-                  setIntakeFileId(null);
+                  setOrganizeFileId(null);
                   router.push(
                     buildDocumentWorkbenchDocumentUrl(result.document_id, {
                       entry: "library",
@@ -530,7 +617,7 @@ export default function LibraryPage() {
                 onOpenChange={setStorageManagerOpen}
                 onScanComplete={() => {
                   setRefreshKey((k) => k + 1);
-                  setSelectedFile(null);
+                  selectFile(null);
                 }}
               />
             ) : null}

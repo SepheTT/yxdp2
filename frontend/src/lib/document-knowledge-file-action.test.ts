@@ -110,10 +110,15 @@ function run() {
     assert.equal(unknown.label, "查看任务", String(runState));
   }
 
-  // identity-only orphan still recovers onto the existing document, so it must
-  // not be worded as creating something new.
+  // identity-only orphan is an *unproven* identity: the document it points at
+  // matched on a content hash plus an authority, never on this file's own
+  // binding. Creating would risk a second document and recovering would rebuild
+  // a document that was never proven to be this file's, so it fails closed into
+  // 核对 like the other unproven states.
   const orphan = getDocumentKnowledgeFileAction({ status: "identity_only_orphan" });
-  assert.equal(orphan.kind, "recover");
+  assert.equal(orphan.kind, "inspect");
+  assert.equal(orphan.label, "需要核对关联");
+  assert.equal(orphan.href, "/document-distillation");
   assert.notEqual(orphan.label, "建立文档知识");
   assert.notEqual(orphan.label, "开始文档整理");
 
@@ -191,8 +196,11 @@ function run() {
     );
   }
 
-  // No run artefact to retry: recovery has to rebuild the 原文 through the
-  // existing file-scoped intake, which keeps the original document.
+  // No run artefact to retry: recovery rebuilds the 原文 through the file-scoped
+  // intake *on the document that already exists*. The document id travels as the
+  // value the response has to come back with — it is what makes "recovered" and
+  // "created a second one" distinguishable at the call site, which the old shared
+  // `intake` outcome could not express.
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({ status: "recoverable_run", runState: "no_run_artifact" }),
@@ -203,24 +211,48 @@ function run() {
         runState: "no_run_artifact",
       },
     ),
-    { kind: "intake" },
+    { kind: "recover_file_source", documentId: "doc-1" },
   );
+  // An unproven identity never reaches create or recover at all.
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({ status: "identity_only_orphan" }),
       { status: "identity_only_orphan", documentId: "doc-1", runId: null, runState: null },
     ),
-    { kind: "intake" },
+    { kind: "inspect", href: "/document-distillation" },
   );
 
-  // A whitelisted run state with no run id is still not a retry target: the
-  // client never invents a run id, and the backend has nothing to re-verify.
+  // A whitelisted run state with no run id is not a retry target — the client
+  // never invents a run id — and it is not a file-scoped recovery either. Only
+  // `no_run_artifact` means "there is nothing to retry"; a retryable state whose
+  // run id the projection did not carry describes a run this client cannot
+  // address, so posting the file-scoped intake would be asking the backend to
+  // decide what the click meant. It fails closed into 核对.
+  for (const runState of [
+    "needs_verification",
+    "prepared_no_job",
+    "orphaned_job",
+    "retryable_failed",
+    "enqueue_unknown",
+  ]) {
+    assert.deepEqual(
+      resolveDocumentKnowledgeNavigation(
+        getDocumentKnowledgeFileAction({ status: "recoverable_run", runState }),
+        { status: "recoverable_run", documentId: "doc-1", runId: null, runState },
+      ),
+      { kind: "inspect", href: "/document-distillation" },
+      runState,
+    );
+  }
+
+  // A recover action with nothing to recover onto must not fall back to
+  // creation: that is precisely how one file ends up with two documents.
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
-      getDocumentKnowledgeFileAction({ status: "recoverable_run", runState: "orphaned_job" }),
-      { status: "recoverable_run", documentId: "doc-1", runId: null, runState: "orphaned_job" },
+      { label: "恢复文档知识处理", kind: "recover", disabled: false },
+      { status: "recoverable_run", documentId: null, runId: null, runState: "no_run_artifact" },
     ),
-    { kind: "intake" },
+    { kind: "inspect", href: "/document-distillation" },
   );
 
   // A terminal failure is *not* recoverable: it only opens the document so the
@@ -255,13 +287,25 @@ function run() {
     { kind: "inspect", href: "/document-distillation" },
   );
 
+  // First-time creation is the only outcome allowed to ask the user for
+  // metadata, and it is reachable only from a file with no document at all.
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({ status: "unlinked" }),
       { status: "unlinked", documentId: null },
     ),
-    { kind: "intake" },
+    { kind: "create_metadata" },
   );
+  for (const availability of ["ready", "ready_with_warnings"] as const) {
+    assert.deepEqual(
+      resolveDocumentKnowledgeNavigation(
+        getDocumentKnowledgeFileAction({ status: "unlinked", availability }),
+        { status: "unlinked", documentId: null },
+      ),
+      { kind: "create_metadata" },
+      availability,
+    );
+  }
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({ status: "identity_unproven" }),
@@ -269,13 +313,15 @@ function run() {
     ),
     { kind: "inspect", href: "/document-distillation" },
   );
-  // open without a document id has nothing to open; fall back to intake.
+  // open without a document id has nothing to open. `ready` means a document is
+  // bound to this file, so offering to create one would be creating a second
+  // one; it fails closed into 核对 instead.
   assert.deepEqual(
     resolveDocumentKnowledgeNavigation(
       getDocumentKnowledgeFileAction({ status: "ready", knowledgeAvailability: "available" }),
       { status: "ready", documentId: null },
     ),
-    { kind: "intake" },
+    { kind: "inspect", href: "/document-distillation" },
   );
 
   // ─── the client pending window ───────────────────────────────────────
