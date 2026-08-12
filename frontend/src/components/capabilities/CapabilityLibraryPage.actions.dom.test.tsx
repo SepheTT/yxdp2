@@ -112,6 +112,7 @@ require.cache[authPath] = {
 } as never;
 
 let flags = { chat: true, skill_market: true, skill_studio: true, product_registry_v1: false };
+let capabilityItems: Record<string, unknown>[] = [];
 const apiPath = require.resolve("../../lib/api");
 require.cache[apiPath] = {
   id: apiPath,
@@ -121,8 +122,8 @@ require.cache[apiPath] = {
     ApiRequestError: class ApiRequestError extends Error { status = 0; },
     getFeatureFlagsResult: async () => ({ flags, degraded: false, source: "backend" }),
     listCapabilityLibrary: async () => ({
-      items: [],
-      total: 0,
+      items: capabilityItems,
+      total: capabilityItems.length,
       page: 1,
       page_size: 24,
       facets: { all: 0, agent: 0, skill: 0, created: 0, installed: 0, system: 0, shared: 0 },
@@ -254,6 +255,81 @@ async function run() {
     for (const route of ["/skills/agent-exposure", "/skills/type-registry", "/skills/capability-catalog", "/skills/nl-author"]) {
       assert.ok(hrefs.includes(route), `${route} must stay reachable without skill_studio / agent_catalog_v1`);
     }
+    cleanup();
+  }
+
+  // ── card actions follow real lifecycle semantics ────────────────────────
+  {
+    const item = ({
+      id,
+      name,
+      hasPublishedVersion,
+      hasUnpublishedChanges,
+      canLaunch,
+      editorUrl,
+      agentDetail = false,
+    }: {
+      id: string;
+      name: string;
+      hasPublishedVersion: boolean;
+      hasUnpublishedChanges: boolean;
+      canLaunch: boolean;
+      editorUrl?: string;
+      agentDetail?: boolean;
+    }) => ({
+      skill_id: id,
+      ability_kind: "skill",
+      presentation: agentDetail ? "agent" : "skill",
+      updated_at: "2026-08-12T00:00:00Z",
+      display: { name, description: `${name} 的能力说明`, category: "general_productivity", tags: [] },
+      relations: { created_by_me: true, installed: false, system: false, shared: false },
+      install: { install_id: null, installed_at: null },
+      availability: { can_browse: true, can_launch: canLaunch, reason: canLaunch ? null : "draft_not_published", can_auto_select: false, auto_select_reason: null },
+      lifecycle: {
+        status: hasPublishedVersion ? "published" : "draft",
+        has_published_version: hasPublishedVersion,
+        has_unpublished_changes: hasUnpublishedChanges,
+        editable_version_id: editorUrl ? `${id}-draft` : null,
+        runnable_version_id: hasPublishedVersion ? `${id}-published` : null,
+        can_edit: Boolean(editorUrl),
+        can_share: false,
+        can_archive: false,
+        can_delete: false,
+        can_uninstall: false,
+      },
+      authoring: { editor_kind: editorUrl ? "conversation" : "none", editor_url: editorUrl ?? null, blocked_reason: null },
+      launch_contract: { mode: "workspace" },
+      resolved_version_id: hasPublishedVersion ? `${id}-published` : null,
+      execution_route: "entry_shell",
+      entry_shell_policy: null,
+      preferred_entry_shell: null,
+      output_object_types: [],
+      agent_detail_available: agentDetail,
+    });
+
+    capabilityItems = [
+      item({ id: "published", name: "普通已发布能力", hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, editorUrl: "/edit/published" }),
+      item({ id: "changed", name: "存在未发布修改", hasPublishedVersion: true, hasUnpublishedChanges: true, canLaunch: true, editorUrl: "/edit/changed" }),
+      item({ id: "draft", name: "个人草稿能力", hasPublishedVersion: false, hasUnpublishedChanges: false, canLaunch: false, editorUrl: "/edit/draft" }),
+      item({ id: "agent", name: "产品化智能体", hasPublishedVersion: true, hasUnpublishedChanges: false, canLaunch: true, agentDetail: true }),
+    ];
+    const view = await mount("member", true);
+    await waitFor(() => assert.ok(view.getByText("普通已发布能力")));
+
+    const card = (name: string) => {
+      const element = view.getByText(name).closest('[data-slot="card"]');
+      assert.ok(element, `${name} card`);
+      return within(element as HTMLElement);
+    };
+    assert.equal(card("普通已发布能力").queryByText("继续编辑"), null, "plain published capability keeps editing in its management menu");
+    assert.ok(card("普通已发布能力").getByText("运行"));
+    assert.ok(card("存在未发布修改").getByText("运行"));
+    assert.equal(card("存在未发布修改").getByText("继续编辑").closest("a")?.getAttribute("href"), "/edit/changed");
+    assert.equal(card("个人草稿能力").queryByText("运行"), null, "draft cannot run");
+    assert.equal(card("个人草稿能力").getByText("继续编辑").closest("a")?.getAttribute("href"), "/edit/draft");
+    assert.equal(card("产品化智能体").getByText("查看详情").closest("a")?.getAttribute("href"), "/agents/agent?returnTo=%2Fmy-skills");
+    assert.equal(card("普通已发布能力").queryByText("查看详情"), null, "ordinary Skill has no fake detail entry");
+    capabilityItems = [];
     cleanup();
   }
 

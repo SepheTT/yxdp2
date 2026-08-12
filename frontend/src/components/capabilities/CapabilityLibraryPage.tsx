@@ -207,24 +207,33 @@ function CapabilityCard({
   const visual = item.ability_kind === "workflow"
     ? { Icon: Workflow, className: "border-purple-border bg-purple-bg text-purple-fg" }
     : CATEGORY_VISUALS[item.display.category ?? ""] ?? DEFAULT_VISUAL;
-  const hasMenu = item.lifecycle.can_share || item.lifecycle.can_archive || item.lifecycle.can_delete || item.lifecycle.can_uninstall || item.lifecycle.status === "archived";
+  const detailHref = item.agent_detail_available
+    ? `/agents/${encodeURIComponent(item.skill_id)}?returnTo=${encodeURIComponent(returnTo)}`
+    : null;
+  const showEditorAction = Boolean(
+    item.authoring.editor_url
+    && (!item.lifecycle.has_published_version || item.lifecycle.has_unpublished_changes),
+  );
+  const showEditMenuItem = Boolean(
+    item.authoring.editor_url
+    && item.lifecycle.has_published_version
+    && !item.lifecycle.has_unpublished_changes,
+  );
+  const hasMenu = showEditMenuItem || item.lifecycle.can_share || item.lifecycle.can_archive || item.lifecycle.can_delete || item.lifecycle.can_uninstall || item.lifecycle.status === "archived";
   const StatusIcon = visual.Icon;
+  const kindLabel = item.ability_kind === "workflow" ? "Workflow" : "Skill";
+  const metadataLabel = `${kindLabel}${item.presentation === "agent" ? " · 智能体" : ""} · ${statusLabel(item)} · ${formatUpdatedAt(item.updated_at)}`;
 
   return (
-    <Card className="flex min-h-[210px] flex-col gap-0 rounded-md border-border bg-surface p-4 shadow-sm transition-colors hover:border-loud hover:bg-surface-raised">
-      <div className="flex items-start gap-3">
-        <span className={`flex size-9 shrink-0 items-center justify-center rounded-md border ${visual.className}`}><StatusIcon className="size-5" aria-hidden="true" /></span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="outline">{item.ability_kind === "workflow" ? "Workflow" : "Skill"}</Badge>
-            {item.presentation === "agent" ? <Badge variant="info">智能体</Badge> : null}
-          </div>
-          <h2 className="mt-2 line-clamp-1 text-card-title text-foreground">{item.display.name}</h2>
-        </div>
+    <Card className="group flex flex-col gap-0 rounded-lg border-border/80 bg-surface px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-px hover:border-loud hover:shadow-[0_8px_24px_rgba(15,23,42,0.08)]">
+      <div className="flex items-start gap-2.5">
+        <span className={`flex size-7 shrink-0 items-center justify-center rounded-full border ${visual.className}`}><StatusIcon className="size-3.5" aria-hidden="true" /></span>
+        <h2 className="min-w-0 flex-1 line-clamp-1 pt-0.5 text-card-title text-foreground">{item.display.name}</h2>
         {hasMenu ? (
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-8" aria-label={`管理 ${item.display.name}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="-mr-1 size-7 text-muted-foreground" aria-label={`管理 ${item.display.name}`}><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              {showEditMenuItem && item.authoring.editor_url ? <DropdownMenuItem asChild><Link href={item.authoring.editor_url} onClick={storeScroll}><Pencil className="mr-2 size-4" />编辑</Link></DropdownMenuItem> : null}
               {item.lifecycle.can_share ? <DropdownMenuItem onSelect={() => onShare(item)}><Share2 className="mr-2 size-4" />{item.relations.shared ? "取消分享" : "分享"}</DropdownMenuItem> : null}
               {item.lifecycle.status === "archived" ? <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("restore", item), 0)}><RotateCcw className="mr-2 size-4" />恢复</DropdownMenuItem> : null}
               {item.lifecycle.can_archive ? <DropdownMenuItem onSelect={() => setTimeout(() => onLifecycle("archive", item), 0)}><Archive className="mr-2 size-4" />归档</DropdownMenuItem> : null}
@@ -235,23 +244,30 @@ function CapabilityCard({
         ) : null}
       </div>
 
-      <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted-foreground">{item.display.description || "暂无说明"}</p>
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>{statusLabel(item)}</span><span aria-hidden="true">·</span><span>{formatUpdatedAt(item.updated_at)}</span>
-      </div>
+      <p className="mt-2 min-h-10 line-clamp-2 text-sm leading-5 text-muted-foreground">{item.display.description || "暂无说明"}</p>
 
-      <div className="mt-auto flex flex-wrap gap-2 pt-4">
-        {item.availability.can_launch ? (
-          <Button asChild size="sm" onClick={storeScroll}><Link href={launchHref}><Play className="size-4" />运行</Link></Button>
-        ) : null}
-        {item.authoring.editor_url ? (
-          <Button asChild size="sm" variant="outline"><Link href={item.authoring.editor_url} onClick={storeScroll}><Pencil className="size-4" />继续编辑</Link></Button>
-        ) : null}
-        {!item.availability.can_launch && !item.authoring.editor_url ? (
-          <span className="rounded-sm bg-surface-subtle px-2.5 py-1.5 text-xs text-muted-foreground">
-            {item.authoring.blocked_reason === "admin_editor_only" ? "该类型需管理员编辑" : capabilityUnavailableLabel(item.availability.reason)}
-          </span>
-        ) : null}
+      <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-[11px] text-muted-foreground" title={metadataLabel}>
+          <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px] leading-4">{kindLabel}</Badge>
+          {item.presentation === "agent" ? <Badge variant="info" className="shrink-0 px-1.5 py-0 text-[10px] leading-4">智能体</Badge> : null}
+          <span className="min-w-0 truncate">{statusLabel(item)} · {formatUpdatedAt(item.updated_at)}</span>
+        </div>
+        <div className="flex shrink-0 flex-nowrap gap-2">
+          {detailHref ? (
+            <Button asChild size="sm" variant="ghost" className="h-8 px-2 text-xs"><Link href={detailHref} onClick={storeScroll}>查看详情<ArrowRight className="size-3.5" /></Link></Button>
+          ) : null}
+          {item.availability.can_launch ? (
+            <Button asChild size="sm" variant="outline" className="h-8 rounded-md bg-transparent px-3 text-xs text-foreground shadow-none hover:border-primary/30 hover:bg-accent hover:text-primary" onClick={storeScroll}><Link href={launchHref}><Play className="size-3.5 text-primary" />运行</Link></Button>
+          ) : null}
+          {showEditorAction && item.authoring.editor_url ? (
+            <Button asChild size="sm" variant="outline" className="h-8 rounded-md bg-transparent px-3 text-xs text-foreground shadow-none"><Link href={item.authoring.editor_url} onClick={storeScroll}><Pencil className="size-3.5" />继续编辑</Link></Button>
+          ) : null}
+          {!item.availability.can_launch && !showEditorAction ? (
+            <span className="rounded-sm bg-surface-subtle px-2.5 py-1.5 text-xs text-muted-foreground">
+              {item.authoring.blocked_reason === "admin_editor_only" ? "该类型需管理员编辑" : capabilityUnavailableLabel(item.availability.reason)}
+            </span>
+          ) : null}
+        </div>
       </div>
     </Card>
   );
@@ -420,10 +436,10 @@ export function CapabilityLibraryPage(): JSX.Element {
 
         {permissionDenied ? <Alert variant="destructive"><AlertDescription>当前账号无权访问能力中心。请重新登录或联系管理员核对账号角色。</AlertDescription></Alert>
           : error ? <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center justify-between gap-3"><span>能力列表加载失败：{error}</span><Button size="sm" variant="outline" onClick={() => setReloadKey((value) => value + 1)}>重新加载</Button></AlertDescription></Alert>
-            : loading ? <section aria-label="正在加载能力" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-[210px] rounded-md" />)}</section>
+            : loading ? <section aria-label="正在加载能力" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] items-start gap-4">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-[128px] rounded-lg" />)}</section>
               : result && result.items.length > 0 ? <>
                 <div className="flex items-center justify-between text-caption text-muted-foreground"><span>共 {result.total} 个能力</span><span>第 {result.page} / {totalPages} 页</span></div>
-                <section aria-label="能力列表" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{result.items.map((item) => <CapabilityCard key={item.skill_id} item={item} returnTo={returnTo} storeScroll={storeScroll} onShare={(value) => void handleShare(value)} onLifecycle={requestLifecycle} />)}</section>
+                <section aria-label="能力列表" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] items-start gap-4">{result.items.map((item) => <CapabilityCard key={item.skill_id} item={item} returnTo={returnTo} storeScroll={storeScroll} onShare={(value) => void handleShare(value)} onLifecycle={requestLifecycle} />)}</section>
                 {totalPages > 1 ? <nav aria-label="能力分页" className="flex items-center justify-center gap-2"><Button variant="outline" disabled={page <= 1} onClick={() => updateQuery({ page: Math.max(1, page - 1) })}><ChevronLeft className="size-4" />上一页</Button><Button variant="outline" disabled={page >= totalPages} onClick={() => updateQuery({ page: Math.min(totalPages, page + 1) })}>下一页<ChevronRight className="size-4" /></Button></nav> : null}
               </> : <section className="rounded-md border border-border bg-surface">{hasFilters ? <EmptyState icon={<Search />} title="没有符合条件的能力" description="调整类型、归属、状态、分类或关键词后重试。" action={<Button variant="outline" onClick={clearFilters}>清除筛选</Button>} /> : <EmptyState icon={<Sparkles />} title="暂时没有可用能力" description="当前账号还没有可用的 Skill 或 Workflow。" action={canCreate && flags.skill_studio ? <Button asChild variant="outline"><Link href="/skill-studio">进入创作中心</Link></Button> : undefined} />}</section>}
       </Main>
