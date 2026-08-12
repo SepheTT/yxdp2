@@ -11,7 +11,11 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, loads_json
-from app.services.compatibility_scanner import validate_runtime_override
+from app.services.compatibility_scanner import (
+    MAX_BUNDLE_TOTAL_BYTES,
+    MAX_SINGLE_FILE_BYTES,
+    validate_runtime_override,
+)
 from app.services.external_operation_skill_tools import strip_untrusted_external_operations
 from app.services.github_import_service import (
     _build_agent_policy,
@@ -21,6 +25,7 @@ from app.services.github_import_service import (
 )
 from app.services.skill_package_service import (
     create_skill_package,
+    detect_general_workflow_v2_package,
     get_skill_package,
     update_skill_package_materialization,
 )
@@ -37,6 +42,9 @@ from app.services.skill_service import (
 )
 from app.skills_runtime.skillmd_parser import parse_skill_md
 from app.services.compatibility_scanner import scan_bundle
+
+
+_MAX_PACKAGE_FILES = 256
 
 
 @dataclass
@@ -67,12 +75,27 @@ def _decode_text(payload: bytes) -> str:
 
 def _load_zip_entries(filename: str, payload: bytes) -> dict[str, bytes]:
     result: dict[str, bytes] = {}
+    total_size = 0
     with zipfile.ZipFile(io.BytesIO(payload), "r") as zf:  # type: ignore[name-defined]
-        for info in zf.infolist():
+        file_infos = [info for info in zf.infolist() if not info.is_dir()]
+        if len(file_infos) > _MAX_PACKAGE_FILES:
+            raise ValueError(f"zip package exceeds {_MAX_PACKAGE_FILES} file limit")
+        for info in file_infos:
             if info.is_dir():
                 continue
+            unix_mode = (info.external_attr >> 16) & 0o170000
+            if unix_mode == 0o120000:
+                raise ValueError("zip package may not contain symlinks")
             rel_path = _normalize_rel_path(info.filename)
-            result[rel_path] = zf.read(info)
+            if info.file_size > MAX_SINGLE_FILE_BYTES:
+                raise ValueError(f"zip entry exceeds per-file size limit: {rel_path}")
+            total_size += int(info.file_size or 0)
+            if total_size > MAX_BUNDLE_TOTAL_BYTES:
+                raise ValueError("zip package exceeds expanded size limit")
+            entry = zf.read(info)
+            if len(entry) > MAX_SINGLE_FILE_BYTES:
+                raise ValueError(f"zip entry exceeds per-file size limit: {rel_path}")
+            result[rel_path] = entry
     if not result:
         raise ValueError("zip package is empty")
     return result
@@ -81,14 +104,26 @@ def _load_zip_entries(filename: str, payload: bytes) -> dict[str, bytes]:
 def _collect_uploaded_files(files: list[LocalPackageUpload]) -> tuple[dict[str, bytes], str]:
     if not files:
         raise ValueError("no files uploaded")
+    if len(files) > _MAX_PACKAGE_FILES:
+        raise ValueError(f"package exceeds {_MAX_PACKAGE_FILES} file limit")
     if len(files) == 1 and files[0].filename.lower().endswith(".zip"):
+        if len(files[0].content) > MAX_BUNDLE_TOTAL_BYTES:
+            raise ValueError("zip upload exceeds size limit")
         return _load_zip_entries(files[0].filename, files[0].content), "zip"
 
     mapping: dict[str, bytes] = {}
+    total_size = 0
     mode = "directory" if any(str(item.relative_path or "").strip() for item in files) else "file"
     for item in files:
         rel_path = item.relative_path or item.filename
         normalized = _normalize_rel_path(rel_path)
+        if normalized in mapping:
+            raise ValueError(f"duplicate package path: {normalized}")
+        if len(item.content) > MAX_SINGLE_FILE_BYTES:
+            raise ValueError(f"package file exceeds per-file size limit: {normalized}")
+        total_size += len(item.content)
+        if total_size > MAX_BUNDLE_TOTAL_BYTES:
+            raise ValueError("package exceeds total size limit")
         mapping[normalized] = item.content
     return mapping, mode
 
@@ -177,6 +212,8 @@ def _detect_local_pack_format(
 
     if parse_result.is_pharma_skill:
         return "clinical_method_bundle"
+    if detect_general_workflow_v2_package(file_map):
+        return "general_workflow_v2"
     if "workflow" in top_dirs or any(path.endswith((".workflow.json", ".workflow.yaml", ".workflow.yml")) for path in paths):
         return "workflow_bundle"
     if "tools" in top_dirs or bool(manifest.get("tool_specs")):
@@ -192,17 +229,28 @@ def _detect_local_pack_format(
     return "prompt_md"
 
 
-def _persist_bundle_files(package_id: str, file_map: dict[str, bytes]) -> Path:
+def persist_skill_package_files(package_id: str, file_map: dict[str, bytes]) -> Path:
+    """Persist normalized package files below the owner-neutral package root."""
     settings = get_settings()
     bundle_root = settings.uploads_dir / "skill_packages" / package_id / "bundle"
     if bundle_root.exists():
         shutil.rmtree(bundle_root)
     bundle_root.mkdir(parents=True, exist_ok=True)
     for rel_path, payload in file_map.items():
-        target = bundle_root / rel_path
+        normalized = _normalize_rel_path(rel_path)
+        target = (bundle_root / normalized).resolve()
+        try:
+            target.relative_to(bundle_root.resolve())
+        except ValueError as exc:
+            raise ValueError(f"invalid package path: {rel_path}") from exc
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(payload)
     return bundle_root
+
+
+# Compatibility alias for focused older tests/imports. New source adapters use
+# the public name so all persistence passes through the same traversal guard.
+_persist_bundle_files = persist_skill_package_files
 
 
 def _build_tree_entries(file_map: dict[str, bytes]) -> list[dict[str, Any]]:
@@ -280,7 +328,7 @@ def import_local_skill_package(
         },
         import_status="staged",
     )
-    bundle_root = _persist_bundle_files(package_id, bundle_files)
+    bundle_root = persist_skill_package_files(package_id, bundle_files)
     update_skill_package_materialization(
         conn,
         package_id,
@@ -406,6 +454,27 @@ def _apply_portable_method_payload_to_version(
     )
 
 
+def _load_workflow_v2_definition(
+    bundle_files: dict[str, bytes],
+    manifest: dict[str, Any],
+) -> dict[str, Any]:
+    configured = str(
+        manifest.get("workflow_definition_path")
+        or manifest.get("workflow_definition_file")
+        or ""
+    ).strip()
+    candidates = [configured] if configured else []
+    candidates.extend(["workflow/definition.json", "workflow/workflow.json"])
+    for candidate in dict.fromkeys(path for path in candidates if path):
+        normalized = _normalize_rel_path(candidate)
+        definition = _load_bundle_json(bundle_files, normalized, None)
+        if isinstance(definition, dict):
+            if definition.get("format") != "general_workflow_v2":
+                raise ValueError("unsupported workflow package format")
+            return definition
+    raise ValueError("general_workflow_v2 package is missing workflow definition")
+
+
 def materialize_local_skill_package(
     conn: Any,
     *,
@@ -457,6 +526,82 @@ def materialize_local_skill_package(
 
     if compatibility_status == "incompatible" and not parse_result.is_pharma_skill:
         raise ValueError("package is incompatible and cannot be materialized")
+
+    pack_format = str(item.get("pack_format") or manifest.get("pack_format") or "skill_md")
+    if pack_format == "general_workflow_v2":
+        from app.services.general_authoring_service import create_personal_workflow_v2_draft
+
+        definition = _load_workflow_v2_definition(bundle_files, manifest)
+        result = create_personal_workflow_v2_draft(
+            conn,
+            workflow_definition=definition,
+            display_name=str(
+                manifest.get("skill_name")
+                or parse_result.overrides.get("skill_name")
+                or "Imported Workflow"
+            ),
+            description=str(
+                manifest.get("description")
+                or parse_result.frontmatter.get("description")
+                or ""
+            ),
+            user_id=owner_user_id,
+            is_admin=is_admin,
+            source_receipt_id=package_id,
+        )
+        skill_id = str(result["skill_id"])
+        version_id = str(result["version_id"])
+        execute(
+            conn,
+            """
+            UPDATE skill_versions
+            SET pack_format = %s,
+                skill_md_path = %s,
+                package_id = %s,
+                bundle_root_path = %s,
+                source_ref = %s,
+                compatibility_status = %s,
+                compatibility_report_json = %s
+            WHERE skill_id = %s AND skill_version_id = %s
+            """,
+            (
+                pack_format,
+                str(bundle_root / "SKILL.md"),
+                package_id,
+                str(bundle_root),
+                item.get("source_ref"),
+                compatibility_status or None,
+                dumps_json(compatibility_report) if compatibility_report else None,
+                skill_id,
+                version_id,
+            ),
+        )
+        update_skill_package_materialization(
+            conn,
+            package_id,
+            materialized_skill_id=skill_id,
+            materialized_version_id=version_id,
+            import_status="materialized",
+        )
+        refreshed = get_skill_package(
+            conn,
+            package_id,
+            owner_user_id=owner_user_id,
+            is_admin=is_admin,
+            include_system=False,
+        )
+        return {
+            "package_id": package_id,
+            "skill_id": skill_id,
+            "version_id": version_id,
+            "skill_name": manifest.get("skill_name") or parse_result.overrides.get("skill_name"),
+            "runtime_mode": "workflow",
+            "execution_protocol": "code_block_v1",
+            "pack_format": pack_format,
+            "ability_kind": "workflow",
+            "already_materialized": False,
+            "package": refreshed,
+        }
 
     suggested_runtime_mode = str(
         manifest.get("suggested_runtime_mode")
@@ -561,7 +706,6 @@ def materialize_local_skill_package(
     skill_id = str(result["skill_id"])
     version_id = str(result["version_id"])
     skill_md_path = str(bundle_root / "SKILL.md")
-    pack_format = str(item.get("pack_format") or manifest.get("pack_format") or "skill_md")
     compatibility_status = str(item.get("compatibility_status") or "").strip() or None
     runtime_status = "pending" if runtime_mode == "deep_agent" else None
     bundle_status = "staging" if runtime_mode == "deep_agent" or any(path.startswith("scripts/") for path in bundle_files) else None

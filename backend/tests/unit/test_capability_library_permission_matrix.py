@@ -19,9 +19,11 @@ class CapabilityLibraryPermissionMatrixTests(unittest.TestCase):
         query, params = self.capture("member")
         normalized = " ".join(query.split())
         self.assertIn("owner_user_id", normalized)
+        self.assertIn("s.status = 'draft'", normalized)
+        self.assertIn("s.status = 'published'", normalized)
         self.assertIn("skill_installs entitlement_install", normalized)
         self.assertIn("visibility_scope IN ('system', 'shared')", normalized)
-        self.assertEqual(params, ("actor", "actor"))
+        self.assertEqual(params, ("actor", "actor", "actor"))
 
     def test_install_owner_is_bound_to_current_user(self):
         query, params = self.capture("member", "member-a")
@@ -32,7 +34,28 @@ class CapabilityLibraryPermissionMatrixTests(unittest.TestCase):
         query, params = self.capture("viewer")
         self.assertIn("s.visibility_scope IN ('system', 'shared')", query)
         self.assertNotIn("skill_installs entitlement_install", query)
+        self.assertIn("s.status = 'published'", query)
         self.assertEqual(params, ())
+
+    def test_admin_active_surface_only_includes_own_drafts(self):
+        query, params = self.capture("admin", "admin-a")
+        normalized = " ".join(query.split())
+        self.assertIn("s.status = 'published'", normalized)
+        self.assertIn("s.status = 'draft'", normalized)
+        self.assertIn("owner_user_id", normalized)
+        self.assertEqual(params, ("admin-a",))
+
+    def test_archived_surface_is_owner_only_for_member(self):
+        with patch("app.services.capability_library_service.fetch_all", return_value=[]) as fetch:
+            _candidate_rows(
+                object(),
+                subject={"user_id": "member-a", "role": "member"},
+                lifecycle="archived",
+            )
+        query, params = fetch.call_args.args[1:]
+        self.assertIn("s.status = 'archived'", query)
+        self.assertIn("owner_user_id", query)
+        self.assertEqual(params, ("member-a",))
 
     def test_department_and_clinical_duties_do_not_expand_candidate_sql(self):
         with patch("app.services.capability_library_service.fetch_all", return_value=[]) as fetch:

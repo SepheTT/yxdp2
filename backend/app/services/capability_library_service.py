@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import quote
 
 from app.core.config import get_settings
 from app.core.database import fetch_all, loads_json
@@ -26,6 +27,9 @@ from app.services.skill_service import _normalize_output_object_types, resolve_p
 
 PRESENTATIONS = {"all", "agent", "skill"}
 RELATIONS = {"all", "created", "installed", "system", "shared"}
+KINDS = {"all", "skill", "workflow"}
+LIFECYCLES = {"active", "draft", "published", "archived"}
+SORTS = {"updated_at"}
 
 _PUBLIC_LAUNCH_CONTRACT_FIELDS = {
     "contract_schema_version",
@@ -74,26 +78,55 @@ def _owner_id(skill: dict[str, Any]) -> str:
     return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
 
 
-def _candidate_rows(conn: Any, *, subject: dict[str, Any]) -> list[dict[str, Any]]:
+def _candidate_rows(
+    conn: Any,
+    *,
+    subject: dict[str, Any],
+    lifecycle: str = "active",
+) -> list[dict[str, Any]]:
     role = str(subject.get("role") or "viewer")
     user_id = str(subject.get("user_id") or "")
     params: list[Any] = []
-    if role == "admin":
-        entitlement_sql = "TRUE"
-    elif role == "viewer":
-        entitlement_sql = "s.visibility_scope IN ('system', 'shared')"
+    owner_sql = (
+        "COALESCE(NULLIF(BTRIM(s.owner_user_id), ''), "
+        "NULLIF(BTRIM(s.updated_by), ''), 'system')"
+    )
+    if lifecycle == "archived":
+        if role == "admin":
+            entitlement_sql = "TRUE"
+        elif role == "member":
+            entitlement_sql = f"{owner_sql} = %s"
+            params.append(user_id)
+        else:
+            entitlement_sql = "FALSE"
+        status_sql = "(s.status = 'archived' OR NULLIF(BTRIM(COALESCE(s.archived_at, '')), '') IS NOT NULL)"
     else:
-        entitlement_sql = """(
-            COALESCE(NULLIF(BTRIM(s.owner_user_id), ''), NULLIF(BTRIM(s.updated_by), ''), 'system') = %s
-            OR s.visibility_scope IN ('system', 'shared')
-            OR EXISTS (
-                SELECT 1 FROM skill_installs entitlement_install
-                 WHERE entitlement_install.installed_skill_id = s.skill_id
-                   AND entitlement_install.user_id = %s
-                   AND entitlement_install.status = 'active'
-            )
-        )"""
-        params.extend([user_id, user_id])
+        status_sql = "s.status IN ('draft', 'published') AND NULLIF(BTRIM(COALESCE(s.archived_at, '')), '') IS NULL"
+        if role == "admin":
+            # /my-skills is not a governance surface: admins see all published
+            # capabilities plus only their own drafts.
+            entitlement_sql = f"(s.status = 'published' OR (s.status = 'draft' AND {owner_sql} = %s))"
+            params.append(user_id)
+        elif role == "viewer":
+            entitlement_sql = "s.status = 'published' AND s.visibility_scope IN ('system', 'shared')"
+        else:
+            entitlement_sql = f"""(
+                (s.status = 'draft' AND {owner_sql} = %s)
+                OR (
+                    s.status = 'published'
+                    AND (
+                        {owner_sql} = %s
+                        OR s.visibility_scope IN ('system', 'shared')
+                        OR EXISTS (
+                            SELECT 1 FROM skill_installs entitlement_install
+                             WHERE entitlement_install.installed_skill_id = s.skill_id
+                               AND entitlement_install.user_id = %s
+                               AND entitlement_install.status = 'active'
+                        )
+                    )
+                )
+            )"""
+            params.extend([user_id, user_id, user_id])
 
     return list(fetch_all(
         conn,
@@ -102,14 +135,43 @@ def _candidate_rows(conn: Any, *, subject: dict[str, Any]) -> list[dict[str, Any
                      WHERE published_count.skill_id = s.skill_id
                        AND published_count.is_published = 1) AS published_version_count
               FROM skills s
-             WHERE s.status = 'published'
-               AND NULLIF(BTRIM(COALESCE(s.archived_at, '')), '') IS NULL
+             WHERE {status_sql}
                AND NULLIF(BTRIM(COALESCE(s.replaced_by_skill_id, '')), '') IS NULL
                AND {default_agent_substrate_exclusion_sql(skill_alias='s', version_alias='sv_capability_hidden')}
                AND {entitlement_sql}
              ORDER BY s.updated_at DESC, s.skill_id ASC""",
         tuple(params),
     ) or [])
+
+
+def _latest_unpublished_version_map(conn: Any, skill_ids: list[str]) -> dict[str, dict[str, Any]]:
+    if not skill_ids:
+        return {}
+    rows = fetch_all(
+        conn,
+        """SELECT DISTINCT ON (candidate.skill_id) candidate.*
+             FROM skill_versions candidate
+             LEFT JOIN LATERAL (
+                 SELECT MAX(published.created_at) AS published_created_at
+                   FROM skill_versions published
+                  WHERE published.skill_id = candidate.skill_id
+                    AND published.is_published = 1
+             ) current_publish ON TRUE
+            WHERE candidate.skill_id = ANY(%s)
+              AND candidate.is_published = 0
+              AND (
+                  current_publish.published_created_at IS NULL
+                  OR candidate.created_at > current_publish.published_created_at
+              )
+            ORDER BY candidate.skill_id, candidate.created_at DESC, candidate.skill_version_id DESC""",
+        (skill_ids,),
+    )
+    return {str(row.get("skill_id") or ""): dict(row) for row in rows or []}
+
+
+def _latest_timestamp(*values: Any) -> Any:
+    present = [value for value in values if value is not None and str(value).strip()]
+    return max(present, key=lambda value: str(value)) if present else None
 
 
 def _listing_map(conn: Any, skill_ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -138,6 +200,98 @@ def _public_launch_contract(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         return {}
     return {key: value[key] for key in _PUBLIC_LAUNCH_CONTRACT_FIELDS if key in value}
+
+
+def _compiled_format(version: dict[str, Any] | None) -> str:
+    if not version:
+        return ""
+    compiled = version.get("compiled_dsl")
+    if not isinstance(compiled, dict):
+        compiled = loads_json(version.get("compiled_dsl_json"), {})
+    return str(compiled.get("format") or "") if isinstance(compiled, dict) else ""
+
+
+def derive_ability_kind(
+    skill: dict[str, Any],
+    *,
+    editable_version: dict[str, Any] | None,
+    runnable_version: dict[str, Any] | None,
+) -> str:
+    if str(skill.get("skill_kind") or "").strip().lower() == "workflow":
+        return "workflow"
+    if any(
+        str((version or {}).get("runtime_mode") or "").strip().lower() == "workflow"
+        for version in (editable_version, runnable_version)
+    ):
+        return "workflow"
+    if str(skill.get("skill_category") or "").strip().lower() == "workflow":
+        return "workflow"
+    return "skill"
+
+
+def _is_chart_studio_skill(skill: dict[str, Any], version: dict[str, Any] | None) -> bool:
+    runtime_adapter = str((version or {}).get("runtime_adapter") or "").strip()
+    capability_type = str(skill.get("capability_type") or "").strip()
+    execution_profile = str(skill.get("execution_profile") or "").strip()
+    return bool(
+        str(skill.get("skill_scope") or "").strip() == "case"
+        or (
+            execution_profile == "medical_strict"
+            and runtime_adapter in {"clinical_case", "clinical_event", "clinical_table_batch"}
+        )
+        or capability_type in {"chart_qc", "clinical_event"}
+        or str(skill.get("skill_category") or "").strip() in {"record", "药学点评", "医疗质控"}
+    )
+
+
+def derive_editor_contract(
+    skill: dict[str, Any],
+    *,
+    ability_kind: str,
+    editable_version: dict[str, Any] | None,
+    role: str,
+    can_manage: bool,
+) -> dict[str, Any]:
+    if not can_manage:
+        return {"editor_kind": "none", "editor_url": None, "blocked_reason": "not_owner"}
+    if not editable_version:
+        return {"editor_kind": "none", "editor_url": None, "blocked_reason": "no_editable_draft"}
+
+    skill_id = quote(str(skill.get("skill_id") or ""), safe="")
+    version_id = quote(str(editable_version.get("skill_version_id") or ""), safe="")
+    if ability_kind == "workflow":
+        workflow_format = _compiled_format(editable_version)
+        if workflow_format == "general_workflow_v2":
+            return {
+                "editor_kind": "workflow_v2",
+                "editor_url": f"/skill-studio/flow/{skill_id}?format=general_workflow_v2&version_id={version_id}",
+                "blocked_reason": None,
+            }
+        if workflow_format in {"general_workflow_v1", "workflow_v1", ""}:
+            return {
+                "editor_kind": "workflow_legacy",
+                "editor_url": f"/skill-studio/flow/{skill_id}?version_id={version_id}",
+                "blocked_reason": None,
+            }
+        return {"editor_kind": "none", "editor_url": None, "blocked_reason": "workflow_format_unsupported"}
+
+    if _is_chart_studio_skill(skill, editable_version):
+        if role != "admin":
+            return {"editor_kind": "chart_studio", "editor_url": None, "blocked_reason": "admin_editor_only"}
+        return {
+            "editor_kind": "chart_studio",
+            "editor_url": f"/skill-studio/chart/{skill_id}?version_id={version_id}",
+            "blocked_reason": None,
+        }
+
+    return {
+        "editor_kind": "conversation",
+        "editor_url": (
+            "/skill-studio/ai-create?mode=revise&object_type=skill"
+            f"&skill_id={skill_id}&version_id={version_id}"
+        ),
+        "blocked_reason": None,
+    }
 
 
 def _matches_query(item: dict[str, Any], query: str) -> bool:
@@ -183,12 +337,32 @@ def _facet_counts(items: list[dict[str, Any]]) -> dict[str, int]:
     }
 
 
+def _kind_facet_counts(items: list[dict[str, Any]]) -> dict[str, int]:
+    return {
+        "all": len(items),
+        "skill": sum(item["ability_kind"] == "skill" for item in items),
+        "workflow": sum(item["ability_kind"] == "workflow" for item in items),
+    }
+
+
+def _lifecycle_facet_counts(items: list[dict[str, Any]]) -> dict[str, int]:
+    return {
+        "active": sum(item["lifecycle"]["status"] != "archived" for item in items),
+        "draft": sum(item["lifecycle"]["status"] == "draft" for item in items),
+        "published": sum(item["lifecycle"]["status"] == "published" for item in items),
+        "archived": sum(item["lifecycle"]["status"] == "archived" for item in items),
+    }
+
+
 def list_capability_library(
     conn: Any,
     *,
     subject: dict[str, Any],
     presentation: str = "all",
+    kind: str = "all",
     relation: str = "all",
+    lifecycle: str = "active",
+    sort: str = "updated_at",
     query: str | None = None,
     category: str | None = None,
     page: int = 1,
@@ -198,8 +372,14 @@ def list_capability_library(
         raise ValueError("capability_presentation_invalid")
     if relation not in RELATIONS:
         raise ValueError("capability_relation_invalid")
+    if kind not in KINDS:
+        raise ValueError("capability_kind_invalid")
+    if lifecycle not in LIFECYCLES:
+        raise ValueError("capability_lifecycle_invalid")
+    if sort not in SORTS:
+        raise ValueError("capability_sort_invalid")
 
-    candidates = _candidate_rows(conn, subject=subject)
+    candidates = _candidate_rows(conn, subject=subject, lifecycle=lifecycle)
     # Defensive de-duplication protects the product contract even if future SQL
     # joins accidentally multiply a Skill row.
     skill_map = {
@@ -208,6 +388,14 @@ def list_capability_library(
         if str(row.get("skill_id") or "").strip()
     }
     skill_ids = list(skill_map)
+    user_id = str(subject.get("user_id") or "")
+    editable_skill_ids = [
+        skill_id for skill_id, skill in skill_map.items()
+        if _owner_id(skill) == user_id
+    ]
+    # Never even hydrate another user's unpublished Version into this product
+    # projection. Admin governance remains on the dedicated admin surfaces.
+    editable_versions = _latest_unpublished_version_map(conn, editable_skill_ids)
     runtime_map = batch_resolve_runtime_policies(
         conn,
         skill_ids,
@@ -219,30 +407,37 @@ def list_capability_library(
     )
     listings = _listing_map(conn, skill_ids)
     role = str(subject.get("role") or "viewer")
-    user_id = str(subject.get("user_id") or "")
     agent_detail_flag = bool(get_settings().feature_agent_catalog_v1)
 
     projected: list[dict[str, Any]] = []
     for skill_id in skill_ids:
         skill = skill_map[skill_id]
         runtime = runtime_map.get(skill_id, {})
-        version = runtime.get("version") or {}
+        runnable_version = runtime.get("version") or {}
+        editable_version = editable_versions.get(skill_id)
+        display_version = runnable_version or editable_version or {}
         listing = listings.get(skill_id, {})
         profile_validation = validate_agent_product_profile(skill.get("agent_product_profile_json"))
         profile = profile_validation.get("profile") or {}
         is_agent = bool(profile_validation.get("valid") and profile.get("agent_enabled"))
 
-        inferred_contract = infer_launch_contract(skill=skill, version=version or None)
+        inferred_contract = (
+            infer_launch_contract(skill=skill, version=runnable_version)
+            if runnable_version else {}
+        )
         launch_contract = _public_launch_contract(inferred_contract)
         output_types = _normalize_output_object_types(
-            loads_json(version.get("output_object_types_json"), version.get("output_object_types_json")),
+            loads_json(
+                runnable_version.get("output_object_types_json"),
+                runnable_version.get("output_object_types_json"),
+            ),
             execution_profile=str(skill.get("execution_profile") or ""),
-            runtime_mode=str(version.get("runtime_mode") or "default"),
-        ) if version else []
-        entry_shell_policy = str(version.get("entry_shell_policy") or "").strip() or None
+            runtime_mode=str(runnable_version.get("runtime_mode") or "default"),
+        ) if runnable_version else []
+        entry_shell_policy = str(runnable_version.get("entry_shell_policy") or "").strip() or None
         preferred_entry_shell = resolve_preferred_entry_shell(
             skill,
-            version or None,
+            runnable_version or None,
             launch_contract=inferred_contract,
         )
         execution_route = resolve_default_agent_execution_route(preferred_entry_shell)
@@ -254,7 +449,7 @@ def list_capability_library(
                 if is_agent
                 else str(
                     listing.get("display_description")
-                    or version.get("clinical_intent")
+                    or display_version.get("clinical_intent")
                     or ""
                 ).strip() or None
             ),
@@ -270,12 +465,17 @@ def list_capability_library(
             "shared": str(skill.get("visibility_scope") or "user") == "shared",
         }
         can_launch = role != "viewer" and bool(runtime.get("can_run"))
-        reason = "viewer_browse_only" if role == "viewer" else (
-            None if can_launch else _PUBLIC_REASON_MAP.get(str(runtime.get("reason") or ""), "unavailable")
-        )
+        if role == "viewer":
+            reason = "viewer_browse_only"
+        elif can_launch:
+            reason = None
+        elif str(skill.get("status") or "") == "draft":
+            reason = "draft_not_published"
+        else:
+            reason = _PUBLIC_REASON_MAP.get(str(runtime.get("reason") or ""), "unavailable")
         # The authoritative resolver reads the raw persisted contract, so a row
         # that slipped past a write-side gate is still refused here.
-        completion = resolve_version_completion_contract(version or None, skill=skill)
+        completion = resolve_version_completion_contract(runnable_version or None, skill=skill)
         if execution_route == "child_run":
             can_delegate = can_launch and completion.is_valid_v3
             delegate_reason = (
@@ -294,9 +494,28 @@ def list_capability_library(
             delegate_reason = None if can_delegate else reason
         can_manage = role != "viewer" and (role == "admin" or relations["created_by_me"])
         published_version_count = int(skill.get("published_version_count") or 0)
+        ability_kind = derive_ability_kind(
+            skill,
+            editable_version=editable_version,
+            runnable_version=runnable_version,
+        )
+        authoring = derive_editor_contract(
+            skill,
+            ability_kind=ability_kind,
+            editable_version=editable_version,
+            role=role,
+            can_manage=can_manage,
+        )
+        lifecycle_status = (
+            "archived"
+            if str(skill.get("status") or "") == "archived" or skill.get("archived_at")
+            else "draft"
+            if str(skill.get("status") or "") == "draft"
+            else "published"
+        )
         auto_select = evaluate_default_agent_auto_select(
             skill=skill,
-            version=version or None,
+            version=runnable_version or None,
             published_version_count=published_version_count,
             role=role,
             can_run=can_launch,
@@ -315,7 +534,12 @@ def list_capability_library(
         )
         projected.append({
             "skill_id": skill_id,
+            "ability_kind": ability_kind,
             "presentation": "agent" if is_agent else "skill",
+            "updated_at": _latest_timestamp(
+                skill.get("updated_at"),
+                editable_version.get("created_at") if editable_version else None,
+            ),
             "display": display,
             "relations": relations,
             "install": {
@@ -337,15 +561,20 @@ def list_capability_library(
                 "formats": completion.formats,
             },
             "lifecycle": {
-                "status": "published",
+                "status": lifecycle_status,
+                "has_published_version": bool(published_version_count),
+                "has_unpublished_changes": bool(editable_version),
+                "editable_version_id": (editable_version or {}).get("skill_version_id") or None,
+                "runnable_version_id": runnable_version.get("skill_version_id") or None,
                 "can_edit": can_manage,
                 "can_share": can_manage,
-                "can_archive": can_manage,
+                "can_archive": can_manage and lifecycle_status != "archived",
                 "can_delete": can_manage,
                 "can_uninstall": role in {"member", "admin"} and relations["installed"],
             },
+            "authoring": authoring,
             "launch_contract": launch_contract,
-            "resolved_version_id": version.get("skill_version_id") or None,
+            "resolved_version_id": runnable_version.get("skill_version_id") or None,
             "execution_route": execution_route,
             "entry_shell_policy": entry_shell_policy,
             "preferred_entry_shell": preferred_entry_shell,
@@ -353,7 +582,7 @@ def list_capability_library(
             "agent_detail_available": agent_detail_available,
             "_search_terms": [
                 skill.get("skill_name"),
-                version.get("clinical_intent"),
+                display_version.get("clinical_intent"),
                 listing.get("display_name"),
                 listing.get("display_description"),
                 *(profile.get("use_cases") or []),
@@ -367,12 +596,25 @@ def list_capability_library(
         if (not normalized_category or item["display"].get("category") == normalized_category)
         and _matches_query(item, normalized_query)
     ]
-    facets = _facet_counts(scoped)
-    filtered = [
+    lifecycle_scoped = [
         item for item in scoped
+        if (
+            lifecycle == "active" and item["lifecycle"]["status"] != "archived"
+        ) or item["lifecycle"]["status"] == lifecycle
+    ]
+    facets = _facet_counts(lifecycle_scoped)
+    kind_facets = _kind_facet_counts(lifecycle_scoped)
+    lifecycle_facets = _lifecycle_facet_counts(scoped)
+    filtered = [
+        item for item in lifecycle_scoped
         if (presentation == "all" or item["presentation"] == presentation)
+        and (kind == "all" or item["ability_kind"] == kind)
         and _matches_relation(item, relation)
     ]
+    filtered.sort(
+        key=lambda item: (str(item.get("updated_at") or ""), str(item.get("skill_id") or "")),
+        reverse=True,
+    )
     for item in filtered:
         item.pop("_search_terms", None)
     total = len(filtered)
@@ -380,6 +622,8 @@ def list_capability_library(
     return {
         "items": filtered[start:start + page_size],
         "facets": facets,
+        "kind_facets": kind_facets,
+        "lifecycle_facets": lifecycle_facets,
         "page": page,
         "page_size": page_size,
         "total": total,

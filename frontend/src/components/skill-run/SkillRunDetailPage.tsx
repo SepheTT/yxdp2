@@ -6,11 +6,12 @@ import {
   type CaseProcessingPagesResponse,
   type ChartQc0603RecognitionDetail,
   type SkillRunDetail,
-  type SkillRunEvent,
+  type SkillRunProgressEvent,
   getCaseProcessingPages,
   getChartQc0603RecognitionDetail,
   getUnifiedSkillRunDetail,
-  getUnifiedSkillRunEvents,
+  getUnifiedSkillRunProgress,
+  getFeatureFlagsResult,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -23,6 +24,9 @@ import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerS
 import { skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603ResultPanel";
+import { RunExecutionLog } from "@/components/skill-run/RunExecutionLog";
+import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
+import { RunWorkbenchShell } from "@/components/skill-run/RunWorkbenchShell";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -559,7 +563,7 @@ function ChartQc0603SkillRunDetailView({
   onRefresh,
 }: {
   detail: SkillRunDetail;
-  events: SkillRunEvent[];
+  events: SkillRunProgressEvent[];
   refreshing: boolean;
   onRefresh: () => void;
 }) {
@@ -619,9 +623,9 @@ function ChartQc0603SkillRunDetailView({
                         <div key={event.event_id} className="rounded-[8px] border border-faint bg-secondary px-4 py-3">
                           <div className="flex flex-wrap items-center gap-2">
                             <Badge variant={eventStatusMeta.badge}>{eventStatusMeta.label}</Badge>
-                            <span className="text-sm font-medium">{event.label || event.event_type}</span>
+                            <span className="text-sm font-medium">{event.title}</span>
                           </div>
-                          {event.detail ? <p className="mt-2 text-sm text-muted-foreground">{event.detail}</p> : null}
+                          {event.summary ? <p className="mt-2 text-sm text-muted-foreground">{event.summary}</p> : null}
                         </div>
                       );
                     })}
@@ -643,7 +647,7 @@ function GeneralSkillRunDetailView({
   onRefresh,
 }: {
   detail: SkillRunDetail;
-  events: SkillRunEvent[];
+  events: SkillRunProgressEvent[];
   refreshing: boolean;
   onRefresh: () => void;
 }) {
@@ -839,10 +843,10 @@ function GeneralSkillRunDetailView({
                           <Badge variant={eventStatusMeta.badge}>
                             {eventStatusMeta.label}
                           </Badge>
-                          <span className="text-sm font-medium">{event.label || event.event_type}</span>
+                          <span className="text-sm font-medium">{event.title}</span>
                         </div>
-                        {event.detail ? (
-                          <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.detail}</p>
+                        {event.summary ? (
+                          <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.summary}</p>
                         ) : null}
                         {event.created_at ? (
                           <p className="mt-2 text-xs text-muted-foreground">{formatDateTime(event.created_at)}</p>
@@ -865,9 +869,71 @@ function GeneralSkillRunDetailView({
   );
 }
 
+function GeneralRunWorkbenchView({
+  detail,
+  events,
+  refreshing,
+  onRefresh,
+  technicalAccess,
+  eventCount,
+}: {
+  detail: SkillRunDetail;
+  events: SkillRunProgressEvent[];
+  refreshing: boolean;
+  onRefresh: () => void;
+  technicalAccess: boolean;
+  eventCount: number;
+}) {
+  const statusMeta = getSkillRunStatusMeta(detail.status);
+  const capabilityType = String(detail.capability_type || "").toLowerCase();
+  const isWorkflow = detail.ability_kind === "workflow" || capabilityType.includes("workflow") || capabilityType.includes("flow");
+  const statusSummary = detail.error
+    ? "本次运行未完成"
+    : isTerminalSkillRunStatus(detail.status)
+      ? "结果已生成"
+      : "正在处理，请稍候";
+
+  return (
+    <>
+      <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
+      <Main>
+        <div className="mx-auto max-w-[1180px]">
+          <RunWorkbenchShell
+            title={isWorkflow ? "工作流运行" : "能力运行"}
+            description={isWorkflow
+              ? "工作流可以独立接收输入、执行处理并产出结果。"
+              : "查看本次运行的输入处理结果与可解释执行记录。"}
+            abilityLabel={isWorkflow ? "工作流" : "Skill"}
+            statusLabel={statusMeta.label}
+            statusBadge={statusMeta.badge}
+            statusSummary={statusSummary}
+            runId={detail.run_id}
+            durationLabel={formatDuration(detail.duration_ms)}
+            onRefresh={onRefresh}
+            refreshing={refreshing}
+            workspace={<RunResultRenderer detail={detail} />}
+            records={(
+              <RunExecutionLog
+                runId={detail.run_id}
+                events={events}
+                runStatus={detail.status}
+                eventCount={eventCount}
+                technicalAccess={technicalAccess}
+              />
+            )}
+          />
+        </div>
+      </Main>
+    </>
+  );
+}
+
 export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Element {
   const [detail, setDetail] = useState<SkillRunDetail | null>(null);
-  const [events, setEvents] = useState<SkillRunEvent[]>([]);
+  const [events, setEvents] = useState<SkillRunProgressEvent[]>([]);
+  const [eventCount, setEventCount] = useState(0);
+  const [technicalAccess, setTechnicalAccess] = useState(false);
+  const [executionViewEnabled, setExecutionViewEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -880,12 +946,14 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
     }
     setError(null);
     try {
-      const [detailResult, eventResult] = await Promise.all([
+      const [detailResult, progressResult] = await Promise.all([
         getUnifiedSkillRunDetail(runId),
-        getUnifiedSkillRunEvents(runId),
+        getUnifiedSkillRunProgress(runId),
       ]);
       setDetail(detailResult);
-      setEvents(eventResult.items || []);
+      setEvents(progressResult.events || []);
+      setEventCount(progressResult.event_count || 0);
+      setTechnicalAccess(Boolean(progressResult.technical_access));
     } catch (err) {
       setError(err instanceof Error ? err.message : "加载运行详情失败");
     } finally {
@@ -900,6 +968,16 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
   useEffect(() => {
     void load(false);
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getFeatureFlagsResult().then((result) => {
+      if (!cancelled) setExecutionViewEnabled(Boolean(result.flags.execution_view_v1));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const shouldPoll =
@@ -965,6 +1043,21 @@ export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Elem
         runId={runId}
         breadcrumbs={caseBreadcrumbs}
         buildRetryHref={caseRetryHref}
+      />
+    );
+  }
+
+  if (executionViewEnabled) {
+    return (
+      <GeneralRunWorkbenchView
+        detail={detail}
+        events={events}
+        refreshing={refreshing}
+        technicalAccess={technicalAccess}
+        eventCount={eventCount}
+        onRefresh={() => {
+          void load(true);
+        }}
       />
     );
   }

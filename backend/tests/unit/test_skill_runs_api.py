@@ -628,7 +628,12 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         mock_settings.return_value.feature_general_engine = True
         mock_fetch_one.side_effect = [
             {"run_id": "run-general-1", "runner_scope": "general", "skill_id": "sk-general", "status": "success"},
-            {"skill_scope": "general", "capability_type": "directory_query", "execution_profile": "general_flexible"},
+            {
+                "skill_scope": "general",
+                "skill_kind": "workflow",
+                "capability_type": "directory_query",
+                "execution_profile": "general_flexible",
+            },
         ]
         mock_get_general_task.return_value = {
             "run_id": "run-general-1",
@@ -648,6 +653,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(resp.status_code, 200)
         data = resp.json()["data"]
         self.assertEqual(data["runner_scope"], "general")
+        self.assertEqual(data["ability_kind"], "workflow")
         self.assertEqual(data["primary_skill_id"], "sk-general")
         self.assertEqual(data["analysis_result"]["output"], "护士站电话：12345")
         self.assertEqual(data["derived_views_status"], "skipped")
@@ -754,8 +760,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(resp.status_code, 200)
         data = resp.json()["data"]
         self.assertEqual(data["status"], "running")
-        self.assertEqual(len(data["events"]), 2)
-        self.assertEqual(data["events"][1]["event_type"], "done")
+        self.assertEqual(data["events"], [])
         self.assertIsNone(data["trace"])
 
     @patch("app.services.skill_run_router_service.list_review_run_events", return_value=[])
@@ -874,6 +879,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(len(data["trace"]["llm_events"]), 1)
         self.assertNotIn("retrieval_trace", data["trace"])
 
+    @patch("app.services.skill_run_router_service.check_run_technical_access", return_value=True)
     @patch("app.services.skill_run_router_service.list_general_run_events")
     @patch("app.services.skill_run_router_service.check_object_read_access", return_value=None)
     @patch("app.services.skill_run_router_service.fetch_one")
@@ -884,6 +890,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         mock_fetch_one,
         mock_acl,
         mock_list_general_run_events,
+        _mock_technical_access,
     ):
         mock_settings.return_value.feature_general_engine = True
         mock_fetch_one.return_value = {"run_id": "run-general-1", "runner_scope": "general"}
@@ -909,6 +916,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["items"][0]["event_type"], "queued")
         mock_list_general_run_events.assert_called_once_with(self.mock_conn, "run-general-1", after_seq=0)
 
+    @patch("app.services.skill_run_router_service.check_run_technical_access", return_value=True)
     @patch("app.services.skill_run_router_service.get_progress")
     @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
     @patch("app.services.skill_run_router_service.fetch_one")
@@ -917,6 +925,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         mock_fetch_one,
         mock_acl,
         mock_get_progress,
+        _mock_technical_access,
     ):
         mock_fetch_one.side_effect = [
             {"run_id": "run-case-1", "runner_scope": "case"},
@@ -946,6 +955,52 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["items"][0]["seq"], 2)
         self.assertEqual(data["items"][0]["event_type"], "complete")
 
+    @patch("app.services.skill_run_router_service.check_run_technical_access", return_value=False)
+    @patch("app.services.skill_run_router_service.check_object_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_get_skill_runs_events_denies_reader_without_technical_access(
+        self,
+        mock_settings,
+        mock_fetch_one,
+        _mock_acl,
+        _mock_technical_access,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {
+            "run_id": "run-general-shared",
+            "runner_scope": "general",
+            "skill_id": "skill-by-someone-else",
+        }
+
+        resp = self.client.get("/api/v1/skill-runs/run-general-shared/events")
+
+        self.assertEqual(resp.status_code, 403)
+
+    @patch("app.services.skill_run_router_service.check_run_technical_access")
+    @patch("app.services.skill_run_router_service.check_object_read_access", return_value="access_denied")
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_get_skill_runs_events_applies_run_acl_before_technical_gate(
+        self,
+        mock_settings,
+        mock_fetch_one,
+        _mock_acl,
+        mock_technical_access,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {
+            "run_id": "run-general-private",
+            "runner_scope": "general",
+            "skill_id": "skill-owned-by-member",
+        }
+
+        resp = self.client.get("/api/v1/skill-runs/run-general-private/events")
+
+        self.assertEqual(resp.status_code, 403)
+        mock_technical_access.assert_not_called()
+
+    @patch("app.services.skill_run_router_service.summarize_general_run_events")
     @patch("app.services.skill_run_router_service.list_general_run_events")
     @patch("app.services.skill_run_router_service.check_object_read_access", return_value=None)
     @patch("app.services.skill_run_router_service.fetch_one")
@@ -956,6 +1011,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         mock_fetch_one,
         _mock_acl,
         mock_list_general_run_events,
+        mock_summary,
     ):
         mock_settings.return_value.feature_general_engine = True
         mock_fetch_one.return_value = {"run_id": "run-general-progress", "runner_scope": "general", "status": "success"}
@@ -988,6 +1044,10 @@ class TestGetSkillRuns(_SkillRunsApiBase):
                 "created_at": "2026-04-01T00:00:03Z",
             },
         ]
+        mock_summary.return_value = {
+            "event_count": 2,
+            "current_event": mock_list_general_run_events.return_value[-1],
+        }
 
         resp = self.client.get("/api/v1/skill-runs/run-general-progress/progress?after_seq=0")
 
@@ -1003,7 +1063,155 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertNotIn("payload", data["events"][0])
         self.assertNotIn("detail", data["events"][0])
         self.assertNotIn("/input", str(data["events"][0]))
+        self.assertEqual(data["events"][0]["group"], "tool_activity")
+        self.assertFalse(data["technical_access"])
         mock_list_general_run_events.assert_called_once_with(self.mock_conn, "run-general-progress", after_seq=0)
+
+    def test_workflow_progress_group_is_opaque_and_stable_per_step_iteration(self):
+        from app.services.skill_run_router_service import _normalize_progress_event
+
+        def projected(event_type: str, *, node_id: str, iteration_index=None):
+            return _normalize_progress_event({
+                "event_id": f"{event_type}-{iteration_index}",
+                "run_id": "run-workflow",
+                "seq": 1,
+                "event_type": event_type,
+                "status": "running",
+                "label": "生成回答",
+                "payload": {
+                    "node_id": node_id,
+                    "iteration_index": iteration_index,
+                    "display_title": "生成回答",
+                },
+            })
+
+        started = projected("workflow_node_started", node_id="internal-node-secret")
+        finished = projected("workflow_node_finished", node_id="internal-node-secret")
+        next_iteration = projected("workflow_node_started", node_id="internal-node-secret", iteration_index=1)
+
+        self.assertEqual(started["group"], finished["group"])
+        self.assertTrue(started["group"].startswith("workflow_step:"))
+        self.assertNotIn("internal-node-secret", started["group"])
+        self.assertNotEqual(started["group"], next_iteration["group"])
+
+    @patch("app.services.skill_run_router_service.check_run_technical_access", return_value=False)
+    @patch("app.services.skill_run_router_service.summarize_general_run_events")
+    @patch("app.services.skill_run_router_service.list_general_run_events")
+    @patch("app.services.skill_run_router_service.check_object_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_get_skill_runs_progress_reads_only_events_after_cursor(
+        self,
+        mock_settings,
+        mock_fetch_one,
+        _mock_acl,
+        mock_list_general_run_events,
+        mock_summary,
+        _mock_technical_access,
+    ):
+        mock_settings.return_value.feature_general_engine = True
+        mock_fetch_one.return_value = {
+            "run_id": "run-general-incremental",
+            "runner_scope": "general",
+            "status": "running",
+            "skill_id": "skill-1",
+        }
+        mock_list_general_run_events.return_value = [{
+            "event_id": "evt-8",
+            "run_id": "run-general-incremental",
+            "seq": 8,
+            "event_type": "workflow_node_started",
+            "status": "running",
+            "label": "生成摘要",
+            "detail": "must not escape",
+            "payload": {
+                "display_title": "正在执行生成摘要",
+                "display_summary": "工作流正在处理这一步",
+                "command": "secret command",
+            },
+            "created_at": "2026-04-01T00:00:08Z",
+        }]
+        mock_summary.return_value = {
+            # Simulate a row committed between the incremental read and the
+            # summary. The cursor must stop at the row actually returned.
+            "event_count": 9,
+            "current_event": {
+                **mock_list_general_run_events.return_value[0],
+                "event_id": "evt-9",
+                "seq": 9,
+                "label": "生成摘要完成",
+            },
+        }
+
+        resp = self.client.get("/api/v1/skill-runs/run-general-incremental/progress?after_seq=7")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual([item["seq"] for item in data["events"]], [8])
+        self.assertEqual(data["next_after_seq"], 8)
+        self.assertEqual(data["event_count"], 9)
+        self.assertNotIn("command", str(data["events"]))
+        mock_list_general_run_events.assert_called_once_with(
+            self.mock_conn,
+            "run-general-incremental",
+            after_seq=7,
+        )
+
+    @patch("app.services.skill_run_router_service.check_run_technical_access", return_value=False)
+    @patch("app.services.skill_run_router_service.summarize_review_run_events")
+    @patch("app.services.skill_run_router_service.list_review_run_events")
+    @patch("app.services.skill_run_router_service.get_progress", return_value={"events": []})
+    @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_get_case_skill_runs_progress_clamps_db_cursor_to_returned_events(
+        self,
+        mock_fetch_one,
+        _mock_acl,
+        _mock_progress,
+        mock_list_review_run_events,
+        mock_summary,
+        _mock_technical_access,
+    ):
+        mock_fetch_one.return_value = {
+            "run_id": "run-case-incremental",
+            "runner_scope": "case",
+            "status": "running",
+            "skill_id": "skill-case-1",
+        }
+        mock_list_review_run_events.return_value = [{
+            "event_id": "evt-case-8",
+            "run_id": "run-case-incremental",
+            "seq": 8,
+            "event_type": "workflow_node_started",
+            "status": "running",
+            "label": "核对依据",
+            "detail": "internal detail",
+            "payload": {"display_title": "正在核对依据"},
+            "created_at": "2026-04-01T00:00:08Z",
+        }]
+        mock_summary.return_value = {
+            # A later summary sees seq 9, but this read returned only seq 8.
+            "event_count": 9,
+            "current_event": {
+                **mock_list_review_run_events.return_value[0],
+                "event_id": "evt-case-9",
+                "seq": 9,
+                "label": "核对依据完成",
+            },
+        }
+
+        resp = self.client.get("/api/v1/skill-runs/run-case-incremental/progress?after_seq=7")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual([item["seq"] for item in data["events"]], [8])
+        self.assertEqual(data["next_after_seq"], 8)
+        self.assertEqual(data["event_count"], 9)
+        mock_list_review_run_events.assert_called_once_with(
+            self.mock_conn,
+            "run-case-incremental",
+            after_seq=7,
+        )
 
     @patch("app.services.skill_run_router_service.get_progress")
     @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)

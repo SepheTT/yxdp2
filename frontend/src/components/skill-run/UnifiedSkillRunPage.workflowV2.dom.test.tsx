@@ -75,7 +75,16 @@ require.cache[apiPath] = {
       return ["file_uploaded_1"];
     },
     getUnifiedSkillRunDetail: async () => ({ run_id: "run_1", status: "running" }),
-    getUnifiedSkillRunEvents: async () => ({ items: [] }),
+    getUnifiedSkillRunProgress: async () => ({
+      run_id: "run_1",
+      runner_scope: "general",
+      status: "running",
+      current_step: null,
+      events: [],
+      next_after_seq: 0,
+      event_count: 0,
+      technical_access: false,
+    }),
     listSkillBindings: async (...args: unknown[]) => {
       calls.push({ name: "kb-bindings", args });
       return [];

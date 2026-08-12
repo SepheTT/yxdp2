@@ -15,11 +15,12 @@ import {
   type SkillDataTable,
   type SkillRunConfigV2,
   type SkillRunDetail,
-  type SkillRunEvent,
+  type SkillRunProgressEvent,
   createUnifiedSkillRun,
   getSkillRunConfigV2,
+  getFeatureFlagsResult,
   getUnifiedSkillRunDetail,
-  getUnifiedSkillRunEvents,
+  getUnifiedSkillRunProgress,
   listSkillBindings,
   listSkillDataTables,
   listSkills,
@@ -75,6 +76,9 @@ import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
 import { ChartQc0603ResultPanel } from "@/components/skill-run/ChartQc0603ResultPanel";
 import { RunExecutionTimelinePanel } from "@/components/skill-run/RunExecutionTimelinePanel";
+import { RunExecutionLog } from "@/components/skill-run/RunExecutionLog";
+import { RunResultRenderer } from "@/components/skill-run/RunResultRenderer";
+import { RunWorkbenchShell } from "@/components/skill-run/RunWorkbenchShell";
 import { SkillOverviewPanel } from "@/components/skill-editor/SkillOverviewPanel";
 import { runConfigToOverview } from "@/components/skill-editor/skillOverview";
 import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from "./SkillRunsMaintenanceNotice";
@@ -475,8 +479,11 @@ export function UnifiedSkillRunPage({
   const [submitting, setSubmitting] = useState(false);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [runDetail, setRunDetail] = useState<SkillRunDetail | null>(null);
-  const [runEvents, setRunEvents] = useState<SkillRunEvent[]>([]);
-  const [rawRunEventsOpen, setRawRunEventsOpen] = useState(false);
+  const [runEvents, setRunEvents] = useState<SkillRunProgressEvent[]>([]);
+  const [runEventCount, setRunEventCount] = useState(0);
+  const [technicalAccess, setTechnicalAccess] = useState(false);
+  const [executionViewEnabled, setExecutionViewEnabled] = useState(false);
+  const [runRecordsOpen, setRunRecordsOpen] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const maintenanceStatus = useSkillRunsMaintenanceStatus();
   const runStatusMeta = getSkillRunStatusMeta(runDetail?.status);
@@ -486,6 +493,16 @@ export function UnifiedSkillRunPage({
     () => (config ? runConfigToOverview(config, currentUserRole) : null),
     [config, currentUserRole],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    void getFeatureFlagsResult().then((result) => {
+      if (!cancelled) setExecutionViewEnabled(Boolean(result.flags.execution_view_v1));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Only a version the host actually resolved may be submitted. If the pin did
   // not resolve, `can_run` is already false and the page shows the host's block
@@ -868,18 +885,28 @@ export function UnifiedSkillRunPage({
 
     let cancelled = false;
     let timer: number | null = null;
+    let afterSeq = 0;
 
     const poll = async () => {
       try {
-        const [detail, eventsResponse] = await Promise.all([
+        const [detail, progressResponse] = await Promise.all([
           getUnifiedSkillRunDetail(activeRunId),
-          getUnifiedSkillRunEvents(activeRunId),
+          getUnifiedSkillRunProgress(activeRunId, afterSeq),
         ]);
         if (cancelled) {
           return;
         }
         setRunDetail(detail);
-        setRunEvents(eventsResponse.items ?? []);
+        setRunEventCount(progressResponse.event_count || 0);
+        setTechnicalAccess(Boolean(progressResponse.technical_access));
+        const newEvents = progressResponse.events ?? [];
+        afterSeq = Math.max(afterSeq, progressResponse.next_after_seq || 0);
+        setRunEvents((current) => {
+          if (newEvents.length === 0) return current;
+          const bySeq = new Map(current.map((item) => [item.seq, item]));
+          newEvents.forEach((item) => bySeq.set(item.seq, item));
+          return [...bySeq.values()].sort((left, right) => left.seq - right.seq);
+        });
         if (!isTerminalSkillRunStatus(detail.status)) {
           timer = window.setTimeout(() => {
             void poll();
@@ -1638,6 +1665,63 @@ export function UnifiedSkillRunPage({
   const resultEvidenceNote = runDetail?.runner_scope === "case"
     ? "运行完成不等于证据成立；病例结论仍以 findings、evidence 和 blocked 状态为准。"
     : "通用运行成功只代表任务完成，不自动代表医学证据成立。";
+
+  if (activeRunId && executionViewEnabled && config.skill_scope === "general") {
+    const handleRunAgain = () => {
+      setActiveRunId(null);
+      setRunDetail(null);
+      setRunEvents([]);
+      setRunEventCount(0);
+      setTechnicalAccess(false);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    return (
+      <>
+        <Header fixed />
+        <Main>
+          <RunWorkbenchShell
+            title={config.skill_name}
+            description={isWorkflowRun
+              ? "工作流可以独立接收输入、执行处理并产出结果。"
+              : "查看本次运行结果，并在执行记录中了解当前进度。"}
+            abilityLabel={isWorkflowRun ? "工作流" : "Skill"}
+            versionLabel={config.selected_version_label
+              ? `版本 ${versionLabelDisplay(config.selected_version_label)}`
+              : null}
+            statusLabel={runStatusMeta.label}
+            statusBadge={runStatusMeta.badge}
+            statusSummary={!runDetail
+              ? "正在创建运行"
+              : runDetail.error
+                ? "本次运行未完成"
+                : isTerminalSkillRunStatus(runDetail.status)
+                  ? "结果已生成"
+                  : "正在处理，请稍候"}
+            runId={activeRunId}
+            durationLabel={runDetail ? formatDuration(runDetail.duration_ms) : null}
+            onRefresh={refreshRun}
+            onRunAgain={handleRunAgain}
+            workspace={runDetail ? (
+              <RunResultRenderer detail={runDetail} />
+            ) : (
+              <div className="rounded-[12px] border border-dashed border-faint bg-surface px-5 py-12 text-center text-sm text-muted-foreground">
+                正在准备运行结果…
+              </div>
+            )}
+            records={(
+              <RunExecutionLog
+                runId={activeRunId}
+                events={runEvents}
+                runStatus={runDetail?.status || "queued"}
+                eventCount={runEventCount}
+                technicalAccess={technicalAccess}
+              />
+            )}
+          />
+        </Main>
+      </>
+    );
+  }
 
   return (
     <>
@@ -2698,18 +2782,18 @@ export function UnifiedSkillRunPage({
                   <PlatformContextSection context={runDetail.platform_context} />
                 )}
 
-                <Collapsible open={rawRunEventsOpen} onOpenChange={setRawRunEventsOpen}>
+                <Collapsible open={runRecordsOpen} onOpenChange={setRunRecordsOpen}>
                   <div className="rounded-md border border-dashed border-faint bg-surface">
                     <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left">
                       <div className="space-y-1">
-                        <div className="text-sm font-medium">高级调试 / 原始事件</div>
+                        <div className="text-sm font-medium">完整执行记录</div>
                         <div className="text-xs text-muted-foreground">
-                          默认收起。这里保留后端原始事件 label/detail，仅排障时查看。
+                          按时间显示可向用户解释的执行步骤，不包含命令、路径或原始技术载荷。
                         </div>
                       </div>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground">
                         <span>{runEvents.length} 条</span>
-                        {rawRunEventsOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                        {runRecordsOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
                       </div>
                     </CollapsibleTrigger>
                     <CollapsibleContent>
@@ -2724,11 +2808,11 @@ export function UnifiedSkillRunPage({
                               >
                                 <div className="flex flex-wrap items-center gap-2">
                                   <Badge variant={eventStatusMeta.badge}>{eventStatusMeta.label}</Badge>
-                                  <span className="text-sm font-medium">{event.label || event.event_type}</span>
+                                  <span className="text-sm font-medium">{event.title}</span>
                                   <span className="text-xs text-muted-foreground">#{event.seq}</span>
                                 </div>
-                                {event.detail ? (
-                                  <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.detail}</p>
+                                {event.summary ? (
+                                  <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.summary}</p>
                                 ) : null}
                                 {event.created_at ? (
                                   <p className="mt-2 text-xs text-muted-foreground">{formatDateTime(event.created_at)}</p>

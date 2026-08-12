@@ -53,7 +53,7 @@ import {
   parseStoredAuthoringSessionId,
 } from "./general-authoring-ui-state";
 
-type CapabilityAuthoringShellProps = { onChooseClinical: () => void };
+type CapabilityAuthoringShellProps = { onChooseClinical?: () => void };
 
 function newRequestId(): string {
   const random = typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -311,7 +311,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
             {workflowAvailable ? (
             <button type="button" data-testid="authoring-create-workflow-card" className={cn("flex items-center gap-6 rounded-xl border-2 p-6 text-left transition hover:border-primary/60", objectType === "workflow" && "border-primary bg-primary/[0.025]")} onClick={() => setObjectType("workflow")}>
               <span className="flex h-20 w-20 shrink-0 items-center justify-center rounded-xl bg-teal-50"><GitBranch className="h-9 w-9 text-teal-700" /></span>
-              <span className="min-w-0 flex-1"><span className="block text-xl font-semibold">创建 Workflow</span><span className="mt-2 block text-sm text-muted-foreground">连接基础节点和已发布 Skill，形成固定流程</span><span className="mt-2 block text-sm text-muted-foreground">例如：接收问题 → 检索知识 → 生成回答 → 输出</span></span>
+              <span className="min-w-0 flex-1"><span className="block text-xl font-semibold">创建 Workflow</span><span className="mt-2 block text-sm text-muted-foreground">围绕完整工作目标组织步骤，独立接收输入并产出结果</span><span className="mt-2 block text-sm text-muted-foreground">步骤既可使用基础能力，也可调用已发布 Skill</span></span>
               <span className={cn("h-7 w-7 rounded-full border-2", objectType === "workflow" ? "border-[8px] border-primary" : "border-slate-300")} />
             </button>
             ) : (
@@ -321,7 +321,7 @@ export function CapabilityAuthoringShell({ onChooseClinical }: CapabilityAuthori
             )}
           </div>
           <div className="mt-8 flex items-center justify-between">
-            <Button variant="link" className="px-0" onClick={onChooseClinical}>需要创建临床结构化 Method？</Button>
+            {onChooseClinical ? <Button variant="link" className="px-0" onClick={onChooseClinical}>需要创建临床结构化 Method？</Button> : <span />}
             <Button disabled={!objectType} onClick={() => setStep(2)}>下一步</Button>
           </div>
         </div>

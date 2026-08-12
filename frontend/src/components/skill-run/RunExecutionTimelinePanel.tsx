@@ -11,7 +11,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import type { SkillRunEvent } from "@/lib/api";
+import type { SkillRunProgressEvent } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { getSkillRunStatusMeta, isTerminalSkillRunStatus } from "./skillRunStatus";
 import {
@@ -111,7 +111,7 @@ export function RunExecutionTimelinePanel({
   runStatus,
   className,
 }: {
-  events: SkillRunEvent[];
+  events: SkillRunProgressEvent[];
   runStatus?: string | null;
   className?: string;
 }) {

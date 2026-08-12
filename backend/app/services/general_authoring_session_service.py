@@ -2637,6 +2637,7 @@ def apply_session(
         session_id=session_id,
         skill_id=result["skill_id"],
         version_id=result["version_id"],
+        editor_kind=result["editor_kind"],
         editor_url=result["editor_url"],
     )
     return _public_session(updated)

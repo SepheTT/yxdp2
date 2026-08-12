@@ -15,6 +15,7 @@ assert.equal(matchProductCapability("/chat/session-1")?.id, "agents.chat_session
 assert.equal(matchProductCapability("/skills/skill-1/run")?.id, "agents.skill_run");
 assert.equal(matchProductCapability("/skills/type-registry")?.id, "agent_admin.type_registry");
 assert.equal(matchProductCapability("/agents/skill-1")?.id, "agents.detail");
+assert.equal(matchProductCapability("/skill-studio/import")?.id, "agent_admin.import");
 
 const admin = { role: "admin" as const, accessProfile: "standard" as const };
 const member = { role: "member" as const, accessProfile: "standard" as const };
@@ -27,6 +28,10 @@ assert.equal(canAccessProductCapability(matchProductCapability("/rule-assets")!,
 assert.equal(canAccessProductCapability(matchProductCapability("/writing")!, viewer), true);
 assert.equal(canAccessProductCapability(matchProductCapability("/chat/session-1")!, chatFirst), true);
 assert.equal(canAccessProductCapability(matchProductCapability("/skill-runs")!, chatFirst), false);
+assert.equal(canAccessProductCapability(matchProductCapability("/skill-studio")!, member), true);
+assert.equal(canAccessProductCapability(matchProductCapability("/skill-studio/import")!, member), true);
+assert.equal(canAccessProductCapability(matchProductCapability("/skill-studio/flow/workflow-1")!, member), true);
+assert.equal(canAccessProductCapability(matchProductCapability("/skill-studio/import")!, viewer), false);
 
 // The management directory is the organisation / platform / operations
 // directory only. Capability and knowledge professional pages moved to their

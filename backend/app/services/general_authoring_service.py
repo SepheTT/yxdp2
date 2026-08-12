@@ -883,6 +883,45 @@ def _session_draft_payload(session: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _editor_contract(
+    object_type: str,
+    skill_id: str,
+    version_id: str = "",
+    workflow_format: str = "",
+    *,
+    is_admin: bool,
+) -> dict[str, str]:
+    """Return the exact editor and an URL the current role may open."""
+    from urllib.parse import quote
+
+    encoded_skill_id = quote(str(skill_id), safe="")
+    encoded_version_id = quote(str(version_id), safe="")
+    if object_type == "workflow":
+        raw_format = str(workflow_format or "general_workflow_v1")
+        encoded_format = quote(raw_format, safe="")
+        suffix = f"&version_id={encoded_version_id}" if encoded_version_id else ""
+        return {
+            "editor_kind": "workflow_v2" if raw_format == "general_workflow_v2" else "workflow_legacy",
+            "editor_url": (
+                f"/skill-studio/flow/{encoded_skill_id}?format={encoded_format}"
+                f"&from=general_authoring{suffix}"
+            ),
+        }
+
+    if not is_admin:
+        query = (
+            "mode=revise&object_type=skill"
+            f"&skill_id={encoded_skill_id}"
+            f"&version_id={encoded_version_id}"
+        )
+        return {"editor_kind": "conversation", "editor_url": f"/skill-studio/ai-create?{query}"}
+    suffix = f"&version_id={encoded_version_id}" if encoded_version_id else ""
+    return {
+        "editor_kind": "prompt",
+        "editor_url": f"/skill-studio/prompt/{encoded_skill_id}?from=general_authoring{suffix}",
+    }
+
+
 def _editor_url(object_type: str, skill_id: str, version_id: str = "", workflow_format: str = "") -> str:
     """Deep-link to the *exact* Version this Apply created.
 
@@ -891,13 +930,13 @@ def _editor_url(object_type: str, skill_id: str, version_id: str = "", workflow_
     version instead of the new unpublished one.  The format is carried too: a V2
     graph must not open in the V1 canvas.
     """
-    from urllib.parse import quote
-
-    suffix = f"&version_id={quote(str(version_id), safe='')}" if version_id else ""
-    if object_type == "workflow":
-        fmt = quote(str(workflow_format or "general_workflow_v1"), safe="")
-        return f"/skill-studio/flow/{skill_id}?format={fmt}&from=general_authoring{suffix}"
-    return f"/skill-studio/prompt/{skill_id}?from=general_authoring{suffix}"
+    return _editor_contract(
+        object_type,
+        skill_id,
+        version_id,
+        workflow_format,
+        is_admin=True,
+    )["editor_url"]
 
 
 # -- general_workflow_v2 apply owner ---------------------------------------
@@ -1006,6 +1045,44 @@ def apply_general_workflow_v2_draft(
         (dumps_json(frozen), skill_id, version_id),
     )
     return {"skill_id": skill_id, "version_id": version_id}
+
+
+def create_personal_workflow_v2_draft(
+    conn,
+    *,
+    workflow_definition: dict[str, Any],
+    display_name: str,
+    description: str,
+    user_id: str,
+    is_admin: bool,
+    source_receipt_id: str,
+) -> dict[str, str]:
+    """One write boundary for an imported, unpublished personal Workflow V2."""
+    if not isinstance(workflow_definition, dict) or workflow_definition.get("format") != "general_workflow_v2":
+        raise ValueError("unsupported workflow package format")
+    receipt = str(source_receipt_id or "").strip()
+    if not receipt:
+        raise ValueError("workflow import source receipt is required")
+    draft = {
+        "draft_id": f"workflow-import:{receipt}",
+        "request_id": f"workflow-import:{receipt}",
+        "display_name": str(display_name or "Imported Workflow").strip()[:120] or "Imported Workflow",
+        "description": str(description or "").strip()[:1000],
+        "workflow_spec": {
+            "format": "general_workflow_v2",
+            "workflow_definition": deepcopy(workflow_definition),
+        },
+        "resources": [],
+        "environment_requirements": [],
+        "authoring_model": {},
+        "general_authoring_session_id": None,
+    }
+    return apply_general_workflow_v2_draft(
+        conn,
+        draft=draft,
+        user_id=user_id,
+        is_admin=is_admin,
+    )
 
 
 def revise_general_workflow_v2_version(
@@ -1268,8 +1345,12 @@ def apply_session_candidate(
             # the same Skill.
             return {
                 **existing,
-                "editor_url": _editor_url(
-                    object_type, existing["skill_id"], existing["version_id"], workflow_format
+                **_editor_contract(
+                    object_type,
+                    existing["skill_id"],
+                    existing["version_id"],
+                    workflow_format,
+                    is_admin=is_admin,
                 ),
             }
         if not _runtime_model_ready(conn):
@@ -1322,8 +1403,12 @@ def apply_session_candidate(
                 result = _revise_default_skill(conn, draft=draft, base=base, is_admin=is_admin)
     return {
         **result,
-        "editor_url": _editor_url(
-            object_type, result["skill_id"], result["version_id"], workflow_format
+        **_editor_contract(
+            object_type,
+            result["skill_id"],
+            result["version_id"],
+            workflow_format,
+            is_admin=is_admin,
         ),
     }
 
@@ -1412,11 +1497,20 @@ def apply_authoring_draft(
                     user_id=user_id,
                     is_admin=is_admin,
                 )
+        editor = _editor_contract(
+            str(leased.get("object_type") or ""),
+            result["skill_id"],
+            result["version_id"],
+            str(leased.get("workflow_format") or ""),
+            is_admin=is_admin,
+        )
         return draft_store.finish_apply(
             user_id=user_id,
             draft_id=draft_id,
             skill_id=result["skill_id"],
             version_id=result["version_id"],
+            editor_kind=editor["editor_kind"],
+            editor_url=editor["editor_url"],
         )
     except Exception as exc:
         try:

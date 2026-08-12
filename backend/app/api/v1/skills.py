@@ -69,6 +69,8 @@ from app.services.local_skill_package_service import (
     import_local_skill_package,
     materialize_local_skill_package,
 )
+from app.services.remote_skill_package_service import stage_remote_skill_package
+from app.services.compatibility_scanner import MAX_BUNDLE_TOTAL_BYTES, MAX_SINGLE_FILE_BYTES
 from app.services.portable_method_package_export_service import export_portable_method_package
 from app.services.skill_resources_service import SkillResourcesError, get_skill_resources
 from app.services.workflow_service import list_available_skills_for_workflow
@@ -80,6 +82,10 @@ from app.skill_runtime.archetypes import (
 )
 
 router = APIRouter(prefix="/skills", tags=["skills"])
+
+
+class _RemotePackageImportRequest(_BaseModel):
+    url: str = Field(..., min_length=1, max_length=4096)
 
 _NOT_FOUND_KEYWORDS = ("not found",)
 _DECISION_TREE_EDIT_ALLOWED_FIELDS = {
@@ -582,11 +588,27 @@ async def import_local_package(
         raise HTTPException(status_code=400, detail="relative_paths[] length must match files[] length")
 
     uploads: list[LocalPackageUpload] = []
+    total_upload_bytes = 0
     for index, item in enumerate(files):
+        filename = str(item.filename or "").strip() or f"upload-{index}"
+        per_file_limit = MAX_BUNDLE_TOTAL_BYTES if filename.lower().endswith(".zip") else MAX_SINGLE_FILE_BYTES
+        chunks: list[bytes] = []
+        item_size = 0
+        while True:
+            chunk = await item.read(1024 * 1024)
+            if not chunk:
+                break
+            item_size += len(chunk)
+            total_upload_bytes += len(chunk)
+            if item_size > per_file_limit:
+                raise HTTPException(status_code=413, detail="package file exceeds size limit")
+            if total_upload_bytes > MAX_BUNDLE_TOTAL_BYTES:
+                raise HTTPException(status_code=413, detail="package exceeds total size limit")
+            chunks.append(chunk)
         uploads.append(
             LocalPackageUpload(
-                filename=str(item.filename or "").strip() or f"upload-{index}",
-                content=await item.read(),
+                filename=filename,
+                content=b"".join(chunks),
                 relative_path=relative_paths[index] if relative_paths is not None else None,
             )
         )
@@ -595,6 +617,24 @@ async def import_local_package(
             conn,
             owner_user_id=current_user.user_id,
             files=uploads,
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.post("/packages/import-remote")
+def import_remote_package(
+    payload: _RemotePackageImportRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    """Stage a supported remote package for the current owner; create no Skill yet."""
+    try:
+        result = stage_remote_skill_package(
+            conn,
+            owner_user_id=current_user.user_id,
+            source_url=payload.url,
         )
     except ValueError as exc:
         _raise_for_value_error(exc)

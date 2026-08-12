@@ -648,6 +648,9 @@ class TestRetryAndBudget(unittest.TestCase):
         self.assertEqual(entry["attempts"], 3)
         retries = [item for item in events if item["event_type"] == "workflow_node_retry"]
         self.assertEqual(len(retries), 2)
+        self.assertEqual(retries[0]["payload"]["display_title"], "正在重试生成内容")
+        self.assertEqual(retries[0]["payload"]["display_summary"], "准备进行第 2 次尝试")
+        self.assertNotIn("error_message", retries[0]["payload"])
 
     def test_a_failed_retry_records_the_real_attempt_count(self) -> None:
         from app.services.general_workflow_v2_runtime import WorkflowV2RunError
@@ -1457,6 +1460,7 @@ class TestStaleRunAndEvents(unittest.TestCase):
             "node_id", "type", "label", "status", "attempts", "duration_ms",
             "iteration_index", "matched_case", "child_run_id", "error_code",
             "effect", "test_mode", "active_ports", "reused",
+            "display_title", "display_summary",
         }
         for item in finished:
             self.assertLessEqual(set(item["payload"]), allowed)
@@ -1464,6 +1468,8 @@ class TestStaleRunAndEvents(unittest.TestCase):
         for item in finished:
             self.assertNotIn("resume_outputs", item["payload"])
             self.assertNotIn("outputs_summary", item["payload"])
+            self.assertTrue(item["payload"]["display_title"])
+            self.assertTrue(item["payload"]["display_summary"])
 
     def test_a_checkpoint_is_written_after_every_terminal_node(self) -> None:
         with workflow_v2_harness() as harness:

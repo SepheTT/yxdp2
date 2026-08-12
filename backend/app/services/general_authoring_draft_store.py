@@ -327,6 +327,8 @@ class GeneralAuthoringDraftStore:
         draft_id: str,
         skill_id: str,
         version_id: str,
+        editor_kind: str,
+        editor_url: str,
     ) -> dict[str, Any]:
         key = self.draft_key(draft_id)
 
@@ -342,9 +344,8 @@ class GeneralAuthoringDraftStore:
                 "skill_version_id": version_id,
                 # Same contract as the session Apply: the link must resolve to the
                 # exact Version, otherwise the editor opens the published row.
-                "editor_url": _editor_url_for(
-                    str(current.get("object_type") or ""), skill_id, version_id
-                ),
+                "editor_kind": editor_kind,
+                "editor_url": editor_url,
                 "apply_lease_expires_at": None,
                 "reason_code": None,
             })
@@ -634,6 +635,7 @@ class GeneralAuthoringDraftStore:
         session_id: str,
         skill_id: str,
         version_id: str,
+        editor_kind: str,
         editor_url: str,
     ) -> dict[str, Any]:
         def mutate(current: dict[str, Any]) -> dict[str, Any]:
@@ -642,6 +644,7 @@ class GeneralAuthoringDraftStore:
                 "apply_result": {
                     "skill_id": skill_id,
                     "skill_version_id": version_id,
+                    "editor_kind": editor_kind,
                     "editor_url": editor_url,
                 },
                 "apply_lease_expires_at": None,

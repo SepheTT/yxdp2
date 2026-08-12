@@ -109,6 +109,29 @@ EVENT_NODE_STARTED = "workflow_node_started"
 EVENT_NODE_FINISHED = "workflow_node_finished"
 EVENT_NODE_RETRY = "workflow_node_retry"
 
+_NODE_TYPE_BUSINESS_NAMES = {
+    "start_input": "接收输入",
+    "document_extract": "读取资料",
+    "knowledge_retrieval": "检索知识",
+    "llm": "生成内容",
+    "template_transform": "整理内容",
+    "list_operator": "处理列表",
+    "skill": "调用能力",
+    "condition": "判断条件",
+    "merge": "合并结果",
+    "iteration": "批量处理",
+    "external_action": "执行外部操作",
+    "output": "生成结果",
+}
+
+
+def _business_step_name(label: Any, node_type: Any) -> str:
+    authored = " ".join(str(label or "").split()).strip()
+    normalized_type = str(node_type or "")
+    if authored and authored != normalized_type:
+        return authored[:120]
+    return _NODE_TYPE_BUSINESS_NAMES.get(normalized_type, "工作流步骤")
+
 # Every internal exception is projected onto this stable code; the concrete
 # cause is logged host-side only.
 CODE_NODE_FAILED = "workflow_node_failed"
@@ -455,6 +478,8 @@ def _execute_node(
                         "next_attempt": attempt + 1,
                         "iteration_index": iteration_index,
                         "error_code": exc.code,
+                        "display_title": f"正在重试{_business_step_name(node.get('label'), node_type)}",
+                        "display_summary": f"准备进行第 {attempt + 1} 次尝试",
                     },
                 })
                 continue
@@ -489,6 +514,8 @@ def _run_node_slot(
             "node_id": node_id,
             "node_type": node_type,
             "iteration_index": iteration_index,
+            "display_title": f"正在执行{_business_step_name(node.get('label'), node_type)}",
+            "display_summary": "工作流正在处理这一步",
         },
     })
     with state.lock:
@@ -575,23 +602,39 @@ def _failure_entry(
 
 
 def _finished_event(entry: dict[str, Any]) -> dict[str, Any]:
+    status = str(entry.get("status") or "")
+    step_name = _business_step_name(entry.get("label"), entry.get("type"))
+    if status == STATUS_SKIPPED:
+        display_title = f"未执行{step_name}"
+        display_summary = "当前条件未进入这一步"
+    elif status == STATUS_FAILED:
+        display_title = f"{step_name}执行失败"
+        display_summary = "这一步未能完成"
+    else:
+        display_title = f"{step_name}已完成"
+        duration_ms = int(entry.get("duration_ms") or 0)
+        display_summary = f"耗时 {duration_ms} 毫秒" if duration_ms > 0 else "这一步已处理完成"
     return {
         "event_type": EVENT_NODE_FINISHED,
-        "status": str(entry.get("status") or ""),
+        "status": status,
         "label": str(entry.get("label") or entry.get("type") or ""),
         "payload": {
-            key: entry.get(key)
-            for key in (
-                "node_id", "type", "label", "status", "attempts", "duration_ms",
-                "iteration_index", "matched_case", "child_run_id",
-                "error_code", "effect", "test_mode",
-                # Which control ports really opened. The incremental
-                # (`after_seq`) read projects step status from this exactly like
-                # the checkpointed trace does, so a branch that was not taken
-                # stays 未执行 there too.
-                "active_ports", "reused",
-            )
-            if entry.get(key) is not None
+            "display_title": display_title,
+            "display_summary": display_summary,
+            **{
+                key: entry.get(key)
+                for key in (
+                    "node_id", "type", "label", "status", "attempts", "duration_ms",
+                    "iteration_index", "matched_case", "child_run_id",
+                    "error_code", "effect", "test_mode",
+                    # Which control ports really opened. The incremental
+                    # (`after_seq`) read projects step status from this exactly like
+                    # the checkpointed trace does, so a branch that was not taken
+                    # stays 未执行 there too.
+                    "active_ports", "reused",
+                )
+                if entry.get(key) is not None
+            },
         },
     }
 

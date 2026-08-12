@@ -59,6 +59,7 @@ class SkillRunDetailResponse(BaseModel):
     final_outcome: Optional[str] = None
     primary_skill_id: Optional[str] = None
     skill_scope: Optional[Literal["case", "general"]] = None
+    ability_kind: Optional[Literal["skill", "workflow"]] = None
     capability_type: Optional[str] = None
     result_schema_version: Optional[str] = None
     case_snapshot_version: Optional[int] = None
