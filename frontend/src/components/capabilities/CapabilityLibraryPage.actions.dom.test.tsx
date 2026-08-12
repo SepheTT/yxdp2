@@ -89,6 +89,19 @@ require.cache[sonnerPath] = {
   exports: { toast: Object.assign(() => {}, { success() {}, error() {}, info() {} }) },
 } as never;
 
+// The page actions are the test boundary. Keep the global app header out of
+// this single-file DOM harness: its SidebarTrigger belongs to AppShell and can
+// otherwise be loaded under a second tsx module identity in clean CI.
+const headerPath = require.resolve("../layout/header");
+require.cache[headerPath] = {
+  id: headerPath,
+  filename: headerPath,
+  loaded: true,
+  exports: {
+    Header: ({ children }: { children?: React.ReactNode }) => <header>{children}</header>,
+  },
+} as never;
+
 const authPath = require.resolve("../../lib/auth-context");
 let currentRole = "admin";
 require.cache[authPath] = {
@@ -143,18 +156,11 @@ const EXPECTED_ITEMS: [string, string][] = [
 async function run() {
   const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
   const { CapabilityLibraryPage } = await import("./CapabilityLibraryPage");
-  // Match Header's alias import exactly so tsx cannot instantiate a second
-  // SidebarContext under a separate relative module identity in clean CI.
-  const { SidebarProvider } = await import("@/components/ui/sidebar");
 
   async function mount(role: string, productRegistryEnabled: boolean) {
     currentRole = role;
     flags = { chat: true, skill_market: true, skill_studio: true, product_registry_v1: productRegistryEnabled };
-    const view = render(
-      <SidebarProvider>
-        <CapabilityLibraryPage />
-      </SidebarProvider>,
-    );
+    const view = render(<CapabilityLibraryPage />);
     await waitFor(() => {
       assert.ok(view.container.querySelector('[aria-label="能力类型"]'), "the real page should render");
     });
@@ -237,11 +243,7 @@ async function run() {
   {
     flags = { chat: true, skill_market: false, skill_studio: false, product_registry_v1: false };
     currentRole = "admin";
-    const view = render(
-      <SidebarProvider>
-        <CapabilityLibraryPage />
-      </SidebarProvider>,
-    );
+    const view = render(<CapabilityLibraryPage />);
     await waitFor(() => {
       assert.ok(view.container.querySelector('[aria-label="能力类型"]'));
     });
