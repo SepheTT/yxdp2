@@ -252,7 +252,7 @@ async function mockStoredGeneralRun(page: Page, options: { technicalAccess?: boo
       { event_id: "p3", run_id: "run-stored", seq: 3, event_type: "completed", status: "success", category: "system", group: "run_state", title: "运行完成", summary: "结果已生成", created_at: "2026-08-12T08:00:02Z" },
     ],
   })));
-  await page.route(`${env.apiBaseUrl}/skill-runs/run-stored/events`, (route) => json(route, envelope({
+  await page.route(`${env.apiBaseUrl}/skill-runs/run-stored/events**`, (route) => json(route, envelope({
     items: [
       { event_id: "t1", run_id: "run-stored", seq: 1, event_type: "workflow_node_finished", status: "success", label: "node-a", detail: "technical detail", created_at: "2026-08-12T08:00:01Z" },
     ],
@@ -272,7 +272,7 @@ test("member sees one unified Skill and Workflow library with owner drafts", asy
   await expect(page.getByText("我的问答 Skill", { exact: true })).toBeVisible();
   await expect(page.getByText("我的审核 Workflow", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "继续编辑" })).toHaveCount(2);
-  await expect(page.getByRole("link", { name: "运行" })).toHaveCount(2);
+  await expect(page.getByRole("link", { name: "运行", exact: true })).toHaveCount(2);
   await expect(page.getByRole("link", { name: "进入创作中心" })).toHaveAttribute("href", "/skill-studio");
 });
 
@@ -360,7 +360,7 @@ test("member runs a published Workflow in the modular workbench with a text exec
     skill_config_json: {},
     input_schema: {
       source: "workflow_v2_start",
-      fields: [{ key: "question", label: "用户问题", type: "textarea", required: true }],
+      fields: [{ key: "question", label: "用户问题", type: "text", required: true }],
     },
     output_schema_json: {
       source: "workflow_v2_output",
@@ -415,7 +415,7 @@ test("viewer browses published abilities but cannot create, edit, run, or enter 
   await expect(page.getByRole("heading", { name: "可用能力" })).toBeVisible();
   await expect(page.getByText("已发布 Workflow", { exact: true })).toBeVisible();
   await expect(page.getByText("我的审核 Workflow", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "运行" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "运行", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "继续编辑" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "进入创作中心" })).toHaveCount(0);
   await page.goto("/skill-studio");
@@ -443,7 +443,7 @@ test("member launches shared Workflow without installation and uninstall removes
   await mockProduct(page, "member", { includeInstalled: true });
   await page.goto("/my-skills?relation=shared&kind=workflow");
   await expect(page.getByText("已发布 Workflow", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "运行" }).first()).toHaveAttribute("href", "/skills/published-workflow/run");
+  await expect(page.getByRole("link", { name: "运行", exact: true }).first()).toHaveAttribute("href", "/skills/published-workflow/run");
 
   await page.goto("/my-skills?relation=installed");
   await expect(page.getByText("已安装 Workflow", { exact: true })).toBeVisible();
@@ -479,7 +479,7 @@ test("execution view feature flag falls back to the existing result detail", asy
   await mockStoredGeneralRun(page);
   await page.goto("/skill-runs/run-stored");
   await expect(page.getByTestId("run-workbench-shell")).toHaveCount(0);
-  await expect(page.getByText("来自持久化运行的结果")).toBeVisible();
+  await expect(page.getByText("来自持久化运行的结果", { exact: true })).toBeVisible();
 });
 
 test("remote Workflow import remains a private draft with an owner editor route", async ({ page }) => {
@@ -531,7 +531,7 @@ test("keyboard reaches all capability filters before card actions", async ({ pag
   await expect(page.getByLabel("按状态筛选")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("按分类筛选")).toBeFocused();
-  await expect(page.getByRole("link", { name: "运行" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "运行", exact: true }).first()).toBeVisible();
 });
 
 for (const viewport of [
