@@ -324,6 +324,7 @@ export default function AICreatePage() {
 
 function AICreateEntry() {
   const searchParams = useSearchParams();
+  const { user } = useAuth();
   const [clinicalMode, setClinicalMode] = useState(searchParams.get("mode") === "clinical");
   if (clinicalMode) {
     return (
@@ -356,7 +357,7 @@ function AICreateEntry() {
       />
     );
   }
-  return <CapabilityAuthoringShell onChooseClinical={() => setClinicalMode(true)} />;
+  return <CapabilityAuthoringShell onChooseClinical={user?.role === "admin" ? () => setClinicalMode(true) : undefined} />;
 }
 
 function ClinicalMethodAuthoringPanel() {

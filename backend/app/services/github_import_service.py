@@ -7,15 +7,18 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import json
 import logging
 import re
 import shutil
+import socket
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Optional
+from urllib.parse import quote, urljoin, urlparse
 
 import httpx
 import yaml
@@ -35,7 +38,11 @@ from app.services.compatibility_scanner import (
     scan_bundle,
     validate_runtime_override,
 )
-from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
+from app.services.skill_package_service import (
+    create_skill_package,
+    detect_general_workflow_v2_package,
+    update_skill_package_materialization,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -253,11 +260,51 @@ class RuntimeUpgradeRequired(ValueError):
 
 _GITHUB_API = "https://api.github.com"
 _MAX_FILE_SIZE = 50 * 1024  # 50 KB for SKILL.md
+_MAX_GITHUB_JSON_BYTES = 72 * 1024 * 1024
+_MAX_REMOTE_FILES = 256
+_MAX_REDIRECTS = 5
 _ALLOWED_EXECUTION_PROFILES = {"medical_strict", "general_flexible"}
 
 # Bundle directories that make a skill a "bundle"
 _BUNDLE_DIRS = frozenset({"scripts", "references", "assets"})
 _SCANNABLE_SCRIPT_EXTS = {".py", ".mjs", ".js", ".cjs"}
+
+
+@dataclass(frozen=True)
+class RemoteSkillSource:
+    """A normalized GitHub source identity, independent from database state."""
+
+    owner: str
+    repo: str
+    requested_ref: str
+    skill_path: str
+    source_prefix: str = ""
+    source_id: str = ""
+    requested_ref_is_pinned: bool = False
+
+
+@dataclass(frozen=True)
+class RemotePackageBundle:
+    """Network/parse result used by both admin import and personal staging.
+
+    This object deliberately contains no Skill, Version, Package or Listing id:
+    producing it is a side-effect-free database operation boundary.
+    """
+
+    canonical_source_ref: str
+    resolved_ref: str
+    source_repo: str
+    source_path: str
+    source_branch: str
+    skill_path: str
+    content: str
+    frontmatter: dict[str, Any]
+    body: str
+    tree_entries: list[dict[str, Any]]
+    file_map: dict[str, bytes]
+    bundle_info: dict[str, Any]
+    compatibility_report: CompatibilityReport
+    pack_format: str
 
 # ─── Agent policy defaults (server-locked) ──────────────────────────
 
@@ -543,22 +590,90 @@ def _github_headers() -> dict[str, str]:
     return headers
 
 
-def _github_get(url: str, *, timeout: float = 15.0, retries: int = 3) -> Any:
-    """GET from GitHub API with retry on transient errors."""
-    import time as _time
-    if not url.startswith(_GITHUB_API + "/"):
+def _assert_public_github_api_url(url: str) -> str:
+    """Validate every outbound hop before a member-reachable fetch."""
+    if len(str(url or "")) > 4096:
+        raise ValueError("remote URL is too long")
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname != "api.github.com":
         raise ValueError("unsupported github api host")
+    if parsed.username or parsed.password:
+        raise ValueError("remote URL credentials are not allowed")
+    if parsed.port not in (None, 443):
+        raise ValueError("unsupported github api port")
+    try:
+        addresses = socket.getaddrinfo(
+            parsed.hostname,
+            443,
+            socket.AF_UNSPEC,
+            socket.SOCK_STREAM,
+        )
+    except socket.gaierror as exc:
+        raise ValueError("github api DNS resolution failed") from exc
+    if not addresses:
+        raise ValueError("github api DNS resolution returned no addresses")
+    for _family, _socktype, _proto, _canonname, sockaddr in addresses:
+        address = ipaddress.ip_address(sockaddr[0])
+        if (
+            address.is_private
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_unspecified
+            or address.is_reserved
+            or address.is_multicast
+        ):
+            raise ValueError("github api resolved to a non-public address")
+    return url
+
+
+def _read_json_response(resp: httpx.Response, *, url: str) -> Any:
+    total = 0
+    chunks: list[bytes] = []
+    for chunk in resp.iter_bytes():
+        total += len(chunk)
+        if total > _MAX_GITHUB_JSON_BYTES:
+            raise ValueError("GitHub API response exceeds size limit")
+        chunks.append(chunk)
+    try:
+        return json.loads(b"".join(chunks))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"GitHub API returned invalid JSON: {url}") from exc
+
+
+def _github_get(url: str, *, timeout: float = 15.0, retries: int = 3) -> Any:
+    """GET GitHub JSON with bounded streaming and per-hop redirect checks."""
+    import time as _time
+    _assert_public_github_api_url(url)
     last_err: Exception | None = None
     for attempt in range(retries):
         try:
-            resp = httpx.get(url, headers=_github_headers(), timeout=timeout)
-            if resp.status_code == 404:
-                raise ValueError(f"github resource not found (404): {url}")
-            if resp.status_code == 403:
-                raise ValueError(f"GitHub 403 (rate limit or auth): {url}")
-            if resp.status_code >= 400:
-                raise ValueError(f"GitHub API error {resp.status_code}: {url}")
-            return resp.json()
+            current_url = url
+            for redirect_count in range(_MAX_REDIRECTS + 1):
+                _assert_public_github_api_url(current_url)
+                with httpx.stream(
+                    "GET",
+                    current_url,
+                    headers=_github_headers(),
+                    timeout=timeout,
+                    follow_redirects=False,
+                ) as resp:
+                    if resp.status_code in {301, 302, 303, 307, 308}:
+                        if redirect_count >= _MAX_REDIRECTS:
+                            raise ValueError("GitHub API redirect limit exceeded")
+                        location = str(resp.headers.get("location") or "").strip()
+                        if not location:
+                            raise ValueError("GitHub API redirect missing Location")
+                        next_url = urljoin(current_url, location)
+                        _assert_public_github_api_url(next_url)
+                        current_url = next_url
+                        continue
+                    if resp.status_code == 404:
+                        raise ValueError(f"github resource not found (404): {current_url}")
+                    if resp.status_code == 403:
+                        raise ValueError(f"GitHub 403 (rate limit or auth): {current_url}")
+                    if resp.status_code >= 400:
+                        raise ValueError(f"GitHub API error {resp.status_code}: {current_url}")
+                    return _read_json_response(resp, url=current_url)
         except ValueError:
             raise  # Don't retry 4xx errors
         except Exception as e:
@@ -574,6 +689,16 @@ def _resolve_branch_sha(owner: str, repo: str, branch: str) -> str:
     url = f"{_GITHUB_API}/repos/{owner}/{repo}/git/ref/heads/{branch}"
     data = _github_get(url)
     return data["object"]["sha"]
+
+
+def _resolve_ref_sha(owner: str, repo: str, ref: str) -> str:
+    """Resolve a public branch or tag ref to the immutable commit it names."""
+    encoded_ref = quote(ref, safe="")
+    data = _github_get(f"{_GITHUB_API}/repos/{owner}/{repo}/commits/{encoded_ref}")
+    sha = str(data.get("sha") or "").strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+        raise ValueError("GitHub ref did not resolve to a commit SHA")
+    return sha
 
 
 # ─── Bundle detection helpers ───────────────────────────────────────
@@ -883,6 +1008,184 @@ def _download_bundle_files(
     return manifest
 
 
+def _download_remote_file_map(
+    owner: str,
+    repo: str,
+    ref: str,
+    tree_entries: list[dict[str, Any]],
+    *,
+    skill_md: str,
+) -> dict[str, bytes]:
+    """Download one bounded package into memory without touching the database."""
+    blob_entries = [entry for entry in tree_entries if entry.get("type") == "blob"]
+    if len(blob_entries) > _MAX_REMOTE_FILES:
+        raise ValueError(f"remote package is incompatible: exceeds {_MAX_REMOTE_FILES} file limit")
+    if not any(str(entry.get("path") or "") == "SKILL.md" for entry in blob_entries):
+        raise ValueError("remote package is missing SKILL.md")
+
+    file_map: dict[str, bytes] = {"SKILL.md": skill_md.encode("utf-8")}
+    total_size = len(file_map["SKILL.md"])
+    for entry in blob_entries:
+        rel_path = str(entry.get("path") or "")
+        if rel_path == "SKILL.md":
+            continue
+        path = PurePosixPath(rel_path)
+        if (
+            not rel_path
+            or path.is_absolute()
+            or any(part in {"", ".", ".."} for part in path.parts)
+        ):
+            raise ValueError(f"invalid remote package path: {rel_path}")
+        declared_size = int(entry.get("size") or 0)
+        if declared_size < 0 or declared_size > MAX_SINGLE_FILE_BYTES:
+            raise ValueError(f"remote package is incompatible: file '{rel_path}' exceeds per-file size limit")
+        if total_size + declared_size > MAX_BUNDLE_TOTAL_BYTES:
+            raise ValueError("remote package is incompatible: exceeds total size limit")
+        full_path = str(entry.get("full_path") or "")
+        if not full_path:
+            raise ValueError(f"remote package tree is missing full path: {rel_path}")
+        blob_sha = str(entry.get("sha") or "") if declared_size > 1_000_000 else ""
+        payload = _download_file_raw(owner, repo, ref, full_path, blob_sha=blob_sha)
+        if len(payload) > MAX_SINGLE_FILE_BYTES:
+            raise ValueError(f"remote package is incompatible: file '{rel_path}' exceeds per-file size limit")
+        total_size += len(payload)
+        if total_size > MAX_BUNDLE_TOTAL_BYTES:
+            raise ValueError("remote package is incompatible: exceeds total size limit")
+        file_map[rel_path] = payload
+    return file_map
+
+
+def _remote_pack_format(file_map: dict[str, bytes], *, is_bundle: bool) -> str:
+    manifest: dict[str, Any] = {}
+    raw_manifest = file_map.get("skill.pkg.json")
+    if raw_manifest:
+        try:
+            parsed = json.loads(raw_manifest.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("skill.pkg.json is not valid JSON") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("skill.pkg.json must be a JSON object")
+        manifest = parsed
+    explicit = str(manifest.get("pack_format") or "").strip()
+    if explicit:
+        return explicit
+    if detect_general_workflow_v2_package(file_map):
+        return "general_workflow_v2"
+    return "agent_skill_bundle" if is_bundle else "skill_md"
+
+
+def fetch_remote_skill_package(
+    source: RemoteSkillSource,
+    *,
+    personal_import: bool = True,
+) -> RemotePackageBundle:
+    """Fetch and inspect one pinned GitHub package without database side effects."""
+    owner = str(source.owner or "").strip()
+    repo = str(source.repo or "").strip().removesuffix(".git")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", owner):
+        raise ValueError("invalid GitHub owner")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", repo):
+        raise ValueError("invalid GitHub repository")
+    skill_path = _validate_skill_path(source.skill_path)
+    prefix = str(source.source_prefix or "").strip().strip("/")
+    if prefix and (prefix.startswith("/") or ".." in PurePosixPath(prefix).parts):
+        raise ValueError("invalid GitHub source prefix")
+    requested_ref = str(source.requested_ref or "").strip()
+    if not requested_ref or len(requested_ref) > 200 or any(char in requested_ref for char in "?#\r\n"):
+        raise ValueError("invalid GitHub ref")
+    source_branch = requested_ref
+    if requested_ref == "__default__":
+        repo_meta = _github_get(f"{_GITHUB_API}/repos/{owner}/{repo}")
+        source_branch = str(repo_meta.get("default_branch") or "").strip()
+        if not source_branch:
+            raise ValueError("GitHub repository default branch is unavailable")
+    if source.requested_ref_is_pinned or re.fullmatch(r"[0-9a-fA-F]{40}", source_branch):
+        resolved_ref = source_branch
+    elif personal_import:
+        # Personal packages are always materialized against an immutable commit.
+        # GitHub's commits endpoint accepts both branch and tag names, unlike the
+        # branch-only endpoint retained for the legacy admin import contract.
+        resolved_ref = _resolve_ref_sha(owner, repo, source_branch)
+    else:
+        resolved_ref = _resolve_branch_sha(owner, repo, source_branch)
+    full_path = _build_skill_md_path(prefix, skill_path)
+    content = _download_skill_md(owner, repo, resolved_ref, full_path)
+    meta, body = _parse_frontmatter(content)
+    _validate_frontmatter(meta)
+    if _infer_execution_profile(meta) == "medical_strict":
+        raise ValueError("medical_strict skills cannot be imported from external sources")
+
+    tree_entries = _get_skill_dir_tree(owner, repo, resolved_ref, prefix, skill_path)
+    bundle_info = _detect_bundle(tree_entries)
+    if personal_import:
+        file_map = _download_remote_file_map(
+            owner,
+            repo,
+            resolved_ref,
+            tree_entries,
+            skill_md=content,
+        )
+        script_contents = {
+            path: payload.decode("utf-8", errors="replace")
+            for path, payload in file_map.items()
+            if path.startswith("scripts/") and PurePosixPath(path).suffix in _SCANNABLE_SCRIPT_EXTS
+        }
+        pack_format = _remote_pack_format(
+            file_map,
+            is_bundle=bool(bundle_info.get("is_bundle")),
+        )
+    else:
+        # Preserve the established admin-market import contract. It scans only
+        # executable sources here, then uses the legacy bundle downloader and
+        # its existing size limits without the personal stage's 256-file cap or
+        # a repository-controlled pack_format.
+        file_map = {"SKILL.md": content.encode("utf-8")}
+        script_contents: dict[str, str] = {}
+        for entry in tree_entries:
+            rel_path = str(entry.get("path") or "")
+            if (
+                entry.get("type") == "blob"
+                and rel_path.startswith("scripts/")
+                and PurePosixPath(rel_path).suffix in _SCANNABLE_SCRIPT_EXTS
+            ):
+                declared_size = int(entry.get("size") or 0)
+                blob_sha = str(entry.get("sha") or "") if declared_size > 1_000_000 else ""
+                raw = _download_file_raw(
+                    owner,
+                    repo,
+                    resolved_ref,
+                    str(entry.get("full_path") or ""),
+                    blob_sha=blob_sha,
+                )
+                script_contents[rel_path] = raw.decode("utf-8", errors="replace")
+        pack_format = "agent_skill_bundle" if bool(bundle_info.get("is_bundle")) else "skill_md"
+    compatibility_report = scan_bundle(
+        content,
+        tree_entries,
+        script_contents=script_contents,
+        **_build_scan_kwargs(meta),
+    )
+    qualified_path = _build_qualified_path(prefix, skill_path)
+    source_repo = f"{owner}/{repo}"
+    canonical_source_ref = f"github:{source_repo}:{qualified_path}@{resolved_ref}"
+    return RemotePackageBundle(
+        canonical_source_ref=canonical_source_ref,
+        resolved_ref=resolved_ref,
+        source_repo=source_repo,
+        source_path=qualified_path,
+        source_branch=source_branch,
+        skill_path=skill_path,
+        content=content,
+        frontmatter=meta,
+        body=body,
+        tree_entries=tree_entries,
+        file_map=file_map,
+        bundle_info=bundle_info,
+        compatibility_report=compatibility_report,
+        pack_format=pack_format,
+    )
+
+
 def _get_storage_root() -> Path:
     """Get bundle storage root directory."""
     settings = get_settings()
@@ -1041,38 +1344,30 @@ def import_skill_from_github(
     version_id = str(uuid.uuid4())
     listing_id = str(uuid.uuid4())
 
-    # A3: Resolve ref + download SKILL.md + get tree
-    resolved_ref = pin_ref or _resolve_branch_sha(cfg.owner, cfg.repo, cfg.branch)
-    full_path = _build_skill_md_path(prefix, skill_path)
-    content = _download_skill_md(cfg.owner, cfg.repo, resolved_ref, full_path)
-    meta, body = _parse_frontmatter(content)
-    _validate_frontmatter(meta)
-
-    # A4: Check execution profile
-    ep = _infer_execution_profile(meta)
-    if ep == "medical_strict":
-        raise ValueError("medical_strict skills cannot be imported from external sources")
-
-    # A5: Get tree and detect bundle
-    tree_entries = _get_skill_dir_tree(cfg.owner, cfg.repo, resolved_ref, prefix, skill_path)
-    bundle_info = _detect_bundle(tree_entries)
+    # A3-A7: shared, database-free remote fetch/parse boundary.  The personal
+    # stage path calls this same function but never enters the listing/publish
+    # orchestration below.
+    remote_bundle = fetch_remote_skill_package(
+        RemoteSkillSource(
+            owner=cfg.owner,
+            repo=cfg.repo,
+            requested_ref=pin_ref or cfg.branch,
+            skill_path=skill_path,
+            source_prefix=prefix,
+            source_id=cfg.source_id,
+            requested_ref_is_pinned=bool(pin_ref),
+        ),
+        personal_import=False,
+    )
+    resolved_ref = remote_bundle.resolved_ref
+    content = remote_bundle.content
+    meta = dict(remote_bundle.frontmatter)
+    body = remote_bundle.body
+    tree_entries = remote_bundle.tree_entries
+    bundle_info = remote_bundle.bundle_info
     is_bundle = bundle_info["is_bundle"]
     has_scripts = bundle_info["has_scripts"]
-
-    # A6: Download script contents for content-aware scan
-    script_contents: dict[str, str] = {}
-    if has_scripts:
-        for entry in tree_entries:
-            if entry.get("type") != "blob":
-                continue
-            rel = entry.get("path", "")
-            if rel.startswith("scripts/") and PurePosixPath(rel).suffix in _SCANNABLE_SCRIPT_EXTS:
-                sha = entry.get("sha", "") if entry.get("size", 0) > 1_000_000 else ""
-                raw = _download_file_raw(cfg.owner, cfg.repo, resolved_ref, entry["full_path"], blob_sha=sha)
-                script_contents[rel] = raw.decode("utf-8", errors="replace")
-
-    # A7: Compatibility scan
-    compat_report = scan_bundle(content, tree_entries, script_contents=script_contents, **_build_scan_kwargs(meta))
+    compat_report = remote_bundle.compatibility_report
     if compat_report.status == "incompatible":
         raise ValueError(
             f"skill is incompatible: {'; '.join(compat_report.notes)}"
@@ -1086,7 +1381,13 @@ def import_skill_from_github(
     if is_bundle:
         storage_root = _get_storage_root()
         tmp_dir = storage_root / ".tmp" / version_id
-        _download_bundle_files(cfg.owner, cfg.repo, resolved_ref, tree_entries, tmp_dir)
+        _download_bundle_files(
+            cfg.owner,
+            cfg.repo,
+            resolved_ref,
+            tree_entries,
+            tmp_dir,
+        )
 
     # Build agent policy
     frontmatter_policy = meta.get("agent_policy")

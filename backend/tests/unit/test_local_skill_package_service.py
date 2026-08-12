@@ -111,6 +111,25 @@ def _portable_bundle_files(*, schema_version: str = "portable-skill-package/v1")
 
 
 class TestLocalSkillPackageService(unittest.TestCase):
+    def test_local_workflow_v2_definition_is_detected_before_generic_workflow_bundle(self) -> None:
+        from app.services.local_skill_package_service import _detect_local_pack_format
+
+        result = _detect_local_pack_format(
+            manifest={},
+            file_map={
+                "SKILL.md": _GENERAL_SKILL_MD.encode("utf-8"),
+                "workflow/definition.json": json.dumps({
+                    "format": "general_workflow_v2",
+                    "nodes": [],
+                    "edges": [],
+                }).encode("utf-8"),
+            },
+            parse_result=SimpleNamespace(is_pharma_skill=False),
+            bundle_info={"is_bundle": True},
+        )
+
+        self.assertEqual(result, "general_workflow_v2")
+
     @patch("app.services.local_skill_package_service.get_skill_package")
     @patch("app.services.local_skill_package_service.update_skill_package_materialization")
     @patch("app.services.local_skill_package_service.create_skill_package", return_value="pkg-1")

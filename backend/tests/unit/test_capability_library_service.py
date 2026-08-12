@@ -4,7 +4,11 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.services.capability_library_service import list_capability_library
+from app.services.capability_library_service import (
+    _latest_unpublished_version_map,
+    derive_editor_contract,
+    list_capability_library,
+)
 
 
 def agent_profile() -> dict:
@@ -19,12 +23,20 @@ def agent_profile() -> dict:
     }
 
 
-def skill(skill_id: str, *, scope: str, owner: str = "other", profile=None) -> dict:
+def skill(
+    skill_id: str,
+    *,
+    scope: str,
+    owner: str = "other",
+    profile=None,
+    status: str = "published",
+    skill_kind: str | None = None,
+) -> dict:
     return {
         "skill_id": skill_id,
         "skill_name": f"能力 {skill_id}",
         "skill_category": "general",
-        "status": "published",
+        "status": status,
         "archived_at": None,
         "replaced_by_skill_id": None,
         "visibility_scope": scope,
@@ -32,6 +44,7 @@ def skill(skill_id: str, *, scope: str, owner: str = "other", profile=None) -> d
         "updated_by": owner,
         "updated_at": "2026-07-20T00:00:00Z",
         "execution_profile": "general_flexible",
+        "skill_kind": skill_kind,
         "agent_product_profile_json": profile,
         "published_version_count": 1,
     }
@@ -61,20 +74,158 @@ def runtime(skill_id: str, *, relationship: str, installed: bool = False) -> dic
     }
 
 
+def draft_version(skill_id: str, *, runtime_mode: str = "default", fmt: str | None = None) -> dict:
+    return {
+        "skill_id": skill_id,
+        "skill_version_id": f"draft-{skill_id}",
+        "is_published": 0,
+        "runtime_mode": runtime_mode,
+        "runtime_adapter": None,
+        "compiled_dsl_json": f'{{"format":"{fmt}"}}' if fmt else "{}",
+        "clinical_intent": f"{skill_id} 的草稿用途",
+        "created_at": "2026-07-21T00:00:00Z",
+    }
+
+
 class CapabilityLibraryServiceTests(unittest.TestCase):
-    def call(self, *, subject=None, candidates=None, runtimes=None, listings=None, **kwargs):
+    def test_unpublished_selector_requires_a_version_newer_than_current_publish(self):
+        selected = {
+            "skill_id": "skill-new-draft",
+            "skill_version_id": "draft-after-publish",
+            "created_at": "2026-08-12T10:00:00Z",
+        }
+        with patch(
+            "app.services.capability_library_service.fetch_all",
+            return_value=[selected],
+        ) as fetch:
+            result = _latest_unpublished_version_map(object(), ["skill-new-draft", "skill-old-version"])
+
+        self.assertEqual(result, {"skill-new-draft": selected})
+        sql = fetch.call_args.args[1]
+        self.assertIn("MAX(published.created_at)", sql)
+        self.assertIn("candidate.created_at > current_publish.published_created_at", sql)
+        self.assertEqual(fetch.call_args.args[2], (["skill-new-draft", "skill-old-version"],))
+
+    def call(self, *, subject=None, candidates=None, runtimes=None, listings=None, editables=None, **kwargs):
         subject = subject or {"user_id": "member-1", "role": "member"}
         candidates = candidates or []
         runtimes = runtimes or {}
         listings = listings or []
         with (
             patch("app.services.capability_library_service._candidate_rows", return_value=candidates),
+            patch("app.services.capability_library_service._latest_unpublished_version_map", return_value=editables or {}),
             patch("app.services.capability_library_service.batch_resolve_runtime_policies", return_value=runtimes) as batch,
             patch("app.services.capability_library_service.fetch_all", return_value=listings) as fetch,
             patch("app.services.capability_library_service.get_settings", return_value=SimpleNamespace(feature_agent_catalog_v1=True)),
         ):
             result = list_capability_library(object(), subject=subject, **kwargs)
         return result, batch, fetch
+
+    def test_owner_workflow_draft_is_visible_once_but_not_launchable(self):
+        row = skill(
+            "workflow-draft",
+            scope="user",
+            owner="member-1",
+            status="draft",
+            skill_kind="workflow",
+        )
+        editable = draft_version("workflow-draft", runtime_mode="workflow", fmt="general_workflow_v2")
+        result, _, _ = self.call(
+            candidates=[row],
+            runtimes={"workflow-draft": {"can_run": False, "reason": "not_published", "version": None}},
+            editables={"workflow-draft": editable},
+        )
+
+        self.assertEqual(result["total"], 1)
+        item = result["items"][0]
+        self.assertEqual(item["ability_kind"], "workflow")
+        self.assertEqual(item["lifecycle"]["status"], "draft")
+        self.assertEqual(item["lifecycle"]["editable_version_id"], "draft-workflow-draft")
+        self.assertIsNone(item["lifecycle"]["runnable_version_id"])
+        self.assertFalse(item["availability"]["can_launch"])
+        self.assertEqual(item["availability"]["reason"], "draft_not_published")
+        self.assertEqual(item["authoring"]["editor_kind"], "workflow_v2")
+        self.assertIn("version_id=draft-workflow-draft", item["authoring"]["editor_url"])
+
+    def test_published_with_new_draft_runs_published_and_edits_draft(self):
+        row = skill("dual", scope="user", owner="member-1")
+        editable = draft_version("dual")
+        result, _, _ = self.call(
+            candidates=[row],
+            runtimes={"dual": runtime("dual", relationship="owner")},
+            editables={"dual": editable},
+        )
+
+        item = result["items"][0]
+        self.assertEqual(item["lifecycle"]["status"], "published")
+        self.assertTrue(item["lifecycle"]["has_unpublished_changes"])
+        self.assertEqual(item["lifecycle"]["editable_version_id"], "draft-dual")
+        self.assertEqual(item["lifecycle"]["runnable_version_id"], "version-dual")
+        self.assertEqual(item["resolved_version_id"], "version-dual")
+        self.assertIn("version_id=draft-dual", item["authoring"]["editor_url"])
+        self.assertEqual(item["updated_at"], "2026-07-21T00:00:00Z")
+
+    def test_published_without_post_publish_draft_does_not_offer_old_version(self):
+        row = skill("published-only", scope="user", owner="member-1")
+        result, _, _ = self.call(
+            candidates=[row],
+            runtimes={"published-only": runtime("published-only", relationship="owner")},
+            editables={},
+        )
+
+        item = result["items"][0]
+        self.assertFalse(item["lifecycle"]["has_unpublished_changes"])
+        self.assertIsNone(item["lifecycle"]["editable_version_id"])
+        self.assertIsNone(item["authoring"]["editor_url"])
+        self.assertEqual(item["updated_at"], row["updated_at"])
+
+    def test_kind_filter_and_facets_use_ability_kind_not_agent_presentation(self):
+        workflow_row = skill("wf", scope="system", skill_kind="workflow")
+        skill_row = skill("agent-skill", scope="system", profile=agent_profile())
+        result, _, _ = self.call(
+            candidates=[workflow_row, skill_row],
+            runtimes={
+                "wf": {**runtime("wf", relationship="system_distribution"), "version": {
+                    **runtime("wf", relationship="system_distribution")["version"],
+                    "runtime_mode": "workflow",
+                    "compiled_dsl_json": '{"format":"general_workflow_v2"}',
+                }},
+                "agent-skill": runtime("agent-skill", relationship="system_distribution"),
+            },
+            kind="workflow",
+        )
+
+        self.assertEqual([item["skill_id"] for item in result["items"]], ["wf"])
+        self.assertEqual(result["kind_facets"], {"all": 2, "skill": 1, "workflow": 1})
+        self.assertEqual(result["facets"]["agent"], 1)
+
+    def test_legacy_workflow_editor_uses_exact_editable_version(self):
+        row = skill("legacy", scope="user", owner="member-1", skill_kind="workflow")
+        editable = draft_version("legacy", runtime_mode="workflow", fmt="general_workflow_v1")
+        result, _, _ = self.call(
+            candidates=[row],
+            runtimes={"legacy": runtime("legacy", relationship="owner")},
+            editables={"legacy": editable},
+        )
+
+        authoring = result["items"][0]["authoring"]
+        self.assertEqual(authoring["editor_kind"], "workflow_legacy")
+        self.assertIn("version_id=draft-legacy", authoring["editor_url"])
+        self.assertNotIn("format=general_workflow_v2", authoring["editor_url"])
+
+    def test_chart_editor_never_leaks_admin_route_to_member(self):
+        row = skill("chart", scope="user", owner="member-1")
+        row.update({"skill_scope": "case", "execution_profile": "medical_strict"})
+        contract = derive_editor_contract(
+            row,
+            ability_kind="skill",
+            editable_version=draft_version("chart"),
+            role="member",
+            can_manage=True,
+        )
+        self.assertEqual(contract["editor_kind"], "chart_studio")
+        self.assertIsNone(contract["editor_url"])
+        self.assertEqual(contract["blocked_reason"], "admin_editor_only")
 
     def test_agent_and_skill_share_one_deduplicated_library_and_facets(self):
         rows = [

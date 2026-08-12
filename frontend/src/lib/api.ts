@@ -1023,10 +1023,14 @@ export type AgentCatalogList = {
 
 export type CapabilityPresentation = "all" | "agent" | "skill";
 export type CapabilityRelation = "all" | "created" | "installed" | "system" | "shared";
+export type CapabilityKind = "all" | "skill" | "workflow";
+export type CapabilityLifecycleFilter = "active" | "draft" | "published" | "archived";
 
 export type CapabilityLibraryItem = {
   skill_id: string;
+  ability_kind: "skill" | "workflow";
   presentation: "agent" | "skill";
+  updated_at?: string | null;
   display: {
     name: string;
     description?: string | null;
@@ -1052,11 +1056,20 @@ export type CapabilityLibraryItem = {
   };
   lifecycle: {
     status: string;
+    has_published_version: boolean;
+    has_unpublished_changes: boolean;
+    editable_version_id?: string | null;
+    runnable_version_id?: string | null;
     can_edit: boolean;
     can_share: boolean;
     can_archive: boolean;
     can_delete: boolean;
     can_uninstall: boolean;
+  };
+  authoring: {
+    editor_kind: "conversation" | "workflow_v2" | "workflow_legacy" | "chart_studio" | "package_report" | "none";
+    editor_url?: string | null;
+    blocked_reason?: string | null;
   };
   launch_contract: LaunchContract | Record<string, unknown>;
   resolved_version_id?: string | null;
@@ -1078,6 +1091,17 @@ export type CapabilityLibraryResult = {
     system: number;
     shared: number;
   };
+  kind_facets: {
+    all: number;
+    skill: number;
+    workflow: number;
+  };
+  lifecycle_facets: {
+    active: number;
+    draft: number;
+    published: number;
+    archived: number;
+  };
   page: number;
   page_size: number;
   total: number;
@@ -1085,7 +1109,10 @@ export type CapabilityLibraryResult = {
 
 export async function listCapabilityLibrary(query?: {
   presentation?: CapabilityPresentation;
+  kind?: CapabilityKind;
   relation?: CapabilityRelation;
+  lifecycle?: CapabilityLifecycleFilter;
+  sort?: "updated_at";
   q?: string;
   category?: string;
   page?: number;
@@ -1093,7 +1120,10 @@ export async function listCapabilityLibrary(query?: {
 }): Promise<CapabilityLibraryResult> {
   return requestJson<CapabilityLibraryResult>(withQuery("/capability-library", {
     presentation: query?.presentation,
+    kind: query?.kind,
     relation: query?.relation,
+    lifecycle: query?.lifecycle,
+    sort: query?.sort,
     q: query?.q,
     category: query?.category,
     page: query?.page,
@@ -1233,6 +1263,8 @@ export type SkillRunEvent = {
 
 export type SkillRunEventsResponse = {
   runner_scope: SkillScope;
+  /** Raw technical events are available only to an ability author or admin after run ACL. */
+  technical_access: true;
   items: SkillRunEvent[];
 };
 
@@ -1243,6 +1275,7 @@ export type SkillRunProgressEvent = {
   event_type: string;
   status: string;
   category: "llm" | "tool" | "workflow" | "artifact" | "validation" | "system" | "unknown" | string;
+  group: "reasoning" | "tool_activity" | "workflow_steps" | "results" | "validation" | "run_state" | "other" | string;
   title: string;
   summary?: string | null;
   created_at?: string | null;
@@ -1256,6 +1289,7 @@ export type SkillRunProgressResponse = {
   events: SkillRunProgressEvent[];
   next_after_seq: number;
   event_count: number;
+  technical_access: boolean;
 };
 
 export type SkillRunDetail = {
@@ -1265,6 +1299,7 @@ export type SkillRunDetail = {
   final_outcome?: FinalOutcome | string | null;
   primary_skill_id?: string | null;
   skill_scope?: SkillScope | null;
+  ability_kind?: "skill" | "workflow" | null;
   capability_type?: string | null;
   result_schema_version?: string | null;
   case_snapshot_version?: number | null;
@@ -1878,6 +1913,17 @@ export type LocalSkillPackageImportResult = {
   suggested_execution_protocol?: string | null;
   is_bundle: boolean;
   ingest_mode: "file" | "directory" | "zip" | string;
+  package: SkillPackage;
+};
+
+export type RemoteSkillPackageImportResult = {
+  package_id: string;
+  pack_format?: string | null;
+  compatibility_status?: string | null;
+  suggested_runtime_mode?: string | null;
+  suggested_execution_protocol?: string | null;
+  ability_kind: "skill" | "workflow";
+  already_staged: boolean;
   package: SkillPackage;
 };
 
@@ -4092,7 +4138,12 @@ export type GeneralAuthoringSession = {
   collections?: GeneralAuthoringCollection[];
   conversation: Array<{ role: string; content: string; tool_trace?: Array<{ tool: string; ok: boolean }> }>;
   active_turn?: { turn_id: string; state: string; reason_code?: string | null } | null;
-  apply_result?: { skill_id: string; skill_version_id: string; editor_url: string } | null;
+  apply_result?: {
+    skill_id: string;
+    skill_version_id: string;
+    editor_kind?: "conversation" | "prompt" | "workflow_v2" | "workflow_legacy";
+    editor_url: string;
+  } | null;
   authoring_route_ready: boolean;
   runtime_model_ready: boolean;
   resources: GeneralAuthoringResource[];
@@ -4884,6 +4935,18 @@ export async function importLocalSkillPackage(
   return requestFormData<LocalSkillPackageImportResult>(
     "/skills/packages/import-local",
     formData,
+  );
+}
+
+export async function importRemoteSkillPackage(
+  url: string,
+): Promise<RemoteSkillPackageImportResult> {
+  return requestJson<RemoteSkillPackageImportResult>(
+    "/skills/packages/import-remote",
+    {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    },
   );
 }
 
@@ -6751,34 +6814,17 @@ export function subscribeReviewProgress(
     }, delayMs);
   };
 
-  const normalizeProgressEvent = (item: SkillRunEvent): ProgressEvent => {
-    const payload = item.payload ?? {};
-    const status = String(payload.status ?? item.status ?? "done") as ProgressEvent["status"];
-    const type = String(payload.type ?? item.event_type ?? "");
+  const normalizeProgressEvent = (item: SkillRunProgressEvent): ProgressEvent => {
+    const status = String(item.status ?? "done") as ProgressEvent["status"];
+    const type = String(item.event_type ?? "");
     const event: ProgressEvent = {
-      node: String(payload.node ?? item.label ?? item.event_type ?? ""),
+      node: item.event_type,
       status,
-      label: String(payload.label ?? item.label ?? ""),
-      detail: payload.detail == null ? (item.detail ?? undefined) : String(payload.detail),
-      elapsed_s:
-        typeof payload.elapsed_s === "number"
-          ? payload.elapsed_s
-          : undefined,
-      step_index:
-        typeof payload.step_index === "number"
-          ? payload.step_index
-          : undefined,
-      total_steps:
-        typeof payload.total_steps === "number"
-          ? payload.total_steps
-          : undefined,
-      phase:
-        typeof payload.phase === "number"
-          ? payload.phase
-          : undefined,
+      label: item.title,
+      detail: item.summary ?? undefined,
     };
-    if (type === "complete" || type === "error" || type === "keepalive") {
-      event.type = type;
+    if (type === "complete" || type === "completed" || type === "error" || type === "keepalive") {
+      event.type = type === "completed" ? "complete" : type;
     }
     return event;
   };
@@ -6786,10 +6832,10 @@ export function subscribeReviewProgress(
   const pollOnce = async () => {
     if (finalized) return;
     try {
-      const batch = await getUnifiedSkillRunEvents(runId, afterSeq);
-      const items = batch.items ?? [];
+      const batch = await getUnifiedSkillRunProgress(runId, afterSeq);
+      const items = batch.events ?? [];
       if (items.length > 0) {
-        afterSeq = Math.max(afterSeq, ...items.map((item) => item.seq));
+        afterSeq = Math.max(afterSeq, batch.next_after_seq, ...items.map((item) => item.seq));
       }
       for (const item of items) {
         const event = normalizeProgressEvent(item);
@@ -9625,6 +9671,7 @@ export async function getUnifiedSkillRunEvents(
   runId: string,
   afterSeq = 0,
 ): Promise<SkillRunEventsResponse> {
+  // Technical diagnostics only. Product pages and polling must use /progress.
   return requestJson<SkillRunEventsResponse>(
     withQuery(`/skill-runs/${runId}/events`, { after_seq: afterSeq }),
   );

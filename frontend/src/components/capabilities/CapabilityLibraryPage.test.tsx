@@ -9,8 +9,12 @@ assert.match(page, /<CapabilityLibraryPage\s*\/>/);
 assert.doesNotMatch(page, /listSkills|listMyInstalls|useEffect/);
 assert.match(component, /listCapabilityLibrary/);
 assert.match(component, /getSkillPrimaryRunHref/);
+assert.match(component, /item\.ability_kind === "workflow"/);
+assert.match(component, /`\/skills\/\$\{item\.skill_id\}\/run`/);
 assert.match(component, /presentation/);
+assert.match(component, /kind/);
 assert.match(component, /relation/);
+assert.match(component, /lifecycle/);
 assert.match(component, /category/);
 assert.match(component, /page/);
 assert.match(component, /returnTo/);
@@ -20,17 +24,18 @@ assert.match(component, /restoreSkill/);
 assert.match(component, /deleteSkill/);
 assert.match(component, /uninstallMarketSkill/);
 assert.match(component, /本人 install entitlement 立即消失/);
-assert.match(component, /aria-pressed=\{active\}/);
-assert.match(component, /当前筛选/);
+assert.match(component, /aria-pressed=\{kind === tab\.value\}/);
+assert.match(component, /当前能力筛选/);
 assert.match(component, /清除筛选，查看全部能力/);
-// 全部 / 智能体 / 技能 is the only 展示类型 entry; the duplicated Select is gone
-// but the presentation query parameter and its updateQuery branch stay.
+// presentation remains a compatibility query only. The visible top-level axis
+// is the product kind: all / Skill / Workflow.
 assert.doesNotMatch(component, /按展示类型筛选/);
-assert.match(component, /updateQuery\(\{ presentation: target, page: 1 \}\)/);
-// The four relation summary buttons moved into the relation Select, which must
-// keep both the RELATION_OPTIONS values and their facets counts.
-assert.match(component, /relationCounts\[option\.value\]/);
-assert.match(component, /aria-label="按关系筛选"/);
+assert.match(component, /kind_facets/);
+assert.match(component, /aria-label="按归属筛选"/);
+assert.match(component, /aria-label="按状态筛选"/);
+assert.match(component, /item\.authoring\.editor_url/);
+assert.doesNotMatch(component, /`\/skills\/\$\{item\.skill_id\}\/edit/);
+assert.match(component, /进入创作中心/);
 // Owner wiring only: role, flag and DOM behaviour of the tools menu belong to
 // CapabilityLibraryPage.actions.dom.test.tsx.
 assert.match(component, /<CapabilityManagementToolsMenu role=\{user\?\.role\} productRegistryEnabled=\{flags\.product_registry_v1\} \/>/);

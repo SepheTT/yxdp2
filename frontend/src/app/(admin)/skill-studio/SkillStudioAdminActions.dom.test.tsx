@@ -79,10 +79,14 @@ async function run() {
   }
   cleanup();
 
-  // Owner wiring: the real studio page renders this row, admin-only.
+  // Governance routes remain available as a standalone admin component, but
+  // the creation landing page must not mix them into its three primary tasks.
   const page = readFileSync(resolve(process.cwd(), "src/app/(admin)/skill-studio/page.tsx"), "utf8");
-  assert.match(page, /<SkillStudioAdminActions resolveStudioHref=\{resolveStudioHref\} \/>/);
-  assert.match(page, /流程与维护/);
+  assert.doesNotMatch(page, /<SkillStudioAdminActions/);
+  assert.doesNotMatch(page, /临床方法创建|遗留临床创建|系统流程|流程与维护/);
+  assert.match(page, /新建 Skill/);
+  assert.match(page, /新建 Workflow/);
+  assert.match(page, /导入能力/);
 
   console.log("SkillStudioAdminActions DOM test: passed");
 }

@@ -1,0 +1,120 @@
+"use client";
+
+import { AlertTriangle, FileText } from "lucide-react";
+import type { SkillRunDetail } from "@/lib/api";
+import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
+import { skillRunKnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
+import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
+import { RunReportTableBatch } from "@/components/RunReportTableBatch";
+import { StructuredResultPreview } from "@/components/shared/StructuredResultPreview";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import {
+  getGeneralRunArtifacts,
+  getSkillRunAnalysisResult,
+  getSkillRunReportCapabilities,
+  getSkillRunTableBatchReport,
+} from "./skillRunReportShell";
+import { getSkillRunStatusMeta } from "./skillRunStatus";
+
+function displayName(value: Record<string, unknown>, index: number): string {
+  return String(value.name || value.filename || value.title || `结果文件 ${index + 1}`);
+}
+
+export function RunResultRenderer({ detail }: { detail: SkillRunDetail }) {
+  const analysis = getSkillRunAnalysisResult(detail);
+  const output = analysis.output;
+  const artifacts = getGeneralRunArtifacts(detail);
+  const tableReport = getSkillRunTableBatchReport(detail);
+  const reportCapabilities = getSkillRunReportCapabilities(detail);
+  const warnings = Array.from(new Set([
+    ...(Array.isArray(detail.warnings) ? detail.warnings : []),
+    ...(Array.isArray(analysis.warnings) ? analysis.warnings : []),
+  ].map((item) => String(item)).filter(Boolean)));
+  const statusMeta = getSkillRunStatusMeta(detail.status);
+  const hasOutput = output !== undefined && output !== null && output !== "";
+
+  return (
+    <div className="space-y-6 rounded-[12px] border border-faint bg-surface px-5 py-5" data-testid="run-result-renderer">
+      {detail.error ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            {detail.error_stage ? `${detail.error_stage}：` : ""}{detail.error}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {!hasOutput && !detail.analysis_result && !detail.error ? (
+        <div className="rounded-[10px] border border-dashed border-faint px-4 py-10 text-center">
+          <Badge variant={statusMeta.badge}>{statusMeta.label}</Badge>
+          <p className="mt-3 text-sm text-muted-foreground">运行结果将在完成后显示在这里。</p>
+        </div>
+      ) : null}
+
+      {hasOutput ? (
+        <section className="space-y-3" aria-labelledby="run-result-output-heading">
+          <h2 id="run-result-output-heading" className="text-base font-semibold text-primary">结果</h2>
+          {typeof output === "string" ? (
+            <div className="whitespace-pre-wrap rounded-[10px] border border-faint bg-secondary px-4 py-4 text-sm leading-7 text-foreground">
+              {output}
+            </div>
+          ) : (
+            <StructuredResultPreview value={output} label="结构化结果" />
+          )}
+        </section>
+      ) : detail.analysis_result ? (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold text-primary">分析结果</h2>
+          <StructuredResultPreview value={detail.analysis_result} label="分析结果" />
+        </section>
+      ) : null}
+
+      {reportCapabilities.canShowTableBatchReport ? (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold text-primary">表格结果</h2>
+          <RunReportTableBatch report={tableReport} runId={detail.run_id} />
+        </section>
+      ) : null}
+
+      <AnswerSourcesWithPreview
+        grounding={detail.knowledge_grounding}
+        owner={skillRunKnowledgeSourceOwner(detail.run_id)}
+      />
+
+      {warnings.length > 0 ? (
+        <section className="space-y-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-warning-fg">
+            <AlertTriangle className="size-4" />
+            提醒
+          </h2>
+          {warnings.map((warning, index) => (
+            <Alert key={`${warning}-${index}`}>
+              <AlertDescription>{warning}</AlertDescription>
+            </Alert>
+          ))}
+        </section>
+      ) : null}
+
+      {artifacts.length > 0 ? (
+        <section className="space-y-3">
+          <h2 className="text-base font-semibold">生成文件</h2>
+          <div className="space-y-2">
+            {artifacts.map((artifact, index) => (
+              <div key={`${displayName(artifact, index)}-${index}`} className="flex items-center gap-3 rounded-[10px] border border-faint px-4 py-3">
+                <div className="flex size-8 items-center justify-center rounded-[8px] bg-secondary text-primary">
+                  <FileText className="size-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium">{displayName(artifact, index)}</div>
+                  <div className="text-xs text-muted-foreground">运行产物</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {detail.platform_context ? <PlatformContextSection context={detail.platform_context} /> : null}
+    </div>
+  );
+}

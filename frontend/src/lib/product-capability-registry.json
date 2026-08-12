@@ -625,7 +625,7 @@
       "route": "/skill-studio",
       "sourceFile": "src/app/(admin)/skill-studio/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["admin"],
+      "audience": ["member", "admin"],
       "accessProfiles": ["standard"],
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
@@ -635,7 +635,7 @@
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
       "entrySurface": "header",
-      "backendPolicyRef": "authenticated_admin"
+      "backendPolicyRef": "authenticated_member"
     },
     {
       "id": "agent_admin.ai_create",
@@ -649,6 +649,25 @@
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
       "searchableKeywords": ["创建智能体", "创建能力", "新建Skill"],
+      "parentId": "agent_admin.studio",
+      "showInPrimaryNav": false,
+      "showInManagementDirectory": false,
+      "showInGlobalSearch": true,
+      "entrySurface": "global_search",
+      "backendPolicyRef": "authenticated_member"
+    },
+    {
+      "id": "agent_admin.import",
+      "label": "导入能力",
+      "description": "从本地文件、GitHub 或 ClawHub 检测并创建个人草稿",
+      "route": "/skill-studio/import",
+      "sourceFile": "src/app/(admin)/skill-studio/import/page.tsx",
+      "ownerDomain": "agent_admin",
+      "audience": ["member", "admin"],
+      "accessProfiles": ["standard"],
+      "featureFlag": "skill_studio",
+      "featureFlagFailurePolicy": "last_known_good",
+      "searchableKeywords": ["导入能力", "导入Skill", "导入Workflow", "GitHub", "ClawHub"],
       "parentId": "agent_admin.studio",
       "showInPrimaryNav": false,
       "showInManagementDirectory": false,
@@ -702,7 +721,7 @@
       "route": "/skill-studio/flow",
       "sourceFile": "src/app/(admin)/skill-studio/flow/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["admin"],
+      "audience": ["member", "admin"],
       "accessProfiles": ["standard"],
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
@@ -713,7 +732,7 @@
       "managementGroup": "agent_admin",
       "showInGlobalSearch": true,
       "entrySurface": "contextual",
-      "backendPolicyRef": "authenticated_admin"
+      "backendPolicyRef": "authenticated_member"
     },
     {
       "id": "agent_admin.flow_detail",
@@ -722,7 +741,7 @@
       "route": "/skill-studio/flow/[skillId]",
       "sourceFile": "src/app/(admin)/skill-studio/flow/[skillId]/page.tsx",
       "ownerDomain": "agent_admin",
-      "audience": ["admin"],
+      "audience": ["member", "admin"],
       "accessProfiles": ["standard"],
       "featureFlag": "skill_studio",
       "featureFlagFailurePolicy": "last_known_good",
@@ -732,7 +751,7 @@
       "showInManagementDirectory": false,
       "showInGlobalSearch": false,
       "entrySurface": "contextual",
-      "backendPolicyRef": "authenticated_admin"
+      "backendPolicyRef": "authenticated_member"
     },
     {
       "id": "agent_admin.chart",

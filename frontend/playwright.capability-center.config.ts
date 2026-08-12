@@ -17,7 +17,7 @@ export default defineConfig({
     trace: "on-first-retry",
   },
   webServer: {
-    command: `NEXT_DIST_DIR=.next-dev-e2e npm run dev -- --hostname ${serverUrl.hostname} --port ${serverPort}`,
+    command: `FORCE_SKILL_STUDIO=true NEXT_DIST_DIR=.next-dev-e2e npm run dev -- --hostname ${serverUrl.hostname} --port ${serverPort}`,
     url: env.baseUrl,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

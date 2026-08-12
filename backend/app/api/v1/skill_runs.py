@@ -221,7 +221,7 @@ def get_skill_run_endpoint(
 @router.get("/{run_id}/events")
 def get_skill_run_events_endpoint(
     run_id: str,
-    after_seq: int = 0,
+    after_seq: int = Query(default=0, ge=0),
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):

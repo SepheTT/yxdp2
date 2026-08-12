@@ -25,7 +25,10 @@ def _subject(current_user: CurrentUser) -> dict:
 @router.get("")
 def get_capability_library(
     presentation: Literal["all", "agent", "skill"] = Query(default="all"),
+    kind: Literal["all", "skill", "workflow"] = Query(default="all"),
     relation: Literal["all", "created", "installed", "system", "shared"] = Query(default="all"),
+    lifecycle: Literal["active", "draft", "published", "archived"] = Query(default="active"),
+    sort: Literal["updated_at"] = Query(default="updated_at"),
     q: str | None = Query(default=None, max_length=120),
     category: str | None = Query(default=None, max_length=64),
     page: int = Query(default=1, ge=1),
@@ -37,7 +40,10 @@ def get_capability_library(
         conn,
         subject=_subject(current_user),
         presentation=presentation,
+        kind=kind,
         relation=relation,
+        lifecycle=lifecycle,
+        sort=sort,
         query=q,
         category=category,
         page=page,

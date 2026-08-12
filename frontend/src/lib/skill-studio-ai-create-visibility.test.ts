@@ -36,10 +36,14 @@ const studioHomeSource = readSource("../app/(admin)/skill-studio/page.tsx");
 
 console.log("skill-studio ai-create visibility tests:");
 
-test("studio route matrix opens only ai-create to members", () => {
+test("studio route matrix opens the member creation loop and keeps governance admin-only", () => {
   const memberAllowed = [
+    "/skill-studio",
     "/skill-studio/ai-create",
     "/skill-studio/ai-create/session",
+    "/skill-studio/import",
+    "/skill-studio/flow",
+    "/skill-studio/flow/skill-1",
   ];
   for (const pathname of memberAllowed) {
     assert(isMemberRoute(pathname), `expected ${pathname} to be member route`);
@@ -47,15 +51,11 @@ test("studio route matrix opens only ai-create to members", () => {
   }
 
   const adminOnly = [
-    "/skill-studio",
     "/skill-studio/prompt",
     "/skill-studio/prompt/skill-1",
-    "/skill-studio/flow",
-    "/skill-studio/flow/skill-1",
     "/skill-studio/chart",
     "/skill-studio/chart/skill-1",
     "/skill-studio/eval/skill-1",
-    "/skill-studio/ai-create-evil",
   ];
   for (const pathname of adminOnly) {
     assert(isAdminRoute(pathname), `expected ${pathname} to remain admin route`);
@@ -112,36 +112,31 @@ test("member product_id deep links are framed as chat context, not structured cr
   assert(aiCreateSource.includes("系统仍按对话流程创建草案"), "expected note to clarify chat-flow creation");
 });
 
-test("home page medication structured shortcut is admin-only", () => {
-  assert(studioHomeSource.includes("用药点评结构化创建"), "expected renamed admin shortcut");
-  assert(
-    studioHomeSource.includes("{isAdmin ? (") &&
-      studioHomeSource.includes("CLINICAL_QUICK_CREATE_HREF"),
-    "expected clinical quick-create shortcut to be gated by isAdmin",
-  );
+test("studio home exposes exactly the three approved peer entries", () => {
+  assert(studioHomeSource.includes('title: "新建 Skill"'), "expected Skill entry");
+  assert(studioHomeSource.includes('title: "新建 Workflow"'), "expected Workflow entry");
+  assert(studioHomeSource.includes('title: "导入能力"'), "expected import entry");
+  assert(studioHomeSource.includes("START_ENTRIES.map"), "expected one peer-card collection");
+  assert(!studioHomeSource.includes("临床结构化"), "clinical special must not return to the primary creation flow");
+  assert(!studioHomeSource.includes("推荐 Workflow"), "recommended workflows are outside this page");
 });
 
-test("home page does not expose admin-only studio child routes to members", () => {
+test("studio recent work follows the server-projected member-safe editor contract", () => {
   assert(
-    studioHomeSource.includes("isAdmin && recentWorkflowSkill") &&
-      studioHomeSource.includes("isAdmin && recentSingleSkill") &&
-      studioHomeSource.includes("isAdmin && recentFlowReadySkill"),
-    "expected recent work edit/flow cards to be admin-only",
+    studioHomeSource.includes('relation: "created"') &&
+      studioHomeSource.includes("page_size: 6") &&
+      studioHomeSource.includes("result.items.slice(0, 6)"),
+    "expected only the current user's six most recent abilities",
   );
   assert(
-    studioHomeSource.includes('? "搜索、运行、编辑已有能力。"') &&
-      studioHomeSource.includes(': "搜索并运行已有能力。"') &&
-      studioHomeSource.includes('{isAdmin ? (') &&
-      studioHomeSource.includes('临床方法工作台'),
-    "expected member management copy not to advertise editor/chart routes",
+    studioHomeSource.includes("item.authoring.editor_url") &&
+      studioHomeSource.includes("item.authoring.blocked_reason"),
+    "expected recent work to use the caller-aware editor contract",
   );
   assert(
-    studioHomeSource.includes("const canCreateFlow = isAdmin && canFlow && !isWorkflow"),
-    "expected flow conversion affordances to require admin",
-  );
-  assert(
-    studioHomeSource.includes("{isAdmin ? (\n                                <Link href={editHref}>"),
-    "expected edit links to be admin-only",
+    !studioHomeSource.includes("/skill-studio/prompt") &&
+      !studioHomeSource.includes("/skill-studio/chart"),
+    "member studio home must not synthesize admin-only editor links",
   );
 });
 

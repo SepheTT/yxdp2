@@ -14,7 +14,9 @@ import {
 
 const item: CapabilityLibraryItem = {
   skill_id: "skill-1",
+  ability_kind: "skill",
   presentation: "agent",
+  updated_at: "2026-07-20",
   display: { name: "处方点评", description: null, category: "medication_review", tags: [] },
   relations: { created_by_me: true, installed: true, system: false, shared: true },
   install: { install_id: "install-1", installed_at: "2026-07-20" },
@@ -25,7 +27,19 @@ const item: CapabilityLibraryItem = {
     can_auto_select: false,
     auto_select_reason: "not_enabled",
   },
-  lifecycle: { status: "published", can_edit: true, can_share: true, can_archive: true, can_delete: true, can_uninstall: true },
+  lifecycle: {
+    status: "published",
+    has_published_version: true,
+    has_unpublished_changes: false,
+    editable_version_id: null,
+    runnable_version_id: "version-1",
+    can_edit: true,
+    can_share: true,
+    can_archive: true,
+    can_delete: true,
+    can_uninstall: true,
+  },
+  authoring: { editor_kind: "none", editor_url: null, blocked_reason: "no_editable_draft" },
   launch_contract: {
     mode: "job",
     entry_label: "运行",

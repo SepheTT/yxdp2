@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from datetime import date, datetime, time, timezone
 from typing import Any
@@ -18,11 +19,12 @@ from app.qc_runtime.capability import is_chart_qc_skill
 from app.qc_runtime.run_manifest import upsert_qc_run_overlay, write_run_manifest
 from app.schemas.reviews import CreateReviewRequest
 from app.schemas.skill_runs import SkillRunCreateRequest
-from app.services.general_run_event_service import list_general_run_events
+from app.services.general_run_event_service import list_general_run_events, summarize_general_run_events
 from app.services.review_run_event_service import (
     append_review_run_event,
     list_review_run_events,
     record_review_cancelled_broadcast,
+    summarize_review_run_events,
 )
 from app.services.general_task_service import create_general_task, get_general_task
 from app.services.object_access_policy import check_object_read_access
@@ -98,12 +100,25 @@ def _normalize_skill_scope(skill: dict[str, Any] | None) -> str:
     return "case"
 
 
+def _normalize_ability_kind(skill: dict[str, Any] | None) -> str:
+    meta = skill or {}
+    if str(meta.get("skill_kind") or "").strip().lower() == "workflow":
+        return "workflow"
+    if str(meta.get("runtime_mode") or "").strip().lower() == "workflow":
+        return "workflow"
+    if str(meta.get("skill_category") or "").strip().lower() == "workflow":
+        return "workflow"
+    return "skill"
+
+
 def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
     row = fetch_one(
         conn,
         """
         SELECT s.skill_id,
                s.skill_scope,
+               s.skill_kind,
+               s.skill_category,
                s.capability_type,
                s.execution_profile,
                s.domain_engine,
@@ -1088,6 +1103,7 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
         "status": detail["status"],
         "primary_skill_id": detail.get("skill_id"),
         "skill_scope": "general",
+        "ability_kind": _normalize_ability_kind(skill_meta),
         "capability_type": (skill_meta or {}).get("capability_type"),
         "result_schema_version": None,
         "case_snapshot_version": None,
@@ -1106,7 +1122,10 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
         "trace": detail.get("trace"),
         "workflow_trace": detail.get("workflow_trace"),
         "trace_version": detail.get("trace_version"),
-        "events": detail.get("events", []),
+        # Raw runtime events are intentionally not embedded in the ordinary
+        # detail projection. Product clients use /progress; authorized
+        # diagnostics use the separately gated /events endpoint.
+        "events": [],
     }
 
 
@@ -1229,6 +1248,7 @@ def _normalize_case_run_detail(
         "final_outcome": review_row.get("final_outcome"),
         "primary_skill_id": _extract_primary_skill_id(review_row),
         "skill_scope": _normalize_skill_scope(skill_meta),
+        "ability_kind": _normalize_ability_kind(skill_meta),
         "capability_type": (skill_meta or {}).get("capability_type"),
         "result_schema_version": review_row.get("result_schema_version"),
         "case_snapshot_version": case_snapshot_version,
@@ -1785,9 +1805,6 @@ def get_skill_run_detail(
     if primary_skill_id:
         skill_meta = _load_skill_route_meta(conn, primary_skill_id)
     progress = get_progress(run_id)
-    event_items = _normalize_case_progress_events(run_id, after_seq=0)
-    if not event_items:
-        event_items = list_review_run_events(conn, run_id, after_seq=0)
     audit_row = fetch_one(
         conn,
         "SELECT * FROM audit_runs WHERE run_id = %s ORDER BY created_at DESC LIMIT 1",
@@ -1798,7 +1815,7 @@ def get_skill_run_detail(
         skill_meta,
         progress=progress,
         audit_row=audit_row,
-        events=event_items,
+        events=[],
     )
 
 
@@ -1815,7 +1832,7 @@ def get_skill_run_events(
     base_row = fetch_one(
         conn,
         """
-        SELECT run_id, runner_scope
+        SELECT run_id, runner_scope, skill_id
         FROM production_skill_runs_view
         WHERE run_id = %s
         """,
@@ -1839,8 +1856,13 @@ def get_skill_run_events(
             raise SkillRunRouteError(404, "skill run not found")
         if acl_error:
             raise SkillRunRouteError(403, "access denied")
+        if not check_run_technical_access(
+            conn, base_row=base_row, user_id=user_id, role=role
+        ):
+            raise SkillRunRouteError(403, "technical run events require ability author or admin")
         return {
             "runner_scope": "general",
+            "technical_access": True,
             "items": list_general_run_events(conn, run_id, after_seq=after_seq),
         }
 
@@ -1857,10 +1879,39 @@ def get_skill_run_events(
     if acl_error:
         raise SkillRunRouteError(403, "access denied")
 
+    if not check_run_technical_access(
+        conn, base_row=base_row, user_id=user_id, role=role
+    ):
+        raise SkillRunRouteError(403, "technical run events require ability author or admin")
+
     items = _normalize_case_progress_events(run_id, after_seq)
     if not items:
         items = list_review_run_events(conn, run_id, after_seq=after_seq)
-    return {"runner_scope": "case", "items": items}
+    return {"runner_scope": "case", "technical_access": True, "items": items}
+
+
+def check_run_technical_access(
+    conn: Any,
+    *,
+    base_row: dict[str, Any],
+    user_id: str,
+    role: str,
+) -> bool:
+    """Second gate applied only after the run resource ACL has passed."""
+    if str(role or "") == "admin":
+        return True
+    skill_id = str(base_row.get("skill_id") or "").strip()
+    if not skill_id:
+        return False
+    owner = fetch_one(
+        conn,
+        "SELECT owner_user_id, updated_by FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
+    if not owner:
+        return False
+    owner_id = str(owner.get("owner_user_id") or owner.get("updated_by") or "").strip()
+    return bool(owner_id and owner_id == str(user_id or ""))
 
 
 _PROGRESS_TERMINAL_STATUSES = {"done", "success", "succeeded", "failed", "error", "cancelled", "blocked"}
@@ -1890,6 +1941,8 @@ def _progress_category(event_type: str) -> str:
         return "artifact"
     if event_type == "required_coverage_failed":
         return "validation"
+    if event_type in {"workflow_node_started", "workflow_node_finished", "workflow_node_retry"}:
+        return "workflow"
     if event_type in {
         "queued",
         "enqueueing",
@@ -1921,6 +1974,14 @@ def _progress_default_title(event: dict[str, Any]) -> str:
         return "已生成结果文件"
     if event_type == "required_coverage_failed":
         return "必查覆盖观察失败"
+    if event_type == "workflow_node_started":
+        return f"正在执行{_progress_text(event.get('label')) or '工作流步骤'}"
+    if event_type == "workflow_node_retry":
+        return f"正在重试{_progress_text(event.get('label')) or '工作流步骤'}"
+    if event_type == "workflow_node_finished":
+        label = _progress_text(event.get("label")) or "工作流步骤"
+        status = _progress_status_key(event.get("status"))
+        return f"{label}{'执行失败' if status in {'failed', 'error'} else '已完成'}"
     if event_type in {"queued", "enqueueing"}:
         return _progress_text(event.get("label")) or "排队中"
     if event_type in {"started", "skill_started"}:
@@ -1952,10 +2013,30 @@ def _normalize_progress_event(event: dict[str, Any]) -> dict[str, Any]:
         "event_type": event_type,
         "status": _progress_text(event.get("status")) or "progress",
         "category": _progress_category(event_type),
+        "group": _progress_group(event_type, payload),
         "title": display_title or _progress_default_title(event),
         "summary": display_summary or None,
         "created_at": event.get("created_at"),
     }
+
+
+def _progress_group(event_type: str, payload: dict[str, Any]) -> str:
+    category = _progress_category(event_type)
+    if category == "workflow":
+        node_id = _progress_text(payload.get("node_id"))
+        iteration_index = payload.get("iteration_index")
+        if node_id:
+            opaque_scope = f"{node_id}:{iteration_index if iteration_index is not None else 'root'}"
+            digest = hashlib.sha256(opaque_scope.encode("utf-8")).hexdigest()[:12]
+            return f"workflow_step:{digest}"
+    return {
+        "llm": "reasoning",
+        "tool": "tool_activity",
+        "workflow": "workflow_steps",
+        "artifact": "results",
+        "validation": "validation",
+        "system": "run_state",
+    }.get(category, "other")
 
 
 def _progress_is_terminal_event(item: dict[str, Any]) -> bool:
@@ -2034,7 +2115,7 @@ def get_skill_run_progress(
     base_row = fetch_one(
         conn,
         """
-        SELECT run_id, runner_scope, status
+        SELECT run_id, runner_scope, status, skill_id
         FROM production_skill_runs_view
         WHERE run_id = %s
         """,
@@ -2061,7 +2142,16 @@ def get_skill_run_progress(
             raise SkillRunRouteError(404, "skill run not found")
         if acl_error:
             raise SkillRunRouteError(403, "access denied")
-        raw_items = list_general_run_events(conn, run_id, after_seq=0)
+        raw_items = list_general_run_events(conn, run_id, after_seq=after_seq)
+        summary = summarize_general_run_events(conn, run_id, run_status=run_status)
+        visible_items = [_normalize_progress_event(item) for item in raw_items]
+        current_raw = summary.get("current_event")
+        current_step = _normalize_progress_event(current_raw) if isinstance(current_raw, dict) else None
+        # Advance only through rows returned by this read. A later summary can
+        # observe a concurrently inserted event that was not in raw_items; if
+        # its MAX(seq) moved the cursor, the client would skip that event.
+        next_after_seq = max([after_seq] + [int(item.get("seq") or 0) for item in raw_items])
+        event_count = int(summary.get("event_count") or 0)
     else:
         acl_error = check_review_read_access(
             conn,
@@ -2075,21 +2165,35 @@ def get_skill_run_progress(
             raise SkillRunRouteError(404, "skill run not found")
         if acl_error:
             raise SkillRunRouteError(403, "access denied")
-        raw_items = _normalize_case_progress_events(run_id, after_seq=0)
-        if not raw_items:
-            raw_items = list_review_run_events(conn, run_id, after_seq=0)
+        snapshot = get_progress(run_id) or {}
+        raw_snapshot_events = snapshot.get("events") if isinstance(snapshot, dict) else []
+        if isinstance(raw_snapshot_events, list) and raw_snapshot_events:
+            raw_items = _normalize_case_progress_events(run_id, after_seq=0)
+            all_items = [_normalize_progress_event(item) for item in raw_items]
+            visible_items = [item for item in all_items if int(item.get("seq") or 0) > after_seq]
+            current_step = _pick_current_progress_step(all_items, run_status)
+            next_after_seq = max([after_seq] + [int(item.get("seq") or 0) for item in all_items])
+            event_count = len(all_items)
+        else:
+            raw_items = list_review_run_events(conn, run_id, after_seq=after_seq)
+            summary = summarize_review_run_events(conn, run_id, run_status=run_status)
+            visible_items = [_normalize_progress_event(item) for item in raw_items]
+            current_raw = summary.get("current_event")
+            current_step = _normalize_progress_event(current_raw) if isinstance(current_raw, dict) else None
+            next_after_seq = max([after_seq] + [int(item.get("seq") or 0) for item in raw_items])
+            event_count = int(summary.get("event_count") or 0)
 
-    all_items = [_normalize_progress_event(item) for item in raw_items]
-    visible_items = [item for item in all_items if int(item.get("seq") or 0) > after_seq]
-    current_step = _pick_current_progress_step(all_items, run_status)
-    next_after_seq = max([after_seq] + [int(item.get("seq") or 0) for item in all_items])
+    technical_access = check_run_technical_access(
+        conn, base_row=base_row, user_id=user_id, role=role
+    )
 
     return {
         "run_id": run_id,
         "runner_scope": runner_scope or "case",
         "status": run_status,
+        "technical_access": technical_access,
         "current_step": current_step,
         "events": visible_items,
         "next_after_seq": next_after_seq,
-        "event_count": len(all_items),
+        "event_count": event_count,
     }

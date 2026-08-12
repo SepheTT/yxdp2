@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 
 CapabilityPresentation = Literal["all", "agent", "skill"]
 CapabilityRelation = Literal["all", "created", "installed", "system", "shared"]
+CapabilityKind = Literal["all", "skill", "workflow"]
+CapabilityLifecycleFilter = Literal["active", "draft", "published", "archived"]
 
 
 class CapabilityDisplay(BaseModel):
@@ -38,6 +40,10 @@ class CapabilityAvailability(BaseModel):
 
 class CapabilityLifecycle(BaseModel):
     status: str
+    has_published_version: bool = False
+    has_unpublished_changes: bool = False
+    editable_version_id: str | None = None
+    runnable_version_id: str | None = None
     can_edit: bool
     can_share: bool
     can_archive: bool
@@ -45,14 +51,30 @@ class CapabilityLifecycle(BaseModel):
     can_uninstall: bool
 
 
+class CapabilityAuthoring(BaseModel):
+    editor_kind: Literal[
+        "conversation",
+        "workflow_v2",
+        "workflow_legacy",
+        "chart_studio",
+        "package_report",
+        "none",
+    ]
+    editor_url: str | None = None
+    blocked_reason: str | None = None
+
+
 class CapabilityLibraryItem(BaseModel):
     skill_id: str
+    ability_kind: Literal["skill", "workflow"] = "skill"
     presentation: Literal["agent", "skill"]
+    updated_at: str | None = None
     display: CapabilityDisplay
     relations: CapabilityRelations
     install: CapabilityInstall
     availability: CapabilityAvailability
     lifecycle: CapabilityLifecycle
+    authoring: CapabilityAuthoring
     launch_contract: dict[str, Any]
     resolved_version_id: str | None = None
     execution_route: Literal["child_run", "entry_shell"]
@@ -72,9 +94,24 @@ class CapabilityLibraryFacets(BaseModel):
     shared: int
 
 
+class CapabilityKindFacets(BaseModel):
+    all: int
+    skill: int
+    workflow: int
+
+
+class CapabilityLifecycleFacets(BaseModel):
+    active: int
+    draft: int
+    published: int
+    archived: int
+
+
 class CapabilityLibraryResponse(BaseModel):
     items: list[CapabilityLibraryItem]
     facets: CapabilityLibraryFacets
+    kind_facets: CapabilityKindFacets
+    lifecycle_facets: CapabilityLifecycleFacets
     page: int
     page_size: int
     total: int

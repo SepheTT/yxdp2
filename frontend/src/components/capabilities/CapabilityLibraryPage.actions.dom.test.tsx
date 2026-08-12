@@ -89,6 +89,19 @@ require.cache[sonnerPath] = {
   exports: { toast: Object.assign(() => {}, { success() {}, error() {}, info() {} }) },
 } as never;
 
+// The page actions are the test boundary. Keep the global app header out of
+// this single-file DOM harness: its SidebarTrigger belongs to AppShell and can
+// otherwise be loaded under a second tsx module identity in clean CI.
+const headerPath = require.resolve("../layout/header");
+require.cache[headerPath] = {
+  id: headerPath,
+  filename: headerPath,
+  loaded: true,
+  exports: {
+    Header: ({ children }: { children?: React.ReactNode }) => <header>{children}</header>,
+  },
+} as never;
+
 const authPath = require.resolve("../../lib/auth-context");
 let currentRole = "admin";
 require.cache[authPath] = {
@@ -113,6 +126,8 @@ require.cache[apiPath] = {
       page: 1,
       page_size: 24,
       facets: { all: 0, agent: 0, skill: 0, created: 0, installed: 0, system: 0, shared: 0 },
+      kind_facets: { all: 0, skill: 0, workflow: 0 },
+      lifecycle_facets: { active: 0, draft: 0, published: 0, archived: 0 },
     }),
     getSkillLifecycleImpact: async () => null,
     setSkillVisibility: async () => {},
@@ -141,18 +156,13 @@ const EXPECTED_ITEMS: [string, string][] = [
 async function run() {
   const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
   const { CapabilityLibraryPage } = await import("./CapabilityLibraryPage");
-  const { SidebarProvider } = await import("../ui/sidebar");
 
   async function mount(role: string, productRegistryEnabled: boolean) {
     currentRole = role;
     flags = { chat: true, skill_market: true, skill_studio: true, product_registry_v1: productRegistryEnabled };
-    const view = render(
-      <SidebarProvider>
-        <CapabilityLibraryPage />
-      </SidebarProvider>,
-    );
+    const view = render(<CapabilityLibraryPage />);
     await waitFor(() => {
-      assert.ok(view.container.querySelector('[aria-label="能力摘要"]'), "the real page should render");
+      assert.ok(view.container.querySelector('[aria-label="能力类型"]'), "the real page should render");
     });
     return view;
   }
@@ -194,9 +204,7 @@ async function run() {
       assert.match(menuText, new RegExp(label), `menu must be grouped by ${label}`);
     }
     assert.doesNotMatch(menuText, /能力矩阵/, "the matrix is flagged off");
-    // The existing header buttons keep their own behaviour.
-    assert.equal(header(view).getByText("能力广场").closest("a")?.getAttribute("href"), "/market");
-    assert.equal(header(view).getByText("创建能力").closest("a")?.getAttribute("href"), "/skill-studio");
+    assert.equal(header(view).getByText("进入创作中心").closest("a")?.getAttribute("href"), "/skill-studio");
     cleanup();
   }
 
@@ -220,18 +228,13 @@ async function run() {
   {
     const view = await mount("member", true);
     assert.equal(view.queryByLabelText("能力管理工具"), null, "member must not see admin tools");
-    // 创建能力 still routes members to the guided creation page.
-    assert.match(
-      header(view).getByText("创建能力").closest("a")?.getAttribute("href") ?? "",
-      /^\/skill-studio\/ai-create\?returnTo=/,
-    );
-    assert.ok(header(view).getByText("能力广场"));
+    assert.equal(header(view).getByText("进入创作中心").closest("a")?.getAttribute("href"), "/skill-studio");
     cleanup();
   }
   {
     const view = await mount("viewer", true);
     assert.equal(view.queryByLabelText("能力管理工具"), null, "viewer must not see admin tools");
-    assert.equal(header(view).queryByText("创建能力"), null, "viewer cannot create");
+    assert.equal(header(view).queryByText("进入创作中心"), null, "viewer cannot create");
     cleanup();
   }
 
@@ -240,16 +243,11 @@ async function run() {
   {
     flags = { chat: true, skill_market: false, skill_studio: false, product_registry_v1: false };
     currentRole = "admin";
-    const view = render(
-      <SidebarProvider>
-        <CapabilityLibraryPage />
-      </SidebarProvider>,
-    );
+    const view = render(<CapabilityLibraryPage />);
     await waitFor(() => {
-      assert.ok(view.container.querySelector('[aria-label="能力摘要"]'));
+      assert.ok(view.container.querySelector('[aria-label="能力类型"]'));
     });
-    assert.equal(header(view).queryByText("创建能力"), null, "skill_studio off hides 创建能力");
-    assert.equal(header(view).queryByText("能力广场"), null, "skill_market off hides 能力广场");
+    assert.equal(header(view).queryByText("进入创作中心"), null, "skill_studio off hides 创作中心入口");
     const menu = await openTools(view);
     const hrefs = [...within(menu).getAllByRole("menuitem")]
       .map((item) => item.getAttribute("href") ?? item.querySelector("a")?.getAttribute("href"));

@@ -258,34 +258,38 @@ class TestGitHubAPI(unittest.TestCase):
         self.assertEqual(result["resolved_ref"], "abc123def456")
         self.assertEqual(result["frontmatter"]["name"], "Test Skill")
 
-    @patch("app.services.github_import_service.httpx.get")
+    @patch("app.services.github_import_service.socket.getaddrinfo")
+    @patch("app.services.github_import_service.httpx.stream")
     @patch("app.services.github_import_service.get_settings")
-    def test_gh3_404_error(self, mock_settings, mock_httpx):
+    def test_gh3_404_error(self, mock_settings, mock_stream, mock_dns):
         """T-GH3: 404 from GitHub maps to ValueError."""
         mock_settings.return_value.github_token = ""
         mock_resp = MagicMock()
         mock_resp.status_code = 404
-        mock_httpx.return_value = mock_resp
+        mock_dns.return_value = [(2, 1, 6, "", ("140.82.112.6", 443))]
+        mock_stream.return_value.__enter__.return_value = mock_resp
 
         from app.services.github_import_service import _github_get
         with self.assertRaises(ValueError) as ctx:
             _github_get("https://api.github.com/repos/x/y/contents/z")
         self.assertIn("404", str(ctx.exception))
 
-    @patch("app.services.github_import_service.httpx.get")
+    @patch("app.services.github_import_service.socket.getaddrinfo")
+    @patch("app.services.github_import_service.httpx.stream")
     @patch("app.services.github_import_service.get_settings")
-    def test_gh4_auth_header_with_token(self, mock_settings, mock_httpx):
+    def test_gh4_auth_header_with_token(self, mock_settings, mock_stream, mock_dns):
         """T-GH4: When token configured, Authorization header is set."""
         mock_settings.return_value.github_token = "ghp_test123"
         mock_resp = MagicMock()
         mock_resp.status_code = 200
-        mock_resp.json.return_value = {"object": {"sha": "abc"}}
-        mock_httpx.return_value = mock_resp
+        mock_resp.iter_bytes.return_value = [json.dumps({"object": {"sha": "abc"}}).encode()]
+        mock_dns.return_value = [(2, 1, 6, "", ("140.82.112.6", 443))]
+        mock_stream.return_value.__enter__.return_value = mock_resp
 
         from app.services.github_import_service import _github_get
         _github_get("https://api.github.com/repos/x/y")
 
-        call_kwargs = mock_httpx.call_args
+        call_kwargs = mock_stream.call_args
         headers = call_kwargs.kwargs.get("headers") or call_kwargs[1].get("headers", {})
         self.assertIn("Authorization", headers)
         self.assertEqual(headers["Authorization"], "Bearer ghp_test123")
@@ -345,6 +349,34 @@ class TestGitHubAPI(unittest.TestCase):
 
 class TestImportService(unittest.TestCase):
     """T-IMP1, T-IMP2, T-DUP1, T-DUP2, T-TRC1."""
+
+    @patch("app.services.github_import_service.fetch_remote_skill_package", side_effect=RuntimeError("stop after fetch boundary"))
+    @patch("app.services.github_import_service.fetch_one", return_value=None)
+    @patch("app.services.github_import_service.get_settings")
+    def test_explicit_pin_ref_is_marked_as_already_pinned(
+        self,
+        mock_settings,
+        _mock_fetch_one,
+        mock_remote_fetch,
+    ):
+        settings = MagicMock()
+        settings.skill_market_github_sources = _SOURCES_JSON
+        settings.github_token = ""
+        mock_settings.return_value = settings
+
+        from app.services.github_import_service import import_skill_from_github
+
+        with self.assertRaisesRegex(RuntimeError, "stop after fetch boundary"):
+            import_skill_from_github(
+                MagicMock(),
+                source_id="official",
+                skill_path="stroke",
+                pin_ref="v1.0.0",
+            )
+
+        source = mock_remote_fetch.call_args.args[0]
+        self.assertEqual(source.requested_ref, "v1.0.0")
+        self.assertTrue(source.requested_ref_is_pinned)
 
     @patch("app.services.github_import_service.execute")
     @patch("app.services.github_import_service.fetch_one")

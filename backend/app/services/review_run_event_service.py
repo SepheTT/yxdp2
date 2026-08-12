@@ -94,6 +94,66 @@ def list_review_run_events(conn: Any, run_id: str, *, after_seq: int = 0) -> lis
     return events
 
 
+def summarize_review_run_events(
+    conn: Any,
+    run_id: str,
+    *,
+    run_status: str,
+) -> dict[str, Any]:
+    totals = fetch_all(
+        conn,
+        """SELECT COUNT(1) AS event_count
+           FROM review_run_events
+           WHERE run_id = %s""",
+        (run_id,),
+    )
+    total = totals[0] if totals else {}
+    success = str(run_status or "").lower() in {"success", "succeeded", "done", "completed"}
+    rows = fetch_all(
+        conn,
+        """SELECT event_id, run_id, seq, event_type, status, label, detail, payload_json, created_at
+           FROM review_run_events
+           WHERE run_id = %s
+           ORDER BY
+             CASE
+               WHEN %s AND event_type IN ('completed', 'complete', 'skill_succeeded') THEN 1000
+               WHEN status IN ('failed', 'error', 'cancelled', 'blocked') THEN 900
+               WHEN event_type IN ('completed', 'complete', 'skill_succeeded') THEN 800
+               WHEN status IN ('running', 'progress', 'start', 'queued', 'enqueueing') THEN 500
+               ELSE 100
+             END DESC,
+             seq DESC
+           LIMIT 1""",
+        (run_id, success),
+    )
+    current = _review_event_from_row(rows[0]) if rows else None
+    return {
+        "event_count": int(total.get("event_count") or 0),
+        "current_event": current,
+    }
+
+
+def _review_event_from_row(row: dict[str, Any]) -> dict[str, Any]:
+    payload: dict[str, Any] = {}
+    if row.get("payload_json"):
+        try:
+            parsed = json.loads(row["payload_json"])
+            payload = parsed if isinstance(parsed, dict) else {}
+        except (ValueError, TypeError):
+            payload = {}
+    return {
+        "event_id": row["event_id"],
+        "run_id": row["run_id"],
+        "seq": row["seq"],
+        "event_type": row["event_type"],
+        "status": row["status"],
+        "label": row.get("label") or "",
+        "detail": row.get("detail") or "",
+        "payload": payload,
+        "created_at": row["created_at"],
+    }
+
+
 def record_review_cancelled_broadcast(
     conn_or_run_id: Any,
     run_id: Optional[str] = None,

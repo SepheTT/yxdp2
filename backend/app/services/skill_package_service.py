@@ -13,6 +13,21 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 _MAX_PREVIEW_BYTES = 1024 * 1024
 
 
+def detect_general_workflow_v2_package(file_map: dict[str, bytes]) -> bool:
+    """Detect the canonical Workflow V2 definition without trusting metadata."""
+    for candidate in ("workflow/definition.json", "workflow/workflow.json"):
+        raw = file_map.get(candidate)
+        if not raw:
+            continue
+        try:
+            definition = loads_json(raw.decode("utf-8"), {})
+        except UnicodeDecodeError:
+            continue
+        if isinstance(definition, dict) and definition.get("format") == "general_workflow_v2":
+            return True
+    return False
+
+
 def create_skill_package(
     conn: Any,
     *,
@@ -69,6 +84,32 @@ def create_skill_package(
         ),
     )
     return package_id
+
+
+def find_personal_package_by_canonical_source(
+    conn: Any,
+    *,
+    owner_user_id: str,
+    source_type: str,
+    canonical_source_ref: str,
+) -> dict[str, Any] | None:
+    """Return the owner's reusable non-failed stage receipt, if one exists."""
+    row = fetch_one(
+        conn,
+        """
+        SELECT p.*, s.skill_name AS materialized_skill_name
+        FROM skill_packages p
+        LEFT JOIN skills s ON s.skill_id = p.materialized_skill_id
+        WHERE p.owner_user_id = %s
+          AND p.source_type = %s
+          AND p.source_ref = %s
+          AND COALESCE(p.import_status, '') <> 'failed'
+        ORDER BY p.updated_at DESC, p.created_at DESC
+        LIMIT 1
+        """,
+        (owner_user_id, source_type, canonical_source_ref),
+    )
+    return _hydrate_package(row, expose_bundle_root_path=False) if row else None
 
 
 def update_skill_package_materialization(
