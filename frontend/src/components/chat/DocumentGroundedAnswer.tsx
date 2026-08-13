@@ -38,6 +38,9 @@ type SourceCardProps = {
 };
 
 function sourcePage(source: DocumentSourceRef | DocumentRawMatch): string {
+  if ((source as DocumentSourceRef & { page_semantics?: string }).page_semantics === "logical_partition") {
+    return "文档/逻辑分区";
+  }
   const page = source.page_no;
   return page === null || page === undefined || page === "" ? "页码待核" : `第 ${page} 页`;
 }
@@ -330,10 +333,12 @@ export function DocumentGroundedAnswerCard({
   feedbackCaseHrefBase?: string;
 }) {
   const { answer } = envelope;
+  const groundedFacts = answer.contract_version === "grounded_fact_set/v1";
   const failureText = documentAnswerFailureText(answer);
   const evidenceValidationFailed = Boolean(failureText);
   const modern = Boolean(
-    evidenceValidationFailed
+    groundedFacts
+    || evidenceValidationFailed
     || answer.answerability
     || answer.answer_text
     || answer.evidence_tier,
@@ -341,7 +346,9 @@ export function DocumentGroundedAnswerCard({
   const approved = !modern && answer.answer_status === "covered_by_approved_knowledge";
   const multiApproved = answer.answer_status === "covered_by_approved_multi_document_knowledge";
   const gap = !modern && answer.answer_status === "possible_distillation_gap";
-  const heading = modern
+  const heading = groundedFacts
+    ? "结构化事实抽取"
+    : modern
     ? evidenceValidationFailed
       ? answer.decision_status === "contract_invalid"
         ? "证据引用校验失败"
@@ -413,6 +420,29 @@ export function DocumentGroundedAnswerCard({
           )}
           {answer.answer_status === "partial" && answer.missing_information ? (
             <p className="mt-2 text-sm leading-6 text-muted-foreground">尚不能确定：{answer.missing_information}</p>
+          ) : null}
+          {groundedFacts && answer.coverage ? (
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-y border-faint py-2 text-xs text-muted-foreground">
+              <span>已处理 {answer.coverage.processed_units ?? 0}/{answer.coverage.eligible_units ?? 0} 个原文单元</span>
+              <span>{answer.coverage.complete ? "覆盖完整" : "覆盖不完整"}</span>
+              <span>待复核 {(answer.grounded_facts || []).filter((fact) => fact.status !== "verified").length}</span>
+            </div>
+          ) : null}
+          {groundedFacts && answer.grounded_facts?.length ? (
+            <div className="mt-3 overflow-hidden border border-faint">
+              <div className="grid grid-cols-[6rem_minmax(0,1fr)_5rem] bg-surface-subtle px-3 py-2 text-xs font-medium text-muted-foreground">
+                <span>类型</span><span>结构化事实</span><span>状态</span>
+              </div>
+              {answer.grounded_facts.map((fact) => (
+                <div key={fact.fact_id} className="grid grid-cols-[6rem_minmax(0,1fr)_5rem] items-start border-t border-faint px-3 py-2 text-sm">
+                  <span className="text-muted-foreground">{fact.fact_type}</span>
+                  <span className="break-words pr-3">{String(fact.value.text || JSON.stringify(fact.value))}</span>
+                  <span className={fact.status === "verified" ? "text-success-fg" : "text-warning-fg"}>
+                    {fact.status === "verified" ? "已验证" : "待复核"}
+                  </span>
+                </div>
+              ))}
+            </div>
           ) : null}
           {answer.knowledge_citations.length || answer.raw_block_matches.length ? (
             <details className="mt-4 border-t border-faint pt-3">

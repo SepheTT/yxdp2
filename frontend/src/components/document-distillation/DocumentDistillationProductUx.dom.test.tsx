@@ -301,7 +301,19 @@ Object.defineProperty(globalThis, "fetch", {
       });
     }
     if (url.pathname.endsWith(`/document-distillation/runs/${runId}/coverage`)) {
-      return envelope({ run_id: runId, coverage: null, source_coverage: coverage() });
+      return envelope({
+        run_id: runId,
+        coverage: {
+          grounded_extraction: {
+            coverage: { eligible_units: 6, processed_units: 6, failed_units: 0, complete: true },
+            fact_count: 4,
+            verified_fact_count: 3,
+            review_required_fact_count: 1,
+            extractor: "internal-candidate",
+          },
+        },
+        source_coverage: coverage(),
+      });
     }
     if (url.pathname.endsWith("/document-distillation/documents/doc-1/current-derived")) {
       return envelope({
@@ -570,6 +582,11 @@ async function run() {
   );
   assert.ok(review.getAllByText("待决定").length >= 1, "待决定 is the default review filter");
   assert.ok(review.getByText("第 5 页"));
+  const groundedSummary = review.getByTestId("grounded-coverage-summary");
+  assert.match(groundedSummary.textContent || "", /原文覆盖完整/);
+  assert.match(groundedSummary.textContent || "", /已处理 6\/6 个来源单元/);
+  assert.match(groundedSummary.textContent || "", /精确候选 3 条 · 待复核 1 条/);
+  assert.doesNotMatch(groundedSummary.textContent || "", /internal-candidate|LangExtract|AnyDoc|\bLEX\b|\bADX\b/i);
 
   // Only fields the API really has; no fabricated evidence tiers.
   const evidencelessRow = review.getByTestId("review-row-item-page-5");

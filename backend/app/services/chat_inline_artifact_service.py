@@ -459,6 +459,10 @@ def build_skill_tool_result(
     if warnings:
         response["warnings"] = warnings
 
+    grounded_fact_sets = run_result.get("grounded_fact_sets")
+    if isinstance(grounded_fact_sets, list) and grounded_fact_sets:
+        response["grounded_fact_sets"] = grounded_fact_sets
+
     grounding = validate_knowledge_grounding(run_result.get("knowledge_grounding"))
     if grounding is not None and grounding.get("sources"):
         response["knowledge_grounding"] = grounding

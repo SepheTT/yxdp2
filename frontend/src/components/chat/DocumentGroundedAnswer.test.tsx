@@ -353,6 +353,43 @@ async function run() {
     assert.ok(view.getByText(/是一种侵袭性真菌病/));
   });
 
+  await test("grounded fact results show coverage and logical source position without vendor names", () => {
+    const envelope: Envelope = {
+      messageId: "assistant-grounded-1",
+      answer: {
+        contract_version: "grounded_fact_set/v1",
+        answer_status: "answered",
+        knowledge_citations: [{
+          item_id: "fact-1",
+          claim_text: "阿司匹林 100 mg，每日一次",
+          source_refs: [{
+            source_key: "runtime_1234567890abcdef1234567890abcdef",
+            page_no: 1,
+            page_semantics: "logical_partition",
+            quote_text: "患者口服阿司匹林 100 mg，每日一次。",
+          }],
+        }],
+        raw_block_matches: [],
+        grounded_facts: [{
+          fact_id: "fact-1",
+          fact_type: "medication",
+          value: { text: "阿司匹林 100 mg，每日一次" },
+          status: "verified",
+          alignment_status: "exact",
+        }],
+        coverage: { eligible_units: 2, processed_units: 2, failed_units: 0, complete: true },
+      },
+    };
+    const view = render(<DocumentGroundedAnswerCard sessionId="session-1" envelope={envelope} />);
+    assert.ok(view.getByText("结构化事实抽取"));
+    assert.ok(view.getByText("已处理 2/2 个原文单元"));
+    assert.ok(view.getByText("覆盖完整"));
+    assert.ok(view.getByText("阿司匹林 100 mg，每日一次"));
+    fireEvent.click(view.getByText("查看依据"));
+    assert.ok(view.getByText("文档/逻辑分区"));
+    assert.doesNotMatch(view.container.textContent || "", /LangExtract|AnyDoc|\bLEX\b|\bADX\b/i);
+  });
+
   await test("every modern status renders visible content", () => {
     const base = {
       contract_version: "default_agent_kb_decision_v2",

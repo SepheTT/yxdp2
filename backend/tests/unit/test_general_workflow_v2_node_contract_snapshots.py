@@ -1,4 +1,4 @@
-"""Frozen schema_version=1 contract snapshot for the twelve V2 nodes.
+"""Frozen schema_version=1 contract snapshot for the thirteen V2 nodes.
 
 The expected values below are transcribed from
 ``tasks/workflow-v2-node-contract-and-rag-wiring-freeze-2026-08-07.md`` §2.
@@ -43,6 +43,31 @@ CONTRACT_SNAPSHOT: dict[str, dict] = {
             "workflow_document_unreadable",
             "workflow_document_not_parsed",
             "workflow_document_extract_failed",
+        ],
+    },
+    "grounded_structure_extract": {
+        "user_label": "结构化事实抽取",
+        "category": "document",
+        "config_keys": ["file_ref", "schema_ref", "scope", "exact_only"],
+        "required_config_keys": ["file_ref", "schema_ref", "scope", "exact_only"],
+        "input_ports": ["control"],
+        "output_ports": ["default"],
+        "output_schema": [
+            {"key": "object", "type": "object", "nullable": False, "user_label": "结构化结果"},
+            {"key": "records", "type": "list<object>", "nullable": False, "user_label": "事实记录"},
+            {"key": "source_refs", "type": "list<text>", "nullable": False, "user_label": "可引用的来源"},
+            {"key": "coverage", "type": "object", "nullable": False, "user_label": "抽取覆盖"},
+            {"key": "unresolved", "type": "list<object>", "nullable": False, "user_label": "待处理项"},
+        ],
+        "output_resolution": "static",
+        "side_effect": "read",
+        "supports_sample_test": True,
+        "retryable_error_codes": ["workflow_grounded_extraction_unavailable"],
+        "error_codes": [
+            "workflow_grounded_extraction_invalid",
+            "workflow_grounded_extraction_unavailable",
+            "workflow_grounded_extraction_budget_exceeded",
+            "workflow_grounded_extraction_failed",
         ],
     },
     "knowledge_retrieval": {

@@ -1,0 +1,96 @@
+{
+  "schema_version": "grounded_document_capability_security_receipt/v1",
+  "generated_at": "2026-08-12T14:28:02Z",
+  "contains_phi": false,
+  "scope": "development_and_activation_gate",
+  "dependencies": {
+    "requires_python": ">=3.10",
+    "direct_packages": {
+      "firecrawl-anydoc": {
+        "version": "0.1.8",
+        "license_expression": "MIT",
+        "linux_arm64_wheel_sha256": "cfe87061151cb42dd52960eb84f4ec6249a220131e61b498bba1248b86ef51cc",
+        "sdist_sha256": "342289a9e7fcc46a312919547b475827f202f6824c2acf05e334fc1ed386e77e"
+      },
+      "langextract": {
+        "version": "1.6.0",
+        "license_expression": "Apache-2.0",
+        "universal_wheel_sha256": "ffa2d584c29ea25c73a2723cec756f21a76799e8ab76a1d9d92841e27504b057"
+      }
+    },
+    "pip_check": "passed",
+    "new_dependency_environment": {
+      "distribution_count": 56,
+      "known_vulnerability_count": 0,
+      "report": "grounded-document-capability-new-dependency-pip-audit-2026-08-12.json",
+      "cyclonedx_sbom": "grounded-document-capability-new-dependency-cyclonedx-2026-08-12.json"
+    },
+    "full_backend_environment": {
+      "distribution_count": 233,
+      "known_vulnerability_finding_count": 132,
+      "affected_distribution_count": 29,
+      "direct_new_packages_affected": [],
+      "report": "grounded-document-capability-pip-audit-2026-08-12.json",
+      "cyclonedx_sbom": "grounded-document-capability-cyclonedx-2026-08-12.json"
+    }
+  },
+  "rust_source_audit": {
+    "source_package": "firecrawl-anydoc-0.1.8",
+    "cargo_lock_dependency_count": 192,
+    "vulnerability_count": 0,
+    "informational_warnings": [
+      {
+        "advisory_id": "RUSTSEC-2026-0192",
+        "package": "ttf-parser",
+        "version": "0.25.1",
+        "kind": "unmaintained"
+      }
+    ]
+  },
+  "linux_image": {
+    "tag": "yxdp2-grounded-review:local",
+    "image_id": "sha256:3fb208ec2979a9db96376fa7d2a9a486677ff38d4179bdad53e2c70114c1526e",
+    "platform": "linux/arm64",
+    "size_bytes": 3523165542,
+    "build_result": "passed",
+    "pip_check": "passed",
+    "trivy": {
+      "scanner_version": "0.66.0",
+      "severity_scope": ["HIGH", "CRITICAL"],
+      "high_count": 44,
+      "critical_count": 8,
+      "fix_available_count": 29,
+      "no_fix_listed_count": 23,
+      "direct_new_packages_affected": [],
+      "report": "grounded-document-capability-trivy-image-2026-08-12.json"
+    },
+    "network_none_smoke": {
+      "result": "passed",
+      "docx_parse": {
+        "status": "success",
+        "table_count": 1,
+        "peak_rss_bytes": 54960128
+      },
+      "default_switches": {
+        "NON_PDF_PARSER_BACKEND": "legacy",
+        "GROUNDED_EXTRACTION_ENGINE": "current"
+      },
+      "current_grounded_extraction_verified_count": 1,
+      "registry_disabled_candidate_engine": "grounded_extraction_registry_required"
+    }
+  },
+  "activation_gate": {
+    "status": "blocked",
+    "formal_activation_authorized": false,
+    "blocking_reasons": [
+      "The final backend image contains 52 reachable-path High or Critical Trivy findings; the plan requires remediation, removal, or explicit written acceptance before activation.",
+      "The parser comparison retains legacy for XLS and XLSX because percentage display semantics are not preserved.",
+      "The extraction comparison is synthetic contract evidence only; approved clinical gold, reviewer receipts, and real model-registry audit receipts are absent.",
+      "Encrypted, deep-nesting, and isolated native-crash release fixtures and a formal hospital delivery package validation have not been completed."
+    ],
+    "defaults_remain": {
+      "NON_PDF_PARSER_BACKEND": "legacy",
+      "GROUNDED_EXTRACTION_ENGINE": "current"
+    }
+  }
+}

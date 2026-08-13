@@ -169,7 +169,12 @@ export function DraftPipelineSidebar({
         {/* System preparation */}
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">系统准备工作</CardTitle>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-sm">系统准备工作</CardTitle>
+              <Badge variant={requiredCaseViews.includes("patient_facts") ? "success" : "secondary"}>
+                病例事实抽取{requiredCaseViews.includes("patient_facts") ? "已接入" : "未启用"}
+              </Badge>
+            </div>
           </CardHeader>
           <CardContent className="space-y-2">
             {CASE_VIEW_OPTIONS.map((opt) => (
@@ -188,7 +193,7 @@ export function DraftPipelineSidebar({
               </label>
             ))}
             <p className="text-[10px] text-muted-foreground pt-1">
-              运行前系统自动完成的信息提取步骤
+              勾选“自动整理患者信息”后，运行时先形成带原文定位的病例事实，再交给当前 Skill 判断；事实契约和证据门禁保持不变。
             </p>
           </CardContent>
         </Card>

@@ -22,6 +22,7 @@ import {
   listDocumentDistillationReviewItems,
   saveDocumentDistillationContentDecisions,
   type DocumentDistillationEvidenceDetail,
+  type DocumentDistillationCoverage,
   type DocumentDistillationReviewItem,
   type DocumentDistillationReviewProgress,
   type DocumentSourceCoverage,
@@ -112,6 +113,12 @@ function formatPages(item: { page_numbers: number[] }): string {
   return pages.length ? `第 ${pages.join(", ")} 页` : "页码待确认";
 }
 
+function sourcePositionLabel(ref: Record<string, unknown>): string {
+  if (ref.page_semantics === "logical_partition") return "文档 / 逻辑分区";
+  const page = Number(ref.page_no || 0);
+  return page > 0 ? `第 ${page} 页` : "位置待确认";
+}
+
 function restoreDecisionPayload(itemId: string, decision?: StoredDecision): Record<string, unknown> {
   if (!decision) return { item_id: itemId, action: "clear" };
   return {
@@ -192,6 +199,7 @@ export function DocumentContentReview({
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("pending");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [alignmentFilter, setAlignmentFilter] = useState("all");
   const [inspectedItemId, setInspectedItemId] = useState(initialItemId || "");
   const [page, setPage] = useState(1);
   const [details, setDetails] = useState<Record<string, DocumentDistillationEvidenceDetail>>({});
@@ -202,6 +210,7 @@ export function DocumentContentReview({
   const [blockReason, setBlockReason] = useState("");
   const [snapshot, setSnapshot] = useState<DocumentReviewSubmitSnapshot | null>(null);
   const [sourceCoverage, setSourceCoverage] = useState<DocumentSourceCoverage | null>(null);
+  const [groundedCoverage, setGroundedCoverage] = useState<DocumentDistillationCoverage["grounded_extraction"] | null>(null);
   const [unconfirmedTableIds, setUnconfirmedTableIds] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState("");
   const [noticeTableId, setNoticeTableId] = useState("");
@@ -230,6 +239,7 @@ export function DocumentContentReview({
     setStatusFilter((current) => current === "pending" && nextProgress.pending_count === 0 ? "all" : current);
     const nextSourceCoverage = coverageResult?.source_coverage || null;
     setSourceCoverage(nextSourceCoverage);
+    setGroundedCoverage(coverageResult?.coverage?.grounded_extraction || null);
     const coverageUnits = nextSourceCoverage?.units || [];
     const tableUnits = new Map(
       coverageUnits
@@ -338,8 +348,9 @@ export function DocumentContentReview({
     const text = `${item.statement_text} ${item.group_label || ""} ${item.page_numbers.join(" ")} ${formatRecordValues(item.subject)}`.toLowerCase();
     return (!query.trim() || text.includes(query.trim().toLowerCase()))
       && (statusFilter === "all" || action === statusFilter)
-      && (typeFilter === "all" || item.item_type === typeFilter);
-  }), [decisionById, ordered, query, statusFilter, typeFilter]);
+      && (typeFilter === "all" || item.item_type === typeFilter)
+      && (alignmentFilter === "all" || item.alignment_status === alignmentFilter);
+  }), [alignmentFilter, decisionById, ordered, query, statusFilter, typeFilter]);
   const tableCaptionById = useMemo(() => new Map(
     (sourceCoverage?.table_summaries || []).map((table) => [table.table_id, table.caption.filter(Boolean).join(" · ")]),
   ), [sourceCoverage?.table_summaries]);
@@ -383,7 +394,7 @@ export function DocumentContentReview({
     if (first) void openItem(first.item_id);
     else setInspectedItemId("");
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, statusFilter, typeFilter]);
+  }, [alignmentFilter, query, statusFilter, typeFilter]);
 
   // The inspector always has exactly one candidate as long as one is visible.
   useEffect(() => {
@@ -600,11 +611,17 @@ export function DocumentContentReview({
   return (
     <div className="min-h-[560px]">
       <div className="sticky top-0 z-10 border-b border-faint bg-surface-raised px-5 py-3">
-        <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_170px_170px]">
+        <div className="grid gap-3 lg:grid-cols-[minmax(220px,1fr)_170px_170px_150px]">
           <div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" /><Input className="pl-9" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索知识陈述、适用对象或页码" /></div>
           <Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="pending">待决定</SelectItem><SelectItem value="all">全部审核状态</SelectItem><SelectItem value="accept">已保留</SelectItem><SelectItem value="revise">稍后处理</SelectItem><SelectItem value="reject">已排除</SelectItem></SelectContent></Select>
           <Select value={typeFilter} onValueChange={setTypeFilter}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">全部知识类型</SelectItem>{types.map((value) => <SelectItem key={value} value={value}>{documentDistillationItemTypeLabel(value)}</SelectItem>)}</SelectContent></Select>
+          <Select value={alignmentFilter} onValueChange={setAlignmentFilter}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">全部原文状态</SelectItem><SelectItem value="exact">精确定位</SelectItem></SelectContent></Select>
         </div>
+        {groundedCoverage ? <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="grounded-coverage-summary">
+          <Badge variant={groundedCoverage.coverage?.complete ? "success" : "warning"}>{groundedCoverage.coverage?.complete ? "原文覆盖完整" : "原文覆盖不完整"}</Badge>
+          <span>已处理 {groundedCoverage.coverage?.processed_units ?? 0}/{groundedCoverage.coverage?.eligible_units ?? 0} 个来源单元</span>
+          <span>精确候选 {groundedCoverage.verified_fact_count ?? 0} 条 · 待复核 {groundedCoverage.review_required_fact_count ?? 0} 条</span>
+        </div> : null}
         {isCurrentVersion ? <p className="mt-2 text-xs text-muted-foreground">当前发布版本仅供查看；如需调整知识，请重新解析当前文件。</p> : null}
       </div>
 
@@ -669,6 +686,7 @@ export function DocumentContentReview({
                 <td className="px-3 py-3 align-top text-xs text-muted-foreground">
                   <span className="block">原文依据 {item.evidence_count} 条</span>
                   {item.has_table_source ? <span className="mt-1 block">表格依据</span> : null}
+                  {item.alignment_status === "exact" ? <span className="mt-1 block text-success-fg">精确定位</span> : null}
                   {pendingTable ? <span className="mt-1 block">表格待核对</span> : null}
                 </td>
                 <td className="px-3 py-3 align-top text-xs text-muted-foreground">{formatPages(item)}</td>
@@ -719,7 +737,7 @@ export function DocumentContentReview({
 
             {!inspectedDetail ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />加载完整证据</div>
               : inspectedDetail.source_refs.map((ref, index) => <div key={index} className="border-l-2 border-border pl-4">
-                <div className="mb-1 text-xs text-muted-foreground">原文依据 {index + 1} · 第 {String(ref.page_no || "-")} 页{ref.paragraph_id ? ` · 段落 ${String(ref.paragraph_id)}` : ""}</div>
+                <div className="mb-1 text-xs text-muted-foreground">原文依据 {index + 1} · {sourcePositionLabel(ref)}{ref.paragraph_id ? ` · 段落 ${String(ref.paragraph_id)}` : ""}{ref.alignment_status === "exact" ? " · 精确定位" : ""}</div>
                 {formatHeaderPaths(ref) ? <p className="mb-2 text-xs text-muted-foreground">表头路径：{formatHeaderPaths(ref)}</p> : null}
                 <p className="max-h-72 overflow-auto whitespace-pre-wrap text-sm leading-6">{String(ref.quote_text || "")}</p>
               </div>)}

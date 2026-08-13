@@ -1090,6 +1090,148 @@ class ScopeDrivenDocumentDistillationPipelineTests(unittest.TestCase):
         self.assertEqual(1, record["call_count"])
         self.assertEqual("completed_with_items", record["status"])
 
+    def test_targeted_grounded_engine_enters_existing_review_gate(self):
+        from app.parsing.native_document_packet import sha256_uri as native_sha256_uri
+        from app.services.grounded_extraction.schemas import (
+            CoverageSummary,
+            ExtractorDescriptor,
+            GroundedFact,
+            GroundedFactSet,
+            GroundedSourceRef,
+            SourceLocator,
+        )
+
+        manifest = self._enable_targeted_run()
+        manifest["extraction_engine"] = "langextract"
+        pipeline._atomic_write_json(self.run_dir / "source_manifest.json", manifest)
+        block = json.loads((self.run_dir / "structural_packet.json").read_text())["blocks"][0]
+        unit_manifest = json.loads((self.run_dir / "unit_manifest.json").read_text())
+        shared_unit = json.loads(json.dumps(unit_manifest["units"][0]))
+        shared_unit["unit_id"] = "unit-shared-second-target"
+        unit_manifest["units"].append(shared_unit)
+        pipeline._atomic_write_json(self.run_dir / "unit_manifest.json", unit_manifest)
+        text = str(block["text"])
+        quote = "妊娠期间应监测血药浓度，并根据结果调整剂量。"
+        start = text.index(quote)
+        source_hash = native_sha256_uri(text)
+        fact_set = GroundedFactSet(
+            source_scope={"kind": "document_targeted_derivation"},
+            extractor=ExtractorDescriptor(
+                engine="langextract",
+                engine_version="1.6.0",
+                model_registry_snapshot={
+                    "receipts": [
+                        {
+                            "unit_id": block["block_id"],
+                            "logical_call_id": "logical-grounded",
+                            "audit_call_id": "audit-grounded",
+                            "provider_id": "provider-1",
+                            "model_id": "model-distiller",
+                        }
+                    ]
+                },
+                prompt_hash="sha256:prompt",
+                schema_hash="sha256:schema",
+            ),
+            coverage=CoverageSummary(
+                eligible_units=1,
+                processed_units=1,
+                failed_units=0,
+                eligible_chars=len(text),
+                processed_chars=len(text),
+                complete=True,
+            ),
+            facts=[
+                GroundedFact(
+                    fact_id="gfact-monitor",
+                    fact_type="recommendation",
+                    value={"text": quote},
+                    status="verified",
+                    alignment_status="exact",
+                    source_refs=[
+                        GroundedSourceRef(
+                            locator=SourceLocator(
+                                locator_space="document_ir_block",
+                                source_id="doc-scope",
+                                source_version="sha256:source-ir",
+                                unit_id=block["block_id"],
+                                source_text_hash=source_hash,
+                                page_no=1,
+                                page_semantics="physical_page",
+                                parse_run_id="parse-run-1",
+                                document_ir_hash="sha256:source-ir",
+                            ),
+                            quote_text=quote,
+                            quote_hash=native_sha256_uri(quote),
+                            raw_start_offset=start,
+                            raw_end_offset=start + len(quote),
+                            normalized_match_hash=native_sha256_uri(quote),
+                        )
+                    ],
+                )
+            ],
+        )
+
+        with patch(
+            "app.services.grounded_extraction.extract_grounded_fact_set",
+            return_value=fact_set,
+        ) as extract_mock, patch.object(
+            pipeline,
+            "resolve_attempt_targets",
+            return_value=(_target(), None, manifest["registry_snapshot"]),
+        ):
+            result = pipeline.run_distillation_sync(
+                self.run_dir,
+                call_fn=lambda *_args, **_kwargs: self.fail("grounded path must not call legacy transport"),
+            )
+            repeated = pipeline.run_distillation_sync(
+                self.run_dir,
+                call_fn=lambda *_args, **_kwargs: self.fail("completed grounded unit must be reused"),
+            )
+
+        self.assertTrue(result["review_ready"])
+        self.assertTrue(repeated["review_ready"])
+        extract_mock.assert_called_once()
+        self.assertEqual("review_pending", pipeline.load_manifest(self.run_dir)["targeted_status"])
+        items = pipeline.review_items_summary(self.run_dir)
+        self.assertEqual(2, len(items))
+        aggregate_items = json.loads(
+            (self.run_dir / "aggregate_artifact.json").read_text()
+        )["items"]
+        self.assertEqual(
+            {unit_manifest["units"][0]["unit_id"], "unit-shared-second-target"},
+            {item["unit_id"] for item in aggregate_items},
+        )
+        self.assertTrue(all(item["extraction_engine"] == "grounded" for item in items))
+        self.assertTrue(all(item["alignment_status"] == "exact" for item in items))
+        detail = pipeline.protected_item_detail(self.run_dir, items[0]["item_id"])
+        self.assertEqual(quote, detail["source_refs"][0]["quote_text"])
+        self.assertEqual("pending", detail.get("review_status", "pending"))
+        unit_state = json.loads((self.run_dir / "targeted_unit_state.json").read_text())["units"]
+        self.assertEqual({1}, {len(record["candidate_item_ids"]) for record in unit_state.values()})
+
+    def test_targeted_grounded_engine_checks_registry_snapshot_before_extraction(self):
+        manifest = self._enable_targeted_run()
+        manifest["extraction_engine"] = "langextract"
+        pipeline._atomic_write_json(self.run_dir / "source_manifest.json", manifest)
+        stale = {**manifest["registry_snapshot"], "config_version": 999}
+        with patch.object(
+            pipeline,
+            "resolve_attempt_targets",
+            return_value=(_target(), None, stale),
+        ), patch(
+            "app.services.grounded_extraction.extract_grounded_fact_set",
+        ) as extract_mock:
+            with self.assertRaisesRegex(
+                pipeline.DocumentDistillationError,
+                "registry_snapshot_stale",
+            ):
+                pipeline.run_distillation_sync(
+                    self.run_dir,
+                    call_fn=lambda *_args, **_kwargs: self.fail("legacy transport must not run"),
+                )
+        extract_mock.assert_not_called()
+
     def test_targeted_validation_repair_is_bounded_to_two_calls_and_reused(self):
         manifest = self._enable_targeted_run()
         snapshots = manifest["registry_snapshot"]

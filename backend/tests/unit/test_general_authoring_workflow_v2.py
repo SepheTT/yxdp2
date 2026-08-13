@@ -17,6 +17,8 @@ import unittest
 from copy import deepcopy
 from unittest.mock import MagicMock, patch
 
+from app.services.general_workflow_v2_registry import NODE_SPECS
+
 _SESSION = "app.services.general_authoring_session_service"
 _SERVICE = "app.services.general_authoring_service"
 _V2 = "app.services.general_workflow_v2_service"
@@ -304,7 +306,7 @@ class TestSafeCatalogAndModelContext(unittest.TestCase):
 
         catalog = build_workflow_v2_catalog()
         blob = json.dumps(catalog, ensure_ascii=False)
-        self.assertEqual(len(catalog["nodes"]), 12)
+        self.assertEqual(len(catalog["nodes"]), len(NODE_SPECS))
         for forbidden in ("validator", "executor", "trace_projection"):
             self.assertNotIn(forbidden, blob)
 
@@ -335,7 +337,7 @@ class TestSafeCatalogAndModelContext(unittest.TestCase):
             "set_workflow_identity", "update_workflow_node", "validate_workflow_candidate",
         ])
         self.assertEqual(context["workflow_format"], V2)
-        self.assertEqual(len(context["node_catalog"]["nodes"]), 12)
+        self.assertEqual(len(context["node_catalog"]["nodes"]), len(NODE_SPECS))
         self.assertEqual(context["available_external_operations"][0]["connection_id"], "conn-1")
         blob = json.dumps(context, ensure_ascii=False)
         for forbidden in ("base_url", "auth_type", "encrypted_secret", "api_key", "frozen_dependencies\": {"):
@@ -431,11 +433,11 @@ class TestGraphToolsAndHostIds(unittest.TestCase):
             tools.execute(*_call(START))
         self.assertIn("duplicate client_ref", str(error.exception))
 
-    def test_all_twelve_node_types_can_be_built_and_edited(self) -> None:
+    def test_all_node_types_can_be_built_and_edited(self) -> None:
         from app.services.general_workflow_v2_registry import NODE_SPECS
 
         tools = self._tools()
-        for call in _TWELVE_NODE_CALLS:
+        for call in _NODE_CALLS:
             tools.execute(*_call(call))
         built = {node["type"] for node in tools.definition["nodes"]}
         self.assertEqual(built, set(NODE_SPECS))
@@ -480,9 +482,15 @@ OUT_FROM_START = _add(
     "输出",
 )
 
-_TWELVE_NODE_CALLS = [
+_NODE_CALLS = [
     START,
     _add("document_extract", "doc", {"file_ref": _ref("s", "files"), "input_mode": "list"}),
+    _add("grounded_structure_extract", "grounded", {
+        "file_ref": _ref("s", "files"),
+        "schema_ref": "clinical_fact/v1",
+        "scope": "medication",
+        "exact_only": True,
+    }),
     _add("list_operator", "lst", {"list_ref": _ref("doc", "items"), "slice": {"offset": 0, "limit": 50}}),
     _add("iteration", "iter", {
         "items_ref": _ref("lst", "items"),

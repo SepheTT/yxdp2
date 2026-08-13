@@ -472,6 +472,12 @@ def _child_run_trace_snapshot(payload: dict[str, Any] | None) -> dict[str, Any] 
             snapshot["artifacts"] = artifacts
         if artifact_metas:
             snapshot["artifact_metas"] = artifact_metas
+        grounded_fact_sets = payload.get("grounded_fact_sets")
+        if isinstance(grounded_fact_sets, list):
+            # These are platform-validated facts and source locators, not model
+            # prose. Preserve every set: silently truncating this list would let
+            # the parent Chat projection report partial coverage as complete.
+            snapshot["grounded_fact_sets"] = grounded_fact_sets
         return snapshot
     error_summary = str(payload.get("error_summary") or payload.get("error") or "").strip()
     if error_summary:
@@ -574,7 +580,7 @@ def _terminal_trace_snapshot(payload: dict[str, Any] | None) -> dict[str, Any] |
         str(terminal.get("terminal_reason") or "") == "child_skill_success"
         and str(terminal.get("status") or "") == "success"
     ):
-        allowed.update({"artifacts", "artifact_metas"})
+        allowed.update({"artifacts", "artifact_metas", "grounded_fact_sets"})
     snapshot = {key: terminal.get(key) for key in allowed if key in terminal}
     if "error_summary" not in snapshot and terminal.get("error"):
         snapshot["error_summary"] = str(terminal.get("error") or "")[-500:]

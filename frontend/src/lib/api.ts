@@ -2054,6 +2054,14 @@ export type KbDocument = {
   ingest_warning_codes?: string[];
   active_parse_run_id?: string | null;
   latest_parse_run_id?: string | null;
+  document_structure_summary?: {
+    status: "ready" | "unavailable";
+    page_semantics?: "physical_page" | "logical_partition" | string | null;
+    block_count: number;
+    table_count: number;
+    table_cell_count: number;
+    warning_count: number;
+  } | null;
   has_newer_attempt?: boolean;
 };
 
@@ -2288,6 +2296,39 @@ export type CaseProcessingStructuredFactsResponse = {
   pharmacy_core_summary?: Record<string, unknown>;
   patient_facts?: unknown;
   clinical_facts?: unknown;
+  extraction_engine?: string;
+  grounded_fact_summary?: {
+    schema_version?: string;
+    coverage?: {
+      eligible_units?: number;
+      processed_units?: number;
+      failed_units?: number;
+      complete?: boolean;
+    };
+    fact_count?: number;
+    status_counts?: Record<string, number>;
+  } | null;
+  grounded_fact_set?: {
+    extractor?: { engine?: string; engine_version?: string };
+    coverage?: {
+      eligible_units?: number;
+      processed_units?: number;
+      failed_units?: number;
+      complete?: boolean;
+    };
+    facts?: Array<{
+      fact_id?: string;
+      fact_type?: string;
+      value?: Record<string, unknown>;
+      status?: string;
+      alignment_status?: string;
+      source_refs?: Array<{
+        quote_text?: string;
+        locator?: { page_no?: number; page_semantics?: string; structural_path?: string };
+      }>;
+      reason_codes?: string[];
+    }>;
+  } | null;
 };
 
 export type CaseProcessingEvidenceResponse = {
@@ -8292,6 +8333,14 @@ export type LibraryFile = {
   ingest_warning_codes?: string[];
   active_parse_run_id?: string | null;
   latest_parse_run_id?: string | null;
+  document_structure_summary?: {
+    status: "ready" | "unavailable";
+    page_semantics?: "physical_page" | "logical_partition" | string | null;
+    block_count: number;
+    table_count: number;
+    table_cell_count: number;
+    warning_count: number;
+  } | null;
   has_newer_attempt?: boolean;
   /** Most recent ingest request for this doc, batch-looked-up by doc_id. */
   latest_ingest_request_status?: string | null;
@@ -10394,6 +10443,18 @@ export type DocumentDistillationCoverage = {
   coverage_hash: string;
   review_ready: boolean;
   metrics: Record<string, number>;
+  grounded_extraction?: {
+    coverage?: {
+      eligible_units?: number;
+      processed_units?: number;
+      failed_units?: number;
+      complete?: boolean;
+    };
+    fact_count?: number;
+    verified_fact_count?: number;
+    review_required_fact_count?: number;
+    extractor?: string;
+  };
   nodes: Array<{
     structure_node_id: string;
     role: string;
@@ -10506,6 +10567,8 @@ export type DocumentDistillationReviewItem = {
   suggestion?: Record<string, unknown> | null;
   decision?: Record<string, unknown> | null;
   group_label?: string;
+  extraction_engine?: string;
+  alignment_status?: string;
 };
 
 export type DocumentDistillationReviewProgress = {
@@ -10633,6 +10696,8 @@ export type DocumentDistillationEvidenceDetail = {
   condition_expression: Record<string, unknown>;
   required_facts: string[];
   source_refs: Array<Record<string, unknown>>;
+  extraction_engine?: string;
+  alignment_status?: string;
 };
 
 export type DocumentDistillationPreparePayload = {

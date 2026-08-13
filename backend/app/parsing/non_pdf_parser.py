@@ -161,6 +161,15 @@ def parse_non_pdf_document(path: Path) -> ParseResult:
         return ParseResult(text="", pages=[], total_pages=1, ocr_pages=0, parse_status="success_placeholder")
 
     suffix = path.suffix.lower()
+    from app.core.config import get_settings
+
+    if get_settings().non_pdf_parser_backend == "anydoc":
+        from app.parsing.anydoc_contract import ANYDOC_ACTIVATED_SUFFIXES
+        from app.parsing.anydoc_parser import parse_with_anydoc
+
+        if suffix in ANYDOC_ACTIVATED_SUFFIXES:
+            return parse_with_anydoc(path)
+
     if suffix == ".docx":
         text = _extract_docx_text(path)
         if text:

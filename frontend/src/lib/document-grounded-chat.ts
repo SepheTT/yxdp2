@@ -32,6 +32,16 @@ export type DocumentSourceRef = {
   document_title?: string;
   version_id?: string | null;
   collection_id?: string | null;
+  run_id?: string;
+  file_id?: string;
+  file_sha256?: string;
+  unit_id?: string;
+  unit_hash?: string;
+  parser_version?: string;
+  locator_space?: string;
+  page_semantics?: "physical_page" | "logical_partition" | "manual_note" | "runtime_unit";
+  raw_start_offset?: number;
+  raw_end_offset?: number;
 };
 
 export type DocumentKnowledgeCitation = {
@@ -119,6 +129,23 @@ export type DocumentGroundedAnswer = {
   answer_interpretation?: string;
   limitations?: string[];
   safe_actions?: string[];
+  grounded_facts?: Array<{
+    fact_id: string;
+    fact_type: string;
+    value: Record<string, unknown>;
+    status: "verified" | "review_required" | "rejected";
+    alignment_status: string;
+    reason_codes?: string[];
+    source_count?: number;
+  }>;
+  coverage?: {
+    eligible_units?: number;
+    processed_units?: number;
+    failed_units?: number;
+    eligible_chars?: number;
+    processed_chars?: number;
+    complete?: boolean;
+  };
 };
 
 export type DocumentAnswerEnvelope = {
@@ -129,7 +156,7 @@ export type DocumentAnswerEnvelope = {
 
 export type DocumentSourceDetail = {
   source_key: string;
-  source_kind: "approved_evidence" | "raw_locator";
+  source_kind: "approved_evidence" | "raw_locator" | "runtime_source";
   trust_label: string;
   source_text: string;
   complete_block_available: boolean;
@@ -141,6 +168,7 @@ export type DocumentSourceDetail = {
   raw_text_hash?: string;
   matched_excerpt?: string;
   document_id?: string;
+  page_semantics?: "physical_page" | "logical_partition" | "manual_note" | "runtime_unit";
 };
 
 export const DOCUMENT_FEEDBACK_ISSUES = [

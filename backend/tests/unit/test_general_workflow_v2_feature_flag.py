@@ -89,7 +89,7 @@ class TestCatalogEndpointGate(unittest.TestCase):
         with patch("app.api.v1.general_authoring.workflow_v2_enabled", return_value=True):
             payload = get_workflow_v2_catalog_endpoint(_current_user=MagicMock())
         catalog = payload["data"] if "data" in payload else payload
-        self.assertEqual(len(catalog["nodes"]), 12)
+        self.assertEqual(len(catalog["nodes"]), 13)
 
 
 class TestCompileGate(unittest.TestCase):

@@ -38,8 +38,11 @@ def build_document_ir(
     native_table_packet: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     parse_strategy = _effective_parse_strategy(manifest, parsed)
+    native_document_packet = _native_document_packet_from_parse(parsed)
     structured = _structured_content_from_parse(parsed) if parse_strategy in STRUCTURED_PARSE_STRATEGIES else None
-    if structured is not None:
+    if native_document_packet is not None:
+        blocks = _blocks_from_native_document_packet(manifest, native_document_packet)
+    elif structured is not None:
         blocks = _merge_structured_source_blocks(
             manifest=manifest,
             source_packet=source_packet,
@@ -48,11 +51,14 @@ def build_document_ir(
     else:
         blocks = _blocks_from_source_packet(manifest, source_packet)
     raw_hash = str(((getattr(parsed, "metadata", None) or {}).get("raw_ocr_structured_payload_hash") or ""))
-    tables, table_cells = mineru_ir.normalize_mineru_structured_content(
-        manifest=manifest,
-        structured_content=structured,
-        raw_artifact_hash=raw_hash,
-    )
+    if native_document_packet is not None:
+        tables, table_cells = _tables_from_native_document_packet(manifest, native_document_packet)
+    else:
+        tables, table_cells = mineru_ir.normalize_mineru_structured_content(
+            manifest=manifest,
+            structured_content=structured,
+            raw_artifact_hash=raw_hash,
+        )
     if not tables and native_table_packet:
         tables, table_cells = _tables_from_native_packet(manifest, native_table_packet)
     if not tables:
@@ -67,6 +73,16 @@ def build_document_ir(
         "source_title": manifest.get("source_title"),
         "source_file_sha256": manifest.get("source_file_sha256"),
         "parse_strategy": manifest.get("parse_strategy"),
+        "page_semantics": str(
+            (native_document_packet or {}).get("page_semantics")
+            or source_packet.get("page_semantics")
+            or "physical_page"
+        ),
+        "parser_backend": str(
+            (native_document_packet or {}).get("parser_backend")
+            or ((getattr(parsed, "metadata", None) or {}).get("parser_backend") if parsed is not None else "")
+            or ""
+        ),
         "parser_sources": list(getattr(parsed, "parse_sources", None) or []),
         "blocks": blocks,
         "tables": tables,
@@ -92,6 +108,8 @@ def build_document_ir(
         {
             "schema_version": ir["schema_version"],
             "source_file_sha256": ir["source_file_sha256"],
+            "page_semantics": ir["page_semantics"],
+            "parser_backend": ir["parser_backend"],
             "blocks": [
                 {
                     key: block.get(key)
@@ -268,6 +286,184 @@ def _structured_content_from_parse(parsed: Any | None) -> dict[str, Any] | None:
     if structured.get("schema_version") != MINERU_STRUCTURED_SCHEMA_VERSION:
         return None
     return structured
+
+
+def _native_document_packet_from_parse(parsed: Any | None) -> dict[str, Any] | None:
+    metadata = getattr(parsed, "metadata", None)
+    if not isinstance(metadata, dict):
+        return None
+    packet = metadata.get("native_document_packet")
+    if not isinstance(packet, dict) or packet.get("schema_version") != "native_document_packet/v1":
+        return None
+    return packet
+
+
+def _blocks_from_native_document_packet(
+    manifest: dict[str, Any],
+    packet: dict[str, Any],
+) -> list[dict[str, Any]]:
+    blocks: list[dict[str, Any]] = []
+    for unit in packet.get("units") or []:
+        if not isinstance(unit, dict) or not unit.get("emits_text") or unit.get("kind") == "table_cell":
+            continue
+        text = str(unit.get("text") or "").replace("\r\n", "\n").replace("\r", "\n")
+        if not text:
+            continue
+        unit_id = str(unit.get("unit_id") or _stable_id("nunit", unit.get("structural_path")))
+        kind = str(unit.get("kind") or "paragraph")
+        role_hint = (
+            "heading"
+            if kind == "heading"
+            else "note"
+            if kind == "note"
+            else "list_item"
+            if kind == "list_item"
+            else "body"
+        )
+        text_hash = str(unit.get("text_hash") or sha256_uri(text))
+        source_ref = {
+            "source_type": "document_ir_block",
+            "parse_run_id": manifest.get("parse_run_id"),
+            "unit_id": unit_id,
+            "unit_hash": text_hash,
+            "structural_path": unit.get("structural_path"),
+            "page_no": int(unit.get("logical_partition") or 1),
+            "page_semantics": "logical_partition",
+            "serialized_char_start": unit.get("serialized_char_start"),
+            "serialized_char_end": unit.get("serialized_char_end"),
+        }
+        blocks.append(
+            {
+                "block_id": unit_id,
+                "source_block_id": unit_id,
+                "page_no": int(unit.get("logical_partition") or 1),
+                "order_index": int(unit.get("order_index") or len(blocks) + 1),
+                "page_order_index": int(unit.get("order_index") or len(blocks) + 1),
+                "page_order_source": "native_document_packet",
+                "unit_kind": "block",
+                "source_item_id": unit_id,
+                "bbox": None,
+                "block_kind": kind,
+                "role_hint": role_hint,
+                "locator": f"native:{unit.get('structural_path')}",
+                "structural_path": unit.get("structural_path"),
+                "serialized_char_start": unit.get("serialized_char_start"),
+                "serialized_char_end": unit.get("serialized_char_end"),
+                "text": text,
+                "text_hash": text_hash,
+                "block_hash": canonical_hash({"source_ref": source_ref, "text_hash": text_hash}),
+                "source_ref": source_ref,
+            }
+        )
+    return blocks
+
+
+def _tables_from_native_document_packet(
+    manifest: dict[str, Any],
+    packet: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    units_by_path = {
+        str(unit.get("structural_path") or ""): unit
+        for unit in packet.get("units") or []
+        if isinstance(unit, dict) and unit.get("structural_path")
+    }
+    tables: list[dict[str, Any]] = []
+    cells: list[dict[str, Any]] = []
+    for table_index, native_table in enumerate(packet.get("tables") or [], start=1):
+        if not isinstance(native_table, dict):
+            continue
+        table_path = str(native_table.get("table_path") or f"/tables/{table_index - 1}")
+        table_id = _stable_id("dtable", [manifest.get("source_file_sha256"), table_path])
+        header_rows = int(native_table.get("header_rows") or 0)
+        grid = native_table.get("grid") or []
+        native_table_unit = units_by_path.get(table_path) or {}
+        for row_index, row in enumerate(grid, start=1):
+            for column_index, slot in enumerate(row or [], start=1):
+                if not isinstance(slot, dict) or slot.get("slot") != "origin":
+                    continue
+                cell_path = str(slot.get("cell_path") or "")
+                unit = units_by_path.get(cell_path) or {}
+                text = str(unit.get("text") or "").replace("\r\n", "\n").replace("\r", "\n")
+                text_hash = str(unit.get("text_hash") or sha256_uri(text))
+                cells.append(
+                    {
+                        "cell_id": _stable_id("dcell", [table_id, cell_path]),
+                        "table_id": table_id,
+                        "page_no": int(native_table.get("logical_partition") or 1),
+                        "row_index": row_index,
+                        "column_index": column_index,
+                        "rowspan": int(slot.get("rowspan") or 1),
+                        "colspan": int(slot.get("colspan") or 1),
+                        "is_header": bool(header_rows and row_index <= header_rows),
+                        "text": text,
+                        "text_hash": text_hash,
+                        "bbox": None,
+                        "source": "native_document_packet",
+                        "locator": f"native:{cell_path}",
+                        "structural_path": cell_path,
+                        "serialized_char_start": unit.get("serialized_char_start"),
+                        "serialized_char_end": unit.get("serialized_char_end"),
+                        "source_ref": {
+                            "source_type": "document_ir_cell",
+                            "parse_run_id": manifest.get("parse_run_id"),
+                            "table_id": table_id,
+                            "unit_id": unit.get("unit_id"),
+                            "unit_hash": text_hash,
+                            "structural_path": cell_path,
+                            "page_no": int(native_table.get("logical_partition") or 1),
+                            "page_semantics": "logical_partition",
+                            "serialized_char_start": unit.get("serialized_char_start"),
+                            "serialized_char_end": unit.get("serialized_char_end"),
+                        },
+                    }
+                )
+        table_cells = [cell for cell in cells if cell["table_id"] == table_id]
+        header_paths = mineru_ir.assign_table_header_paths(table_cells)
+        structure_status = str(native_table.get("structure_status") or "structured")
+        page_no = int(native_table.get("logical_partition") or 1)
+        page_order_index = int(native_table_unit.get("order_index") or table_index)
+        tables.append(
+            {
+                "table_id": table_id,
+                "page_no": page_no,
+                "page_numbers": [page_no],
+                "order_index": table_index,
+                "page_order_index": page_order_index,
+                "page_order_index_by_page": {page_no: page_order_index},
+                "unit_kind": "table",
+                "bbox": None,
+                "caption": [],
+                "footnote": [],
+                "image_source": "",
+                "html_hash": "",
+                "text_hash": canonical_hash([cell["text_hash"] for cell in table_cells]),
+                "structure_status": structure_status,
+                "parser": str(packet.get("parser_backend") or "anydoc"),
+                "source_block_ids": [],
+                "structural_path": table_path,
+                "header_rows_json": header_paths,
+                "row_count": len(grid),
+                "column_count": max((len(row or []) for row in grid), default=0),
+                "table_kind": str(native_table.get("kind") or "data"),
+                "table_asset_hash": canonical_hash(
+                    {
+                        "structural_path": table_path,
+                        "structure_status": structure_status,
+                        "header_rows_json": header_paths,
+                        "grid": grid,
+                        "cells": [
+                            {
+                                "text_hash": cell["text_hash"],
+                                "rowspan": cell["rowspan"],
+                                "colspan": cell["colspan"],
+                            }
+                            for cell in table_cells
+                        ],
+                    }
+                ),
+            }
+        )
+    return tables, cells
 
 
 def _blocks_from_source_packet(manifest: dict[str, Any], packet: dict[str, Any]) -> list[dict[str, Any]]:
@@ -525,6 +721,14 @@ def _header_footer_role_hints(raw_blocks: list[dict[str, Any]]) -> dict[str, str
 
 def build_scope_source_packet(document_ir: dict[str, Any]) -> dict[str, Any]:
     blocks = [dict(block) for block in document_ir.get("blocks") or []]
+    page_semantics = str(document_ir.get("page_semantics") or "physical_page")
+    for block in blocks:
+        source_ref = dict(block.get("source_ref") or {})
+        if source_ref:
+            source_ref["document_ir_hash"] = document_ir.get("ir_hash")
+            source_ref["page_semantics"] = page_semantics
+            block["source_ref"] = source_ref
+        block["page_semantics"] = page_semantics
     tables_by_id = {str(table["table_id"]): table for table in document_ir.get("tables") or []}
     cells_by_id = {str(cell["cell_id"]): cell for cell in document_ir.get("table_cells") or []}
     for table in document_ir.get("tables") or []:
@@ -574,6 +778,7 @@ def build_scope_source_packet(document_ir: dict[str, Any]) -> dict[str, Any]:
                 for cell in cells
             },
             "page_no": row.get("page_no"),
+            "page_semantics": page_semantics,
             "bbox": table.get("bbox"),
         }
         blocks.append(
@@ -627,5 +832,6 @@ def build_scope_source_packet(document_ir: dict[str, Any]) -> dict[str, Any]:
         "source_id": document_ir.get("source_id"),
         "source_title": document_ir.get("source_title"),
         "document_ir_hash": document_ir.get("ir_hash"),
+        "page_semantics": page_semantics,
         "blocks": blocks,
     }

@@ -1,6 +1,6 @@
 """Closed node registry for ``general_workflow_v2`` (schema_version=1).
 
-This module is the single fact source for the twelve frozen node types.  The
+This module is the single fact source for the thirteen frozen node types.  The
 validator/compiler (``general_workflow_v2_service``), the future runtime
 dispatcher, the natural-language authoring tools and the frontend node palette
 all project from here; none of them may re-declare a node contract.
@@ -12,7 +12,7 @@ retryable_error_codes / trace_projection / user_label / user_description /
 category``.
 
 The registry is a compile-time closed set: no database payload, package
-manifest or plugin can add a thirteenth type or a new field.
+manifest or plugin can add another type or a new field.
 """
 
 from __future__ import annotations
@@ -177,6 +177,9 @@ OUTPUT_KEY_LABELS: dict[str, str] = {
     "selected_key": "采用的分支",
     "value": "采用的内容",
     "metadata": "文件信息",
+    "records": "事实记录",
+    "coverage": "抽取覆盖",
+    "unresolved": "待处理项",
 }
 
 
@@ -308,6 +311,55 @@ _NODE_SPECS: tuple[NodeSpec, ...] = (
         ),
         trace_projection=("input_mode", "file_count", "text_length"),
         limits={"max_files": 50},
+    ),
+    NodeSpec(
+        type="grounded_structure_extract",
+        node_version=WORKFLOW_V2_NODE_VERSION,
+        category="document",
+        user_label="结构化事实抽取",
+        user_description="从文件中提取可回查原文的结构化事实；普通知识检索不会自动触发此节点。",
+        config_schema=_config(
+            file_ref={"kind": "value_ref", "required": True, "value_types": [TYPE_FILE]},
+            schema_ref={"kind": "opaque_ref", "required": True},
+            scope={
+                "kind": "enum",
+                "required": True,
+                "options": ["medication", "lab", "diagnosis", "guideline", "custom"],
+            },
+            exact_only={"kind": "boolean", "required": True, "const": True},
+        ),
+        input_ports=(CONTROL_PORT,),
+        output_ports=(DEFAULT_OUTPUT_PORT,),
+        output_schema=(
+            OutputField("object", TYPE_OBJECT),
+            OutputField("records", list_of(TYPE_OBJECT)),
+            OutputField("source_refs", list_of(TYPE_TEXT)),
+            OutputField("coverage", TYPE_OBJECT),
+            OutputField("unresolved", list_of(TYPE_OBJECT)),
+        ),
+        output_resolution="static",
+        validator="grounded_structure_extract",
+        executor="grounded_structure_extract",
+        side_effect=SIDE_EFFECT_READ,
+        supports_sample_test=True,
+        retryable_error_codes=("workflow_grounded_extraction_unavailable",),
+        error_codes=(
+            "workflow_grounded_extraction_invalid",
+            "workflow_grounded_extraction_unavailable",
+            "workflow_grounded_extraction_budget_exceeded",
+            "workflow_grounded_extraction_failed",
+        ),
+        trace_projection=(
+            "scope",
+            "file_count",
+            "eligible_units",
+            "processed_units",
+            "verified_fact_count",
+            "review_required_count",
+            "source_ref_count",
+            "coverage_complete",
+        ),
+        limits={"max_files": 1, "max_chars": 80000, "max_model_calls": 20},
     ),
     NodeSpec(
         type="knowledge_retrieval",
@@ -724,7 +776,9 @@ _NODE_SPECS: tuple[NodeSpec, ...] = (
 NODE_SPECS: dict[str, NodeSpec] = {spec.type: spec for spec in _NODE_SPECS}
 NODE_TYPES: frozenset[str] = frozenset(NODE_SPECS)
 # Types that may never appear inside an iteration body (node contract §2.10).
-ITERATION_FORBIDDEN_TYPES: frozenset[str] = frozenset({"start_input", "output", "iteration"})
+ITERATION_FORBIDDEN_TYPES: frozenset[str] = frozenset(
+    {"start_input", "output", "iteration", "grounded_structure_extract"}
+)
 
 
 def get_node_spec(node_type: Any) -> NodeSpec | None:

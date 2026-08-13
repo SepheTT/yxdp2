@@ -115,6 +115,20 @@ class Settings:
     strict_evidence_gate: bool
     coverage_recovery_mode: str  # "off" | "insufficient_only" | "full"
     redis_url: str
+    # New document engines remain dormant until a comparison pack is reviewed
+    # and the corresponding activation is explicitly approved.
+    non_pdf_parser_backend: str  # legacy | anydoc
+    grounded_extraction_engine: str  # current | langextract
+    anydoc_max_input_bytes: int
+    anydoc_timeout_seconds: int
+    anydoc_max_rss_bytes: int
+    grounded_extraction_max_char_buffer: int
+    grounded_extraction_max_model_calls_interactive: int
+    grounded_extraction_max_eligible_chars_interactive: int
+    grounded_extraction_timeout_seconds_interactive: int
+    grounded_extraction_max_model_calls_batch: int
+    grounded_extraction_max_eligible_chars_batch: int
+    grounded_extraction_timeout_seconds_batch: int
     document_distillation_unit_target_chars: int
     document_distillation_unit_max_chars: int
     document_distillation_max_units: int
@@ -303,6 +317,8 @@ _VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
 _VALID_MODEL_REGISTRY_ENABLED = {"false", "shadow", "true"}
 _VALID_RUNTIME_POLICY_ENFORCEMENT = {"off", "shadow", "enforce"}
 _VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr", "force_vlm_ocr"}
+_VALID_NON_PDF_PARSER_BACKENDS = {"legacy", "anydoc"}
+_VALID_GROUNDED_EXTRACTION_ENGINES = {"current", "langextract"}
 _REMOVED_PDF_PARSE_ENGINE_DEFAULTS = {"legacy", "opendataloader", "adaptive"}
 
 
@@ -590,6 +606,38 @@ def _get_settings_cached() -> Settings:
         strict_evidence_gate=os.getenv("STRICT_EVIDENCE_GATE", "true").lower() in {"1", "true", "yes", "on"},
         coverage_recovery_mode=_validated_recovery_mode(),
         redis_url=os.getenv("REDIS_URL", "redis://127.0.0.1:6379").strip(),
+        non_pdf_parser_backend=_validated_enum_env(
+            "NON_PDF_PARSER_BACKEND",
+            "legacy",
+            _VALID_NON_PDF_PARSER_BACKENDS,
+        ),
+        grounded_extraction_engine=_validated_enum_env(
+            "GROUNDED_EXTRACTION_ENGINE",
+            "current",
+            _VALID_GROUNDED_EXTRACTION_ENGINES,
+        ),
+        anydoc_max_input_bytes=int(os.getenv("ANYDOC_MAX_INPUT_BYTES", str(50 * 1024 * 1024))),
+        anydoc_timeout_seconds=int(os.getenv("ANYDOC_TIMEOUT_SECONDS", "120")),
+        anydoc_max_rss_bytes=int(os.getenv("ANYDOC_MAX_RSS_BYTES", str(512 * 1024 * 1024))),
+        grounded_extraction_max_char_buffer=int(os.getenv("GROUNDED_EXTRACTION_MAX_CHAR_BUFFER", "4000")),
+        grounded_extraction_max_model_calls_interactive=int(
+            os.getenv("GROUNDED_EXTRACTION_MAX_MODEL_CALLS_INTERACTIVE", "20")
+        ),
+        grounded_extraction_max_eligible_chars_interactive=int(
+            os.getenv("GROUNDED_EXTRACTION_MAX_ELIGIBLE_CHARS_INTERACTIVE", "80000")
+        ),
+        grounded_extraction_timeout_seconds_interactive=int(
+            os.getenv("GROUNDED_EXTRACTION_TIMEOUT_SECONDS_INTERACTIVE", "180")
+        ),
+        grounded_extraction_max_model_calls_batch=int(
+            os.getenv("GROUNDED_EXTRACTION_MAX_MODEL_CALLS_BATCH", "125")
+        ),
+        grounded_extraction_max_eligible_chars_batch=int(
+            os.getenv("GROUNDED_EXTRACTION_MAX_ELIGIBLE_CHARS_BATCH", "500000")
+        ),
+        grounded_extraction_timeout_seconds_batch=int(
+            os.getenv("GROUNDED_EXTRACTION_TIMEOUT_SECONDS_BATCH", "900")
+        ),
         document_distillation_unit_target_chars=int(os.getenv("DOCUMENT_DISTILLATION_UNIT_TARGET_CHARS", "12000")),
         document_distillation_unit_max_chars=int(os.getenv("DOCUMENT_DISTILLATION_UNIT_MAX_CHARS", "20000")),
         document_distillation_max_units=int(os.getenv("DOCUMENT_DISTILLATION_MAX_UNITS", "32")),

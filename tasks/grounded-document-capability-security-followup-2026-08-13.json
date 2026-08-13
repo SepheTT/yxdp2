@@ -1,0 +1,50 @@
+{
+  "schema_version": "grounded_document_capability_security_followup/v1",
+  "contains_phi": false,
+  "implementation_status": "complete",
+  "automatic_validation_status": "complete",
+  "activation_status": "blocked",
+  "defaults": {
+    "NON_PDF_PARSER_BACKEND": "legacy",
+    "GROUNDED_EXTRACTION_ENGINE": "current"
+  },
+  "image": {
+    "tag": "yxdp2-grounded-review:security-fix",
+    "digest": "sha256:f85181f53788cc57b9cfcbe40ec580b8599760da9e3a3fdfea916620e62569af",
+    "platform": "linux/arm64",
+    "trivy": {
+      "version": "0.66.0",
+      "critical": 7,
+      "high": 33,
+      "activation_gate": "blocked"
+    },
+    "network_none_imports": "passed",
+    "network_none_docx_worker": {
+      "case_a": "passed",
+      "case_b": "passed"
+    }
+  },
+  "tests": {
+    "backend_targeted": 40,
+    "backend_targeted_status": "passed",
+    "frontend_grounded_chat": "passed",
+    "frontend_document_distillation": "passed",
+    "frontend_build": "passed",
+    "offline_delivery_contracts": "passed",
+    "pip_check": "passed"
+  },
+  "security_fixtures": {
+    "deep_nesting": "anydoc_resource_limit",
+    "encrypted_error_mapping": "anydoc_encrypted",
+    "worker_crash_containment": "anydoc_worker_invalid_response",
+    "native_encrypted_oo_xml": "requires_release_security_job",
+    "native_process_crash": "not_induced_in_regular_tests"
+  },
+  "clinical_external_gates": [
+    "clinical_expert_gold_and_signoff",
+    "production_model_registry_audit_receipts",
+    "formal_hospital_release_and_runtime_seed",
+    "target_linux_offline_install_verify_regression",
+    "final_image_high_critical_disposition"
+  ]
+}

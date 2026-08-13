@@ -58,7 +58,7 @@ require_command() {
 check_python_version() {
   python3 - <<'PY'
 import sys
-raise SystemExit(0 if sys.version_info >= (3, 9) else 1)
+raise SystemExit(0 if sys.version_info >= (3, 10) else 1)
 PY
 }
 
@@ -73,7 +73,7 @@ check_prereqs() {
   require_command curl
   require_command tar
   docker compose version >/dev/null 2>&1 || die "需要 Docker Compose V2"
-  check_python_version || die "需要 Python 3.9+"
+  check_python_version || die "需要 Python 3.10+"
 
   local available_kb
   available_kb="$(df -Pk "$ROOT_DIR" | awk 'NR==2 {print $4}')"

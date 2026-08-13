@@ -72,6 +72,24 @@ class CaseProcessingInspectorServiceTest(unittest.TestCase):
             "owner_user_id": "u1",
         }
         patient_facts = {
+            "grounded_fact_set": {
+                "schema_version": "grounded_fact_set/v1",
+                "coverage": {
+                    "eligible_units": 1,
+                    "processed_units": 1,
+                    "failed_units": 0,
+                    "eligible_chars": 12,
+                    "processed_chars": 12,
+                    "complete": True,
+                },
+                "facts": [
+                    {
+                        "status": "verified",
+                        "value": {"text": "不得出现在摘要中的患者原文"},
+                        "source_refs": [{"quote_text": "不得出现在摘要中的患者原文"}],
+                    }
+                ],
+            },
             "pharmacy_core": {
                 "schema_version": "pharmacy_l1_core_v0",
                 "patient_basics": {"age_years": 67, "sex": "male", "weight_kg": None},
@@ -121,7 +139,11 @@ class CaseProcessingInspectorServiceTest(unittest.TestCase):
         self.assertEqual(summary["key_labs_without_source_refs"], 1)
         self.assertEqual(summary["missingness_keys"], ["missing_weight"])
         self.assertEqual(summary["phase_counts"], {"discharge": 1, "unknown": 1})
+        self.assertEqual(payload["grounded_fact_summary"]["fact_count"], 1)
+        self.assertEqual(payload["grounded_fact_summary"]["status_counts"], {"verified": 1})
         self.assertNotIn("patient_facts", payload)
+        self.assertNotIn("grounded_fact_set", payload)
+        self.assertNotIn("不得出现在摘要中的患者原文", json.dumps(payload, ensure_ascii=False))
 
     def test_structured_facts_full_records_access_for_owner(self) -> None:
         from app.services.case_processing_inspector_service import get_case_processing_structured_facts

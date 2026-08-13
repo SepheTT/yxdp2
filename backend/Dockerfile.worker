@@ -46,7 +46,7 @@ RUN ARCH=$(case ${TARGETARCH:-$(dpkg --print-architecture)} in \
     pip install -i https://pypi.tuna.tsinghua.edu.cn/simple \
       --trusted-host pypi.tuna.tsinghua.edu.cn httpx && \
     python3 -c "import httpx,sys,tarfile,io; \
-      url=f'https://mirrors.aliyun.com/docker-ce/linux/static/stable/{sys.argv[1]}/docker-27.5.1.tgz'; \
+      url=f'https://download.docker.com/linux/static/stable/{sys.argv[1]}/docker-29.7.2.tgz'; \
       r=httpx.get(url,follow_redirects=True,timeout=120); \
       r.raise_for_status(); \
       t=tarfile.open(fileobj=io.BytesIO(r.content)); \

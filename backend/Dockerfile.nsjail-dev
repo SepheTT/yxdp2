@@ -26,7 +26,7 @@ RUN ARCH=$(case ${TARGETARCH:-$(dpkg --print-architecture)} in \
     esac) && \
     pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn httpx && \
     python3 -c "import httpx,sys,tarfile,io; \
-      url=f'https://download.docker.com/linux/static/stable/{sys.argv[1]}/docker-27.5.1.tgz'; \
+      url=f'https://download.docker.com/linux/static/stable/{sys.argv[1]}/docker-29.7.2.tgz'; \
       r=httpx.get(url,follow_redirects=True,timeout=60); \
       t=tarfile.open(fileobj=io.BytesIO(r.content)); \
       m=t.getmember('docker/docker'); \
