@@ -43,6 +43,12 @@ _ASCII_CJK_BOUNDARY = re.compile(
 # stays "truncated/discovery incomplete" and costs one narrower retry instead of
 # producing a silently cut CTA.
 CAPABILITY_DISCOVERY_MAX_CANDIDATES = 20
+# Capability discovery must partition the complete focused result before it
+# decides whether a candidate is executable. The library currently has fewer
+# rows than this ceiling; keeping the fetch size explicit also makes a future
+# larger catalog fail closed as `capability_discovery_truncated` instead of
+# silently classifying an incomplete page as unavailable.
+_CAPABILITY_DISCOVERY_FETCH_PAGE_SIZE = 10_000
 
 CAPABILITY_CHANGE_CODE = "capability_change_requires_user_selection"
 CAPABILITY_ALREADY_EXECUTED_CODE = "capability_already_executed_successfully"
@@ -363,7 +369,11 @@ def _candidate_from_projection(row: dict[str, Any]) -> dict[str, Any]:
         # Delegation, not launch, is what this tool is deciding. A legacy Skill
         # keeps its manual entry (can_launch) but is not a runnable Child until
         # it declares a host-verified completion contract.
-        "runnable": bool(availability.get("can_launch")) and bool(availability.get("can_delegate")),
+        "runnable": (
+            bool(availability.get("can_launch"))
+            and bool(availability.get("can_delegate"))
+            and bool(str(row.get("resolved_version_id") or "").strip())
+        ),
         "can_delegate": bool(availability.get("can_delegate")),
         "delegate_reason": availability.get("delegate_reason"),
         "completion_contract": row.get("completion_contract") or {},
@@ -389,6 +399,39 @@ def _selection_candidate(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _candidate_is_actionable(candidate: dict[str, Any]) -> bool:
+    """Whether this row can be handed to a Default Agent this turn.
+
+    ``can_launch`` is the manual-entry permission. A Child hand-off additionally
+    needs a valid delegation contract and a pinned runnable Version. Keep this
+    predicate in one place so listing, counts, and the delivered snapshot agree.
+    """
+
+    return bool(
+        candidate.get("can_launch")
+        and candidate.get("can_delegate")
+        and str(candidate.get("resolved_version_id") or "").strip()
+    )
+
+
+def _candidate_unavailable_reason(candidate: dict[str, Any]) -> str:
+    """Return a bounded audit reason, never a raw model/catalog message."""
+
+    if not candidate.get("can_launch"):
+        return str(candidate.get("availability_reason") or "launch_unavailable")[:80]
+    if not str(candidate.get("resolved_version_id") or "").strip():
+        return "version_unavailable"
+    return str(candidate.get("delegate_reason") or "delegation_unavailable")[:80]
+
+
+def _unavailable_reason_counts(candidates: list[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for candidate in candidates:
+        reason = _candidate_unavailable_reason(candidate)
+        counts[reason] = counts.get(reason, 0) + 1
+    return counts
+
+
 def display_list_skills(args: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, Any]:
     payload = payload if isinstance(payload, dict) else {}
     keyword = str(args.get("keyword") or "").strip()
@@ -404,6 +447,32 @@ def display_list_skills(args: dict[str, Any], payload: dict[str, Any] | None = N
         return {
             "display_title": "未匹配到能力",
             "display_summary": str(payload.get("display_summary") or "请换更宽的关键词重试"),
+            "suppress_suffix": True,
+        }
+    if code == "capability_discovery_unavailable":
+        return {
+            "display_title": "相关能力暂不可自动执行",
+            "display_summary": str(
+                payload.get("display_summary")
+                or "匹配到相关能力，但当前没有可委派的自动执行版本；请换关键词重试"
+            ),
+            "suppress_suffix": True,
+        }
+    if code == "capability_discovery_existing_candidates":
+        return {
+            "display_title": "已找到可用能力",
+            "display_summary": str(
+                payload.get("display_summary") or "已有可自动执行能力，请从已有候选中选择"
+            ),
+            "suppress_suffix": True,
+        }
+    if code == "capability_execution_unavailable":
+        return {
+            "display_title": "当前不可自动执行",
+            "display_summary": str(
+                payload.get("display_summary")
+                or "匹配到相关能力，但当前没有可由助手自动执行的版本，请使用对应专用入口"
+            ),
             "suppress_suffix": True,
         }
     total = payload.get("total")
@@ -748,42 +817,164 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
             try:
                 from app.services.capability_library_service import list_capability_library
 
+                discovery_enabled = dispatch_ctx.capability_decision_state.enabled
                 projection = list_capability_library(
                     dispatch_ctx.host_conn,
                     subject={"user_id": run_ctx.user_id, "role": run_ctx.effective_role},
                     query=_normalize_discovery_query(keyword),
                     page=1,
-                    page_size=limit,
+                    page_size=(
+                        _CAPABILITY_DISCOVERY_FETCH_PAGE_SIZE
+                        if discovery_enabled
+                        else limit
+                    ),
                 )
-                skills: list[dict[str, Any]] = []
-                for row in projection.get("items") or []:
+                rows = [row for row in (projection.get("items") or []) if isinstance(row, dict)]
+                raw_total = int(projection.get("total") or 0)
+                raw_truncated = raw_total > len(rows)
+                all_candidates: list[dict[str, Any]] = []
+                for row in rows:
                     skill_id = str(row.get("skill_id") or "").strip()
                     if not skill_id or skill_id == DEFAULT_AGENT_SKILL_ID:
                         continue
-                    skills.append(_candidate_from_projection(row))
-                total = int(projection.get("total") or 0)
-                truncated = total > len(projection.get("items") or [])
+                    all_candidates.append(_candidate_from_projection(row))
+
+                if discovery_enabled:
+                    actionable_candidates = [
+                        candidate for candidate in all_candidates if _candidate_is_actionable(candidate)
+                    ]
+                    unavailable_candidates = [
+                        candidate for candidate in all_candidates if not _candidate_is_actionable(candidate)
+                    ]
+                    skills = actionable_candidates[:limit]
+                    actionable_total = len(actionable_candidates)
+                    matched_total = len(all_candidates)
+                    unavailable_total = len(unavailable_candidates)
+                    truncated = raw_truncated or actionable_total > len(skills)
+                else:
+                    # Preserve the ordinary list_skills catalog semantics for
+                    # runtimes that do not use the Default Agent decision gate.
+                    skills = all_candidates
+                    actionable_total = raw_total
+                    matched_total = raw_total
+                    unavailable_total = 0
+                    unavailable_candidates = []
+                    truncated = raw_truncated
                 payload = {
-                        "ok": True,
-                        "skills": skills,
-                        "total": total,
-                        "truncated": truncated,
-                        "budget": dispatch_ctx.orchestration_state.snapshot(),
-                        "display_title": "已列出可用技能",
-                        "display_summary": f"{len(skills)}/{total} 个可见技能",
+                    "ok": True,
+                    "skills": skills,
+                    # `total` is deliberately the actionable count when the
+                    # decision protocol is active; unavailable matches never
+                    # become an apparent selectable candidate count.
+                    "total": actionable_total,
+                    "truncated": truncated,
+                    "matched_total": matched_total,
+                    "unavailable_total": unavailable_total,
+                    "unavailable_reason_counts": _unavailable_reason_counts(unavailable_candidates),
+                    "budget": dispatch_ctx.orchestration_state.snapshot(),
+                    "display_title": "已列出可用技能",
+                    "display_summary": (
+                        f"{len(skills)}/{actionable_total} 个可自动执行能力"
+                        if discovery_enabled
+                        else f"{len(skills)}/{actionable_total} 个可见技能"
+                    ),
                 }
-                if dispatch_ctx.capability_decision_state.enabled:
+                if discovery_enabled:
+                    decision_state = dispatch_ctx.capability_decision_state
                     budget = dispatch_ctx.orchestration_state
                     retry_available = budget.list_skills_calls < max(
                         1, int(budget.max_list_skills_calls or 1)
                     )
-                    if truncated:
-                        dispatch_ctx.capability_decision_state.record_discovery_failure()
+                    existing_snapshot = (
+                        decision_state.delivered_candidates
+                        or decision_state.pending_candidates
+                    )
+                    existing_actionable = [
+                        dict(candidate)
+                        for candidate in existing_snapshot.values()
+                        if _candidate_is_actionable(candidate)
+                    ]
+                    if existing_actionable and (truncated or not skills):
+                        # A second semantic query must not erase a valid
+                        # actionable snapshot merely because that query hit an
+                        # unavailable or absent catalog row. Keep the exact
+                        # delivered/pending candidates available for the model
+                        # to select or execute.
+                        skills = existing_actionable[:limit]
+                        payload.update({
+                            "ok": True,
+                            "code": "capability_discovery_existing_candidates",
+                            "skills": skills,
+                            "total": len(existing_actionable),
+                            "truncated": len(existing_actionable) > len(skills),
+                            "display_title": "已找到可用技能",
+                            "display_summary": "已有可自动执行能力，请从已有候选中选择",
+                        })
+                    elif truncated:
+                        decision_state.record_discovery_failure()
                         payload.update({
                             "ok": False,
                             "code": "capability_discovery_truncated",
                             "error": "Discovery is incomplete. Retry list_skills once with a narrower keyword.",
-                            "display_summary": f"结果不完整（{len(skills)}/{total}），请缩小关键词",
+                            "display_summary": (
+                                f"结果不完整（{len(skills)}/{actionable_total} 个可自动执行能力，"
+                                f"匹配 {matched_total} 个），请缩小关键词"
+                            ),
+                        })
+                    elif unavailable_candidates and not skills and retry_available:
+                        # A matched catalog row is not evidence that the
+                        # Default Agent can safely delegate it. Spend one
+                        # focused retry before terminalizing this request, but
+                        # never deliver the non-actionable rows as a CTA.
+                        decision_state.record_unavailable_discovery_failure()
+                        payload.update({
+                            "ok": False,
+                            "code": "capability_discovery_unavailable",
+                            "error": (
+                                "Discovery matched capabilities, but none are currently executable by the "
+                                "Default Agent. Retry list_skills once with a focused keyword."
+                            ),
+                            "display_summary": (
+                                f"匹配到 {matched_total} 个相关能力，但当前没有可自动执行版本；请换关键词重试"
+                            ),
+                        })
+                    elif unavailable_candidates and not skills:
+                        decision_state.terminalize(
+                            "capability_execution_unavailable"
+                        )
+                        payload.update({
+                            "ok": False,
+                            "code": "capability_execution_unavailable",
+                            "error": (
+                                "Matched capabilities are not currently executable by the Default Agent. "
+                                "Use the corresponding dedicated entry point or try again later."
+                            ),
+                            "display_title": "当前不可自动执行",
+                            "display_summary": (
+                                "匹配到相关能力，但当前没有可由助手自动执行的版本，请使用对应专用入口"
+                            ),
+                            "terminal": True,
+                            "terminal_reason": "capability_execution_unavailable",
+                        })
+                    elif not skills and decision_state.unavailable_matches_seen:
+                        # Once a focused query has established a catalog hit
+                        # that is not delegatable, a later empty query is not
+                        # proof of absence. Keep native execution closed and
+                        # finish with the same deterministic unavailable state.
+                        decision_state.terminalize("capability_execution_unavailable")
+                        payload.update({
+                            "ok": False,
+                            "code": "capability_execution_unavailable",
+                            "error": (
+                                "A prior focused discovery matched capabilities that are not currently "
+                                "executable by the Default Agent. Native fallback is not allowed."
+                            ),
+                            "display_title": "当前不可自动执行",
+                            "display_summary": (
+                                "已匹配到相关能力，但当前没有可由助手自动执行的版本，请使用对应专用入口"
+                            ),
+                            "terminal": True,
+                            "terminal_reason": "capability_execution_unavailable",
                         })
                     elif not skills and retry_available:
                         # One keyword matching nothing is not evidence that the

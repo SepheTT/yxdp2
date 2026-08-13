@@ -33,6 +33,8 @@ def _args() -> argparse.Namespace:
     parser.add_argument("--confirmation-selection-run-id", required=True)
     parser.add_argument("--entry-shell-skill-id", required=True)
     parser.add_argument("--entry-shell-selection-run-id", required=True)
+    parser.add_argument("--unavailable-canary-skill-id", required=True)
+    parser.add_argument("--unavailable-canary-run-id", required=True)
     parser.add_argument("--requested-target-run-id", required=True)
     parser.add_argument("--native-after-discovery-run-id", required=True)
     parser.add_argument("--output", required=True, help="JSON evidence output path; a sibling .md is also written")
@@ -129,7 +131,17 @@ def _event_evidence(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 }
             )
             continue
-        if event["event_type"] not in {"tool_call_started", "tool_call_finished", "tool_call_failed"}:
+        if event["event_type"] not in {
+            "tool_call_started",
+            "tool_call_finished",
+            "tool_call_failed",
+            "capability_discovery_required",
+            "capability_discovery_refinement",
+            "capability_selection_required",
+            "terminal_result_failed",
+            "failed",
+            "completed",
+        }:
             continue
         item: dict[str, Any] = {
             "seq": event["seq"],
@@ -152,6 +164,13 @@ def _event_evidence(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 }
             elif item["tool"] == "run_skill":
                 item["args"] = {"skill_id": args.get("skill_id")}
+        if event["event_type"] in {
+            "capability_discovery_required",
+            "capability_discovery_refinement",
+            "terminal_result_failed",
+        }:
+            item["code"] = payload.get("code")
+            item["control_transfer"] = payload.get("control_transfer")
         selection = payload.get("selection")
         if isinstance(selection, dict):
             item["selection"] = {
@@ -422,9 +441,14 @@ def _native_after_discovery(conn: Any, *, user_id: str, run_id: str) -> dict[str
     events = _events(conn, run_id)
     _assert_no_synthetic_tool_calls(events, run_id=run_id)
     write_started = _matching_tool_events(events, event_type="tool_call_started", tool="write_file")
-    write_failed = _matching_tool_events(events, event_type="tool_call_failed", tool="write_file")
+    write_diverted = [
+        event
+        for event in events
+        if event["event_type"] == "capability_discovery_required"
+        and _tool_name(event) == "write_file"
+    ]
     write_finished = _matching_tool_events(events, event_type="tool_call_finished", tool="write_file")
-    if len(write_started) < 2 or len(write_failed) != 1 or len(write_finished) != 1:
+    if len(write_started) < 2 or len(write_diverted) != 1 or len(write_finished) != 1:
         raise AssertionError(f"native discovery-guard shape mismatch for {run_id}")
     first_write = min(write_started, key=lambda event: int(event["seq"]))
     final_write = max(write_started, key=lambda event: int(event["seq"]))
@@ -438,7 +462,7 @@ def _native_after_discovery(conn: Any, *, user_id: str, run_id: str) -> dict[str
     delivered = list_finished[0]
     if not (
         int(first_write["seq"])
-        < int(write_failed[0]["seq"])
+        < int(write_diverted[0]["seq"])
         < int(delivered["seq"])
         < int(final_write["seq"])
         < int(write_finished[0]["seq"])
@@ -454,6 +478,105 @@ def _native_after_discovery(conn: Any, *, user_id: str, run_id: str) -> dict[str
         "run_id": run_id,
         "created_at": run["created_at"],
         "status": run["status"],
+        "models": _assert_qwen(conn, run_id),
+        "protocol_events": _event_evidence(events),
+    }
+
+
+def _unavailable_terminal(
+    conn: Any,
+    *,
+    user_id: str,
+    run_id: str,
+    canary_skill_id: str,
+    projection_by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Verify the focused unavailable -> terminal chain without a production route."""
+
+    canary = projection_by_id.get(canary_skill_id)
+    if not isinstance(canary, dict):
+        raise AssertionError(f"unavailable canary is missing from current projection: {canary_skill_id}")
+    availability = canary.get("availability") if isinstance(canary.get("availability"), dict) else {}
+    if availability.get("can_launch") is not True or availability.get("can_delegate") is not False:
+        raise AssertionError(
+            f"unavailable canary must remain launchable but non-delegatable: {canary_skill_id}"
+        )
+
+    run = _one(
+        conn,
+        """
+        SELECT run_id, user_id, skill_id, skill_version_id, status, created_at, error_text,
+               trace_json, agent_trace_json
+        FROM general_runs
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+    if not run:
+        raise AssertionError(f"missing unavailable terminal Run {run_id}")
+    if (
+        run["user_id"] != user_id
+        or run["skill_id"] != DEFAULT_AGENT_SKILL_ID
+        or run["skill_version_id"] != DEFAULT_AGENT_VERSION_ID
+        or str(run.get("status") or "").lower() != "failed"
+    ):
+        raise AssertionError(f"unavailable terminal Run identity/status mismatch for {run_id}")
+
+    events = _events(conn, run_id)
+    _assert_no_synthetic_tool_calls(events, run_id=run_id)
+    list_started = _matching_tool_events(events, event_type="tool_call_started", tool="list_skills")
+    refinements = [
+        event for event in events if event["event_type"] == "capability_discovery_refinement"
+    ]
+    list_failed = _matching_tool_events(events, event_type="tool_call_failed", tool="list_skills")
+    if len(list_started) != 2 or len(refinements) != 1 or len(list_failed) != 1:
+        raise AssertionError(
+            f"expected two focused list_skills attempts, one refinement, and one terminal failure for {run_id}"
+        )
+    refinement_code = str((refinements[0].get("payload") or {}).get("code") or "")
+    terminal_code = str((list_failed[0].get("payload") or {}).get("code") or "")
+    if refinement_code != "capability_discovery_unavailable" or terminal_code != "capability_execution_unavailable":
+        raise AssertionError(
+            f"unexpected unavailable terminal code chain for {run_id}: "
+            f"{[refinement_code, terminal_code]}"
+        )
+    started_names = [
+        _tool_name(event)
+        for event in events
+        if event["event_type"] == "tool_call_started"
+    ]
+    if any(name != "list_skills" for name in started_names):
+        raise AssertionError(f"unavailable terminal Run dispatched a non-discovery tool: {started_names}")
+    if any(
+        _tool_name(event) in {SELECTION_TOOL, "run_skill", "write_file", "execute_command"}
+        for event in events
+        if event["event_type"] == "tool_call_started"
+    ):
+        raise AssertionError(f"unavailable terminal Run created CTA/Child/native work: {run_id}")
+
+    from app.services.trace_view_service import parse_general_run_trace_view
+
+    agent_trace, _workflow_trace, _trace_version, _ecl, _grounding = parse_general_run_trace_view(run)
+    terminal = agent_trace.get("terminal_result") if isinstance(agent_trace, dict) else None
+    if not isinstance(terminal, dict) or terminal.get("code") != "capability_execution_unavailable":
+        raise AssertionError(f"terminal_result trace missing unavailable code for {run_id}")
+    if any(event["event_type"] == "completed" for event in events):
+        raise AssertionError(f"unavailable terminal Run incorrectly emitted completed: {run_id}")
+    return {
+        "run_id": run_id,
+        "created_at": run.get("created_at"),
+        "status": run["status"],
+        "canary_skill_id": canary_skill_id,
+        "canary_availability": {
+            "can_launch": availability.get("can_launch"),
+            "can_delegate": availability.get("can_delegate"),
+            "delegate_reason": availability.get("delegate_reason"),
+        },
+        "terminal_result": {
+            "code": terminal.get("code"),
+            "terminal": terminal.get("terminal"),
+            "terminal_reason": terminal.get("terminal_reason"),
+        },
         "models": _assert_qwen(conn, run_id),
         "protocol_events": _event_evidence(events),
     }
@@ -604,6 +727,13 @@ def collect(args: argparse.Namespace) -> dict[str, Any]:
                     minimum_count=2,
                 ),
             },
+            "unavailable_terminal": _unavailable_terminal(
+                conn,
+                user_id=args.user_id,
+                run_id=args.unavailable_canary_run_id,
+                canary_skill_id=args.unavailable_canary_skill_id,
+                projection_by_id=projection_by_id,
+            ),
             "requested_target": _requested_target(
                 conn,
                 user_id=args.user_id,
@@ -636,6 +766,7 @@ def _markdown(report: dict[str, Any]) -> str:
             f"- Ambiguous selection: `{selection['ambiguous']['run_id']}` → {len(selection['ambiguous']['candidate_ids'])} exact candidates",
             f"- Confirmation selection: `{selection['confirmation_required']['run_id']}` → `{selection['confirmation_required']['candidate_ids'][0]}`",
             f"- Entry Shell selection: `{selection['entry_shell']['run_id']}` → {len(selection['entry_shell']['candidate_ids'])} exact candidates",
+            f"- Unavailable canary: `{report['unavailable_terminal']['run_id']}` → `{report['unavailable_terminal']['terminal_result']['code']}`",
             f"- Requested-target: `{report['requested_target']['run_id']}`",
             f"- Native-after-discovery: `{report['native_after_discovery']['run_id']}`",
             "",

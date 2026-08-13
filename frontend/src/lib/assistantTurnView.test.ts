@@ -949,6 +949,58 @@ test("failed without usable content becomes the failure primary content", () => 
   assert(view.primaryContent.kind === "failure");
 });
 
+test("terminal capability unavailability is shown as one terminal summary, not partial-step failure", () => {
+  const { message, progress } = protocolIncidentMessage({
+    id: "m-capability-unavailable",
+    traceSteps: [
+      {
+        tool: "terminal_result_failure",
+        status: "failed",
+        error_code: "capability_execution_unavailable",
+      },
+    ],
+    warnings: ["terminal_result_failed:capability_execution_unavailable"],
+    progressStatus: "failed",
+    events: [
+      {
+        seq: 1,
+        event_type: "tool_call_failed",
+        status: "error",
+        label: "查找能力失败",
+        payload: {
+          tool: "list_skills",
+          code: "capability_execution_unavailable",
+          display_summary: "匹配到相关能力，但当前没有可由助手自动执行的版本",
+        },
+      },
+      {
+        seq: 2,
+        event_type: "terminal_result_failed",
+        status: "error",
+        label: "本轮未完成",
+        payload: {
+          code: "capability_execution_unavailable",
+          display_summary: "当前匹配到的能力没有可由助手自动执行的版本，请使用对应专用入口或稍后重试。",
+        },
+      },
+      {
+        seq: 3,
+        event_type: "failed",
+        status: "error",
+        label: "执行失败",
+        detail: "当前匹配到的能力没有可由助手自动执行的版本，请使用对应专用入口或稍后重试。",
+        payload: { code: "capability_execution_unavailable" },
+      },
+    ],
+  });
+
+  const view = derive(message, { progress });
+  assert(view.warnings.length === 1, `expected one terminal warning, got ${JSON.stringify(view.warnings)}`);
+  assert(view.warnings[0].title === "本轮未完成", `unexpected warning title: ${view.warnings[0].title}`);
+  assert(view.warnings[0].text.includes("没有可由助手自动执行"), "terminal warning must use the host summary");
+  assert(!view.warnings[0].title.includes("部分步骤失败"), "terminal failure must not be phrased as partial-step failure");
+});
+
 function protocolIncidentMessage(options: {
   id: string;
   traceSteps: Record<string, unknown>[];

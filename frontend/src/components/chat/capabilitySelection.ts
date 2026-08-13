@@ -31,10 +31,10 @@ export function currentCapabilitySelection(
     if (!toolCallId) continue;
     const progress = runProgressByToolCall[toolCallId];
     if (!progress) continue;
-    const selection = buildAgentActivityView(progress, {
+    const activity = buildAgentActivityView(progress, {
       isComplete: progress.status !== "running",
-    }).selection;
-    if (selection) latest = selection;
+    });
+    if (activity.awaitingUserSelection && activity.selection) latest = activity.selection;
   }
   return latest;
 }

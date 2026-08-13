@@ -25,14 +25,16 @@ import {
   type AgentActivityTask,
 } from "./agentActivity";
 
-function statusIcon(status: AgentActivityStatus) {
+function statusIcon(status: AgentActivityStatus, awaitingUserSelection: boolean) {
+  if (awaitingUserSelection) return <CircleDot className="size-4 text-primary" />;
   if (status === "success") return <CheckCircle2 className="size-4 text-success-fg" />;
   if (status === "failed") return <AlertTriangle className="size-4 text-warning-fg" />;
   if (status === "cancelled") return <CircleDot className="size-4 text-muted-foreground" />;
   return <Loader2 className="size-4 animate-spin text-primary" />;
 }
 
-function badgeClass(status: AgentActivityStatus): string {
+function badgeClass(status: AgentActivityStatus, awaitingUserSelection: boolean): string {
+  if (awaitingUserSelection) return "border-info-border bg-info-bg text-info-fg";
   if (status === "success") return "border-success-border bg-success-bg text-success-fg";
   if (status === "failed") return "border-warning-border bg-warning-bg text-warning-fg";
   if (status === "cancelled") return "border-faint bg-surface-subtle text-muted-foreground";
@@ -78,12 +80,12 @@ export function AgentActivityCard({
     >
       <div className="flex items-start gap-3 px-3 py-3">
         <div className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-background/80">
-          {statusIcon(view.status)}
+          {statusIcon(view.status, view.awaitingUserSelection)}
         </div>
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium text-foreground">{view.title}</span>
-            <Badge variant="outline" className={cn("h-5 px-1.5 text-[10px]", badgeClass(view.status))}>
+            <Badge variant="outline" className={cn("h-5 px-1.5 text-[10px]", badgeClass(view.status, view.awaitingUserSelection))}>
               {view.badgeLabel}
             </Badge>
           </div>

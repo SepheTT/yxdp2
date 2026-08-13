@@ -1779,10 +1779,10 @@ export const MessageBubble = React.memo(function MessageBubble({
       ) {
         continue;
       }
-      const selection = buildAgentActivityView(block.runProgress, {
+      const activity = buildAgentActivityView(block.runProgress, {
         isComplete: isCompleteToolBlock(block),
-      }).selection;
-      if (selection) return selection;
+      });
+      if (activity.awaitingUserSelection && activity.selection) return activity.selection;
     }
     return undefined;
   })();
@@ -2140,7 +2140,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   const { isSaved, isSaving, saveArtifact } = useSavedArtifacts(canSaveArtifacts ? actionRunId : null);
   const progressEvents = runProgress?.events ?? [];
   const capabilitySelection = useMemo(
-    () => buildAgentActivityView(runProgress, { isComplete }).selection,
+    () => {
+      const activity = buildAgentActivityView(runProgress, { isComplete });
+      return activity.awaitingUserSelection ? activity.selection : undefined;
+    },
     [isComplete, runProgress],
   );
   const lastProgress = progressEvents.length > 0 ? progressEvents[progressEvents.length - 1] : null;

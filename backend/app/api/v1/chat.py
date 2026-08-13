@@ -60,6 +60,78 @@ def _raise_pinned_session_run_block(target: dict) -> None:
     raise HTTPException(status_code=status_code, detail=detail)
 
 
+def _restore_default_agent_recorded_failure(
+    *,
+    run_id: str,
+    run_row: dict[str, Any] | None,
+    partial_trace: Any = None,
+) -> dict[str, Any] | None:
+    """Turn an already-persisted worker failure into a Chat tool result.
+
+    ``run_skill_sync`` raises after it has written the terminal row. Chat must
+    not replace that host fact with a generic exception-only message, and must
+    read the current unified trace projection before falling back to the legacy
+    ``agent_trace_json`` column.
+    """
+
+    row = run_row if isinstance(run_row, dict) else {}
+    row_run_id = str(row.get("run_id") or "").strip()
+    if row_run_id and row_run_id != str(run_id or "").strip():
+        return None
+    status = str(row.get("status") or "").strip().lower()
+    if status not in {"failed", "error"}:
+        return None
+
+    raw_artifacts = row.get("output_artifacts_json")
+    artifacts = raw_artifacts if isinstance(raw_artifacts, list) else []
+    if isinstance(raw_artifacts, str) and raw_artifacts.strip():
+        try:
+            parsed_artifacts = json.loads(raw_artifacts)
+            if isinstance(parsed_artifacts, list):
+                artifacts = parsed_artifacts
+        except (TypeError, ValueError):
+            artifacts = []
+
+    raw_warnings = row.get("warnings_json")
+    warnings = raw_warnings if isinstance(raw_warnings, list) else []
+    if isinstance(raw_warnings, str) and raw_warnings.strip():
+        try:
+            parsed_warnings = json.loads(raw_warnings)
+            if isinstance(parsed_warnings, list):
+                warnings = [str(item) for item in parsed_warnings if str(item).strip()]
+        except (TypeError, ValueError):
+            warnings = []
+
+    trace: dict[str, Any] | None = None
+    try:
+        from app.services.trace_view_service import parse_general_run_trace_view
+
+        parsed_trace, _workflow_trace, _trace_version, _ecl, _grounding = parse_general_run_trace_view(row)
+        if isinstance(parsed_trace, dict):
+            trace = parsed_trace
+    except Exception:
+        logger.debug("failed to project persisted default-agent failure trace for run=%s", run_id)
+    if trace is None and isinstance(partial_trace, dict):
+        trace = partial_trace
+
+    error_text = str(row.get("error_text") or "").strip() or "Agent 执行未完成"
+    output = str(row.get("output") or "").strip()
+    if not output:
+        output = f"⚠️ Agent 执行失败: {error_text}"
+    result: dict[str, Any] = {
+        "run_id": str(run_id),
+        "status": "failed",
+        "output": output,
+        "error": error_text,
+        "artifacts": artifacts,
+        "warnings": warnings,
+        "runtime_mode": "deep_agent",
+    }
+    if trace is not None:
+        result["trace"] = trace
+    return result
+
+
 def _resolve_run_skill_timeout(tc_args: dict) -> int:
     """Look up agent_policy.timeout_seconds for the requested skill; fall back to
     _RUN_SKILL_TIMEOUT_DEFAULT and clamp into [floor, ceil].
@@ -3126,7 +3198,7 @@ async def _handle_default_agent_turn(
     from app.llm.data_stream_format import format_keepalive
     from app.services.chat_inline_artifact_service import build_skill_tool_result
     from app.services.default_agent_chat_service import ensure_default_agent_chat_skill
-    from app.services.general_task_service import run_skill_sync
+    from app.services.general_task_service import _RecordedRunError, run_skill_sync
 
     t0 = _time.time()
     tool_call_id = ""
@@ -3381,8 +3453,28 @@ async def _handle_default_agent_turn(
             yield format_data_part(transient_batch)
 
         if _skill_error_holder:
-            raise _skill_error_holder[0]
-        result = _skill_result_holder["result"]
+            recorded_error = _skill_error_holder[0]
+            recorded_run_id = str(getattr(recorded_error, "run_id", "") or "").strip()
+            if not isinstance(recorded_error, _RecordedRunError) or recorded_run_id != run_id_override:
+                raise recorded_error
+            with get_conn() as failure_conn:
+                failure_row = fetch_one(
+                    failure_conn,
+                    """SELECT run_id, output, status, error_text, trace_json,
+                              agent_trace_json, output_artifacts_json, warnings_json
+                         FROM general_runs
+                        WHERE run_id = %s""",
+                    (recorded_run_id,),
+                )
+            result = _restore_default_agent_recorded_failure(
+                run_id=recorded_run_id,
+                run_row=failure_row,
+                partial_trace=getattr(recorded_error, "partial_trace", None),
+            )
+            if result is None:
+                raise recorded_error
+        else:
+            result = _skill_result_holder["result"]
 
         user_visible_output = ""
         run_status = str(result.get("status") or "success")
@@ -3391,23 +3483,25 @@ async def _handle_default_agent_turn(
             with get_conn() as _summary_conn:
                 _summary_row = fetch_one(
                     _summary_conn,
-                    "SELECT output, status, error_text, agent_trace_json FROM general_runs WHERE run_id = %s",
+                    """SELECT run_id, output, status, error_text, trace_json,
+                              agent_trace_json, output_artifacts_json, warnings_json
+                         FROM general_runs WHERE run_id = %s""",
                     (str(result.get("run_id") or run_id_override or ""),),
                 )
             user_visible_output = str((_summary_row or {}).get("output") or "").strip()
             run_status = str((_summary_row or {}).get("status") or run_status or "success")
             run_error_text = str((_summary_row or {}).get("error_text") or run_error_text or "")
             if not isinstance(result.get("trace"), dict):
-                persisted_trace = (_summary_row or {}).get("agent_trace_json")
-                if isinstance(persisted_trace, dict):
-                    result["trace"] = persisted_trace
-                elif isinstance(persisted_trace, str) and persisted_trace.strip():
-                    try:
-                        parsed_trace = json.loads(persisted_trace)
-                        if isinstance(parsed_trace, dict):
-                            result["trace"] = parsed_trace
-                    except Exception:
-                        logger.debug("failed to parse default-agent persisted trace for run_id=%s", run_id_override)
+                try:
+                    from app.services.trace_view_service import parse_general_run_trace_view
+
+                    persisted_trace, _workflow_trace, _trace_version, _ecl, _grounding = (
+                        parse_general_run_trace_view(_summary_row or {})
+                    )
+                    if isinstance(persisted_trace, dict):
+                        result["trace"] = persisted_trace
+                except Exception:
+                    logger.debug("failed to parse default-agent persisted trace for run_id=%s", run_id_override)
         except Exception:
             logger.debug("failed to load default-agent persisted output for run_id=%s", run_id_override)
         if user_visible_output:
@@ -3429,6 +3523,9 @@ async def _handle_default_agent_turn(
             # Default Agent KB grounding receipts still need the mechanical
             # audit trace so citations can be checked without judging relevance.
             tool_result_data["trace"] = result["trace"]
+        if run_status.strip().lower() in {"failed", "error"}:
+            tool_result_data["status"] = "failed"
+            tool_result_data["error"] = run_error_text or "Agent 执行未完成"
         if user_visible_output:
             # build_skill_tool_result intentionally replaces stored HTML output
             # with an internal model-facing hint. Default Agent has no follow-up
@@ -3535,6 +3632,14 @@ async def _handle_default_agent_turn(
                 message="已取消生成，保留最后可见草稿。",
             )
         elif run_status.strip().lower() in {"failed", "error"} or run_error_text.strip():
+            projected_answer = {
+                "assistant_text": (
+                    user_visible_output
+                    or f"⚠️ Agent 执行失败: {run_error_text or 'Agent 执行未完成'}"
+                ),
+                "projected": False,
+            }
+            skip_projection = True
             live_preview_terminal_event = _default_agent_live_preview_terminal_event(
                 last_live_document_preview,
                 phase="error",
@@ -3660,7 +3765,9 @@ async def _handle_default_agent_turn(
             )
 
         yield format_text_delta(summary)
-        yield format_finish(finish_reason="stop")
+        yield format_finish(
+            finish_reason=("error" if run_status.strip().lower() in {"failed", "error"} else "stop")
+        )
 
     except asyncio.CancelledError:
         if future is not None and not future.done():

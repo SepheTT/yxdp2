@@ -1839,7 +1839,10 @@ def run_skill_sync(
                     status="error",
                     label="执行失败",
                     detail=error_text,
-                    payload={"error_stage": "execution"},
+                    payload={
+                        "error_stage": "execution",
+                        "code": str(result.get("error_code") or "")[:120],
+                    },
                 )
                 conn.commit()
             else:
@@ -5081,7 +5084,10 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                         status="error",
                         label="执行失败",
                         detail=str(result.get("error") or "")[:500],
-                        payload={"error_stage": "execution"},
+                        payload={
+                            "error_stage": "execution",
+                            "code": str(result.get("error_code") or "")[:120],
+                        },
                     )
                 conn.commit()
             else:

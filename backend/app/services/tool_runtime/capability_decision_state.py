@@ -38,6 +38,10 @@ class CapabilityDecisionState:
     # failure keeps the existing one-retry behaviour.
     capability_retryable: bool = True
     capability_failure_code: str = ""
+    # A matched-but-unavailable query is evidence that the user's concept has a
+    # catalog hit. Preserve that fact across the bounded retry so a later empty
+    # keyword cannot be mistaken for global absence and reopen native tools.
+    unavailable_matches_seen: bool = False
 
     def set_current_round(self, round_number: int) -> None:
         self.current_round = max(0, int(round_number or 0))
@@ -168,6 +172,12 @@ class CapabilityDecisionState:
         self.pending_round = None
         self.delivered_round = None
         self.phase = "failed"
+
+    def record_unavailable_discovery_failure(self) -> None:
+        """Record an unavailable hit while keeping the fail-closed history."""
+
+        self.unavailable_matches_seen = True
+        self.record_discovery_failure()
 
     def deliver_pending_for_round(self, round_number: int) -> bool:
         round_number = max(0, int(round_number or 0))

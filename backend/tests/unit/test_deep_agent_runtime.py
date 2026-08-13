@@ -2956,6 +2956,118 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
     @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.capability_library_service.list_capability_library")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_terminal_result_failure_cannot_be_laundered_into_success(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_library,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID
+        from app.services.tool_runtime.run_tool_context import RunToolContext
+
+        mock_library.return_value = {
+            "items": [
+                {
+                    "skill_id": "unavailable-ppt",
+                    "display": {"name": "Unavailable PPT", "description": "Not delegatable"},
+                    "availability": {
+                        "can_launch": True,
+                        "can_auto_select": False,
+                        "reason": None,
+                        "auto_select_reason": "completion_contract_missing",
+                        "can_delegate": False,
+                        "delegate_reason": "completion_contract_missing",
+                    },
+                    "resolved_version_id": "legacy-ppt-version",
+                    "execution_route": "child_run",
+                    "preferred_entry_shell": None,
+                    "launch_contract": {},
+                    "output_object_types": ["file"],
+                }
+            ],
+            "total": 1,
+            "page": 1,
+            "page_size": 10_000,
+        }
+        rounds: list[list[dict]] = []
+
+        def llm_side_effect(_messages, tools, **_kwargs):
+            rounds.append(list(tools))
+            if len(rounds) == 1:
+                return {"content": "", "tool_calls": [_tool_call("list_skills", {"keyword": "PPT"}, call_id="call-list-1")]}
+            if len(rounds) == 2:
+                return {"content": "", "tool_calls": [_tool_call("list_skills", {"keyword": "演示文稿"}, call_id="call-list-2")]}
+            return {"content": "已完成。", "tool_calls": []}
+
+        mock_call_llm.side_effect = llm_side_effect
+        mock_create_session.side_effect = AssertionError("unavailable terminal must not start sandbox")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_stage_input.return_value = input_dir
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            events: list[dict] = []
+            result = run_tool_runtime_agent(
+                run_id="run-terminal-result-failure",
+                system_prompt="system",
+                user_input="帮我做一个 PPT",
+                bound_files=[],
+                agent_policy={"max_steps": 6, "orchestration_tools_enabled": True},
+                version_meta={
+                    "skill_id": DEFAULT_AGENT_SKILL_ID,
+                    "skill_version_id": DEFAULT_AGENT_VERSION_ID,
+                    "runtime_adapter": DEFAULT_AGENT_RUNTIME_ADAPTER,
+                    "bundle_root_path": "/bundle",
+                },
+                run_tool_context=RunToolContext.from_run(
+                    run_id="run-terminal-result-failure",
+                    user_id="member-1",
+                    role="member",
+                ),
+                progress_callback=events.append,
+                host_conn=_NoCancelHostConn(),
+            )
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error_code"], "capability_execution_unavailable")
+        self.assertIn("terminal_result_failed:capability_execution_unavailable", result["warnings"])
+        self.assertIn("没有可由助手自动执行", result["output"])
+        self.assertEqual(len(rounds), 3)
+        self.assertEqual(rounds[2], [])
+        self.assertNotIn("completed", [event["event_type"] for event in events])
+        self.assertTrue(any(event["event_type"] == "terminal_result_failed" for event in events))
+        terminal = result["trace"]["terminal_result"]
+        self.assertFalse(terminal["ok"])
+        self.assertEqual(terminal["code"], "capability_execution_unavailable")
+        self.assertTrue(terminal["terminal"])
+        self.assertEqual(terminal["terminal_reason"], "capability_execution_unavailable")
+        failure_steps = [
+            step for step in result["trace"]["steps"]
+            if step.get("tool") == "terminal_result_failure"
+        ]
+        self.assertEqual(len(failure_steps), 1)
+        self.assertIn("没有可由助手自动执行", failure_steps[0]["display_summary"])
+        mock_create_session.assert_not_called()
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
     def test_default_agent_child_failure_is_observed_and_locks_native_side_effects(

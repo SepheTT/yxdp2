@@ -67,6 +67,8 @@ export type AgentActivityStep = {
 
 export type AgentActivityView = {
   status: AgentActivityStatus;
+  /** Explicit host control-transfer state; independent of run success. */
+  awaitingUserSelection: boolean;
   title: string;
   subtitle: string;
   badgeLabel: string;
@@ -233,6 +235,7 @@ function buildDiscovery(events: RunProgressEvent[]): AgentActivityDiscovery | un
     const code = cleanString(payload.code);
     const count = numberValue(payload.total);
     const summary = displaySummary(event);
+    const hasHostSummary = Boolean(summary);
     const isRepeatLimit = code === "list_skills_repeat_limit" || summary.includes("已有候选");
     const state: AgentActivityDiscovery["state"] = isRepeatLimit
       ? "limited"
@@ -253,7 +256,9 @@ function buildDiscovery(events: RunProgressEvent[]): AgentActivityDiscovery | un
             : "已找到可用能力",
       summary: state === "limited"
         ? "正在从已有候选中选择"
-        : count !== undefined
+        : hasHostSummary
+          ? summary
+          : count !== undefined
           ? `找到 ${count} 个可用能力`
           : summary || undefined,
       count,
@@ -352,10 +357,20 @@ function buildNotices(
 ): AgentActivityNotice[] {
   const notices: AgentActivityNotice[] = [];
   const limitedSeq = discovery?.state === "limited" ? discovery.seq : -1;
+  const hasTerminalResultFailure = events.some((event) => {
+    const payload = payloadOf(event);
+    return event.event_type === "terminal_result_failed"
+      || cleanString(payload.terminal_reason) === "terminal_result_failed";
+  });
 
   for (const event of events) {
     if (!["error", "failed", "blocked", "cancelled"].includes(cleanString(event.status))) continue;
     if (event.seq === limitedSeq) continue;
+    const payload = payloadOf(event);
+    if (
+      hasTerminalResultFailure
+      && (event.event_type === "failed" || event.event_type === "tool_call_failed")
+    ) continue;
     // A recovered protocol incident is history, not a current problem.
     if (isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), incidents)) continue;
     const text = userCopy(event.detail) || displaySummary(event) || displayTitle(event);
@@ -384,6 +399,7 @@ function buildSteps(events: RunProgressEvent[]): AgentActivityStep[] {
 
 function chooseSubtitle(params: {
   status: AgentActivityStatus;
+  awaitingUserSelection: boolean;
   tasks: AgentActivityTask[];
   counts?: Record<string, number>;
   discovery?: AgentActivityDiscovery;
@@ -396,10 +412,10 @@ function chooseSubtitle(params: {
   if (runningSkill && params.status === "running") return `正在调用：${runningSkill.name}`;
   const failedSkill = [...params.skillCalls].reverse().find((call) => call.status === "failed");
   if (failedSkill && params.status === "failed") return failedSkill.detail || `${failedSkill.name} 未完成`;
+  if (params.awaitingUserSelection) return "等待你选择能力";
   if (params.discovery?.state === "running") return params.discovery.title;
   if (params.discovery?.state === "limited") return params.discovery.summary || "正在从已有候选中选择";
   if (params.discovery?.state === "success" && params.discovery.summary) return params.discovery.summary;
-  if (params.selection) return "等待你选择能力";
   if (params.notices.length > 0 && params.status !== "success") return params.notices[params.notices.length - 1].text;
 
   const total = numberValue(params.counts?.total) ?? params.tasks.length;
@@ -432,8 +448,11 @@ export function buildAgentActivityView(
   );
   const incidents = buildProtocolIncidentLedger({ events });
   const notices = status === "success" ? [] : buildNotices(events, incidents, discovery);
-  const compact = status === "success" && tasks.length === 0 && !discovery && !selection && skillCalls.length === 0 && notices.length === 0;
-  const title = status === "running"
+  const awaitingUserSelection = status === "success" && Boolean(selection);
+  const compact = status === "success" && !awaitingUserSelection && tasks.length === 0 && !discovery && !selection && skillCalls.length === 0 && notices.length === 0;
+  const title = awaitingUserSelection
+    ? "等待选择能力"
+    : status === "running"
     ? "正在处理你的请求"
     : status === "success"
       ? "已完成"
@@ -442,6 +461,7 @@ export function buildAgentActivityView(
         : "未能完成";
   const subtitle = chooseSubtitle({
     status,
+    awaitingUserSelection,
     tasks,
     counts,
     discovery,
@@ -453,9 +473,10 @@ export function buildAgentActivityView(
 
   return {
     status,
+    awaitingUserSelection,
     title,
     subtitle,
-    badgeLabel: RUN_STATUS_LABELS[status],
+    badgeLabel: awaitingUserSelection ? "等待选择" : RUN_STATUS_LABELS[status],
     compact,
     tasks,
     taskCounts: counts,

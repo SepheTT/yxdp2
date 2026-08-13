@@ -289,6 +289,86 @@ test("structured skill selection exposes only sanitized CTA candidates", () => {
     },
   ];
   assert(JSON.stringify(view.selection?.candidates) === JSON.stringify(expected), "unexpected candidate projection");
+  assert(view.awaitingUserSelection, "a successful selection result must enter the explicit waiting state");
+  assert(view.title === "等待选择能力", `unexpected selection title: ${view.title}`);
+  assert(view.badgeLabel === "等待选择", `unexpected selection badge: ${view.badgeLabel}`);
+  assert(view.subtitle === "等待你选择能力", `unexpected selection subtitle: ${view.subtitle}`);
+});
+
+test("selection state wins over a preceding discovery success", () => {
+  const view = buildAgentActivityView({
+    runId: "run-selection-precedence",
+    status: "success",
+    events: [
+      event({
+        seq: 1,
+        event_type: "tool_call_finished",
+        status: "done",
+        payload: {
+          tool: "list_skills",
+          total: 6,
+          display_summary: "找到 6 个可用能力",
+        },
+      }),
+      event({
+        seq: 2,
+        event_type: "capability_selection_required",
+        status: "done",
+        payload: {
+          selection: {
+            reason: "ambiguous",
+            candidates: [
+              { skill_id: "skill-1", skill_name: "能力一", execution_route: "child_run" },
+              { skill_id: "skill-2", skill_name: "能力二", execution_route: "child_run" },
+            ],
+          },
+        },
+      }),
+    ],
+  }, { isComplete: true });
+
+  assert(view.awaitingUserSelection, "selection should be independently visible");
+  assert(view.subtitle === "等待你选择能力", `discovery must not mask selection: ${view.subtitle}`);
+});
+
+test("terminal unavailable capability failure has one honest terminal notice and no CTA", () => {
+  const view = buildAgentActivityView({
+    runId: "run-unavailable",
+    status: "failed",
+    events: [
+      event({
+        seq: 1,
+        event_type: "tool_call_failed",
+        status: "error",
+        payload: {
+          tool: "list_skills",
+          code: "capability_execution_unavailable",
+          display_summary: "匹配到相关能力，但当前没有可由助手自动执行的版本，请使用对应专用入口",
+        },
+      }),
+      event({
+        seq: 2,
+        event_type: "terminal_result_failed",
+        status: "error",
+        payload: {
+          code: "capability_execution_unavailable",
+          display_summary: "当前匹配到的能力没有可由助手自动执行的版本，请使用对应专用入口或稍后重试。",
+        },
+      }),
+      event({
+        seq: 3,
+        event_type: "failed",
+        status: "error",
+        detail: "当前匹配到的能力没有可由助手自动执行的版本，请使用对应专用入口或稍后重试。",
+        payload: { code: "capability_execution_unavailable" },
+      }),
+    ],
+  });
+
+  assert(!view.awaitingUserSelection, "terminal failure must not leave a selection CTA");
+  assert(view.status === "failed", `unexpected terminal status: ${view.status}`);
+  assert(view.notices.length === 1, `expected one terminal notice, got ${view.notices.length}`);
+  assert(view.notices[0].text.includes("没有可由助手自动执行"), "terminal notice must preserve the host reason");
 });
 
 test("host recovery selection keeps all delivered CTA candidates without projecting provenance fields", () => {

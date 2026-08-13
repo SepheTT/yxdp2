@@ -7,6 +7,7 @@ from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER, 
 from app.services.tool_runtime.capability_decision_state import CapabilityDecisionState
 from app.services.tool_runtime.orchestration_tools import (
     CAPABILITY_DISCOVERY_MAX_CANDIDATES,
+    _CAPABILITY_DISCOVERY_FETCH_PAGE_SIZE,
     HOST_PRE_DISPATCH_DECISION_SOURCE,
     HOST_PRE_DISPATCH_SELECTION_TERMINAL_REASON,
     HOST_PRE_DISPATCH_SELECTION_WARNING,
@@ -98,6 +99,20 @@ def _snapshot(skill_id: str, *, auto: bool = True) -> dict:
 
 
 class CapabilityDecisionStateTests(unittest.TestCase):
+    def test_terminal_ok_false_is_a_parent_failure_projection(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _terminal_result_failure_projection
+
+        known = _terminal_result_failure_projection({
+            "ok": False,
+            "code": "capability_execution_unavailable",
+            "display_summary": "当前没有可由助手自动执行的版本",
+        })
+        self.assertEqual(known, ("当前没有可由助手自动执行的版本", "capability_execution_unavailable"))
+
+        unknown = _terminal_result_failure_projection({"ok": False, "code": "unknown_terminal"})
+        self.assertEqual(unknown, ("本轮执行未完成，终止结果未通过。", "unknown_terminal"))
+        self.assertIsNone(_terminal_result_failure_projection({"ok": True, "code": "selection_required"}))
+
     def test_pending_discovery_cannot_be_used_until_next_llm_round(self) -> None:
         state = CapabilityDecisionState(enabled=True)
         state.set_current_round(1)
@@ -1133,6 +1148,75 @@ class CapabilityEmptyDiscoveryTests(unittest.TestCase):
         self.assertEqual(run_result.payload["code"], "skill_candidate_not_delivered")
 
     @patch("app.services.capability_library_service.list_capability_library")
+    def test_unavailable_then_absent_stays_terminal_and_native_locked(self, mock_library) -> None:
+        mock_library.side_effect = [
+            self._library([_projection("legacy-ppt", can_delegate=False)]),
+            self._library([]),
+        ]
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        tool_set, called = self._native_tool_set(ctx)
+
+        first = self._list_skills(ctx, "PPT制作")
+        second = self._list_skills(ctx, "演示文稿")
+
+        self.assertEqual(first.payload["code"], "capability_discovery_unavailable")
+        self.assertEqual(second.payload["code"], "capability_execution_unavailable")
+        self.assertTrue(second.payload["terminal"])
+        self.assertTrue(ctx.capability_decision_state.terminal)
+        self.assertEqual(
+            tool_set.dispatch("write_file", {"path": "/output/x.pptx"}).payload["code"],
+            "capability_terminal_locked",
+        )
+        self.assertEqual(called, [])
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_existing_actionable_snapshot_survives_unavailable_retry(self, mock_library) -> None:
+        mock_library.side_effect = [
+            self._library([_projection("runnable-ppt")]),
+            self._library([_projection("legacy-ppt", can_delegate=False)]),
+        ]
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        executor = build_orchestration_tool_catalog()["list_skills"].build_executor(_run_ctx(), ctx)
+
+        first = executor({"keyword": "PPT"})
+        self.assertTrue(first.payload["ok"])
+        self.assertTrue(ctx.capability_decision_state.deliver_pending_for_round(2))
+
+        second = executor({"keyword": "旧版 PPT"})
+
+        self.assertTrue(second.payload["ok"])
+        self.assertEqual(second.payload["code"], "capability_discovery_existing_candidates")
+        self.assertEqual([item["skill_id"] for item in second.payload["skills"]], ["runnable-ppt"])
+        self.assertFalse(second.payload["truncated"])
+        self.assertEqual(ctx.capability_decision_state.phase, "delivered")
+        self.assertFalse(ctx.capability_decision_state.terminal)
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_existing_actionable_snapshot_survives_truncated_retry(self, mock_library) -> None:
+        truncated_rows = [_projection(f"new-ppt-{index}") for index in range(1, 22)]
+        mock_library.side_effect = [
+            self._library([_projection("runnable-ppt")]),
+            {"items": truncated_rows, "total": 25, "page": 1, "page_size": 10_000},
+        ]
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        executor = build_orchestration_tool_catalog()["list_skills"].build_executor(_run_ctx(), ctx)
+
+        first = executor({"keyword": "PPT"})
+        self.assertTrue(first.payload["ok"])
+        self.assertTrue(ctx.capability_decision_state.deliver_pending_for_round(2))
+
+        second = executor({"keyword": "全部演示能力"})
+
+        self.assertTrue(second.payload["ok"])
+        self.assertEqual(second.payload["code"], "capability_discovery_existing_candidates")
+        self.assertEqual([item["skill_id"] for item in second.payload["skills"]], ["runnable-ppt"])
+        self.assertEqual(ctx.capability_decision_state.phase, "delivered")
+        self.assertFalse(ctx.capability_decision_state.terminal)
+
+    @patch("app.services.capability_library_service.list_capability_library")
     def test_repeating_the_same_keyword_stays_locked_with_zero_side_effects(
         self,
         mock_library,
@@ -1253,6 +1337,10 @@ class CapabilityEmptyDiscoveryTests(unittest.TestCase):
 
 
 class CapabilityDiscoveryCeilingTests(unittest.TestCase):
+    @staticmethod
+    def _library(items: list[dict]) -> dict:
+        return {"items": items, "total": len(items), "page": 1, "page_size": 20}
+
     def test_list_skills_schema_advertises_the_twenty_candidate_ceiling(self) -> None:
         schema = build_orchestration_tool_catalog()["list_skills"].schema["function"]
         limit = schema["parameters"]["properties"]["limit"]
@@ -1283,7 +1371,7 @@ class CapabilityDiscoveryCeilingTests(unittest.TestCase):
 
         self.assertEqual(
             mock_library.call_args.kwargs["page_size"],
-            CAPABILITY_DISCOVERY_MAX_CANDIDATES,
+            _CAPABILITY_DISCOVERY_FETCH_PAGE_SIZE,
         )
         self.assertTrue(first.payload["truncated"])
         self.assertEqual(first.payload["code"], "capability_discovery_truncated")
@@ -1306,6 +1394,64 @@ class CapabilityDiscoveryCeilingTests(unittest.TestCase):
         )
         self.assertEqual(blocked.payload["code"], "capability_discovery_required")
         self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_unavailable_matches_are_not_delivered_as_candidates_and_terminalize_after_retry(
+        self,
+        mock_library,
+    ) -> None:
+        rows = [_projection("legacy-ppt", can_delegate=False)]
+        mock_library.return_value = self._library(rows)
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+        executor = build_orchestration_tool_catalog()["list_skills"].build_executor(_run_ctx(), ctx)
+
+        first = executor({"keyword": "PPT"})
+
+        self.assertFalse(first.payload["ok"])
+        self.assertEqual(first.payload["code"], "capability_discovery_unavailable")
+        self.assertEqual(first.payload["skills"], [])
+        self.assertEqual(first.payload["total"], 0)
+        self.assertEqual(first.payload["matched_total"], 1)
+        self.assertEqual(first.payload["unavailable_total"], 1)
+        self.assertEqual(first.payload["unavailable_reason_counts"], {"completion_contract_missing": 1})
+        self.assertEqual(ctx.capability_decision_state.phase, "failed")
+
+        second = executor({"keyword": "演示文稿"})
+
+        self.assertFalse(second.payload["ok"])
+        self.assertEqual(second.payload["code"], "capability_execution_unavailable")
+        self.assertTrue(second.payload["terminal"])
+        self.assertEqual(second.payload["terminal_reason"], "capability_execution_unavailable")
+        self.assertEqual(ctx.capability_decision_state.phase, "failed")
+        self.assertTrue(ctx.capability_decision_state.terminal)
+        self.assertEqual(ctx.orchestration_state.child_runs_started, 0)
+
+    @patch("app.services.capability_library_service.list_capability_library")
+    def test_mixed_matches_deliver_only_actionable_candidates_and_count_unavailable_separately(
+        self,
+        mock_library,
+    ) -> None:
+        rows = [
+            _projection("legacy-ppt", can_delegate=False),
+            _projection("runnable-ppt"),
+        ]
+        mock_library.return_value = self._library(rows)
+        ctx = _dispatch_ctx()
+        ctx.capability_decision_state.set_current_round(1)
+
+        result = build_orchestration_tool_catalog()["list_skills"].build_executor(_run_ctx(), ctx)(
+            {"keyword": "PPT"}
+        )
+
+        self.assertTrue(result.payload["ok"])
+        self.assertEqual([item["skill_id"] for item in result.payload["skills"]], ["runnable-ppt"])
+        self.assertEqual(result.payload["total"], 1)
+        self.assertEqual(result.payload["matched_total"], 2)
+        self.assertEqual(result.payload["unavailable_total"], 1)
+        self.assertEqual(result.payload["unavailable_reason_counts"], {"completion_contract_missing": 1})
+        self.assertTrue(ctx.capability_decision_state.deliver_pending_for_round(2))
+        self.assertEqual(list(ctx.capability_decision_state.delivered_candidates), ["runnable-ppt"])
 
     @patch("app.services.tool_runtime.orchestration_tools._project_capabilities")
     def test_explicit_selection_accepts_six_and_twenty_candidates(self, mock_project) -> None:
