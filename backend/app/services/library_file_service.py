@@ -1010,7 +1010,9 @@ def reprocess_file(
     if target_parse_strategy is not None:
         if target_parse_strategy not in _EXPLICIT_TARGET_PARSE_STRATEGIES:
             raise ValueError("UNSUPPORTED_TARGET_PARSE_STRATEGY")
-        is_pdf = Path(str(row.get("original_name") or stored_path or "")).suffix.lower() == ".pdf"
+        # Parse policy is based on the user-visible filename. Never infer the
+        # document type from the physical storage path, which is not metadata.
+        is_pdf = Path(str(row.get("original_name") or "")).suffix.lower() == ".pdf"
         if not is_pdf:
             raise ValueError("TARGET_PARSE_STRATEGY_REQUIRES_PDF")
         from app.services.system_settings_service import LIBRARY_MINERU_DEFAULT_SOURCE_CHANNELS
