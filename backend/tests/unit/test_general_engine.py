@@ -38,6 +38,28 @@ class _GeneralTestBase(unittest.TestCase):
         app.dependency_overrides.clear()
 
 
+class TestPreLifespanWriteFence(unittest.TestCase):
+    """The global app can be exercised before its lifespan is entered."""
+
+    def test_post_does_not_query_uninitialized_write_fence(self):
+        from app.api.deps import get_current_user, get_db
+
+        client = TestClient(app, raise_server_exceptions=False)
+        mock_conn = MagicMock()
+        app.dependency_overrides[get_db] = lambda: mock_conn
+        app.dependency_overrides[get_current_user] = _mock_member
+        previous_startup_state = getattr(app.state, "startup_complete", False)
+        app.state.startup_complete = False
+        try:
+            with patch("app.main.get_conn", side_effect=AssertionError("write fence queried before startup")):
+                response = client.post("/api/v1/reviews", json={})
+        finally:
+            app.state.startup_complete = previous_startup_state
+            app.dependency_overrides.clear()
+
+        self.assertEqual(response.status_code, 410)
+
+
 # ─── API Tests ───────────────────────────────────────────────────────
 
 
