@@ -1523,6 +1523,13 @@ def validate_pharmacy_core_v0_consistency(patient_facts: dict) -> list[str]:
 
 def extract_patient_facts(state: GraphState) -> GraphState:
     _raise_if_cancel_requested(state)
+    from app.core.config import get_settings
+
+    if (
+        get_settings().grounded_extraction_engine == "langextract"
+        and not state.get("_grounded_engine_projection")
+    ):
+        return _extract_patient_facts_with_grounded_engine(state)
     ctx = state.get("patient_context", {})
     parsed_text = state.get("parsed_text", "")
     chunks = state.get("chunks", [])
@@ -1531,8 +1538,13 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     first_hit = get_chunk(tool_hits[0]["chunk_id"], chunks) if tool_hits else None
 
     # --- Phase 1: Map-Reduce LLM extraction over full document ---
-    segments = _split_into_segments(parsed_text, max_chars=_segment_max_chars_for_state(state))
-    all_segment_facts: list[dict] = []
+    grounded_override = state.get("_grounded_patient_facts_override")
+    segments = (
+        []
+        if isinstance(grounded_override, dict)
+        else _split_into_segments(parsed_text, max_chars=_segment_max_chars_for_state(state))
+    )
+    all_segment_facts: list[dict] = [grounded_override] if isinstance(grounded_override, dict) else []
 
     if segments:
 
@@ -1919,3 +1931,93 @@ def extract_patient_facts(state: GraphState) -> GraphState:
 
     state["patient_facts"] = patient_facts
     return state
+
+
+def _extract_patient_facts_with_grounded_engine(state: GraphState) -> GraphState:
+    """Run the governed extraction engine, then reuse the existing merger.
+
+    This branch is dormant while GROUNDED_EXTRACTION_ENGINE=current. When it
+    is explicitly activated, only deterministic verified facts enter the
+    existing PatientFacts projection; review-required candidates remain in the
+    attached GroundedFactSet for inspection and never reach clinical reasoning.
+    """
+    from app.services.grounded_extraction.engine import (
+        extract_grounded_fact_set,
+        grounded_fact_set_to_segment_facts,
+    )
+    from app.services.grounded_extraction.sources import build_case_source_units
+
+    source_units = build_case_source_units(state)
+    fact_set = extract_grounded_fact_set(
+        source_units=source_units,
+        source_scope={
+            "source_kind": "clinical_case",
+            "run_id": state.get("run_id"),
+            "case_id": state.get("case_id"),
+        },
+        task_name="extract_patient_facts",
+        source_context={
+            "source_kind": "review_run",
+            "source_id": str(state.get("run_id") or "unknown"),
+            "run_id": state.get("run_id"),
+            "case_id": state.get("case_id"),
+            "config_version": state.get("llm_config_version"),
+        },
+        engine="langextract",
+        mode="batch",
+    )
+    grounded_segment_facts = grounded_fact_set_to_segment_facts(fact_set)
+
+    # Reuse the current deterministic supplemental extractors and downstream
+    # PatientFacts shaping without performing another model call.
+    had_override = "_grounded_patient_facts_override" in state
+    original_override = state.get("_grounded_patient_facts_override")
+    had_projection_flag = "_grounded_engine_projection" in state
+    original_projection_flag = state.get("_grounded_engine_projection")
+    try:
+        state["_grounded_patient_facts_override"] = grounded_segment_facts
+        state["_grounded_engine_projection"] = True
+        result = extract_patient_facts(state)
+    finally:
+        if had_override:
+            state["_grounded_patient_facts_override"] = original_override
+        else:
+            state.pop("_grounded_patient_facts_override", None)
+        if had_projection_flag:
+            state["_grounded_engine_projection"] = original_projection_flag
+        else:
+            state.pop("_grounded_engine_projection", None)
+    # The current projection helper also runs legacy regex supplements. They
+    # remain useful for the current engine, but must not bypass the governed
+    # engine's verified-only admission rule after activation.
+    patient_facts = result.setdefault("patient_facts", {})
+    patient_facts["diagnoses"] = list(grounded_segment_facts.get("diagnoses") or [])
+    patient_facts["medications"] = list(grounded_segment_facts.get("medications") or [])
+    patient_facts["lab_results"] = list(grounded_segment_facts.get("lab_results") or [])
+    patient_facts["medication_changes"] = list(grounded_segment_facts.get("medication_changes") or [])
+    patient_facts["adverse_events"] = list(grounded_segment_facts.get("adverse_events") or [])
+    patient_facts["discharge_medications"] = list(grounded_segment_facts.get("discharge_medications") or [])
+    patient_facts["medication_timeline"] = [
+        {
+            "drug_name": item.get("name", ""),
+            "action": "started" if item.get("start") else "active",
+            **({"time": item.get("start")} if item.get("start") else {}),
+            **({"dose": item.get("dose")} if item.get("dose") else {}),
+            **({"frequency": item.get("frequency")} if item.get("frequency") else {}),
+        }
+        for item in patient_facts["medications"]
+        if isinstance(item, dict) and item.get("name")
+    ]
+    patient_facts["pharmacy_core"] = build_pharmacy_core_v0(
+        parsed_text=str(state.get("parsed_text") or ""),
+        patient_context=state.get("patient_context") if isinstance(state.get("patient_context"), dict) else {},
+        case_basic=state.get("case_basic") or {},
+        chunks=state.get("chunks") or [],
+        medications=patient_facts["medications"],
+        lab_results=patient_facts["lab_results"],
+        discharge_medications=patient_facts["discharge_medications"],
+    )
+    result["grounded_fact_set"] = fact_set.model_dump(mode="json")
+    patient_facts["grounded_fact_set"] = fact_set.model_dump(mode="json")
+    patient_facts["extraction_engine"] = "langextract"
+    return result

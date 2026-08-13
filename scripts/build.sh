@@ -70,8 +70,8 @@ check_prereqs() {
     command -v "$cmd" >/dev/null 2>&1 || die "缺少必需命令: $cmd"
   done
   docker compose version >/dev/null 2>&1 || die "需要 Docker Compose V2"
-  python3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)" \
-    || die "需要 Python 3.9+"
+  python3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" \
+    || die "需要 Python 3.10+"
   log "前置检查通过"
 }
 

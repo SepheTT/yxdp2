@@ -923,6 +923,25 @@ export default function FileDetailPanel({
         </div>
       ) : null}
 
+      {file.document_structure_summary ? (
+        <div className="file-detail-section" data-testid="document-structure-summary">
+          <div className="file-detail-section-title">文件解析</div>
+          <div className="space-y-1.5 text-xs text-muted-foreground">
+            <div className="flex items-center justify-between gap-3">
+              <span>结构保真</span>
+              <Badge variant={file.document_structure_summary.status === "ready" ? "success" : "warning"}>
+                {file.document_structure_summary.status === "ready" ? "已完成" : "暂不可用"}
+              </Badge>
+            </div>
+            {file.document_structure_summary.status === "ready" ? <>
+              <div>{file.document_structure_summary.block_count} 个内容块 · {file.document_structure_summary.table_count} 张表格 · {file.document_structure_summary.table_cell_count} 个单元格</div>
+              <div>来源定位：{file.document_structure_summary.page_semantics === "logical_partition" ? "文档 / 逻辑分区" : "原始页码"}</div>
+              {file.document_structure_summary.warning_count > 0 ? <div>另有 {file.document_structure_summary.warning_count} 条处理提醒</div> : null}
+            </> : <div>当前解析产物未通过完整性校验，未展示结构统计。</div>}
+          </div>
+        </div>
+      ) : null}
+
       {/* ── 6. 更多元数据 ───────────────────────────────────────────── */}
       <details className="file-detail-metadata" data-testid="file-detail-metadata">
         <summary className="file-detail-metadata-summary">更多元数据</summary>

@@ -1087,7 +1087,8 @@ def _resolve_runtime_files_with_warnings(
     placeholders = ", ".join(["%s"] * len(file_ids))
     vis_sql, vis_params = visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias="")
     rows = fetch_all(conn, f"""
-        SELECT file_id, stored_path, storage_backend, storage_key, original_name
+        SELECT file_id, stored_path, storage_backend, storage_key, original_name,
+               file_sha256, file_size_bytes
         FROM files
         WHERE file_id IN ({placeholders})
           AND lifecycle_status = 'active'
@@ -1986,6 +1987,8 @@ def run_skill_sync(
             "warnings": warnings,
             "run_id": run_id,
         }
+        if isinstance(result.get("grounded_fact_sets"), list):
+            return_dict["grounded_fact_sets"] = list(result["grounded_fact_sets"])
         grounding = validate_knowledge_grounding(result.get("knowledge_grounding"))
         if grounding is not None and grounding.get("sources"):
             return_dict["knowledge_grounding"] = grounding

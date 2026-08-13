@@ -72,6 +72,7 @@ CANCEL_PROBE_INTERVAL_SECONDS = 1.0
 NODE_TIMEOUT_SECONDS: dict[str, int] = {
     "start_input": 30,
     "document_extract": 120,
+    "grounded_structure_extract": 180,
     "knowledge_retrieval": 120,
     "llm": 180,
     "template_transform": 30,
@@ -112,6 +113,7 @@ EVENT_NODE_RETRY = "workflow_node_retry"
 _NODE_TYPE_BUSINESS_NAMES = {
     "start_input": "接收输入",
     "document_extract": "读取资料",
+    "grounded_structure_extract": "结构化事实抽取",
     "knowledge_retrieval": "检索知识",
     "llm": "生成内容",
     "template_transform": "整理内容",
@@ -1362,6 +1364,9 @@ def execute_general_workflow_v2(
             "warnings": list(state.warnings),
             "workflow_trace": _trace_payload(state),
         }
+        grounded_sets = _grounded_fact_sets_from_outputs(graph, resolver)
+        if grounded_sets:
+            result["grounded_fact_sets"] = grounded_sets
         _checkpoint(state)
         return result
 
@@ -1396,10 +1401,24 @@ def execute_general_workflow_v2(
         "warnings": list(state.warnings),
         "workflow_trace": _trace_payload(state),
     }
+    grounded_sets = _grounded_fact_sets_from_outputs(graph, resolver)
+    if grounded_sets:
+        result["grounded_fact_sets"] = grounded_sets
     if grounding.get("sources"):
         result["knowledge_grounding"] = grounding
     _checkpoint(state)
     return result
+
+
+def _grounded_fact_sets_from_outputs(graph: Any, resolver: ValueResolver) -> list[dict[str, Any]]:
+    results: list[dict[str, Any]] = []
+    for node_id, node in graph.node_map.items():
+        if str(node.get("type") or "") != "grounded_structure_extract":
+            continue
+        value = (resolver.outputs.get(node_id) or {}).get("object")
+        if value is not None and isinstance(value.value, dict):
+            results.append(value.value)
+    return results
 
 
 def _make_llm_invoke(target: Any, run_id: str) -> Callable[..., str]:

@@ -1,0 +1,370 @@
+{
+  "schema_version": "grounded_document_capability_acceptance/v1",
+  "generated_at": "2026-08-12T19:06:23Z",
+  "contains_phi": false,
+  "parser_comparison": {
+    "environment": {
+      "platform": "macOS-26.4-arm64-arm-64bit",
+      "python": "3.11.14",
+      "offline_network": false
+    },
+    "fixtures": [
+      {
+        "fixture_id": "synthetic-csv",
+        "source_hash": "sha256:198c487b0728358eb6a51c8b001e1cf91be88f67d95502599c12a91742456027",
+        "format": ".csv",
+        "legacy": {
+          "status": "success_legacy",
+          "meaningful_content": true,
+          "text_hash": "sha256:04c6561f4ea7c9fe7bcde88e711e1af9eed1466f66a618a9c9987b9c6bb6ec5c",
+          "text_length": 43,
+          "block_count": 1,
+          "table_count": 0,
+          "cell_count": 0,
+          "wall_time_ms": 0,
+          "peak_rss_bytes": null
+        },
+        "candidate": {
+          "status": "success",
+          "meaningful_content": true,
+          "text_hash": "sha256:96390315274154616c2fff7334070b6818e7660084d9627e5cd1a30cfbea9b52",
+          "text_length": 43,
+          "block_count": 17,
+          "table_count": 1,
+          "cell_count": 8,
+          "wall_time_ms": 76,
+          "peak_rss_bytes": 37978112
+        },
+        "candidate_assertions": {
+          "content_present": true,
+          "source_hash_bound": true,
+          "logical_partition_explicit": true,
+          "unit_ids_unique": true,
+          "source_offsets_exact": true,
+          "table_preserved": true
+        },
+        "deterministic_repeat": true,
+        "document_ir": {
+          "ir_hash": "sha256:ff5750bf517014798e417bd0a2299478013e361842012d8aa5b7ec25dde27789",
+          "block_count": 0,
+          "table_count": 1,
+          "table_row_count": 2,
+          "table_cell_count": 8,
+          "page_semantics": "logical_partition",
+          "locator_roundtrip_rate": 1.0,
+          "ingestion_reconstruction_rate": 1.0,
+          "coverage_ready": true
+        },
+        "winner": "candidate",
+        "reason": "meaningful deterministic structure gain"
+      },
+      {
+        "fixture_id": "synthetic-doc",
+        "source_hash": "sha256:b7be1c6b0bc6ffe798466cb60f01e08bd49c7187859cfe1620e78e46da957420",
+        "format": ".doc",
+        "legacy": {
+          "status": "success_legacy",
+          "meaningful_content": true,
+          "text_hash": "sha256:9f79db898559e508817bd2f2b6cc8a41b61d45fe262bd0ea5d3e44a531da4929",
+          "text_length": 65,
+          "block_count": 1,
+          "table_count": 0,
+          "cell_count": 0,
+          "wall_time_ms": 67,
+          "peak_rss_bytes": null
+        },
+        "candidate": {
+          "status": "success",
+          "meaningful_content": true,
+          "text_hash": "sha256:2a64ed6c10345794d67cdf454099dd39143d1858cc8f147ef46f109df3f6be53",
+          "text_length": 70,
+          "block_count": 20,
+          "table_count": 1,
+          "cell_count": 7,
+          "wall_time_ms": 69,
+          "peak_rss_bytes": 38273024
+        },
+        "candidate_assertions": {
+          "content_present": true,
+          "source_hash_bound": true,
+          "logical_partition_explicit": true,
+          "unit_ids_unique": true,
+          "source_offsets_exact": true,
+          "heading_preserved": true,
+          "list_preserved": true,
+          "table_preserved": true
+        },
+        "deterministic_repeat": true,
+        "document_ir": {
+          "ir_hash": "sha256:3507e39cf452c03a262340092d07e2a559361fa6241932d67aa93eda92b1b861",
+          "block_count": 3,
+          "table_count": 1,
+          "table_row_count": 3,
+          "table_cell_count": 7,
+          "page_semantics": "logical_partition",
+          "locator_roundtrip_rate": 1.0,
+          "ingestion_reconstruction_rate": 1.0,
+          "coverage_ready": true
+        },
+        "winner": "candidate",
+        "reason": "meaningful deterministic structure gain"
+      },
+      {
+        "fixture_id": "synthetic-docx",
+        "source_hash": "sha256:475cbc31682401cd67b7ddad55d8b38baff7eda310427e3b8870ef396ca145fa",
+        "format": ".docx",
+        "legacy": {
+          "status": "success_legacy",
+          "meaningful_content": true,
+          "text_hash": "sha256:9f79db898559e508817bd2f2b6cc8a41b61d45fe262bd0ea5d3e44a531da4929",
+          "text_length": 65,
+          "block_count": 1,
+          "table_count": 0,
+          "cell_count": 0,
+          "wall_time_ms": 19,
+          "peak_rss_bytes": null
+        },
+        "candidate": {
+          "status": "success",
+          "meaningful_content": true,
+          "text_hash": "sha256:2a64ed6c10345794d67cdf454099dd39143d1858cc8f147ef46f109df3f6be53",
+          "text_length": 70,
+          "block_count": 20,
+          "table_count": 1,
+          "cell_count": 7,
+          "wall_time_ms": 74,
+          "peak_rss_bytes": 43466752
+        },
+        "candidate_assertions": {
+          "content_present": true,
+          "source_hash_bound": true,
+          "logical_partition_explicit": true,
+          "unit_ids_unique": true,
+          "source_offsets_exact": true,
+          "heading_preserved": true,
+          "list_preserved": true,
+          "table_preserved": true
+        },
+        "deterministic_repeat": true,
+        "document_ir": {
+          "ir_hash": "sha256:167af97a21b5e0e04103c101fe064ed26b6d3c95d931f1d8d26c5d696f6e5327",
+          "block_count": 3,
+          "table_count": 1,
+          "table_row_count": 3,
+          "table_cell_count": 7,
+          "page_semantics": "logical_partition",
+          "locator_roundtrip_rate": 1.0,
+          "ingestion_reconstruction_rate": 1.0,
+          "coverage_ready": true
+        },
+        "winner": "candidate",
+        "reason": "meaningful deterministic structure gain"
+      },
+      {
+        "fixture_id": "synthetic-xls",
+        "source_hash": "sha256:a1cedbf0578e80811c08b06e4fe6a3d6936caf058bf7cd228c9ef78e139d15c5",
+        "format": ".xls",
+        "legacy": {
+          "status": "success_placeholder",
+          "meaningful_content": false,
+          "text_hash": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "text_length": 0,
+          "block_count": 0,
+          "table_count": 0,
+          "cell_count": 0,
+          "wall_time_ms": 0,
+          "peak_rss_bytes": null
+        },
+        "candidate": {
+          "status": "success",
+          "meaningful_content": true,
+          "text_hash": "sha256:480c6fa66560f8a2f9c1dc5a3d2710b4bacfcb4f17b8dff595a00139d04d55e8",
+          "text_length": 46,
+          "block_count": 19,
+          "table_count": 1,
+          "cell_count": 9,
+          "wall_time_ms": 68,
+          "peak_rss_bytes": 38191104
+        },
+        "candidate_assertions": {
+          "content_present": true,
+          "source_hash_bound": true,
+          "logical_partition_explicit": true,
+          "unit_ids_unique": true,
+          "source_offsets_exact": true,
+          "sheet_content_preserved": true,
+          "merged_cell_preserved": true,
+          "percentage_display_preserved": false,
+          "date_display_preserved": true
+        },
+        "deterministic_repeat": true,
+        "document_ir": {
+          "ir_hash": "sha256:45a0b590f080708f10e71fd84723dea38602573ed885a8f49cbc474769a623ba",
+          "block_count": 0,
+          "table_count": 1,
+          "table_row_count": 3,
+          "table_cell_count": 9,
+          "page_semantics": "logical_partition",
+          "locator_roundtrip_rate": 1.0,
+          "ingestion_reconstruction_rate": 1.0,
+          "coverage_ready": true
+        },
+        "winner": "legacy",
+        "reason": "tie or unmet hard assertion keeps legacy"
+      },
+      {
+        "fixture_id": "synthetic-xlsx",
+        "source_hash": "sha256:31f2bf60c846aa02840838a0b5395f93878f145377c78fd30889b5c629ef24d7",
+        "format": ".xlsx",
+        "legacy": {
+          "status": "success_legacy",
+          "meaningful_content": true,
+          "text_hash": "sha256:fd56485ceef712ff9d6b5473ae97a1dfab46bb531b0a4b0791dc319f312965a8",
+          "text_length": 62,
+          "block_count": 1,
+          "table_count": 0,
+          "cell_count": 0,
+          "wall_time_ms": 1,
+          "peak_rss_bytes": null
+        },
+        "candidate": {
+          "status": "success",
+          "meaningful_content": true,
+          "text_hash": "sha256:480c6fa66560f8a2f9c1dc5a3d2710b4bacfcb4f17b8dff595a00139d04d55e8",
+          "text_length": 46,
+          "block_count": 19,
+          "table_count": 1,
+          "cell_count": 9,
+          "wall_time_ms": 69,
+          "peak_rss_bytes": 38535168
+        },
+        "candidate_assertions": {
+          "content_present": true,
+          "source_hash_bound": true,
+          "logical_partition_explicit": true,
+          "unit_ids_unique": true,
+          "source_offsets_exact": true,
+          "sheet_content_preserved": true,
+          "merged_cell_preserved": true,
+          "percentage_display_preserved": false,
+          "date_display_preserved": true
+        },
+        "deterministic_repeat": true,
+        "document_ir": {
+          "ir_hash": "sha256:5bc6c85f8594e4e859c5ce4cecb37632f0d66b3b0c3834f8765cbac229b5b3db",
+          "block_count": 0,
+          "table_count": 1,
+          "table_row_count": 3,
+          "table_cell_count": 9,
+          "page_semantics": "logical_partition",
+          "locator_roundtrip_rate": 1.0,
+          "ingestion_reconstruction_rate": 1.0,
+          "coverage_ready": true
+        },
+        "winner": "legacy",
+        "reason": "tie or unmet hard assertion keeps legacy"
+      }
+    ],
+    "generation_warnings": [],
+    "error_semantics": {
+      "unsupported_pdf": "anydoc_unsupported_format",
+      "malformed_docx": "anydoc_malformed",
+      "oversized_input": "anydoc_input_too_large"
+    },
+    "hard_gates": {
+      "all_five_formats_present": true,
+      "all_candidate_fixtures_pass": false,
+      "peak_rss_within_512_mib": true,
+      "linux_offline_image_smoke": true,
+      "deep_nesting_fail_closed": true,
+      "encrypted_error_mapping_fail_closed": true,
+      "worker_crash_containment_fail_closed": true,
+      "release_sbom_hash_security_receipts": true
+    },
+    "security_fixtures": {
+      "deep_nesting": {
+        "status": "failed",
+        "error_code": "anydoc_resource_limit",
+        "fail_closed": true
+      },
+      "encrypted_error_mapping": {
+        "status": "failed",
+        "error_code": "anydoc_encrypted",
+        "fail_closed": true,
+        "note": "worker-protocol mapping; native encrypted OOXML requires a release-owned fixture"
+      },
+      "worker_crash_containment": {
+        "status": "failed",
+        "error_code": "anydoc_worker_invalid_response",
+        "fail_closed": true,
+        "note": "controlled empty-response simulation; no native process crash is induced"
+      }
+    },
+    "activation_ready": false,
+    "activation_decision": "keep_legacy",
+    "blocking_reasons": [
+      "XLS and XLSX retain legacy because the candidate does not preserve percentage display semantics",
+      "the security receipt blocks activation because the final image still has High/Critical findings"
+    ]
+  },
+  "extraction_comparison": {
+    "comparison_kind": "synthetic_contract_only",
+    "fixture_id": "synthetic-grounded-clinical-facts-v1",
+    "source_hash": "sha256:a6c6c639c05a783fcee608959014c09b12fb0fbb1c755ccc8a3c0c483743e88a",
+    "gold_fact_count": 6,
+    "current": {
+      "precision": 0.6,
+      "recall": 0.5,
+      "f1": 0.5454545454545454,
+      "true_positive": 3,
+      "false_positive": 2,
+      "false_negative": 3,
+      "verified_count": 5,
+      "alignment_counts": {
+        "exact": 5,
+        "ambiguous": 0,
+        "fuzzy": 0,
+        "unaligned": 0,
+        "source_drift": 0
+      },
+      "wall_time_ms": 1,
+      "model_calls": 0
+    },
+    "candidate": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "true_positive": 6,
+      "false_positive": 0,
+      "false_negative": 0,
+      "verified_count": 6,
+      "alignment_counts": {
+        "exact": 6,
+        "ambiguous": 0,
+        "fuzzy": 0,
+        "unaligned": 0,
+        "source_drift": 0
+      },
+      "wall_time_ms": 6,
+      "model_calls": 1
+    },
+    "hard_contracts": {
+      "no_non_exact_verified": true,
+      "offset_hash_binding_errors": 0,
+      "absent_span_verified_zero": true,
+      "coverage_claim_is_complete": true,
+      "registry_audit_receipts_present": false,
+      "approved_clinical_gold_receipt_present": false
+    },
+    "candidate_absent_span_status": "review_required",
+    "disagreement_count": 3,
+    "activation_ready": false,
+    "activation_decision": "keep_current",
+    "blocking_reasons": [
+      "synthetic static-model output is a contract test, not approved clinical gold",
+      "real model-registry and audit receipts are required for quality acceptance",
+      "reviewer receipts and real latency/token/cost evidence are not present"
+    ]
+  },
+  "formal_activation_authorized": false
+}

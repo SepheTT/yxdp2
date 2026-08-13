@@ -33,16 +33,20 @@ dependencies = [
   "langgraph>=0.2.0",
   "redis>=5.0.0",
   "PyYAML>=6.0",
-  "mcp[cli]>=1.0.0",
+  # The current MCP server integration uses the 1.x FastMCP import surface.
+  # Keep dependency resolution from silently upgrading to the incompatible 2.x API.
+  "mcp[cli]>=1.0.0,<2.0.0",
   "docker>=7.0.0",
   "PyJWT>=2.8.0",
   "bcrypt>=4.0.0",
   "APScheduler>=3.10.0,<4",
   "jieba>=0.42.1",
   "prometheus-client>=0.20.0",
-  "cryptography>=42.0,<46",
+  "cryptography>=46.0.7,<51",
   "FlagEmbedding==1.4.0",
   "huggingface-hub>=0.23.0",
+  "firecrawl-anydoc==0.1.8",
+  "langextract==1.6.0",
 ]
 
 [project.optional-dependencies]

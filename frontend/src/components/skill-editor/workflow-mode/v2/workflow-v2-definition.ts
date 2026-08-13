@@ -25,10 +25,11 @@ export const DEFAULT_OUTPUT_PORT = "default" as const;
 export const ELSE_OUTPUT_PORT = "else" as const;
 export const CASE_PORT_PREFIX = "case:" as const;
 
-/** The twelve frozen types. The renderer map must cover exactly these. */
+/** The thirteen frozen types. The renderer map must cover exactly these. */
 export const WORKFLOW_V2_NODE_TYPES = [
   "start_input",
   "document_extract",
+  "grounded_structure_extract",
   "knowledge_retrieval",
   "llm",
   "template_transform",
@@ -996,6 +997,8 @@ export function defaultConfigFor(type: WorkflowV2NodeType): Record<string, unkno
       return { fields: [{ key: "question", label: "问题", type: "text", required: true, description: "" }] };
     case "document_extract":
       return { file_ref: null, input_mode: "single" };
+    case "grounded_structure_extract":
+      return { file_ref: null, schema_ref: "clinical_facts_v1", scope: "custom", exact_only: true };
     case "knowledge_retrieval":
       return { query_ref: null, scope_refs: [] };
     case "llm":

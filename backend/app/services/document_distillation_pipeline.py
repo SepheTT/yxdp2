@@ -326,6 +326,9 @@ def _looks_table_like(text: str) -> bool:
 def build_source_packet(manifest: dict[str, Any], parsed: Any) -> tuple[dict[str, Any], dict[str, Any]]:
     if str(parsed.parse_status or "").startswith("failed") or not parsed.pages:
         raise DocumentDistillationError("parse_failed")
+    metadata = parsed.metadata if isinstance(getattr(parsed, "metadata", None), dict) else {}
+    page_semantics = str(metadata.get("page_semantics") or "physical_page")
+    native_packet = metadata.get("native_document_packet") if isinstance(metadata.get("native_document_packet"), dict) else None
     blocks: list[dict[str, Any]] = []
     reconstructed: dict[int, str] = {}
     for page in parsed.pages:
@@ -355,6 +358,7 @@ def build_source_packet(manifest: dict[str, Any], parsed: Any) -> tuple[dict[str
                     "source_doc_id": manifest["source_id"],
                     "source_title": manifest["source_title"],
                     "page_no": page_no,
+                    "page_semantics": page_semantics,
                     "paragraph_id": f"page_{page_no}_segment_{index}",
                     "locator": f"page:{page_no};segment:{index}",
                     "block_kind": block_kind,
@@ -374,6 +378,7 @@ def build_source_packet(manifest: dict[str, Any], parsed: Any) -> tuple[dict[str
         "schema_version": "document_distillation_source_packet/v3c",
         "source_id": manifest["source_id"],
         "source_title": manifest["source_title"],
+        "page_semantics": page_semantics,
         "blocks": blocks,
     }
     report = {
@@ -390,7 +395,8 @@ def build_source_packet(manifest: dict[str, Any], parsed: Any) -> tuple[dict[str
         "packet_to_parse_reconstruction_rate": reconstruction,
         "table_like_text_candidate_count": sum(1 for block in blocks if block["block_kind"] == "table_like_text_candidate"),
         "table_detection_method": "tab_or_markdown_pipe_pattern",
-        "table_structure_proven": False,
+        "table_structure_proven": bool(native_packet),
+        "native_document_packet_schema": str((native_packet or {}).get("schema_version") or ""),
         "representative_hard_shape": "not_measured",
         "pdf_spot_checks": [],
         "raw_pdf_ingestion_proven": False,
@@ -1805,6 +1811,11 @@ def _targeted_candidate_dedupe_key(item: dict[str, Any]) -> str:
     )
     return canonical_hash(
         {
+            "unit_id": (
+                str(item.get("unit_id") or "")
+                if item.get("extraction_engine") == "grounded"
+                else ""
+            ),
             "item_type": str(item.get("item_type") or ""),
             "normalized_statement": statement,
             "evidence_span_ids": evidence_span_ids,
@@ -1854,6 +1865,517 @@ def _targeted_coverage_ledger(
     return ledger
 
 
+def _targeted_grounded_item(
+    *,
+    manifest: dict[str, Any],
+    fact: Any,
+    blocks_by_id: dict[str, dict[str, Any]],
+    structure_node_id: str,
+    unit_id: str,
+) -> dict[str, Any]:
+    source_record_id = f"{fact.fact_id}:{unit_id}"
+    item_type = "evidence_summary"
+    stable_key, item_id = workbench.build_item_ids(
+        str(manifest.get("source_authority") or manifest["source_id"]),
+        str(manifest["source_id"]),
+        source_record_id,
+        item_type,
+    )
+    primary_block_id = str(fact.source_refs[0].locator.unit_id)
+    primary_block = blocks_by_id[primary_block_id]
+    refs: list[dict[str, Any]] = []
+    for grounded_ref in fact.source_refs:
+        locator = grounded_ref.locator
+        block = blocks_by_id.get(str(locator.unit_id))
+        if not block:
+            raise DocumentDistillationError("grounded_source_block_missing")
+        original_ref = block.get("source_ref") if isinstance(block.get("source_ref"), dict) else {}
+        evidence_span_id = "espan_" + hashlib.sha256(
+            f"{block['block_id']}|{grounded_ref.raw_start_offset}|{grounded_ref.raw_end_offset}|{grounded_ref.quote_hash}".encode()
+        ).hexdigest()[:24]
+        refs.append(
+            {
+                "doc_id": manifest["source_id"],
+                "doc_title": manifest["source_title"],
+                "source_chunk_id": block["block_id"],
+                "page_no": locator.page_no,
+                "page_semantics": locator.page_semantics,
+                "section": str(block.get("role_hint") or "文档内容"),
+                "paragraph_id": str(block.get("paragraph_id") or block["block_id"]),
+                "source_type": str(original_ref.get("source_type") or locator.locator_space),
+                "source_role": str(block.get("source_role") or block.get("role_hint") or "other"),
+                "structure_node_id": structure_node_id,
+                "parse_run_id": locator.parse_run_id or manifest.get("parse_run_id"),
+                "document_ir_hash": locator.document_ir_hash or manifest.get("source_document_ir_hash"),
+                "document_block_id": block.get("parent_page_block_id") or block.get("block_id"),
+                "structural_path": locator.structural_path,
+                "table_id": original_ref.get("table_id"),
+                "row_id": original_ref.get("row_id"),
+                "row_index": original_ref.get("row_index"),
+                "cell_ids": original_ref.get("cell_ids") or [],
+                "cell_header_paths": original_ref.get("cell_header_paths") or {},
+                "caption_id": original_ref.get("caption_id"),
+                "footnote_id": original_ref.get("footnote_id"),
+                "bbox": original_ref.get("bbox"),
+                "retrieval_score": 1.0,
+                "owner_type": item_type,
+                "owner_id": source_record_id,
+                "quote_text": grounded_ref.quote_text,
+                "quote_hash": grounded_ref.quote_hash,
+                "raw_start_offset": grounded_ref.raw_start_offset,
+                "raw_end_offset": grounded_ref.raw_end_offset,
+                "normalized_match_hash": grounded_ref.normalized_match_hash,
+                "evidence_span_id": evidence_span_id,
+                "alignment_status": fact.alignment_status,
+                "extractor": "grounded",
+            }
+        )
+    value = dict(fact.value)
+    claim_text = str(value.pop("text", "") or "").strip()
+    return {
+        "item_id": item_id,
+        "stable_item_key": stable_key,
+        "source_id": manifest["source_id"],
+        "source_doc_type": manifest["source_doc_type"],
+        "source_record_id": source_record_id,
+        "unit_id": unit_id,
+        "structure_node_id": structure_node_id,
+        "source_role": str(primary_block.get("source_role") or primary_block.get("role_hint") or "other"),
+        "item_type": item_type,
+        "claim_text": claim_text,
+        "subject": {key: value[key] for key in ("name", "item") if key in value},
+        "normalized_payload": {"fact_type": fact.fact_type, **value},
+        "table_knowledge_type": None,
+        "condition_expression": {},
+        "required_facts": [],
+        "source_refs": refs,
+        "max_execution_class": "support_only",
+        "usage_tags": ["source_rag_only"],
+        "proposed_outlets": ["source_rag_only"],
+        "confidence": "high",
+        "extraction_notes": "原文精确校验通过，等待人工审核。",
+        "extraction_engine": "grounded",
+        "alignment_status": fact.alignment_status,
+        "grounded_fact_id": fact.fact_id,
+        "artifact_status": "draft",
+        "review_status": "pending",
+        "single_document_real_run": True,
+        "cross_document_generality": False,
+        "raw_pdf_ingestion_proven": False,
+    }
+
+
+def _run_targeted_grounded_distillation_sync(run_dir: Path) -> dict[str, Any]:
+    from app.services.grounded_extraction import extract_grounded_fact_set
+    from app.services.grounded_extraction.schemas import SourceLocator, SourceUnit
+
+    manifest = load_manifest(run_dir)
+    structural_packet, structure_map = load_structure_artifacts(run_dir)
+    scope = json.loads((run_dir / "scope_contract.json").read_text(encoding="utf-8"))
+    unit_manifest = json.loads((run_dir / "unit_manifest.json").read_text(encoding="utf-8"))
+    blocks_by_id = {
+        str(block["block_id"]): block
+        for block in structural_packet.get("blocks") or []
+        if isinstance(block, dict) and block.get("block_id")
+    }
+    block_targets: dict[str, list[tuple[str, str]]] = {}
+    for unit_stub in unit_manifest.get("units") or []:
+        node_id = str(unit_stub.get("structure_node_id") or "")
+        unit_id = str(unit_stub.get("unit_id") or "")
+        for block_id in unit_stub.get("evidence_block_ids") or []:
+            block_key = str(block_id)
+            target = (node_id, unit_id)
+            if target not in block_targets.setdefault(block_key, []):
+                block_targets[block_key].append(target)
+    state = _load_targeted_unit_state(run_dir, manifest)
+    state_units = state.setdefault("units", {})
+    completed_unit_ids: set[str] = set()
+    failed_unit_ids: set[str] = set()
+    runnable_unit_ids: set[str] = set()
+    preserved_items: list[dict[str, Any]] = []
+    preserved_receipts: list[dict[str, Any]] = []
+    for unit_stub in unit_manifest.get("units") or []:
+        hydrated = _hydrate_targeted_unit(unit_stub, blocks_by_id)
+        unit_id = str(unit_stub.get("unit_id") or "")
+        input_hash = _targeted_unit_input_hash(manifest, scope, hydrated)
+        record = state_units.get(unit_id)
+        if record and record.get("input_hash") != input_hash:
+            raise DocumentDistillationError("targeted_unit_state_stale")
+        status = str((record or {}).get("status") or "pending")
+        if status in {"completed_with_items", "completed_no_relevant_content"}:
+            candidate_path = _targeted_unit_dir(run_dir, unit_id) / "candidate_items.json"
+            if not candidate_path.is_file():
+                raise DocumentDistillationError("targeted_unit_artifact_missing")
+            candidates = json.loads(candidate_path.read_text(encoding="utf-8"))
+            if canonical_hash(candidates) != record.get("candidate_items_hash"):
+                raise DocumentDistillationError("targeted_unit_artifact_drift")
+            preserved_items.extend(candidates.get("items") or [])
+            preserved_receipts.extend(record.get("receipt_records") or [])
+            completed_unit_ids.add(unit_id)
+        elif status == "failed":
+            failed_unit_ids.add(unit_id)
+        else:
+            runnable_unit_ids.add(unit_id)
+    source_units: list[SourceUnit] = []
+    for block_id in sorted(block_targets):
+        if not ({unit_id for _, unit_id in block_targets[block_id]} & runnable_unit_ids):
+            continue
+        block = blocks_by_id.get(block_id)
+        if not block:
+            continue
+        text = str(block.get("text") or "")
+        if not text:
+            continue
+        text_hash = str(block.get("text_hash") or sha256_uri(text))
+        page_semantics = str(block.get("page_semantics") or (block.get("source_ref") or {}).get("page_semantics") or "physical_page")
+        if page_semantics not in {"physical_page", "logical_partition"}:
+            page_semantics = "physical_page"
+        source_units.append(
+            SourceUnit(
+                unit_id=block_id,
+                text=text,
+                text_hash=text_hash,
+                locator=SourceLocator(
+                    locator_space="document_ir_block",
+                    source_id=str(manifest["source_id"]),
+                    source_version=str(manifest.get("source_document_ir_hash") or manifest.get("document_ir_hash") or ""),
+                    unit_id=block_id,
+                    source_text_hash=text_hash,
+                    page_no=block.get("page_no"),
+                    page_semantics=page_semantics,
+                    structural_path=block.get("structural_path") or (block.get("source_ref") or {}).get("structural_path"),
+                    parse_run_id=str(manifest.get("source_parse_run_id") or manifest.get("parse_run_id") or "") or None,
+                    document_ir_hash=str(manifest.get("source_document_ir_hash") or manifest.get("document_ir_hash") or "") or None,
+                ),
+            )
+        )
+    if not source_units and not completed_unit_ids and not failed_unit_ids:
+        raise DocumentDistillationError("targeted_scope_empty")
+
+    _set_targeted_manifest_status(run_dir, manifest, "running")
+    write_state(
+        run_dir,
+        stage="distilling",
+        status="running",
+        completed_units=0,
+        total_units=len(source_units),
+        progress_percent=20,
+    )
+    objective = str(scope.get("objective_text") or manifest.get("objective_text") or "").strip()
+    prompt_description = (
+        "Extract only statements relevant to this objective: " + objective + "\n"
+        "Use exactly one class from recommendation, condition, exception, medication, lab, diagnosis, custom. "
+        "The extraction text must be the shortest complete verbatim span. Put only explicitly stated fields in attributes. "
+        "Never infer, summarize, or join text across source units."
+    )
+    maximum_calls = max(1, len(unit_manifest.get("units") or []) * 2)
+    fact_set = None
+    if source_units:
+        fact_set = extract_grounded_fact_set(
+            source_units=source_units,
+            source_scope={
+                "kind": "document_targeted_derivation",
+                "run_id": run_dir.name,
+                "source_id": manifest["source_id"],
+                "document_ir_hash": manifest.get("source_document_ir_hash"),
+                "objective_hash": manifest.get("objective_hash"),
+            },
+            task_name=DOCUMENT_DISTILLATION_EXTRACT_TASK,
+            source_context={
+                "source_kind": "document_distillation",
+                "source_id": run_dir.name,
+                "run_id": run_dir.name,
+                "stage": "targeted_grounded_distilling",
+            },
+            engine="langextract",
+            mode="batch",
+            max_model_calls_override=maximum_calls,
+            prompt_description_override=prompt_description,
+        )
+    expected_model = manifest.get("registry_snapshot", {}).get("distiller") or {}
+    new_receipts = (
+        list(fact_set.extractor.model_registry_snapshot.get("receipts") or [])
+        if fact_set is not None
+        else []
+    )
+    if any(
+        str(receipt.get("provider_id") or "") != str(expected_model.get("provider_id") or "")
+        or str(receipt.get("model_id") or "") != str(expected_model.get("model_id") or "")
+        for receipt in new_receipts
+    ):
+        raise DocumentDistillationError("targeted_model_route_drift")
+
+    prior_grounded_payload: dict[str, Any] = {}
+    prior_grounded_path = run_dir / "grounded_fact_set.json"
+    if prior_grounded_path.is_file():
+        loaded = json.loads(prior_grounded_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            prior_grounded_payload = loaded
+    completed_block_ids = {
+        block_id
+        for block_id, targets in block_targets.items()
+        if {unit_id for _, unit_id in targets} & completed_unit_ids
+    }
+    preserved_facts = [
+        fact
+        for fact in prior_grounded_payload.get("facts") or []
+        if isinstance(fact, dict)
+        and fact.get("source_refs")
+        and all(
+            str((ref.get("locator") or {}).get("unit_id") or "") in completed_block_ids
+            for ref in fact.get("source_refs") or []
+            if isinstance(ref, dict)
+        )
+    ]
+    new_payload = fact_set.model_dump(mode="json") if fact_set is not None else {}
+    receipts = [*preserved_receipts, *new_receipts]
+    all_block_ids = set(block_targets)
+    failed_block_ids = {
+        block_id
+        for block_id, targets in block_targets.items()
+        if targets and {unit_id for _, unit_id in targets} <= failed_unit_ids
+    }
+    unresolved = [
+        value
+        for value in prior_grounded_payload.get("unresolved") or []
+        if isinstance(value, dict) and str(value.get("unit_id") or "") in failed_block_ids
+    ]
+    unresolved.extend(new_payload.get("unresolved") or [])
+    eligible_chars = sum(
+        len(str(blocks_by_id.get(block_id, {}).get("text") or ""))
+        for block_id in all_block_ids
+    )
+    new_failed_block_ids = {
+        str(value.get("unit_id") or "")
+        for value in new_payload.get("unresolved") or []
+        if isinstance(value, dict) and str(value.get("unit_id") or "") in all_block_ids
+    }
+    new_processed_block_ids = {
+        unit.unit_id for unit in source_units if unit.unit_id not in new_failed_block_ids
+    }
+    processed_block_ids = completed_block_ids | new_processed_block_ids
+    failed_block_ids = (failed_block_ids | new_failed_block_ids) - processed_block_ids
+    processed_units = len(processed_block_ids)
+    failed_units = len(failed_block_ids)
+    complete = failed_units == 0 and processed_units == len(all_block_ids)
+    extractor_payload = dict(new_payload.get("extractor") or prior_grounded_payload.get("extractor") or {})
+    extractor_payload["model_registry_snapshot"] = {
+        "receipts": receipts,
+        "model_call_count": len(receipts),
+    }
+    grounded_payload = {
+        "schema_version": "grounded_fact_set/v1",
+        "source_scope": new_payload.get("source_scope") or prior_grounded_payload.get("source_scope") or {
+            "kind": "document_targeted_derivation",
+            "run_id": run_dir.name,
+            "source_id": manifest["source_id"],
+        },
+        "extractor": extractor_payload,
+        "coverage": {
+            "eligible_units": len(all_block_ids),
+            "processed_units": processed_units,
+            "failed_units": failed_units,
+            "eligible_chars": eligible_chars,
+            "processed_chars": sum(
+                len(str(blocks_by_id.get(block_id, {}).get("text") or ""))
+                for block_id in processed_block_ids
+            ),
+            "complete": complete,
+        },
+        "facts": list(
+            {
+                canonical_hash(fact): fact
+                for fact in [*preserved_facts, *(new_payload.get("facts") or [])]
+                if isinstance(fact, dict)
+            }.values()
+        ),
+        "unresolved": unresolved,
+        "warnings": [] if complete else [{"code": "coverage_incomplete"}],
+    }
+    _atomic_write_json(run_dir / "grounded_fact_set.json", grounded_payload)
+
+    verified_facts = (
+        [fact for fact in fact_set.facts if fact.status == "verified" and fact.source_refs]
+        if fact_set is not None
+        else []
+    )
+    all_items: list[dict[str, Any]] = list(preserved_items)
+    for fact in verified_facts:
+        source_block_id = str(fact.source_refs[0].locator.unit_id)
+        block = blocks_by_id.get(source_block_id)
+        if not block:
+            continue
+        targets = [
+            (node_id, unit_id)
+            for node_id, unit_id in block_targets.get(source_block_id, [])
+            if unit_id in runnable_unit_ids
+        ]
+        if not targets:
+            targets = (block_targets.get(source_block_id) or [("", source_block_id)])[:1]
+        for structure_node_id, unit_id in targets:
+            all_items.append(
+                _targeted_grounded_item(
+                    manifest=manifest,
+                    fact=fact,
+                    blocks_by_id=blocks_by_id,
+                    structure_node_id=structure_node_id,
+                    unit_id=unit_id,
+                )
+            )
+    deduped: dict[str, dict[str, Any]] = {}
+    for item in all_items:
+        deduped.setdefault(_targeted_candidate_dedupe_key(item), item)
+    all_items = list(deduped.values())
+
+    unresolved_ids = {
+        str(value.get("unit_id") or "")
+        for value in (fact_set.unresolved if fact_set is not None else [])
+        if isinstance(value, dict)
+    }
+    items_by_node: dict[str, list[dict[str, Any]]] = {}
+    for item in all_items:
+        items_by_node.setdefault(str(item.get("structure_node_id") or ""), []).append(item)
+    receipts_by_block: dict[str, list[dict[str, Any]]] = {}
+    for receipt in receipts:
+        receipts_by_block.setdefault(str(receipt.get("unit_id") or ""), []).append(receipt)
+    for unit_stub in unit_manifest.get("units") or []:
+        hydrated = _hydrate_targeted_unit(unit_stub, blocks_by_id)
+        unit_id = str(unit_stub.get("unit_id") or "")
+        node_id = str(unit_stub.get("structure_node_id") or "")
+        evidence_ids = {str(value) for value in unit_stub.get("evidence_block_ids") or []}
+        existing_record = state_units.get(unit_id)
+        existing_status = str((existing_record or {}).get("status") or "pending")
+        if existing_status in {"completed_with_items", "completed_no_relevant_content", "failed"}:
+            continue
+        failed_ids = sorted(evidence_ids & unresolved_ids)
+        unit_items = [
+            item
+            for item in items_by_node.get(node_id, [])
+            if str(item.get("unit_id") or "") == unit_id
+            and str(item.get("source_refs", [{}])[0].get("source_chunk_id") or "") in evidence_ids
+        ]
+        unit_receipts = [receipt for block_id in evidence_ids for receipt in receipts_by_block.get(block_id, [])]
+        candidate_path = _targeted_unit_dir(run_dir, unit_id) / "candidate_items.json"
+        candidates = {"items": unit_items}
+        _atomic_write_json(candidate_path, candidates)
+        state_units[unit_id] = {
+            "unit_id": unit_id,
+            "structure_node_id": node_id,
+            "input_hash": _targeted_unit_input_hash(manifest, scope, hydrated),
+            "status": "failed" if failed_ids else "completed_with_items" if unit_items else "completed_no_relevant_content",
+            "normal_receipt_hash": "",
+            "repair_receipt_hash": "",
+            "normal_receipt_path": "",
+            "repair_receipt_path": "",
+            "call_count": len(unit_receipts),
+            "candidate_item_ids": [str(item["item_id"]) for item in unit_items],
+            "candidate_items_path": str(candidate_path.relative_to(run_dir)),
+            "candidate_items_hash": canonical_hash(candidates),
+            "receipt_records": unit_receipts,
+            "error_code": "grounded_extraction_unit_failed" if failed_ids else "",
+            "failed_source_unit_ids": failed_ids,
+        }
+    _write_targeted_unit_state(run_dir, state)
+
+    node_units: dict[str, list[dict[str, Any]]] = {}
+    for unit_stub in unit_manifest.get("units") or []:
+        node_units.setdefault(str(unit_stub.get("structure_node_id") or ""), []).append(
+            state_units.get(str(unit_stub.get("unit_id") or ""), {})
+        )
+    node_results = {}
+    for node_id, records in node_units.items():
+        failed_records = [record for record in records if record.get("status") == "failed"]
+        unit_receipts = [
+            receipt
+            for record in records
+            for receipt in record.get("receipt_records") or []
+            if isinstance(receipt, dict)
+        ]
+        node_results[node_id] = {
+            "model_call_ids": [
+                str(value.get("audit_call_id") or "")
+                for value in unit_receipts
+                if value.get("audit_call_id")
+            ],
+            "continuation_count": 0,
+            "coverage_blocked": bool(failed_records),
+            "reason": "targeted_unit_failed" if failed_records else "",
+            "completed_no_relevant_content": bool(records) and all(
+                record.get("status") == "completed_no_relevant_content"
+                for record in records
+            ),
+        }
+
+    ledger = _targeted_coverage_ledger(structure_map, scope, all_items, node_results)
+    ledger["grounded_extraction"] = {
+        "coverage": grounded_payload.get("coverage"),
+        "fact_count": len(grounded_payload["facts"]),
+        "verified_fact_count": sum(1 for fact in grounded_payload["facts"] if fact.get("status") == "verified"),
+        "review_required_fact_count": sum(1 for fact in grounded_payload["facts"] if fact.get("status") == "review_required"),
+        "extractor": "grounded",
+    }
+    ledger["coverage_hash"] = canonical_hash({key: value for key, value in ledger.items() if key != "coverage_hash"})
+    _atomic_write_json(run_dir / "coverage_ledger.json", ledger)
+    ordered_receipts = sorted(receipts, key=lambda value: (str(value.get("unit_id") or ""), str(value.get("audit_call_id") or "")))
+    aggregate_receipt = {
+        "schema_version": "document_distillation_aggregate_receipt/targeted-grounded-v1",
+        "artifact_kind": "derived_scope_aggregate",
+        "artifact_mode": SCOPE_ARTIFACT_MODE,
+        "scope_hash": scope["scope_hash"],
+        "coverage_hash": ledger["coverage_hash"],
+        "distillation_session_id": f"dds_{uuid.uuid4().hex}",
+        "distillation_output_hash": canonical_hash({"items": all_items, "receipts": ordered_receipts}),
+        "unit_call_set_hash": canonical_hash(ordered_receipts),
+        "resolved_distiller_identities": sorted({f"{value.get('provider_id')}:{value.get('model_id')}" for value in ordered_receipts}),
+        "unit_provenance": ordered_receipts,
+        "unit_count": len(source_units),
+        "model_call_count": len(ordered_receipts),
+        "extraction_engine": "grounded",
+        "created_at": utc_now(),
+    }
+    aggregate_artifact = {
+        "schema_version": "document_distillation_aggregate_artifact/targeted-grounded-v1",
+        "artifact_kind": "derived_scope_aggregate",
+        "artifact_mode": SCOPE_ARTIFACT_MODE,
+        "source_id": manifest["source_id"],
+        "scope_hash": scope["scope_hash"],
+        "coverage_hash": ledger["coverage_hash"],
+        "extraction_engine": "grounded",
+        "items": sorted(all_items, key=lambda item: (str(item.get("structure_node_id") or ""), str(item.get("item_id") or ""))),
+    }
+    _atomic_write_json(run_dir / "aggregate_artifact.json", aggregate_artifact)
+    _atomic_write_json(run_dir / "aggregate_receipt.json", aggregate_receipt)
+    _write_common_artifacts(run_dir, manifest, aggregate_artifact["items"], aggregate_receipt)
+    manifest = load_manifest(run_dir)
+    if not ledger["review_ready"]:
+        _set_targeted_manifest_status(run_dir, manifest, "partially_failed")
+        write_state(
+            run_dir,
+            stage="coverage_blocked",
+            status="blocked",
+            completed_units=grounded_payload["coverage"]["processed_units"],
+            total_units=grounded_payload["coverage"]["eligible_units"],
+            progress_percent=65,
+            stage_output_hash=ledger["coverage_hash"],
+            error_code="targeted_units_incomplete",
+            retryable=True,
+        )
+        return {"item_count": len(all_items), "review_ready": False, "coverage": ledger["metrics"], **aggregate_receipt}
+    _set_targeted_manifest_status(run_dir, manifest, "review_pending")
+    write_state(
+        run_dir,
+        stage="awaiting_human_review",
+        status="waiting",
+        completed_units=grounded_payload["coverage"]["processed_units"],
+        total_units=grounded_payload["coverage"]["eligible_units"],
+        progress_percent=70,
+        stage_output_hash=aggregate_receipt["distillation_output_hash"],
+        error_code="",
+        retryable=False,
+    )
+    return {"item_count": len(all_items), "review_ready": True, "coverage": ledger["metrics"], **aggregate_receipt}
+
+
 def _set_targeted_manifest_status(run_dir: Path, manifest: dict[str, Any], status: str) -> None:
     manifest["targeted_status"] = status
     manifest["targeted_status_updated_at"] = utc_now()
@@ -1866,9 +2388,6 @@ def _run_targeted_distillation_sync(
     call_fn: Callable[..., tuple[dict[str, Any], ChatCompletionReceipt]],
 ) -> dict[str, Any]:
     manifest = load_manifest(run_dir)
-    structural_packet, structure_map = load_structure_artifacts(run_dir)
-    scope = json.loads((run_dir / "scope_contract.json").read_text(encoding="utf-8"))
-    unit_manifest = json.loads((run_dir / "unit_manifest.json").read_text(encoding="utf-8"))
     distiller, reviewer, snapshots = resolve_attempt_targets(manifest)
     if reviewer is not None:
         raise DocumentDistillationError("targeted_reviewer_model_forbidden")
@@ -1880,6 +2399,11 @@ def _run_targeted_distillation_sync(
     ).casefold()
     if is_forbidden_model(model_identity):
         raise DocumentDistillationError("targeted_model_forbidden")
+    if str(manifest.get("extraction_engine") or "current") == "langextract":
+        return _run_targeted_grounded_distillation_sync(run_dir)
+    structural_packet, structure_map = load_structure_artifacts(run_dir)
+    scope = json.loads((run_dir / "scope_contract.json").read_text(encoding="utf-8"))
+    unit_manifest = json.loads((run_dir / "unit_manifest.json").read_text(encoding="utf-8"))
 
     prompt = _load_prompt(ROOT / manifest["prompt_path"])
     blocks_by_id = {
@@ -3857,6 +4381,8 @@ def review_items_summary(run_dir: Path) -> list[dict[str, Any]]:
             "candidate_hash": candidate_item_hash(item),
             "source_refs_hash": canonical_hash(item.get("source_refs") or []),
             "decision": decisions_by_id.get(item["item_id"]),
+            "extraction_engine": str(item.get("extraction_engine") or "current"),
+            "alignment_status": str(item.get("alignment_status") or ""),
             "group_label": str(
                 (item.get("normalized_payload") or {}).get("clinical_question")
                 or (item.get("normalized_payload") or {}).get("recommendation_label")
@@ -3894,4 +4420,6 @@ def protected_item_detail(run_dir: Path, item_id: str) -> dict[str, Any]:
         "condition_expression": item.get("condition_expression") or {},
         "required_facts": item.get("required_facts") or [],
         "source_refs": item.get("source_refs") or [],
+        "extraction_engine": str(item.get("extraction_engine") or "current"),
+        "alignment_status": str(item.get("alignment_status") or ""),
     }

@@ -48,6 +48,83 @@ def _parsed(structured: dict) -> SimpleNamespace:
 
 
 class DocumentDistillationIrServiceTests(unittest.TestCase):
+    def test_native_document_packet_projects_structure_without_mineru_impersonation(self):
+        packet = {
+            "schema_version": "native_document_packet/v1",
+            "parser_backend": "anydoc/0.1.8",
+            "page_semantics": "logical_partition",
+            "units": [
+                {
+                    "unit_id": "native-body",
+                    "structural_path": "/blocks/0",
+                    "kind": "paragraph",
+                    "logical_partition": 1,
+                    "order_index": 1,
+                    "text": "阿司匹林 100 mg",
+                    "text_hash": "sha256:body",
+                    "emits_text": True,
+                    "serialized_char_start": 0,
+                    "serialized_char_end": 13,
+                },
+                {
+                    "unit_id": "native-cell-1",
+                    "structural_path": "/blocks/1/cells/0/0",
+                    "kind": "table_cell",
+                    "logical_partition": 1,
+                    "order_index": 3,
+                    "text": "药物",
+                    "text_hash": "sha256:cell1",
+                    "emits_text": True,
+                    "serialized_char_start": 15,
+                    "serialized_char_end": 17,
+                },
+                {
+                    "unit_id": "native-cell-2",
+                    "structural_path": "/blocks/1/cells/0/1",
+                    "kind": "table_cell",
+                    "logical_partition": 1,
+                    "order_index": 4,
+                    "text": "剂量",
+                    "text_hash": "sha256:cell2",
+                    "emits_text": True,
+                    "serialized_char_start": 18,
+                    "serialized_char_end": 20,
+                },
+            ],
+            "tables": [
+                {
+                    "table_path": "/blocks/1",
+                    "logical_partition": 1,
+                    "header_rows": 1,
+                    "kind": "data",
+                    "structure_status": "structured",
+                    "grid": [[
+                        {"slot": "origin", "cell_path": "/blocks/1/cells/0/0", "rowspan": 1, "colspan": 1},
+                        {"slot": "origin", "cell_path": "/blocks/1/cells/0/1", "rowspan": 1, "colspan": 1},
+                    ]],
+                    "cells": [],
+                }
+            ],
+        }
+        parsed = SimpleNamespace(
+            parse_sources=["anydoc"],
+            metadata={"native_document_packet": packet, "page_semantics": "logical_partition"},
+        )
+        ir = ir_service.build_document_ir(
+            manifest={**_manifest(), "parse_strategy": "fast"},
+            source_packet={**_packet(), "page_semantics": "logical_partition"},
+            parsed=parsed,
+        )
+        self.assertEqual(ir["page_semantics"], "logical_partition")
+        self.assertEqual(ir["parser_backend"], "anydoc/0.1.8")
+        self.assertEqual([block["text"] for block in ir["blocks"]], ["阿司匹林 100 mg"])
+        self.assertEqual(ir["metrics"]["structured_table_count"], 1)
+        self.assertEqual(len(ir["table_cells"]), 2)
+        self.assertEqual(ir["tables"][0]["parser"], "anydoc/0.1.8")
+        scope_packet = ir_service.build_scope_source_packet(ir)
+        self.assertEqual(scope_packet["page_semantics"], "logical_partition")
+        self.assertTrue(all(block.get("source_ref", {}).get("page_semantics") == "logical_partition" for block in scope_packet["blocks"]))
+
     def test_selective_vlm_ocr_keeps_flat_blocks_from_non_ocr_pages(self):
         structured = {
             "schema_version": "mineru_structured_content/v1",

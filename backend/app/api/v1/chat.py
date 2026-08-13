@@ -2248,6 +2248,12 @@ async def _handle_pinned_skill_turn(
         result = _skill_result_holder["result"]
 
         tool_result_data = build_skill_tool_result(skill["skill_name"], result)
+        from app.services.grounded_extraction.chat_projection import (
+            project_grounded_fact_sets_to_chat_answer,
+        )
+        grounded_chat_answer = project_grounded_fact_sets_to_chat_answer(
+            tool_result_data.get("grounded_fact_sets") or []
+        )
 
         # Phase 1: JOB path session_artifacts bridge — always on (no feature flag).
         try:
@@ -2289,12 +2295,21 @@ async def _handle_pinned_skill_turn(
         duration_ms = int((_time.time() - t0) * 1000)
         summary = str(tool_result_data.get("output") or "技能执行完成。")[:2000]
         with get_conn() as conn:
-            append_message(
+            assistant = append_message(
                 conn, session_id, "assistant", summary,
                 duration_ms=duration_ms,
+                artifact_json=(
+                    json.dumps({"document_grounded_answer": grounded_chat_answer}, ensure_ascii=False)
+                    if grounded_chat_answer is not None
+                    else None
+                ),
             )
 
         yield format_text_delta(summary)
+        if grounded_chat_answer is not None:
+            yield format_data_part(
+                [{"type": "document-grounded-answer", **grounded_chat_answer, "message_id": assistant["message_id"]}]
+            )
         yield format_finish(finish_reason="stop")
 
     except Exception as exc:
@@ -3518,6 +3533,13 @@ async def _handle_default_agent_turn(
                     )
 
         tool_result_data = build_skill_tool_result("Default Agent", result)
+        from app.services.grounded_extraction.chat_projection import (
+            grounded_fact_sets_from_run_result,
+            project_grounded_fact_sets_to_chat_answer,
+        )
+        grounded_chat_answer = project_grounded_fact_sets_to_chat_answer(
+            grounded_fact_sets_from_run_result(result)
+        )
         if isinstance(result.get("trace"), dict):
             # build_skill_tool_result keeps the user-facing payload compact.
             # Default Agent KB grounding receipts still need the mechanical
@@ -3759,12 +3781,21 @@ async def _handle_default_agent_turn(
         duration_ms = int((_time.time() - t0) * 1000)
         summary = str(projected_answer.get("assistant_text") or "Agent 执行完成。")
         with get_conn() as conn:
-            append_message(
+            assistant = append_message(
                 conn, session_id, "assistant", summary,
                 duration_ms=duration_ms,
+                artifact_json=(
+                    json.dumps({"document_grounded_answer": grounded_chat_answer}, ensure_ascii=False)
+                    if grounded_chat_answer is not None
+                    else None
+                ),
             )
 
         yield format_text_delta(summary)
+        if grounded_chat_answer is not None:
+            yield format_data_part(
+                [{"type": "document-grounded-answer", **grounded_chat_answer, "message_id": assistant["message_id"]}]
+            )
         yield format_finish(
             finish_reason=("error" if run_status.strip().lower() in {"failed", "error"} else "stop")
         )
@@ -4041,8 +4072,13 @@ def _document_interaction_error(exc: ValueError) -> HTTPException:
         "document_grounded_answer_required",
         "document_source_hash_mismatch",
         "document_source_identity_mismatch",
+        "source_unavailable",
     }:
         return HTTPException(status_code=409, detail=code)
+    if code in {"document_source_access_denied", "ARTIFACT_ACCESS_DENIED"}:
+        return HTTPException(status_code=403, detail="document_source_access_denied")
+    if code == "ARTIFACT_RUN_NOT_FOUND":
+        return HTTPException(status_code=404, detail="document_source_not_found")
     return HTTPException(status_code=400, detail=code)
 
 
@@ -4089,7 +4125,7 @@ def api_get_document_answer_source(
     source_key: str,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> dict[str, Any]:
-    if not re.fullmatch(r"(?:approved|raw)_[0-9a-f]{32}", source_key):
+    if not re.fullmatch(r"(?:approved|raw|runtime)_[0-9a-f]{32}", source_key):
         raise HTTPException(status_code=400, detail="document_source_key_invalid")
     with get_conn() as conn:
         session = _require_session_access(
@@ -4101,9 +4137,10 @@ def api_get_document_answer_source(
         # Exactly one of the two shapes owns this session. A document-set
         # session validates its whole pinned set before any source lookup, so
         # a source key can never broaden the pinned scope.
+        is_runtime_source = source_key.startswith("runtime_")
         context = _document_context(session)
         set_context = _document_set_context(session)
-        if not context and not set_context:
+        if not is_runtime_source and not context and not set_context:
             raise HTTPException(status_code=409, detail="document_context_required")
         from app.services.document_distillation_lifecycle_service import (
             validate_document_set_context,
@@ -4112,7 +4149,11 @@ def api_get_document_answer_source(
         )
 
         try:
-            if set_context:
+            if is_runtime_source:
+                document_contexts = []
+                run_dir = None
+                lookup_run_id = ""
+            elif set_context:
                 validate_document_set_context(conn, set_context)
                 document_contexts = [
                     document
@@ -4140,6 +4181,8 @@ def api_get_document_answer_source(
                 run_dir=run_dir,
                 source_run_id=lookup_run_id,
                 document_contexts=document_contexts,
+                user_id=current_user.user_id,
+                role=str(current_user.role or ""),
             )
         except ValueError as exc:
             if str(exc) == "document_version_superseded":

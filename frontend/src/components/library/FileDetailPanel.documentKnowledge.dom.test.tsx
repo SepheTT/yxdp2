@@ -275,6 +275,32 @@ async function run() {
     cleanup();
   }
 
+  // The structural parser is reported as product capability, never as an
+  // upstream package or internal alias.
+  {
+    const view = await mount(
+      makeFile({
+        source_channel: "library_upload",
+        doc_id: "kb-structure-1",
+        document_structure_summary: {
+          status: "ready",
+          page_semantics: "logical_partition",
+          block_count: 8,
+          table_count: 2,
+          table_cell_count: 18,
+          warning_count: 1,
+        },
+      }),
+      NO_KNOWLEDGE,
+    );
+    const summary = view.getByTestId("document-structure-summary");
+    assert.match(summary.textContent || "", /文件解析/);
+    assert.match(summary.textContent || "", /8 个内容块 · 2 张表格 · 18 个单元格/);
+    assert.match(summary.textContent || "", /文档 \/ 逻辑分区/);
+    assert.doesNotMatch(summary.textContent || "", /LangExtract|AnyDoc|\bLEX\b|\bADX\b/i);
+    cleanup();
+  }
+
   // ── a plain library file with no index yet keeps every generic signal ──
   //
   // Hiding those signals is scoped to 文档知识 source files; for an ordinary

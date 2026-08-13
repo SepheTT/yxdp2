@@ -1579,6 +1579,40 @@ def _v_document_extract(validator, node, spec, config, scope) -> dict[str, Outpu
     return {}
 
 
+def _v_grounded_structure_extract(validator, node, spec, config, scope) -> dict[str, OutputField]:
+    node_id = str(node.get("id"))
+    actual = validator.value_ref_type(
+        config.get("file_ref"),
+        scope=scope,
+        owner_node_id=node_id,
+        field="file_ref",
+    )
+    validator.expect_type(actual, TYPE_FILE, node_id=node_id, field="file_ref")
+    schema_ref = str(config.get("schema_ref") or "").strip()
+    if not schema_ref or len(schema_ref) > 200:
+        validator.fail(
+            "workflow_grounded_extraction_invalid",
+            "结构化事实抽取需要一个已保存的 schema_ref",
+            node_id=node_id,
+            field="schema_ref",
+        )
+    if config.get("scope") not in {"medication", "lab", "diagnosis", "guideline", "custom"}:
+        validator.fail(
+            "workflow_grounded_extraction_invalid",
+            "结构化事实抽取 scope 不受支持",
+            node_id=node_id,
+            field="scope",
+        )
+    if config.get("exact_only") is not True:
+        validator.fail(
+            "workflow_grounded_extraction_invalid",
+            "生产抽取固定要求 exact_only=true",
+            node_id=node_id,
+            field="exact_only",
+        )
+    return _static_outputs(spec)
+
+
 def _v_knowledge_retrieval(validator, node, spec, config, scope) -> dict[str, OutputField]:
     node_id = str(node.get("id"))
     query_type = validator.value_ref_type(config.get("query_ref"), scope=scope, owner_node_id=node_id, field="query_ref")
@@ -2224,6 +2258,7 @@ def _v_output(validator, node, spec, config, scope) -> dict[str, OutputField]:
 _NODE_VALIDATORS = {
     "start_input": _v_start_input,
     "document_extract": _v_document_extract,
+    "grounded_structure_extract": _v_grounded_structure_extract,
     "knowledge_retrieval": _v_knowledge_retrieval,
     "llm": _v_llm,
     "template_transform": _v_template_transform,

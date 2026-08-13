@@ -998,6 +998,31 @@ def get_file(
     row = refresh_storage_status_for_rows(conn, [row])[0]
     _attach_latest_ingest_request_fields(conn, [row])
     item = _serialize_library_file_row(row, include_probe=False)
+    active_parse_run_id = str(row.get("active_parse_run_id") or "").strip()
+    if active_parse_run_id:
+        try:
+            from app.services.document_ir_repository_service import load_document_ir
+
+            document_ir = load_document_ir(conn, active_parse_run_id).get("document_ir") or {}
+            metrics = document_ir.get("metrics") if isinstance(document_ir.get("metrics"), dict) else {}
+            item["document_structure_summary"] = {
+                "status": "ready",
+                "page_semantics": str(document_ir.get("page_semantics") or "physical_page"),
+                "block_count": int(metrics.get("block_count") or 0),
+                "table_count": int(metrics.get("table_count") or 0),
+                "table_cell_count": int(metrics.get("table_cell_count") or 0),
+                "warning_count": len(item.get("ingest_warning_codes") or []),
+            }
+        except Exception as exc:  # noqa: BLE001 - detail stays usable; structure status fails closed
+            logger.warning("library_file_structure_summary_unavailable file_id=%s error=%s", file_id, type(exc).__name__)
+            item["document_structure_summary"] = {
+                "status": "unavailable",
+                "page_semantics": None,
+                "block_count": 0,
+                "table_count": 0,
+                "table_cell_count": 0,
+                "warning_count": len(item.get("ingest_warning_codes") or []),
+            }
     # The detail response hydrates over the list row on the client, so omitting
     # this would drop the knowledge state the list had already resolved — and the
     # panel would fall back to offering 问答 on a document that cannot answer.

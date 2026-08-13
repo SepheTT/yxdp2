@@ -22,7 +22,7 @@ CONTENT_RELEASE_CHECKSUM_PATH="${CONTENT_RELEASE_CHECKSUM_PATH:-}"
 
 # Version of this prepare script; recorded in DEPLOYMENT_MANIFEST.json as
 # generated_by_script_version. Bump when the delivery layout changes.
-PREPARE_SCRIPT_VERSION="prepare_hospital_offline_delivery/v5"
+PREPARE_SCRIPT_VERSION="prepare_hospital_offline_delivery/v6"
 SEED_FORMAT_VERSION="runtime-seed/v1"
 
 log() { printf '[prepare-offline] %s\n' "$*" >&2; }
@@ -171,6 +171,11 @@ RERANKER_ENABLED=false
 # administrator still has to save the knowledge-document OCR policy before a
 # version can become searchable, so this does not authorize OCR by itself.
 DOCUMENT_IR_UNIFIED_INGEST_MODE=active
+# The structured native parser and evidence-grounded extractor ship dormant.
+# Their activation is independent and requires the acceptance receipts recorded
+# in DEPLOYMENT_MANIFEST.json; package installation alone never enables them.
+NON_PDF_PARSER_BACKEND=legacy
+GROUNDED_EXTRACTION_ENGINE=current
 
 # OCR, recommended for closed hospital network: self-hosted MinerU pipeline.
 VLM_OCR_ENABLED=true
@@ -548,6 +553,29 @@ manifest = {
         if content_release_name
         else None
     ),
+    "grounded_document_capability": {
+        "schema_version": "grounded_document_capability_delivery/v1",
+        "requires_python": ">=3.10",
+        "packages": {
+            "firecrawl-anydoc": "0.1.8",
+            "langextract": "1.6.0",
+        },
+        "feature_defaults": {
+            "NON_PDF_PARSER_BACKEND": "legacy",
+            "GROUNDED_EXTRACTION_ENGINE": "current",
+        },
+        "activation_status": "disabled_pending_acceptance",
+        "release_gate_receipts_required": [
+            "resolved_dependency_bom",
+            "cyclonedx_sbom",
+            "artifact_sha256",
+            "pip_audit",
+            "rust_cargo_audit_or_upstream_source_unavailable_receipt",
+            "trivy_backend_image_scan",
+            "linux_offline_docx_parse_smoke",
+            "registry_disabled_grounded_extraction_fail_closed_smoke",
+        ],
+    },
     "deployment_profile": deployment_profile,
     # Legacy compatibility: required external ids only. Optional skills live
     # only in deployment_profile.external_skills.

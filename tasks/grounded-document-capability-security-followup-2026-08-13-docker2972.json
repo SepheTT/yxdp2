@@ -1,0 +1,41 @@
+{
+  "schema_version": "grounded_document_capability_security_followup/v2",
+  "generated_at": "2026-08-13T03:28:00Z",
+  "contains_phi": false,
+  "activation_status": "blocked",
+  "defaults": {
+    "NON_PDF_PARSER_BACKEND": "legacy",
+    "GROUNDED_EXTRACTION_ENGINE": "current"
+  },
+  "image": {
+    "tag": "yxdp2-grounded-review:security-fix-29.7.2",
+    "digest": "sha256:2b354d483f6840404b82951f1ed66796971d926afdca5d3e7f75a2ff8829d19b",
+    "platform": "linux/arm64",
+    "size_bytes": 3523357365,
+    "docker_cli": "29.7.2",
+    "cryptography": "50.0.0",
+    "network_none_imports": "passed",
+    "trivy": {
+      "version": "0.66.0",
+      "scanners": ["vuln"],
+      "critical": 7,
+      "high": 26,
+      "medium": 79,
+      "low": 98,
+      "unknown": 29
+    }
+  },
+  "same_method_previous_image": {
+    "tag": "yxdp2-grounded-review:security-fix",
+    "critical": 7,
+    "high": 33,
+    "medium": 74,
+    "low": 68,
+    "unknown": 29
+  },
+  "disposition": {
+    "critical_high_gate": "blocked",
+    "reason": "7 Critical and 26 High remain; 3 Critical and 7 High have a scanner-reported fixed version, while the remainder have no fixed version in the scanned database",
+    "next_required_action": "remove or formally accept the remaining findings before activation"
+  }
+}

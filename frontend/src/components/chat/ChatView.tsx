@@ -406,6 +406,17 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     || models.find((m) => m.default)?.id
     || models[0]?.id
     || "";
+  const groundedExtractionSkill = useMemo(
+    () => skills.find((skill) => (
+      skill.status === "published"
+      && (
+        skill.capability_family === "grounded_structure_extract"
+        || skill.output_object_types?.includes("grounded_fact_set/v1")
+        || skill.tags?.some((tag) => ["grounded-structure-extract", "结构化事实抽取"].includes(String(tag)))
+      )
+    )) || null,
+    [skills],
+  );
 
   const {
     messages,
@@ -1210,9 +1221,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     const msgArtifactPreviews = msgToolCallIds.length > 0
                       ? Object.fromEntries(msgToolCallIds.filter((id: string) => artifactPreviewByToolCallId[id]).map((id: string) => [id, artifactPreviewByToolCallId[id]]))
                       : undefined;
-                    const persistedDocumentAnswer = documentMode
-                      ? documentAnswerEnvelopeFromMessage(message)
-                      : null;
+                    const persistedDocumentAnswer = documentAnswerEnvelopeFromMessage(message);
                     const documentAnswerEnvelope = persistedDocumentAnswer || liveDocumentAnswers[message.id] || null;
                     // Persisted history wins over the live data part: after a
                     // refresh both describe the same row, and the DB copy is the
@@ -1367,6 +1376,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               documentInputPlaceholder={documentInteractionMode === "multi_document_qa" ? "询问所选文档中的内容..." : "询问这份文档中的内容..."}
               allowDocumentPicker={allowDocumentPicker}
               onOpenDocumentPicker={onOpenDocumentPicker}
+              groundedExtractionSkill={groundedExtractionSkill}
             />
           )}
         </div>
@@ -1904,7 +1914,7 @@ export const MessageBubble = React.memo(function MessageBubble({
                 : "px-1 py-1",
             )}
       >
-        {!isUser && documentMode && documentAnswerEnvelope ? (
+        {!isUser && documentAnswerEnvelope ? (
           <div
             data-assistant-primary-surface="true"
             data-assistant-primary-kind="grounded_answer"
@@ -1912,8 +1922,8 @@ export const MessageBubble = React.memo(function MessageBubble({
             <DocumentGroundedAnswerCard
               sessionId={sessionId}
               envelope={documentAnswerEnvelope}
-              feedbackEnabled={documentFeedbackEnabled}
-              allowFullSource={documentFeedbackEnabled}
+              feedbackEnabled={documentFeedbackEnabled && documentAnswerEnvelope.answer.contract_version !== "grounded_fact_set/v1"}
+              allowFullSource={documentFeedbackEnabled || documentAnswerEnvelope.answer.contract_version === "grounded_fact_set/v1"}
               feedbackCaseHrefBase={documentFeedbackHrefBase}
             />
             {fallbackHiddenPinnedRunDownloads.length > 0 ? (

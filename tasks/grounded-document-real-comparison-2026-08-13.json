@@ -1,0 +1,680 @@
+{
+  "schema_version": "grounded_document_real_comparison/v1",
+  "generated_at": "2026-08-12T17:53:22.012875+00:00",
+  "source_mode": "deidentified_repo_phase0_fixtures",
+  "model_route": "document_distillation_extract",
+  "config_version": 23,
+  "default_switches_unchanged": {
+    "non_pdf_parser_backend": "legacy",
+    "grounded_extraction_engine": "current"
+  },
+  "cases": [
+    {
+      "case_key": "case-a",
+      "parser": {
+        "case_key": "case-a",
+        "source_file_sha256": "sha256:454dae80db785d7a0582c7b8e1bec4c3b2fb3a8707c41c9784fddf3fe16ec245",
+        "legacy": {
+          "status": "success_docx_native",
+          "text_length": 13339,
+          "text_hash": "sha256:19632aeeb0a37395a6afe50e62853c0fa4da2f2c4d02c84d9e1d510f9b3f1243",
+          "sources": [
+            "docx_native"
+          ],
+          "block_count": 1,
+          "table_count": 0,
+          "cell_count": 0,
+          "warning_count": 0
+        },
+        "candidate": {
+          "status": "success",
+          "text_length": 13786,
+          "text_hash": "sha256:e6cd20f198486ddbb2ee4255e4a3f69ed6f9d76a1b32ddb6ec6ac88460a9fbb7",
+          "sources": [
+            "anydoc"
+          ],
+          "block_count": 373,
+          "table_count": 0,
+          "cell_count": 0,
+          "warning_count": 0
+        },
+        "document_ir": {
+          "ir_hash": "sha256:29636dfa735e13568fb233c78f31c106eacb83791a1b02c0578aec07dcb4acb4",
+          "block_count": 332,
+          "table_count": 0,
+          "cell_count": 0,
+          "page_semantics": "logical_partition",
+          "locator_roundtrip_rate": 1.0,
+          "source_unit_count": 332
+        }
+      },
+      "selected_units": [
+        {
+          "unit_id": "nunit_7006cf8198da67ca0891d965",
+          "text_hash": "sha256:6b4f196cf1a2a944a1d916a05b0c101b4509b3f7e5216ab1da9475e8fc4c66ae",
+          "structural_path": "/blocks/213/items/0",
+          "char_count": 35
+        },
+        {
+          "unit_id": "nunit_27166d4fdd9d84c51ec00b39",
+          "text_hash": "sha256:4c87b4b11b9183934786d28f66d6906b3e250814f488a709cb09e91523df770f",
+          "structural_path": "/blocks/213/items/1",
+          "char_count": 47
+        },
+        {
+          "unit_id": "nunit_5c7d1dde95336dcf90979c19",
+          "text_hash": "sha256:e6e4cb8e0caf5c9099427018ef5908bda0abd5b54c0c5ab787c6aa98945e5640",
+          "structural_path": "/blocks/213/items/2",
+          "char_count": 27
+        },
+        {
+          "unit_id": "nunit_69e92ad220b2094abc4c9ed1",
+          "text_hash": "sha256:89bc76d60dda1c8d2d7d6ed15f4a7f3eb88ff6cf7d889216b64e9b27b0a8cd00",
+          "structural_path": "/blocks/213/items/3",
+          "char_count": 27
+        },
+        {
+          "unit_id": "nunit_48892036a351e180f2391969",
+          "text_hash": "sha256:818e08782781094469df79f5d653e7665d952851f1d46a0a3cb4a06b7c24eeb1",
+          "structural_path": "/blocks/156",
+          "char_count": 292
+        }
+      ],
+      "selected_unit_count": 5,
+      "results": {
+        "current": {
+          "status": "completed",
+          "coverage": {
+            "eligible_units": 5,
+            "processed_units": 5,
+            "failed_units": 0,
+            "eligible_chars": 428,
+            "processed_chars": 428,
+            "complete": true
+          },
+          "summary": {
+            "fact_count": 6,
+            "verified_count": 6,
+            "review_required_count": 0,
+            "status_counts": {
+              "verified": 6
+            },
+            "alignment_counts": {
+              "exact": 6
+            },
+            "verified_fact_types": {
+              "medication": 6
+            },
+            "verified_canonical_medications": [
+              "依折麦布",
+              "瑞舒伐他汀"
+            ],
+            "verified_fact_hashes": [
+              "sha256:c4b80506391c3c8b405c2bc45007519bca7401c909852ebc9be1a575f7807644",
+              "sha256:b29a4b364b251a9032f067da0e379b4134cb294312cde5953df62caedd964872",
+              "sha256:7f6a4f60d767788c8a5d9bbbd53353f7f785e6b596cd1ea2c29d1af0033af6d8",
+              "sha256:94579e08ab6da662a3845151930f5121daf9d06ae21999c3407ff049c1e3742c",
+              "sha256:95307e39c17f27581f32d70bd3bf8c01d0816bfef4340c7d2e8d14302aa85f16",
+              "sha256:cb00375c407fdff54961b51518799cb043ba1c4da34edee5bc8a972022362036"
+            ]
+          },
+          "unresolved_count": 0,
+          "warning_codes": [],
+          "receipt_count": 0,
+          "receipt_model_ids": []
+        },
+        "langextract": {
+          "status": "completed",
+          "coverage": {
+            "eligible_units": 5,
+            "processed_units": 5,
+            "failed_units": 0,
+            "eligible_chars": 428,
+            "processed_chars": 428,
+            "complete": true
+          },
+          "summary": {
+            "fact_count": 8,
+            "verified_count": 8,
+            "review_required_count": 0,
+            "status_counts": {
+              "verified": 8
+            },
+            "alignment_counts": {
+              "exact": 8
+            },
+            "verified_fact_types": {
+              "medication": 4,
+              "recommendation": 2,
+              "condition": 1,
+              "diagnosis": 1
+            },
+            "verified_canonical_medications": [
+              "依折麦布",
+              "氯吡格雷",
+              "瑞舒伐他汀",
+              "阿司匹林"
+            ],
+            "verified_fact_hashes": [
+              "sha256:b48a2622ff285eab9608c4552a77c2256d4862b2c0c4a01f84103e638778d545",
+              "sha256:c6e4d2f04d83e9d8ce407375fbf78ae68c6778446e25f0fe58cbb83a086f7db3",
+              "sha256:81d25d0786cd8d45b85f0d50797213554e2d6570e75ca2cef502bd761dfa317a",
+              "sha256:428a72bd1bf18b19908d5949d10f96ff5d363aa71c178b32bbfbb40bd07ab861",
+              "sha256:35861b1e5a8c2142a30937454e95b5f1afc34211f703485c969e5b1c266554d0",
+              "sha256:63c38628ce0b46db50f10eac065f0574698ffd577dff2d2b8dd4d8f82f180a18",
+              "sha256:aedd3f005da0a937ff4d60cd0000423ff2b9fb0af33d80c310f4b1b200a8d781",
+              "sha256:195a790f2ea6ddb5f85d4a90dd2a029fa5ccf48fcc9d270c802cbbacdffa7855"
+            ]
+          },
+          "unresolved_count": 0,
+          "warning_codes": [],
+          "receipt_count": 5,
+          "receipt_model_ids": [
+            "llmm_20c2c065f6864a4aa8fc458d74c25c53"
+          ]
+        }
+      },
+      "target_coverage": [
+        {
+          "kind": "medication",
+          "name": "阿司匹林",
+          "source_present": true,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 2,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "medication",
+          "name": "氯吡格雷",
+          "source_present": true,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "medication",
+          "name": "瑞舒伐他汀",
+          "source_present": true,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 1,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 2,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "medication",
+          "name": "依折麦布",
+          "source_present": true,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 1,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 2,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "diagnosis",
+          "name": "短暂性脑缺血发作",
+          "source_present": true,
+          "required_attribute_count": 0,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 0
+          },
+          "langextract": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 0
+          }
+        }
+      ],
+      "metrics": {
+        "source_present_target_count": 5,
+        "current_target_recall": 0.4,
+        "langextract_target_recall": 0.8,
+        "current_attribute_field_match_rate": 0.16666666666666666,
+        "langextract_attribute_field_match_rate": 0.5
+      }
+    },
+    {
+      "case_key": "case-b",
+      "parser": {
+        "case_key": "case-b",
+        "source_file_sha256": "sha256:adf0d85eefb4b3b081221d321ac56a3bb35fc34b129f303a9e8ee786323d0aaa",
+        "legacy": {
+          "status": "success_docx_native",
+          "text_length": 18428,
+          "text_hash": "sha256:ce68a57d186f82ce67e17df75c5bd6d996eb3a0bcde20b0d45255e2ec0ee7bfc",
+          "sources": [
+            "docx_native"
+          ],
+          "block_count": 1,
+          "table_count": 0,
+          "cell_count": 0,
+          "warning_count": 0
+        },
+        "candidate": {
+          "status": "success",
+          "text_length": 19013,
+          "text_hash": "sha256:b652669f4f3fe284c52f6af1ef6071fbec2defa71d1a5d35208a4493109906b4",
+          "sources": [
+            "anydoc"
+          ],
+          "block_count": 448,
+          "table_count": 0,
+          "cell_count": 0,
+          "warning_count": 0
+        },
+        "document_ir": {
+          "ir_hash": "sha256:58a850d6b2d7057ed9ea1050a225df4f7e1330ff50ca59243e335667b0d69a83",
+          "block_count": 418,
+          "table_count": 0,
+          "cell_count": 0,
+          "page_semantics": "logical_partition",
+          "locator_roundtrip_rate": 1.0,
+          "source_unit_count": 418
+        }
+      },
+      "selected_units": [
+        {
+          "unit_id": "nunit_580aa6e416315ac908709e72",
+          "text_hash": "sha256:04e4467390188fdbbe73b5d781ebe5eaa4cd5679aa9007f0cf94fd57b4b4dcde",
+          "structural_path": "/blocks/311",
+          "char_count": 54
+        },
+        {
+          "unit_id": "nunit_2f06b21f9ed08d5d755f05c2",
+          "text_hash": "sha256:e0628a712bb68951795068a58093ff93b887185385b128293b3cc68d2503111b",
+          "structural_path": "/blocks/312",
+          "char_count": 60
+        },
+        {
+          "unit_id": "nunit_82555d0eec8a8f03ef0cbf35",
+          "text_hash": "sha256:0500617c708310a035321699bd3905ad5f166623a98c935252fd1560dbf64df8",
+          "structural_path": "/blocks/322",
+          "char_count": 52
+        },
+        {
+          "unit_id": "nunit_734df1e4cd633629c6cf4970",
+          "text_hash": "sha256:0193916168ad7657ef7a690ccba9591695a744ceab02153fdea0ece447311364",
+          "structural_path": "/blocks/313",
+          "char_count": 68
+        },
+        {
+          "unit_id": "nunit_080f4ab08a792e7c3ecd5196",
+          "text_hash": "sha256:e3c4b41f0de47bbd843a28cf500e78aa5de3907325c7b17dd22816b335d7204c",
+          "structural_path": "/blocks/385",
+          "char_count": 78
+        },
+        {
+          "unit_id": "nunit_e4cef81e2487e415be28298d",
+          "text_hash": "sha256:7c452688239f95e0737b009155e94dbd36c89acf18e859645218dd6ca32d84ce",
+          "structural_path": "/blocks/327",
+          "char_count": 70
+        }
+      ],
+      "selected_unit_count": 6,
+      "results": {
+        "current": {
+          "status": "completed",
+          "coverage": {
+            "eligible_units": 6,
+            "processed_units": 6,
+            "failed_units": 0,
+            "eligible_chars": 382,
+            "processed_chars": 382,
+            "complete": true
+          },
+          "summary": {
+            "fact_count": 0,
+            "verified_count": 0,
+            "review_required_count": 0,
+            "status_counts": {},
+            "alignment_counts": {},
+            "verified_fact_types": {},
+            "verified_canonical_medications": [],
+            "verified_fact_hashes": []
+          },
+          "unresolved_count": 0,
+          "warning_codes": [],
+          "receipt_count": 0,
+          "receipt_model_ids": []
+        },
+        "langextract": {
+          "status": "completed",
+          "coverage": {
+            "eligible_units": 6,
+            "processed_units": 6,
+            "failed_units": 0,
+            "eligible_chars": 382,
+            "processed_chars": 382,
+            "complete": true
+          },
+          "summary": {
+            "fact_count": 6,
+            "verified_count": 6,
+            "review_required_count": 0,
+            "status_counts": {
+              "verified": 6
+            },
+            "alignment_counts": {
+              "exact": 6
+            },
+            "verified_fact_types": {
+              "medication": 6
+            },
+            "verified_canonical_medications": [
+              "依洛尤单抗",
+              "兰索拉唑",
+              "替罗非班",
+              "氯吡格雷",
+              "瑞舒伐他汀",
+              "阿司匹林"
+            ],
+            "verified_fact_hashes": [
+              "sha256:b2e6184c8b5c7e692607c0f561be37a8c87de301d024f710ba0e929a17022ff0",
+              "sha256:2d22d261a6c7d036cb8d4215bbca3d52d71131742db3406c88a1fe4c8effab56",
+              "sha256:739f30001413f0833b7dfdab5c8fd49c8f1b84090eda489a663771084a25e1fe",
+              "sha256:d7bd37e0bb786e4f181c59729f9547e77534bb7f2c2673ad711d87fe6ebadeb1",
+              "sha256:c1f3765cf11cdb6b0ba6817ed40bde72be541e190b89110a62fb2f78202ab9e9",
+              "sha256:0b9d69afbb7dba40bfa9c534ae5dcf5595bce32553b2172bb7ca8d78f0e09c26"
+            ]
+          },
+          "unresolved_count": 0,
+          "warning_codes": [],
+          "receipt_count": 6,
+          "receipt_model_ids": [
+            "llmm_20c2c065f6864a4aa8fc458d74c25c53"
+          ]
+        }
+      },
+      "target_coverage": [
+        {
+          "kind": "medication",
+          "name": "阿司匹林",
+          "source_present": true,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 2,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "medication",
+          "name": "氯吡格雷",
+          "source_present": true,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 1,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "medication",
+          "name": "瑞舒伐他汀",
+          "source_present": true,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 2,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "medication",
+          "name": "依洛尤单抗",
+          "source_present": true,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 2,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "medication",
+          "name": "兰索拉唑",
+          "source_present": true,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 2,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "medication",
+          "name": "替罗非班",
+          "source_present": true,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": true,
+            "verified_fact_count": 1,
+            "attribute_matches": 2,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "medication",
+          "name": "艾司奥美拉唑",
+          "source_present": false,
+          "required_attribute_count": 3,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          },
+          "langextract": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 3
+          }
+        },
+        {
+          "kind": "diagnosis",
+          "name": "颈内动脉狭窄脑梗死（急性期）",
+          "source_present": false,
+          "required_attribute_count": 0,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 0
+          },
+          "langextract": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 0
+          }
+        },
+        {
+          "kind": "diagnosis",
+          "name": "左侧颈内动脉闭塞",
+          "source_present": false,
+          "required_attribute_count": 0,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 0
+          },
+          "langextract": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 0
+          }
+        },
+        {
+          "kind": "lab",
+          "name": "潜血",
+          "source_present": false,
+          "required_attribute_count": 0,
+          "current": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 0
+          },
+          "langextract": {
+            "verified_hit": false,
+            "verified_fact_count": 0,
+            "attribute_matches": 0,
+            "attribute_total": 0
+          }
+        }
+      ],
+      "metrics": {
+        "source_present_target_count": 6,
+        "current_target_recall": 0.0,
+        "langextract_target_recall": 1.0,
+        "current_attribute_field_match_rate": 0.0,
+        "langextract_attribute_field_match_rate": 0.6111111111111112
+      }
+    }
+  ],
+  "guideline_probe": {
+    "source_file_sha256": "sha256:ab59e8f42ffdf0d5a4f6830bb915659a82f1edc62571b77db7e454a07a5fa67b",
+    "parser": {
+      "status": "success",
+      "text_length": 26247,
+      "text_hash": "sha256:22ab2309888b54c9cc6bad37a57bf6139c89bbcafa9a28237d879c50e091bf8d",
+      "sources": [
+        "anydoc"
+      ],
+      "block_count": 698,
+      "table_count": 0,
+      "cell_count": 0,
+      "warning_count": 0
+    },
+    "document_ir": {
+      "ir_hash": "sha256:c39f0d801540cea96a30efe7db042a22a30154f457a2628794129dbd39777c4c",
+      "source_unit_count": 697
+    },
+    "selected_unit_count": 3,
+    "candidate": {
+      "status": "completed",
+      "coverage": {
+        "eligible_units": 3,
+        "processed_units": 3,
+        "failed_units": 0,
+        "eligible_chars": 258,
+        "processed_chars": 258,
+        "complete": true
+      },
+      "summary": {
+        "fact_count": 0,
+        "verified_count": 0,
+        "review_required_count": 0,
+        "status_counts": {},
+        "alignment_counts": {},
+        "verified_fact_types": {},
+        "verified_canonical_medications": [],
+        "verified_fact_hashes": []
+      },
+      "unresolved_count": 0,
+      "warning_codes": [],
+      "receipt_count": 3,
+      "receipt_model_ids": [
+        "llmm_20c2c065f6864a4aa8fc458d74c25c53"
+      ]
+    },
+    "current_engine": {
+      "status": "failed",
+      "error": {
+        "type": "GroundedExtractionError",
+        "code": "grounded_extraction_engine_scope_unsupported"
+      }
+    }
+  },
+  "activation_decision": "not_ready",
+  "activation_reasons": [
+    "Phase-0 gold files are provisional seed artifacts, not final clinical expert sign-off",
+    "comparison is bounded to selected source units, not full-document production coverage",
+    "new capability defaults remain legacy/current"
+  ]
+}

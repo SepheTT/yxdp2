@@ -687,6 +687,45 @@ function StructuredFactsTab({ runId, summary }: { runId: string; summary: CasePr
           <EmptyState title="暂无结构化事实" />
         ) : (
           <div className="space-y-4">
+            {data.grounded_fact_summary ? (
+              <Card className="gap-0 border-primary/25">
+                <CardHeader className="border-b border-faint py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <CardTitle className="text-sm">证据化患者事实</CardTitle>
+                      <CardDescription>只把已通过原文校验的事实交给后续临床推理；完整事实与原文仅在完整模式中展示。</CardDescription>
+                    </div>
+                    <Badge variant={data.grounded_fact_summary.coverage?.complete ? "success" : "warning"}>
+                      已处理 {data.grounded_fact_summary.coverage?.processed_units ?? 0}/{data.grounded_fact_summary.coverage?.eligible_units ?? 0} 个来源单元
+                    </Badge>
+                  </div>
+                </CardHeader>
+                {mode === "full" && data.grounded_fact_set ? (
+                  <CardContent className="p-0">
+                    <div className="grid grid-cols-[7rem_minmax(0,1fr)_6rem_8rem] bg-secondary px-4 py-2 text-xs font-medium text-muted-foreground">
+                      <span>类型</span><span>结构化事实</span><span>状态</span><span>原文</span>
+                    </div>
+                    {(data.grounded_fact_set.facts || []).map((fact, index) => {
+                      const source = fact.source_refs?.[0];
+                      const page = source?.locator?.page_no;
+                      return (
+                        <div key={fact.fact_id || index} className="grid grid-cols-[7rem_minmax(0,1fr)_6rem_8rem] items-start border-t border-faint px-4 py-2 text-sm">
+                          <span className="text-muted-foreground">{fact.fact_type || "事实"}</span>
+                          <span className="break-words pr-3">{String(fact.value?.text || JSON.stringify(fact.value || {}))}</span>
+                          <span className={fact.status === "verified" ? "text-success-fg" : "text-warning-fg"}>{fact.status === "verified" ? "已验证" : "待复核"}</span>
+                          <span className="text-primary">{source?.locator?.page_semantics === "manual_note" ? "人工备注" : page ? `第 ${page} 页` : "定位待核"}</span>
+                        </div>
+                      );
+                    })}
+                    {!data.grounded_fact_set.facts?.length ? <div className="px-4 py-6 text-center text-sm text-muted-foreground">本次没有形成可审核事实。</div> : null}
+                  </CardContent>
+                ) : (
+                  <CardContent className="px-4 py-3 text-sm text-muted-foreground">
+                    已形成 {data.grounded_fact_summary.fact_count ?? 0} 条候选事实；切换到完整模式可查看获准的原文定位。
+                  </CardContent>
+                )}
+              </Card>
+            ) : null}
             {data.pharmacy_core_summary ? (
               <Card className="gap-0">
                 <CardHeader className="border-b border-faint py-3">

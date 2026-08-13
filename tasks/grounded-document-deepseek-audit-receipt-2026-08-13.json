@@ -1,0 +1,61 @@
+{
+  "schema_version": "grounded_document_deepseek_audit_receipt/v1",
+  "generated_at": "2026-08-13T02:58:18.255874+00:00",
+  "contains_phi": false,
+  "source_mode": "deidentified_repo_phase0_fixtures",
+  "task_name": "grounded_structure_extract",
+  "model_name": "deepseek-v4-flash",
+  "config_version": 23,
+  "registry_route_verified": true,
+  "default_switches_unchanged": {
+    "NON_PDF_PARSER_BACKEND": "legacy",
+    "GROUNDED_EXTRACTION_ENGINE": "current"
+  },
+  "audit": {
+    "source_kind": "document_distillation",
+    "source_ids": [
+      "real-comparison-case-a",
+      "real-comparison-case-b",
+      "real-comparison-guideline"
+    ],
+    "call_count": 16,
+    "successful_status_code_counts": {
+      "200": 16
+    },
+    "failed_call_count": 0
+  },
+  "case_metrics": {
+    "case-a": {
+      "selected_units": 5,
+      "processed_units": 2,
+      "failed_units": 3,
+      "verified_facts": 2,
+      "target_recall": 0.4,
+      "attribute_field_match_rate": 0.3333333333,
+      "coverage_complete": false,
+      "receipt_count": 5
+    },
+    "case-b": {
+      "selected_units": 8,
+      "processed_units": 6,
+      "failed_units": 2,
+      "verified_facts": 6,
+      "target_recall": 0.75,
+      "attribute_field_match_rate": 0.4285714286,
+      "coverage_complete": false,
+      "receipt_count": 8
+    },
+    "guideline": {
+      "candidate_status": "completed",
+      "verified_facts": 0,
+      "receipt_count": 3,
+      "gold_available": false
+    }
+  },
+  "activation_decision": "not_ready",
+  "blocking_reasons": [
+    "Phase-0 gold is provisional and not clinically signed off",
+    "candidate coverage is incomplete on both real fixtures",
+    "formal Linux release and final security disposition are separate gates"
+  ]
+}

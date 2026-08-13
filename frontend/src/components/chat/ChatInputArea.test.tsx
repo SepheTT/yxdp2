@@ -220,6 +220,24 @@ async function main() {
   assert.ok(scannedPdf.getByText("快速读取不足，请上传资料库精确解析"));
   cleanup();
 
+  const groundedSkill: SkillItem = {
+    ...skills[0],
+    skill_id: "skill-grounded",
+    skill_name: "结构化事实抽取",
+    capability_family: "grounded_structure_extract",
+    output_object_types: ["grounded_fact_set/v1"],
+  };
+  const grounded = renderComposer({
+    groundedExtractionSkill: groundedSkill,
+    referencedFiles: [{ file_id: "file-1", original_name: "临床资料.docx" }],
+  });
+  const groundedAction = grounded.getByTestId("grounded-extraction-quick-action");
+  assert.ok(grounded.getByRole("button", { name: "抽取结构化事实" }));
+  assert.doesNotMatch(groundedAction.textContent || "", /LangExtract|AnyDoc|\bLEX\b|\bADX\b/i);
+  fireEvent.click(grounded.getByRole("button", { name: "抽取结构化事实" }));
+  assert.match(calls.prompt.at(-1) || "", /标注可核验的原文位置/);
+  cleanup();
+
   console.log("ChatInputArea tests passed");
 }
 

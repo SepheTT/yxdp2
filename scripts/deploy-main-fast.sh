@@ -81,7 +81,7 @@ Options:
 
 Typical middle-machine usage:
   cd /opt/yxdp2-main.new
-  PYTHON_BIN=python3.9 PREFETCH_RERANKER_MODEL=0 \
+  PYTHON_BIN=python3.10 PREFETCH_RERANKER_MODEL=0 \
     ./scripts/deploy-main-fast.sh --bundle /tmp/yxdp2-origin-main.bundle
 EOF
 }
@@ -150,7 +150,7 @@ pick_python() {
     command -v "$PYTHON_BIN" >/dev/null 2>&1 || die "PYTHON_BIN not found: $PYTHON_BIN"
   else
     local candidate
-    for candidate in python3.12 python3.11 python3.10 python3.9 python3; do
+    for candidate in python3.12 python3.11 python3.10 python3; do
       if command -v "$candidate" >/dev/null 2>&1; then
         PYTHON_BIN="$candidate"
         break
@@ -159,9 +159,9 @@ pick_python() {
   fi
 
   [[ -n "$PYTHON_BIN" ]] || die "missing python3"
-  "$PYTHON_BIN" - <<'PY' || die "Python 3.9+ is required"
+  "$PYTHON_BIN" - <<'PY' || die "Python 3.10+ is required"
 import sys
-raise SystemExit(0 if sys.version_info >= (3, 9) else 1)
+raise SystemExit(0 if sys.version_info >= (3, 10) else 1)
 PY
 }
 

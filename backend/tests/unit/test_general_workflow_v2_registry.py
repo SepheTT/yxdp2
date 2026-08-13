@@ -19,6 +19,7 @@ from app.services.general_workflow_v2_registry import (
 EXPECTED_TYPES = {
     "start_input",
     "document_extract",
+    "grounded_structure_extract",
     "knowledge_retrieval",
     "llm",
     "template_transform",
@@ -33,7 +34,7 @@ EXPECTED_TYPES = {
 
 
 class TestRegistryIsClosed(unittest.TestCase):
-    def test_registry_declares_exactly_the_twelve_frozen_types(self) -> None:
+    def test_registry_declares_exactly_the_thirteen_frozen_types(self) -> None:
         self.assertEqual(set(NODE_SPECS), EXPECTED_TYPES)
 
     def test_every_entry_declares_the_full_contract(self) -> None:
@@ -108,6 +109,11 @@ class TestSideEffectResolution(unittest.TestCase):
             },
         }
         self.assertEqual(resolve_side_effect(node), SIDE_EFFECT_WRITE)
+
+    def test_grounded_extraction_is_forbidden_inside_iteration(self) -> None:
+        from app.services.general_workflow_v2_registry import ITERATION_FORBIDDEN_TYPES
+
+        self.assertIn("grounded_structure_extract", ITERATION_FORBIDDEN_TYPES)
 
     def test_unknown_type_is_treated_as_a_write(self) -> None:
         self.assertEqual(resolve_side_effect({"type": "nope", "config": {}}), SIDE_EFFECT_WRITE)

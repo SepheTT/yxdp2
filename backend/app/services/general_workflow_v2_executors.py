@@ -1,4 +1,4 @@
-"""The twelve ``general_workflow_v2`` node executors (milestone M3).
+"""The thirteen ``general_workflow_v2`` node executors.
 
 Every executor here only calls services that already exist: the file/document
 readers, ``_build_skill_runtime_tools → search_skill_kb``, the general_task LLM
@@ -24,6 +24,7 @@ frozen contract requires:
 from __future__ import annotations
 
 import json
+import hashlib
 import logging
 import re
 import threading
@@ -511,6 +512,289 @@ def _extract_one_document(ctx: ExecutionContext, conn: Any, file_id: str) -> tup
         raise NodeFailure("workflow_document_not_parsed", f"{file_name} 没有可用文本")
     metadata["parse_status"] = "inline"
     return text, metadata
+
+
+# -- 2b. grounded_structure_extract --------------------------------------
+def exec_grounded_structure_extract(
+    ctx: ExecutionContext,
+    node: dict[str, Any],
+    resolver: ValueResolver,
+) -> NodeResult:
+    config = node.get("config") or {}
+    resolved = resolver.resolve(config.get("file_ref"), field_name="file_ref")
+    file_id = str(resolved.value or "")
+    if not file_id:
+        raise NodeFailure("workflow_grounded_extraction_invalid", "请选择一个可读取的文件")
+    if config.get("exact_only") is not True:
+        raise NodeFailure("workflow_grounded_extraction_invalid", "该节点固定要求精确原文校验")
+    ctx.check_budget()
+    with ctx.conn_factory() as conn:
+        source_units, source_scope = _grounded_source_units_for_file(ctx, conn, file_id)
+    scope = str(config.get("scope") or "custom")
+    allowed_fact_types = {
+        "medication": {"medication"},
+        "lab": {"lab"},
+        "diagnosis": {"diagnosis"},
+        "guideline": {"recommendation", "condition", "exception"},
+        "custom": {"medication", "lab", "diagnosis", "recommendation", "condition", "exception", "custom"},
+    }[scope]
+    try:
+        from app.services.grounded_extraction import GroundedExtractionError, extract_grounded_fact_set
+
+        fact_set = extract_grounded_fact_set(
+            source_units=source_units,
+            source_scope={
+                **source_scope,
+                "schema_ref": str(config.get("schema_ref") or ""),
+                "scope": scope,
+            },
+            task_name="grounded_structure_extract",
+            source_context={
+                "source_kind": "general_run",
+                "source_id": ctx.parent_run_id,
+                "run_id": ctx.parent_run_id,
+                "user_id": ctx.user_id,
+                "file_id": file_id,
+            },
+            mode="interactive",
+        )
+    except GroundedExtractionError as exc:
+        code = str(exc)
+        if "budget" in code:
+            raise NodeFailure("workflow_grounded_extraction_budget_exceeded", "文件超出本次结构化抽取预算") from exc
+        if "registry" in code:
+            raise NodeFailure(
+                "workflow_grounded_extraction_unavailable",
+                "结构化事实抽取尚未配置可用模型",
+                retryable=True,
+            ) from exc
+        if "scope_unsupported" in code:
+            raise NodeFailure(
+                "workflow_grounded_extraction_invalid",
+                "当前抽取引擎不支持所选事实范围",
+            ) from exc
+        raise NodeFailure("workflow_grounded_extraction_failed", "结构化事实抽取失败") from exc
+    except (OSError, ValueError, TypeError, RuntimeError) as exc:
+        logger.warning("workflow grounded extraction failed file_id=%s error=%s", file_id, type(exc).__name__)
+        raise NodeFailure("workflow_grounded_extraction_failed", "结构化事实抽取失败") from exc
+
+    scoped_facts = [fact for fact in fact_set.facts if fact.fact_type in allowed_fact_types]
+    verified_facts = [fact for fact in scoped_facts if fact.status == "verified" and fact.source_refs]
+    omitted_facts = [fact for fact in scoped_facts if fact not in verified_facts]
+    # exact_only is an execution contract, not a UI hint. Downstream ports may
+    # contain only facts that passed the exact span verifier. Keep redacted
+    # diagnostics for review without forwarding unverified model text.
+    fact_set.unresolved.extend(
+        {
+            "fact_id": fact.fact_id,
+            "fact_type": fact.fact_type,
+            "reason_code": "exact_verification_required",
+            "alignment_status": fact.alignment_status,
+            "reason_codes": list(fact.reason_codes),
+        }
+        for fact in omitted_facts
+    )
+    fact_set.facts = verified_facts
+    records = [fact.model_dump(mode="json") for fact in verified_facts]
+    source_refs = sorted(
+        {
+            ref.locator.runtime_source_key
+            or ref.locator.unit_id
+            for fact in verified_facts
+            for ref in fact.source_refs
+        }
+    )
+    verified = len(verified_facts)
+    review_required = len(omitted_facts)
+    return NodeResult(
+        outputs={
+            "object": RuntimeValue(value=fact_set.model_dump(mode="json")),
+            "records": RuntimeValue(value=records),
+            "source_refs": RuntimeValue(value=source_refs),
+            "coverage": RuntimeValue(value=fact_set.coverage.model_dump(mode="json")),
+            "unresolved": RuntimeValue(value=list(fact_set.unresolved)),
+        },
+        trace={
+            "scope": scope,
+            "file_count": 1,
+            "eligible_units": fact_set.coverage.eligible_units,
+            "processed_units": fact_set.coverage.processed_units,
+            "verified_fact_count": verified,
+            "review_required_count": review_required,
+            "source_ref_count": len(source_refs),
+            "coverage_complete": fact_set.coverage.complete,
+        },
+    )
+
+
+def _grounded_source_units_for_file(
+    ctx: ExecutionContext,
+    conn: Any,
+    file_id: str,
+) -> tuple[list[Any], dict[str, Any]]:
+    if file_id not in {str(item) for item in ctx.runtime_file_ids}:
+        raise NodeFailure("workflow_grounded_extraction_invalid", "该文件不属于本次运行或不可读")
+    row = next(
+        (item for item in ctx.runtime_files if str(item.get("file_id") or "") == file_id),
+        None,
+    )
+    if row is None:
+        raise NodeFailure("workflow_grounded_extraction_invalid", "该文件在本次运行中不可读")
+    file_record = fetch_one(
+        conn,
+        """SELECT file_id, stored_path, storage_backend, storage_key, original_name,
+                  file_sha256, file_size_bytes
+             FROM files
+            WHERE file_id = %s AND lifecycle_status = 'active'""",
+        (file_id,),
+    )
+    if not file_record:
+        raise NodeFailure("workflow_grounded_extraction_invalid", "该文件在本次运行中不可读")
+    row = {**row, **dict(file_record)}
+    doc = fetch_one(
+        conn,
+        """SELECT doc_id, active_parse_run_id
+             FROM kb_documents
+            WHERE source_file_id = %s AND active_parse_run_id IS NOT NULL
+            ORDER BY status_updated_at DESC NULLS LAST, created_at DESC, doc_id DESC
+            LIMIT 1""",
+        (file_id,),
+    )
+    active_run_id = str((doc or {}).get("active_parse_run_id") or "")
+    if active_run_id:
+        from app.services.document_ir_repository_service import load_document_ir
+        from app.services.grounded_extraction.sources import build_document_ir_source_units
+        from app.services.grounded_extraction.runtime_sources import (
+            normalize_file_sha256,
+            persist_runtime_source_units,
+        )
+
+        loaded = load_document_ir(conn, active_run_id)
+        document_ir = loaded["document_ir"]
+        units = build_document_ir_source_units(document_ir)
+        try:
+            file_sha = normalize_file_sha256(str(row.get("file_sha256") or ""))
+        except ValueError as exc:
+            raise NodeFailure("workflow_grounded_extraction_failed", "文件身份校验失败") from exc
+        parser_version = str(document_ir.get("parser_backend") or "document-ir/v2")
+        for unit in units:
+            unit.locator.file_id = file_id
+            unit.locator.file_sha256 = file_sha
+            unit.locator.run_id = ctx.parent_run_id
+            unit.locator.parser_version = parser_version
+        try:
+            units = persist_runtime_source_units(
+                run_id=ctx.parent_run_id,
+                file_id=file_id,
+                file_sha256=file_sha,
+                parser_version=parser_version,
+                units=units,
+            )
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "workflow document IR source persistence failed run_id=%s file_id=%s error=%s",
+                ctx.parent_run_id,
+                file_id,
+                type(exc).__name__,
+            )
+            raise NodeFailure("workflow_grounded_extraction_failed", "原文凭证保存失败") from exc
+        return units, {
+            "source_kind": "document_ir",
+            "file_id": file_id,
+            "doc_id": str((doc or {}).get("doc_id") or ""),
+            "parse_run_id": active_run_id,
+            "document_ir_hash": document_ir.get("ir_hash"),
+            "parser_backend": parser_version,
+        }
+
+    from app.core.storage import require_local_path
+    from app.parsing.non_pdf_parser import parse_non_pdf_document
+    from app.parsing.pdf_router import parse_pdf_routed
+    from app.parsing.native_document_packet import sha256_uri
+    from app.services.grounded_extraction.schemas import SourceLocator, SourceUnit
+
+    path = require_local_path(row)
+    parsed = (
+        parse_pdf_routed(path, parse_strategy="fast", vlm_page_limit_mode="truncate")
+        if path.suffix.lower() == ".pdf"
+        else parse_non_pdf_document(path)
+    )
+    if parsed.parse_status == "failed" or not parsed.pages:
+        raise NodeFailure("workflow_grounded_extraction_failed", "文件没有可用于抽取的内容")
+    from app.services.grounded_extraction.runtime_sources import (
+        normalize_file_sha256,
+        persist_runtime_source_units,
+    )
+
+    try:
+        file_sha = normalize_file_sha256(str(row.get("file_sha256") or sha256_uri(path.read_bytes())))
+    except ValueError as exc:
+        raise NodeFailure("workflow_grounded_extraction_failed", "文件身份校验失败") from exc
+    parser_version = str(
+        (parsed.metadata or {}).get("parser_backend")
+        or (parsed.parse_sources or [""])[0]
+        or "legacy"
+    )
+    units: list[SourceUnit] = []
+    for index, page in enumerate(parsed.pages, start=1):
+        text = str(page.get("text") or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+        if not text:
+            continue
+        page_no = int(page.get("page_no") or index)
+        text_hash = sha256_uri(text)
+        structural_path = f"/pages/{index - 1}"
+        unit_seed = f"{file_sha}|{structural_path}|{text_hash}"
+        unit_id = "runtime_unit_" + hashlib.sha256((unit_seed + "|unit").encode("utf-8")).hexdigest()[:24]
+        units.append(
+            SourceUnit(
+                unit_id=unit_id,
+                text=text,
+                text_hash=text_hash,
+                locator=SourceLocator(
+                    locator_space="runtime_file_unit",
+                    source_id=ctx.parent_run_id,
+                    source_version=file_sha,
+                    unit_id=unit_id,
+                    source_text_hash=text_hash,
+                    page_no=page_no,
+                    page_semantics=(
+                        "logical_partition"
+                        if str((parsed.metadata or {}).get("page_semantics") or "") == "logical_partition"
+                        else "runtime_unit"
+                    ),
+                    structural_path=structural_path,
+                    file_id=file_id,
+                    file_sha256=file_sha,
+                    run_id=ctx.parent_run_id,
+                    parser_version=parser_version,
+                ),
+            )
+        )
+    if not units:
+        raise NodeFailure("workflow_grounded_extraction_failed", "文件没有可用于抽取的内容")
+    try:
+        units = persist_runtime_source_units(
+            run_id=ctx.parent_run_id,
+            file_id=file_id,
+            file_sha256=file_sha,
+            parser_version=parser_version,
+            units=units,
+        )
+    except (OSError, ValueError) as exc:
+        logger.warning(
+            "workflow runtime source persistence failed run_id=%s file_id=%s error=%s",
+            ctx.parent_run_id,
+            file_id,
+            type(exc).__name__,
+        )
+        raise NodeFailure("workflow_grounded_extraction_failed", "原文凭证保存失败") from exc
+    return units, {
+        "source_kind": "runtime_file",
+        "run_id": ctx.parent_run_id,
+        "file_id": file_id,
+        "file_sha256": file_sha,
+        "parser_backend": parser_version,
+    }
 
 
 # -- 3. knowledge_retrieval ------------------------------------------------
@@ -1585,6 +1869,7 @@ def exec_output(ctx: ExecutionContext, node: dict[str, Any], resolver: ValueReso
 NODE_EXECUTORS: dict[str, Callable[..., NodeResult]] = {
     "start_input": exec_start_input,
     "document_extract": exec_document_extract,
+    "grounded_structure_extract": exec_grounded_structure_extract,
     "knowledge_retrieval": exec_knowledge_retrieval,
     "llm": exec_llm,
     "template_transform": exec_template_transform,

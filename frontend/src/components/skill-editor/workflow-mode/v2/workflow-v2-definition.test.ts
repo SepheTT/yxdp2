@@ -298,7 +298,7 @@ const subCatalog = iterationCatalog(catalog);
 assert.equal(subCatalog.byType.has("iteration"), false, "no nested iteration in the sub-canvas palette");
 assert.equal(subCatalog.byType.has("start_input"), false);
 assert.equal(subCatalog.byType.has("output"), false);
-assert.equal(subCatalog.raw.nodes.length, 9);
+assert.equal(subCatalog.raw.nodes.length, 10);
 assert.equal(canAddIterationBodyNode(body, catalog, "iteration").ok, false);
 assert.equal(canAddIterationBodyNode(body, catalog, "output").ok, false);
 assert.equal(canAddIterationBodyNode(body, catalog, "llm").ok, true);

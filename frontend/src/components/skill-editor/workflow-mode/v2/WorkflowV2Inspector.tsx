@@ -386,6 +386,56 @@ function NodeForm(props: Props) {
         </section>
       );
 
+    case "grounded_structure_extract":
+      return (
+        <section className="space-y-3">
+          <ValueRefField
+            label="文件来源"
+            hint="读取运行时已上传并授权的单个文件。"
+            definition={definition}
+            catalog={catalog}
+            nodeId={node.id}
+            iterationScope={iterationScope}
+            value={config<WorkflowV2ValueRef | null>(node, "file_ref", null)}
+            onChange={(next) => set({ file_ref: next })}
+          />
+          <div className="space-y-1.5">
+            <Label htmlFor="grounded-scope">抽取内容</Label>
+            <select
+              id="grounded-scope"
+              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+              value={config<string>(node, "scope", "custom")}
+              disabled={readOnly}
+              onChange={(event) => set({ scope: event.target.value })}
+            >
+              <option value="medication">用药</option>
+              <option value="lab">检验</option>
+              <option value="diagnosis">诊断</option>
+              <option value="guideline">指南条件与例外</option>
+              <option value="custom">全部已配置字段</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="grounded-schema">事实模板</Label>
+            <Input
+              id="grounded-schema"
+              value={config<string>(node, "schema_ref", "clinical_facts_v1")}
+              disabled={readOnly}
+              onChange={(event) => set({ schema_ref: event.target.value })}
+            />
+            <p className="text-xs text-muted-foreground">仅使用平台已保存的事实模板；运行时不能临时改写。</p>
+          </div>
+          <div className="rounded-md border border-success-border bg-success-bg px-3 py-2 text-xs text-success-fg">
+            仅输出能精确回到原文的事实；模糊、冲突或覆盖不足会进入待复核。
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-center text-xs">
+            <div className="rounded-md border border-border-faint px-2 py-2"><div className="font-medium">1</div><div className="text-muted-foreground">文件上限</div></div>
+            <div className="rounded-md border border-border-faint px-2 py-2"><div className="font-medium">8 万</div><div className="text-muted-foreground">字符上限</div></div>
+            <div className="rounded-md border border-border-faint px-2 py-2"><div className="font-medium">20</div><div className="text-muted-foreground">调用上限</div></div>
+          </div>
+        </section>
+      );
+
     case "knowledge_retrieval":
       return (
         <section className="space-y-3">

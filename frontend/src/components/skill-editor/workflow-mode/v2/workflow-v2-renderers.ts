@@ -12,7 +12,7 @@
 import type { WorkflowV2Catalog, WorkflowV2NodeType } from "./workflow-v2-definition";
 import { WORKFLOW_V2_NODE_TYPES } from "./workflow-v2-definition";
 
-/** Exactly the twelve types this build renders. Adding one is a code change. */
+/** Exactly the thirteen types this build renders. Adding one is a code change. */
 export const WORKFLOW_V2_INSPECTOR_TYPES: readonly WorkflowV2NodeType[] = WORKFLOW_V2_NODE_TYPES;
 
 const INSPECTOR_SET = new Set<string>(WORKFLOW_V2_INSPECTOR_TYPES);
@@ -53,7 +53,7 @@ export type PaletteGroup = {
  *
  * "基础节点" is the set an ordinary user needs for the common 知识问答 shape;
  * everything else stays under "更多节点" so the first screen is not a
- * twelve-item wall. Labels and descriptions always come from the catalog.
+ * long wall. Labels and descriptions always come from the catalog.
  */
 const BASIC_TYPES: WorkflowV2NodeType[] = [
   "start_input",
@@ -66,6 +66,7 @@ const BASIC_TYPES: WorkflowV2NodeType[] = [
 
 const MORE_TYPES: WorkflowV2NodeType[] = [
   "document_extract",
+  "grounded_structure_extract",
   "template_transform",
   "list_operator",
   "merge",

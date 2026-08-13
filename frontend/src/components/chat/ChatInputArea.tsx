@@ -21,6 +21,7 @@ import {
   Paperclip,
   Plus,
   SendHorizontal,
+  ScanSearch,
   Square,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -95,6 +96,7 @@ type ChatInputAreaProps = {
   allowDocumentPicker?: boolean;
   onOpenDocumentPicker?: () => void;
   inputPlaceholder?: string;
+  groundedExtractionSkill?: SkillItem | null;
 };
 
 const ChatInputArea = React.memo(function ChatInputArea({
@@ -126,6 +128,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
   allowDocumentPicker = false,
   onOpenDocumentPicker,
   inputPlaceholder = "输入消息",
+  groundedExtractionSkill = null,
 }: ChatInputAreaProps) {
   const [addOpen, setAddOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -183,6 +186,14 @@ const ChatInputArea = React.memo(function ChatInputArea({
     setAddOpen(false);
     onOpenDocumentPicker?.();
   }, [onOpenDocumentPicker]);
+
+  const requestGroundedExtraction = useCallback(() => {
+    if (!groundedExtractionSkill) return;
+    onSkillSelect(
+      `使用【${groundedExtractionSkill.skill_name}】能力，从当前文件中抽取结构化事实，并为每条事实标注可核验的原文位置。`,
+      groundedExtractionSkill.skill_id,
+    );
+  }, [groundedExtractionSkill, onSkillSelect]);
 
   return (
     <div className="bg-surface px-4 pb-4 pt-2 md:px-6 md:pb-5">
@@ -269,6 +280,16 @@ const ChatInputArea = React.memo(function ChatInputArea({
             />
           </div>
         )}
+
+        {!documentMode && groundedExtractionSkill && (attachedFiles.length > 0 || referencedFiles.length > 0) ? (
+          <div className="mb-2 px-1" data-testid="grounded-extraction-quick-action">
+            <Button type="button" variant="outline" size="sm" disabled={isBusy || hasUploadingFiles} onClick={requestGroundedExtraction}>
+              <ScanSearch className="mr-1.5 size-4" aria-hidden="true" />
+              抽取结构化事实
+            </Button>
+            <span className="ml-2 text-xs text-muted-foreground">仅在点击后运行，不改变普通问答。</span>
+          </div>
+        ) : null}
 
         <form
           onSubmit={onSubmit}

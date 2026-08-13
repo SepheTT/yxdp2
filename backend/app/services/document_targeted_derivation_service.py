@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.database import fetch_all, fetch_one, utc_now_iso
+from app.core.config import get_settings
 from app.core.forbidden_models import is_forbidden_model
 from app.retrieval.pg_qdrant_stack import search_document_source_hybrid
 from app.services import document_distillation_scope as scope_engine
@@ -569,6 +570,9 @@ def create_targeted_derivation(
                 "prompt_path": "backend/app/llm/prompts/tasks/document_distillation_extract.md",
                 "prompt_hash": str(source_manifest.get("prompt_hash") or ""),
                 "artifact_mode": SCOPE_ARTIFACT_MODE,
+                # Frozen per run. Changing the environment later cannot alter
+                # an already prepared derivation's extraction semantics.
+                "extraction_engine": get_settings().grounded_extraction_engine,
             }
         )
         _atomic_write_json(run_dir / "source_manifest.json", manifest)

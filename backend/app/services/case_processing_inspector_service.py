@@ -1145,6 +1145,30 @@ def get_case_processing_structured_facts(
     status = _normalize_status(str(row.get("structured_status") or ""), active_fallback="pending")
     patient_facts = loads_json(row.get("patient_facts_json"), None)
     clinical_facts = loads_json(row.get("clinical_facts_json"), None)
+    grounded_fact_set = (
+        patient_facts.get("grounded_fact_set")
+        if isinstance(patient_facts, dict) and isinstance(patient_facts.get("grounded_fact_set"), dict)
+        else None
+    )
+    grounded_facts = (
+        grounded_fact_set.get("facts")
+        if isinstance(grounded_fact_set, dict) and isinstance(grounded_fact_set.get("facts"), list)
+        else []
+    )
+    grounded_fact_summary = None
+    if grounded_fact_set is not None:
+        status_counts: dict[str, int] = {}
+        for fact in grounded_facts:
+            if not isinstance(fact, dict):
+                continue
+            fact_status = str(fact.get("status") or "unknown")
+            status_counts[fact_status] = status_counts.get(fact_status, 0) + 1
+        grounded_fact_summary = {
+            "schema_version": grounded_fact_set.get("schema_version"),
+            "coverage": grounded_fact_set.get("coverage"),
+            "fact_count": len(grounded_facts),
+            "status_counts": status_counts,
+        }
     payload = {
         "status": status,
         "mode": mode,
@@ -1160,6 +1184,12 @@ def get_case_processing_structured_facts(
         "patient_facts_summary": _safe_json_summary(patient_facts),
         "clinical_facts_summary": _safe_json_summary(clinical_facts),
         "pharmacy_core_summary": _pharmacy_core_summary(patient_facts),
+        "extraction_engine": (
+            str(patient_facts.get("extraction_engine") or "current")
+            if isinstance(patient_facts, dict)
+            else "current"
+        ),
+        "grounded_fact_summary": grounded_fact_summary,
     }
     if full:
         primary_file_id = _primary_case_file_id(conn, case_id=str(row.get("case_id") or run.get("case_id") or ""))
@@ -1176,6 +1206,7 @@ def get_case_processing_structured_facts(
         )
         payload["patient_facts"] = patient_facts
         payload["clinical_facts"] = clinical_facts
+        payload["grounded_fact_set"] = grounded_fact_set
     _log_access(endpoint="structured-facts", run_id=run_id, tab="facts", status="ok", started_at=started, payload=payload)
     return payload
 

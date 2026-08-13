@@ -11,6 +11,7 @@ import {
   Boxes,
   FileOutput,
   FileText,
+  ScanSearch,
   GitBranch,
   GitMerge,
   Globe,
@@ -28,6 +29,7 @@ import type { WorkflowV2NodeType } from "./workflow-v2-definition";
 export const NODE_VISUALS: Record<WorkflowV2NodeType, { icon: LucideIcon; tone: string }> = {
   start_input: { icon: PlayCircle, tone: "border-success-border bg-success-bg text-success-fg" },
   document_extract: { icon: FileText, tone: "border-border-faint bg-secondary text-foreground" },
+  grounded_structure_extract: { icon: ScanSearch, tone: "border-primary/30 bg-primary/5 text-primary" },
   knowledge_retrieval: { icon: BookOpen, tone: "border-success-border bg-success-bg text-success-fg" },
   llm: { icon: Sparkles, tone: "border-primary/30 bg-primary/5 text-primary" },
   template_transform: { icon: Type, tone: "border-border-faint bg-secondary text-foreground" },

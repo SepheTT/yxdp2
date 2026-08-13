@@ -78,6 +78,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -89,10 +90,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -150,6 +153,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -161,10 +165,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -181,6 +187,128 @@
       "type": "document_extract",
       "user_description": "读取上传的文件并取出可用文本。",
       "user_label": "读取文档"
+    },
+    {
+      "category": "document",
+      "config_schema": {
+        "additional_fields": false,
+        "fields": {
+          "exact_only": {
+            "const": true,
+            "kind": "boolean",
+            "required": true
+          },
+          "file_ref": {
+            "kind": "value_ref",
+            "required": true,
+            "value_types": [
+              "file"
+            ]
+          },
+          "schema_ref": {
+            "kind": "opaque_ref",
+            "required": true
+          },
+          "scope": {
+            "kind": "enum",
+            "options": [
+              "medication",
+              "lab",
+              "diagnosis",
+              "guideline",
+              "custom"
+            ],
+            "required": true
+          }
+        },
+        "type": "object"
+      },
+      "dynamic_output_ports": false,
+      "error_codes": [
+        "workflow_grounded_extraction_invalid",
+        "workflow_grounded_extraction_unavailable",
+        "workflow_grounded_extraction_budget_exceeded",
+        "workflow_grounded_extraction_failed"
+      ],
+      "input_ports": [
+        "control"
+      ],
+      "limits": {
+        "max_chars": 80000,
+        "max_files": 1,
+        "max_model_calls": 20
+      },
+      "node_version": 1,
+      "output_key_labels": {
+        "artifacts": "生成的文件",
+        "count": "条目数量",
+        "coverage": "抽取覆盖",
+        "data": "返回的数据",
+        "first": "第一条",
+        "hits": "找到的资料",
+        "item_statuses": "每条的结果",
+        "items": "条目列表",
+        "last": "最后一条",
+        "matched": "是否命中",
+        "matched_case": "命中的分支",
+        "metadata": "文件信息",
+        "object": "结构化结果",
+        "operation_record": "操作记录",
+        "records": "事实记录",
+        "selected_key": "采用的分支",
+        "source_refs": "可引用的来源",
+        "status": "执行结果",
+        "text": "文本内容",
+        "unresolved": "待处理项",
+        "used_source_refs": "实际采用的来源",
+        "value": "采用的内容",
+        "values": "各步骤的结果"
+      },
+      "output_ports": [
+        "default"
+      ],
+      "output_resolution": "static",
+      "output_schema": [
+        {
+          "key": "object",
+          "nullable": false,
+          "type": "object",
+          "user_label": "结构化结果"
+        },
+        {
+          "key": "records",
+          "nullable": false,
+          "type": "list<object>",
+          "user_label": "事实记录"
+        },
+        {
+          "key": "source_refs",
+          "nullable": false,
+          "type": "list<text>",
+          "user_label": "可引用的来源"
+        },
+        {
+          "key": "coverage",
+          "nullable": false,
+          "type": "object",
+          "user_label": "抽取覆盖"
+        },
+        {
+          "key": "unresolved",
+          "nullable": false,
+          "type": "list<object>",
+          "user_label": "待处理项"
+        }
+      ],
+      "retryable_error_codes": [
+        "workflow_grounded_extraction_unavailable"
+      ],
+      "side_effect": "read",
+      "side_effect_from_config": false,
+      "supports_sample_test": true,
+      "type": "grounded_structure_extract",
+      "user_description": "从文件中提取可回查原文的结构化事实；普通知识检索不会自动触发此节点。",
+      "user_label": "结构化事实抽取"
     },
     {
       "category": "knowledge",
@@ -232,6 +360,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -243,10 +372,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -361,6 +492,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -372,10 +504,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -430,6 +564,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -441,10 +576,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -575,6 +712,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -586,10 +724,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -641,6 +781,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -652,10 +793,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -765,6 +908,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -776,10 +920,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -859,6 +1005,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -870,10 +1017,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -951,6 +1100,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -962,10 +1112,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -1023,6 +1175,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -1034,10 +1187,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -1126,6 +1281,7 @@
       "output_key_labels": {
         "artifacts": "生成的文件",
         "count": "条目数量",
+        "coverage": "抽取覆盖",
         "data": "返回的数据",
         "first": "第一条",
         "hits": "找到的资料",
@@ -1137,10 +1293,12 @@
         "metadata": "文件信息",
         "object": "结构化结果",
         "operation_record": "操作记录",
+        "records": "事实记录",
         "selected_key": "采用的分支",
         "source_refs": "可引用的来源",
         "status": "执行结果",
         "text": "文本内容",
+        "unresolved": "待处理项",
         "used_source_refs": "实际采用的来源",
         "value": "采用的内容",
         "values": "各步骤的结果"
@@ -1167,5 +1325,42 @@
     "object",
     "text",
     "list<T>"
-  ]
+  ],
+  "value_ref_contract": {
+    "description": "引用上游步骤的输出时，必须写成对象，不能写成 {{步骤.输出}} 这样的字符串模板。",
+    "iteration_scope": {
+      "rules": [
+        "只能出现在 iteration 的 body 内部。",
+        "output_key 只能是 item 或 index。"
+      ],
+      "shape": {
+        "output_key": "item",
+        "path": [],
+        "scope": "iteration"
+      }
+    },
+    "node_scope": {
+      "example": {
+        "node_id": "gen",
+        "output_key": "text",
+        "path": [],
+        "scope": "node"
+      },
+      "rules": [
+        "node_id 只能是本轮 client_ref 或平台已返回的步骤 ID，且必须是拓扑上游。",
+        "output_key 只能取自该上游步骤 output_schema 里的 key。",
+        "path 是数组，用于深入取值，最深 8 层；不深入时写 []。",
+        "path 的字符串段是字段名，整数段是数组下标（非负）。"
+      ],
+      "shape": {
+        "node_id": "<client_ref 或平台已给出的步骤 ID>",
+        "output_key": "<上游步骤的公开输出键>",
+        "path": [],
+        "scope": "node"
+      }
+    },
+    "not_a_value_ref": [
+      "常量不要伪装成引用；需要常量时用该步骤 config 里的字面量字段。"
+    ]
+  }
 }

@@ -101,7 +101,10 @@ def _workbench_run_dir(run_id: Any) -> Path | None:
 
 def attach_document_answer_source_keys(answer: dict[str, Any]) -> dict[str, Any]:
     """Add deterministic source identities to new and legacy stored answers."""
-    if str(answer.get("contract_version") or "") == V2_CONTRACT_VERSION:
+    if str(answer.get("contract_version") or "") in {
+        V2_CONTRACT_VERSION,
+        "grounded_fact_set/v1",
+    }:
         # A V2 projection already owns its source identities and pins the
         # document that owns each of them; recomputing legacy identities here
         # would drop that owner and break the persisted keys on reload.
@@ -1404,6 +1407,121 @@ def _load_v2_answer_source(
     raise ValueError("document_source_not_found")
 
 
+def _load_grounded_fact_answer_source(
+    conn: Any,
+    *,
+    answer: dict[str, Any],
+    source_key: str,
+    session_id: str,
+    user_id: str,
+    role: str,
+) -> dict[str, Any]:
+    from app.services.grounded_extraction.chat_projection import (
+        GROUNDED_CHAT_CONTRACT_VERSION,
+    )
+    from app.services.grounded_extraction.runtime_sources import (
+        load_runtime_source,
+        normalize_file_sha256,
+    )
+    from app.services.object_access_policy import check_object_read_access
+    from app.services.run_artifact_service import ensure_run_read_access
+
+    if str(answer.get("contract_version") or "") != GROUNDED_CHAT_CONTRACT_VERSION:
+        raise ValueError("document_source_not_found")
+    matched_ref: dict[str, Any] | None = None
+    for citation in answer.get("knowledge_citations") or []:
+        if not isinstance(citation, dict):
+            continue
+        for ref in citation.get("source_refs") or []:
+            if isinstance(ref, dict) and str(ref.get("source_key") or "") == source_key:
+                if matched_ref is None:
+                    matched_ref = ref
+                else:
+                    identity_keys = ("run_id", "file_id", "file_sha256", "unit_id", "unit_hash", "parser_version")
+                    if any(str(matched_ref.get(key) or "") != str(ref.get(key) or "") for key in identity_keys):
+                        raise ValueError("document_source_identity_mismatch")
+    if matched_ref is None:
+        raise ValueError("document_source_not_found")
+    run_id = str(matched_ref.get("run_id") or "")
+    file_id = str(matched_ref.get("file_id") or "")
+    if not run_id or not file_id:
+        raise ValueError("document_source_identity_mismatch")
+    ensure_run_read_access(conn, run_id=run_id, user_id=user_id, role=role)
+    run = fetch_one(
+        conn,
+        "SELECT input_files_json,options_json,parent_run_id FROM general_runs WHERE run_id=%s",
+        (run_id,),
+    )
+    if not run:
+        raise ValueError("document_source_not_found")
+    options = _loads(run.get("options_json"), {})
+    bound_session_id = str(options.get("chat_session_id") or "") if isinstance(options, dict) else ""
+    if not bound_session_id and run.get("parent_run_id"):
+        parent = fetch_one(
+            conn,
+            "SELECT options_json FROM general_runs WHERE run_id=%s",
+            (str(run.get("parent_run_id") or ""),),
+        )
+        parent_options = _loads((parent or {}).get("options_json"), {})
+        if isinstance(parent_options, dict):
+            bound_session_id = str(parent_options.get("chat_session_id") or "")
+    if bound_session_id != session_id:
+        raise ValueError("document_source_identity_mismatch")
+    input_files = _loads((run or {}).get("input_files_json"), [])
+    if not isinstance(input_files, list) or file_id not in {str(item) for item in input_files}:
+        raise ValueError("document_source_identity_mismatch")
+    file_row = fetch_one(
+        conn,
+        "SELECT file_id,file_sha256,lifecycle_status FROM files WHERE file_id=%s",
+        (file_id,),
+    )
+    if not file_row or str(file_row.get("lifecycle_status") or "") != "active":
+        raise ValueError("source_unavailable")
+    acl_error = check_object_read_access(
+        conn,
+        table_name="files",
+        id_column="file_id",
+        id_value=file_id,
+        user_id=user_id,
+        role=role,
+    )
+    if acl_error:
+        raise ValueError("document_source_access_denied")
+    expected_file_sha = normalize_file_sha256(str(matched_ref.get("file_sha256") or ""))
+    if normalize_file_sha256(str(file_row.get("file_sha256") or "")) != expected_file_sha:
+        raise ValueError("document_source_hash_mismatch")
+    packet = load_runtime_source(
+        run_id=run_id,
+        source_key=source_key,
+        expected_file_id=file_id,
+        expected_file_sha256=expected_file_sha,
+        expected_unit_hash=str(matched_ref.get("unit_hash") or ""),
+    )
+    quote_text = str(matched_ref.get("quote_text") or "")
+    from app.parsing.native_document_packet import sha256_uri
+    if not quote_text or sha256_uri(quote_text) != str(matched_ref.get("quote_hash") or ""):
+        raise ValueError("document_source_hash_mismatch")
+    try:
+        start = int(matched_ref.get("raw_start_offset"))
+        end = int(matched_ref.get("raw_end_offset"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("document_source_identity_mismatch") from exc
+    if start < 0 or end <= start or packet.text[start:end] != quote_text:
+        raise ValueError("document_source_hash_mismatch")
+    return {
+        "source_key": source_key,
+        "source_kind": "runtime_source",
+        "trust_label": "已校验原文",
+        "source_text": packet.text,
+        "complete_block_available": True,
+        "page_no": packet.page_no,
+        "page_semantics": packet.page_semantics,
+        "locator": packet.structural_path,
+        "quote_hash": matched_ref.get("quote_hash"),
+        "matched_excerpt": quote_text,
+    }
+
+
 def load_document_answer_source(
     conn: Any,
     *,
@@ -1413,6 +1531,8 @@ def load_document_answer_source(
     run_dir: Path | None,
     source_run_id: str = "",
     document_contexts: list[dict[str, Any]] | None = None,
+    user_id: str = "",
+    role: str = "",
 ) -> dict[str, Any]:
     message = fetch_one(
         conn,
@@ -1425,6 +1545,20 @@ def load_document_answer_source(
     answer = artifact.get("document_grounded_answer") if isinstance(artifact, dict) else None
     if not isinstance(answer, dict):
         raise ValueError("document_grounded_answer_required")
+    from app.services.grounded_extraction.chat_projection import (
+        GROUNDED_CHAT_CONTRACT_VERSION,
+    )
+    if str(answer.get("contract_version") or "") == GROUNDED_CHAT_CONTRACT_VERSION:
+        if not user_id:
+            raise ValueError("document_source_access_denied")
+        return _load_grounded_fact_answer_source(
+            conn,
+            answer=answer,
+            source_key=source_key,
+            session_id=session_id,
+            user_id=user_id,
+            role=role,
+        )
     if str(answer.get("contract_version") or "") == V2_CONTRACT_VERSION:
         return _load_v2_answer_source(
             conn,
