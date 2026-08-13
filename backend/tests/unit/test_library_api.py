@@ -1669,6 +1669,22 @@ class TestReprocessFile(unittest.TestCase):
             )
         self.assertEqual(mock_one.call_count, 1)
 
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_mineru_rebuild_does_not_infer_pdf_from_stored_path(self, mock_one):
+        mock_one.return_value = {
+            "file_id": "f1", "stored_path": "/path/to/file.pdf",
+            "lifecycle_status": "active", "original_name": "file",
+            "visibility_scope": "user", "owner_user_id": "u1",
+            "source_channel": "library_upload",
+        }
+
+        with self.assertRaisesRegex(ValueError, "TARGET_PARSE_STRATEGY_REQUIRES_PDF"):
+            reprocess_file(
+                _mock_conn(), file_id="f1", user_id="u1",
+                target_parse_strategy="mineru_table_first",
+            )
+        self.assertEqual(mock_one.call_count, 1)
+
     @patch("app.services.kb_service.enqueue_canonical_ingest")
     @patch("app.services.kb_service._check_doc_ingest_lock", return_value=False)
     @patch(f"{_FILE_SVC}.execute")
