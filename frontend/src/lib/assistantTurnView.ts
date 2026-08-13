@@ -65,6 +65,10 @@ export type PrimaryContentKind =
 
 export const SUMMARY_MAX_CHARS = 220;
 
+const TERMINAL_RESULT_FAILURE_COPY: Record<string, string> = {
+  capability_execution_unavailable: "匹配到相关能力，但当前没有可由助手自动执行的版本，请使用对应专用入口或稍后重试。",
+};
+
 export type AssistantTurnRuntimeContext = {
   isLatestAssistantMessage?: boolean;
   chatStatus?: "submitted" | "streaming" | "ready" | "error" | string;
@@ -783,15 +787,30 @@ function progressWarnings(
   executionRecovery: ToolExecutionRecoveryLedger,
 ): TurnWarning[] {
   const events = block.runProgress?.events ?? [];
+  const hasTerminalResultFailure = events.some((event) => {
+    const payload = asRecord(event.payload);
+    return event.event_type === "terminal_result_failed"
+      || cleanString(payload.terminal_reason) === "terminal_result_failed";
+  });
   return events.flatMap((event) => {
     const status = cleanString(event.status).toLowerCase();
     if (!["error", "failed", "blocked", "cancelled"].includes(status)) return [];
     // A protocol incident that the backend recovered is not a current failure.
     if (isRecoveredProtocolMarker(protocolIncidentMarkerFromEvent(event), ledger)) return [];
     if (executionRecovery.recoveredFailureEventSeqs.has(event.seq)) return [];
+    const payload = asRecord(event.payload);
+    const code = cleanString(payload.code);
+    if (
+      hasTerminalResultFailure
+      && (event.event_type === "failed" || event.event_type === "tool_call_failed")
+    ) return [];
     const text = eventSummary(event) || eventTitle(event);
     const item = warning(`${toolCallId}:event-warning:${event.seq}`, text, status === "cancelled" ? "warning" : "error", {
       status,
+      code,
+      title: event.event_type === "terminal_result_failed" || code === "capability_execution_unavailable"
+        ? "本轮未完成"
+        : undefined,
     });
     return item ? [item] : [];
   });
@@ -829,16 +848,23 @@ function traceWarnings(
     const code = cleanString(step.code) || cleanString(step.error_code);
     if (status !== "failed" && status !== "error" && !code) return [];
     if (isRecoveredProtocolMarker(protocolIncidentMarkerFromTraceStep(step), ledger)) return [];
+    const terminalFailureCopy = cleanString(step.tool) === "terminal_result_failure"
+      ? TERMINAL_RESULT_FAILURE_COPY[code] || "本轮执行未完成，终止结果未通过。"
+      : "";
     const text = cleanString(step.safety_summary)
       || cleanString(step.display_summary)
       || cleanString(step.detail)
       || cleanString(step.reason)
       || cleanString(step.url)
+      || terminalFailureCopy
       || cleanString(step.tool)
       || code;
     const item = warning(`${toolCallId}:trace-warning:${index}`, text, status === "failed" || status === "error" ? "error" : "warning", {
       status,
       code,
+      title: code === "capability_execution_unavailable" || cleanString(step.tool) === "terminal_result_failure"
+        ? "本轮未完成"
+        : undefined,
       rawUrl: cleanString(step.url),
       source: cleanString(step.tool) || cleanString(step.name),
     });
@@ -887,6 +913,10 @@ function parsedWarnings(
 ): TurnWarning[] {
   const warnings = Array.isArray(parsed?.warnings) ? parsed!.warnings : [];
   return warnings.flatMap((item, index) => {
+    // The terminal result itself and its persisted trace/event carry the
+    // user-facing reason. Do not render the internal warning token as a second
+    // generic "处理提示" row.
+    if (cleanString(item).startsWith("terminal_result_failed:")) return [];
     if (ledger.allRecovered && PROTOCOL_INCIDENT_WARNING.test(cleanString(item))) return [];
     const value = warning(`${toolCallId}:warning:${index}`, item);
     return value ? [value] : [];
@@ -956,11 +986,26 @@ function analyzeTool(
     traceSteps: traceSteps(parsed),
   });
   const executionRecovery = buildToolExecutionRecoveryLedger(block.runProgress?.events ?? []);
+  const terminalFailureCodes = new Set(
+    [
+      ...(block.runProgress?.events ?? [])
+        .filter((event) => event.event_type === "terminal_result_failed")
+        .map((event) => cleanString(asRecord(event.payload).code)),
+      ...traceSteps(parsed)
+        .filter((step) => cleanString(step.tool) === "terminal_result_failure")
+        .map((step) => cleanString(step.code) || cleanString(step.error_code)),
+    ].filter(Boolean),
+  );
   const warnings = uniqueByKey([
     ...parsedWarnings(parsed, toolCallId, incidents),
     ...traceWarnings(parsed, toolCallId, incidents),
     ...progressWarnings(block, toolCallId, incidents, executionRecovery),
-  ]);
+  ]).filter((item, index, all) => {
+    // A terminal failure is recorded once in the persisted trace and once in
+    // the live event stream. Keep the first host-projected reason only.
+    if (!item.reasonCode || !terminalFailureCodes.has(item.reasonCode)) return true;
+    return all.findIndex((candidate) => candidate.reasonCode === item.reasonCode) === index;
+  });
   const recoveredDetail = incidents.allRecovered
     ? detail(`${toolCallId}:protocol-recovered`, "已自动恢复", "内部重试后已继续执行", "done", "info")
     : null;

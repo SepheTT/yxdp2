@@ -161,9 +161,30 @@ CAPABILITY_DISCOVERY_REQUIRED_CODE = "capability_discovery_required"
 # request for one more better-scoped query — not a tool failure. It only stays
 # non-failing while the run still has a discovery call left to spend.
 CAPABILITY_DISCOVERY_REFINABLE_CODES = frozenset(
-    {"capability_discovery_truncated", "capability_discovery_empty"}
+    {
+        "capability_discovery_truncated",
+        "capability_discovery_empty",
+        "capability_discovery_unavailable",
+    }
 )
 CAPABILITY_DISCOVERY_REFINEMENT_EVENT = "capability_discovery_refinement"
+# Terminal orchestration results are host facts, not model prose. These codes
+# are the only terminal failures whose short display/error fields may be used
+# for the parent error projection; unknown terminal payloads still fail closed
+# but receive a generic user-facing message.
+_TERMINAL_RESULT_FAILURE_TEXT = {
+    "capability_execution_unavailable": "当前匹配到的能力没有可由助手自动执行的版本，请使用对应专用入口或稍后重试。",
+    "skill_candidate_not_delivered": "本轮能力候选已失效，请重新发起请求。",
+    "skill_candidate_stale": "本轮能力版本已变化，请重新发起请求。",
+    "skill_selection_invalid": "能力选择请求无效，请重新选择。",
+    "skill_selection_not_delivered": "所选能力不属于本轮候选，请重新发起请求。",
+    "skill_selection_stale": "候选能力已变化，请重新发起请求。",
+    "requested_skill_target_mismatch": "本轮只能执行当前已选择的能力。",
+    "completion_contract_missing": "所选能力缺少宿主可验证的完成契约。",
+    "completion_contract_legacy": "所选能力仍使用旧版完成契约，暂不能自动执行。",
+    "completion_contract_invalid": "所选能力的完成契约无效，暂不能自动执行。",
+    "completion_validator_unavailable": "所选能力的完成校验器不可用，暂不能自动执行。",
+}
 _TOOL_RUNTIME_DEFAULT_MAX_TOKENS = 4000
 _CONSTRAINED_HTML_MAX_TOKENS = 3000
 _MAX_CONSTRAINED_STALL_ROUNDS = 3
@@ -213,6 +234,33 @@ def _discovery_refinement_pending(tool_payload: dict[str, Any]) -> bool:
     except (KeyError, TypeError, ValueError):
         return False
     return used < allowed
+
+
+def _terminal_result_failure_projection(
+    payload: dict[str, Any] | None,
+) -> tuple[str, str] | None:
+    """Map a terminal ``ok=false`` payload to a deterministic parent failure.
+
+    The runtime must not trust a model's final prose to decide whether the run
+    succeeded. Known host codes may retain their bounded display summary; an
+    unknown code still becomes a failure with a generic message.
+    """
+
+    terminal = payload if isinstance(payload, dict) else {}
+    if not terminal or terminal.get("ok") is not False:
+        return None
+    code = str(terminal.get("code") or "terminal_result_failed").strip()
+    fallback = _TERMINAL_RESULT_FAILURE_TEXT.get(code)
+    if fallback is None:
+        return "本轮执行未完成，终止结果未通过。", code
+    display = str(
+        terminal.get("display_summary")
+        or terminal.get("error_summary")
+        or fallback
+    ).strip()
+    # Keep host-authored display copy bounded. Do not surface arbitrary raw
+    # model/tool payloads when the code is not on the allowlist above.
+    return f"{display[:420]}" or fallback, code
 
 
 def _project_terminal_child_result(payload: dict[str, Any] | None) -> dict[str, str]:
@@ -4793,23 +4841,40 @@ def run_tool_runtime_agent(
                             },
                         )
                     else:
+                        event_payload = {
+                            "tool": tool_name,
+                            "duration_ms": duration_ms,
+                            "ok": bool(tool_payload.get("ok")),
+                            **_tool_runtime_event_display_payload(
+                                runtime_tool_set,
+                                tool_name,
+                                observed_tool_args,
+                                tool_payload,
+                                suffix="完成" if tool_payload.get("ok") else "失败",
+                            ),
+                        }
+                        # Preserve only bounded, host-generated protocol facts
+                        # on the progress event. The full payload remains in
+                        # the trace preview; these fields let the UI distinguish
+                        # a control transfer from a terminal failure without
+                        # parsing model/tool prose.
+                        for key in (
+                            "code",
+                            "terminal_reason",
+                            "total",
+                            "matched_total",
+                            "unavailable_total",
+                            "truncated",
+                            "unavailable_reason_counts",
+                        ):
+                            if key in tool_payload:
+                                event_payload[key] = tool_payload[key]
                         emit(
                             "tool_call_finished" if tool_payload.get("ok") else "tool_call_failed",
                             "done" if tool_payload.get("ok") else "error",
                             tool_name,
                             detail=(tool_payload.get("error") or "")[:200],
-                            payload={
-                                "tool": tool_name,
-                                "duration_ms": duration_ms,
-                                "ok": bool(tool_payload.get("ok")),
-                                **_tool_runtime_event_display_payload(
-                                    runtime_tool_set,
-                                    tool_name,
-                                    observed_tool_args,
-                                    tool_payload,
-                                    suffix="完成" if tool_payload.get("ok") else "失败",
-                                ),
-                            },
+                            payload=event_payload,
                         )
                     if (
                         str(tool_payload.get("terminal_reason") or "")
@@ -5420,6 +5485,45 @@ def run_tool_runtime_agent(
             }
         )
 
+    terminal_failure = _terminal_result_failure_projection(terminal_result_payload)
+    terminal_failure_applied = False
+    if terminal_status == "success" and terminal_failure is not None:
+        # A terminal tool result is authoritative even if the model produced a
+        # cheerful final sentence afterwards. Persist the parent as failed and
+        # keep the bounded terminal payload in the trace for audit/recovery.
+        terminal_error, terminal_error_code = terminal_failure
+        terminal_status = "failed"
+        terminal_failure_applied = True
+        output_text = terminal_error
+        warnings.append(f"terminal_result_failed:{terminal_error_code}")
+        trace_steps.append(
+            {
+                "step": len(trace_steps) + 1,
+                "tool": "terminal_result_failure",
+                "status": "failed",
+                "error_code": terminal_error_code,
+                "display_summary": terminal_error[:160],
+                "terminal_reason": str(
+                    (terminal_result_payload or {}).get("terminal_reason") or ""
+                ),
+                "timestamp": utc_now_iso(),
+            }
+        )
+        emit(
+            "terminal_result_failed",
+            "error",
+            "本轮未完成",
+            detail=terminal_error[:200],
+            payload={
+                "code": terminal_error_code,
+                "terminal_reason": str(
+                    (terminal_result_payload or {}).get("terminal_reason") or ""
+                ),
+                "display_title": "本轮未完成",
+                "display_summary": terminal_error[:160],
+            },
+        )
+
     # Host-verified completion gate. It runs after collect/rescue/validate/persist
     # and before the terminal event, because inside the model loop the final
     # persisted evidence does not exist yet. A run that already failed keeps its
@@ -5498,6 +5602,8 @@ def run_tool_runtime_agent(
     }
     if terminal_error:
         result["error"] = terminal_error
+    if terminal_failure_applied:
+        result["error_code"] = terminal_failure[1]
     if completion_verdict is not None:
         result["trace"]["completion_contract"] = completion_verdict.to_trace()
         result["completion_contract_status"] = completion_verdict.contract_status
