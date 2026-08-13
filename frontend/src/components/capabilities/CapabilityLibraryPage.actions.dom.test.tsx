@@ -301,7 +301,6 @@ async function run() {
       launch_contract: { mode: "workspace" },
       resolved_version_id: hasPublishedVersion ? `${id}-published` : null,
       execution_route: "entry_shell",
-      entry_shell_policy: null,
       preferred_entry_shell: null,
       output_object_types: [],
       agent_detail_available: agentDetail,

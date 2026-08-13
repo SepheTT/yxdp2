@@ -62,6 +62,11 @@ from app.startup.preflight import preflight_check_env_and_keys
 preflight_check_env_and_keys(settings)
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
+# The write-fence middleware runs before route dependency overrides.  Keep it
+# dormant until the real application startup has initialized the database
+# schema; this also keeps pre-lifespan TestClient requests from opening a
+# second, uninitialized database path.
+app.state.startup_complete = False
 
 
 _CONTENT_MAINTENANCE_ALLOWED_MUTATIONS = (
@@ -90,7 +95,10 @@ def _content_maintenance_mutation_allowed(path: str) -> bool:
 
 @app.middleware("http")
 async def content_release_write_fence(request: Request, call_next):
-    if request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+    if (
+        getattr(request.app.state, "startup_complete", False)
+        and request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
+    ):
         path = request.url.path
         if not _content_maintenance_mutation_allowed(path):
             from app.services.content_deployment_service import get_content_write_fence
@@ -339,10 +347,12 @@ async def startup() -> None:
             logger.info("Sandbox backend: nsjail (effective)")
     await _start_mcp_lifespan_if_needed()
     threading.Thread(target=_sync_kb_background, daemon=True).start()
+    app.state.startup_complete = True
 
 
 @app.on_event("shutdown")
 async def shutdown() -> None:
+    app.state.startup_complete = False
     from app.services.general_task_service import _EXECUTOR
     from app.services.skill_eval_service import _EVAL_EXECUTOR
     await _stop_mcp_lifespan_if_needed()
