@@ -1086,11 +1086,20 @@ def build_document_grounded_answer(
 ) -> dict[str, Any]:
     del run_dir
     source_run_id = str(context.get("source_run_id") or "").strip()
-    canonical_doc_ids, source_run_ids = resolve_canonical_source_scope(
-        conn, [source_run_id] if source_run_id else []
-    )
+    source_document_id = str(context.get("source_document_id") or "").strip()
+    pinned_parse_run_id = str(context.get("parse_run_id") or "").strip()
+    if source_document_id and pinned_parse_run_id:
+        canonical_doc_ids = [source_document_id]
+        canonical_doc_pairs = [(source_document_id, pinned_parse_run_id)]
+        source_run_ids: list[str] = []
+    else:
+        canonical_doc_ids, source_run_ids = resolve_canonical_source_scope(
+            conn, [source_run_id] if source_run_id else []
+        )
+        canonical_doc_pairs = []
     scope = {
         "ordinary_kb_doc_ids": canonical_doc_ids,
+        "ordinary_kb_doc_pairs": canonical_doc_pairs,
         "distilled_kb_doc_ids": [str(context.get("kb_doc_id") or "")] if context.get("kb_doc_id") else [],
         "document_source_run_ids": source_run_ids,
     }
@@ -1115,6 +1124,8 @@ def build_multi_document_grounded_answer(
     if context.get("context_type") != "distilled_document_set_qa" or not isinstance(documents, list):
         raise ValueError("document_set_context_invalid")
     distilled_doc_ids: list[str] = []
+    ordinary_doc_ids: list[str] = []
+    ordinary_doc_pairs: list[tuple[str, str]] = []
     source_run_ids: list[str] = []
     legacy_collection_ids: list[str] = []
     for document in documents:
@@ -1127,6 +1138,11 @@ def build_multi_document_grounded_answer(
         elif collection_id:
             legacy_collection_ids.append(collection_id)
         source_run_id = str(document.get("source_run_id") or "").strip()
+        source_document_id = str(document.get("source_document_id") or "").strip()
+        parse_run_id = str(document.get("parse_run_id") or "").strip()
+        if source_document_id and parse_run_id:
+            ordinary_doc_ids.append(source_document_id)
+            ordinary_doc_pairs.append((source_document_id, parse_run_id))
         if source_run_id:
             source_run_ids.append(source_run_id)
             continue
@@ -1144,11 +1160,14 @@ def build_multi_document_grounded_answer(
     canonical_doc_ids, remaining_source_run_ids = resolve_canonical_source_scope(
         conn, source_run_ids
     )
+    canonical_doc_ids = list(dict.fromkeys([*canonical_doc_ids, *ordinary_doc_ids]))
+    ordinary_doc_pairs = list(dict.fromkeys(ordinary_doc_pairs))
     result = run_dual_layer_rag(
         conn,
         question=question,
         scope={
             "ordinary_kb_doc_ids": canonical_doc_ids,
+            "ordinary_kb_doc_pairs": ordinary_doc_pairs,
             "distilled_kb_doc_ids": list(dict.fromkeys(distilled_doc_ids)),
             "document_source_run_ids": remaining_source_run_ids,
             "legacy_collection_ids": list(dict.fromkeys(legacy_collection_ids)),

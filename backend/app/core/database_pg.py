@@ -1251,7 +1251,10 @@ document_target_results = Table(
     Column("objective_text", Text, nullable=False),
     Column("objective_hash", String, nullable=False),
     # Source anchor: the only thing that may stale a saved target result.
-    Column("source_run_id", String, nullable=False),
+    # Legacy targets keep source_run_id. Canonical targets are anchored by
+    # source_document_id + parse_run_id + document_ir_hash and leave this NULL.
+    Column("source_run_id", String, nullable=True),
+    Column("source_document_id", String, nullable=True),
     Column("parse_run_id", String, nullable=False),
     Column("document_ir_hash", String, nullable=False),
     Column("coverage_state_hash", String),
@@ -3268,7 +3271,8 @@ def init_pg_tables() -> None:
           target_run_id TEXT NOT NULL UNIQUE,
           objective_text TEXT NOT NULL,
           objective_hash TEXT NOT NULL,
-          source_run_id TEXT NOT NULL,
+          source_run_id TEXT,
+          source_document_id TEXT,
           parse_run_id TEXT NOT NULL,
           document_ir_hash TEXT NOT NULL,
           coverage_state_hash TEXT,
@@ -3286,6 +3290,8 @@ def init_pg_tables() -> None:
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL,
           CONSTRAINT ck_document_target_results_status CHECK (status IN ('saved','stale')))""",
+        "ALTER TABLE document_target_results ADD COLUMN IF NOT EXISTS source_document_id TEXT",
+        "ALTER TABLE document_target_results ALTER COLUMN source_run_id DROP NOT NULL",
         "CREATE INDEX IF NOT EXISTS idx_document_target_results_document ON document_target_results(document_id,status)",
         "ALTER TABLE document_distillation_remediation_cases ADD COLUMN IF NOT EXISTS version_id TEXT REFERENCES distilled_document_versions(version_id)",
         "ALTER TABLE document_distillation_remediation_cases ADD COLUMN IF NOT EXISTS triage_action TEXT",

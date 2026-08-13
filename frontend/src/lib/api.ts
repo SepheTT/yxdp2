@@ -10397,7 +10397,8 @@ export type DocumentDistillationStatus = {
    * publish preview (`apply:false`) to learn these hashes.
    */
   target_source_anchor?: {
-    source_run_id: string;
+    source_run_id: string | null;
+    source_document_id?: string | null;
     parse_run_id: string;
     document_ir_hash: string;
     coverage_state_hash: string;
@@ -10817,6 +10818,10 @@ export type DocumentTargetResultSummary = {
   target_run_id: string;
   document_id: string;
   objective_text: string;
+  source_run_id?: string | null;
+  source_document_id?: string | null;
+  parse_run_id?: string;
+  document_ir_hash?: string;
   status: "saved" | "stale";
   stale_reason?: string | null;
   revision: number;
@@ -10955,7 +10960,7 @@ export type DocumentWorkspaceDetail = {
 
 export type DocumentSourceIdentity = {
   document_id: string;
-  source_run_id: string;
+  source_run_id: string | null;
   parse_run_id: string;
   document_ir_hash: string;
   source_file_id: string;
@@ -11015,6 +11020,7 @@ export type CurrentDerivedDocument = {
   source: Pick<
     DocumentSourceIdentity,
     | "source_run_id"
+    | "source_document_id"
     | "parse_run_id"
     | "document_ir_hash"
     | "source_file_id"
@@ -11298,7 +11304,8 @@ export type DocumentSourceChunk = {
 
 export type DocumentSourceChunkPage = {
   document_id: string;
-  source_run_id: string;
+  source_run_id: string | null;
+  source_document_id?: string | null;
   parse_run_id: string;
   /** Alias of `matched_total`, kept for callers that only page one result set. */
   total: number;
@@ -11384,7 +11391,8 @@ export async function createTargetedDocumentDerivation(
   payload: {
     objective_text: string;
     objective_hash: string;
-    source_run_id: string;
+    source_run_id?: string | null;
+    source_document_id?: string | null;
     parse_run_id: string;
     document_ir_hash: string;
     selected_structure_node_ids: string[];

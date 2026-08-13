@@ -12,7 +12,7 @@ from typing import Any
 from app.core.database import fetch_all, fetch_one, utc_now_iso
 from app.core.config import get_settings
 from app.core.forbidden_models import is_forbidden_model
-from app.retrieval.pg_qdrant_stack import search_document_source_hybrid
+from app.retrieval.pg_qdrant_stack import search_document_source_hybrid, search_kb_hybrid
 from app.services import document_distillation_scope as scope_engine
 from app.services.document_distillation_lifecycle_service import (
     get_document,
@@ -221,12 +221,32 @@ def preview_targeted_scope(conn: Any, *, document_id: str, objective_text: str) 
     hits_by_chunk: dict[str, dict[str, Any]] = {}
     retrieval_runs: list[dict[str, Any]] = []
     for query in _objective_queries(objective):
-        query_hits, retrieval_meta = search_document_source_hybrid(
-            run_ids=[source["source_run_id"]],
-            query=query,
-            top_k=12,
-            conn=conn,
-        )
+        if source.get("source_document_id"):
+            query_hits = search_kb_hybrid(
+                query=query,
+                doc_ids=[str(source["source_document_id"])],
+                doc_run_pairs=[
+                    (
+                        str(source["source_document_id"]),
+                        str(source["parse_run_id"]),
+                    )
+                ],
+                top_k=12,
+                conn=conn,
+            )
+            retrieval_meta = {
+                "retrieval_mode": "canonical_kb",
+                "semantic_ready": any(
+                    float(hit.get("_semantic_score") or 0.0) > 0 for hit in query_hits
+                ),
+            }
+        else:
+            query_hits, retrieval_meta = search_document_source_hybrid(
+                run_ids=[str(source["source_run_id"])],
+                query=query,
+                top_k=12,
+                conn=conn,
+            )
         retrieval_runs.append({"query": query, **retrieval_meta})
         for hit in query_hits:
             key = str(hit.get("chunk_id") or hit.get("paragraph_id") or "")
@@ -459,7 +479,8 @@ def create_targeted_derivation(
     document_id: str,
     objective_text: str,
     objective_hash: str,
-    source_run_id: str,
+    source_run_id: str = "",
+    source_document_id: str | None = None,
     parse_run_id: str,
     document_ir_hash: str,
     selected_structure_node_ids: list[str],
@@ -478,7 +499,9 @@ def create_targeted_derivation(
     document = get_document(conn, document_id, lock=True)
     source = resolve_current_source_run(conn, document_id, lock=False)
     if (
-        source["source_run_id"] != source_run_id
+        str(source.get("source_run_id") or "") != str(source_run_id or "")
+        or str(source.get("source_document_id") or "")
+        != str(source_document_id or "")
         or source["parse_run_id"] != parse_run_id
         or source["document_ir_hash"] != document_ir_hash
     ):
@@ -555,7 +578,8 @@ def create_targeted_derivation(
         manifest.update(
             {
                 "targeted_status": "prepared",
-                "source_run_id": source_run_id,
+                "source_run_id": source_run_id or None,
+                "source_document_id": source_document_id or None,
                 "source_parse_run_id": parse_run_id,
                 "source_document_ir_hash": document_ir_hash,
                 "parse_run_id": parse_run_id,
@@ -597,14 +621,17 @@ def create_targeted_derivation(
             run_dir / "preflight.json",
             {
                 "run_id": run_id,
-                "source_run_id": source_run_id,
+                "source_run_id": source_run_id or None,
+                "source_document_id": source_document_id or None,
                 "parse_run_id": parse_run_id,
                 "document_ir_hash": document_ir_hash,
                 "objective_hash": objective_hash,
                 "scope_confirmation_required": True,
                 "document_source_retrieval": {
                     "chunk_count": source.get("source_chunk_count"),
-                    "retrieval_mode": "document_source",
+                    "retrieval_mode": "canonical_kb"
+                    if source.get("source_document_id")
+                    else "document_source",
                 },
                 "created_at": utc_now_iso(),
             },
@@ -633,7 +660,8 @@ def create_targeted_derivation(
         return {
             "run_id": run_id,
             "document_id": document_id,
-            "source_run_id": source_run_id,
+            "source_run_id": source_run_id or None,
+            "source_document_id": source_document_id or None,
             "parse_run_id": parse_run_id,
             "document_ir_hash": document_ir_hash,
             "objective_hash": objective_hash,
@@ -680,6 +708,7 @@ def reauthorize_targeted_derivation(
         if any(
             str(source.get(source_key) or "") != str(manifest.get(manifest_key) or "")
             for source_key, manifest_key in (
+                ("source_document_id", "source_document_id"),
                 ("source_run_id", "source_run_id"),
                 ("parse_run_id", "source_parse_run_id"),
                 ("document_ir_hash", "source_document_ir_hash"),

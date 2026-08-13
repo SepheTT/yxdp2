@@ -131,6 +131,7 @@ export function TargetedDerivationDialog({
           objective_text: preview.objective_text,
           objective_hash: preview.objective_hash,
           source_run_id: preview.source_run_id,
+          source_document_id: preview.source_document_id,
           parse_run_id: preview.parse_run_id,
           document_ir_hash: preview.document_ir_hash,
           selected_structure_node_ids: selected,

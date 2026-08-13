@@ -338,7 +338,10 @@ class CreateTargetedDerivationRequest(BaseModel):
 
     objective_text: str = Field(min_length=1)
     objective_hash: str = Field(min_length=1)
-    source_run_id: str = Field(min_length=1)
+    # Legacy source runs carry this value. Canonical sources intentionally do
+    # not: their immutable identity is source_document_id + parse_run_id + IR hash.
+    source_run_id: str = ""
+    source_document_id: Optional[str] = None
     parse_run_id: str = Field(min_length=1)
     document_ir_hash: str = Field(min_length=1)
     selected_structure_node_ids: list[str] = Field(min_length=1)
@@ -953,6 +956,7 @@ def _targeted_source_anchor(manifest: dict[str, Any]) -> dict[str, Any]:
     parse_run_id = str(manifest.get("source_parse_run_id") or manifest.get("parse_run_id") or "")
     anchor: dict[str, Any] = {
         "source_run_id": str(manifest.get("source_run_id") or ""),
+        "source_document_id": str(manifest.get("source_document_id") or ""),
         "parse_run_id": parse_run_id,
         "document_ir_hash": str(
             manifest.get("source_document_ir_hash") or manifest.get("document_ir_hash") or ""
@@ -1110,19 +1114,66 @@ def api_retry_document_source_index(
     try:
         with get_conn() as conn:
             source = resolve_current_source_run(conn, document_id)
-            result = retry_document_source_index(
-                conn,
-                run_dir=_resolve_run_dir(str(source["source_run_id"])),
-                document_id=document_id,
-                source_run_id=str(source["source_run_id"]),
-                parse_run_id=str(source["parse_run_id"]),
-                document_ir_hash=str(source["document_ir_hash"]),
-            )
+            if source.get("source_document_id"):
+                # Canonical sources have no workbench run directory and must be
+                # repaired by the canonical ingest owner. Re-entering the
+                # legacy source-index writer here would either fail on an empty
+                # run id or create a second, unowned projection.
+                from app.services.document_ingest_contract import (
+                    OPERATION_PROJECTION_REPAIR,
+                )
+                from app.services.kb_service import (
+                    IngestEnqueueError,
+                    enqueue_canonical_ingest,
+                )
+
+                canonical = fetch_one(
+                    conn,
+                    "SELECT index_status,is_searchable,active_parse_run_id FROM kb_documents WHERE doc_id=%s",
+                    (str(source["source_document_id"]),),
+                )
+                if not canonical or str(canonical.get("active_parse_run_id") or "") != str(source["parse_run_id"]):
+                    raise ValueError("source_reparse_required")
+                if source.get("canonical_source_ready"):
+                    result = {
+                        "retrieval_mode": "canonical_kb",
+                        "semantic_ready": True,
+                        "reused": True,
+                        "status": "ready",
+                    }
+                else:
+                    try:
+                        result = enqueue_canonical_ingest(
+                            conn,
+                            doc_id=str(source["source_document_id"]),
+                            operation_kind=OPERATION_PROJECTION_REPAIR,
+                            created_by="document_source_index_retry",
+                            target_parse_run_id=str(source["parse_run_id"]),
+                            job_action="document-source-repair",
+                        )
+                    except IngestEnqueueError as exc:
+                        raise _api_error(503, "ingest_queue_unavailable") from exc
+                    result = {
+                        **result,
+                        "retrieval_mode": "canonical_kb",
+                        "parse_run_id": str(source["parse_run_id"]),
+                        "status": "queued",
+                    }
+            else:
+                result = retry_document_source_index(
+                    conn,
+                    run_dir=_resolve_run_dir(str(source["source_run_id"])),
+                    document_id=document_id,
+                    source_run_id=str(source["source_run_id"]),
+                    parse_run_id=str(source["parse_run_id"]),
+                    document_ir_hash=str(source["document_ir_hash"]),
+                )
             conn.rollback()
         return _ok(
             {
                 "document_id": document_id,
-                "source_run_id": source["source_run_id"],
+                "source_run_id": source.get("source_run_id"),
+                "source_document_id": source.get("source_document_id"),
                 "parse_run_id": source["parse_run_id"],
                 "document_ir_hash": source["document_ir_hash"],
                 "source_readiness": result,
@@ -1220,17 +1271,19 @@ def api_list_document_source_chunks(
         with get_conn() as conn:
             try:
                 source = resolve_current_source_run(conn, document_id)
-                payload = read_current_source_chunks(
-                    conn,
-                    document_id=document_id,
-                    source_run_id=str(source["source_run_id"]),
-                    parse_run_id=str(source["parse_run_id"]),
-                    source_file_id=str(source["source_file_id"]),
-                    offset=offset,
-                    limit=limit,
-                    q=q.strip(),
-                    page_no=page_no,
-                )
+                source_chunk_kwargs: dict[str, Any] = {
+                    "document_id": document_id,
+                    "source_run_id": str(source.get("source_run_id") or ""),
+                    "parse_run_id": str(source["parse_run_id"]),
+                    "source_file_id": str(source["source_file_id"]),
+                    "offset": offset,
+                    "limit": limit,
+                    "q": q.strip(),
+                    "page_no": page_no,
+                }
+                if source.get("source_document_id"):
+                    source_chunk_kwargs["source_document_id"] = str(source["source_document_id"])
+                payload = read_current_source_chunks(conn, **source_chunk_kwargs)
             except ValueError as exc:
                 code = SOURCE_CHUNK_ERROR_CODES.get(str(exc))
                 if not code:
@@ -1277,6 +1330,7 @@ def api_create_targeted_derivation(
                 objective_text=payload.objective_text,
                 objective_hash=payload.objective_hash,
                 source_run_id=payload.source_run_id,
+                source_document_id=payload.source_document_id,
                 parse_run_id=payload.parse_run_id,
                 document_ir_hash=payload.document_ir_hash,
                 selected_structure_node_ids=payload.selected_structure_node_ids,

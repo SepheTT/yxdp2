@@ -3871,7 +3871,14 @@ def _document_set_context(session: dict[str, Any]) -> dict[str, Any] | None:
     return value
 
 
-def _document_run_dir(context: dict[str, Any]) -> Path:
+def _document_run_dir(context: dict[str, Any]) -> Path | None:
+    # Canonical source-only sessions have no legacy workbench run directory;
+    # their citations are resolved from the pinned KB doc/parse pair.
+    if (
+        context.get("context_type") == "document_source_qa"
+        and str(context.get("source_document_id") or "").strip()
+    ):
+        return None
     run_id = str(
         context.get("source_run_id")
         if context.get("context_type") == "document_source_qa"
@@ -3970,7 +3977,7 @@ async def _handle_document_grounded_turn(
         return
     try:
         candidate_run_dir = _document_run_dir(context)
-        run_dir = candidate_run_dir if candidate_run_dir.is_dir() else None
+        run_dir = candidate_run_dir if candidate_run_dir and candidate_run_dir.is_dir() else None
     except ValueError:
         yield format_text_delta("文档上下文无效，已阻止本次回答。")
         yield format_finish(finish_reason="error")
@@ -4169,7 +4176,7 @@ def api_get_document_answer_source(
                     validate_pinned_context(conn, context)
                 document_contexts = [context]
                 candidate_run_dir = _document_run_dir(context)
-                run_dir = candidate_run_dir if candidate_run_dir.is_dir() else None
+                run_dir = candidate_run_dir if candidate_run_dir and candidate_run_dir.is_dir() else None
                 lookup_run_id = str(
                     context.get("source_run_id") or context.get("run_id") or ""
                 )

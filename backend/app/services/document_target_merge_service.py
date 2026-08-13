@@ -586,7 +586,7 @@ def _materialize_merge_collection(
     source_authority = str(document.get("source_authority") or "unknown")
     collection_summary = {
         "run_kind": "target_merge",
-        "source_id": str(source.get("source_run_id") or ""),
+        "source_id": str(source.get("source_document_id") or source.get("source_run_id") or ""),
         "source_authority": source_authority,
         "source_manifest_id": source_manifest_id,
         "source_title": document_title,
@@ -597,6 +597,7 @@ def _materialize_merge_collection(
         "merge_input_refs": input_refs,
         # The shared source anchor every input agreed on.
         "source_run_id": str(source.get("source_run_id") or ""),
+        "source_document_id": str(source.get("source_document_id") or ""),
         "source_parse_run_id": str(source.get("parse_run_id") or ""),
         "source_document_ir_hash": str(source.get("document_ir_hash") or ""),
         "source_file_id": str(source.get("source_file_id") or ""),

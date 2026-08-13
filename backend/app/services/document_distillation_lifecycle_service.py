@@ -286,7 +286,7 @@ def _source_parse_context(conn: Any, parse_row: dict[str, Any]) -> dict[str, Any
 
     table_name = get_retrieval_chunks_table()
     source_run_id = str(parse_row.get("distillation_run_id") or "")
-    chunk_count = int(
+    legacy_chunk_count = int(
         (
             fetch_one(
                 conn,
@@ -306,31 +306,60 @@ def _source_parse_context(conn: Any, parse_row: dict[str, Any]) -> dict[str, Any
     parse_run_id = str(parse_row.get("parse_run_id") or "")
     source_document_id = str(parse_row.get("source_document_id") or "")
     canonical_active_parse_run_id = ""
+    canonical_index_status = ""
+    canonical_searchable = False
+    canonical_chunk_count = 0
     if source_document_id:
         doc_row = fetch_one(
             conn,
-            "SELECT active_parse_run_id FROM kb_documents WHERE doc_id=%s",
+            """SELECT active_parse_run_id,index_status,is_searchable
+               FROM kb_documents WHERE doc_id=%s""",
             (source_document_id,),
         )
         canonical_active_parse_run_id = str((doc_row or {}).get("active_parse_run_id") or "")
+        canonical_index_status = str((doc_row or {}).get("index_status") or "")
+        canonical_searchable = bool((doc_row or {}).get("is_searchable"))
+        canonical_chunk_count = int(
+            (
+                fetch_one(
+                    conn,
+                    f"""SELECT COUNT(*) AS n FROM {table_name}
+                        WHERE source_scope='kb' AND doc_id=%s AND run_id=%s
+                          AND is_searchable IS TRUE
+                          AND lifecycle_status='active'""",
+                    (source_document_id, parse_run_id),
+                )
+                or {}
+            ).get("n")
+            or 0
+        )
     canonical_ready = bool(
         source_document_id
         and canonical_active_parse_run_id
         and canonical_active_parse_run_id == parse_run_id
+        and canonical_index_status == "success"
+        and canonical_searchable
+        and canonical_chunk_count > 0
     )
+    source_kind = "canonical" if source_document_id else "legacy"
+    source_chunk_count = canonical_chunk_count if source_document_id else legacy_chunk_count
     return {
         "document_id": str(parse_row.get("document_id") or ""),
-        "source_run_id": source_run_id,
+        "source_kind": source_kind,
+        "source_scope": "kb" if source_document_id else "document_source",
+        "source_run_id": source_run_id or None,
         "parse_run_id": parse_run_id,
         "source_document_id": source_document_id or None,
         "canonical_active_parse_run_id": canonical_active_parse_run_id or None,
         "canonical_source_ready": canonical_ready,
+        "canonical_index_status": canonical_index_status or None,
+        "canonical_searchable": canonical_searchable,
         "document_ir_hash": str(parse_row.get("document_ir_hash") or ""),
         "source_file_id": str(parse_row.get("source_file_id") or ""),
         "source_file_sha256": str(parse_row.get("source_file_sha256") or ""),
         "parse_status": str(parse_row.get("parse_status") or ""),
-        "source_index_status": "ready" if (chunk_count > 0 or canonical_ready) else "failed",
-        "source_chunk_count": chunk_count,
+        "source_index_status": "ready" if source_chunk_count > 0 and (not source_document_id or canonical_ready) else "failed",
+        "source_chunk_count": source_chunk_count,
     }
 
 
@@ -340,23 +369,56 @@ def resolve_current_source_run(conn: Any, document_id: str, *, lock: bool = Fals
     The parse table is the identity/order authority.  Filesystem mtimes and
     derivation run mtimes are deliberately excluded.
     """
-    get_document(conn, document_id, lock=lock)
-    parse_row = fetch_one(
-        conn,
-        """SELECT p.*
-           FROM document_parse_runs p
-           JOIN files f ON f.file_id=p.source_file_id
-           WHERE p.document_id=%s
-             AND p.parse_status='success'
-             AND NULLIF(BTRIM(p.document_ir_hash),'') IS NOT NULL
-             AND f.file_sha256=p.source_file_sha256
-           ORDER BY p.created_at DESC,p.parse_run_id DESC
-           LIMIT 1""",
-        (document_id,),
-    )
+    document = get_document(conn, document_id, lock=lock)
+    source_document_id = str(document.get("source_document_id") or "").strip()
+    if source_document_id:
+        # A linked canonical document is authoritative. Resolve the exact active
+        # parse pointer; never fall back to a legacy workbench run, which would
+        # make the UI appear ready while reading a different source.
+        parse_row = fetch_one(
+            conn,
+            """SELECT p.*
+               FROM document_parse_runs p
+               JOIN files f ON f.file_id=p.source_file_id
+               JOIN kb_documents k ON k.doc_id=p.source_document_id
+              WHERE p.source_document_id=%s
+                AND p.parse_run_id=k.active_parse_run_id
+                AND p.parse_status='success'
+                AND NULLIF(BTRIM(p.document_ir_hash),'') IS NOT NULL
+                AND f.file_sha256=p.source_file_sha256
+              FOR UPDATE""" if lock else """SELECT p.*
+               FROM document_parse_runs p
+               JOIN files f ON f.file_id=p.source_file_id
+               JOIN kb_documents k ON k.doc_id=p.source_document_id
+              WHERE p.source_document_id=%s
+                AND p.parse_run_id=k.active_parse_run_id
+                AND p.parse_status='success'
+                AND NULLIF(BTRIM(p.document_ir_hash),'') IS NOT NULL
+                AND f.file_sha256=p.source_file_sha256""",
+            (source_document_id,),
+        )
+    else:
+        parse_row = fetch_one(
+            conn,
+            """SELECT p.*
+               FROM document_parse_runs p
+               JOIN files f ON f.file_id=p.source_file_id
+              WHERE p.document_id=%s
+                AND p.parse_status='success'
+                AND NULLIF(BTRIM(p.document_ir_hash),'') IS NOT NULL
+                AND f.file_sha256=p.source_file_sha256
+              ORDER BY p.created_at DESC,p.parse_run_id DESC
+              LIMIT 1""",
+            (document_id,),
+        )
     if not parse_row:
         raise ValueError("source_run_not_ready")
-    return _source_parse_context(conn, parse_row)
+    context = _source_parse_context(conn, parse_row)
+    # `document_parse_runs.document_id` is empty for canonical ingest rows. The
+    # workbench document remains the public owner of this source projection, so
+    # every resolver result must carry that caller-scoped identity.
+    context["document_id"] = document_id
+    return context
 
 
 def _source_for_version(conn: Any, version: dict[str, Any]) -> dict[str, Any]:
@@ -367,14 +429,18 @@ def _source_for_version(conn: Any, version: dict[str, Any]) -> dict[str, Any]:
         conn,
         """SELECT p.* FROM document_parse_runs p
            JOIN files f ON f.file_id=p.source_file_id
-           WHERE p.parse_run_id=%s AND p.document_id=%s
-             AND p.parse_status='success'
-             AND f.file_sha256=p.source_file_sha256""",
-        (parse_run_id, version["document_id"]),
+           JOIN distilled_documents d ON d.document_id=%s
+          WHERE p.parse_run_id=%s
+            AND (p.document_id=%s OR p.source_document_id=d.source_document_id)
+            AND p.parse_status='success'
+            AND f.file_sha256=p.source_file_sha256""",
+        (version["document_id"], parse_run_id, version["document_id"]),
     )
     if not row:
         raise ValueError("source_run_not_ready")
-    return _source_parse_context(conn, row)
+    context = _source_parse_context(conn, row)
+    context["document_id"] = str(version["document_id"])
+    return context
 
 
 def resolve_chat_context(conn: Any, document_id: str, *, lock: bool = False) -> dict[str, Any]:
@@ -386,7 +452,7 @@ def resolve_chat_context(conn: Any, document_id: str, *, lock: bool = False) -> 
     )
     if not version:
         source = resolve_current_source_run(conn, document_id, lock=False)
-        if int(source["source_chunk_count"]) <= 0:
+        if not _source_context_is_answerable(source):
             raise ValueError("document_source_index_unavailable")
         return {
             "context_type": "document_source_qa",
@@ -418,6 +484,12 @@ def resolve_chat_context(conn: Any, document_id: str, *, lock: bool = False) -> 
         context["kb_doc_id"] = kb_doc_id
         context["retrieval_mode"] = "explicit_document_exact_kb_v2"
     return context
+
+
+def _source_context_is_answerable(source: dict[str, Any]) -> bool:
+    if bool(source.get("canonical_source_ready")):
+        return True
+    return int(source.get("source_chunk_count") or 0) > 0
 
 
 def get_current_derived_document(conn: Any, document_id: str) -> dict[str, Any]:
@@ -453,7 +525,7 @@ def get_current_derived_document(conn: Any, document_id: str) -> dict[str, Any]:
     )
     parse_row = fetch_one(
         conn,
-        """SELECT parse_run_id,distillation_run_id,document_ir_hash,
+        """SELECT parse_run_id,distillation_run_id,source_document_id,document_ir_hash,
                   source_file_id,source_file_sha256
            FROM document_parse_runs WHERE parse_run_id=%s""",
         (version.get("parse_run_id"),),
@@ -579,6 +651,11 @@ def get_current_derived_document(conn: Any, document_id: str) -> dict[str, Any]:
                 or parse_row.get("distillation_run_id")
                 or ""
             ),
+            "source_document_id": str(
+                source_summary.get("source_document_id")
+                or parse_row.get("source_document_id")
+                or ""
+            ) or None,
             "parse_run_id": str(parse_row.get("parse_run_id") or ""),
             "document_ir_hash": str(parse_row.get("document_ir_hash") or ""),
             "source_file_id": str(parse_row.get("source_file_id") or ""),
@@ -595,28 +672,50 @@ def validate_pinned_source_context(conn: Any, context: dict[str, Any]) -> dict[s
     if context.get("context_type") != "document_source_qa":
         raise ValueError("document_source_context_invalid")
     document_id = str(context.get("document_id") or "")
-    get_document(conn, document_id)
-    parse_row = fetch_one(
-        conn,
-        """SELECT p.* FROM document_parse_runs p
-           JOIN files f ON f.file_id=p.source_file_id
-           WHERE p.parse_run_id=%s AND p.distillation_run_id=%s
-             AND p.document_id=%s AND p.parse_status='success'
-             AND f.file_id=%s AND f.file_sha256=%s""",
-        (
-            str(context.get("parse_run_id") or ""),
-            str(context.get("source_run_id") or ""),
-            document_id,
-            str(context.get("source_file_id") or ""),
-            str(context.get("source_file_sha256") or ""),
-        ),
-    )
+    document = get_document(conn, document_id)
+    source_document_id = str(context.get("source_document_id") or "").strip()
+    if source_document_id and source_document_id != str(document.get("source_document_id") or ""):
+        raise ValueError("document_source_context_mismatch")
+    if source_document_id:
+        parse_row = fetch_one(
+            conn,
+            """SELECT p.* FROM document_parse_runs p
+               JOIN files f ON f.file_id=p.source_file_id
+               JOIN kb_documents k ON k.doc_id=p.source_document_id
+              WHERE p.parse_run_id=%s AND p.source_document_id=%s
+                AND k.active_parse_run_id=p.parse_run_id
+                AND p.parse_status='success'
+                AND f.file_id=%s AND f.file_sha256=%s""",
+            (
+                str(context.get("parse_run_id") or ""),
+                source_document_id,
+                str(context.get("source_file_id") or ""),
+                str(context.get("source_file_sha256") or ""),
+            ),
+        )
+    else:
+        parse_row = fetch_one(
+            conn,
+            """SELECT p.* FROM document_parse_runs p
+               JOIN files f ON f.file_id=p.source_file_id
+              WHERE p.parse_run_id=%s AND p.distillation_run_id=%s
+                AND p.document_id=%s AND p.parse_status='success'
+                AND f.file_id=%s AND f.file_sha256=%s""",
+            (
+                str(context.get("parse_run_id") or ""),
+                str(context.get("source_run_id") or ""),
+                document_id,
+                str(context.get("source_file_id") or ""),
+                str(context.get("source_file_sha256") or ""),
+            ),
+        )
     if not parse_row:
         raise ValueError("document_source_context_mismatch")
     if str(parse_row.get("document_ir_hash") or "") != str(context.get("document_ir_hash") or ""):
         raise ValueError("document_source_context_mismatch")
     resolved = _source_parse_context(conn, parse_row)
-    if int(resolved["source_chunk_count"]) <= 0:
+    resolved["document_id"] = document_id
+    if not _source_context_is_answerable(resolved):
         raise ValueError("document_source_index_unavailable")
     return resolved
 
@@ -645,6 +744,7 @@ VERSION_IDENTITY_KEYS = (
 )
 SOURCE_IDENTITY_KEYS = (
     "document_id",
+    "source_document_id",
     "source_run_id",
     "parse_run_id",
     "document_ir_hash",
@@ -675,7 +775,17 @@ def _has_complete_version_identity(entry: dict[str, Any]) -> bool:
 
 
 def _has_complete_source_identity(entry: dict[str, Any]) -> bool:
-    return all(_entry_value(entry, key) for key in SOURCE_IDENTITY_KEYS)
+    common = (
+        "document_id",
+        "parse_run_id",
+        "document_ir_hash",
+        "source_file_id",
+        "source_file_sha256",
+    )
+    return all(_entry_value(entry, key) for key in common) and bool(
+        _entry_value(entry, "source_run_id")
+        or _entry_value(entry, "source_document_id")
+    )
 
 
 def _has_no_distilled_owner_key(entry: dict[str, Any]) -> bool:

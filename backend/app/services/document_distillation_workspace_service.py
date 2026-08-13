@@ -120,6 +120,7 @@ def _read_run(run_dir: Path) -> dict[str, Any]:
         "run_kind": str(manifest.get("run_kind") or "legacy_full"),
         "targeted_status": str(manifest.get("targeted_status") or "") or None,
         "source_run_id": str(manifest.get("source_run_id") or "") or None,
+        "source_document_id": str(manifest.get("source_document_id") or "") or None,
         "source_parse_run_id": str(
             manifest.get("source_parse_run_id") or manifest.get("parse_run_id") or ""
         )
@@ -245,6 +246,7 @@ def _scan_runs(workbench_root: Path) -> list[dict[str, Any]]:
 # person saved it, and 已保存 is only ever the second one.
 
 TARGET_ANCHOR_KEYS = (
+    ("source_document_id", "source_document_id"),
     ("source_run_id", "source_run_id"),
     ("parse_run_id", "source_parse_run_id"),
     ("document_ir_hash", "source_document_ir_hash"),
