@@ -5,8 +5,9 @@ document, each may be overwritten after further review, and none of them is the
 document's current 整理结果 — only 合并发布 produces that. Keeping the two apart is
 what lets target A be saved, merged and re-saved without expiring target B.
 
-Staleness has exactly one cause: the document's source anchor
-(`source_run_id + parse_run_id + document_ir_hash`) moved. No listener watches
+Staleness has exactly one cause: the document's source anchor moved. Legacy rows
+use `source_run_id + parse_run_id + document_ir_hash`; canonical rows use
+`source_document_id + parse_run_id + document_ir_hash`. No listener watches
 for that; every read/save/merge path runs through `resolve_document_target_results`
 below, which closes the DB status first and leaves the run manifest sync to a
 best-effort post-commit step. A manifest that fails to update cannot resurrect a
@@ -31,7 +32,12 @@ from app.services.document_distillation_pipeline import (
 )
 
 
-SOURCE_ANCHOR_KEYS = ("source_run_id", "parse_run_id", "document_ir_hash")
+SOURCE_ANCHOR_KEYS = (
+    "source_document_id",
+    "source_run_id",
+    "parse_run_id",
+    "document_ir_hash",
+)
 
 
 def canonical_json(value: Any) -> str:
@@ -175,6 +181,8 @@ def target_result_summary(row: dict[str, Any]) -> dict[str, Any]:
         "target_result_id": str(row["target_result_id"]),
         "target_run_id": str(row["target_run_id"]),
         "document_id": str(row["document_id"]),
+        "source_document_id": str(row.get("source_document_id") or "") or None,
+        "source_run_id": str(row.get("source_run_id") or "") or None,
         "objective_text": str(row.get("objective_text") or ""),
         "status": str(row.get("status") or "saved"),
         "stale_reason": str(row.get("stale_reason") or "") or None,
@@ -373,6 +381,7 @@ def save_target_result(
     if any(
         str(source.get(key) or "") != str(manifest.get(manifest_key) or "")
         for key, manifest_key in (
+            ("source_document_id", "source_document_id"),
             ("source_run_id", "source_run_id"),
             ("parse_run_id", "source_parse_run_id"),
             ("document_ir_hash", "source_document_ir_hash"),
@@ -427,17 +436,18 @@ def save_target_result(
             conn,
             """INSERT INTO document_target_results(
                  target_result_id,document_id,target_run_id,objective_text,objective_hash,
-                 source_run_id,parse_run_id,document_ir_hash,coverage_state_hash,table_asset_hash,
+                 source_run_id,source_document_id,parse_run_id,document_ir_hash,coverage_state_hash,table_asset_hash,
                  scope_hash,decisions_hash,accepted_item_count,result_items_json,result_payload_hash,
                  status,stale_reason,revision,saved_by,saved_at,created_at,updated_at
-               ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'saved',NULL,1,%s,%s,%s,%s)""",
+               ) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'saved',NULL,1,%s,%s,%s,%s)""",
             (
                 target_result_id,
                 document_id,
                 run_id,
                 str(manifest.get("objective_text") or ""),
                 objective_hash,
-                str(source["source_run_id"]),
+                str(source.get("source_run_id") or "") or None,
+                str(source.get("source_document_id") or "") or None,
                 str(source["parse_run_id"]),
                 str(source["document_ir_hash"]),
                 str(parse_row.get("coverage_state_hash") or ""),
@@ -464,7 +474,7 @@ def save_target_result(
     execute(
         conn,
         """UPDATE document_target_results
-           SET objective_text=%s,objective_hash=%s,source_run_id=%s,parse_run_id=%s,document_ir_hash=%s,
+           SET objective_text=%s,objective_hash=%s,source_run_id=%s,source_document_id=%s,parse_run_id=%s,document_ir_hash=%s,
                coverage_state_hash=%s,table_asset_hash=%s,scope_hash=%s,decisions_hash=%s,
                accepted_item_count=%s,result_items_json=%s,result_payload_hash=%s,
                status='saved',stale_reason=NULL,revision=revision+1,saved_by=%s,saved_at=%s,updated_at=%s
@@ -472,7 +482,8 @@ def save_target_result(
         (
             str(manifest.get("objective_text") or ""),
             objective_hash,
-            str(source["source_run_id"]),
+            str(source.get("source_run_id") or "") or None,
+            str(source.get("source_document_id") or "") or None,
             str(source["parse_run_id"]),
             str(source["document_ir_hash"]),
             str(parse_row.get("coverage_state_hash") or ""),

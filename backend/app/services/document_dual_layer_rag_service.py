@@ -887,12 +887,17 @@ def retrieve_dual_layer_candidates(
     conn: Any,
     *,
     query: str,
-    scope: dict[str, list[str]],
+    scope: dict[str, Any],
     collection_id: str = "",
     top_k: int = 12,
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     ordinary_ids = list(scope.get("ordinary_kb_doc_ids") or [])
+    ordinary_pairs = [
+        (str(pair[0]), str(pair[1]))
+        for pair in scope.get("ordinary_kb_doc_pairs") or []
+        if isinstance(pair, (list, tuple)) and len(pair) == 2 and str(pair[0]) and str(pair[1])
+    ]
     distilled_ids = list(scope.get("distilled_kb_doc_ids") or [])
     source_run_ids = list(scope.get("document_source_run_ids") or [])
     legacy_collection_ids = list(scope.get("legacy_collection_ids") or [])
@@ -901,6 +906,7 @@ def retrieve_dual_layer_candidates(
     ordinary_hits = search_kb_hybrid(
         query=query,
         doc_ids=ordinary_ids,
+        doc_run_pairs=ordinary_pairs or None,
         top_k=candidate_limit,
         conn=conn,
     ) if ordinary_ids else []
@@ -1155,7 +1161,7 @@ def retrieve_dual_layer_candidates_v2(
     conn: Any,
     *,
     query: str,
-    scope: dict[str, list[str]],
+    scope: dict[str, Any],
     collection_id: str = "",
     top_k: int = 12,
     embedding_timeout_budget_seconds: float | None = None,
@@ -1164,6 +1170,11 @@ def retrieve_dual_layer_candidates_v2(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     retrieval_started = time.monotonic()
     ordinary_ids = list(scope.get("ordinary_kb_doc_ids") or [])
+    ordinary_pairs = [
+        (str(pair[0]), str(pair[1]))
+        for pair in scope.get("ordinary_kb_doc_pairs") or []
+        if isinstance(pair, (list, tuple)) and len(pair) == 2 and str(pair[0]) and str(pair[1])
+    ]
     distilled_ids = list(scope.get("distilled_kb_doc_ids") or [])
     source_run_ids = list(scope.get("document_source_run_ids") or [])
     legacy_collection_ids = list(scope.get("legacy_collection_ids") or [])
@@ -1247,6 +1258,7 @@ def retrieve_dual_layer_candidates_v2(
             call=lambda: search_kb_hybrid(
                 query=query,
                 doc_ids=ordinary_ids,
+                doc_run_pairs=ordinary_pairs or None,
                 top_k=candidate_limit,
                 conn=conn,
                 candidate_postprocessor=_grounding_aware_hybrid_order,
@@ -2063,7 +2075,7 @@ def run_dual_layer_rag_v2(
     *,
     question: str,
     retrieval_query: str | None,
-    scope: dict[str, list[str]],
+    scope: dict[str, Any],
     collection_id: str = "",
     top_k: int = 12,
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
@@ -2371,7 +2383,7 @@ def run_dual_layer_rag(
     *,
     question: str,
     retrieval_query: str | None = None,
-    scope: dict[str, list[str]],
+    scope: dict[str, Any],
     collection_id: str = "",
     top_k: int = 12,
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,

@@ -1600,7 +1600,9 @@ def _targeted_unit_input_hash(
         {
             "unit": unit,
             "scope_hash": scope.get("scope_hash"),
+            "source_document_id": manifest.get("source_document_id"),
             "source_run_id": manifest.get("source_run_id"),
+            "source_parse_run_id": manifest.get("source_parse_run_id"),
             "source_document_ir_hash": manifest.get("source_document_ir_hash"),
             "objective_hash": manifest.get("objective_hash"),
             "prompt_hash": manifest.get("prompt_hash"),
@@ -1646,7 +1648,9 @@ def _load_targeted_unit_state(run_dir: Path, manifest: dict[str, Any]) -> dict[s
     if path.is_file():
         payload = json.loads(path.read_text(encoding="utf-8"))
         if (
-            payload.get("source_run_id") != manifest.get("source_run_id")
+            payload.get("source_document_id") != manifest.get("source_document_id")
+            or payload.get("source_run_id") != manifest.get("source_run_id")
+            or payload.get("source_parse_run_id") != manifest.get("source_parse_run_id")
             or payload.get("source_document_ir_hash") != manifest.get("source_document_ir_hash")
             or payload.get("objective_hash") != manifest.get("objective_hash")
             or payload.get("prompt_hash") != manifest.get("prompt_hash")
@@ -1657,7 +1661,9 @@ def _load_targeted_unit_state(run_dir: Path, manifest: dict[str, Any]) -> dict[s
     return {
         "schema_version": "document_targeted_unit_state/v1",
         "run_id": run_dir.name,
+        "source_document_id": manifest.get("source_document_id"),
         "source_run_id": manifest.get("source_run_id"),
+        "source_parse_run_id": manifest.get("source_parse_run_id"),
         "source_document_ir_hash": manifest.get("source_document_ir_hash"),
         "objective_hash": manifest.get("objective_hash"),
         "prompt_hash": manifest.get("prompt_hash"),
@@ -1905,7 +1911,10 @@ def _targeted_grounded_item(
                 "source_type": str(original_ref.get("source_type") or locator.locator_space),
                 "source_role": str(block.get("source_role") or block.get("role_hint") or "other"),
                 "structure_node_id": structure_node_id,
-                "parse_run_id": locator.parse_run_id or manifest.get("parse_run_id"),
+                # A targeted evidence ref must never mix the target run's own
+                # parse id with the source document's IR hash. The source parse
+                # namespace is the only valid fallback when a locator is sparse.
+                "parse_run_id": locator.parse_run_id or manifest.get("source_parse_run_id"),
                 "document_ir_hash": locator.document_ir_hash or manifest.get("source_document_ir_hash"),
                 "document_block_id": block.get("parent_page_block_id") or block.get("block_id"),
                 "structural_path": locator.structural_path,
@@ -3704,6 +3713,7 @@ def execute_pipeline_sync(run_id: str) -> dict[str, Any]:
                 str(current_source.get(current_key) or "")
                 != str(manifest.get(manifest_key) or "")
                 for current_key, manifest_key in (
+                    ("source_document_id", "source_document_id"),
                     ("source_run_id", "source_run_id"),
                     ("parse_run_id", "source_parse_run_id"),
                     ("document_ir_hash", "source_document_ir_hash"),

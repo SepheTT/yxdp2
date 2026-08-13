@@ -247,7 +247,8 @@ def _targeted_source_ref_valid(
     conn: Any,
     *,
     parse_run_id: str,
-    source_run_id: str,
+    source_run_id: str = "",
+    source_document_id: str = "",
     ref: dict[str, Any],
 ) -> bool:
     if (
@@ -320,6 +321,18 @@ def _targeted_source_ref_valid(
     from app.retrieval.pg_fts import get_retrieval_chunks_table
 
     table_name = get_retrieval_chunks_table()
+    if source_document_id:
+        return bool(
+            fetch_one(
+                conn,
+                f"""SELECT chunk_id FROM {table_name}
+                    WHERE doc_id=%s AND run_id=%s AND source_scope='kb'
+                      AND paragraph_id=%s AND is_searchable IS TRUE
+                      AND lifecycle_status='active'
+                    LIMIT 1""",
+                (source_document_id, parse_run_id, str(ref.get("paragraph_id") or "")),
+            )
+        )
     return bool(
         fetch_one(
             conn,
@@ -344,6 +357,7 @@ def _validate_targeted_publish_gate(
     require_reviewable: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any], str]:
     source_run_id = str(manifest.get("source_run_id") or "")
+    source_document_id = str(manifest.get("source_document_id") or "")
     source_parse_run_id = str(manifest.get("source_parse_run_id") or "")
     source_ir_hash = str(manifest.get("source_document_ir_hash") or "")
     parse_row = fetch_one(
@@ -352,10 +366,22 @@ def _validate_targeted_publish_gate(
            WHERE parse_run_id=%s FOR UPDATE""",
         (source_parse_run_id,),
     )
-    if not parse_row or any(
+    parse_owner_matches = bool(parse_row) and (
+        str(parse_row.get("source_document_id") or "") == source_document_id
+        if source_document_id
+        else str(parse_row.get("document_id") or "") == document_id
+        and str(parse_row.get("distillation_run_id") or "") == source_run_id
+    )
+    active_canonical_matches = True
+    if source_document_id:
+        active = fetch_one(
+            conn,
+            "SELECT active_parse_run_id FROM kb_documents WHERE doc_id=%s",
+            (source_document_id,),
+        )
+        active_canonical_matches = str((active or {}).get("active_parse_run_id") or "") == source_parse_run_id
+    if not parse_row or not parse_owner_matches or not active_canonical_matches or any(
         (
-            str(parse_row.get("document_id") or "") != document_id,
-            str(parse_row.get("distillation_run_id") or "") != source_run_id,
             str(parse_row.get("document_ir_hash") or "") != source_ir_hash,
             str(parse_row.get("parse_status") or "") != "success",
         )
@@ -426,6 +452,7 @@ def _validate_targeted_publish_gate(
                 conn,
                 parse_run_id=source_parse_run_id,
                 source_run_id=source_run_id,
+                source_document_id=source_document_id,
                 ref=ref,
             )
             for ref in refs
@@ -507,6 +534,7 @@ def _persist_targeted_collection_summary(
             "objective_text": str(manifest.get("objective_text") or ""),
             "objective_hash": str(manifest.get("objective_hash") or ""),
             "source_run_id": str(manifest.get("source_run_id") or ""),
+            "source_document_id": str(manifest.get("source_document_id") or ""),
             "source_parse_run_id": str(manifest.get("source_parse_run_id") or ""),
             "source_document_ir_hash": str(
                 manifest.get("source_document_ir_hash") or ""
@@ -563,6 +591,7 @@ def publish_reviewed_distillation_version(
             str(current_source.get(current_key) or "")
             != str(manifest.get(manifest_key) or "")
             for current_key, manifest_key in (
+                ("source_document_id", "source_document_id"),
                 ("source_run_id", "source_run_id"),
                 ("parse_run_id", "source_parse_run_id"),
                 ("document_ir_hash", "source_document_ir_hash"),

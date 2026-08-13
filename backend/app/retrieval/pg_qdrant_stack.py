@@ -373,6 +373,7 @@ def search_kb_hybrid(
     *,
     query: str,
     doc_ids: list[str],
+    doc_run_pairs: list[tuple[str, str]] | None = None,
     top_k: int = 40,
     require_searchable: bool = True,
     conn: Any | None = None,
@@ -386,7 +387,18 @@ def search_kb_hybrid(
     deadline_monotonic: float | None = None,
     semantic_enabled: bool = True,
 ) -> list[dict[str, Any]]:
-    clean_doc_ids = [str(item).strip() for item in doc_ids if str(item).strip()]
+    exact_pairs = list(
+        dict.fromkeys(
+            (str(doc).strip(), str(run).strip())
+            for doc, run in (doc_run_pairs or [])
+            if str(doc).strip() and str(run).strip()
+        )
+    )
+    clean_doc_ids = (
+        list(dict.fromkeys(doc_id for doc_id, _run_id in exact_pairs))
+        if exact_pairs
+        else [str(item).strip() for item in doc_ids if str(item).strip()]
+    )
     if not clean_doc_ids:
         return []
     candidate_limit = min(
@@ -397,7 +409,14 @@ def search_kb_hybrid(
     ordinary_doc_ids = clean_doc_ids
     version_by_doc: dict[str, dict[str, Any]] = {}
     strict_meta: dict[str, Any] | None = None
-    if (
+    exact_scope = None
+    if exact_pairs:
+        from app.services.document_version_scope_service import DocumentVersionScope
+
+        # Targeted derivation and pinned raw-document chat pass an immutable
+        # source pair. Do not resolve a newer active pointer a second time.
+        exact_scope = DocumentVersionScope(canonical_pairs=tuple(exact_pairs))
+    elif (
         conn is not None
         and (
             deadline_monotonic is None
@@ -444,7 +463,7 @@ def search_kb_hybrid(
     # D9: resolve every document's active version *before* touching an index, so
     # canonical documents are queried as exact (doc_id, run_id) pairs and
     # legacy/derived ones as doc_id + run_id IS NULL. Nothing here is doc-only.
-    lexical_scope = _resolve_kb_version_scope(conn, lexical_doc_ids)
+    lexical_scope = exact_scope or _resolve_kb_version_scope(conn, lexical_doc_ids)
     lexical = (
         _grouped_lexical_candidates(
             query,
@@ -468,7 +487,7 @@ def search_kb_hybrid(
             or time.monotonic() < deadline_monotonic
         )
     ):
-        ordinary_scope = _resolve_kb_version_scope(conn, ordinary_doc_ids)
+        ordinary_scope = exact_scope or _resolve_kb_version_scope(conn, ordinary_doc_ids)
         semantic.extend(
             _grouped_semantic_candidates(
                 query,

@@ -282,9 +282,10 @@ def read_current_source_chunks(
     conn: Any,
     *,
     document_id: str,
-    source_run_id: str,
+    source_run_id: str | None,
     parse_run_id: str,
     source_file_id: str,
+    source_document_id: str | None = None,
     offset: int = 0,
     limit: int = DEFAULT_SOURCE_CHUNK_PAGE_SIZE,
     q: str = "",
@@ -327,13 +328,21 @@ def read_current_source_chunks(
     run_id = str(source_run_id or "").strip()
     parse_id = str(parse_run_id or "").strip()
     file_id = str(source_file_id or "").strip()
-    if not run_id or not parse_id or not file_id:
+    canonical_doc_id = str(source_document_id or "").strip()
+    if (not run_id and not canonical_doc_id) or not parse_id or not file_id:
         raise ValueError("document_source_index_unavailable")
     page_size = max(1, min(int(limit), MAX_SOURCE_CHUNK_PAGE_SIZE))
     start = max(0, int(offset))
     query_text = str(q or "").strip()
     table_name = get_retrieval_chunks_table()
-    identity = (run_id, SOURCE_SCOPE, file_id)
+    if canonical_doc_id:
+        identity_sql = "c.run_id=%s AND c.source_scope='kb' AND c.doc_id=%s AND c.file_id=%s"
+        identity = (parse_id, canonical_doc_id, file_id)
+        identity_scope = "kb"
+    else:
+        identity_sql = "c.run_id=%s AND c.source_scope='document_source' AND c.file_id=%s"
+        identity = (run_id, file_id)
+        identity_scope = SOURCE_SCOPE
 
     def _count(where_extra: str, params: tuple) -> int:
         return int(
@@ -341,8 +350,9 @@ def read_current_source_chunks(
                 fetch_one(
                     conn,
                     f"""SELECT COUNT(*) AS n FROM {table_name} c
-                        WHERE c.run_id=%s AND c.source_scope=%s AND c.file_id=%s
-                          AND c.is_searchable IS TRUE{where_extra}""",
+                        WHERE {identity_sql}
+                          AND c.is_searchable IS TRUE
+                          AND c.lifecycle_status='active'{where_extra}""",
                     params,
                 )
                 or {}
@@ -374,7 +384,7 @@ def read_current_source_chunks(
 
     rows = fetch_all(
         conn,
-        f"""WITH ordered AS (
+                f"""WITH ordered AS (
               SELECT c.chunk_id,
                      c.page_no,
                      c.paragraph_id,
@@ -406,8 +416,9 @@ def read_current_source_chunks(
                AND split_part(c.paragraph_id,':',3)='row'
                AND r.table_id=split_part(c.paragraph_id,':',2)
                AND r.row_id=split_part(c.paragraph_id,':',4)
-              WHERE c.run_id=%s AND c.source_scope=%s AND c.file_id=%s
-                AND c.is_searchable IS TRUE{text_filter}
+              WHERE {identity_sql}
+                AND c.is_searchable IS TRUE
+                AND c.lifecycle_status='active'{text_filter}
             )
             SELECT chunk_id,page_no,paragraph_id,chunk_text FROM ordered
             ORDER BY page_no NULLS LAST,kind_rank,order_index NULLS LAST,
@@ -417,7 +428,9 @@ def read_current_source_chunks(
     )
     return {
         "document_id": str(document_id),
-        "source_run_id": run_id,
+        "source_run_id": run_id or None,
+        "source_document_id": canonical_doc_id or None,
+        "source_scope": identity_scope,
         "parse_run_id": parse_id,
         # `total` stays the paged total so existing callers keep working; it is
         # the matched count, which equals the source count when `q` is empty.
