@@ -1525,8 +1525,9 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     _raise_if_cancel_requested(state)
     from app.core.config import get_settings
 
+    settings = get_settings()
     if (
-        get_settings().grounded_extraction_engine == "langextract"
+        getattr(settings, "grounded_extraction_engine", "current") == "langextract"
         and not state.get("_grounded_engine_projection")
     ):
         return _extract_patient_facts_with_grounded_engine(state)
