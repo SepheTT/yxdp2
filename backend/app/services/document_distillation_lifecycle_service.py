@@ -117,7 +117,8 @@ def create_document(
         if existing["title"] != title:
             raise ValueError("distilled_document_identity_conflict")
         # Back-fill the canonical link for a workbench document created before
-        # the convergence; never repoint one that is already bound.
+        # the convergence. Read paths still never repoint an existing binding;
+        # the only exception is the verified-activation reconciliation below.
         if source_document_id and not str(existing.get("source_document_id") or "").strip():
             execute(
                 conn,
@@ -131,6 +132,248 @@ def create_document(
     execute(conn, """INSERT INTO distilled_documents(document_id,title,owner_user_id,source_authority,logical_source_key,source_document_id,status,created_at,updated_at)
       VALUES(%s,%s,%s,%s,%s,%s,'active',%s,%s)""", (document_id, title, owner_user_id, source_authority, logical_source_key, source_document_id, now, now))
     return fetch_one(conn, "SELECT * FROM distilled_documents WHERE document_id=%s", (document_id,)) or {}
+
+
+def rebind_source_document(
+    conn: Any,
+    *,
+    document_id: str,
+    expected_source_document_id: str,
+    new_source_document_id: str,
+) -> bool:
+    """CAS one active workbench binding without committing the caller transaction."""
+    if not document_id or not expected_source_document_id or not new_source_document_id:
+        raise ValueError("distilled_document_rebind_identity_missing")
+    row = fetch_one(
+        conn,
+        """UPDATE distilled_documents
+              SET source_document_id=%s, updated_at=%s
+            WHERE document_id=%s
+              AND source_document_id=%s
+              AND status='active'
+        RETURNING document_id""",
+        (
+            new_source_document_id,
+            utc_now_iso(),
+            document_id,
+            expected_source_document_id,
+        ),
+    )
+    return bool(row)
+
+
+def _rebind_receipt(
+    *,
+    status: str,
+    new_source: dict[str, Any],
+    document_id: str | None = None,
+    old_source_document_id: str | None = None,
+    old_file_id: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "status": status,
+        "document_id": document_id,
+        "old_source_document_id": old_source_document_id,
+        "new_source_document_id": new_source.get("doc_id"),
+        "old_file_id": old_file_id,
+        "new_file_id": new_source.get("file_id"),
+        "logical_source_key": (
+            f"source-file:{new_source.get('file_sha256')}"
+            if str(new_source.get("file_sha256") or "")
+            else None
+        ),
+        "source_file_sha256": new_source.get("file_sha256"),
+    }
+
+
+def reconcile_reuploaded_source_document(
+    conn: Any,
+    *,
+    new_source_document_id: str,
+) -> dict[str, Any]:
+    """Rebind one byte-identical deleted/re-uploaded source, or fail closed.
+
+    This helper is intentionally activation-only. It opens a SAVEPOINT before
+    locking the candidate, then rechecks versions while holding the same row
+    lock used by ``register_version``. Any optional reconciliation error is
+    isolated from the already-verified canonical activation.
+    """
+    savepoint = "document_knowledge_reconciliation"
+    fallback = _rebind_receipt(
+        status="error_isolated",
+        new_source={"doc_id": new_source_document_id},
+    )
+    execute(conn, f"SAVEPOINT {savepoint}")
+    try:
+        receipt = _reconcile_reuploaded_source_document_locked(
+            conn,
+            new_source_document_id=new_source_document_id,
+        )
+        if receipt.get("status") == "version_pinned":
+            execute(conn, f"ROLLBACK TO SAVEPOINT {savepoint}")
+        execute(conn, f"RELEASE SAVEPOINT {savepoint}")
+        return receipt
+    except Exception:  # noqa: BLE001 - optional repair may never abort activation
+        try:
+            execute(conn, f"ROLLBACK TO SAVEPOINT {savepoint}")
+            execute(conn, f"RELEASE SAVEPOINT {savepoint}")
+        except Exception:
+            pass
+        return fallback
+
+
+def _reconcile_reuploaded_source_document_locked(
+    conn: Any,
+    *,
+    new_source_document_id: str,
+) -> dict[str, Any]:
+    new_source = fetch_one(
+        conn,
+        """SELECT kd.doc_id, kd.is_searchable,
+                  f.file_id, f.file_sha256, f.owner_user_id,
+                  f.visibility_scope, f.source_channel, f.lifecycle_status
+             FROM kb_documents kd
+             JOIN files f ON f.file_id=kd.source_file_id
+            WHERE kd.doc_id=%s""",
+        (new_source_document_id,),
+    ) or {"doc_id": new_source_document_id}
+    base = _rebind_receipt(status="identity_mismatch", new_source=new_source)
+    if (
+        str(new_source.get("doc_id") or "") != new_source_document_id
+        or str(new_source.get("lifecycle_status") or "") != "active"
+        or not bool(new_source.get("is_searchable"))
+        or not str(new_source.get("file_sha256") or "")
+        or not str(new_source.get("owner_user_id") or "")
+    ):
+        return base
+
+    logical_source_key = f"source-file:{new_source['file_sha256']}"
+    candidates = fetch_all(
+        conn,
+        """SELECT document_id, source_document_id
+             FROM distilled_documents
+            WHERE owner_user_id=%s
+              AND logical_source_key=%s
+              AND status='active'
+            ORDER BY document_id""",
+        (new_source["owner_user_id"], logical_source_key),
+    )
+    if not candidates:
+        return _rebind_receipt(status="no_candidate", new_source=new_source)
+    if len(candidates) != 1:
+        return _rebind_receipt(status="ambiguous", new_source=new_source)
+
+    candidate = candidates[0]
+    document_id = str(candidate.get("document_id") or "")
+    old_source_document_id = str(candidate.get("source_document_id") or "")
+    candidate_receipt = _rebind_receipt(
+        status="identity_mismatch",
+        new_source=new_source,
+        document_id=document_id or None,
+        old_source_document_id=old_source_document_id or None,
+    )
+    if not document_id or not old_source_document_id:
+        return candidate_receipt
+    if old_source_document_id == new_source_document_id:
+        locked = fetch_one(
+            conn,
+            """SELECT source_document_id
+                 FROM distilled_documents
+                WHERE document_id=%s AND status='active'
+                FOR UPDATE""",
+            (document_id,),
+        )
+        if str((locked or {}).get("source_document_id") or "") != new_source_document_id:
+            status = "cas_lost"
+        elif fetch_one(
+            conn,
+            "SELECT version_id FROM distilled_document_versions WHERE document_id=%s LIMIT 1",
+            (document_id,),
+        ):
+            status = "version_pinned"
+        else:
+            status = "already_bound"
+        return {
+            **candidate_receipt,
+            "status": status,
+            "old_file_id": new_source.get("file_id"),
+        }
+
+    old_source = fetch_one(
+        conn,
+        """SELECT kd.doc_id, f.file_id, f.file_sha256, f.owner_user_id,
+                  f.visibility_scope, f.source_channel, f.lifecycle_status
+             FROM kb_documents kd
+             JOIN files f ON f.file_id=kd.source_file_id
+            WHERE kd.doc_id=%s""",
+        (old_source_document_id,),
+    ) or {}
+    candidate_receipt["old_file_id"] = old_source.get("file_id")
+    same_identity = all(
+        str(old_source.get(key) or "") == str(new_source.get(key) or "")
+        for key in ("file_sha256", "owner_user_id", "visibility_scope", "source_channel")
+    )
+    if (
+        str(old_source.get("doc_id") or "") != old_source_document_id
+        or str(old_source.get("lifecycle_status") or "") != "deleted"
+        or not same_identity
+    ):
+        return candidate_receipt
+
+    competing_active = fetch_one(
+        conn,
+        """SELECT kd.doc_id
+             FROM kb_documents kd
+             JOIN files f ON f.file_id=kd.source_file_id
+            WHERE kd.doc_id<>%s
+              AND f.file_id<>%s
+              AND f.owner_user_id=%s
+              AND f.visibility_scope=%s
+              AND f.source_channel=%s
+              AND f.file_sha256=%s
+              AND f.lifecycle_status='active'
+            LIMIT 1""",
+        (
+            new_source_document_id,
+            new_source["file_id"],
+            new_source["owner_user_id"],
+            new_source["visibility_scope"],
+            new_source["source_channel"],
+            new_source["file_sha256"],
+        ),
+    )
+    if competing_active:
+        return {**candidate_receipt, "status": "active_owner_conflict"}
+
+    locked = fetch_one(
+        conn,
+        """SELECT source_document_id
+             FROM distilled_documents
+            WHERE document_id=%s AND status='active'
+            FOR UPDATE""",
+        (document_id,),
+    )
+    locked_source_id = str((locked or {}).get("source_document_id") or "")
+    if locked_source_id == new_source_document_id:
+        status = "already_bound"
+    elif locked_source_id != old_source_document_id:
+        status = "cas_lost"
+    elif fetch_one(
+        conn,
+        "SELECT version_id FROM distilled_document_versions WHERE document_id=%s LIMIT 1",
+        (document_id,),
+    ):
+        status = "version_pinned"
+    elif rebind_source_document(
+        conn,
+        document_id=document_id,
+        expected_source_document_id=old_source_document_id,
+        new_source_document_id=new_source_document_id,
+    ):
+        status = "rebound"
+    else:
+        status = "cas_lost"
+    return {**candidate_receipt, "status": status}
 
 
 def list_documents(conn: Any, *, owner_user_id: str | None = None, current_only: bool = False) -> list[dict[str, Any]]:

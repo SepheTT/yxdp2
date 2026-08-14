@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import unittest
 import uuid
+import threading
+import time
 from unittest.mock import patch
 
-from app.core.database import execute, get_conn, utc_now_iso
+from app.core.database import execute, fetch_one, get_conn, utc_now_iso
 from app.services.document_distillation_lifecycle_service import (
     activate_version, archive_version, create_document, list_events,
     mark_in_review, register_version, resolve_chat_context, resolve_document_set_chat_context,
+    reconcile_reuploaded_source_document,
     upgrade_legacy_document_set_context, upgrade_legacy_pinned_context,
     validate_document_set_context, validate_pinned_context,
 )
@@ -33,6 +36,261 @@ class DocumentDistillationLifecycleServiceTest(unittest.TestCase):
         version = register_version(self.conn, document_id=document["document_id"], run_id=f"run-{self.token}", collection_id=self.collection_id,
             source_manifest_id=f"manifest-{self.token}", source_file_sha256=f"sha256:{self.token}", coverage_complete=True, created_by="test")
         return document, version
+
+    def _reupload_pair(self) -> tuple[dict, str, str, str]:
+        file_hash = f"reupload-{self.token}"
+        old_file_id = f"old-file-{self.token}"
+        new_file_id = f"new-file-{self.token}"
+        old_doc_id = f"old-kb-{self.token}"
+        new_doc_id = f"new-kb-{self.token}"
+        now = utc_now_iso()
+        for file_id, lifecycle in ((old_file_id, "deleted"), (new_file_id, "active")):
+            execute(
+                self.conn,
+                """INSERT INTO files(
+                     file_id,original_name,stored_path,storage_backend,storage_key,
+                     storage_status,file_sha256,file_size_bytes,uploaded_by,created_at,
+                     visibility_scope,owner_user_id,source_channel,lifecycle_status)
+                   VALUES(%s,'guideline.pdf',%s,'local',%s,'available',%s,10,'test',%s,
+                     'user','test','library_upload',%s)""",
+                (file_id, f"/tmp/{file_id}.pdf", f"tests/{file_id}.pdf", file_hash, now, lifecycle),
+            )
+        for doc_id, file_id, searchable in (
+            (old_doc_id, old_file_id, False),
+            (new_doc_id, new_file_id, True),
+        ):
+            execute(
+                self.conn,
+                """INSERT INTO kb_documents(
+                     doc_id,doc_title,doc_type,version_label,source_file_id,
+                     upload_status,parse_status,index_status,created_at,
+                     visibility_scope,owner_user_id,source_channel,is_searchable)
+                   VALUES(%s,'Guideline','guideline','uploaded',%s,
+                     'success','success','success',%s,'user','test','library_upload',%s)""",
+                (doc_id, file_id, now, searchable),
+            )
+        document = create_document(
+            self.conn,
+            title="Guideline",
+            owner_user_id="test",
+            source_authority="upload",
+            logical_source_key=f"source-file:{file_hash}",
+            source_document_id=old_doc_id,
+        )
+        return document, old_doc_id, new_doc_id, file_hash
+
+    def test_verified_reupload_rebind_is_exact_and_idempotent(self) -> None:
+        document, old_doc_id, new_doc_id, file_hash = self._reupload_pair()
+
+        receipt = reconcile_reuploaded_source_document(
+            self.conn,
+            new_source_document_id=new_doc_id,
+        )
+
+        self.assertEqual("rebound", receipt["status"])
+        self.assertEqual(document["document_id"], receipt["document_id"])
+        self.assertEqual(old_doc_id, receipt["old_source_document_id"])
+        self.assertEqual(new_doc_id, receipt["new_source_document_id"])
+        self.assertEqual(file_hash, receipt["source_file_sha256"])
+        rebound = fetch_one(
+            self.conn,
+            "SELECT source_document_id FROM distilled_documents WHERE document_id=%s",
+            (document["document_id"],),
+        )
+        self.assertEqual(new_doc_id, rebound["source_document_id"])
+        repeated = reconcile_reuploaded_source_document(
+            self.conn,
+            new_source_document_id=new_doc_id,
+        )
+        self.assertEqual("already_bound", repeated["status"])
+        self.assertEqual(receipt["new_file_id"], repeated["old_file_id"])
+        self.assertEqual(receipt["new_file_id"], repeated["new_file_id"])
+
+        register_version(
+            self.conn,
+            document_id=document["document_id"],
+            run_id=f"already-bound-run-{self.token}",
+            collection_id=self.collection_id,
+            source_manifest_id=f"already-bound-manifest-{self.token}",
+            source_file_sha256=file_hash,
+            coverage_complete=True,
+            created_by="test",
+        )
+        pinned = reconcile_reuploaded_source_document(
+            self.conn,
+            new_source_document_id=new_doc_id,
+        )
+        self.assertEqual("version_pinned", pinned["status"])
+        self.assertEqual(receipt["new_file_id"], pinned["old_file_id"])
+
+    def test_any_existing_version_pins_reupload_binding(self) -> None:
+        document, old_doc_id, new_doc_id, _file_hash = self._reupload_pair()
+        register_version(
+            self.conn,
+            document_id=document["document_id"],
+            run_id=f"reupload-run-{self.token}",
+            collection_id=self.collection_id,
+            source_manifest_id=f"reupload-manifest-{self.token}",
+            source_file_sha256=f"reupload-{self.token}",
+            coverage_complete=True,
+            created_by="test",
+        )
+
+        receipt = reconcile_reuploaded_source_document(
+            self.conn,
+            new_source_document_id=new_doc_id,
+        )
+
+        self.assertEqual("version_pinned", receipt["status"])
+        unchanged = fetch_one(
+            self.conn,
+            "SELECT source_document_id FROM distilled_documents WHERE document_id=%s",
+            (document["document_id"],),
+        )
+        self.assertEqual(old_doc_id, unchanged["source_document_id"])
+
+    def test_reupload_rebind_fails_closed_for_multiple_authorities(self) -> None:
+        document, old_doc_id, new_doc_id, file_hash = self._reupload_pair()
+        create_document(
+            self.conn,
+            title="Guideline",
+            owner_user_id="test",
+            source_authority="another-authority",
+            logical_source_key=f"source-file:{file_hash}",
+            source_document_id=old_doc_id,
+        )
+
+        receipt = reconcile_reuploaded_source_document(
+            self.conn,
+            new_source_document_id=new_doc_id,
+        )
+
+        self.assertEqual("ambiguous", receipt["status"])
+        unchanged = fetch_one(
+            self.conn,
+            "SELECT source_document_id FROM distilled_documents WHERE document_id=%s",
+            (document["document_id"],),
+        )
+        self.assertEqual(old_doc_id, unchanged["source_document_id"])
+
+    def test_reupload_rebind_requires_deleted_old_file(self) -> None:
+        document, old_doc_id, new_doc_id, _file_hash = self._reupload_pair()
+        execute(
+            self.conn,
+            "UPDATE files SET lifecycle_status='archived' WHERE file_id=%s",
+            (f"old-file-{self.token}",),
+        )
+
+        receipt = reconcile_reuploaded_source_document(
+            self.conn,
+            new_source_document_id=new_doc_id,
+        )
+
+        self.assertEqual("identity_mismatch", receipt["status"])
+        unchanged = fetch_one(
+            self.conn,
+            "SELECT source_document_id FROM distilled_documents WHERE document_id=%s",
+            (document["document_id"],),
+        )
+        self.assertEqual(old_doc_id, unchanged["source_document_id"])
+
+    def test_reupload_rebind_requires_exact_owner_scope_channel_and_hash(self) -> None:
+        document, old_doc_id, new_doc_id, file_hash = self._reupload_pair()
+        new_file_id = f"new-file-{self.token}"
+        mutations = (
+            ("owner_user_id", "another-owner", "no_candidate"),
+            ("visibility_scope", "system", "identity_mismatch"),
+            ("source_channel", "chat_upload", "identity_mismatch"),
+            ("file_sha256", f"different-{file_hash}", "no_candidate"),
+        )
+        original = {
+            "owner_user_id": "test",
+            "visibility_scope": "user",
+            "source_channel": "library_upload",
+            "file_sha256": file_hash,
+        }
+        for column, drifted, expected_status in mutations:
+            with self.subTest(column=column):
+                execute(
+                    self.conn,
+                    f"UPDATE files SET {column}=%s WHERE file_id=%s",
+                    (drifted, new_file_id),
+                )
+                receipt = reconcile_reuploaded_source_document(
+                    self.conn,
+                    new_source_document_id=new_doc_id,
+                )
+                self.assertEqual(expected_status, receipt["status"])
+                execute(
+                    self.conn,
+                    f"UPDATE files SET {column}=%s WHERE file_id=%s",
+                    (original[column], new_file_id),
+                )
+        unchanged = fetch_one(
+            self.conn,
+            "SELECT source_document_id FROM distilled_documents WHERE document_id=%s",
+            (document["document_id"],),
+        )
+        self.assertEqual(old_doc_id, unchanged["source_document_id"])
+
+    def test_reupload_rebind_refuses_competing_active_file(self) -> None:
+        document, old_doc_id, new_doc_id, file_hash = self._reupload_pair()
+        competing_file_id = f"competing-file-{self.token}"
+        competing_doc_id = f"competing-kb-{self.token}"
+        now = utc_now_iso()
+        execute(
+            self.conn,
+            """INSERT INTO files(
+                 file_id,original_name,stored_path,storage_backend,storage_key,
+                 storage_status,file_sha256,file_size_bytes,uploaded_by,created_at,
+                 visibility_scope,owner_user_id,source_channel,lifecycle_status)
+               VALUES(%s,'guideline-copy.pdf',%s,'local',%s,'available',%s,10,'test',%s,
+                 'user','test','library_upload','active')""",
+            (
+                competing_file_id,
+                f"/tmp/{competing_file_id}.pdf",
+                f"tests/{competing_file_id}.pdf",
+                file_hash,
+                now,
+            ),
+        )
+        execute(
+            self.conn,
+            """INSERT INTO kb_documents(
+                 doc_id,doc_title,doc_type,version_label,source_file_id,
+                 upload_status,parse_status,index_status,created_at,
+                 visibility_scope,owner_user_id,source_channel,is_searchable)
+               VALUES(%s,'Copy','guideline','uploaded',%s,
+                 'success','success','success',%s,'user','test','library_upload',TRUE)""",
+            (competing_doc_id, competing_file_id, now),
+        )
+
+        receipt = reconcile_reuploaded_source_document(
+            self.conn,
+            new_source_document_id=new_doc_id,
+        )
+
+        self.assertEqual("active_owner_conflict", receipt["status"])
+        unchanged = fetch_one(
+            self.conn,
+            "SELECT source_document_id FROM distilled_documents WHERE document_id=%s",
+            (document["document_id"],),
+        )
+        self.assertEqual(old_doc_id, unchanged["source_document_id"])
+
+    def test_reupload_reconciliation_sql_error_is_savepoint_isolated(self) -> None:
+        _document, _old_doc_id, new_doc_id, _file_hash = self._reupload_pair()
+        with patch(
+            "app.services.document_distillation_lifecycle_service.fetch_all",
+            side_effect=RuntimeError("synthetic reconciliation failure"),
+        ):
+            receipt = reconcile_reuploaded_source_document(
+                self.conn,
+                new_source_document_id=new_doc_id,
+            )
+
+        self.assertEqual("error_isolated", receipt["status"])
+        self.assertEqual(1, fetch_one(self.conn, "SELECT 1 AS ok")["ok"])
 
     def _insert_consumable(self, collection_id: str, manifest_id: str, suffix: str = "") -> None:
         now = utc_now_iso()
@@ -285,6 +543,177 @@ SOURCE_ENTRY = {
     "source_file_sha256": "sha256:file-b",
     "source_document_id": None,
 }
+
+
+class ReuploadReconciliationConcurrencyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.token = uuid.uuid4().hex
+        self.owner = f"rebind-concurrency-{self.token}"
+        self.file_hash = f"sha256:rebind-concurrency-{self.token}"
+        self.old_file_id = f"old-file-{self.token}"
+        self.new_file_id = f"new-file-{self.token}"
+        self.old_doc_id = f"old-kb-{self.token}"
+        self.new_doc_id = f"new-kb-{self.token}"
+        self.collection_id = f"rebind-collection-{self.token}"
+        now = utc_now_iso()
+        with get_conn() as conn:
+            for file_id, lifecycle in (
+                (self.old_file_id, "deleted"),
+                (self.new_file_id, "active"),
+            ):
+                execute(
+                    conn,
+                    """INSERT INTO files(
+                         file_id,original_name,stored_path,storage_backend,storage_key,
+                         storage_status,file_sha256,file_size_bytes,uploaded_by,created_at,
+                         visibility_scope,owner_user_id,source_channel,lifecycle_status)
+                       VALUES(%s,'guideline.pdf',%s,'local',%s,'available',%s,10,%s,%s,
+                         'user',%s,'library_upload',%s)""",
+                    (
+                        file_id,
+                        f"/tmp/{file_id}.pdf",
+                        f"tests/{file_id}.pdf",
+                        self.file_hash,
+                        self.owner,
+                        now,
+                        self.owner,
+                        lifecycle,
+                    ),
+                )
+            for doc_id, file_id, searchable in (
+                (self.old_doc_id, self.old_file_id, False),
+                (self.new_doc_id, self.new_file_id, True),
+            ):
+                execute(
+                    conn,
+                    """INSERT INTO kb_documents(
+                         doc_id,doc_title,doc_type,version_label,source_file_id,
+                         upload_status,parse_status,index_status,created_at,
+                         visibility_scope,owner_user_id,source_channel,is_searchable)
+                       VALUES(%s,'Guideline','guideline','uploaded',%s,
+                         'success','success','success',%s,'user',%s,'library_upload',%s)""",
+                    (doc_id, file_id, now, self.owner, searchable),
+                )
+            self.document = create_document(
+                conn,
+                title="Guideline",
+                owner_user_id=self.owner,
+                source_authority="upload",
+                logical_source_key=f"source-file:{self.file_hash}",
+                source_document_id=self.old_doc_id,
+            )
+            execute(
+                conn,
+                """INSERT INTO knowledge_item_collections(
+                     collection_id,collection_name,domain,knowledge_scope,status,
+                     content_hash,stale,owner_user_id,created_at,updated_at)
+                   VALUES(%s,%s,'pharmacy','document_distillation','in_review',%s,FALSE,%s,%s,%s)""",
+                (
+                    self.collection_id,
+                    self.collection_id,
+                    f"hash-{self.token}",
+                    self.owner,
+                    now,
+                    now,
+                ),
+            )
+            conn.commit()
+
+    def tearDown(self) -> None:
+        with get_conn() as conn:
+            execute(
+                conn,
+                "DELETE FROM distilled_document_version_events WHERE document_id=%s",
+                (self.document["document_id"],),
+            )
+            execute(
+                conn,
+                "DELETE FROM distilled_document_versions WHERE document_id=%s",
+                (self.document["document_id"],),
+            )
+            execute(
+                conn,
+                "DELETE FROM distilled_documents WHERE document_id=%s",
+                (self.document["document_id"],),
+            )
+            execute(
+                conn,
+                "DELETE FROM knowledge_item_collections WHERE collection_id=%s",
+                (self.collection_id,),
+            )
+            execute(
+                conn,
+                "DELETE FROM kb_documents WHERE doc_id IN (%s,%s)",
+                (self.old_doc_id, self.new_doc_id),
+            )
+            execute(
+                conn,
+                "DELETE FROM files WHERE file_id IN (%s,%s)",
+                (self.old_file_id, self.new_file_id),
+            )
+            conn.commit()
+
+    def test_version_committed_while_reconciliation_waits_is_observed(self) -> None:
+        started = threading.Event()
+        outcome: dict[str, object] = {}
+
+        def run_reconciliation() -> None:
+            try:
+                with get_conn() as conn:
+                    outcome["backend_pid"] = fetch_one(conn, "SELECT pg_backend_pid() AS pid")["pid"]
+                    started.set()
+                    outcome["receipt"] = reconcile_reuploaded_source_document(
+                        conn,
+                        new_source_document_id=self.new_doc_id,
+                    )
+                    conn.commit()
+            except Exception as exc:  # pragma: no cover - asserted below
+                outcome["error"] = exc
+                started.set()
+
+        with get_conn() as registrar:
+            register_version(
+                registrar,
+                document_id=self.document["document_id"],
+                run_id=f"run-{self.token}",
+                collection_id=self.collection_id,
+                source_manifest_id=f"manifest-{self.token}",
+                source_file_sha256=self.file_hash,
+                coverage_complete=True,
+                created_by=self.owner,
+            )
+            worker = threading.Thread(target=run_reconciliation, daemon=True)
+            worker.start()
+            self.assertTrue(started.wait(timeout=3))
+            backend_pid = int(outcome["backend_pid"])
+            blocked = False
+            with get_conn() as observer:
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline:
+                    activity = fetch_one(
+                        observer,
+                        "SELECT wait_event_type FROM pg_stat_activity WHERE pid=%s",
+                        (backend_pid,),
+                    )
+                    if str((activity or {}).get("wait_event_type") or "") == "Lock":
+                        blocked = True
+                        break
+                    time.sleep(0.005)
+            self.assertTrue(blocked, "reconciliation never waited on the document row lock")
+            registrar.commit()
+            worker.join(timeout=3)
+
+        self.assertFalse(worker.is_alive())
+        self.assertNotIn("error", outcome)
+        receipt = outcome["receipt"]
+        self.assertEqual("version_pinned", receipt["status"])
+        with get_conn() as conn:
+            row = fetch_one(
+                conn,
+                "SELECT source_document_id FROM distilled_documents WHERE document_id=%s",
+                (self.document["document_id"],),
+            )
+        self.assertEqual(self.old_doc_id, row["source_document_id"])
 
 
 class DocumentSetEntryTypeTests(unittest.TestCase):

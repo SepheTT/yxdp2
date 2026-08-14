@@ -216,6 +216,58 @@ class ActivationFencingTests(unittest.TestCase):
         self.assertEqual(exc.reason, "request_terminal")
         self._assert_nothing_was_activated(conn, flip)
 
+    def test_activation_receipt_contains_optional_reconciliation_result(self):
+        lease_row = {
+            "request_id": "req-1",
+            "request_status": contract.REQUEST_RUNNING,
+        }
+        conn = _FakeConn(
+            [
+                (
+                    "FROM kb_documents WHERE doc_id = %s FOR UPDATE",
+                    {
+                        "doc_id": "doc-1",
+                        "source_file_id": "file-1",
+                        "active_parse_run_id": None,
+                        "current_ingest_request_id": "req-1",
+                    },
+                ),
+                ("SELECT * FROM document_ingest_requests", lease_row),
+            ]
+        )
+        reconciliation = {
+            "status": "rebound",
+            "document_id": "workbench-1",
+            "old_source_document_id": "old-doc",
+            "new_source_document_id": "doc-1",
+        }
+        with patch(
+            "app.retrieval.pg_fts.set_retrieval_chunks_searchable_by_run"
+        ), patch(
+            "app.services.document_distillation_lifecycle_service.reconcile_reuploaded_source_document",
+            return_value=reconciliation,
+        ), patch.object(requests, "record_stage", return_value={}) as record_stage, patch.object(
+            requests, "finish_request"
+        ):
+            result = canonical.activate_parse_run(
+                conn,
+                request_id="req-1",
+                lease_owner_token="tok-1",
+                lease_epoch=3,
+                doc_id="doc-1",
+                parse_run_id="run-1",
+                write_token="wt-1",
+                projection_hash="ph-1",
+                warning_codes=[],
+                graph_status="not_applicable",
+            )
+
+        self.assertEqual(reconciliation, result["document_knowledge_reconciliation"])
+        self.assertEqual(
+            reconciliation,
+            record_stage.call_args.kwargs["outputs"]["document_knowledge_reconciliation"],
+        )
+
 
 class CanonicalIngestFenceWiringTests(unittest.TestCase):
     """Every stage that writes has to be preceded by the fence, in order."""
@@ -310,7 +362,11 @@ class CanonicalIngestFenceWiringTests(unittest.TestCase):
              patch.object(canonical, "cutover_allowed", return_value=True), \
              patch.object(contract, "unified_ingest_mode", return_value=contract.MODE_ACTIVE), \
              patch.object(canonical, "activate_parse_run", side_effect=_step(
-                 "activate", {"availability_state": "ready", "active_parse_run_id": "run-1"})):
+                 "activate", {
+                     "availability_state": "ready",
+                     "active_parse_run_id": "run-1",
+                     "document_knowledge_reconciliation": {"status": "no_candidate"},
+                 })):
             result = canonical.run_canonical_ingest(conn, request_id="req-1")
 
         return result, trace, conn, resolve_kwargs

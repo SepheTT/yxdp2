@@ -48,6 +48,25 @@ def _parsed(structured: dict) -> SimpleNamespace:
 
 
 class DocumentDistillationIrServiceTests(unittest.TestCase):
+    def test_new_mineru_figure_persists_deterministic_padded_crop(self):
+        transform = ir_service._padded_figure_crop_transform([366, 520, 895, 872])
+        self.assertEqual(
+            {
+                "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+                "source_extent": [1000, 1000],
+                "source_bbox": [366.0, 520.0, 895.0, 872.0],
+                "effective_bbox": [350.0, 520.0, 911.0, 904.0],
+                "padding_normalized": {"left": 16, "top": 0, "right": 16, "bottom": 32},
+                "node_bbox_space": "crop_normalized_1000",
+            },
+            transform,
+        )
+
+    def test_padded_crop_clamps_to_page_boundaries_and_rejects_bad_bbox(self):
+        transform = ir_service._padded_figure_crop_transform([5, 0, 995, 990])
+        self.assertEqual([0.0, 0.0, 1000.0, 1000.0], transform["effective_bbox"])
+        self.assertIsNone(ir_service._padded_figure_crop_transform([900, 10, 100, 20]))
+
     def test_native_document_packet_projects_structure_without_mineru_impersonation(self):
         packet = {
             "schema_version": "native_document_packet/v1",

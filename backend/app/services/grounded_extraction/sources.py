@@ -5,6 +5,7 @@ from typing import Any
 
 from app.parsing.native_document_packet import sha256_uri
 from app.services.document_distillation_scope import canonical_hash
+from app.services.document_structure_contract import GRAPH_REVIEWABLE_STATUSES
 from app.services.grounded_extraction.schemas import SourceLocator, SourceUnit
 
 
@@ -233,7 +234,7 @@ def build_document_ir_source_units(
         graph_hash = str(figure.get("graph_hash") or "")
         review = reviews.get(figure_id) if isinstance(reviews.get(figure_id), dict) else {}
         if (
-            str(figure.get("graph_extraction_status") or "") != "structured"
+            str(figure.get("graph_extraction_status") or "") not in GRAPH_REVIEWABLE_STATUSES
             or not graph_hash
             or str(review.get("decision") or "") != "accepted"
             or str(review.get("graph_hash") or "") != graph_hash

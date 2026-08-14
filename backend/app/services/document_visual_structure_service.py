@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import unicodedata
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -38,6 +38,8 @@ VISUAL_STRUCTURE_TASK = DOCUMENT_VISUAL_STRUCTURE_TASK
 VISUAL_STRUCTURE_CONTRACT = "document_visual_structure/v1"
 VISUAL_STRUCTURE_SHADOW_SCHEMA = "document_visual_structure_shadow/v1"
 _NODE_KINDS = {"start", "process", "decision", "terminal", "annotation", "unknown"}
+_EDGE_TOUCH_THRESHOLD = 5
+VisualCoordinate = Annotated[float, Field(ge=0, le=1000)]
 
 
 class VisualStructureError(RuntimeError):
@@ -52,7 +54,7 @@ class VisualNodeCandidate(BaseModel):
     node_key: str = Field(min_length=1, max_length=128)
     node_kind: Literal["start", "process", "decision", "terminal", "annotation", "unknown"]
     text: str = Field(min_length=1, max_length=1000)
-    bbox: list[float] = Field(min_length=4, max_length=4)
+    bbox: list[VisualCoordinate] = Field(min_length=4, max_length=4)
 
     @field_validator("bbox")
     @classmethod
@@ -68,7 +70,7 @@ class VisualEdgeCandidate(BaseModel):
     from_node_key: str = Field(min_length=1, max_length=128)
     to_node_key: str = Field(min_length=1, max_length=128)
     condition_label: str = Field(default="", max_length=500)
-    source_bbox: list[float] | None = Field(default=None, min_length=4, max_length=4)
+    source_bbox: list[VisualCoordinate] | None = Field(default=None, min_length=4, max_length=4)
 
     @field_validator("source_bbox")
     @classmethod
@@ -190,6 +192,16 @@ def _normalize_graph(
         for node_id, node_edges in outgoing.items()
     ):
         ambiguities.append("decision_branch_label_missing")
+    if any(
+        any(value <= _EDGE_TOUCH_THRESHOLD or value >= 1000 - _EDGE_TOUCH_THRESHOLD for value in node.get("bbox") or [])
+        for node in nodes
+    ):
+        ambiguities.append("node_touches_crop_edge")
+    if any(
+        any(value <= _EDGE_TOUCH_THRESHOLD or value >= 1000 - _EDGE_TOUCH_THRESHOLD for value in edge.get("source_bbox") or [])
+        for edge in edges
+    ):
+        ambiguities.append("edge_touches_crop_edge")
     needs_review = bool(candidate.get("needs_human_review")) or bool(ambiguities)
     return (
         {
@@ -218,6 +230,11 @@ def extract_figure_graph(
     settings = settings or get_settings()
     resolved = _resolve_visual_route(conn, settings)
     asset_hash = "sha256:" + hashlib.sha256(image_bytes).hexdigest()
+    crop_transform = (
+        copy.deepcopy(figure.get("crop_transform"))
+        if isinstance(figure.get("crop_transform"), dict)
+        else {}
+    )
     payload, receipt = (client or LLMClient()).call_structured_multimodal_exact(
         task_name=VISUAL_STRUCTURE_TASK,
         context={
@@ -225,8 +242,9 @@ def extract_figure_graph(
             "parse_run_id": parse_run_id,
             "figure_id": figure.get("figure_id"),
             "page_no": figure.get("page_no"),
-            "bbox": figure.get("bbox"),
-            "bbox_space": figure.get("bbox_space"),
+            "effective_bbox": crop_transform.get("effective_bbox"),
+            "crop_transform": crop_transform,
+            "image_coordinate_space": "crop_normalized_1000",
             "asset_hash": asset_hash,
         },
         image_bytes=image_bytes,
@@ -258,6 +276,7 @@ def extract_figure_graph(
         "config_version": receipt.get("config_version"),
         "prompt_hash": receipt.get("prompt_hash"),
         "llm_mode": receipt.get("llm_mode"),
+        "crop_transform": crop_transform,
     }
     return patch, nodes, edges
 

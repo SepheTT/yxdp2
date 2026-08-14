@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from typing import Any
 
@@ -25,6 +26,14 @@ STRUCTURED_PARSE_STRATEGIES = {"vlm_ocr", "force_vlm_ocr", "mineru_table_first"}
 parse_html_table_cells = mineru_ir.parse_html_table_cells
 parse_markdown_table_cells = mineru_ir.parse_markdown_table_cells
 
+FIGURE_CROP_TRANSFORM_V2 = "normalized_1000_to_pdf_page_rect_padded_v1"
+FIGURE_CROP_PADDING_NORMALIZED = {
+    "left": 16,
+    "top": 0,
+    "right": 16,
+    "bottom": 32,
+}
+
 
 def _stable_id(prefix: str, payload: Any, *, length: int = 24) -> str:
     digest = hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()[:length]
@@ -33,6 +42,37 @@ def _stable_id(prefix: str, payload: Any, *, length: int = 24) -> str:
 
 def _normalize_text(value: Any) -> str:
     return re.sub(r"[ \t]+\n", "\n", str(value or "").replace("\r\n", "\n").replace("\r", "\n")).strip()
+
+
+def _padded_figure_crop_transform(bbox: Any) -> dict[str, Any] | None:
+    """Persist the exact v2 crop rect once so later rendering is reproducible."""
+    if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+        return None
+    try:
+        source_bbox = [float(value) for value in bbox]
+    except (TypeError, ValueError):
+        return None
+    if (
+        not all(math.isfinite(value) and 0 <= value <= 1000 for value in source_bbox)
+        or source_bbox[0] >= source_bbox[2]
+        or source_bbox[1] >= source_bbox[3]
+    ):
+        return None
+    padding = dict(FIGURE_CROP_PADDING_NORMALIZED)
+    effective_bbox = [
+        max(0.0, source_bbox[0] - padding["left"]),
+        max(0.0, source_bbox[1] - padding["top"]),
+        min(1000.0, source_bbox[2] + padding["right"]),
+        min(1000.0, source_bbox[3] + padding["bottom"]),
+    ]
+    return {
+        "kind": FIGURE_CROP_TRANSFORM_V2,
+        "source_extent": [1000, 1000],
+        "source_bbox": source_bbox,
+        "effective_bbox": effective_bbox,
+        "padding_normalized": padding,
+        "node_bbox_space": "crop_normalized_1000",
+    }
 
 
 def build_document_ir(
@@ -267,10 +307,7 @@ def _build_figures(
             "asset_ref": str(block.get("asset_ref") or ""),
             "asset_hash": str(block.get("asset_hash") or ""),
             "crop_transform": (
-                {
-                    "kind": "normalized_1000_to_pdf_page_rect",
-                    "source_extent": [1000, 1000],
-                }
+                _padded_figure_crop_transform(block.get("bbox"))
                 if block.get("bbox_space") == "mineru_normalized_1000"
                 else None
             ),

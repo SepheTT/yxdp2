@@ -12,7 +12,7 @@ from app.services.document_structural_qa_adapter import (
     resolve_structural_question,
     validate_structural_source,
 )
-from app.services.document_structure_contract import apply_table_matrix_contract
+from app.services.document_structure_contract import apply_table_matrix_contract, validate_figure_graph
 
 
 def _table_ir(*, trusted: bool = True) -> dict:
@@ -54,7 +54,7 @@ def _table_ir(*, trusted: bool = True) -> dict:
 
 
 def _flow_ir() -> dict:
-    return {
+    ir = {
         "schema_version": "document_ir/v3",
         "source_id": "doc-1",
         "parse_run_id": "run-1",
@@ -65,7 +65,7 @@ def _flow_ir() -> dict:
             "page_no": 9,
             "bbox": [100, 100, 900, 900],
             "graph_extraction_status": "structured",
-            "graph_hash": "sha256:graph",
+            "graph_hash": "",
         }],
         "figure_nodes": [
             {"figure_id": "fig-1", "node_id": "n1", "text": "量表评估"},
@@ -77,6 +77,50 @@ def _flow_ir() -> dict:
             {"figure_id": "fig-1", "edge_id": "e2", "from_node_id": "n2", "to_node_id": "n3", "condition_label": "完成治疗"},
         ],
     }
+    ir["figures"][0]["graph_hash"] = validate_figure_graph(
+        ir["figures"][0],
+        ir["figure_nodes"],
+        ir["figure_edges"],
+    )["graph_hash"]
+    return ir
+
+
+def _laryngopharyngeal_reflux_flow_ir() -> dict:
+    ir = _flow_ir()
+    ir["source_title"] = "咽喉反流性疾病诊断与治疗专家共识.pdf"
+    ir["figure_nodes"] = [
+        {"figure_id": "fig-1", "node_id": "n1", "text": "咽喉反流相关症状就诊,排除器质性疾病"},
+        {"figure_id": "fig-1", "node_id": "n2", "text": "详细病史及喉镜检查疑似咽喉反流性疾病,应用 RSI和 RFS 量表评估"},
+        {"figure_id": "fig-1", "node_id": "n3", "text": "RSI >13分和/或RFS >7分"},
+        {"figure_id": "fig-1", "node_id": "n4", "text": "客观检查 (pH监测、胃蛋白酶检测)"},
+        {"figure_id": "fig-1", "node_id": "n5", "text": "生活习惯改善、PPI或P-CAB 试验性治疗8~12周"},
+        {"figure_id": "fig-1", "node_id": "n6", "text": "症状未改善"},
+        {"figure_id": "fig-1", "node_id": "n7", "text": "症状改善"},
+        {"figure_id": "fig-1", "node_id": "n8", "text": "异常"},
+        {"figure_id": "fig-1", "node_id": "n9", "text": "正常"},
+        {"figure_id": "fig-1", "node_id": "n10", "text": "进一步评估 (24小时MII-pH)"},
+        {"figure_id": "fig-1", "node_id": "n11", "text": "正常"},
+        {"figure_id": "fig-1", "node_id": "n12", "text": "异常"},
+    ]
+    ir["figure_edges"] = [
+        {"figure_id": "fig-1", "edge_id": "e1", "from_node_id": "n1", "to_node_id": "n2", "condition_label": ""},
+        {"figure_id": "fig-1", "edge_id": "e2", "from_node_id": "n2", "to_node_id": "n3", "condition_label": ""},
+        {"figure_id": "fig-1", "edge_id": "e3", "from_node_id": "n3", "to_node_id": "n4", "condition_label": ""},
+        {"figure_id": "fig-1", "edge_id": "e4", "from_node_id": "n3", "to_node_id": "n5", "condition_label": ""},
+        {"figure_id": "fig-1", "edge_id": "e5", "from_node_id": "n5", "to_node_id": "n6", "condition_label": ""},
+        {"figure_id": "fig-1", "edge_id": "e6", "from_node_id": "n5", "to_node_id": "n7", "condition_label": ""},
+        {"figure_id": "fig-1", "edge_id": "e7", "from_node_id": "n4", "to_node_id": "n8", "condition_label": ""},
+        {"figure_id": "fig-1", "edge_id": "e8", "from_node_id": "n4", "to_node_id": "n9", "condition_label": ""},
+        {"figure_id": "fig-1", "edge_id": "e9", "from_node_id": "n6", "to_node_id": "n10", "condition_label": ""},
+        {"figure_id": "fig-1", "edge_id": "e10", "from_node_id": "n10", "to_node_id": "n11", "condition_label": ""},
+        {"figure_id": "fig-1", "edge_id": "e11", "from_node_id": "n10", "to_node_id": "n12", "condition_label": ""},
+    ]
+    ir["figures"][0]["graph_hash"] = validate_figure_graph(
+        ir["figures"][0],
+        ir["figure_nodes"],
+        ir["figure_edges"],
+    )["graph_hash"]
+    return ir
 
 
 def _merged_table_ir() -> dict:
@@ -228,11 +272,12 @@ class DocumentStructuralQaAdapterTests(unittest.TestCase):
     @patch("app.services.document_structural_qa_adapter.fetch_all")
     @patch("app.services.document_structural_qa_adapter.load_document_ir")
     def test_accepted_graph_executes_outgoing_edges(self, load_ir, fetch_reviews) -> None:
-        load_ir.return_value = _loaded(_flow_ir())
+        ir = _flow_ir()
+        load_ir.return_value = _loaded(ir)
         fetch_reviews.return_value = [{
             "review_id": "review-1",
             "figure_id": "fig-1",
-            "graph_hash": "sha256:graph",
+            "graph_hash": ir["figures"][0]["graph_hash"],
             "decision": "accepted",
             "reviewer_user_id": "admin-1",
             "reviewed_at": "2026-08-14T00:00:00Z",
@@ -244,10 +289,448 @@ class DocumentStructuralQaAdapterTests(unittest.TestCase):
 
     @patch("app.services.document_structural_qa_adapter.fetch_all")
     @patch("app.services.document_structural_qa_adapter.load_document_ir")
-    def test_flow_path_uses_question_order_not_ir_order(self, load_ir, fetch_reviews) -> None:
-        load_ir.return_value = _loaded(_flow_ir())
+    def test_natural_first_step_question_executes_accepted_flow_root(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        load_ir.return_value = _loaded(ir)
         fetch_reviews.return_value = [{
-            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": "sha256:graph",
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(
+            object(),
+            self.context,
+            "咽喉反流相关症状患者就诊后，诊疗流程的第一步是什么？",
+        )
+
+        self.assertEqual("answered", result["answer_status"])
+        self.assertIn("咽喉反流相关症状就诊,排除器质性疾病", result["answer_text"])
+        self.assertEqual("figure_root", result["raw_block_matches"][0]["unit_kind"])
+        self.assertEqual("n1", result["raw_block_matches"][0]["root_node_id"])
+        validated = validate_structural_source(
+            object(),
+            source=result["raw_block_matches"][0],
+            document_contexts=[self.context],
+        )
+        self.assertEqual("已校验结构证据", validated["trust_label"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_disease_topic_in_non_root_node_does_not_hijack_root_questions(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        questions = [
+            "咽喉反流性疾病诊疗流程图的起始步骤是什么？",
+            "咽喉反流性疾病的诊疗流程第一步是什么？",
+            "咽喉反流性疾病诊疗流程从哪里开始？",
+            "咽喉反流性疾病临床路径的起始节点是什么？",
+            "这张咽喉反流性疾病流程图的第一步是什么？",
+        ]
+        for question in questions:
+            with self.subTest(question=question):
+                result = resolve_structural_question(object(), self.context, question)
+                self.assertEqual("answered", result["answer_status"])
+                self.assertIn("咽喉反流相关症状就诊,排除器质性疾病", result["answer_text"])
+                self.assertEqual("figure_root", result["raw_block_matches"][0]["unit_kind"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_flow_scope_boundary_does_not_depend_on_source_title(self, load_ir, fetch_reviews) -> None:
+        for source_title in (None, "", "咽喉反流.pdf", "LPRD诊治共识.pdf", "1.pdf", "扫描件.pdf"):
+            with self.subTest(source_title=source_title):
+                ir = _laryngopharyngeal_reflux_flow_ir()
+                ir["source_title"] = source_title
+                load_ir.return_value = _loaded(ir)
+                fetch_reviews.return_value = [{
+                    "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+                    "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+                }]
+
+                root = resolve_structural_question(
+                    object(), self.context, "咽喉反流性疾病诊疗流程图的起始步骤是什么？",
+                )
+                next_step = resolve_structural_question(
+                    object(), self.context, "咽喉反流性疾病诊疗流程中，客观检查之后的下一步是什么？",
+                )
+
+                self.assertEqual("figure_root", root["raw_block_matches"][0]["unit_kind"])
+                self.assertIn("咽喉反流相关症状就诊,排除器质性疾病", root["answer_text"])
+                self.assertIn("异常", next_step["answer_text"])
+                self.assertNotIn("量表评估", next_step["answer_text"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_natural_comparator_question_matches_symbolic_flow_node(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(
+            object(),
+            self.context,
+            "RSI 大于 13 分和/或 RFS 大于 7 分时，下一步应该做什么？",
+        )
+
+        self.assertEqual("answered", result["answer_status"])
+        self.assertIn("客观检查", result["answer_text"])
+        self.assertIn("试验性治疗", result["answer_text"])
+        self.assertEqual(["e3", "e4"], [item["edge_id"] for item in result["raw_block_matches"]])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_explicit_flow_comparator_mismatch_never_uses_lcs_fallback(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        for question in (
+            "流程图中，RSI 大于等于13分和/或 RFS 大于等于7分的下一步是什么？",
+            "流程图中，RSI 不小于13分和 RFS 不小于7分的下一步是什么？",
+            "临床路径中，RSI 至少13分和 RFS 至少7分的下一步是什么？",
+        ):
+            with self.subTest(question=question):
+                result = resolve_structural_question(object(), self.context, question)
+                self.assertEqual("needs_clarification", result["answer_status"])
+                self.assertEqual("flow_node_ambiguous", result["missing_information"])
+                self.assertNotIn("客观检查", result["answer_markdown"])
+                self.assertNotIn("鉴别诊断", result["answer_markdown"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_start_word_does_not_hijack_an_explicit_next_step_question(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(
+            object(),
+            self.context,
+            "流程图中，从 RSI >13分和/或RFS >7分这个节点开始，下一步做什么？",
+        )
+
+        self.assertEqual("answered", result["answer_status"])
+        self.assertIn("客观检查", result["answer_text"])
+        self.assertNotIn("起始步骤", result["answer_text"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_node_anchored_first_step_question_does_not_return_graph_root(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(
+            object(),
+            self.context,
+            "流程图中 RSI >13分和/或RFS >7分 的第一步是什么？",
+        )
+
+        self.assertEqual("answered", result["answer_status"])
+        self.assertIn("客观检查", result["answer_text"])
+        self.assertIn("试验性治疗", result["answer_text"])
+        self.assertNotIn("起始步骤", result["answer_text"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_pre_scope_node_anchor_never_returns_graph_root(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        questions = [
+            "客观检查在咽喉反流性疾病诊疗流程图中的第一步是什么？",
+            "咽喉反流性疾病患者，生活习惯改善在诊疗流程中的起始步骤是什么？",
+            "咽喉反流性疾病，进一步评估在临床路径中的第一步是什么？",
+        ]
+        for question in questions:
+            with self.subTest(question=question):
+                result = resolve_structural_question(object(), self.context, question)
+                self.assertEqual("needs_clarification", result["answer_status"])
+                self.assertNotIn("起始步骤：", result["answer_markdown"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_partial_long_node_anchors_never_fall_back_to_graph_root(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        cases = [
+            ("临床路径中，量表评估后的第一步是什么？", "RSI >13分"),
+            ("诊疗流程中，试验性治疗8~12周后的第一步是什么？", "症状未改善"),
+            ("流程图中，生活习惯改善的下一步是什么？", "症状未改善"),
+            ("诊疗流程中，生活习惯改善、PPI或P-CAB的下一步是什么？", "症状改善"),
+        ]
+        for question, expected in cases:
+            with self.subTest(question=question):
+                result = resolve_structural_question(object(), self.context, question)
+                self.assertEqual("answered", result["answer_status"])
+                self.assertIn(expected, result["answer_text"])
+                self.assertNotIn("起始步骤", result["answer_text"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_next_step_synonym_without_deictic_words_still_binds_node(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        cases = [
+            ("诊疗流程中，客观检查的下一步是什么？", "异常"),
+            ("临床路径中，量表评估的后续是什么？", "RSI >13分"),
+            ("诊疗流程中，进一步评估的下一步是什么？", "正常"),
+            ("咽喉反流性疾病诊疗流程中，客观检查的下一步是什么？", "异常"),
+            ("咽喉反流性疾病诊疗流程中，进一步评估的下一步是什么？", "正常"),
+        ]
+        for question, expected in cases:
+            with self.subTest(question=question):
+                result = resolve_structural_question(object(), self.context, question)
+                self.assertEqual("answered", result["answer_status"])
+                self.assertIn(expected, result["answer_text"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_generic_flow_words_do_not_bind_an_unrelated_single_graph(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        ir["figure_nodes"] = [
+            {"figure_id": "fig-1", "node_id": "n1", "text": "胃食管反流病初诊,评估诊疗流程"},
+            {"figure_id": "fig-1", "node_id": "n2", "text": "抑酸治疗"},
+        ]
+        ir["figure_edges"] = [{
+            "figure_id": "fig-1", "edge_id": "e1", "from_node_id": "n1", "to_node_id": "n2", "condition_label": "",
+        }]
+        ir["figures"][0]["graph_hash"] = validate_figure_graph(
+            ir["figures"][0], ir["figure_nodes"], ir["figure_edges"],
+        )["graph_hash"]
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(
+            object(),
+            self.context,
+            "咽喉反流相关症状患者就诊后，诊疗流程的第一步是什么？",
+        )
+
+        self.assertEqual("flow_root_ambiguous", result["missing_information"])
+        self.assertNotIn("胃食管反流病初诊", result["answer_markdown"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_generic_visit_words_do_not_bind_an_unrelated_single_graph(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        ir["figure_nodes"] = [
+            {"figure_id": "fig-1", "node_id": "n1", "text": "高血压诊疗流程,患者就诊"},
+            {"figure_id": "fig-1", "node_id": "n2", "text": "急性胰腺炎患者就诊后处理"},
+        ]
+        ir["figure_edges"] = [{
+            "figure_id": "fig-1", "edge_id": "e1", "from_node_id": "n1", "to_node_id": "n2", "condition_label": "",
+        }]
+        ir["figures"][0]["graph_hash"] = validate_figure_graph(
+            ir["figures"][0], ir["figure_nodes"], ir["figure_edges"],
+        )["graph_hash"]
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(
+            object(), self.context, "咽喉反流相关症状患者就诊后，诊疗流程的第一步是什么？",
+        )
+
+        self.assertEqual("flow_root_ambiguous", result["missing_information"])
+        self.assertNotIn("高血压", result["answer_markdown"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_exact_generic_node_does_not_override_conflicting_disease_context(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        ir["figure_nodes"] = [
+            {"figure_id": "fig-1", "node_id": "n1", "text": "抑酸治疗"},
+            {"figure_id": "fig-1", "node_id": "n2", "text": "手术治疗"},
+        ]
+        ir["figure_edges"] = [{
+            "figure_id": "fig-1", "edge_id": "e1", "from_node_id": "n1", "to_node_id": "n2", "condition_label": "",
+        }]
+        ir["figures"][0]["graph_hash"] = validate_figure_graph(
+            ir["figures"][0], ir["figure_nodes"], ir["figure_edges"],
+        )["graph_hash"]
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(
+            object(), self.context, "咽喉反流患者抑酸治疗的下一步是什么？",
+        )
+
+        self.assertEqual("flow_node_ambiguous", result["missing_information"])
+        self.assertNotIn("手术治疗", result["answer_markdown"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_page_nineteen_does_not_bind_page_nine_graph(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(object(), self.context, "第19页流程图的第一步是什么？")
+
+        self.assertEqual("flow_root_ambiguous", result["missing_information"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_root_question_never_skips_a_relevant_multi_root_graph(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        ir["figure_nodes"].append({
+            "figure_id": "fig-1", "node_id": "legend-1", "text": "注：RSI为反流症状指数量表",
+        })
+        ir["figures"][0]["graph_hash"] = validate_figure_graph(
+            ir["figures"][0],
+            [node for node in ir["figure_nodes"] if node["figure_id"] == "fig-1"],
+            [edge for edge in ir["figure_edges"] if edge["figure_id"] == "fig-1"],
+        )["graph_hash"]
+        other_figure = {
+            "figure_id": "fig-2", "page_no": 12, "bbox": [100, 100, 900, 900],
+            "graph_extraction_status": "structured", "graph_hash": "",
+        }
+        other_nodes = [
+            {"figure_id": "fig-2", "node_id": "g1", "text": "胃食管反流病初诊"},
+            {"figure_id": "fig-2", "node_id": "g2", "text": "抑酸治疗"},
+        ]
+        other_edges = [{
+            "figure_id": "fig-2", "edge_id": "ge1", "from_node_id": "g1", "to_node_id": "g2", "condition_label": "",
+        }]
+        other_figure["graph_hash"] = validate_figure_graph(other_figure, other_nodes, other_edges)["graph_hash"]
+        ir["figures"].append(other_figure)
+        ir["figure_nodes"].extend(other_nodes)
+        ir["figure_edges"].extend(other_edges)
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [
+            {
+                "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+                "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+            },
+            {
+                "review_id": "review-2", "figure_id": "fig-2", "graph_hash": other_figure["graph_hash"],
+                "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+            },
+        ]
+
+        result = resolve_structural_question(
+            object(),
+            self.context,
+            "咽喉反流相关症状患者就诊后，诊疗流程的第一步是什么？",
+        )
+
+        self.assertEqual("flow_root_ambiguous", result["missing_information"])
+        self.assertNotIn("胃食管反流病初诊", result["answer_markdown"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_greater_than_question_does_not_match_greater_or_equal_node(self, load_ir, fetch_reviews) -> None:
+        ir = _laryngopharyngeal_reflux_flow_ir()
+        ir["figure_nodes"][2]["text"] = "RSI≥13分和/或RFS≥7分"
+        ir["figures"][0]["graph_hash"] = validate_figure_graph(
+            ir["figures"][0], ir["figure_nodes"], ir["figure_edges"],
+        )["graph_hash"]
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(
+            object(), self.context, "流程图中，RSI 大于 13 分和/或 RFS 大于 7 分时，下一步应该做什么？",
+        )
+
+        self.assertEqual("needs_clarification", result["answer_status"])
+        self.assertEqual("flow_node_ambiguous", result["missing_information"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_unsupported_graph_stays_unavailable_even_with_accepted_review(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        ir["figures"][0]["graph_extraction_status"] = "unsupported"
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(object(), self.context, "流程图中量表评估下一步是什么？")
+
+        self.assertEqual("figure_structure_unavailable", result["missing_information"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_accepted_needs_review_graph_executes_only_after_exact_review(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        ir["figures"][0]["graph_extraction_status"] = "needs_human_review"
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1",
+            "figure_id": "fig-1",
+            "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted",
+            "reviewer_user_id": "admin-1",
+            "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+
+        result = resolve_structural_question(
+            object(),
+            self.context,
+            "流程图中量表评估下一步走哪个分支？",
+        )
+
+        self.assertEqual("answered", result["answer_status"])
+        validated = validate_structural_source(
+            object(),
+            source=result["raw_block_matches"][0],
+            document_contexts=[self.context],
+        )
+        self.assertEqual("已校验结构证据", validated["trust_label"])
+
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_flow_path_uses_question_order_not_ir_order(self, load_ir, fetch_reviews) -> None:
+        ir = _flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1", "figure_id": "fig-1", "graph_hash": ir["figures"][0]["graph_hash"],
             "decision": "accepted", "reviewer_user_id": "admin-1", "reviewed_at": "2026-08-14T00:00:00Z",
         }]
         forward = resolve_structural_question(object(), self.context, "从量表评估到治疗后再评估的路径是什么？")

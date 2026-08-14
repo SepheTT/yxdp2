@@ -43,6 +43,14 @@ def _figure() -> dict:
         "page_no": 9,
         "bbox": [100, 100, 900, 900],
         "bbox_space": "mineru_normalized_1000",
+        "crop_transform": {
+            "kind": "normalized_1000_to_pdf_page_rect_padded_v1",
+            "source_extent": [1000, 1000],
+            "source_bbox": [100, 100, 900, 900],
+            "effective_bbox": [84, 100, 916, 932],
+            "padding_normalized": {"left": 16, "top": 0, "right": 16, "bottom": 32},
+            "node_bbox_space": "crop_normalized_1000",
+        },
         "figure_kind": "image",
         "graph_extraction_status": "unsupported",
         "graph_review_status": "unreviewed",
@@ -103,6 +111,20 @@ class _FakeVisionClient:
 
 
 class TestDocumentVisualStructureService(unittest.TestCase):
+    def test_coordinate_bounds_are_in_model_schema_and_runtime_validation(self) -> None:
+        from pydantic import ValidationError
+
+        from app.services.document_visual_structure_service import VisualStructureCandidate
+
+        schema = VisualStructureCandidate.model_json_schema()
+        coordinate_items = schema["$defs"]["VisualNodeCandidate"]["properties"]["bbox"]["items"]
+        self.assertEqual(0, coordinate_items["minimum"])
+        self.assertEqual(1000, coordinate_items["maximum"])
+        invalid = _candidate()
+        invalid["nodes"][0]["bbox"] = [10, 10, 200, 1001]
+        with self.assertRaises(ValidationError):
+            VisualStructureCandidate.model_validate(invalid)
+
     def test_local_trusted_policy_rejects_external_route(self) -> None:
         from app.services.document_visual_structure_service import VisualStructureError, extract_figure_graph
 
@@ -195,6 +217,59 @@ class TestDocumentVisualStructureService(unittest.TestCase):
         self.assertEqual(graph["graph_extraction_status"], "needs_human_review")
         self.assertIn("decision_branch_label_missing", graph["ambiguities"])
         self.assertFalse(graph["qa_eligible"])
+
+    def test_crop_edge_contact_preserves_graph_but_requires_review(self) -> None:
+        from app.services.document_visual_structure_service import extract_figure_graph
+
+        candidate = _candidate()
+        candidate["nodes"][0]["bbox"] = [5, 10, 200, 100]
+        candidate["edges"][1]["source_bbox"] = [100, 400, 995, 500]
+        with patch(
+            "app.services.document_visual_structure_service.resolve_provider_for_exact_task_route",
+            return_value=_resolved(),
+        ):
+            graph, nodes, edges = extract_figure_graph(
+                object(),
+                figure=_figure(),
+                image_bytes=b"png",
+                source_document_id="doc-1",
+                parse_run_id="run-1",
+                settings=_settings(),
+                client=_FakeVisionClient(candidate),
+            )
+
+        self.assertEqual("needs_human_review", graph["graph_extraction_status"])
+        self.assertIn("node_touches_crop_edge", graph["ambiguities"])
+        self.assertIn("edge_touches_crop_edge", graph["ambiguities"])
+        self.assertTrue(nodes)
+        self.assertTrue(edges)
+
+    def test_model_context_uses_effective_crop_coordinate_space(self) -> None:
+        from app.services.document_visual_structure_service import extract_figure_graph
+
+        client = _FakeVisionClient(_candidate())
+        with patch(
+            "app.services.document_visual_structure_service.resolve_provider_for_exact_task_route",
+            return_value=_resolved(),
+        ):
+            graph, _nodes, _edges = extract_figure_graph(
+                object(),
+                figure=_figure(),
+                image_bytes=b"png",
+                source_document_id="doc-1",
+                parse_run_id="run-1",
+                settings=_settings(),
+                client=client,
+            )
+
+        context = client.calls[0]["context"]
+        self.assertNotIn("bbox", context)
+        self.assertEqual([84, 100, 916, 932], context["effective_bbox"])
+        self.assertEqual("crop_normalized_1000", context["image_coordinate_space"])
+        self.assertEqual(
+            _figure()["crop_transform"],
+            graph["extractor_receipt"]["crop_transform"],
+        )
 
     def test_disabled_mode_does_not_render_or_call_model(self) -> None:
         from app.services.document_visual_structure_service import enrich_document_ir_visual_structures

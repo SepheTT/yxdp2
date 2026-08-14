@@ -553,6 +553,14 @@ def activate_parse_run(
             parse_run_id,
         ),
     )
+    from app.services.document_distillation_lifecycle_service import (
+        reconcile_reuploaded_source_document,
+    )
+
+    document_knowledge_reconciliation = reconcile_reuploaded_source_document(
+        conn,
+        new_source_document_id=doc_id,
+    )
     requests.record_stage(
         conn,
         request_id=request_id,
@@ -560,10 +568,18 @@ def activate_parse_run(
         lease_epoch=lease_epoch,
         stage=contract.STAGE_ACTIVATED,
         inputs={"parse_run_id": parse_run_id, "projection_write_token": write_token},
-        outputs={"projection_hash": projection_hash, "availability_state": availability},
+        outputs={
+            "projection_hash": projection_hash,
+            "availability_state": availability,
+            "document_knowledge_reconciliation": document_knowledge_reconciliation,
+        },
     )
     requests.finish_request(conn, request_id=request_id, status=request_status)
-    return {"availability_state": availability, "active_parse_run_id": parse_run_id}
+    return {
+        "availability_state": availability,
+        "active_parse_run_id": parse_run_id,
+        "document_knowledge_reconciliation": document_knowledge_reconciliation,
+    }
 
 
 def _document_graph_status(graph_status: str) -> str:
@@ -985,6 +1001,9 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
             "chunk_count": local_count,
             "verification": verification,
             "availability_state": activation["availability_state"],
+            "document_knowledge_reconciliation": activation[
+                "document_knowledge_reconciliation"
+            ],
             "warning_codes": sorted(set(warning_codes)),
             "reused_parse_run": reused,
         }
