@@ -1,9 +1,9 @@
 # Pi Agent Runtime V1 — Phase 1 validation
 
-Status: **PHASE 1 COMPLETE — BRANCH FIX REVIEW PENDING**. The authorized Phase
-1 implementation and the pre-production branch-storage correction are committed
-locally. Nothing was pushed, merged, released, deployed, or applied to a
-production database.
+Status: **PHASE 1 COMPLETE — BRANCH FIX CLAUDE APPROVE**. The authorized Phase
+1 implementation, pre-production branch-storage correction, validation, and
+fresh-context closure review are complete locally. Nothing was pushed, merged,
+released, deployed, or applied to a production database.
 
 ## Outcome
 
@@ -134,8 +134,24 @@ and the original-main topology. Its verdicts were:
 - Final verdict: **APPROVE**
 
 That review's branch-storage follow-up is now closed by `d210f557` and the
-10,000-entry probe above. A fresh-context Claude closure-only review of this
-specific correction is pending. Other non-blocking follow-ups remain captured
-in the JSON validation pack: eager fork-option capture, storage-version and
-populated-delete tests, future-version `list()` behavior, fork projection
-documentation, stale SQLite config cleanup, and a stronger pool assertion.
+10,000-entry probe above.
+
+On 2026-08-15, a second fresh-context local Claude CLI process reviewed only
+this correction and its direct regressions. It independently reconciled the
+eight-table migration, commit/fork/rebuild paths, recursive branch semantics,
+corruption termination, 10,000-entry test, reported test counts, scope, and Git
+topology. Its verdicts were:
+
+- Phase 1 blockers: **0**
+- Closure: **CLOSED**
+- Regression: **PASS**
+- Scope: **IN SCOPE**
+- Evidence: **SUFFICIENT**
+- Git topology: **UNCHANGED**
+- Final verdict: **APPROVE**
+
+It recorded three non-blocking P2 hardening ideas: avoid loading payloads in a
+future structure-only branch query, add one direct branch-read assertion on a
+forked session, and optionally count aggregate rows across all eight tables in
+the long-chain probe. These do not block the closed finding or the Phase 1 Gate.
+The remaining follow-ups are listed in the JSON validation pack.
