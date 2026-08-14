@@ -237,6 +237,7 @@ async def startup() -> None:
                 bootstrap_llm_registry,
                 effective_model_registry_mode,
                 ensure_default_agent_kb_v2_task_route,
+                ensure_document_visual_structure_task_route,
                 ensure_exactly_one_active_default,
                 phase0_status,
                 sync_registry_models_from_settings,
@@ -273,6 +274,15 @@ async def startup() -> None:
                 ):
                     with conn.transaction():
                         ensure_default_agent_kb_v2_task_route(conn)
+                visual_enabled = (
+                    settings.knowledge_document_visual_policy != "disabled"
+                    and settings.knowledge_document_visual_mode != "off"
+                )
+                if visual_enabled:
+                    if effective_model_registry_mode(conn, settings) != "true":
+                        raise RuntimeError("document_visual_structure_requires_model_registry")
+                    with conn.transaction():
+                        ensure_document_visual_structure_task_route(conn)
             except ForbiddenModelError:
                 logger.error(
                     "startup_failed",

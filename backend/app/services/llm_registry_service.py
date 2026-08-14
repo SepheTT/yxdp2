@@ -72,6 +72,9 @@ DEFAULT_AGENT_KB_V2_LEGACY_MODELS = frozenset({
     "deepseek-v4-flash",
 })
 DEFAULT_AGENT_KB_V2_ROUTE_DESCRIPTION = "Default Agent KB answerability v2"
+DOCUMENT_VISUAL_STRUCTURE_TASK = "document_visual_structure_extract_v1"
+DOCUMENT_VISUAL_STRUCTURE_MODEL = DEFAULT_AGENT_KB_V2_MODEL
+DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION = "Document visual structure extraction"
 DOCUMENT_DISTILLATION_ROUTE = "document_distillation_extract"
 GENERAL_CAPABILITY_AUTHORING_ROUTE = "general_capability_authoring_v1"
 PROVIDER_DISCOVERY_MODEL_LIMIT = 200
@@ -672,6 +675,98 @@ def ensure_default_agent_kb_v2_task_route(conn) -> dict[str, Any]:
     route_result["model_name"] = DEFAULT_AGENT_KB_V2_MODEL
     route_result["changed"] = True
     return route_result
+
+
+def ensure_document_visual_structure_task_route(conn) -> dict[str, Any]:
+    """Bind the exact visual extraction route to the existing Qwen3.6-27B.
+
+    Qwen3.6-27B is natively multimodal, but legacy registry rows only declared
+    chat/reasoning.  This narrowly upgrades that exact model and creates the
+    fail-closed vision route without changing any chat or reasoning route.
+    """
+
+    targets = fetch_all(
+        conn,
+        """
+        SELECT m.model_id, m.model_name, m.capabilities
+        FROM llm_model_registry m
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE m.model_name = %s
+          AND m.status = 'enabled'
+          AND p.status = 'enabled'
+        ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
+        """,
+        (DOCUMENT_VISUAL_STRUCTURE_MODEL,),
+    )
+    if not targets:
+        raise RuntimeError("document_visual_structure_model_unavailable")
+    if len(targets) != 1:
+        raise RuntimeError("document_visual_structure_model_ambiguous")
+
+    target = targets[0]
+    target_model_id = str(target.get("model_id") or "").strip()
+    if not target_model_id:
+        raise RuntimeError("document_visual_structure_model_unavailable")
+    _assert_registry_model_allowed(
+        conn,
+        target_model_id,
+        where="ensure_document_visual_structure_task_route",
+    )
+
+    existing = fetch_one(
+        conn,
+        """
+        SELECT task_name, capability, model_id
+        FROM llm_task_routing
+        WHERE task_name = %s
+        """,
+        (DOCUMENT_VISUAL_STRUCTURE_TASK,),
+    )
+    if existing and (
+        str(existing.get("model_id") or "") != target_model_id
+        or str(existing.get("capability") or "") != "vision"
+    ):
+        raise RuntimeError("document_visual_structure_route_conflict")
+
+    capabilities = _capability_json(target.get("capabilities"))
+    model_changed = "vision" not in capabilities
+    route_changed = existing is None
+    if not model_changed and not route_changed:
+        return {
+            "task_name": DOCUMENT_VISUAL_STRUCTURE_TASK,
+            "model_id": target_model_id,
+            "model_name": DOCUMENT_VISUAL_STRUCTURE_MODEL,
+            "changed": False,
+            "global_config_version": get_config_version(conn),
+        }
+
+    if model_changed:
+        execute(
+            conn,
+            """
+            UPDATE llm_model_registry
+            SET capabilities = %s::jsonb, updated_at = now()
+            WHERE model_id = %s
+            """,
+            (json.dumps([*capabilities, "vision"]), target_model_id),
+        )
+    if route_changed:
+        _upsert_task_route_without_version(
+            conn,
+            task_name=DOCUMENT_VISUAL_STRUCTURE_TASK,
+            model_id=target_model_id,
+            capability="vision",
+            description=DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION,
+        )
+    version = _bump_config_version(conn)
+    _after_config_write(conn, version)
+    return {
+        "task_name": DOCUMENT_VISUAL_STRUCTURE_TASK,
+        "model_id": target_model_id,
+        "model_name": DOCUMENT_VISUAL_STRUCTURE_MODEL,
+        "changed": True,
+        "global_config_version": version,
+    }
 
 
 def seed_task_routing_from_code(conn, *, allow_single_bootstrap_fallback: bool = False) -> None:

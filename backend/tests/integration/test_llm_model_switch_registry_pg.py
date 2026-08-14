@@ -115,7 +115,9 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
                 description TEXT,
                 is_bootstrap BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                CONSTRAINT ck_llm_task_routing_capability
+                    CHECK (capability IN ('chat', 'reasoning', 'vision'))
             )
             """
         )
@@ -347,6 +349,80 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
         self.assertEqual(before_default, after_default)
         self.assertEqual(before_default["model_name"], "deepseek-v4-flash")
         self.assertEqual(legacy_count, 0)
+
+    def test_visual_route_upgrades_qwen_capability_and_is_idempotent(self) -> None:
+        from app.services.llm_registry_service import ensure_document_visual_structure_task_route
+
+        before_version = self.conn.execute(
+            "SELECT version FROM llm_config_version WHERE singleton = true"
+        ).fetchone()["version"]
+
+        first = ensure_document_visual_structure_task_route(self.conn)
+        first_version = self.conn.execute(
+            "SELECT version FROM llm_config_version WHERE singleton = true"
+        ).fetchone()["version"]
+        second = ensure_document_visual_structure_task_route(self.conn)
+        second_version = self.conn.execute(
+            "SELECT version FROM llm_config_version WHERE singleton = true"
+        ).fetchone()["version"]
+        model = dict(
+            self.conn.execute(
+                "SELECT model_id, capabilities FROM llm_model_registry WHERE model_id = 'model-qwen'"
+            ).fetchone()
+        )
+        route = dict(
+            self.conn.execute(
+                """
+                SELECT task_name, capability, model_id, description, is_bootstrap
+                FROM llm_task_routing
+                WHERE task_name = 'document_visual_structure_extract_v1'
+                """
+            ).fetchone()
+        )
+
+        self.assertTrue(first["changed"])
+        self.assertFalse(second["changed"])
+        self.assertEqual(first_version, before_version + 1)
+        self.assertEqual(second_version, first_version)
+        self.assertEqual(model["model_id"], "model-qwen")
+        self.assertEqual(model["capabilities"], ["chat", "reasoning", "vision"])
+        self.assertEqual(route, {
+            "task_name": "document_visual_structure_extract_v1",
+            "capability": "vision",
+            "model_id": "model-qwen",
+            "description": "Document visual structure extraction",
+            "is_bootstrap": False,
+        })
+
+    def test_visual_route_refuses_to_overwrite_an_existing_route(self) -> None:
+        from app.services.llm_registry_service import ensure_document_visual_structure_task_route
+
+        self.conn.execute(
+            """
+            INSERT INTO llm_task_routing (
+                task_name, capability, model_id, description, is_bootstrap
+            ) VALUES (
+                'document_visual_structure_extract_v1', 'chat', 'model-custom',
+                'operator route', false
+            )
+            """
+        )
+        self.conn.commit()
+        before_version = self.conn.execute(
+            "SELECT version FROM llm_config_version WHERE singleton = true"
+        ).fetchone()["version"]
+
+        with self.assertRaisesRegex(RuntimeError, "document_visual_structure_route_conflict"):
+            ensure_document_visual_structure_task_route(self.conn)
+
+        after_version = self.conn.execute(
+            "SELECT version FROM llm_config_version WHERE singleton = true"
+        ).fetchone()["version"]
+        qwen_capabilities = self.conn.execute(
+            "SELECT capabilities FROM llm_model_registry WHERE model_id = 'model-qwen'"
+        ).fetchone()["capabilities"]
+        self.assertEqual(after_version, before_version)
+        self.assertEqual(qwen_capabilities, ["chat", "reasoning"])
 
     def test_v2_route_migrates_only_legacy_minimax_route_and_is_idempotent(self) -> None:
         from app.services.llm_registry_service import ensure_default_agent_kb_v2_task_route

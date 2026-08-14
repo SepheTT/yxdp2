@@ -27,13 +27,14 @@ from app.services.document_structure_contract import (
     validate_figure_graph,
 )
 from app.services.llm_registry_service import (
+    DOCUMENT_VISUAL_STRUCTURE_TASK,
     ProviderNotConfigured,
     ResolvedProvider,
     resolve_provider_for_exact_task_route,
 )
 
 
-VISUAL_STRUCTURE_TASK = "document_visual_structure_extract_v1"
+VISUAL_STRUCTURE_TASK = DOCUMENT_VISUAL_STRUCTURE_TASK
 VISUAL_STRUCTURE_CONTRACT = "document_visual_structure/v1"
 VISUAL_STRUCTURE_SHADOW_SCHEMA = "document_visual_structure_shadow/v1"
 _NODE_KINDS = {"start", "process", "decision", "terminal", "annotation", "unknown"}

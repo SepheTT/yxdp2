@@ -1810,7 +1810,7 @@ llm_task_routing = Table(
     Column("is_bootstrap", Boolean, nullable=False, server_default="false"),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
-    CheckConstraint("capability IN ('chat','reasoning')", name="ck_llm_task_routing_capability"),
+    CheckConstraint("capability IN ('chat','reasoning','vision')", name="ck_llm_task_routing_capability"),
     Index("idx_llm_task_routing_model", "model_id"),
 )
 
@@ -1887,7 +1887,7 @@ llm_call_audit = Table(
         "source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation')",
         name="ck_llm_call_audit_source_kind",
     ),
-    CheckConstraint("capability IN ('chat','reasoning')", name="ck_llm_call_audit_capability"),
+    CheckConstraint("capability IN ('chat','reasoning','vision')", name="ck_llm_call_audit_capability"),
     CheckConstraint("retry_index >= 0", name="ck_llm_call_audit_retry_index"),
     Index("idx_llm_call_audit_source", "source_kind", "source_id", "created_at"),
     Index("idx_llm_call_audit_run", "run_id", "created_at"),
@@ -3198,6 +3198,37 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        # Existing registries predate multimodal task routes.  Keep this
+        # migration idempotent so an already-configured vision route survives
+        # every startup while older databases gain the new capability.
+        """DO $$ BEGIN
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_llm_task_routing_capability'
+                 AND conrelid = 'llm_task_routing'::regclass
+                 AND pg_get_constraintdef(oid) LIKE '%vision%'
+             ) THEN
+               ALTER TABLE llm_task_routing
+                 DROP CONSTRAINT IF EXISTS ck_llm_task_routing_capability;
+               ALTER TABLE llm_task_routing
+                 ADD CONSTRAINT ck_llm_task_routing_capability
+                 CHECK (capability IN ('chat','reasoning','vision'));
+             END IF;
+           END $$""",
+        """DO $$ BEGIN
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_llm_call_audit_capability'
+                 AND conrelid = 'llm_call_audit'::regclass
+                 AND pg_get_constraintdef(oid) LIKE '%vision%'
+             ) THEN
+               ALTER TABLE llm_call_audit
+                 DROP CONSTRAINT IF EXISTS ck_llm_call_audit_capability;
+               ALTER TABLE llm_call_audit
+                 ADD CONSTRAINT ck_llm_call_audit_capability
+                 CHECK (capability IN ('chat','reasoning','vision'));
+             END IF;
+           END $$""",
         """CREATE TABLE IF NOT EXISTS distilled_documents (
           document_id TEXT PRIMARY KEY, title TEXT NOT NULL, owner_user_id TEXT NOT NULL,
           source_authority TEXT NOT NULL, logical_source_key TEXT NOT NULL,
