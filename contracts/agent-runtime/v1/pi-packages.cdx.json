@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:1cc47c61-7240-4a32-a982-d94c026f273f",
+  "serialNumber": "urn:uuid:07d05379-d347-4b50-9e2a-210c6806ca98",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-08-14T15:52:14.773Z",
+    "timestamp": "2026-08-14T18:37:16.628Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -19,12 +19,12 @@
       }
     ],
     "component": {
-      "bom-ref": "@yxdp2/agent-runtime@0.0.0-phase1",
+      "bom-ref": "@yxdp2/agent-runtime@0.0.0-phase2",
       "type": "library",
       "name": "agent-runtime",
-      "version": "0.0.0-phase1",
+      "version": "0.0.0-phase2",
       "scope": "required",
-      "purl": "pkg:npm/%40yxdp2/agent-runtime@0.0.0-phase1",
+      "purl": "pkg:npm/%40yxdp2/agent-runtime@0.0.0-phase2",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -337,6 +337,39 @@
       ]
     },
     {
+      "bom-ref": "@smithy/node-http-handler@4.11.0",
+      "type": "library",
+      "name": "@smithy/node-http-handler",
+      "version": "4.11.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40smithy/node-http-handler@4.11.0",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@aws-sdk/credential-provider-http/node_modules/@smithy/node-http-handler"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@smithy/node-http-handler/-/node-http-handler-4.11.0.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b2c1c866c69d3d4037946767a01cb17e78ed6fdc4f6102ef75f2512ca230c4ea1aead3b5b2e1b8b0b152b2077b0ff0acbd877c41b048b8a4c89ae2616b997a69"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
       "bom-ref": "@aws-sdk/credential-provider-ini@3.973.13",
       "type": "library",
       "name": "@aws-sdk/credential-provider-ini",
@@ -491,6 +524,39 @@
         {
           "alg": "SHA-512",
           "content": "126832c879fe7fd58271e969dcbfef722f8b19b5fc1a2816695a61440ae3568e4f92d92bf589cbcbf990e950e40f2043ef676d7d1353807983dadb38ad30d729"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@aws-sdk/token-providers@3.1108.0",
+      "type": "library",
+      "name": "@aws-sdk/token-providers",
+      "version": "3.1108.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40aws-sdk/token-providers@3.1108.0",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@aws-sdk/credential-provider-sso/node_modules/@aws-sdk/token-providers"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@aws-sdk/token-providers/-/token-providers-3.1108.0.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ac8f34cf10f1189ebdd38782fd86e391d8d8e8975a66f434d643a6accbf0edc1501881e8dbb7e19c855b3125434b84fa7e84089a3c58491a0ebbfb9226c7170f"
         }
       ],
       "licenses": [
@@ -667,6 +733,39 @@
       ]
     },
     {
+      "bom-ref": "@smithy/node-http-handler@4.11.0",
+      "type": "library",
+      "name": "@smithy/node-http-handler",
+      "version": "4.11.0",
+      "scope": "required",
+      "purl": "pkg:npm/%40smithy/node-http-handler@4.11.0",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@aws-sdk/nested-clients/node_modules/@smithy/node-http-handler"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@smithy/node-http-handler/-/node-http-handler-4.11.0.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "b2c1c866c69d3d4037946767a01cb17e78ed6fdc4f6102ef75f2512ca230c4ea1aead3b5b2e1b8b0b152b2077b0ff0acbd877c41b048b8a4c89ae2616b997a69"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ]
+    },
+    {
       "bom-ref": "@aws-sdk/signature-v4-multi-region@3.996.44",
       "type": "library",
       "name": "@aws-sdk/signature-v4-multi-region",
@@ -722,39 +821,6 @@
         {
           "alg": "SHA-512",
           "content": "934cbf19cb9eb2e49f5b250cd166a6ac6c9e66696d45868f6c73bcd940c0ea667f76807e14e1cabad8a43c0b525cc9ff843cfdef4705fa246eba260ef5511b00"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "@aws-sdk/token-providers@3.1108.0",
-      "type": "library",
-      "name": "@aws-sdk/token-providers",
-      "version": "3.1108.0",
-      "scope": "required",
-      "purl": "pkg:npm/%40aws-sdk/token-providers@3.1108.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@aws-sdk/credential-provider-sso/node_modules/@aws-sdk/token-providers"
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "distribution",
-          "url": "https://registry.npmjs.org/@aws-sdk/token-providers/-/token-providers-3.1108.0.tgz"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "ac8f34cf10f1189ebdd38782fd86e391d8d8e8975a66f434d643a6accbf0edc1501881e8dbb7e19c855b3125434b84fa7e84089a3c58491a0ebbfb9226c7170f"
         }
       ],
       "licenses": [
@@ -931,12 +997,12 @@
       ]
     },
     {
-      "bom-ref": "@earendil-works/pi-agent-core@0.84.1-yxdp.2",
+      "bom-ref": "@earendil-works/pi-agent-core@0.84.1-yxdp.3",
       "type": "library",
       "name": "@earendil-works/pi-agent-core",
-      "version": "0.84.1-yxdp.2",
+      "version": "0.84.1-yxdp.3",
       "scope": "required",
-      "purl": "pkg:npm/%40earendil-works/pi-agent-core@0.84.1-yxdp.2",
+      "purl": "pkg:npm/%40earendil-works/pi-agent-core@0.84.1-yxdp.3",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -946,13 +1012,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "urn:yxdp2:artifact:earendil-works-pi-agent-core-0.84.1-yxdp.2.tgz"
+          "url": "urn:yxdp2:artifact:earendil-works-pi-agent-core-0.84.1-yxdp.3.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "125979583a97beebfb3aecc6b4cc6c02cc43f59ce4916a825400c02cac2505aa38ab2f081e564c855029161b8f0972500ba72a27b6c10718ad198f1fcb9061f7"
+          "content": "f9617f30badb3c2bf57f2c107de801b45c1c7c98180e84196e90ebec798614886ca7b8190c7fdd9da3c4eeaad25183b0c00c85ab82ac034a660600e2150edc23"
         }
       ],
       "licenses": [
@@ -964,12 +1030,12 @@
       ]
     },
     {
-      "bom-ref": "@earendil-works/pi-ai@0.84.1-yxdp.2",
+      "bom-ref": "@earendil-works/pi-ai@0.84.1-yxdp.3",
       "type": "library",
       "name": "@earendil-works/pi-ai",
-      "version": "0.84.1-yxdp.2",
+      "version": "0.84.1-yxdp.3",
       "scope": "required",
-      "purl": "pkg:npm/%40earendil-works/pi-ai@0.84.1-yxdp.2",
+      "purl": "pkg:npm/%40earendil-works/pi-ai@0.84.1-yxdp.3",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -979,13 +1045,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "urn:yxdp2:artifact:earendil-works-pi-ai-0.84.1-yxdp.2.tgz"
+          "url": "urn:yxdp2:artifact:earendil-works-pi-ai-0.84.1-yxdp.3.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "faa7a534d38523eff46ad79b8927c492c6aea2ec371b616ce4c83df419c9322f7d9c21a09011ce17ba509e6b76fa2e3673acfd8ba8f099dae598bc8a89723b36"
+          "content": "2ec2d77c4f77a5bd2df4d88c22a7c96003f8a121354fe33606765850e9e1f192fca788355dc0d256c7114f9a71f322495060536b58db6fd178ab11687850e947"
         }
       ],
       "licenses": [
@@ -997,12 +1063,12 @@
       ]
     },
     {
-      "bom-ref": "@earendil-works/pi-telemetry@0.84.1-yxdp.2",
+      "bom-ref": "@earendil-works/pi-telemetry@0.84.1-yxdp.3",
       "type": "library",
       "name": "@earendil-works/pi-telemetry",
-      "version": "0.84.1-yxdp.2",
+      "version": "0.84.1-yxdp.3",
       "scope": "required",
-      "purl": "pkg:npm/%40earendil-works/pi-telemetry@0.84.1-yxdp.2",
+      "purl": "pkg:npm/%40earendil-works/pi-telemetry@0.84.1-yxdp.3",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -1012,13 +1078,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "urn:yxdp2:artifact:earendil-works-pi-telemetry-0.84.1-yxdp.2.tgz"
+          "url": "urn:yxdp2:artifact:earendil-works-pi-telemetry-0.84.1-yxdp.3.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "4ef18f196a18a42284991c16d553425fd3c0a38e35f8af969e6a5def829224d0fd8669761f5127a933f081c6e8b69b63eea7345f3fd0aeca109ab317a3e772ff"
+          "content": "e4aabe68d6e203ec7b764618ed7ccb589d26b321364185ff7ebde6bc2841d252a62194255fc28c298d2d3913b67d33793f9c610ef652283334c5ec8af5d1dd7e"
         }
       ],
       "licenses": [
@@ -1525,39 +1591,6 @@
       ]
     },
     {
-      "bom-ref": "@smithy/node-http-handler@4.11.0",
-      "type": "library",
-      "name": "@smithy/node-http-handler",
-      "version": "4.11.0",
-      "scope": "required",
-      "purl": "pkg:npm/%40smithy/node-http-handler@4.11.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@aws-sdk/credential-provider-http/node_modules/@smithy/node-http-handler"
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "distribution",
-          "url": "https://registry.npmjs.org/@smithy/node-http-handler/-/node-http-handler-4.11.0.tgz"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "b2c1c866c69d3d4037946767a01cb17e78ed6fdc4f6102ef75f2512ca230c4ea1aead3b5b2e1b8b0b152b2077b0ff0acbd877c41b048b8a4c89ae2616b997a69"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ]
-    },
-    {
       "bom-ref": "@smithy/node-http-handler@4.7.3",
       "type": "library",
       "name": "@smithy/node-http-handler",
@@ -1859,39 +1892,6 @@
       ]
     },
     {
-      "bom-ref": "ajv-formats@3.0.1",
-      "type": "library",
-      "name": "ajv-formats",
-      "version": "3.0.1",
-      "scope": "required",
-      "purl": "pkg:npm/ajv-formats@3.0.1",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/ajv-formats"
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "distribution",
-          "url": "https://registry.npmjs.org/ajv-formats/-/ajv-formats-3.0.1.tgz"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "f2252a979d04511fae51c7514371c3a9ae84572a3776870bf20e5627714d7169aeeb621b90652e7bfa44c8b056f1518a2ae7133e0a9e92ce1f214d43038ca8c1"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
       "bom-ref": "ajv@8.20.0",
       "type": "library",
       "name": "ajv",
@@ -1914,6 +1914,39 @@
         {
           "alg": "SHA-512",
           "content": "4e16e58be3a53a3fa230f60505505f2773a60809da4b2367e0cd6fcfd4fa1a46b926df5b6bf1c8479ea3a32eb9b58ea4c7f142179557341f35f58eff194ac118"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "ajv-formats@3.0.1",
+      "type": "library",
+      "name": "ajv-formats",
+      "version": "3.0.1",
+      "scope": "required",
+      "purl": "pkg:npm/ajv-formats@3.0.1",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/ajv-formats"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ajv-formats/-/ajv-formats-3.0.1.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f2252a979d04511fae51c7514371c3a9ae84572a3776870bf20e5627714d7169aeeb621b90652e7bfa44c8b056f1518a2ae7133e0a9e92ce1f214d43038ca8c1"
         }
       ],
       "licenses": [
@@ -3014,6 +3047,39 @@
       ]
     },
     {
+      "bom-ref": "pg@8.23.0",
+      "type": "library",
+      "name": "pg",
+      "version": "8.23.0",
+      "scope": "required",
+      "purl": "pkg:npm/pg@8.23.0",
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/pg"
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/pg/-/pg-8.23.0.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "229d844029e0a3024b18e7c2c241613d753bfe58e5867e91c659b2e1761f2f663ebf244ce7dfbcb91db1a9158a75899b5e6c4214e0262b106e49409d177e2a2e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
       "bom-ref": "pg-cloudflare@1.4.0",
       "type": "library",
       "name": "pg-cloudflare",
@@ -3201,39 +3267,6 @@
         {
           "alg": "SHA-512",
           "content": "a9300096b12c97cb383a211063af700ef70c21d40deb0773e688d088ecba61132eca7c5e9ce3743b9a02a4923a96c85ceac720018f2abc9d8e9ffa7e09763418"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "bom-ref": "pg@8.23.0",
-      "type": "library",
-      "name": "pg",
-      "version": "8.23.0",
-      "scope": "required",
-      "purl": "pkg:npm/pg@8.23.0",
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/pg"
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "distribution",
-          "url": "https://registry.npmjs.org/pg/-/pg-8.23.0.tgz"
-        }
-      ],
-      "hashes": [
-        {
-          "alg": "SHA-512",
-          "content": "229d844029e0a3024b18e7c2c241613d753bfe58e5867e91c659b2e1761f2f663ebf244ce7dfbcb91db1a9158a75899b5e6c4214e0262b106e49409d177e2a2e"
         }
       ],
       "licenses": [
@@ -3878,6 +3911,21 @@
   ],
   "dependencies": [
     {
+      "ref": "@yxdp2/agent-runtime@0.0.0-phase2",
+      "dependsOn": [
+        "@earendil-works/pi-agent-core@0.84.1-yxdp.3",
+        "@earendil-works/pi-ai@0.84.1-yxdp.3",
+        "@earendil-works/pi-telemetry@0.84.1-yxdp.3",
+        "ajv@8.20.0",
+        "ajv-formats@3.0.1",
+        "canonicalize@4.0.0",
+        "pg@8.23.0",
+        "@types/node@22.19.0",
+        "@types/pg@8.21.0",
+        "typescript@5.9.3"
+      ]
+    },
+    {
       "ref": "@anthropic-ai/sdk@0.91.1",
       "dependsOn": [
         "json-schema-to-ts@3.1.1"
@@ -3972,6 +4020,14 @@
       ]
     },
     {
+      "ref": "@smithy/node-http-handler@4.11.0",
+      "dependsOn": [
+        "@smithy/core@3.33.0",
+        "@smithy/types@4.17.0",
+        "tslib@2.8.1"
+      ]
+    },
+    {
       "ref": "@aws-sdk/credential-provider-ini@3.973.13",
       "dependsOn": [
         "@aws-sdk/core@3.977.7",
@@ -4039,6 +4095,17 @@
       ]
     },
     {
+      "ref": "@aws-sdk/token-providers@3.1108.0",
+      "dependsOn": [
+        "@aws-sdk/core@3.977.7",
+        "@aws-sdk/nested-clients@3.997.42",
+        "@aws-sdk/types@3.974.3",
+        "@smithy/core@3.33.0",
+        "@smithy/types@4.17.0",
+        "tslib@2.8.1"
+      ]
+    },
+    {
       "ref": "@aws-sdk/credential-provider-web-identity@3.972.74",
       "dependsOn": [
         "@aws-sdk/core@3.977.7",
@@ -4093,6 +4160,14 @@
       ]
     },
     {
+      "ref": "@smithy/node-http-handler@4.11.0",
+      "dependsOn": [
+        "@smithy/core@3.33.0",
+        "@smithy/types@4.17.0",
+        "tslib@2.8.1"
+      ]
+    },
+    {
       "ref": "@aws-sdk/signature-v4-multi-region@3.996.44",
       "dependsOn": [
         "@aws-sdk/types@3.974.3",
@@ -4103,17 +4178,6 @@
     },
     {
       "ref": "@aws-sdk/token-providers@3.1048.0",
-      "dependsOn": [
-        "@aws-sdk/core@3.977.7",
-        "@aws-sdk/nested-clients@3.997.42",
-        "@aws-sdk/types@3.974.3",
-        "@smithy/core@3.33.0",
-        "@smithy/types@4.17.0",
-        "tslib@2.8.1"
-      ]
-    },
-    {
-      "ref": "@aws-sdk/token-providers@3.1108.0",
       "dependsOn": [
         "@aws-sdk/core@3.977.7",
         "@aws-sdk/nested-clients@3.997.42",
@@ -4152,10 +4216,10 @@
       "dependsOn": []
     },
     {
-      "ref": "@earendil-works/pi-agent-core@0.84.1-yxdp.2",
+      "ref": "@earendil-works/pi-agent-core@0.84.1-yxdp.3",
       "dependsOn": [
-        "@earendil-works/pi-ai@0.84.1-yxdp.2",
-        "@earendil-works/pi-telemetry@0.84.1-yxdp.2",
+        "@earendil-works/pi-ai@0.84.1-yxdp.3",
+        "@earendil-works/pi-telemetry@0.84.1-yxdp.3",
         "diff@8.0.4",
         "ignore@7.0.5",
         "typebox@1.3.7",
@@ -4163,11 +4227,11 @@
       ]
     },
     {
-      "ref": "@earendil-works/pi-ai@0.84.1-yxdp.2",
+      "ref": "@earendil-works/pi-ai@0.84.1-yxdp.3",
       "dependsOn": [
         "@anthropic-ai/sdk@0.91.1",
         "@aws-sdk/client-bedrock-runtime@3.1048.0",
-        "@earendil-works/pi-telemetry@0.84.1-yxdp.2",
+        "@earendil-works/pi-telemetry@0.84.1-yxdp.3",
         "@google/genai@1.52.0",
         "@opentelemetry/api@1.9.0",
         "@smithy/node-http-handler@4.7.3",
@@ -4179,7 +4243,7 @@
       ]
     },
     {
-      "ref": "@earendil-works/pi-telemetry@0.84.1-yxdp.2",
+      "ref": "@earendil-works/pi-telemetry@0.84.1-yxdp.3",
       "dependsOn": []
     },
     {
@@ -4263,14 +4327,6 @@
       ]
     },
     {
-      "ref": "@smithy/node-http-handler@4.11.0",
-      "dependsOn": [
-        "@smithy/core@3.33.0",
-        "@smithy/types@4.17.0",
-        "tslib@2.8.1"
-      ]
-    },
-    {
       "ref": "@smithy/node-http-handler@4.7.3",
       "dependsOn": [
         "@smithy/core@3.33.0",
@@ -4325,29 +4381,8 @@
       "dependsOn": []
     },
     {
-      "ref": "@yxdp2/agent-runtime@0.0.0-phase1",
-      "dependsOn": [
-        "@earendil-works/pi-agent-core@0.84.1-yxdp.2",
-        "@earendil-works/pi-ai@0.84.1-yxdp.2",
-        "@earendil-works/pi-telemetry@0.84.1-yxdp.2",
-        "@types/node@22.19.0",
-        "@types/pg@8.21.0",
-        "ajv-formats@3.0.1",
-        "ajv@8.20.0",
-        "canonicalize@4.0.0",
-        "pg@8.23.0",
-        "typescript@5.9.3"
-      ]
-    },
-    {
       "ref": "agent-base@7.1.4",
       "dependsOn": []
-    },
-    {
-      "ref": "ajv-formats@3.0.1",
-      "dependsOn": [
-        "ajv@8.20.0"
-      ]
     },
     {
       "ref": "ajv@8.20.0",
@@ -4356,6 +4391,12 @@
         "fast-uri@3.1.5",
         "json-schema-traverse@1.0.0",
         "require-from-string@2.0.2"
+      ]
+    },
+    {
+      "ref": "ajv-formats@3.0.1",
+      "dependsOn": [
+        "ajv@8.20.0"
       ]
     },
     {
@@ -4542,6 +4583,17 @@
       "dependsOn": []
     },
     {
+      "ref": "pg@8.23.0",
+      "dependsOn": [
+        "pg-connection-string@2.14.0",
+        "pg-pool@3.14.0",
+        "pg-protocol@1.16.0",
+        "pg-types@2.2.0",
+        "pgpass@1.0.5",
+        "pg-cloudflare@1.4.0"
+      ]
+    },
+    {
       "ref": "pg-cloudflare@1.4.0",
       "dependsOn": []
     },
@@ -4571,17 +4623,6 @@
         "postgres-bytea@1.0.1",
         "postgres-date@1.0.7",
         "postgres-interval@1.2.0"
-      ]
-    },
-    {
-      "ref": "pg@8.23.0",
-      "dependsOn": [
-        "pg-cloudflare@1.4.0",
-        "pg-connection-string@2.14.0",
-        "pg-pool@3.14.0",
-        "pg-protocol@1.16.0",
-        "pg-types@2.2.0",
-        "pgpass@1.0.5"
       ]
     },
     {

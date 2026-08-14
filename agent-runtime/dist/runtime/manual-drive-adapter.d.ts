@@ -1,0 +1,62 @@
+import { type AgentHarnessTool, type AgentMessage, type DriveResult, type Session } from "@earendil-works/pi-agent-core";
+import type { Api, Model, Models } from "@earendil-works/pi-ai";
+export interface Phase2RunPrepareBody {
+    run_id: string;
+    session_id: string;
+    initial_messages: AgentMessage[];
+    initial_grant_id: string;
+    prepare_request_id: string;
+}
+export interface Phase2PrepareOptions {
+    body: Phase2RunPrepareBody;
+    grantExpiresAt: string;
+    attemptId?: string;
+    createdAt?: string;
+}
+export interface Phase2PreparedRun {
+    run_id: string;
+    session_id: string;
+    operation_id: string;
+    attempt_id: string;
+    prepare_request_id: string;
+    prepare_request_hash: string;
+    initial_grant_id: string;
+    engine_state: "prepared";
+    pi_entry_ids: {
+        initial_message_entry_ids: string[];
+        run_binding_entry_id: string;
+    };
+}
+export interface Phase2ManualDriveAdapterOptions<TContext extends object | undefined> {
+    session: Session;
+    models: Models;
+    model: Model<Api>;
+    tools?: AgentHarnessTool<TContext>[];
+    toolContext?: TContext | (() => TContext | Promise<TContext>);
+    systemPrompt?: string | ((context: TContext) => string | Promise<string>);
+}
+/**
+ * Phase 2's product-profile carrier adapter. It intentionally exposes only the
+ * single-main-lane, manual-drive subset needed to prove that yxdp run/grant
+ * references coexist with Pi's op.meta/op.state program counter.
+ *
+ * Service authentication, prepare idempotency, Python gateways, terminal
+ * finalization, and product endpoints remain Phase 3 responsibilities.
+ */
+export declare class Phase2ManualDriveAdapter<TContext extends object | undefined = object | undefined> {
+    private pendingPrepare;
+    private readonly runPromises;
+    private readonly harness;
+    private readonly session;
+    private constructor();
+    static create<TContext extends object | undefined = object | undefined>(options: Phase2ManualDriveAdapterOptions<TContext>): Promise<Phase2ManualDriveAdapter<TContext>>;
+    prepare(options: Phase2PrepareOptions): Promise<Phase2PreparedRun>;
+    drivePrepared(operationId: string): Promise<DriveResult>;
+    inspectExecution(): Promise<import("@earendil-works/pi-agent-core").LaneExecutionInfo>;
+    steer(message: string | AgentMessage): Promise<import("@earendil-works/pi-agent-core").QueueResult>;
+    followUp(message: string | AgentMessage): Promise<import("@earendil-works/pi-agent-core").QueueResult>;
+    abort(): Promise<import("@earendil-works/pi-agent-core").AbortResult>;
+    close(): Promise<void>;
+    private waitForAction;
+    private actionOperationId;
+}

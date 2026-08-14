@@ -1,0 +1,137 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { MemorySessionRepo } from "@earendil-works/pi-agent-core";
+import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
+import { canonicalDomainHash, readRuntimeConstants, uuidV5 } from "../contracts.js";
+import { Phase2ManualDriveAdapter } from "../runtime/manual-drive-adapter.js";
+const ATTEMPT_ID = "0198b0e4-1b40-7000-8000-000000000001";
+const CREATED_AT = "2026-08-15T01:02:03.004000Z";
+const GRANT_EXPIRES_AT = "2026-08-15T02:02:03.004000Z";
+async function exerciseManualAdapter(repository, sessionId) {
+    const session = await repository.create({ id: sessionId });
+    const faux = fauxProvider();
+    faux.setResponses([fauxAssistantMessage("synthetic completed")]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const adapter = await Phase2ManualDriveAdapter.create({
+        session,
+        models,
+        model: faux.getModel(),
+    });
+    const body = {
+        run_id: "run-phase2-memory",
+        session_id: sessionId,
+        initial_messages: [
+            {
+                role: "user",
+                content: [{ type: "text", text: "prepare without model effect" }],
+                timestamp: 1_723_597_444_123,
+            },
+        ],
+        initial_grant_id: "grant-phase2-memory",
+        prepare_request_id: "prepare-phase2-memory",
+    };
+    try {
+        const prepared = await adapter.prepare({
+            body,
+            grantExpiresAt: GRANT_EXPIRES_AT,
+            attemptId: ATTEMPT_ID,
+            createdAt: CREATED_AT,
+        });
+        assert.equal(faux.state.callCount, 0);
+        assert.equal(prepared.prepare_request_hash, canonicalDomainHash("prepare_request_hash", body));
+        assert.equal(prepared.pi_entry_ids.initial_message_entry_ids.length, 1);
+        const metadata = await session.getRegister("op.meta", prepared.operation_id);
+        const state = await session.getRegister("op.state", prepared.operation_id);
+        assert.ok(metadata);
+        assert.ok(state);
+        if (metadata.value.intent.kind !== "run")
+            throw new Error("expected run operation");
+        assert.deepEqual({ ...metadata.value.intent.resumeData }, {
+            "yxdp.run-binding.v1": {
+                run_id: body.run_id,
+                attempt_id: ATTEMPT_ID,
+                prepare_request_id: body.prepare_request_id,
+                prepare_request_hash: prepared.prepare_request_hash,
+                initial_grant_id: body.initial_grant_id,
+            },
+        });
+        const pendingBinding = await session.getRegister("pending.entry", prepared.pi_entry_ids.run_binding_entry_id);
+        assert.ok(pendingBinding);
+        assert.deepEqual(pendingBinding.value, {
+            type: "custom",
+            customType: "yxdp.run-binding.v1",
+            payload: {
+                schema_version: "agent-runtime.v1",
+                custom_type: "yxdp.run-binding.v1",
+                run_id: body.run_id,
+                session_id: body.session_id,
+                operation_id: prepared.operation_id,
+                attempt_id: ATTEMPT_ID,
+                prepare_request_id: body.prepare_request_id,
+                prepare_request_hash: prepared.prepare_request_hash,
+                initial_grant_id: body.initial_grant_id,
+                created_at: CREATED_AT,
+            },
+        });
+        assert.deepEqual(await session.getCustomFact(`yxdp.run/${body.run_id}`), {
+            attempt_id: ATTEMPT_ID,
+            current_grant_id: body.initial_grant_id,
+            grant_expires_at: GRANT_EXPIRES_AT,
+            resume_request_id: uuidV5(readRuntimeConstants().AGENT_RUNTIME_RESUME_NAMESPACE, `${body.run_id}:${ATTEMPT_ID}:${body.initial_grant_id}`),
+            authorization_state: "prepared",
+        });
+        const driven = await adapter.drivePrepared(prepared.operation_id);
+        if (!driven.ok)
+            throw driven.error;
+        assert.equal(driven.value.kind, "settled");
+        assert.equal(driven.value.operationId, prepared.operation_id);
+        if (driven.value.kind !== "settled")
+            throw new Error("expected settled drive");
+        assert.equal(driven.value.outcome.operation, "run");
+        assert.equal(driven.value.outcome.runId, prepared.operation_id);
+        assert.equal(driven.value.outcome.kind, "completed");
+        assert.equal(faux.state.callCount, 1);
+        assert.equal(await session.getRegister("pending.entry", prepared.pi_entry_ids.run_binding_entry_id), undefined);
+        assert.equal((await session.getEntry(prepared.pi_entry_ids.run_binding_entry_id))?.type, "custom");
+    }
+    finally {
+        await adapter.close();
+    }
+}
+test("manual-drive adapter persists run/grant carriers before any synthetic model effect", async () => {
+    const repository = new MemorySessionRepo();
+    try {
+        await exerciseManualAdapter(repository, "session-phase2-memory");
+    }
+    finally {
+        await repository.close();
+    }
+});
+test("manual-drive adapter rejects an empty prepare before parking a Harness operation", async () => {
+    const repository = new MemorySessionRepo();
+    const session = await repository.create({ id: "session-phase2-invalid" });
+    const faux = fauxProvider();
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const adapter = await Phase2ManualDriveAdapter.create({ session, models, model: faux.getModel() });
+    try {
+        await assert.rejects(adapter.prepare({
+            body: {
+                run_id: "run-phase2-invalid",
+                session_id: session.metadata.id,
+                initial_messages: [],
+                initial_grant_id: "grant-phase2-invalid",
+                prepare_request_id: "prepare-phase2-invalid",
+            },
+            grantExpiresAt: GRANT_EXPIRES_AT,
+        }), /agent_runtime_initial_messages_invalid/);
+        assert.equal((await adapter.inspectExecution()).current, null);
+        assert.equal(faux.state.callCount, 0);
+    }
+    finally {
+        await adapter.close();
+        await repository.close();
+    }
+});
+//# sourceMappingURL=manual-drive-adapter.test.js.map

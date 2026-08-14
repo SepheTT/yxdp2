@@ -67,8 +67,8 @@
   },
   "pi_fork_packages": {
     "upstream_commit": "9d2ec7ffabe927bfad2214c1cee25b6632a78dcf",
-    "source_commit": "8479a9f4a68edd4332dbc1ff3bc83ffeef2e771a",
-    "working_tree_state": "the Phase 1 fork implementation is committed locally and the artifacts were rebuilt from that clean commit",
+    "source_commit": "73d42f7b443296b61a96bef69d2fb759dbaa4317",
+    "working_tree_state": "the Phase 2 R2-R7 fork implementation is committed locally and the artifacts were rebuilt from that clean commit",
     "package_namespace": "retain @earendil-works package identities with exact 0.84.1-yxdp.N fork versions; public publishing is forbidden",
     "offline_repository": "versioned tarballs under third_party/pi plus a release-generated content-addressable npm cache; no permanent registry service",
     "delivery_lock_policy": "only manifest-listed repository-relative file dependencies under third_party/pi are allowed for fork packages; all other Node dependencies remain exact package-lock entries and must install from the validated offline cache",
@@ -87,27 +87,35 @@
       "environment": "clean temporary checkout layout with no preexisting node_modules; exact Phase 1 lockfile cache; Node 22.19.0; npm 10.9.3",
       "test_result": "47 passed, 0 failed against the canonical local PostgreSQL 16 instance"
     },
+    "phase2_offline_install_proof": {
+      "result": "pass",
+      "seeded_cache_files": 235,
+      "installed_packages": 117,
+      "command": "npm ci --ignore-scripts --offline --cache <seeded-cache> --no-audit --no-fund && npm run check",
+      "environment": "clean temporary checkout layout with no preexisting node_modules; exact Phase 2 lockfile cache; Node 22.19.0; npm 10.9.3",
+      "test_result": "52 passed, 0 failed against the canonical local PostgreSQL 16 instance, including Memory and PostgreSQL manual-drive carrier adapters"
+    },
     "artifacts": [
       {
         "name": "@earendil-works/pi-agent-core",
-        "version": "0.84.1-yxdp.2",
-        "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.2.tgz",
-        "relative_path": "third_party/pi/0.84.1-yxdp.2/earendil-works-pi-agent-core-0.84.1-yxdp.2.tgz",
-        "sha256": "86d7253e14d7d1630f6bc14b2bbdeea705d9bacad0c9bb49bb9598f9d5b91691"
+        "version": "0.84.1-yxdp.3",
+        "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.3.tgz",
+        "relative_path": "third_party/pi/0.84.1-yxdp.3/earendil-works-pi-agent-core-0.84.1-yxdp.3.tgz",
+        "sha256": "0820051a25783d79f9ca93862c95a573ef0de2d50f7fbcc0583767ea2270ff1c"
       },
       {
         "name": "@earendil-works/pi-ai",
-        "version": "0.84.1-yxdp.2",
-        "filename": "earendil-works-pi-ai-0.84.1-yxdp.2.tgz",
-        "relative_path": "third_party/pi/0.84.1-yxdp.2/earendil-works-pi-ai-0.84.1-yxdp.2.tgz",
-        "sha256": "9575d26d8cb66d7c5b33a4d5dd12af04cbf83e3b729689e88d615993db1eb5d5"
+        "version": "0.84.1-yxdp.3",
+        "filename": "earendil-works-pi-ai-0.84.1-yxdp.3.tgz",
+        "relative_path": "third_party/pi/0.84.1-yxdp.3/earendil-works-pi-ai-0.84.1-yxdp.3.tgz",
+        "sha256": "c9ecf137b4d89d37b28426a91c8489405551bc57c0f6b551dffa9d758f50d8e0"
       },
       {
         "name": "@earendil-works/pi-telemetry",
-        "version": "0.84.1-yxdp.2",
-        "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.2.tgz",
-        "relative_path": "third_party/pi/0.84.1-yxdp.2/earendil-works-pi-telemetry-0.84.1-yxdp.2.tgz",
-        "sha256": "a9b22a1281e1bd73d163168ce7aaba1d0d76bbb6ec16c00e4e25470d23632847"
+        "version": "0.84.1-yxdp.3",
+        "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.3.tgz",
+        "relative_path": "third_party/pi/0.84.1-yxdp.3/earendil-works-pi-telemetry-0.84.1-yxdp.3.tgz",
+        "sha256": "ea182b785f1f261128357c47f8e15774b3fce11f8b448d971149e896b105305c"
       }
     ]
   }

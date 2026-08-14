@@ -1,16 +1,16 @@
 {
-  "generated_at": "2026-08-14",
+  "generated_at": "2026-08-15",
   "node": "22.19.0",
   "packages": {
     "pi-agent-core": {
-      "id": "@earendil-works/pi-agent-core@0.84.1-yxdp.2",
+      "id": "@earendil-works/pi-agent-core@0.84.1-yxdp.3",
       "name": "@earendil-works/pi-agent-core",
-      "version": "0.84.1-yxdp.2",
-      "size": 393985,
-      "unpackedSize": 2122813,
-      "shasum": "b52679b9cc56296bc3b45bd452529add06ab8892",
-      "integrity": "sha512-Ell5WDqXvuv7OuzGtMxsAsxD9ZzkkWqCVADALKwlBao4qy8IHlZMhVApFhuPCXJQC6cqJ7bBBxitGY8fy5Bh9w==",
-      "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.2.tgz",
+      "version": "0.84.1-yxdp.3",
+      "size": 484007,
+      "unpackedSize": 2717626,
+      "shasum": "625616a33f561dcb56e7973c1a466c93d5f3abee",
+      "integrity": "sha512-+WF/MLrbPCv1fywQfegBtFwcfJgYDoQZbpDr7HmGFIhsp7gZDH/dnaPE7qrSUYOwwAyFq4KsA0pmBgDiFQ7cIw==",
+      "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.3.tgz",
       "files": [
         {
           "path": "README.md",
@@ -204,17 +204,17 @@
         },
         {
           "path": "dist/harness/agent-harness-runtime.d.ts.map",
-          "size": 42221,
+          "size": 182255,
           "mode": 420
         },
         {
           "path": "dist/harness/agent-harness-runtime.js",
-          "size": 36664,
+          "size": 181747,
           "mode": 420
         },
         {
           "path": "dist/harness/agent-harness-runtime.js.map",
-          "size": 77541,
+          "size": 339679,
           "mode": 420
         },
         {
@@ -339,22 +339,22 @@
         },
         {
           "path": "dist/harness/hooks.d.ts",
-          "size": 2032,
+          "size": 2307,
           "mode": 420
         },
         {
           "path": "dist/harness/hooks.d.ts.map",
-          "size": 19441,
+          "size": 19743,
           "mode": 420
         },
         {
           "path": "dist/harness/hooks.js",
-          "size": 15816,
+          "size": 15911,
           "mode": 420
         },
         {
           "path": "dist/harness/hooks.js.map",
-          "size": 33177,
+          "size": 33425,
           "mode": 420
         },
         {
@@ -379,22 +379,22 @@
         },
         {
           "path": "dist/harness/restore.d.ts",
-          "size": 786,
+          "size": 847,
           "mode": 420
         },
         {
           "path": "dist/harness/restore.d.ts.map",
-          "size": 4803,
+          "size": 16856,
           "mode": 420
         },
         {
           "path": "dist/harness/restore.js",
-          "size": 3519,
+          "size": 15405,
           "mode": 420
         },
         {
           "path": "dist/harness/restore.js.map",
-          "size": 7591,
+          "size": 30229,
           "mode": 420
         },
         {
@@ -1127,14 +1127,14 @@
       "fileCount": 222
     },
     "pi-ai": {
-      "id": "@earendil-works/pi-ai@0.84.1-yxdp.2",
+      "id": "@earendil-works/pi-ai@0.84.1-yxdp.3",
       "name": "@earendil-works/pi-ai",
-      "version": "0.84.1-yxdp.2",
-      "size": 753338,
+      "version": "0.84.1-yxdp.3",
+      "size": 753336,
       "unpackedSize": 4010573,
-      "shasum": "d71dbedf2d41641057d55d899ad0efdba03d2126",
-      "integrity": "sha512-+qelNNOFI+/0atebiSfEksauouw3G2Fs5Mg99BnJMi99nCGgkBHOF7pQnmt2+i42c6z9i6jwmdrlmLyKiXI7Ng==",
-      "filename": "earendil-works-pi-ai-0.84.1-yxdp.2.tgz",
+      "shasum": "1bcb659539cd154618ee690951fa7e03fc6b0fe2",
+      "integrity": "sha512-LsLXfE93pb0t9NiMIqfJYAP4oSE1T+M2BnZYUOnh8ZL8p4g1XcDSVscRT5px8yJJUGBTa1jbb9F4qxFoeFDpRw==",
+      "filename": "earendil-works-pi-ai-0.84.1-yxdp.3.tgz",
       "files": [
         {
           "path": "README.md",
@@ -4761,14 +4761,14 @@
       "fileCount": 724
     },
     "pi-telemetry": {
-      "id": "@earendil-works/pi-telemetry@0.84.1-yxdp.2",
+      "id": "@earendil-works/pi-telemetry@0.84.1-yxdp.3",
       "name": "@earendil-works/pi-telemetry",
-      "version": "0.84.1-yxdp.2",
+      "version": "0.84.1-yxdp.3",
       "size": 27336,
       "unpackedSize": 157999,
-      "shasum": "a1423110f6abb8baa05aa9f9b3dc21d0245c77d1",
-      "integrity": "sha512-TvGPGWoYpCKEmRwW1VNCX9PAo441+K+Wnmpd74KSJND9hml2H1EnqTPwgcbotptj7qc0Xz/QrsoQmrMXo+dy/w==",
-      "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.2.tgz",
+      "shasum": "785a8ce85627158a585e326f33c6e7352c012614",
+      "integrity": "sha512-5Kq+aNbiA+x7dkYY7XzLWJ0msyE2QYX/fr3mvChB0lKmIZQlX8KMKY0tORO2fTN5P5xhDvZSKDM0xeyK9dHdfg==",
+      "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.3.tgz",
       "files": [
         {
           "path": "README.md",

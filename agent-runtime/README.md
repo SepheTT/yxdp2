@@ -1,11 +1,15 @@
 # yxdp2 Agent Runtime
 
-Phase 1 foundation for the Pi-based Agent control plane.
+Phase 2 foundation for the Pi-based Agent control plane.
 
-Current status: the frozen V1 contracts, loopback-only service skeleton, Pi R1
-Harness package, and durable PostgreSQL `Storage`/`SessionRepo` are implemented.
-Python gateways, product routes, model/tool execution, durable Run carriers,
-and all clinical decision paths remain gated by later phases.
+Current status: the frozen V1 contracts, loopback-only service skeleton, Pi
+R1-R7 Harness package, durable PostgreSQL `Storage`/`SessionRepo`, and the
+single-main-lane manual-drive carrier adapter are implemented. The adapter
+persists Run identity in `op.meta` plus a pending `yxdp.run-binding.v1` entry,
+and keeps the current Grant reference in `fact.custom`; it does not create a
+second control journal. Python gateways, service-authenticated product routes,
+idempotent provisioning/start, terminal finalization, and all clinical
+decision paths remain gated by Phase 3 and later.
 
 Requirements:
 
@@ -14,8 +18,8 @@ Requirements:
 - loopback binding only
 
 The controlled Pi packages are repository-owned immutable tarballs under
-`../third_party/pi/0.84.1-yxdp.2/`. Their names intentionally retain the
-upstream-compatible `@earendil-works` scope, while the exact `-yxdp.2` version,
+`../third_party/pi/0.84.1-yxdp.3/`. Their names intentionally retain the
+upstream-compatible `@earendil-works` scope, while the exact `-yxdp.3` version,
 fork commit, manifest hashes, and relative lock entries identify the fork.
 See `contracts/agent-runtime/v1/PI_PACKAGE_DISTRIBUTION.md` for the offline
 release-cache procedure.
@@ -43,5 +47,6 @@ from the supplied `pg.Pool` instead of pinning one per session.
 
 The service is disabled by default. With `AGENT_RUNTIME_ENABLED=false`,
 `/healthz` reports process health and `/readyz` remains unavailable. Enabling
-the skeleton requires a 32-character internal service token; no model, tool, or
-medical/business effect is implemented in Phase 1.
+the skeleton requires a 32-character internal service token. Phase 2 tests use
+only deterministic synthetic models/tools; no Python Gateway, real provider,
+medical, or business effect is connected.
