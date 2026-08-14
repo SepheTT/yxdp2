@@ -28,7 +28,7 @@ SCHEMA_FILES = (
     "agent-event.schema.json",
 )
 EXPECTED_DEPENDENCIES = {
-    "jsonschema": "4.26.0",
+    "jsonschema": "4.25.1",
     "rfc8785": "0.1.4",
 }
 

@@ -35,6 +35,8 @@ product route, or Harness spike was performed.
 
 ## Verification summary
 
+Phase 1 baseline replay found that the recorded `jsonschema==4.26.0` artifact did not exist on the configured package index. The dependency was corrected to the latest resolvable exact version `4.25.1`; the CPython 3.11 macOS arm64 wheel set and hashes were regenerated, and the Python contract verifier was rerun without changing schemas, canonical bytes, or hash expectations.
+
 | Gate | Result |
 |---|---|
 | yxdp2 frozen implementation base | `main == origin/main == 4eef8b963d`; isolated Phase 0 branch is one local commit ahead after closeout |

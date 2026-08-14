@@ -39,7 +39,7 @@
     "npm": "10.9.3",
     "node_distribution_sha256": "c59006db713c770d6ec63ae16cb3edc11f49ee093b5c415d667bb4f436c6526d",
     "python": "3.11",
-    "jsonschema": "4.26.0",
+    "jsonschema": "4.25.1",
     "rfc8785": "0.1.4"
   },
   "contracts": {
