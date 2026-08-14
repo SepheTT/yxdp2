@@ -67,7 +67,7 @@
   },
   "pi_fork_packages": {
     "upstream_commit": "9d2ec7ffabe927bfad2214c1cee25b6632a78dcf",
-    "source_commit": "73d42f7b443296b61a96bef69d2fb759dbaa4317",
+    "source_commit": "03aa2d64a459559faab772b534eef18a1274bf04",
     "working_tree_state": "the Phase 2 R2-R7 fork implementation is committed locally and the artifacts were rebuilt from that clean commit",
     "package_namespace": "retain @earendil-works package identities with exact 0.84.1-yxdp.N fork versions; public publishing is forbidden",
     "offline_repository": "versioned tarballs under third_party/pi plus a release-generated content-addressable npm cache; no permanent registry service",
@@ -101,7 +101,7 @@
         "version": "0.84.1-yxdp.3",
         "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.3.tgz",
         "relative_path": "third_party/pi/0.84.1-yxdp.3/earendil-works-pi-agent-core-0.84.1-yxdp.3.tgz",
-        "sha256": "0820051a25783d79f9ca93862c95a573ef0de2d50f7fbcc0583767ea2270ff1c"
+        "sha256": "9c410cacef8adf7848f94db0c5e84c88b029cc03113ef0c3c0801ec980164b2e"
       },
       {
         "name": "@earendil-works/pi-ai",

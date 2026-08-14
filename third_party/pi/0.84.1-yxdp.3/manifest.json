@@ -3,15 +3,15 @@
   "package_scope": "@earendil-works",
   "fork_version": "0.84.1-yxdp.3",
   "upstream_commit": "9d2ec7ffabe927bfad2214c1cee25b6632a78dcf",
-  "fork_commit": "73d42f7b443296b61a96bef69d2fb759dbaa4317",
+  "fork_commit": "03aa2d64a459559faab772b534eef18a1274bf04",
   "public_publish_allowed": false,
   "registry_service_required": false,
   "artifacts": [
     {
       "name": "@earendil-works/pi-agent-core",
       "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.3.tgz",
-      "sha256": "0820051a25783d79f9ca93862c95a573ef0de2d50f7fbcc0583767ea2270ff1c",
-      "sha512": "f9617f30badb3c2bf57f2c107de801b45c1c7c98180e84196e90ebec798614886ca7b8190c7fdd9da3c4eeaad25183b0c00c85ab82ac034a660600e2150edc23"
+      "sha256": "9c410cacef8adf7848f94db0c5e84c88b029cc03113ef0c3c0801ec980164b2e",
+      "sha512": "41635103b7a6ec31e4b9583c6869ef94d894bc56e6d3e92da9c8a9e53cafce34291f87c85234686abb1fcbad889dbc8175c70d3a5c5252412ec8a159b161d0a1"
     },
     {
       "name": "@earendil-works/pi-ai",

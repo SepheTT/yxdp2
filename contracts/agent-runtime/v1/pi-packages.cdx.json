@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:07d05379-d347-4b50-9e2a-210c6806ca98",
+  "serialNumber": "urn:uuid:881b23b2-e187-4622-964a-0bc31d5848a9",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-08-14T18:37:16.628Z",
+    "timestamp": "2026-08-14T19:10:19.377Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -1018,7 +1018,7 @@
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "f9617f30badb3c2bf57f2c107de801b45c1c7c98180e84196e90ebec798614886ca7b8190c7fdd9da3c4eeaad25183b0c00c85ab82ac034a660600e2150edc23"
+          "content": "41635103b7a6ec31e4b9583c6869ef94d894bc56e6d3e92da9c8a9e53cafce34291f87c85234686abb1fcbad889dbc8175c70d3a5c5252412ec8a159b161d0a1"
         }
       ],
       "licenses": [

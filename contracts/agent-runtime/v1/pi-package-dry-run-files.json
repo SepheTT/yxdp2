@@ -6,10 +6,10 @@
       "id": "@earendil-works/pi-agent-core@0.84.1-yxdp.3",
       "name": "@earendil-works/pi-agent-core",
       "version": "0.84.1-yxdp.3",
-      "size": 484007,
-      "unpackedSize": 2717626,
-      "shasum": "625616a33f561dcb56e7973c1a466c93d5f3abee",
-      "integrity": "sha512-+WF/MLrbPCv1fywQfegBtFwcfJgYDoQZbpDr7HmGFIhsp7gZDH/dnaPE7qrSUYOwwAyFq4KsA0pmBgDiFQ7cIw==",
+      "size": 483781,
+      "unpackedSize": 2715511,
+      "shasum": "e536f5e23ca4377260b945ad4b227817b39c5737",
+      "integrity": "sha512-QWNRA7em7DHkuVg8aGnvlNiUvFbm0+ktqcip5TyvzjQpH4fIUjRoarsfy62InbyBdccNOlxSUkEuyKFZsWHQoQ==",
       "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.3.tgz",
       "files": [
         {
@@ -204,17 +204,17 @@
         },
         {
           "path": "dist/harness/agent-harness-runtime.d.ts.map",
-          "size": 182255,
+          "size": 182276,
           "mode": 420
         },
         {
           "path": "dist/harness/agent-harness-runtime.js",
-          "size": 181747,
+          "size": 181775,
           "mode": 420
         },
         {
           "path": "dist/harness/agent-harness-runtime.js.map",
-          "size": 339679,
+          "size": 339711,
           "mode": 420
         },
         {
@@ -384,17 +384,17 @@
         },
         {
           "path": "dist/harness/restore.d.ts.map",
-          "size": 16856,
+          "size": 16276,
           "mode": 420
         },
         {
           "path": "dist/harness/restore.js",
-          "size": 15405,
+          "size": 14821,
           "mode": 420
         },
         {
           "path": "dist/harness/restore.js.map",
-          "size": 30229,
+          "size": 29197,
           "mode": 420
         },
         {
