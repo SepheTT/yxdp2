@@ -18,7 +18,7 @@ Requirements:
 - loopback binding only
 
 The controlled Pi packages are repository-owned immutable tarballs under
-`../third_party/pi/0.84.1-yxdp.3/`. Their names intentionally retain the
+`../third_party/pi/0.84.1-yxdp.4/`. Their names intentionally retain the
 upstream-compatible `@earendil-works` scope, while the exact `-yxdp.3` version,
 fork commit, manifest hashes, and relative lock entries identify the fork.
 See `contracts/agent-runtime/v1/PI_PACKAGE_DISTRIBUTION.md` for the offline

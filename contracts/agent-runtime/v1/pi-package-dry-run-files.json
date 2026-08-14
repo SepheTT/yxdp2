@@ -3,14 +3,14 @@
   "node": "22.19.0",
   "packages": {
     "pi-agent-core": {
-      "id": "@earendil-works/pi-agent-core@0.84.1-yxdp.3",
+      "id": "@earendil-works/pi-agent-core@0.84.1-yxdp.4",
       "name": "@earendil-works/pi-agent-core",
-      "version": "0.84.1-yxdp.3",
-      "size": 483781,
+      "version": "0.84.1-yxdp.4",
+      "size": 483779,
       "unpackedSize": 2715511,
-      "shasum": "e536f5e23ca4377260b945ad4b227817b39c5737",
-      "integrity": "sha512-QWNRA7em7DHkuVg8aGnvlNiUvFbm0+ktqcip5TyvzjQpH4fIUjRoarsfy62InbyBdccNOlxSUkEuyKFZsWHQoQ==",
-      "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.3.tgz",
+      "shasum": "36ebfd024151103a556eb757da892075ad3480e2",
+      "integrity": "sha512-fZ+c5LNgXLusj4Huo5GWy0f9ClT82e1TCO9uIM/UwiVuA0vWPhjceVuKUIk94NnErba2IGzadCorhGp8cCVVMg==",
+      "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.4.tgz",
       "files": [
         {
           "path": "README.md",
@@ -1123,18 +1123,17 @@
           "mode": 420
         }
       ],
-      "bundled": [],
       "fileCount": 222
     },
     "pi-ai": {
-      "id": "@earendil-works/pi-ai@0.84.1-yxdp.3",
+      "id": "@earendil-works/pi-ai@0.84.1-yxdp.4",
       "name": "@earendil-works/pi-ai",
-      "version": "0.84.1-yxdp.3",
-      "size": 753336,
+      "version": "0.84.1-yxdp.4",
+      "size": 753334,
       "unpackedSize": 4010573,
-      "shasum": "1bcb659539cd154618ee690951fa7e03fc6b0fe2",
-      "integrity": "sha512-LsLXfE93pb0t9NiMIqfJYAP4oSE1T+M2BnZYUOnh8ZL8p4g1XcDSVscRT5px8yJJUGBTa1jbb9F4qxFoeFDpRw==",
-      "filename": "earendil-works-pi-ai-0.84.1-yxdp.3.tgz",
+      "shasum": "e3456634204b1c8649ffe69eec5e946ea89f5d87",
+      "integrity": "sha512-h3itFm8DWAKbYDwGXF0dl5x/4ps6+fBSUqTAObM7ypI/JFWspQR3uYIrWuJ8zlfrGhOZ9XqMU9PlKnxgqFmnLQ==",
+      "filename": "earendil-works-pi-ai-0.84.1-yxdp.4.tgz",
       "files": [
         {
           "path": "README.md",
@@ -4757,18 +4756,17 @@
           "mode": 420
         }
       ],
-      "bundled": [],
       "fileCount": 724
     },
     "pi-telemetry": {
-      "id": "@earendil-works/pi-telemetry@0.84.1-yxdp.3",
+      "id": "@earendil-works/pi-telemetry@0.84.1-yxdp.4",
       "name": "@earendil-works/pi-telemetry",
-      "version": "0.84.1-yxdp.3",
-      "size": 27336,
+      "version": "0.84.1-yxdp.4",
+      "size": 27335,
       "unpackedSize": 157999,
-      "shasum": "785a8ce85627158a585e326f33c6e7352c012614",
-      "integrity": "sha512-5Kq+aNbiA+x7dkYY7XzLWJ0msyE2QYX/fr3mvChB0lKmIZQlX8KMKY0tORO2fTN5P5xhDvZSKDM0xeyK9dHdfg==",
-      "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.3.tgz",
+      "shasum": "9452713874c93ba4a12f497d339ebd7b05eb0f79",
+      "integrity": "sha512-e5xKsdwQQLxjvzC2SnzMtb15SusdJvet4teIKRUyCLmd96tIeQ/FoUM/teS4JPZ2+b24OuHzdzyveE3+dondLg==",
+      "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.4.tgz",
       "files": [
         {
           "path": "README.md",
@@ -4901,7 +4899,6 @@
           "mode": 420
         }
       ],
-      "bundled": [],
       "fileCount": 26
     }
   }

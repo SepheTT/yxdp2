@@ -14,9 +14,9 @@
     "check": "npm run lint && npm run test"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "file:../third_party/pi/0.84.1-yxdp.3/earendil-works-pi-agent-core-0.84.1-yxdp.3.tgz",
-    "@earendil-works/pi-ai": "file:../third_party/pi/0.84.1-yxdp.3/earendil-works-pi-ai-0.84.1-yxdp.3.tgz",
-    "@earendil-works/pi-telemetry": "file:../third_party/pi/0.84.1-yxdp.3/earendil-works-pi-telemetry-0.84.1-yxdp.3.tgz",
+    "@earendil-works/pi-agent-core": "file:../third_party/pi/0.84.1-yxdp.4/earendil-works-pi-agent-core-0.84.1-yxdp.4.tgz",
+    "@earendil-works/pi-ai": "file:../third_party/pi/0.84.1-yxdp.4/earendil-works-pi-ai-0.84.1-yxdp.4.tgz",
+    "@earendil-works/pi-telemetry": "file:../third_party/pi/0.84.1-yxdp.4/earendil-works-pi-telemetry-0.84.1-yxdp.4.tgz",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "canonicalize": "4.0.0",
