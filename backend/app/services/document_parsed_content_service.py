@@ -1,0 +1,545 @@
+"""Read model for the single library ``查看解析内容`` entry point.
+
+The service intentionally reads either the DB-pinned canonical Document IR or
+the active generic KB chunk projection.  It never combines two parse versions
+and never accepts a client-supplied storage path.
+"""
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import hmac
+import json
+import math
+import uuid
+from pathlib import Path
+from typing import Any
+
+from app.core.config import get_settings
+from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.core.storage import FileResolverError, require_local_path
+from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir
+from app.services.document_parse_orchestrator_service import load_document_table_preview
+from app.services.document_structure_contract import graph_qa_eligible
+
+
+MAX_CONTENT_LIMIT = 100
+CONTENT_KINDS = frozenset({"all", "text", "table", "figure"})
+_ACTIVE_CHUNK_VERSION = (
+    "kc.parse_run_id IS NOT DISTINCT FROM "
+    "(SELECT kd.active_parse_run_id FROM kb_documents kd WHERE kd.doc_id = kc.doc_id)"
+)
+
+
+class ParsedContentError(ValueError):
+    def __init__(self, code: str, *, status: int = 400):
+        super().__init__(code)
+        self.code = code
+        self.status = status
+
+
+def _cursor_secret() -> bytes:
+    secret = str(get_settings().jwt_secret or "").strip()
+    if not secret:
+        raise ParsedContentError("parsed_content_cursor_secret_unavailable", status=503)
+    return secret.encode("utf-8")
+
+
+def _encode_cursor(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    signature = hmac.new(_cursor_secret(), raw, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(raw + b"." + signature).decode("ascii").rstrip("=")
+
+
+def _decode_cursor(value: str) -> dict[str, Any]:
+    try:
+        padded = str(value or "") + "=" * (-len(str(value or "")) % 4)
+        encoded = base64.urlsafe_b64decode(padded.encode("ascii"))
+        if len(encoded) < 33 or encoded[-33:-32] != b".":
+            raise ValueError
+        raw, signature = encoded[:-33], encoded[-32:]
+        expected = hmac.new(_cursor_secret(), raw, hashlib.sha256).digest()
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError
+        payload = json.loads(raw.decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError
+        return payload
+    except (ValueError, TypeError, UnicodeError, binascii.Error, json.JSONDecodeError) as exc:
+        raise ParsedContentError("parsed_content_cursor_invalid", status=400) from exc
+
+
+def _page(value: Any) -> int | None:
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _order(item: dict[str, Any]) -> tuple[int, int, int, str]:
+    kind_order = {"text": 0, "table": 1, "figure": 2}
+    return (
+        _page(item.get("page_no")) or 0,
+        int(item.get("page_order_index") or item.get("order_index") or 0),
+        kind_order.get(str(item.get("kind") or ""), 9),
+        str(item.get("id") or ""),
+    )
+
+
+def _figure_reviews(conn: Any, parse_run_id: str, figure_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """Read only exact-hash reviews; a missing/failed review stays fail-closed."""
+    ids = [str(value).strip() for value in figure_ids if str(value).strip()]
+    if not conn or not parse_run_id or not ids:
+        return {}
+    try:
+        rows = fetch_all(
+            conn,
+            """SELECT review_id,figure_id,graph_hash,decision,reason,reviewer_user_id,reviewed_at
+                 FROM document_figure_structure_reviews
+                WHERE parse_run_id=%s AND figure_id = ANY(%s)
+                ORDER BY reviewed_at DESC, review_id DESC""",
+            (parse_run_id, ids),
+        )
+    except Exception:  # noqa: BLE001 - an unavailable review projection cannot make QA eligible
+        return {}
+    selected: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        figure_id = str(row.get("figure_id") or "")
+        if figure_id and figure_id not in selected:
+            selected[figure_id] = dict(row)
+    return selected
+
+
+def _effective_figure(figure: dict[str, Any], review: dict[str, Any] | None = None) -> dict[str, Any]:
+    effective = dict(figure)
+    if review and str(review.get("graph_hash") or "") == str(figure.get("graph_hash") or ""):
+        effective["structure_review"] = {
+            "review_id": review.get("review_id"),
+            "graph_hash": review.get("graph_hash"),
+            "decision": review.get("decision"),
+            "reason": review.get("reason"),
+            "reviewer_user_id": review.get("reviewer_user_id"),
+            "reviewed_at": review.get("reviewed_at"),
+        }
+        effective["graph_review_status"] = str(review.get("decision") or "unreviewed")
+    effective["qa_eligible"] = graph_qa_eligible(effective)
+    return effective
+
+
+def _canonical_items(document_ir: dict[str, Any], conn: Any = None) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for block in document_ir.get("blocks") or []:
+        if str(block.get("block_kind") or "") == "figure":
+            continue
+        text = str(block.get("text") or "")
+        if not text.strip():
+            continue
+        items.append(
+            {
+                "kind": "text",
+                "id": block.get("block_id"),
+                "text": text,
+                "source_kind": "canonical_ir",
+                "page_no": _page(block.get("page_no")),
+                "page_order_index": block.get("page_order_index"),
+                "order_index": block.get("order_index"),
+                "bbox": block.get("bbox"),
+                "source_ref": block.get("source_ref") or {},
+                "text_hash": block.get("text_hash"),
+            }
+        )
+    for table in document_ir.get("tables") or []:
+        items.append(
+            {
+                "kind": "table",
+                "id": table.get("table_id"),
+                "page_no": _page(table.get("page_no")),
+                "page_order_index": table.get("page_order_index"),
+                "order_index": table.get("order_index"),
+                "caption": table.get("caption") or [],
+                "footnote": table.get("footnote") or [],
+                "structure_status": table.get("structure_status"),
+                "matrix_status": table.get("matrix_status") or "untrusted",
+                "row_count": table.get("row_count"),
+                "column_count": table.get("column_count"),
+                "slot_map_hash": table.get("slot_map_hash"),
+                "slot_map_unknown_reasons": table.get("slot_map_unknown_reasons") or [],
+                "hydrate_url": f"/api/v1/library/files/{{file_id}}/parsed-content/tables/{table.get('table_id')}",
+                "source_ref": {
+                    "source_type": "document_table",
+                    "parse_run_id": document_ir.get("parse_run_id"),
+                    "table_id": table.get("table_id"),
+                    "page_no": table.get("page_no"),
+                    "bbox": table.get("bbox"),
+                },
+            }
+        )
+    nodes_by_figure: dict[str, list[dict[str, Any]]] = {}
+    edges_by_figure: dict[str, list[dict[str, Any]]] = {}
+    for node in document_ir.get("figure_nodes") or []:
+        nodes_by_figure.setdefault(str(node.get("figure_id") or ""), []).append(node)
+    for edge in document_ir.get("figure_edges") or []:
+        edges_by_figure.setdefault(str(edge.get("figure_id") or ""), []).append(edge)
+    figures = [figure for figure in document_ir.get("figures") or [] if isinstance(figure, dict)]
+    reviews = _figure_reviews(
+        conn,
+        str(document_ir.get("parse_run_id") or ""),
+        [str(figure.get("figure_id") or "") for figure in figures],
+    )
+    for raw_figure in figures:
+        figure = _effective_figure(raw_figure, reviews.get(str(raw_figure.get("figure_id") or "")))
+        figure_id = str(figure.get("figure_id") or "")
+        items.append(
+            {
+                "kind": "figure",
+                "id": figure_id,
+                "page_no": _page(figure.get("page_no")),
+                "page_order_index": figure.get("page_order_index"),
+                "figure_kind": figure.get("figure_kind"),
+                "bbox": figure.get("bbox"),
+                "bbox_space": figure.get("bbox_space") or "unknown",
+                "caption": figure.get("caption") or [],
+                "asset_ref": figure.get("asset_ref") or None,
+                "asset_hash": figure.get("asset_hash") or None,
+                "crop_transform": figure.get("crop_transform"),
+                "graph_extraction_status": figure.get("graph_extraction_status") or "unsupported",
+                "graph_review_status": figure.get("graph_review_status") or "unreviewed",
+                "graph_hash": figure.get("graph_hash") or None,
+                "qa_eligible": graph_qa_eligible(figure),
+                "node_count": len(nodes_by_figure.get(figure_id, [])),
+                "edge_count": len(edges_by_figure.get(figure_id, [])),
+                "hydrate_url": f"/api/v1/library/files/{{file_id}}/parsed-content/figures/{figure_id}",
+                "asset_url": f"/api/v1/library/files/{{file_id}}/parsed-content/figures/{figure_id}/asset",
+                "source_ref": {
+                    "source_type": "document_figure",
+                    "parse_run_id": document_ir.get("parse_run_id"),
+                    "figure_id": figure_id,
+                    "page_no": figure.get("page_no"),
+                    "bbox": figure.get("bbox"),
+                    "graph_hash": figure.get("graph_hash") or "",
+                },
+            }
+        )
+    return sorted(items, key=_order)
+
+
+def _generic_items(conn: Any, doc_id: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    document = fetch_one(
+        conn,
+        "SELECT doc_id,doc_title,parse_status,index_status,active_parse_run_id FROM kb_documents WHERE doc_id=%s",
+        (doc_id,),
+    )
+    if not document:
+        raise ParsedContentError("parsed_content_document_not_found", status=404)
+    rows = fetch_all(
+        conn,
+        f"""SELECT kc.chunk_order,kc.page_no,kc.paragraph_id,kc.chunk_text,kc.parse_run_id
+            FROM kb_chunks kc WHERE kc.doc_id=%s AND {_ACTIVE_CHUNK_VERSION}
+            ORDER BY kc.chunk_order,kc.kb_chunk_id""",
+        (doc_id,),
+    )
+    items = [
+        {
+            "kind": "text",
+            "id": row.get("paragraph_id") or f"chunk-{row.get('chunk_order')}",
+            "text": row.get("chunk_text") or "",
+            "page_no": _page(row.get("page_no")),
+            "order_index": row.get("chunk_order"),
+            "page_order_index": row.get("chunk_order"),
+            "source_kind": "generic_kb",
+            "source_ref": {
+                "source_type": "generic_kb_chunk",
+                "doc_id": doc_id,
+                "parse_run_id": row.get("parse_run_id") or document.get("active_parse_run_id"),
+                "paragraph_id": row.get("paragraph_id"),
+                "chunk_order": row.get("chunk_order"),
+            },
+        }
+        for row in rows
+        if str(row.get("chunk_text") or "").strip()
+    ]
+    return items, document
+
+
+def _active_identity(row: dict[str, Any], *, parse_run_id: str | None, document_ir_hash: str | None) -> str:
+    return ":".join(
+        [
+            str(row.get("file_id") or ""),
+            str(row.get("doc_id") or ""),
+            str(parse_run_id or ""),
+            str(document_ir_hash or ""),
+        ]
+    )
+
+
+def _apply_cursor(
+    items: list[dict[str, Any]],
+    *,
+    cursor: str | None,
+    identity: str,
+    kind: str,
+    page_no: int | None,
+) -> int:
+    if not cursor:
+        return 0
+    payload = _decode_cursor(cursor)
+    if (
+        str(payload.get("identity") or "") != identity
+        or str(payload.get("kind") or "") != kind
+        or payload.get("page_no") != page_no
+    ):
+        raise ParsedContentError("parsed_content_version_changed", status=409)
+    return max(0, min(len(items), int(payload.get("offset") or 0)))
+
+
+def list_parsed_content(
+    conn: Any,
+    row: dict[str, Any],
+    *,
+    cursor: str | None = None,
+    limit: int = 50,
+    kind: str = "all",
+    page_no: int | None = None,
+) -> dict[str, Any]:
+    normalized_kind = str(kind or "all").strip().lower()
+    if normalized_kind not in CONTENT_KINDS:
+        raise ParsedContentError("parsed_content_kind_invalid", status=422)
+    if limit < 1 or limit > MAX_CONTENT_LIMIT:
+        raise ParsedContentError("parsed_content_limit_invalid", status=422)
+
+    parse_run_id = str(row.get("active_parse_run_id") or "").strip() or None
+    source_kind = "canonical_ir" if parse_run_id else "generic_kb"
+    document_ir: dict[str, Any] = {}
+    if parse_run_id:
+        try:
+            loaded = load_document_ir(conn, parse_run_id)
+            document_ir = loaded.get("document_ir") or {}
+        except DocumentIrRepositoryError as exc:
+            raise ParsedContentError("parsed_content_unavailable", status=409) from exc
+        all_items = _canonical_items(document_ir, conn)
+        document_ir_hash = str(document_ir.get("ir_hash") or "")
+        document_id = str(row.get("doc_id") or loaded.get("source_document_id") or "")
+        document_state = "ready"
+    elif row.get("doc_id"):
+        all_items, document = _generic_items(conn, str(row["doc_id"]))
+        document_ir_hash = None
+        document_id = str(document.get("doc_id") or "")
+        document_state = "ready" if document.get("parse_status") == "success" else str(document.get("parse_status") or "unavailable")
+    else:
+        all_items = []
+        document_ir_hash = None
+        document_id = ""
+        document_state = "unavailable"
+
+    filtered = [
+        item for item in all_items
+        if (normalized_kind == "all" or item.get("kind") == normalized_kind)
+        and (page_no is None or item.get("page_no") == page_no)
+    ]
+    identity = _active_identity(row, parse_run_id=parse_run_id, document_ir_hash=document_ir_hash)
+    offset = _apply_cursor(filtered, cursor=cursor, identity=identity, kind=normalized_kind, page_no=page_no)
+    page_items = filtered[offset : offset + limit]
+    next_cursor = None
+    if offset + len(page_items) < len(filtered):
+        next_cursor = _encode_cursor(
+            {
+                "identity": identity,
+                "kind": normalized_kind,
+                "page_no": page_no,
+                "offset": offset + len(page_items),
+            }
+        )
+    for item in page_items:
+        if item.get("hydrate_url"):
+            item["hydrate_url"] = str(item["hydrate_url"]).replace("{file_id}", str(row.get("file_id") or ""))
+        if item.get("asset_url"):
+            item["asset_url"] = str(item["asset_url"]).replace("{file_id}", str(row.get("file_id") or ""))
+    metrics = document_ir.get("metrics") if isinstance(document_ir.get("metrics"), dict) else {}
+    limitations: list[str] = []
+    if source_kind == "canonical_ir":
+        if int(metrics.get("untrusted_table_count") or 0) or int(metrics.get("limited_table_count") or 0):
+            limitations.append("table_structure_untrusted")
+        if int(metrics.get("figure_count") or 0) and not int(metrics.get("structured_figure_count") or 0):
+            limitations.append("figure_structure_unavailable")
+    return {
+        "source_kind": source_kind,
+        "source_document_id": document_id,
+        "document_id": document_id,
+        "parse_run_id": parse_run_id,
+        "document_ir_hash": document_ir_hash,
+        "state": document_state,
+        "capabilities": {
+            "text": "available" if any(item.get("kind") == "text" for item in all_items) else "none",
+            "tables": (
+                "matrix_safe" if any(item.get("matrix_status") == "matrix_safe" for item in all_items)
+                else "available_with_limits" if any(item.get("kind") == "table" for item in all_items)
+                else "none"
+            ),
+            "figures": (
+                "qa_eligible" if any(item.get("qa_eligible") for item in all_items)
+                else "available_with_limits" if any(item.get("kind") == "figure" for item in all_items)
+                else "none"
+            ),
+        },
+        "limitations": limitations,
+        "total": len(filtered),
+        "items": page_items,
+        "next_cursor": next_cursor,
+        "generated_at": utc_now_iso(),
+    }
+
+
+def get_table_content(conn: Any, row: dict[str, Any], table_id: str) -> dict[str, Any]:
+    parse_run_id = str(row.get("active_parse_run_id") or "").strip()
+    if not parse_run_id:
+        raise ParsedContentError("table_matrix_unavailable", status=422)
+    try:
+        loaded = load_document_ir(conn, parse_run_id)
+    except DocumentIrRepositoryError as exc:
+        raise ParsedContentError("parsed_content_unavailable", status=409) from exc
+    document_ir = loaded.get("document_ir") or {}
+    if not any(str(table.get("table_id") or "") == str(table_id) for table in document_ir.get("tables") or []):
+        raise ParsedContentError("table_not_found", status=404)
+    preview = load_document_table_preview(
+        conn,
+        parse_run_id=parse_run_id,
+        table_id=table_id,
+        document_ir=document_ir,
+    )
+    preview.update(
+        {
+            "source_document_id": row.get("doc_id") or loaded.get("source_document_id"),
+            "parse_run_id": parse_run_id,
+            "document_ir_hash": document_ir.get("ir_hash"),
+        }
+    )
+    return preview
+
+
+def get_figure_content(conn: Any, row: dict[str, Any], figure_id: str) -> dict[str, Any]:
+    parse_run_id = str(row.get("active_parse_run_id") or "").strip()
+    if not parse_run_id:
+        raise ParsedContentError("figure_structure_unavailable", status=422)
+    try:
+        loaded = load_document_ir(conn, parse_run_id)
+        document_ir = loaded.get("document_ir") or {}
+    except DocumentIrRepositoryError as exc:
+        raise ParsedContentError("parsed_content_unavailable", status=409) from exc
+    figure = next(
+        (item for item in document_ir.get("figures") or [] if str(item.get("figure_id") or "") == str(figure_id)),
+        None,
+    )
+    if not figure:
+        raise ParsedContentError("figure_not_found", status=404)
+    reviews = _figure_reviews(conn, parse_run_id, [str(figure_id)])
+    figure = _effective_figure(figure, reviews.get(str(figure_id)))
+    nodes = [node for node in document_ir.get("figure_nodes") or [] if str(node.get("figure_id") or "") == str(figure_id)]
+    edges = [edge for edge in document_ir.get("figure_edges") or [] if str(edge.get("figure_id") or "") == str(figure_id)]
+    return {
+        **figure,
+        "source_document_id": row.get("doc_id") or loaded.get("source_document_id"),
+        "parse_run_id": parse_run_id,
+        "document_ir_hash": document_ir.get("ir_hash"),
+        "nodes": nodes,
+        "edges": edges,
+        "qa_eligible": graph_qa_eligible(figure),
+    }
+
+
+def review_figure_structure(
+    conn: Any,
+    row: dict[str, Any],
+    *,
+    figure_id: str,
+    expected_parse_run_id: str,
+    expected_graph_hash: str,
+    decision: str,
+    reason: str | None,
+    reviewer_user_id: str,
+) -> dict[str, Any]:
+    """Append an exact-identity admin decision and return the effective figure."""
+    parse_run_id = str(row.get("active_parse_run_id") or "").strip()
+    if not parse_run_id or parse_run_id != str(expected_parse_run_id or "").strip():
+        raise ParsedContentError("parsed_content_version_changed", status=409)
+    normalized_decision = str(decision or "").strip().lower()
+    if normalized_decision not in {"accepted", "rejected"}:
+        raise ParsedContentError("figure_review_decision_invalid", status=422)
+    try:
+        document_ir = load_document_ir(conn, parse_run_id).get("document_ir") or {}
+    except DocumentIrRepositoryError as exc:
+        raise ParsedContentError("parsed_content_unavailable", status=409) from exc
+    figure = next(
+        (item for item in document_ir.get("figures") or [] if str(item.get("figure_id") or "") == str(figure_id)),
+        None,
+    )
+    if not figure:
+        raise ParsedContentError("figure_not_found", status=404)
+    graph_hash = str(figure.get("graph_hash") or "")
+    if str(expected_graph_hash or "").strip() != graph_hash:
+        raise ParsedContentError("figure_graph_version_changed", status=409)
+    if str(figure.get("graph_extraction_status") or "") != "structured" or not graph_hash:
+        raise ParsedContentError("figure_structure_not_reviewable", status=422)
+    review_reason = str(reason or "").strip() or None
+    existing = _figure_reviews(conn, parse_run_id, [str(figure_id)]).get(str(figure_id))
+    if existing and str(existing.get("graph_hash") or "") == graph_hash and str(existing.get("decision") or "") == normalized_decision and str(existing.get("reason") or "") == str(review_reason or ""):
+        return get_figure_content(conn, row, figure_id)
+    review_id = "figreview_" + uuid.uuid4().hex
+    reviewed_at = utc_now_iso()
+    execute(
+        conn,
+        """INSERT INTO document_figure_structure_reviews(
+             review_id,parse_run_id,figure_id,graph_hash,decision,reason,reviewer_user_id,reviewed_at)
+             VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (review_id, parse_run_id, str(figure_id), graph_hash, normalized_decision, review_reason, reviewer_user_id, reviewed_at),
+    )
+    return get_figure_content(conn, row, figure_id)
+
+
+def render_pdf_figure_crop(source_path: Path, figure: dict[str, Any]) -> tuple[bytes, str]:
+    """Render one exact PDF bbox from an already-authorized local source path."""
+    page_no = _page(figure.get("page_no"))
+    bbox = figure.get("bbox")
+    transform = figure.get("crop_transform") if isinstance(figure.get("crop_transform"), dict) else {}
+    if (
+        page_no is None
+        or not isinstance(bbox, (list, tuple))
+        or len(bbox) != 4
+        or str(figure.get("bbox_space") or "") != "mineru_normalized_1000"
+        or str(transform.get("kind") or "") != "normalized_1000_to_pdf_page_rect"
+        or transform.get("source_extent") != [1000, 1000]
+    ):
+        raise ParsedContentError("figure_asset_unavailable", status=422)
+    try:
+        coordinates = [float(value) for value in bbox]
+        if not all(math.isfinite(value) and 0 <= value <= 1000 for value in coordinates):
+            raise ValueError
+        import fitz  # type: ignore
+
+        with fitz.open(str(source_path)) as document:
+            if page_no < 1 or page_no > len(document):
+                raise ValueError
+            page = document[page_no - 1]
+            page_rect = page.rect
+            rect = fitz.Rect(
+                page_rect.x0 + coordinates[0] / 1000 * page_rect.width,
+                page_rect.y0 + coordinates[1] / 1000 * page_rect.height,
+                page_rect.x0 + coordinates[2] / 1000 * page_rect.width,
+                page_rect.y0 + coordinates[3] / 1000 * page_rect.height,
+            )
+            if rect.is_empty or rect.x0 < page_rect.x0 or rect.y0 < page_rect.y0 or rect.x1 > page_rect.x1 or rect.y1 > page_rect.y1:
+                raise ValueError
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=rect, alpha=False)
+            payload = pixmap.tobytes("png")
+    except (OSError, RuntimeError, ValueError, TypeError) as exc:
+        raise ParsedContentError("figure_asset_unavailable", status=422) from exc
+    return payload, "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def render_figure_asset(file_row: dict[str, Any], figure: dict[str, Any]) -> tuple[bytes, str]:
+    """Resolve an authorized source file, then render only the exact figure bbox."""
+    try:
+        source_path = require_local_path(file_row)
+    except FileResolverError as exc:
+        raise ParsedContentError("figure_asset_unavailable", status=422) from exc
+    return render_pdf_figure_crop(source_path, figure)

@@ -10,6 +10,8 @@ LocatorSpace = Literal[
     "case_manual_note",
     "document_ir_block",
     "document_ir_cell",
+    "document_ir_table_matrix",
+    "document_ir_flow_graph",
     "runtime_file_unit",
 ]
 FactType = Literal[

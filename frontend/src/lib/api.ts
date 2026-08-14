@@ -2060,6 +2060,12 @@ export type KbDocument = {
     block_count: number;
     table_count: number;
     table_cell_count: number;
+    matrix_safe_table_count?: number;
+    limited_table_count?: number;
+    untrusted_table_count?: number;
+    figure_count?: number;
+    structured_figure_count?: number;
+    figure_needs_review_count?: number;
     warning_count: number;
   } | null;
   has_newer_attempt?: boolean;
@@ -6451,7 +6457,7 @@ export type LlmRegistryModelRow = {
 
 export type LlmTaskRouteRow = {
   task_name: string;
-  capability: "chat" | "reasoning";
+  capability: "chat" | "reasoning" | "vision";
   model_id: string;
   description?: string | null;
   is_bootstrap: boolean;
@@ -6625,7 +6631,7 @@ export async function promoteRegistryModel(
 }
 
 export async function upsertLlmTaskRoute(
-  payload: { task_name: string; model_id: string; capability?: "chat" | "reasoning"; description?: string },
+  payload: { task_name: string; model_id: string; capability?: "chat" | "reasoning" | "vision"; description?: string },
   configVersion?: number
 ): Promise<LlmRegistryMutationResult> {
   const result = await requestJson<LlmRegistryMutationResult>("/admin/llm/task-routing", {
@@ -6637,7 +6643,7 @@ export async function upsertLlmTaskRoute(
 }
 
 export async function setLlmTaskRoutes(
-  routes: Array<{ task_name: string; model_id: string; capability?: "chat" | "reasoning"; description?: string }>,
+  routes: Array<{ task_name: string; model_id: string; capability?: "chat" | "reasoning" | "vision"; description?: string }>,
   configVersion?: number
 ): Promise<LlmRegistryMutationResult & { task_names?: string[]; updated_count?: number }> {
   const result = await requestJson<LlmRegistryMutationResult & { task_names?: string[]; updated_count?: number }>("/admin/llm/task-routing/batch", {
@@ -8339,6 +8345,12 @@ export type LibraryFile = {
     block_count: number;
     table_count: number;
     table_cell_count: number;
+    matrix_safe_table_count?: number;
+    limited_table_count?: number;
+    untrusted_table_count?: number;
+    figure_count?: number;
+    structured_figure_count?: number;
+    figure_needs_review_count?: number;
     warning_count: number;
   } | null;
   has_newer_attempt?: boolean;
@@ -8361,6 +8373,119 @@ export type LibraryFileListResponse = {
   total: number;
   page: number;
   page_size: number;
+};
+
+export type ParsedContentKind = "all" | "text" | "table" | "figure";
+
+export type LibraryParsedContentItem = {
+  kind: ParsedContentKind;
+  id: string;
+  text?: string;
+  page_no?: number | null;
+  page_order_index?: number | null;
+  order_index?: number | null;
+  bbox?: number[] | null;
+  bbox_space?: string | null;
+  source_kind?: "canonical_ir" | "generic_kb";
+  source_ref?: Record<string, unknown>;
+  caption?: string[];
+  footnote?: string[];
+  structure_status?: string | null;
+  matrix_status?: "matrix_safe" | "available_with_limits" | "untrusted" | string;
+  row_count?: number | null;
+  column_count?: number | null;
+  slot_map_hash?: string | null;
+  slot_map_unknown_reasons?: string[];
+  hydrate_url?: string;
+  figure_kind?: string;
+  asset_ref?: string | null;
+  asset_hash?: string | null;
+  crop_transform?: Record<string, unknown> | null;
+  graph_extraction_status?: "structured" | "needs_human_review" | "unsupported" | "parse_failed" | string;
+  graph_review_status?: "unreviewed" | "accepted" | "rejected" | string;
+  graph_hash?: string | null;
+  qa_eligible?: boolean;
+  node_count?: number;
+  edge_count?: number;
+  asset_url?: string;
+};
+
+export type LibraryParsedContentPage = {
+  source_kind: "canonical_ir" | "generic_kb";
+  source_document_id: string;
+  document_id: string;
+  parse_run_id: string | null;
+  document_ir_hash: string | null;
+  state: string;
+  capabilities: {
+    text: string;
+    tables: string;
+    figures: string;
+  };
+  limitations: string[];
+  total: number;
+  items: LibraryParsedContentItem[];
+  next_cursor: string | null;
+  generated_at: string;
+};
+
+export type LibraryParsedTable = {
+  table_id: string;
+  page_no: number | null;
+  page_numbers: number[];
+  caption: string[];
+  footnote: string[];
+  headers: number[];
+  structure_status: string | null;
+  row_count?: number | null;
+  column_count?: number | null;
+  matrix_status?: string | null;
+  slot_map_hash?: string | null;
+  slot_map_unknown_reasons?: string[];
+  slot_map?: Array<{
+    slot_id: string;
+    row_index: number;
+    column_index: number;
+    cell_id: string | null;
+    origin_cell_id: string | null;
+    slot_kind: string;
+    cell_value_state: string;
+    text: string;
+    header_path_json: unknown[];
+    rowspan: number;
+    colspan: number;
+  }>;
+  cells: Array<{
+    row_id: string;
+    cell_id: string;
+    row_index: number;
+    column_index: number;
+    rowspan: number;
+    colspan: number;
+    is_header: boolean;
+    header_path: unknown[];
+    cell_value_state?: string | null;
+    text: string;
+  }>;
+  source_document_id?: string | null;
+  parse_run_id?: string | null;
+  document_ir_hash?: string | null;
+};
+
+export type LibraryParsedFigure = LibraryParsedContentItem & {
+  nodes: Array<Record<string, unknown>>;
+  edges: Array<Record<string, unknown>>;
+  structure_review?: {
+    review_id?: string | null;
+    graph_hash?: string | null;
+    decision?: "accepted" | "rejected" | string;
+    reason?: string | null;
+    reviewer_user_id?: string | null;
+    reviewed_at?: string | null;
+  } | null;
+  source_document_id?: string | null;
+  parse_run_id?: string | null;
+  document_ir_hash?: string | null;
 };
 
 export type LibraryFileCategory = "my_files" | "chat_attachments" | "ai_generated" | "system_knowledge_base";
@@ -8628,6 +8753,56 @@ export async function getFileReferences(fileId: string): Promise<FileReferences>
   return requestJson<FileReferences>(`/library/files/${fileId}/references`, {
     headers: libraryHeaders(),
   });
+}
+
+export async function getLibraryParsedContent(
+  fileId: string,
+  options: {
+    cursor?: string | null;
+    limit?: number;
+    kind?: ParsedContentKind;
+    pageNo?: number | null;
+  } = {},
+): Promise<LibraryParsedContentPage> {
+  return requestJson<LibraryParsedContentPage>(withQuery(`/library/files/${encodeURIComponent(fileId)}/parsed-content`, {
+    cursor: options.cursor || undefined,
+    limit: String(options.limit ?? 50),
+    kind: options.kind ?? "all",
+    page_no: options.pageNo != null && options.pageNo >= 1 ? String(options.pageNo) : undefined,
+  }));
+}
+
+export async function getLibraryParsedTable(fileId: string, tableId: string): Promise<LibraryParsedTable> {
+  return requestJson<LibraryParsedTable>(`/library/files/${encodeURIComponent(fileId)}/parsed-content/tables/${encodeURIComponent(tableId)}`);
+}
+
+export async function getLibraryParsedFigure(fileId: string, figureId: string): Promise<LibraryParsedFigure> {
+  return requestJson<LibraryParsedFigure>(`/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}`);
+}
+
+export async function fetchLibraryParsedFigureAsset(fileId: string, figureId: string): Promise<Blob> {
+  const response = await fetch(
+    `${API_BASE}/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}/asset`,
+    { headers: libraryHeaders() },
+  );
+  if (!response.ok) throw await buildApiError(response);
+  return response.blob();
+}
+
+export async function reviewLibraryParsedFigure(
+  fileId: string,
+  figureId: string,
+  payload: {
+    expected_parse_run_id: string;
+    expected_graph_hash: string;
+    decision: "accepted" | "rejected";
+    reason?: string;
+  },
+): Promise<LibraryParsedFigure> {
+  return requestJson<LibraryParsedFigure>(
+    `/library/files/${encodeURIComponent(fileId)}/parsed-content/figures/${encodeURIComponent(figureId)}/structure-review`,
+    { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload) },
+  );
 }
 
 export function getLibraryFileDownloadUrl(fileId: string, options?: { inline?: boolean }): string {
@@ -11115,6 +11290,27 @@ export type LibraryDocumentProjection = {
   target_summary: DocumentTargetSummary | null;
   source_task: DocumentKnowledgeTask | null;
   latest_target_task: DocumentKnowledgeTask | null;
+  source_qa: {
+    state: "none" | "processing" | "available" | "available_with_limits" | "failed";
+    document_id: string;
+    source_document_id: string | null;
+    parse_run_id: string | null;
+    limitations: string[];
+    reason: string | null;
+  } | null;
+  organization: {
+    headline_state:
+      | "not_started"
+      | "prepared"
+      | "running"
+      | "review_pending"
+      | "needs_attention"
+      | "saved"
+      | "published"
+      | "published_with_updates";
+    target_summary: DocumentTargetSummary;
+    current_version_id: string | null;
+  } | null;
   projection_state: "ready" | "unavailable";
 };
 

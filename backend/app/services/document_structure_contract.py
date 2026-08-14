@@ -1,0 +1,282 @@
+"""Deterministic structural contracts for canonical document IR.
+
+This module deliberately contains no model calls.  It turns parser-emitted
+table cells into an auditable matrix read model and validates graph-shaped
+figure payloads.  A missing fact is represented as ``parse_unknown`` rather
+than being guessed from neighbouring text.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from app.services.document_distillation_scope import canonical_hash
+
+
+TABLE_MATRIX_SAFE = "matrix_safe"
+TABLE_MATRIX_LIMITED = "available_with_limits"
+TABLE_MATRIX_UNTRUSTED = "untrusted"
+TABLE_MATRIX_STATUSES = frozenset({TABLE_MATRIX_SAFE, TABLE_MATRIX_LIMITED, TABLE_MATRIX_UNTRUSTED})
+
+CELL_SOURCE_VALUE = "source_value"
+CELL_SOURCE_BLANK = "source_blank"
+CELL_MERGED_INHERITED = "merged_inherited"
+CELL_PARSE_UNKNOWN = "parse_unknown"
+CELL_VALUE_STATES = frozenset(
+    {CELL_SOURCE_VALUE, CELL_SOURCE_BLANK, CELL_MERGED_INHERITED, CELL_PARSE_UNKNOWN}
+)
+
+GRAPH_STRUCTURED = "structured"
+GRAPH_NEEDS_REVIEW = "needs_human_review"
+GRAPH_UNSUPPORTED = "unsupported"
+GRAPH_PARSE_FAILED = "parse_failed"
+GRAPH_EXTRACTION_STATUSES = frozenset(
+    {GRAPH_STRUCTURED, GRAPH_NEEDS_REVIEW, GRAPH_UNSUPPORTED, GRAPH_PARSE_FAILED}
+)
+GRAPH_UNREVIEWED = "unreviewed"
+GRAPH_ACCEPTED = "accepted"
+GRAPH_REJECTED = "rejected"
+GRAPH_REVIEW_STATUSES = frozenset({GRAPH_UNREVIEWED, GRAPH_ACCEPTED, GRAPH_REJECTED})
+
+
+def _positive_int(value: Any) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _slot_id(table_id: str, row_index: int, column_index: int) -> str:
+    return "tslot_" + canonical_hash([str(table_id), int(row_index), int(column_index)])[7:31]
+
+
+def expand_table_slot_map(
+    table: dict[str, Any],
+    cells: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Expand origin cells/spans to every declared matrix coordinate.
+
+    The returned slots are a deterministic read model.  Only explicit v3 cell
+    value states can make a table matrix-safe.  Legacy rows, missing cells,
+    overlapping spans and unknown coordinates remain visible but fail closed.
+    """
+    table_id = str(table.get("table_id") or "")
+    row_count = _positive_int(table.get("row_count"))
+    column_count = _positive_int(table.get("column_count"))
+    by_coordinate: dict[tuple[int, int], dict[str, Any]] = {}
+    unknown_reasons: set[str] = set()
+    table_cells = [cell for cell in cells if str(cell.get("table_id") or "") == table_id]
+
+    for cell in table_cells:
+        row = _positive_int(cell.get("row_index"))
+        column = _positive_int(cell.get("column_index"))
+        rowspan = max(1, _positive_int(cell.get("rowspan")) or 1)
+        colspan = max(1, _positive_int(cell.get("colspan")) or 1)
+        if not row or not column:
+            unknown_reasons.add("cell_coordinate_invalid")
+            continue
+        row_count = max(row_count, row + rowspan - 1)
+        column_count = max(column_count, column + colspan - 1)
+        state = str(cell.get("cell_value_state") or "").strip()
+        if state not in {CELL_SOURCE_VALUE, CELL_SOURCE_BLANK}:
+            origin_state = CELL_PARSE_UNKNOWN
+            unknown_reasons.add("cell_value_state_missing")
+        else:
+            origin_state = state
+        origin_id = str(cell.get("cell_id") or "")
+        for row_offset in range(rowspan):
+            for column_offset in range(colspan):
+                coordinate = (row + row_offset, column + column_offset)
+                if coordinate in by_coordinate:
+                    unknown_reasons.add("span_overlap")
+                    existing = by_coordinate[coordinate]
+                    existing.update(
+                        {
+                            "slot_kind": "ambiguous",
+                            "cell_value_state": CELL_PARSE_UNKNOWN,
+                            "text": "",
+                            "cell_id": None,
+                            "origin_cell_id": None,
+                        }
+                    )
+                    continue
+                inherited = row_offset != 0 or column_offset != 0
+                by_coordinate[coordinate] = {
+                    "slot_id": _slot_id(table_id, *coordinate),
+                    "table_id": table_id,
+                    "row_index": coordinate[0],
+                    "column_index": coordinate[1],
+                    "cell_id": origin_id,
+                    "origin_cell_id": origin_id,
+                    "slot_kind": "merged_inherited" if inherited else "origin",
+                    "cell_value_state": CELL_MERGED_INHERITED if inherited else origin_state,
+                    "text": "" if inherited else str(cell.get("text") or ""),
+                    "header_path_json": list(cell.get("header_path_json") or []),
+                    "rowspan": rowspan,
+                    "colspan": colspan,
+                }
+
+    if not row_count or not column_count:
+        matrix_status = TABLE_MATRIX_UNTRUSTED
+        unknown_reasons.add("matrix_dimensions_missing")
+    else:
+        for row in range(1, row_count + 1):
+            for column in range(1, column_count + 1):
+                if (row, column) not in by_coordinate:
+                    by_coordinate[(row, column)] = {
+                        "slot_id": _slot_id(table_id, row, column),
+                        "table_id": table_id,
+                        "row_index": row,
+                        "column_index": column,
+                        "cell_id": None,
+                        "origin_cell_id": None,
+                        "slot_kind": "missing",
+                        "cell_value_state": CELL_PARSE_UNKNOWN,
+                        "text": "",
+                        "header_path_json": [],
+                        "rowspan": 1,
+                        "colspan": 1,
+                    }
+                    unknown_reasons.add("missing_slot")
+        if str(table.get("structure_status") or "") != "structured":
+            unknown_reasons.add("table_structure_untrusted")
+        if str(table.get("matrix_source_version") or "") != "v3":
+            # v1/v2 and PyMuPDF/native fallback rows never declared a
+            # slot-complete source contract. Their null cell state cannot be
+            # upgraded to source_blank during compatibility hydration.
+            unknown_reasons.add("matrix_contract_legacy")
+        if any(
+            slot.get("cell_value_state") == CELL_PARSE_UNKNOWN
+            for slot in by_coordinate.values()
+        ):
+            unknown_reasons.add("cell_value_unknown")
+        # A complete slot map is a prerequisite for every structural claim. A
+        # table with a parser warning, untrusted structure, or an overlapping
+        # span remains displayable but must not be advertised as matrix-safe.
+        matrix_status = (
+            TABLE_MATRIX_SAFE
+            if not unknown_reasons
+            else TABLE_MATRIX_UNTRUSTED
+            if {
+                "matrix_contract_legacy",
+                "cell_value_unknown",
+                "missing_slot",
+                "span_overlap",
+                "table_structure_untrusted",
+                "cell_coordinate_invalid",
+            }
+            & unknown_reasons
+            else TABLE_MATRIX_LIMITED
+        )
+
+    slots = [by_coordinate[key] for key in sorted(by_coordinate)]
+    slot_map_hash = canonical_hash(
+        [
+            {
+                key: slot.get(key)
+                for key in (
+                    "slot_id",
+                    "row_index",
+                    "column_index",
+                    "cell_id",
+                    "origin_cell_id",
+                    "slot_kind",
+                    "cell_value_state",
+                    "text",
+                    "rowspan",
+                    "colspan",
+                )
+            }
+            for slot in slots
+        ]
+    )
+    return {
+        "row_count": row_count,
+        "column_count": column_count,
+        "matrix_status": matrix_status,
+        "slot_map_hash": slot_map_hash,
+        "unknown_reasons": sorted(unknown_reasons),
+        "slots": slots,
+    }
+
+
+def apply_table_matrix_contract(table: dict[str, Any], cells: list[dict[str, Any]]) -> dict[str, Any]:
+    """Mutate and return one IR table with the v3 matrix projection fields."""
+    projection = expand_table_slot_map(table, cells)
+    table.update(
+        {
+            "row_count": projection["row_count"],
+            "column_count": projection["column_count"],
+            "matrix_status": projection["matrix_status"],
+            "slot_map_hash": projection["slot_map_hash"],
+            "slot_map_unknown_reasons": projection["unknown_reasons"],
+            "slot_map": projection["slots"],
+        }
+    )
+    return table
+
+
+def graph_qa_eligible(figure: dict[str, Any]) -> bool:
+    """Only an exact accepted graph may enter structure-aware QA."""
+    review = figure.get("structure_review") if isinstance(figure.get("structure_review"), dict) else {}
+    return (
+        str(figure.get("graph_extraction_status") or "") == GRAPH_STRUCTURED
+        and str(figure.get("graph_review_status") or "") == GRAPH_ACCEPTED
+        and bool(str(figure.get("graph_hash") or ""))
+        and str(review.get("graph_hash") or "") == str(figure.get("graph_hash") or "")
+        and bool(str(review.get("reviewer_user_id") or ""))
+    )
+
+
+def validate_figure_graph(
+    figure: dict[str, Any],
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Validate graph references without claiming visual correctness."""
+    figure_id = str(figure.get("figure_id") or "")
+    node_ids = {str(node.get("node_id") or "") for node in nodes if node.get("node_id")}
+    errors: list[str] = []
+    if not figure_id:
+        errors.append("figure_id_missing")
+    if len(node_ids) != len([node for node in nodes if node.get("node_id")]):
+        errors.append("duplicate_node_id")
+    for edge in edges:
+        if str(edge.get("figure_id") or "") != figure_id:
+            errors.append("edge_figure_mismatch")
+        if str(edge.get("from_node_id") or "") not in node_ids:
+            errors.append("edge_from_node_missing")
+        if str(edge.get("to_node_id") or "") not in node_ids:
+            errors.append("edge_to_node_missing")
+        if not str(edge.get("edge_id") or ""):
+            errors.append("edge_id_missing")
+    if errors:
+        return {"valid": False, "errors": sorted(set(errors)), "graph_hash": ""}
+    graph_hash = canonical_hash(
+        {
+            "figure_id": figure_id,
+            "nodes": nodes,
+            "edges": edges,
+        }
+    )
+    return {"valid": True, "errors": [], "graph_hash": graph_hash}
+
+
+__all__ = [
+    "CELL_MERGED_INHERITED",
+    "CELL_PARSE_UNKNOWN",
+    "CELL_SOURCE_BLANK",
+    "CELL_SOURCE_VALUE",
+    "GRAPH_ACCEPTED",
+    "GRAPH_NEEDS_REVIEW",
+    "GRAPH_PARSE_FAILED",
+    "GRAPH_REJECTED",
+    "GRAPH_STRUCTURED",
+    "GRAPH_UNSUPPORTED",
+    "TABLE_MATRIX_LIMITED",
+    "TABLE_MATRIX_SAFE",
+    "TABLE_MATRIX_UNTRUSTED",
+    "apply_table_matrix_contract",
+    "expand_table_slot_map",
+    "graph_qa_eligible",
+    "validate_figure_graph",
+]

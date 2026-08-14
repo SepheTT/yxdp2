@@ -71,12 +71,13 @@ _BUILDING_REASONS = {
 def _active_documents(conn: Any) -> list[dict[str, Any]]:
     """Active distilled documents, keyed by the files *exactly bound* to them.
 
-    The binding is `document_parse_runs.source_file_id`, never a content digest.
-    Matching on `file_sha256` would make any re-upload of the same bytes inherit
-    another file's document — precisely what the relationship resolver refuses as
-    `identity_unproven` (`_exact_document_bindings` in
-    document_distillation_workspace_service.py, and
-    test_document_knowledge_file_resolver.py::
+    The binding is either the legacy `document_parse_runs.source_file_id` or the
+    canonical `distilled_documents.source_document_id → kb_documents.source_file_id`
+    link, never a content digest. Matching on `file_sha256` would make any
+    re-upload of the same bytes inherit another file's document — precisely what
+    the relationship resolver refuses as `identity_unproven`
+    (`_exact_document_bindings` in document_distillation_workspace_service.py,
+    and test_document_knowledge_file_resolver.py::
     test_identity_already_owned_by_another_file_is_unproven). A library row must
     not claim 具备文档知识 on the strength of someone else's parse.
 
@@ -85,13 +86,27 @@ def _active_documents(conn: Any) -> list[dict[str, Any]]:
     no successful parse cannot be answerable anyway. Reading it would also mean
     walking the workbench directory, which the library list must never do.
     """
+    # Keep both identity eras in one projection. Canonical parse rows do not
+    # populate the legacy p.document_id, so joining only that column makes a
+    # healthy canonical document disappear from the library summary.
     return fetch_all(
         conn,
-        """SELECT DISTINCT p.document_id, p.source_file_id AS file_id
-             FROM document_parse_runs p
-             JOIN distilled_documents d
-               ON d.document_id = p.document_id AND d.status = 'active'
-            WHERE NULLIF(BTRIM(COALESCE(p.source_file_id, '')), '') IS NOT NULL""",
+        """SELECT DISTINCT document_id, file_id
+             FROM (
+               SELECT p.document_id, p.source_file_id AS file_id
+                 FROM document_parse_runs p
+                 JOIN distilled_documents d
+                   ON d.document_id = p.document_id AND d.status = 'active'
+                WHERE NULLIF(BTRIM(COALESCE(p.source_file_id, '')), '') IS NOT NULL
+                  AND NULLIF(BTRIM(COALESCE(p.document_id, '')), '') IS NOT NULL
+               UNION
+               SELECT d.document_id, k.source_file_id AS file_id
+                 FROM distilled_documents d
+                 JOIN kb_documents k ON k.doc_id = d.source_document_id
+                WHERE d.status = 'active'
+                  AND NULLIF(BTRIM(COALESCE(d.source_document_id, '')), '') IS NOT NULL
+                  AND NULLIF(BTRIM(COALESCE(k.source_file_id, '')), '') IS NOT NULL
+             ) bound_documents""",
     )
 
 

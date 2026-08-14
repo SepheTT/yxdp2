@@ -41,10 +41,11 @@ def _document(
     }
 
 
-def _fake_db(*, parse_rows=None, documents=None, file_row=None):
+def _fake_db(*, parse_rows=None, documents=None, file_row=None, canonical_bindings=None):
     """Dispatch by SQL shape instead of call order, so tests stay readable."""
     parse_rows = parse_rows or []
     documents = documents or []
+    canonical_bindings = canonical_bindings or []
     file_row = file_row if file_row is not None else {"file_sha256": "sha-1"}
     by_id = {str(row["document_id"]): row for row in documents}
 
@@ -60,6 +61,12 @@ def _fake_db(*, parse_rows=None, documents=None, file_row=None):
                 {"document_id": row["document_id"]}
                 for row in parse_rows
                 if str(row["source_file_id"]) == str(params[0])
+            ]
+        if "kb_documents" in sql and "source_document_id" in sql:
+            return [
+                {"document_id": row["document_id"]}
+                for row in canonical_bindings
+                if str(row.get("source_file_id", row.get("file_id"))) == str(params[0])
             ]
         if "distilled_documents" in sql:
             owner, logical_key = params[0], params[1]
@@ -170,6 +177,37 @@ class ResolveDocumentKnowledgeForFileTests(unittest.TestCase):
             workspace,
             "resolve_current_source_run",
             return_value={"source_run_id": "run-1", "source_chunk_count": 12},
+        ):
+            result = workspace.resolve_document_knowledge_for_file(
+                MagicMock(),
+                _WORKBENCH,
+                file_id="file-1",
+                owner_user_id="owner-1",
+                source_authority="his",
+            )
+
+        self.assertEqual("ready", result["relationship_status"])
+        self.assertEqual("doc-1", result["document_id"])
+        self.assertEqual(1, result["exact_document_count"])
+
+    def test_canonical_source_binding_with_usable_source_is_ready(self) -> None:
+        """Canonical KB ownership is exact even though its parse row has no
+        legacy workbench ``document_id``."""
+        fetch_all, fetch_one = _fake_db(
+            canonical_bindings=[{"file_id": "file-1", "document_id": "doc-1"}],
+            documents=[_document("doc-1")],
+        )
+        with patch.object(workspace, "_scan_runs", return_value=[]), patch.object(
+            workspace, "fetch_all", side_effect=fetch_all
+        ), patch.object(workspace, "fetch_one", side_effect=fetch_one), patch.object(
+            workspace,
+            "resolve_current_source_run",
+            return_value={
+                "source_document_id": "kb-1",
+                "parse_run_id": "parse-1",
+                "canonical_source_ready": True,
+                "source_chunk_count": 12,
+            },
         ):
             result = workspace.resolve_document_knowledge_for_file(
                 MagicMock(),

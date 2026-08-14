@@ -21,7 +21,7 @@ from app.services.document_distillation_scope import canonical_hash, canonical_j
 # every previously parsed document a different identity, so an `ensure` request
 # re-parses instead of reusing a stale projection.
 PARSER_CONTRACT_VERSION = "kb_parser/v1"
-DOCUMENT_IR_SCHEMA_VERSION = "document_ir/v2"
+DOCUMENT_IR_SCHEMA_VERSION = "document_ir/v3"
 RETRIEVAL_PROJECTION_SCHEMA_VERSION = "document_retrieval_projection/v2"
 
 # ── Operation kinds (D2) ─────────────────────────────────────────────
@@ -108,6 +108,7 @@ WARNING_TABLE_STRUCTURE_UNVERIFIED = "table_structure_unverified"
 WARNING_GRAPH_FAILED = "graph_failed"
 WARNING_LATEST_REQUEST_FAILED = "latest_request_failed"
 WARNING_COVERAGE_DEGRADED = "coverage_degraded"
+WARNING_FIGURE_STRUCTURE_UNVERIFIED = "figure_structure_unverified"
 
 # ── Lease / fencing (D2) ─────────────────────────────────────────────
 # KBWorkerSettings.job_timeout is 1800s; the lease must outlive one job so a

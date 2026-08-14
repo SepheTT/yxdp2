@@ -68,7 +68,8 @@ type TargetState =
       progressPercent: number | null;
     }
   | { kind: "updated"; count: number }
-  | { kind: "saved"; count: number };
+  | { kind: "saved"; count: number }
+  | { kind: "published" };
 
 function positive(value: unknown): number {
   const parsed = Number(value ?? 0);
@@ -94,28 +95,29 @@ function resolveTargetState(input: LibraryDocumentKnowledgeInput): TargetState {
   if (projection.projection_state !== "ready" || !projection.target_summary) {
     return { kind: "unknown", reason: "failed" };
   }
-  const summary = projection.target_summary;
+  if (!projection.organization) return { kind: "unknown", reason: "failed" };
+  const summary = projection.organization.target_summary;
   const latest = projection.latest_target_task;
-  // The queue's own eligibility decides what counts as unfinished work; a saved
-  // target is already absent from `latest_target_task` and can never come back
-  // as 整理中 here.
-  if (latest?.queue_tab === "attention") {
+  // The server owns the lifecycle priority. The frontend reads counts only to
+  // enrich that state; it never re-derives the headline from a task or shell.
+  if (projection.organization.headline_state === "needs_attention") {
     return {
       kind: "pending",
       tab: "attention",
-      count: positive(summary.failed_count) || 1,
+      count: positive(summary.failed_count) + positive(summary.stale_count) || 1,
       progressPercent: null,
     };
   }
-  if (latest?.queue_tab === "running") {
+  if (["running", "prepared"].includes(projection.organization.headline_state)) {
     return {
       kind: "pending",
       tab: "running",
       count: positive(summary.running_count) + positive(summary.prepared_count) || 1,
-      progressPercent: taskProgress(latest),
+      progressPercent:
+        projection.organization.headline_state === "running" ? taskProgress(latest) : null,
     };
   }
-  if (latest?.queue_tab === "review") {
+  if (projection.organization.headline_state === "review_pending") {
     return {
       kind: "pending",
       tab: "review",
@@ -123,12 +125,13 @@ function resolveTargetState(input: LibraryDocumentKnowledgeInput): TargetState {
       progressPercent: null,
     };
   }
-  if (positive(summary.updated_since_current_count) > 0) {
+  if (projection.organization.headline_state === "published_with_updates") {
     return { kind: "updated", count: positive(summary.updated_since_current_count) };
   }
-  if (positive(summary.saved_count) > 0) {
+  if (projection.organization.headline_state === "saved") {
     return { kind: "saved", count: positive(summary.saved_count) };
   }
+  if (projection.organization.headline_state === "published") return { kind: "published" };
   return { kind: "none" };
 }
 
@@ -165,7 +168,16 @@ function unknownSecondary(state: TargetState): LibraryDocumentKnowledgeSecondary
 export function resolveLibraryDocumentKnowledgeCell(
   input: LibraryDocumentKnowledgeInput,
 ): LibraryDocumentKnowledgeCell {
-  const availability = String(input.availability || "none") as DocumentKnowledgeAvailability;
+  const sourceQaState = input.projection?.projection_state === "ready"
+    ? input.projection.source_qa?.state
+    : null;
+  const availability = String(
+    sourceQaState === "processing"
+      ? "building"
+      : sourceQaState === "available_with_limits"
+        ? "available_with_limits"
+        : sourceQaState || input.availability || "none",
+  ) as DocumentKnowledgeAvailability | "available_with_limits";
   const target = resolveTargetState(input);
   const sourceTask = input.projection?.source_task ?? null;
 
@@ -217,7 +229,11 @@ export function resolveLibraryDocumentKnowledgeCell(
   }
 
   // available: 原文 stays answerable no matter what the targets are doing.
-  const primary = { label: "可用", tone: "available" as const, progressPercent: null };
+  const primary = {
+    label: availability === "available_with_limits" ? "部分可用" : "可用",
+    tone: "available" as const,
+    progressPercent: null,
+  };
   const unknown = unknownSecondary(target);
   if (unknown) return { primary, secondary: unknown };
   if (target.kind === "pending") {
@@ -239,8 +255,11 @@ export function resolveLibraryDocumentKnowledgeCell(
   if (target.kind === "saved") {
     return {
       primary,
-      secondary: { kind: "text", label: `已保存 ${target.count}`, progressPercent: null },
+      secondary: { kind: "text", label: `已保存待合并 ${target.count}`, progressPercent: null },
     };
+  }
+  if (target.kind === "published") {
+    return { primary, secondary: { kind: "text", label: "已发布", progressPercent: null } };
   }
   return { primary, secondary: { kind: "text", label: "未整理", progressPercent: null } };
 }

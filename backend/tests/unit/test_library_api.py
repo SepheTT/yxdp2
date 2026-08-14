@@ -126,6 +126,88 @@ class TestSavedArtifactsRouteOrder(unittest.TestCase):
         mock_list.assert_called_once()
         mock_get_file.assert_not_called()
 
+
+class TestParsedContentRoutes(unittest.TestCase):
+    def test_file_reader_can_open_unified_parsed_content(self):
+        app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+        payload = {"items": [{"kind": "text", "text": "source"}], "next_cursor": None}
+        with patch("app.api.v1.library.get_file_or_raise", return_value=_user_file("member-1")) as get_file, \
+                patch("app.api.v1.library.list_parsed_content", return_value=payload):
+            response = client.get("/api/v1/library/files/f1/parsed-content")
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(payload, response.json()["data"])
+        self.assertEqual("member-1", get_file.call_args.kwargs["user_id"])
+        self.assertFalse(get_file.call_args.kwargs["is_admin"])
+
+    def test_only_admin_exact_owner_can_review_figure(self):
+        body = {
+            "expected_parse_run_id": "parse-1",
+            "expected_graph_hash": "sha256:graph",
+            "decision": "accepted",
+            "reason": "matches source",
+        }
+        member_app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        with patch("app.api.v1.library.review_figure_structure") as review:
+            member_response = TestClient(member_app, raise_server_exceptions=False).post(
+                "/api/v1/library/files/f1/parsed-content/figures/figure-1/structure-review",
+                json=body,
+            )
+        self.assertEqual(403, member_response.status_code)
+        review.assert_not_called()
+
+        admin_app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("another-owner"),
+        ), patch("app.api.v1.library.review_figure_structure") as review:
+            foreign_response = TestClient(admin_app, raise_server_exceptions=False).post(
+                "/api/v1/library/files/f1/parsed-content/figures/figure-1/structure-review",
+                json=body,
+            )
+        self.assertEqual(403, foreign_response.status_code)
+        self.assertEqual("STRUCTURE_REVIEW_FORBIDDEN", foreign_response.json()["detail"])
+        review.assert_not_called()
+
+    def test_exact_owner_review_and_version_conflict(self):
+        from app.services.document_parsed_content_service import ParsedContentError
+
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+        body = {
+            "expected_parse_run_id": "parse-1",
+            "expected_graph_hash": "sha256:graph",
+            "decision": "accepted",
+            "reason": "matches source",
+        }
+        figure = {"figure_id": "figure-1", "qa_eligible": True}
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("admin-1", active_parse_run_id="parse-1"),
+        ), patch("app.api.v1.library.review_figure_structure", return_value=figure) as review:
+            response = client.post(
+                "/api/v1/library/files/f1/parsed-content/figures/figure-1/structure-review",
+                json=body,
+            )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(figure, response.json()["data"])
+        self.assertEqual("admin-1", review.call_args.kwargs["reviewer_user_id"])
+
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("admin-1", active_parse_run_id="parse-2"),
+        ), patch(
+            "app.api.v1.library.review_figure_structure",
+            side_effect=ParsedContentError("parsed_content_version_changed", status=409),
+        ):
+            conflict = client.post(
+                "/api/v1/library/files/f1/parsed-content/figures/figure-1/structure-review",
+                json=body,
+            )
+        self.assertEqual(409, conflict.status_code)
+        self.assertEqual("parsed_content_version_changed", conflict.json()["detail"])
+
     def test_file_id_route_still_handles_normal_file_ids(self):
         app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
         client = TestClient(app, raise_server_exceptions=False)

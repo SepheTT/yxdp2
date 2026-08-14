@@ -796,6 +796,17 @@ def _normalize_hit(hit: dict[str, Any], *, tier: EvidenceTier) -> dict[str, Any]
     }
 
 
+def _is_raw_structural_candidate(candidate: dict[str, Any]) -> bool:
+    """Identify raw table/figure projections that prose RAG must not consume."""
+    if str(candidate.get("evidence_tier") or "") != "source_document":
+        return False
+    return (
+        str(candidate.get("paragraph_id") or "").startswith(("table:", "figure:"))
+        or str(candidate.get("source_type") or "")
+        in {"table", "table_row", "table_cell", "figure", "flowchart", "chart", "diagram"}
+    )
+
+
 def _hydrate_approved_source_refs(conn: Any, candidates: list[dict[str, Any]]) -> None:
     wanted = {
         projection_asset_id(str(candidate.get("chunk_id") or ""))
@@ -934,6 +945,8 @@ def retrieve_dual_layer_candidates(
         *(_normalize_hit(hit, tier="source_document") for hit in ordinary_hits),
         *(_normalize_hit(hit, tier="source_document") for hit in source_hits),
     ]
+    if scope.get("exclude_raw_structural_candidates"):
+        candidates = [candidate for candidate in candidates if not _is_raw_structural_candidate(candidate)]
     _hydrate_approved_source_refs(conn, candidates)
     candidates = _dedupe_candidates(candidates)
     reranked = rerank_fn(
@@ -1385,6 +1398,13 @@ def retrieve_dual_layer_candidates_v2(
             for hit in source_hits[:source_candidate_limit]
         ],
     }
+    if scope.get("exclude_raw_structural_candidates"):
+        for bucket_name in ("ordinary_kb", "document_source"):
+            buckets[bucket_name] = [
+                candidate
+                for candidate in buckets[bucket_name]
+                if not _is_raw_structural_candidate(candidate)
+            ]
     if buckets["approved_knowledge"] and not _deadline_exceeded():
         _, hydration_timed_out = _run_retrieval_adapter_with_deadline(
             conn,

@@ -478,6 +478,69 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual(["kb-a", "kb-b"], scope["distilled_kb_doc_ids"])
         self.assertEqual(["run-a", "run-b"], scope["document_source_run_ids"])
 
+    def test_single_document_structural_adapter_short_circuits_prose_rag(self) -> None:
+        structural = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "逐槽回答",
+            "raw_block_matches": [{"source_key": "structure-1"}],
+        }
+        context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=structural,
+        ), patch("app.services.document_grounded_chat_service.run_dual_layer_rag") as rag:
+            answer = build_document_grounded_answer(object(), context, "表格中该单元格是什么？")
+        self.assertIs(structural, answer)
+        rag.assert_not_called()
+
+    def test_prose_rag_cannot_publish_table_row_as_direct_answer(self) -> None:
+        source = {
+            "candidate_id": "table-row-1",
+            "text": "奥美拉唑 | GERD | +",
+            "evidence_tier": "source_document",
+            "page_no": 2,
+            "paragraph_id": "table:table-1:row:2",
+            "source_type": "table_row",
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={
+                "answer_status": "answered", "answerability": "direct", "answer_text": "可以。",
+                "evidence_tier": "source_document", "selected_candidates": [source],
+                "retrieval_mode": "hybrid", "reranker_applied": True,
+            },
+        ):
+            answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "奥美拉唑用于GERD吗？")
+        self.assertEqual("structural_prose_fallback_blocked", answer["missing_information"])
+        self.assertEqual([], answer["raw_block_matches"])
+
+    def test_multi_document_structure_wording_uses_filtered_rag_not_keyword_rejection(self) -> None:
+        context = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [
+                {"document_id": "doc-a", "source_document_id": "source-a", "parse_run_id": "parse-a"},
+                {"document_id": "doc-b", "source_document_id": "source-b", "parse_run_id": "parse-b"},
+            ],
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={
+                "answerability": "none",
+                "selected_candidates": [],
+                "retrieval_mode": "lexical_only",
+                "reranker_applied": False,
+            },
+        ) as rag:
+            answer = build_multi_document_grounded_answer(object(), context, "比较两份文档表格中的GERD列")
+        self.assertEqual("none", answer["answerability"])
+        rag.assert_called_once()
+        self.assertTrue(rag.call_args.kwargs["scope"]["exclude_raw_structural_candidates"])
+
     def test_rebuilt_document_answers_from_canonical_kb_not_document_source(self) -> None:
         """D10: once a document is rebuilt there is no second source index.
 

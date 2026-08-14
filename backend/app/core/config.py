@@ -119,6 +119,8 @@ class Settings:
     # and the corresponding activation is explicitly approved.
     non_pdf_parser_backend: str  # legacy | anydoc
     grounded_extraction_engine: str  # current | langextract
+    knowledge_document_visual_policy: str  # disabled | local_trusted | external_authorized
+    knowledge_document_visual_mode: str  # off | shadow | active
     anydoc_max_input_bytes: int
     anydoc_timeout_seconds: int
     anydoc_max_rss_bytes: int
@@ -319,6 +321,8 @@ _VALID_RUNTIME_POLICY_ENFORCEMENT = {"off", "shadow", "enforce"}
 _VALID_PDF_PARSE_ENGINE_DEFAULTS = {"fast", "vlm_ocr", "force_vlm_ocr"}
 _VALID_NON_PDF_PARSER_BACKENDS = {"legacy", "anydoc"}
 _VALID_GROUNDED_EXTRACTION_ENGINES = {"current", "langextract"}
+_VALID_KNOWLEDGE_DOCUMENT_VISUAL_POLICIES = {"disabled", "local_trusted", "external_authorized"}
+_VALID_KNOWLEDGE_DOCUMENT_VISUAL_MODES = {"off", "shadow", "active"}
 _REMOVED_PDF_PARSE_ENGINE_DEFAULTS = {"legacy", "opendataloader", "adaptive"}
 
 
@@ -615,6 +619,16 @@ def _get_settings_cached() -> Settings:
             "GROUNDED_EXTRACTION_ENGINE",
             "current",
             _VALID_GROUNDED_EXTRACTION_ENGINES,
+        ),
+        knowledge_document_visual_policy=_validated_enum_env(
+            "KNOWLEDGE_DOCUMENT_VISUAL_POLICY",
+            "disabled",
+            _VALID_KNOWLEDGE_DOCUMENT_VISUAL_POLICIES,
+        ),
+        knowledge_document_visual_mode=_validated_enum_env(
+            "KNOWLEDGE_DOCUMENT_VISUAL_MODE",
+            "off",
+            _VALID_KNOWLEDGE_DOCUMENT_VISUAL_MODES,
         ),
         anydoc_max_input_bytes=int(os.getenv("ANYDOC_MAX_INPUT_BYTES", str(50 * 1024 * 1024))),
         anydoc_timeout_seconds=int(os.getenv("ANYDOC_TIMEOUT_SECONDS", "120")),

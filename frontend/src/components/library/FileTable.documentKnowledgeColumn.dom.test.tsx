@@ -164,6 +164,34 @@ function task(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function knowledgeProjection(
+  headlineState: string,
+  summaryOverrides: Record<string, number | string | null> = {},
+  overrides: Record<string, unknown> = {},
+) {
+  const targetSummary = summary(summaryOverrides);
+  return {
+    projection_state: "ready",
+    target_summary: targetSummary,
+    source_task: null,
+    latest_target_task: null,
+    source_qa: {
+      state: "available",
+      document_id: "doc-1",
+      source_document_id: "source-1",
+      parse_run_id: "parse-1",
+      limitations: [],
+      reason: null,
+    },
+    organization: {
+      headline_state: headlineState,
+      target_summary: targetSummary,
+      current_version_id: headlineState.startsWith("published") ? "version-1" : null,
+    },
+    ...overrides,
+  };
+}
+
 async function run() {
   const { cleanup, fireEvent, render, waitFor, within } = await import("@testing-library/react");
   const { resolveLibraryDocumentKnowledgeCell, libraryProjectionDocumentIds } = await import(
@@ -185,12 +213,11 @@ async function run() {
     const cell = resolveLibraryDocumentKnowledgeCell({
       ...base,
       availability: "building",
-      projection: {
-        projection_state: "ready",
-        target_summary: summary({ running_count: 1, target_count: 1 }),
+      projection: knowledgeProjection("running", { running_count: 1, target_count: 1 }, {
+        source_qa: { state: "processing", document_id: "doc-1", source_document_id: "source-1", parse_run_id: "parse-1", limitations: [], reason: null },
         source_task: task({ task_kind: "source", queue_tab: "running", queue_reason: "source_building", progress_percent: 62 }),
         latest_target_task: task(),
-      } as never,
+      }) as never,
     });
     assert.equal(cell.primary.label, "构建中");
     assert.equal(cell.primary.progressPercent, 62, "原文 progress is the run's own number");
@@ -202,12 +229,10 @@ async function run() {
     const cell = resolveLibraryDocumentKnowledgeCell({
       ...base,
       availability: "building",
-      projection: {
-        projection_state: "ready",
-        target_summary: summary(),
+      projection: knowledgeProjection("not_started", {}, {
+        source_qa: { state: "processing", document_id: "doc-1", source_document_id: "source-1", parse_run_id: "parse-1", limitations: [], reason: null },
         source_task: task({ task_kind: "source", queue_reason: "document_source_index_unavailable" }),
-        latest_target_task: null,
-      } as never,
+      }) as never,
     });
     assert.equal((cell.secondary as { label: string }).label, "原文索引建立中");
   }
@@ -216,12 +241,11 @@ async function run() {
     const cell = resolveLibraryDocumentKnowledgeCell({
       ...base,
       availability: "failed",
-      projection: {
-        projection_state: "ready",
-        target_summary: summary({ review_pending_count: 2, target_count: 2 }),
+      projection: knowledgeProjection("review_pending", { review_pending_count: 2, target_count: 2 }, {
+        source_qa: { state: "failed", document_id: "doc-1", source_document_id: "source-1", parse_run_id: "parse-1", limitations: [], reason: "distilled_version_no_consumable_items" },
         source_task: task({ task_kind: "source", queue_reason: "distilled_version_no_consumable_items" }),
         latest_target_task: task({ queue_tab: "review", queue_reason: "review_pending" }),
-      } as never,
+      }) as never,
     });
     assert.equal(cell.primary.label, "需要处理");
     assert.equal((cell.secondary as { label: string }).label, "整理结果无可用条目 · 目标：待审核 2");
@@ -230,50 +254,65 @@ async function run() {
     const cell = resolveLibraryDocumentKnowledgeCell({
       ...base,
       availability: "failed",
-      projection: {
-        projection_state: "ready",
-        target_summary: summary(),
+      projection: knowledgeProjection("not_started", {}, {
+        source_qa: { state: "failed", document_id: "doc-1", source_document_id: "source-1", parse_run_id: "parse-1", limitations: [], reason: "source_index_failed" },
         source_task: task({ task_kind: "source", queue_reason: "source_index_failed" }),
-        latest_target_task: null,
-      } as never,
+      }) as never,
     });
     assert.equal((cell.secondary as { label: string }).label, "原文构建失败");
   }
 
   // available: 原文 stays 可用 no matter what the targets are doing.
-  const availableCases: Array<[Record<string, unknown>, string, number | null]> = [
+  const availableCases: Array<[
+    string,
+    Record<string, number | string | null>,
+    Record<string, unknown>,
+    string,
+    number | null,
+  ]> = [
     [
-      { target_summary: summary({ failed_count: 1, target_count: 1 }), latest_target_task: task({ queue_tab: "attention", queue_reason: "failed" }) },
+      "needs_attention",
+      { failed_count: 1, target_count: 1 },
+      { latest_target_task: task({ queue_tab: "attention", queue_reason: "failed" }) },
       "需要处理 1",
       null,
     ],
     [
-      { target_summary: summary({ running_count: 2, target_count: 2 }), latest_target_task: task({ progress_percent: 40 }) },
+      "running",
+      { running_count: 2, target_count: 2 },
+      { latest_target_task: task({ progress_percent: 40 }) },
       "整理中 2",
       40,
     ],
     [
-      { target_summary: summary({ review_pending_count: 3, target_count: 3 }), latest_target_task: task({ queue_tab: "review", queue_reason: "review_pending" }) },
+      "review_pending",
+      { review_pending_count: 3, target_count: 3 },
+      { latest_target_task: task({ queue_tab: "review", queue_reason: "review_pending" }) },
       "待审核 3",
       null,
     ],
     [
-      { target_summary: summary({ saved_count: 2, updated_since_current_count: 1, target_count: 2 }), latest_target_task: null },
+      "published_with_updates",
+      { saved_count: 2, updated_since_current_count: 1, target_count: 2 },
+      {},
       "有更新待合并 1",
       null,
     ],
     [
-      { target_summary: summary({ saved_count: 3, target_count: 3 }), latest_target_task: null },
-      "已保存 3",
+      "saved",
+      { saved_count: 3, target_count: 3 },
+      {},
+      "已保存待合并 3",
       null,
     ],
-    [{ target_summary: summary(), latest_target_task: null }, "未整理", null],
+    ["not_started", {}, {}, "未整理", null],
+    ["published", {}, {}, "已发布", null],
   ];
-  for (const [projection, expected, progress] of availableCases) {
+  for (const [headline, summaryOverrides, projectionOverrides, expected, progress] of availableCases) {
     const cell = resolveLibraryDocumentKnowledgeCell({
       ...base,
       availability: "available",
-      projection: { projection_state: "ready", source_task: null, ...projection } as never,
+      projection: knowledgeProjection(headline, summaryOverrides, projectionOverrides) as never,
     });
     assert.equal(cell.primary.label, "可用", `${expected}: 原文 must stay 可用`);
     assert.equal((cell.secondary as { label: string }).label, expected);
@@ -303,7 +342,7 @@ async function run() {
     const perDocument = resolveLibraryDocumentKnowledgeCell({
       ...base,
       availability: "available",
-      projection: { projection_state: "unavailable", target_summary: null, source_task: null, latest_target_task: null } as never,
+      projection: { projection_state: "unavailable", target_summary: null, source_task: null, latest_target_task: null, source_qa: null, organization: null } as never,
     });
     assert.equal((perDocument.secondary as { label: string }).label, "目标状态暂不可用");
 
@@ -365,14 +404,11 @@ async function run() {
     activity: { running_count: 1, review_pending_count: 0, attention_count: 0, total_count: 1 },
     documents: {
       "doc-1": {
-        projection_state: "ready",
-        target_summary: summary({ saved_count: 2, target_count: 2 }),
-        source_task: null,
-        latest_target_task: null,
+        ...knowledgeProjection("saved", { saved_count: 2, target_count: 2 }),
       },
       "doc-2": {
-        projection_state: "ready",
-        target_summary: summary({ running_count: 1, target_count: 1 }),
+        ...knowledgeProjection("running", { running_count: 1, target_count: 1 }),
+        source_qa: { state: "processing", document_id: "doc-2", source_document_id: "source-2", parse_run_id: "parse-2", limitations: [], reason: null },
         source_task: task({ task_kind: "source", queue_reason: "source_building", progress_percent: 62 }),
         latest_target_task: task(),
       },
@@ -429,7 +465,7 @@ async function run() {
   // Rows merged by document_id.
   await waitFor(() => {
     const row1 = adminView.getByTestId("library-file-row-file-1");
-    assert.equal(within(row1).getByTestId("document-knowledge-secondary").textContent, "已保存 2");
+    assert.equal(within(row1).getByTestId("document-knowledge-secondary").textContent, "已保存待合并 2");
   });
   {
     const row2 = adminView.getByTestId("library-file-row-file-2");

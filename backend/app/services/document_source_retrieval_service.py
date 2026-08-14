@@ -22,6 +22,7 @@ MAX_SOURCE_CHUNK_PAGE_SIZE = 100
 MAX_SOURCE_CHUNK_QUERY_CHARS = 200
 _MAX_CHUNK_CHARS = 1100
 _EXCLUDED_BLOCK_ROLES = {"header", "footer", "bibliography", "reference", "metadata", "publication_metadata"}
+_VISUAL_BLOCK_KINDS = {"figure", "image", "chart", "flowchart", "diagram"}
 
 
 def _canonical_json(value: Any) -> str:
@@ -164,8 +165,9 @@ def build_document_source_chunks(
     for block in document_ir.get("blocks") or []:
         block_id = str(block.get("block_id") or "").strip()
         role = str(block.get("role_hint") or block.get("source_role") or "").strip().lower()
+        block_kind = str(block.get("block_kind") or "").strip().lower()
         text = str(block.get("text") or "").strip()
-        if not block_id or not text or role in _EXCLUDED_BLOCK_ROLES:
+        if not block_id or not text or role in _EXCLUDED_BLOCK_ROLES or block_kind in _VISUAL_BLOCK_KINDS:
             continue
         for index, window in enumerate(_sentence_windows(text), start=1):
             identity = {"kind": "block", "block_id": block_id, "window": index}

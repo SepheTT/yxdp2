@@ -11,6 +11,44 @@ from app.services import document_source_coverage_service as coverage_service
 
 
 class DocumentParseOrchestratorServiceTests(unittest.TestCase):
+    def test_table_preview_prefers_canonical_ir_shape_over_null_legacy_projection(self):
+        document_ir = {
+            "parse_run_id": "parse-1",
+            "tables": [
+                {
+                    "table_id": "table-1",
+                    "row_count": 7,
+                    "column_count": 6,
+                    "matrix_status": "untrusted",
+                    "slot_map": [],
+                }
+            ],
+            "table_cells": [],
+        }
+        with patch.object(
+            orchestrator,
+            "fetch_one",
+            return_value={
+                "table_id": "table-1",
+                "row_count": None,
+                "column_count": None,
+                "matrix_status": "untrusted",
+            },
+        ), patch.object(orchestrator, "fetch_all", return_value=[]), patch.object(
+            orchestrator, "load_document_ir"
+        ) as load_ir:
+            preview = orchestrator.load_document_table_preview(
+                object(),
+                parse_run_id="parse-1",
+                table_id="table-1",
+                document_ir=document_ir,
+            )
+
+        self.assertEqual(7, preview["row_count"])
+        self.assertEqual(6, preview["column_count"])
+        self.assertEqual("untrusted", preview["matrix_status"])
+        load_ir.assert_not_called()
+
     def test_mineru_table_first_requires_explicit_authorization(self):
         with self.assertRaisesRegex(orchestrator.DocumentParseOrchestratorError, "ocr_transmission_not_authorized"):
             orchestrator.build_parse_plan(

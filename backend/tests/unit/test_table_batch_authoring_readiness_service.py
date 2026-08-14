@@ -15,6 +15,20 @@ from app.schemas.auth import CurrentUser
 
 
 class TableBatchAuthoringReadinessServiceTests(unittest.TestCase):
+    def test_figure_warning_does_not_block_table_structure_readiness(self) -> None:
+        from app.services.document_ingest_contract import WARNING_FIGURE_STRUCTURE_UNVERIFIED
+        from app.services.table_batch_authoring_readiness_service import structure_capability_warnings
+
+        with patch(
+            "app.services.table_batch_authoring_readiness_service.fetch_all",
+            return_value=[{
+                "doc_id": "doc-with-figure",
+                "availability_state": "ready_with_warnings",
+                "ingest_warning_codes_json": dumps_json([WARNING_FIGURE_STRUCTURE_UNVERIFIED]),
+            }],
+        ):
+            self.assertEqual([], structure_capability_warnings(object(), "skill-1"))
+
     def _fetch_sequence(self, rows):
         state = {"idx": 0}
 

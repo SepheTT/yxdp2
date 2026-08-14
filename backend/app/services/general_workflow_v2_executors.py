@@ -671,7 +671,32 @@ def _grounded_source_units_for_file(
 
         loaded = load_document_ir(conn, active_run_id)
         document_ir = loaded["document_ir"]
-        units = build_document_ir_source_units(document_ir)
+        try:
+            review_rows = fetch_all(
+                conn,
+                """SELECT review_id,figure_id,graph_hash,decision,reviewer_user_id,reviewed_at
+                     FROM document_figure_structure_reviews
+                    WHERE parse_run_id=%s
+                    ORDER BY reviewed_at DESC,review_id DESC""",
+                (active_run_id,),
+            )
+        except Exception as exc:  # noqa: BLE001 - prose/matrix units remain usable; graphs fail closed
+            logger.warning(
+                "workflow figure review projection unavailable run_id=%s parse_run_id=%s error=%s",
+                ctx.parent_run_id,
+                active_run_id,
+                type(exc).__name__,
+            )
+            review_rows = []
+        latest_reviews: dict[str, dict[str, Any]] = {}
+        for review in review_rows:
+            figure_id = str(review.get("figure_id") or "")
+            if figure_id and figure_id not in latest_reviews:
+                latest_reviews[figure_id] = dict(review)
+        units = build_document_ir_source_units(
+            document_ir,
+            structure_reviews=latest_reviews,
+        )
         try:
             file_sha = normalize_file_sha256(str(row.get("file_sha256") or ""))
         except ValueError as exc:

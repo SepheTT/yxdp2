@@ -1,0 +1,55 @@
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+
+_BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
+
+
+class TestDocumentIrRepositoryService(unittest.TestCase):
+    def test_visual_shadow_is_hash_verified_but_separate_from_document_ir(self) -> None:
+        from app.services.document_ir_repository_service import (
+            VISUAL_STRUCTURE_SHADOW_FILE,
+            persist_document_ir,
+            verify_document_ir_artifacts,
+        )
+
+        document_ir = {"schema_version": "document_ir/v3", "ir_hash": "base-ir"}
+        shadow = {
+            "schema_version": "document_visual_structure_shadow/v1",
+            "base_document_ir_hash": "base-ir",
+            "figures": [{"figure_id": "figure-1", "graph_extraction_status": "structured"}],
+        }
+        with tempfile.TemporaryDirectory() as temp_dir, patch.dict(
+            "os.environ", {"DOCUMENT_IR_STORAGE_ROOT": temp_dir}
+        ):
+            persisted = persist_document_ir(
+                source_document_id="doc-1",
+                parse_run_id="run-1",
+                projection_write_token="token-1",
+                manifest={},
+                source_packet={},
+                document_ir=document_ir,
+                structural_packet={},
+                structure_map={},
+                visual_structure_shadow=shadow,
+            )
+            paths = persisted["artifact_paths"]
+            loaded = verify_document_ir_artifacts(
+                paths,
+                expected_document_ir_hash="base-ir",
+            )
+
+        self.assertEqual(loaded[VISUAL_STRUCTURE_SHADOW_FILE], shadow)
+        self.assertEqual(loaded["document_ir.json"], document_ir)
+        self.assertIn(VISUAL_STRUCTURE_SHADOW_FILE, paths["hashes"])
+
+
+if __name__ == "__main__":
+    unittest.main()

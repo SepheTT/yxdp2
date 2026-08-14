@@ -25,6 +25,7 @@ MUTABLE_COVERAGE_FIELDS = (
     "spot_check_decision",
     "value_tier_override",
 )
+_VISUAL_BLOCK_KINDS = {"figure", "image", "chart", "flowchart", "diagram"}
 
 
 class CoverageStateConflict(ValueError):
@@ -63,7 +64,11 @@ def build_source_coverage_ledger(document_ir: dict[str, Any]) -> dict[str, Any]:
     tables_by_id = {str(table["table_id"]): table for table in document_ir.get("tables") or []}
     for block in document_ir.get("blocks") or []:
         role_hint = str(block.get("role_hint") or "body")
-        if role_hint == "unmapped_source_text":
+        block_kind = str(block.get("block_kind") or "").lower()
+        if block_kind in _VISUAL_BLOCK_KINDS:
+            status = "excluded_with_reason"
+            reason = "visual_unit_covered_by_figure_unit"
+        elif role_hint == "unmapped_source_text":
             status = "needs_human_review"
             reason = "structured_page_text_unmapped"
         else:
@@ -198,6 +203,30 @@ def build_source_coverage_ledger(document_ir: dict[str, Any]) -> dict[str, Any]:
                 value_tier_override="high",
             )
         )
+    for figure in document_ir.get("figures") or []:
+        graph_status = str(figure.get("graph_extraction_status") or "unsupported")
+        # Figure structure has its own exact review/QA lifecycle.  It remains
+        # visible as a source limitation but must not become a second,
+        # impossible-to-complete distillation publishing gate.
+        status = "excluded_with_reason"
+        reason = (
+            "figure_requires_separate_structure_review"
+            if graph_status in {"structured", "needs_human_review"}
+            else "visual_structure_route_unavailable"
+            if graph_status == "unsupported"
+            else "visual_structure_parse_failed"
+        )
+        source_ref = {
+            "source_type": "document_figure",
+            "parse_run_id": parse_run_id,
+            "figure_id": figure.get("figure_id"),
+            "page_no": figure.get("page_no"),
+            "bbox": figure.get("bbox"),
+            "graph_hash": figure.get("graph_hash") or "",
+            "graph_extraction_status": graph_status,
+            "coverage_derivation_policy": "separate_structure_review",
+        }
+        units.append(_new_unit(parse_run_id, "figure", source_ref, status=status, reason=reason, value_tier_override="high"))
     ledger = {
         "schema_version": COVERAGE_LEDGER_SCHEMA_VERSION,
         "parse_run_id": parse_run_id,

@@ -232,6 +232,7 @@ class LibraryProjectionTests(unittest.TestCase):
         scan_calls=None,
         merge_calls=None,
         documents=None,
+        structure_limitations=None,
     ):
         conn = MagicMock()
 
@@ -250,8 +251,55 @@ class LibraryProjectionTests(unittest.TestCase):
              patch.object(workspace, "list_all_target_results", return_value=dict(results or {})), \
              patch.object(workspace, "resolve_current_source_run", return_value=dict(_SOURCE)), \
              patch.object(workspace, "current_version_merge_refs_by_document", side_effect=_merge), \
+             patch.object(workspace, "_batch_structure_limitations", return_value=dict(structure_limitations or {})), \
              patch.object(workspace, "_document_availability", return_value=availability):
             return workspace.build_library_projection(conn, Path("/unused"), list(document_ids))
+
+    def test_shell_without_target_or_version_is_not_started(self):
+        projected = self._project(["doc-1"])["documents"]["doc-1"]
+        self.assertEqual("available_with_limits", projected["source_qa"]["state"])
+        self.assertEqual(["structure_capabilities_unknown"], projected["source_qa"]["limitations"])
+        self.assertEqual("not_started", projected["organization"]["headline_state"])
+        self.assertEqual(0, projected["organization"]["target_summary"]["target_count"])
+
+    def test_source_limits_do_not_change_organization_state(self):
+        document = dict(
+            self._DOCUMENTS[0],
+            source_document_id="source-1",
+            active_parse_run_id="parse-1",
+            current_version_id=None,
+        )
+        projected = self._project(
+            ["doc-1"],
+            documents=[document],
+            structure_limitations={"parse-1": ["figure_structure_unavailable"]},
+        )["documents"]["doc-1"]
+        self.assertEqual("available_with_limits", projected["source_qa"]["state"])
+        self.assertEqual(["figure_structure_unavailable"], projected["source_qa"]["limitations"])
+        self.assertEqual("not_started", projected["organization"]["headline_state"])
+
+    def test_organization_headline_priority_is_server_owned(self):
+        base = {
+            "failed_count": 0, "stale_count": 0, "running_count": 0,
+            "prepared_count": 0, "review_pending_count": 0, "saved_count": 0,
+            "updated_since_current_count": 0,
+        }
+        cases = [
+            (dict(base, failed_count=1, running_count=1), None, "needs_attention"),
+            (dict(base, running_count=1, prepared_count=1), None, "running"),
+            (dict(base, prepared_count=1, review_pending_count=1), None, "prepared"),
+            (dict(base, review_pending_count=1), None, "review_pending"),
+            (dict(base, saved_count=1, updated_since_current_count=1), "version-1", "published_with_updates"),
+            (dict(base, saved_count=1), None, "saved"),
+            (base, "version-1", "published"),
+            (base, None, "not_started"),
+        ]
+        for summary, version_id, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertEqual(
+                    expected,
+                    workspace.organization_headline_state(summary, current_version_id=version_id),
+                )
 
     def test_one_request_walks_the_workbench_exactly_once(self):
         calls: list[int] = []
@@ -487,6 +535,25 @@ class ExactBindingTests(unittest.TestCase):
         self.assertIn("source_file_id", sql)
         self.assertNotIn("file_sha256", sql)
         self.assertNotIn("logical_source_key", sql)
+
+    def test_binding_query_includes_canonical_source_document_owner(self):
+        captured: dict[str, str] = {}
+
+        def _fetch_all(_conn, sql, *args, **kwargs):
+            captured["sql"] = " ".join(str(sql).split())
+            return [{"document_id": "doc-canonical", "file_id": "file-canonical"}]
+
+        with patch.object(availability, "fetch_all", side_effect=_fetch_all), patch.object(
+            availability, "classify_document_availability", return_value=("available", "ready")
+        ):
+            result = availability.resolve_document_knowledge_availability(MagicMock())
+
+        self.assertEqual(
+            {"file-canonical": {"availability": "available", "chat_status": "ready", "document_id": "doc-canonical"}},
+            result,
+        )
+        self.assertIn("kb_documents", captured["sql"])
+        self.assertIn("source_document_id", captured["sql"])
 
     def test_same_digest_other_file_does_not_inherit_the_document(self):
         """Only the bound file appears in the map; its twin is absent."""

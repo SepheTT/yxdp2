@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -743,6 +744,89 @@ class LLMClient:
             },
         }
 
+    def call_structured_multimodal_exact(
+        self,
+        *,
+        task_name: str,
+        context: Dict[str, Any],
+        image_bytes: bytes,
+        image_mime_type: str,
+        output_model: Type[BaseModel],
+        resolved: ResolvedProvider,
+        source_context: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Call one exact vision route; never mock, fall back, or use a chat default."""
+        if (
+            resolved is None
+            or resolved.task_name != task_name
+            or resolved.capability != "vision"
+        ):
+            raise ProviderNotConfigured("exact_vision_route_required")
+        if image_mime_type not in {"image/png", "image/jpeg", "image/webp"} or not image_bytes:
+            raise ValueError("multimodal_image_invalid")
+        image_hash = "sha256:" + hashlib.sha256(image_bytes).hexdigest()
+        system_prompt = load_prompt("system", "base")
+        task_prompt = load_prompt("tasks", task_name)
+        template_prompt = load_prompt("templates", "json_output")
+        response_json_schema = output_model.model_json_schema()
+        prompt_context = {
+            **context,
+            "image_asset": {
+                "mime_type": image_mime_type,
+                "asset_hash": image_hash,
+                "byte_length": len(image_bytes),
+            },
+        }
+        prompt_bundle = {
+            "system": system_prompt,
+            "task": task_prompt,
+            "template": template_prompt,
+            "context": prompt_context,
+            "allowed_tools": [],
+            "response_json_schema": response_json_schema,
+        }
+        prompt_hash = hashlib.sha256(
+            json.dumps(prompt_bundle, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        controls = _generation_controls(self.settings, deterministic=True)
+        data_url = f"data:{image_mime_type};base64,{base64.b64encode(image_bytes).decode('ascii')}"
+        raw, tool_calls, reasoning_details = self._remote_response(
+            task_name=task_name,
+            context=prompt_context,
+            output_model=output_model,
+            response_json_schema=response_json_schema,
+            system_prompt=system_prompt,
+            task_prompt=task_prompt,
+            template_prompt=template_prompt,
+            allowed_tools=[],
+            resolved=resolved,
+            source_context=source_context,
+            generation_controls=controls,
+            force_audit=True,
+            structured_tool_name_override="submit_document_visual_structure_v1",
+            user_content_override=[
+                {
+                    "type": "text",
+                    "text": json.dumps({"task": task_name, "context": prompt_context}, ensure_ascii=False),
+                },
+                {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}},
+            ],
+        )
+        parsed = output_model.model_validate(raw).model_dump(by_alias=True)
+        return parsed, {
+            "task": task_name,
+            "model_name": resolved.model_name,
+            "model_id": resolved.model_id,
+            "model_alias": resolved.model_alias,
+            "provider_id": resolved.provider_id,
+            "config_version": resolved.config_version,
+            "prompt_hash": prompt_hash,
+            "asset_hash": image_hash,
+            "tool_calls": tool_calls,
+            "reasoning_details": reasoning_details,
+            "llm_mode": "remote_exact_multimodal",
+        }
+
     def _remote_response(
         self,
         *,
@@ -760,6 +844,7 @@ class LLMClient:
         generation_controls: dict[str, Any] | None = None,
         force_audit: bool = False,
         structured_tool_name_override: str | None = None,
+        user_content_override: list[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
@@ -783,7 +868,12 @@ class LLMClient:
                     "role": "system",
                     "content": "\n\n".join([item for item in [system_prompt, task_prompt, template_prompt] if item]),
                 },
-                {"role": "user", "content": json.dumps({"task": task_name, "context": context}, ensure_ascii=False)},
+                {
+                    "role": "user",
+                    "content": user_content_override
+                    if user_content_override is not None
+                    else json.dumps({"task": task_name, "context": context}, ensure_ascii=False),
+                },
             ],
             "temperature": controls["temperature"],
             "top_p": controls["top_p"],

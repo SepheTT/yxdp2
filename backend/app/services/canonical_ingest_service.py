@@ -163,8 +163,19 @@ def _parse_source(path: Path, *, effective_strategy: str, authorized: bool, trac
     return parsed, plan
 
 
+def _document_ir_warning_codes(document_ir: dict[str, Any]) -> list[str]:
+    """Project source-structure limitations into the ingest status surface."""
+    return (
+        [contract.WARNING_FIGURE_STRUCTURE_UNVERIFIED]
+        if any(isinstance(figure, dict) for figure in document_ir.get("figures") or [])
+        else []
+    )
+
+
 def _build_ir_bundle(
     *,
+    conn: Any,
+    source_path: Path,
     document: dict[str, Any],
     parse_run_id: str,
     parsed: Any,
@@ -176,6 +187,7 @@ def _build_ir_bundle(
     from app.services import document_distillation_scope as scope_engine
     from app.services.document_distillation_pipeline import build_source_packet
     from app.services.document_source_coverage_service import build_source_coverage_ledger
+    from app.services.document_visual_structure_service import prepare_document_ir_visual_structures
 
     manifest = {
         "schema_version": ir_repo.SOURCE_MANIFEST_SCHEMA,
@@ -193,6 +205,12 @@ def _build_ir_bundle(
     source_packet, ingestion_report = build_source_packet(manifest, parsed)
     document_ir = ir_engine.build_document_ir(manifest=manifest, source_packet=source_packet, parsed=parsed)
     document_ir["parse_run_id"] = parse_run_id
+    document_ir, visual_structure_shadow = prepare_document_ir_visual_structures(
+        conn,
+        source_path=source_path,
+        source_document_id=str(document["doc_id"]),
+        document_ir=document_ir,
+    )
     coverage_ledger = build_source_coverage_ledger(document_ir)
     structural_packet, structure_map = scope_engine.build_structure_artifacts(
         ir_engine.build_scope_source_packet(document_ir)
@@ -205,6 +223,7 @@ def _build_ir_bundle(
         "coverage_ledger": coverage_ledger,
         "structural_packet": structural_packet,
         "structure_map": structure_map,
+        "visual_structure_shadow": visual_structure_shadow,
     }
 
 
@@ -778,6 +797,7 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
         )
         stage = contract.STAGE_IR_PERSISTED
         document_ir = bundle["document_ir"]
+        warning_codes.extend(_document_ir_warning_codes(document_ir))
 
         projection = build_document_retrieval_projection(
             document_ir,
@@ -1175,6 +1195,8 @@ def _resolve_parse_run(
         )
 
     bundle = _build_ir_bundle(
+        conn=conn,
+        source_path=source_path,
         document=document,
         parse_run_id=parse_run_id,
         parsed=parsed,
@@ -1193,6 +1215,7 @@ def _resolve_parse_run(
         structure_map=bundle["structure_map"],
         raw_ocr_payload=(getattr(parsed, "metadata", None) or {}).get("structured_content"),
         coverage_ledger=bundle["coverage_ledger"],
+        visual_structure_shadow=bundle.get("visual_structure_shadow"),
     )
     from app.services.document_parse_orchestrator_service import persist_document_ir_rows
 

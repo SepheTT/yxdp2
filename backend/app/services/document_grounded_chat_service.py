@@ -17,6 +17,12 @@ from app.services.knowledge_item_service import (
 )
 from app.services.document_dual_layer_rag_service import run_dual_layer_rag
 from app.services.document_source_retrieval_service import ensure_document_source_index
+from app.services.document_structural_qa_adapter import (
+    STRUCTURAL_ANSWER_CONTRACT,
+    fail_closed_if_prose_used_structure,
+    resolve_structural_question,
+    validate_structural_source,
+)
 from app.skills_runtime.structured_asset_provenance import quote_hash
 
 
@@ -104,6 +110,7 @@ def attach_document_answer_source_keys(answer: dict[str, Any]) -> dict[str, Any]
     if str(answer.get("contract_version") or "") in {
         V2_CONTRACT_VERSION,
         "grounded_fact_set/v1",
+        STRUCTURAL_ANSWER_CONTRACT,
     }:
         # A V2 projection already owns its source identities and pins the
         # document that owns each of them; recomputing legacy identities here
@@ -1097,11 +1104,15 @@ def build_document_grounded_answer(
             conn, [source_run_id] if source_run_id else []
         )
         canonical_doc_pairs = []
+    structural_answer = resolve_structural_question(conn, context, question)
+    if structural_answer is not None:
+        return structural_answer
     scope = {
         "ordinary_kb_doc_ids": canonical_doc_ids,
         "ordinary_kb_doc_pairs": canonical_doc_pairs,
         "distilled_kb_doc_ids": [str(context.get("kb_doc_id") or "")] if context.get("kb_doc_id") else [],
         "document_source_run_ids": source_run_ids,
+        "exclude_raw_structural_candidates": True,
     }
     result = run_dual_layer_rag(
         conn,
@@ -1109,7 +1120,9 @@ def build_document_grounded_answer(
         scope=scope,
         collection_id=str(context.get("collection_id") or ""),
     )
-    return _format_dual_layer_answer(result, document_contexts=[context])
+    return fail_closed_if_prose_used_structure(
+        _format_dual_layer_answer(result, document_contexts=[context])
+    )
 
 
 def build_multi_document_grounded_answer(
@@ -1171,15 +1184,18 @@ def build_multi_document_grounded_answer(
             "distilled_kb_doc_ids": list(dict.fromkeys(distilled_doc_ids)),
             "document_source_run_ids": remaining_source_run_ids,
             "legacy_collection_ids": list(dict.fromkeys(legacy_collection_ids)),
+            "exclude_raw_structural_candidates": True,
         },
         top_k=max(1, min(int(total_limit), max(1, int(per_document_limit)) * len(documents))),
     )
-    return _format_dual_layer_answer(
-        result,
-        selected_document_count=len(documents),
-        document_contexts=[
-            document for document in documents if isinstance(document, dict)
-        ],
+    return fail_closed_if_prose_used_structure(
+        _format_dual_layer_answer(
+            result,
+            selected_document_count=len(documents),
+            document_contexts=[
+                document for document in documents if isinstance(document, dict)
+            ],
+        )
     )
 
 
@@ -1577,6 +1593,18 @@ def load_document_answer_source(
             session_id=session_id,
             user_id=user_id,
             role=role,
+        )
+    if str(answer.get("contract_version") or "") == STRUCTURAL_ANSWER_CONTRACT:
+        matched = [
+            item for item in answer.get("raw_block_matches") or []
+            if isinstance(item, dict) and str(item.get("source_key") or "") == source_key
+        ]
+        if len(matched) != 1:
+            raise ValueError("document_source_not_found")
+        return validate_structural_source(
+            conn,
+            source=matched[0],
+            document_contexts=list(document_contexts or []),
         )
     if str(answer.get("contract_version") or "") == V2_CONTRACT_VERSION:
         return _load_v2_answer_source(
