@@ -7,14 +7,19 @@ from typing import Any
 from app.services import document_mineru_ir_service as mineru_ir
 from app.services.document_distillation_scope import canonical_hash, canonical_json, sha256_uri
 from app.services.document_source_coverage_service import table_caption_id, table_footnote_id
+from app.services.document_structure_contract import (
+    GRAPH_NEEDS_REVIEW,
+    GRAPH_UNREVIEWED,
+    apply_table_matrix_contract,
+    validate_figure_graph,
+)
 
 
-# D4: v2 adds page_no/page_order_index/unit_kind/source_item_id/bbox to every
-# sortable source unit. v1 payloads are still loadable, but a loader must treat a
-# missing page_order_index as unknown (see `document_ir_page_order_is_trusted`)
-# instead of guessing an accurate in-page order.
-IR_SCHEMA_VERSION = "document_ir/v2"
-IR_LEGACY_SCHEMA_VERSIONS = frozenset({"document_ir/v1"})
+# D4: v3 retains v2's page anchors and adds first-class figures plus matrix-safe
+# table slots. v1/v2 payloads remain readable but cannot claim the new structural
+# guarantees when their fields are absent.
+IR_SCHEMA_VERSION = "document_ir/v3"
+IR_LEGACY_SCHEMA_VERSIONS = frozenset({"document_ir/v1", "document_ir/v2"})
 MINERU_STRUCTURED_SCHEMA_VERSION = mineru_ir.MINERU_STRUCTURED_SCHEMA_VERSION
 STRUCTURED_PARSE_STRATEGIES = {"vlm_ocr", "force_vlm_ocr", "mineru_table_first"}
 parse_html_table_cells = mineru_ir.parse_html_table_cells
@@ -65,6 +70,16 @@ def build_document_ir(
         table_candidates = _table_placeholders_from_blocks(manifest, blocks)
         tables.extend(table_candidates)
     table_rows = _build_table_rows(tables, table_cells)
+    for table in tables:
+        apply_table_matrix_contract(table, table_cells)
+        table["table_asset_hash"] = canonical_hash(
+            {
+                "table_asset_hash": table.get("table_asset_hash"),
+                "slot_map_hash": table.get("slot_map_hash"),
+                "matrix_status": table.get("matrix_status"),
+            }
+        )
+    figures, figure_nodes, figure_edges = _build_figures(manifest, blocks)
     ir = {
         "schema_version": IR_SCHEMA_VERSION,
         "run_id": manifest.get("run_id"),
@@ -88,6 +103,9 @@ def build_document_ir(
         "tables": tables,
         "table_rows": table_rows,
         "table_cells": table_cells,
+        "figures": figures,
+        "figure_nodes": figure_nodes,
+        "figure_edges": figure_edges,
         "metrics": {
             "block_count": len(blocks),
             "table_count": len(tables),
@@ -99,6 +117,18 @@ def build_document_ir(
                 1 for table in tables if table.get("structure_status") == "needs_human_review"
             ),
             "parse_failed_table_count": sum(1 for table in tables if table.get("structure_status") == "parse_failed"),
+            "matrix_safe_table_count": sum(1 for table in tables if table.get("matrix_status") == "matrix_safe"),
+            "limited_table_count": sum(
+                1 for table in tables if table.get("matrix_status") == "available_with_limits"
+            ),
+            "untrusted_table_count": sum(1 for table in tables if table.get("matrix_status") == "untrusted"),
+            "figure_count": len(figures),
+            "structured_figure_count": sum(
+                1 for figure in figures if figure.get("graph_extraction_status") == "structured"
+            ),
+            "figure_needs_review_count": sum(
+                1 for figure in figures if figure.get("graph_extraction_status") == "needs_human_review"
+            ),
             "unmapped_source_text_block_count": sum(
                 1 for block in blocks if block.get("block_kind") == "unmapped_source_text"
             ),
@@ -134,6 +164,10 @@ def build_document_ir(
                         "page_order_index",
                         "bbox",
                         "structure_status",
+                        "matrix_status",
+                        "row_count",
+                        "column_count",
+                        "slot_map_hash",
                         "table_asset_hash",
                         "source_block_ids",
                     )
@@ -150,6 +184,7 @@ def build_document_ir(
                         "column_index",
                         "text_hash",
                         "header_path_json",
+                        "cell_value_state",
                     )
                 }
                 for cell in table_cells
@@ -169,6 +204,9 @@ def build_document_ir(
                 }
                 for row in table_rows
             ],
+            "figures": figures,
+            "figure_nodes": figure_nodes,
+            "figure_edges": figure_edges,
         }
     )
     return ir
@@ -181,6 +219,8 @@ def document_ir_page_order_is_trusted(document_ir: dict[str, Any]) -> bool:
     order (source preview, body/table interleave) must either rebuild the run or
     show the order as approximate — never claim v1 order is exact.
     """
+    if str(document_ir.get("schema_version") or "") not in {IR_SCHEMA_VERSION, *IR_LEGACY_SCHEMA_VERSIONS}:
+        return False
     if str(document_ir.get("schema_version") or "") != IR_SCHEMA_VERSION:
         return False
     units = [*(document_ir.get("blocks") or []), *(document_ir.get("tables") or [])]
@@ -190,6 +230,86 @@ def document_ir_page_order_is_trusted(document_ir: dict[str, Any]) -> bool:
         isinstance(unit.get("page_order_index"), int) and not isinstance(unit.get("page_order_index"), bool)
         for unit in units
     )
+
+
+def _build_figures(
+    manifest: dict[str, Any],
+    blocks: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Promote parser figure blocks to a first-class, fail-closed IR contract.
+
+    The current MinerU adapter exposes layout/image evidence but no verified
+    graph extraction route.  We therefore persist the figure identity and
+    asset hints while marking graph QA unsupported; a later exact visual route
+    may append nodes/edges without rewriting the source block.
+    """
+    figures: list[dict[str, Any]] = []
+    nodes: list[dict[str, Any]] = []
+    edges: list[dict[str, Any]] = []
+    parse_run_id = str(manifest.get("parse_run_id") or "")
+    for block in blocks:
+        if str(block.get("block_kind") or "") != "figure":
+            continue
+        figure_id = _stable_id(
+            "dfigure",
+            [parse_run_id, block.get("source_item_id") or block.get("block_id"), block.get("page_no"), block.get("bbox")],
+        )
+        figure_kind = str(block.get("figure_kind") or "other")
+        figure = {
+            "figure_id": figure_id,
+            "page_no": block.get("page_no"),
+            "page_order_index": block.get("page_order_index"),
+            "bbox": block.get("bbox"),
+            "bbox_space": block.get("bbox_space") or "unknown",
+            "figure_kind": "flowchart" if figure_kind == "flowchart" else figure_kind,
+            "caption": [],
+            "note": [],
+            "asset_ref": str(block.get("asset_ref") or ""),
+            "asset_hash": str(block.get("asset_hash") or ""),
+            "crop_transform": (
+                {
+                    "kind": "normalized_1000_to_pdf_page_rect",
+                    "source_extent": [1000, 1000],
+                }
+                if block.get("bbox_space") == "mineru_normalized_1000"
+                else None
+            ),
+            "source_block_id": block.get("block_id"),
+            "graph_extraction_status": "unsupported",
+            "graph_review_status": GRAPH_UNREVIEWED,
+            "graph_hash": "",
+            "qa_eligible": False,
+            "extractor_receipt": {
+                "route": None,
+                "reason": "visual_structure_route_unavailable",
+            },
+        }
+        # If a future parser supplies a graph payload, validate references but
+        # keep the review gate independent from structural self-consistency.
+        raw_nodes = block.get("figure_nodes") if isinstance(block.get("figure_nodes"), list) else []
+        raw_edges = block.get("figure_edges") if isinstance(block.get("figure_edges"), list) else []
+        if raw_nodes or raw_edges:
+            normalized_nodes = [dict(node, figure_id=figure_id) for node in raw_nodes if isinstance(node, dict)]
+            normalized_edges = [dict(edge, figure_id=figure_id) for edge in raw_edges if isinstance(edge, dict)]
+            validation = validate_figure_graph(figure, normalized_nodes, normalized_edges)
+            if validation["valid"]:
+                figure.update(
+                    {
+                        "graph_extraction_status": "structured",
+                        "graph_hash": validation["graph_hash"],
+                    }
+                )
+                nodes.extend(normalized_nodes)
+                edges.extend(normalized_edges)
+            else:
+                figure["graph_extraction_status"] = GRAPH_NEEDS_REVIEW
+                figure["extractor_receipt"] = {
+                    "route": None,
+                    "reason": "graph_validation_failed",
+                    "errors": validation["errors"],
+                }
+        figures.append(figure)
+    return figures, nodes, edges
 
 
 def _effective_parse_strategy(manifest: dict[str, Any], parsed: Any | None) -> str:
@@ -729,6 +849,31 @@ def build_scope_source_packet(document_ir: dict[str, Any]) -> dict[str, Any]:
             source_ref["page_semantics"] = page_semantics
             block["source_ref"] = source_ref
         block["page_semantics"] = page_semantics
+    for figure in document_ir.get("figures") or []:
+        source_ref = {
+            "source_type": "document_figure",
+            "parse_run_id": document_ir.get("parse_run_id"),
+            "figure_id": figure.get("figure_id"),
+            "page_no": figure.get("page_no"),
+            "bbox": figure.get("bbox"),
+            "graph_hash": figure.get("graph_hash") or "",
+        }
+        blocks.append(
+            {
+                "block_id": "fblock_" + str(figure.get("figure_id") or "").split("_", 1)[-1],
+                "source_block_id": figure.get("source_block_id"),
+                "page_no": figure.get("page_no"),
+                "page_order_index": figure.get("page_order_index"),
+                "order_index": 3_000_000 + len(blocks),
+                "block_kind": "figure",
+                "role_hint": "figure_candidate",
+                "locator": f"figure:{figure.get('figure_id')}",
+                "text": "",
+                "text_hash": sha256_uri(""),
+                "block_hash": canonical_hash(source_ref),
+                "source_ref": source_ref,
+            }
+        )
     tables_by_id = {str(table["table_id"]): table for table in document_ir.get("tables") or []}
     cells_by_id = {str(cell["cell_id"]): cell for cell in document_ir.get("table_cells") or []}
     for table in document_ir.get("tables") or []:

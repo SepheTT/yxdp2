@@ -27,7 +27,7 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
-import { DocumentSourceChunkDrawer } from "@/components/document-distillation/DocumentSourceChunkDrawer";
+import { DocumentParsedContentDrawer } from "@/components/library/DocumentParsedContentDrawer";
 import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
 import {
   getFileAvailabilityLabel,
@@ -55,6 +55,7 @@ import {
 } from "@/lib/document-availability";
 import type {
   FileReferences,
+  LibraryDocumentProjection,
   LibraryFile,
   LibraryFolder,
   LibraryMineruReadiness,
@@ -96,6 +97,9 @@ type FileDetailPanelProps = {
   /** 按目标整理: the single-document workbench with a one-shot new-target intent. */
   onOrganizeByTarget?: (documentId: string) => void;
   askDocumentBusy?: boolean;
+  documentKnowledgeProjection?: LibraryDocumentProjection | null;
+  documentKnowledgeProjectionLoading?: boolean;
+  documentKnowledgeProjectionFailed?: boolean;
 };
 
 /** Source formats the document pipeline can parse. */
@@ -106,6 +110,7 @@ const KNOWLEDGE_BADGE_LABEL: Record<string, string> = {
   none: "未建立",
   building: "构建中",
   available: "可用",
+  available_with_limits: "部分可用",
   failed: "需要处理",
 };
 
@@ -113,8 +118,32 @@ const KNOWLEDGE_BADGE_VARIANT: Record<string, "secondary" | "info" | "success" |
   none: "secondary",
   building: "info",
   available: "success",
+  available_with_limits: "success",
   failed: "warning",
 };
+
+function organizationBadgeLabel(projection: LibraryDocumentProjection | null | undefined): string | null {
+  const organization = projection?.organization;
+  if (!organization) return null;
+  const summary = organization.target_summary;
+  switch (organization.headline_state) {
+    case "needs_attention":
+      return `需要处理 ${Number(summary.failed_count || 0) + Number(summary.stale_count || 0) || 1}`;
+    case "running":
+    case "prepared":
+      return `整理中 ${Number(summary.running_count || 0) + Number(summary.prepared_count || 0) || 1}`;
+    case "review_pending":
+      return `待审核 ${Number(summary.review_pending_count || 0) || 1}`;
+    case "saved":
+      return `已保存待合并 ${Number(summary.saved_count || 0) || 1}`;
+    case "published_with_updates":
+      return `已发布，有更新待合并 ${Number(summary.updated_since_current_count || 0) || 1}`;
+    case "published":
+      return "已发布";
+    default:
+      return "未开始";
+  }
+}
 
 const PARSE_STRATEGY_LABELS: Record<string, string> = {
   fast: "快速文本解析",
@@ -151,6 +180,9 @@ export default function FileDetailPanel({
   onAskDocument,
   onOrganizeByTarget,
   askDocumentBusy = false,
+  documentKnowledgeProjection = null,
+  documentKnowledgeProjectionLoading = false,
+  documentKnowledgeProjectionFailed = false,
 }: FileDetailPanelProps) {
   const { user } = useAuth();
   const [refs, setRefs] = useState<FileReferences | null>(null);
@@ -162,8 +194,8 @@ export default function FileDetailPanel({
   const [moving, setMoving] = useState(false);
   const [targetFolder, setTargetFolder] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [chunkPreviewOpen, setChunkPreviewOpen] = useState(false);
-  const [sourceChunksOpen, setSourceChunksOpen] = useState(false);
+  const [indexDiagnosticsOpen, setIndexDiagnosticsOpen] = useState(false);
+  const [parsedContentOpen, setParsedContentOpen] = useState(false);
   const [mineruReadiness, setMineruReadiness] = useState<LibraryMineruReadiness | null>(null);
   // A submitted 原文 recovery, tracked for this page session only. The read-only
   // references projection cannot see Redis, so it keeps reporting a genuinely
@@ -191,8 +223,8 @@ export default function FileDetailPanel({
 
   useEffect(() => {
     setPreviewOpen(false);
-    setChunkPreviewOpen(false);
-    setSourceChunksOpen(false);
+    setIndexDiagnosticsOpen(false);
+    setParsedContentOpen(false);
     // Switching files ends the previous file's pending window: it belongs to
     // that file's detail view, not to the panel.
     setSourceRunPending(null);
@@ -481,7 +513,7 @@ export default function FileDetailPanel({
     });
   const sourceFileKnownUnavailable = file.stored_file_exists === false || !!file.stored_file_error;
   const sourceFileAvailable = !sourceFileKnownUnavailable;
-  const chunkPreviewAvailable = !!file.doc_id;
+  const parsedContentAvailable = !!file.doc_id || !!file.active_parse_run_id;
   const hasLibraryIndex = !!file.doc_id;
   // A 文档知识 source file is processed by the document pipeline, whose index of
   // record is 文档知识 — it never gets a kb_documents row. Showing the generic
@@ -489,6 +521,7 @@ export default function FileDetailPanel({
   // reads as "this document was never parsed or chunked" even though its 原文 is
   // parsed, sliced and answerable.
   const showLibraryIndexFacts = !isDocumentKnowledgeSourceFile;
+  const showIndexDiagnostics = user?.role === "admin" && showLibraryIndexFacts && hasLibraryIndex;
   const storageMeta = getStorageStatusMeta(file);
   // The same single sentence the file table's 状态 column shows, so the row and
   // the detail can never disagree about whether a file is usable.
@@ -531,8 +564,15 @@ export default function FileDetailPanel({
   // positive gate for 问答 / 查看文档知识 / 按目标整理: all three fail on click for a
   // document that cannot answer, so they are offered only on `available` — never
   // merely on the absence of a failure.
-  const knowledgeAvailability = file.document_knowledge_summary?.availability ?? "none";
-  const knowledgeReady = knowledgeAvailability === "available" && !!knowledgeDocumentId;
+  const projectedSourceQa = documentKnowledgeProjection?.projection_state === "ready"
+    ? documentKnowledgeProjection.source_qa
+    : null;
+  const knowledgeAvailability = projectedSourceQa?.state === "processing"
+    ? "building"
+    : projectedSourceQa?.state ?? file.document_knowledge_summary?.availability ?? "none";
+  const knowledgeReady = ["available", "available_with_limits"].includes(knowledgeAvailability)
+    && !!knowledgeDocumentId;
+  const organizationLabel = organizationBadgeLabel(documentKnowledgeProjection);
   // Disabled while the POST is in flight *and* while a submitted recovery is
   // still converging: repeated `recoverable_run/needs_verification` reads are the
   // normal waiting state, not an invitation to submit again.
@@ -540,15 +580,6 @@ export default function FileDetailPanel({
     actionLoading === "document-source-run-retry"
     || sourceRunPending !== null
     || documentKnowledgeRecoveryBusy;
-  // The 原文切片 are the document's processed source text — what 文档问答 reads.
-  // Readiness, not the upload channel, decides whether they can be opened: a
-  // 文档知识 built from an ordinary 资料库 upload has exactly the same slices.
-  // Deliberately *not* gated on this library file's `availability_state`: a
-  // 文档知识 source file may have no kb_documents row at all, so its own KB
-  // availability says nothing about whether the 原文 is readable. The backend's
-  // `ready` relationship already means "a served source projection exists" —
-  // canonical active run or, until rebuild, the legacy document_source chunks.
-  const sourceChunksAvailable = knowledgeStatus === "ready" && !!knowledgeDocumentId;
   const hasDocumentKnowledge = (refs?.document_knowledge_count ?? 0) > 0;
   const nonCascadeNotice = hasDocumentKnowledge
     ? "这里只影响资料库中的文件记录，不会删除或停用已经建立的文档知识、原文问答和历史问答。"
@@ -581,7 +612,21 @@ export default function FileDetailPanel({
               className="text-badge px-1.5 py-0 h-5"
               data-testid="file-detail-knowledge-badge"
             >
-              文档知识：{KNOWLEDGE_BADGE_LABEL[knowledgeAvailability] ?? "未建立"}
+              原文问答：{KNOWLEDGE_BADGE_LABEL[knowledgeAvailability] ?? "未建立"}
+            </Badge>
+          ) : null}
+          {showDocumentKnowledge ? (
+            <Badge
+              variant={organizationLabel === "未开始" ? "secondary" : "info"}
+              className="text-badge px-1.5 py-0 h-5"
+              data-testid="file-detail-organization-badge"
+            >
+              整理结果：{organizationLabel
+                ?? (documentKnowledgeProjectionLoading
+                  ? "确认中"
+                  : documentKnowledgeProjectionFailed
+                    ? "暂不可用"
+                    : "暂不可用")}
             </Badge>
           ) : null}
         </div>
@@ -674,39 +719,31 @@ export default function FileDetailPanel({
             )}
             下载原文件
           </Button>
-          {showLibraryIndexFacts ? (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full justify-start text-muted-foreground"
-                disabled={!chunkPreviewAvailable}
-                onClick={() => setChunkPreviewOpen(true)}
-              >
-                <Eye className="mr-2 h-4 w-4" />
-                查看资料库索引切片
-              </Button>
-              <div className="text-xs leading-5 text-muted-foreground">
-                这里展示资料库通用索引切片；文档问答和按目标整理使用文档知识的原文处理结果。
-              </div>
-            </>
-          ) : null}
-          {sourceChunksAvailable ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                className="w-full"
-                data-testid="document-source-chunks-action"
-                onClick={() => setSourceChunksOpen(true)}
-              >
-                <Eye className="mr-2 h-4 w-4" />
-                查看原文切片
-              </Button>
-              <div className="text-xs leading-5 text-muted-foreground">
-                原文切片是文档问答的基础；知识摘要是在原文之上的可选整理结果。
-              </div>
-            </>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            data-testid="document-parsed-content-action"
+            disabled={!parsedContentAvailable}
+            onClick={() => setParsedContentOpen(true)}
+          >
+            <Eye className="mr-2 h-4 w-4" />
+            查看解析内容
+          </Button>
+          <div className="text-xs leading-5 text-muted-foreground">
+            统一展示当前活动解析版本的正文、表格矩阵和图形结构状态。
+          </div>
+          {showIndexDiagnostics ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start text-muted-foreground"
+              onClick={() => setIndexDiagnosticsOpen(true)}
+              data-testid="document-index-diagnostics-action"
+            >
+              <Eye className="mr-2 h-4 w-4" />
+              索引诊断（管理员）
+            </Button>
           ) : null}
           {sourceFileKnownUnavailable ? (
             <div className="text-xs leading-5 text-muted-foreground">
@@ -717,9 +754,9 @@ export default function FileDetailPanel({
                   : "这条记录的原始文件已不在本地磁盘，当前只能保留元信息，无法预览或下载。"}
             </div>
           ) : null}
-          {showLibraryIndexFacts && !chunkPreviewAvailable ? (
+          {!parsedContentAvailable ? (
             <div className="text-xs leading-5 text-muted-foreground">
-              该文件还没有建立资料库索引，暂时不能查看资料库索引切片。
+              当前文件还没有可读取的活动解析版本。
             </div>
           ) : null}
         </div>
@@ -739,16 +776,7 @@ export default function FileDetailPanel({
               onClick={() => onAskDocument?.(knowledgeDocumentId as string)}
             >
               {askDocumentBusy ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}
-              问答
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full"
-              data-testid="document-knowledge-open"
-              onClick={() => (knowledgeAction ? handleDocumentKnowledgeAction(knowledgeAction) : undefined)}
-            >
-              查看文档知识
+              问原文
             </Button>
           </div>
         </div>
@@ -936,6 +964,9 @@ export default function FileDetailPanel({
             {file.document_structure_summary.status === "ready" ? <>
               <div>{file.document_structure_summary.block_count} 个内容块 · {file.document_structure_summary.table_count} 张表格 · {file.document_structure_summary.table_cell_count} 个单元格</div>
               <div>来源定位：{file.document_structure_summary.page_semantics === "logical_partition" ? "文档 / 逻辑分区" : "原始页码"}</div>
+              {(file.document_structure_summary.limited_table_count ?? 0) > 0 ? <div>{file.document_structure_summary.limited_table_count} 张表格需要限制性问答</div> : null}
+              {(file.document_structure_summary.untrusted_table_count ?? 0) > 0 ? <div>{file.document_structure_summary.untrusted_table_count} 张表格未通过完整矩阵校验</div> : null}
+              {(file.document_structure_summary.figure_count ?? 0) > 0 && (file.document_structure_summary.structured_figure_count ?? 0) === 0 ? <div>{file.document_structure_summary.figure_count} 个图形尚未具备结构问答资格</div> : null}
               {file.document_structure_summary.warning_count > 0 ? <div>另有 {file.document_structure_summary.warning_count} 条处理提醒</div> : null}
             </> : <div>当前解析产物未通过完整性校验，未展示结构统计。</div>}
           </div>
@@ -1186,15 +1217,14 @@ export default function FileDetailPanel({
         file={file}
       />
       <KbPreviewDrawer
-        open={chunkPreviewOpen}
-        onOpenChange={setChunkPreviewOpen}
+        open={indexDiagnosticsOpen}
+        onOpenChange={setIndexDiagnosticsOpen}
         docId={file.doc_id}
       />
-      <DocumentSourceChunkDrawer
-        open={sourceChunksOpen}
-        onOpenChange={setSourceChunksOpen}
-        documentId={knowledgeDocumentId}
-        documentName={file.original_name}
+      <DocumentParsedContentDrawer
+        open={parsedContentOpen}
+        onOpenChange={setParsedContentOpen}
+        file={file}
       />
     </div>
   );

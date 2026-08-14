@@ -7,6 +7,7 @@ from html.parser import HTMLParser
 from typing import Any
 
 from app.services.document_distillation_scope import canonical_hash, canonical_json, sha256_uri
+from app.services.document_structure_contract import CELL_PARSE_UNKNOWN, CELL_SOURCE_BLANK, CELL_SOURCE_VALUE
 
 
 MINERU_STRUCTURED_SCHEMA_VERSION = "mineru_structured_content/v1"
@@ -100,6 +101,9 @@ def parse_html_table_cells(html: str) -> list[dict[str, Any]]:
                     "colspan": colspan,
                     "is_header": bool(raw.get("is_header")),
                     "text": _normalize_text(raw.get("text")),
+                    "cell_value_state": (
+                        CELL_SOURCE_VALUE if _normalize_text(raw.get("text")) else CELL_SOURCE_BLANK
+                    ),
                 }
             )
             column_index += colspan
@@ -201,6 +205,10 @@ def parse_markdown_table_cells(markdown: str) -> list[dict[str, Any]]:
             "colspan": 1,
             "is_header": row_index == 1,
             "text": _normalize_text(value),
+            # Markdown has no explicit source-cell boundary for an empty
+            # value, so an empty token remains unknown. Non-empty values are
+            # still safe source values.
+            "cell_value_state": CELL_SOURCE_VALUE if _normalize_text(value) else CELL_PARSE_UNKNOWN,
         }
         for row_index, row in enumerate(rows, start=1)
         for column_index, value in enumerate(row, start=1)
@@ -282,7 +290,8 @@ def normalize_mineru_blocks(
                 continue
             content = item.get("content") if isinstance(item.get("content"), dict) else {}
             text = _normalize_text(content.get("text"))
-            if not text:
+            is_figure = item_type in {"image", "chart", "flowchart", "diagram"}
+            if not text and not is_figure:
                 continue
             item_page_idx = item.get("page_idx")
             item_page_no = int(item_page_idx) + 1 if isinstance(item_page_idx, int) and item_page_idx >= 0 else page_no
@@ -305,6 +314,7 @@ def normalize_mineru_blocks(
                 "source_item_id": item_id,
                 "page_no": item_page_no,
                 "bbox": bbox,
+                "bbox_space": "mineru_normalized_1000",
             }
             page_order_index = page_anchors.get(
                 (int(effective_page_idx), item_id)
@@ -325,6 +335,7 @@ def normalize_mineru_blocks(
                     "unit_kind": "block",
                     "source_item_id": item_id or None,
                     "bbox": bbox,
+                    "bbox_space": "mineru_normalized_1000",
                     "block_kind": _mineru_block_kind(item_type),
                     "role_hint": (
                         "header"
@@ -338,6 +349,14 @@ def normalize_mineru_blocks(
                     "text_hash": sha256_uri(text),
                     "block_hash": canonical_hash({"source_ref": source_ref, "text_hash": sha256_uri(text)}),
                     "source_ref": source_ref,
+                    "figure_kind": item_type if is_figure else None,
+                    "asset_ref": str(
+                        item.get("asset_ref")
+                        or content.get("image_source")
+                        or content.get("src")
+                        or ""
+                    ),
+                    "asset_hash": str(content.get("asset_hash") or ""),
                 }
             )
     return blocks
@@ -350,7 +369,7 @@ def _mineru_block_kind(item_type: str) -> str:
         return "list_item"
     if item_type in {"equation", "interline_equation"}:
         return "equation"
-    if item_type in {"image", "chart"}:
+    if item_type in {"image", "chart", "flowchart", "diagram"}:
         return "figure"
     return "text_segment"
 
@@ -422,6 +441,7 @@ def normalize_mineru_structured_content(
                 "text_hash": sha256_uri(markdown) if markdown else "",
                 "raw_artifact_hash": raw_artifact_hash,
                 "cells": parsed_cells,
+                "matrix_source_version": "v3",
                 "needs_human_review": not parsed_cells or page_no is None or item.get("bbox") is None,
             }
         )
@@ -746,6 +766,7 @@ def _merge_table_fragments(
                 "source_block_ids": [],
                 "row_count": 0,
                 "column_count": 0,
+                "matrix_source_version": "v3",
             }
             tables.append(target)
             row_offset = 0
@@ -786,6 +807,10 @@ def _merge_table_fragments(
                 "colspan": int(raw_cell.get("colspan") or 1),
                 "is_header": bool(raw_cell.get("is_header")),
                 "text": text,
+                "cell_value_state": str(
+                    raw_cell.get("cell_value_state")
+                    or (CELL_SOURCE_VALUE if text else CELL_SOURCE_BLANK)
+                ),
                 "text_hash": sha256_uri(text),
                 "bbox": None,
                 "locator": _cell_locator(target["table_id"], fragment, row_index, column_index),

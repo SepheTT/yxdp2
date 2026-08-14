@@ -40,6 +40,7 @@ CHUNK_KINDS = frozenset(
 EXCLUDED_BLOCK_ROLES = frozenset(
     {"header", "footer", "bibliography", "reference", "metadata", "publication_metadata"}
 )
+VISUAL_BLOCK_KINDS = frozenset({"figure", "image", "chart", "flowchart", "diagram"})
 _BLOCK_KIND_TO_CHUNK_KIND = {
     "section_heading": CHUNK_KIND_HEADING,
     "list_item": CHUNK_KIND_LIST,
@@ -256,6 +257,7 @@ def build_document_retrieval_projection(
     for block in document_ir.get("blocks") or []:
         block_id = str(block.get("block_id") or "").strip()
         role = str(block.get("role_hint") or block.get("source_role") or "").strip().lower()
+        block_kind = str(block.get("block_kind") or "").strip().lower()
         text = str(block.get("text") or "").strip()
         if not block_id or not text:
             continue
@@ -269,8 +271,18 @@ def build_document_retrieval_projection(
                 }
             )
             continue
+        if block_kind in VISUAL_BLOCK_KINDS:
+            excluded.append(
+                {
+                    "unit_kind": "block",
+                    "unit_id": block_id,
+                    "page_no": _int_or_none(block.get("page_no")),
+                    "reason": f"projection_policy_visual_structure_excluded:{block_kind}",
+                }
+            )
+            continue
         chunk_kind = _BLOCK_KIND_TO_CHUNK_KIND.get(
-            str(block.get("block_kind") or "").strip().lower(), CHUNK_KIND_BODY
+            block_kind, CHUNK_KIND_BODY
         )
         windows = sentence_windows(text)
         if not windows:

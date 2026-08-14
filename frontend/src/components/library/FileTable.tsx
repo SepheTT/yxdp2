@@ -67,6 +67,11 @@ type FileTableProps = {
    * handed to the page so the 管理 badge does not need a second workbench scan.
    */
   onDocumentTaskActivity?: (activity: DocumentTargetActivitySummary | null) => void;
+  /** Reuse this table's one projection request in the selected file detail. */
+  onSelectedDocumentProjection?: (
+    projection: LibraryDocumentProjection | null,
+    state: { loading: boolean; failed: boolean },
+  ) => void;
 };
 
 type FileLoadOptions = {
@@ -164,6 +169,7 @@ export default function FileTable({
   refreshKey,
   enableDocumentKnowledgeProjection = false,
   onDocumentTaskActivity,
+  onSelectedDocumentProjection,
 }: FileTableProps) {
   const [files, setFiles] = useState<LibraryFile[]>([]);
   const [total, setTotal] = useState(0);
@@ -277,6 +283,8 @@ export default function FileTable({
   const projectionKey = projectionIds.join(",");
   const activityCallback = useRef(onDocumentTaskActivity);
   activityCallback.current = onDocumentTaskActivity;
+  const selectedProjectionCallback = useRef(onSelectedDocumentProjection);
+  selectedProjectionCallback.current = onSelectedDocumentProjection;
 
   useEffect(() => {
     if (!enableDocumentKnowledgeProjection) {
@@ -313,6 +321,15 @@ export default function FileTable({
       cancelled = true;
     };
   }, [enableDocumentKnowledgeProjection, projectionKey, fileLoadToken]);
+
+  useEffect(() => {
+    const selected = files.find((file) => file.file_id === selectedFileId);
+    const documentId = selected?.document_knowledge_summary?.document_id || "";
+    selectedProjectionCallback.current?.(
+      documentId ? projections[documentId] ?? null : null,
+      { loading: projectionLoading, failed: projectionFailed },
+    );
+  }, [files, projections, projectionLoading, projectionFailed, selectedFileId]);
 
   return (
     <div className="file-table-container">

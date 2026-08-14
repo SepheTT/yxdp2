@@ -10,11 +10,13 @@ from app.parsing.pdf_router import parse_pdf_routed
 from app.parsing.types import ParseResult
 from app.services import document_mineru_ir_service as mineru_ir
 from app.services.document_distillation_scope import canonical_hash
+from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir
 from app.services.document_source_coverage_service import (
     MUTABLE_COVERAGE_FIELDS,
     coverage_state_hash,
     finalize_coverage_ledger,
 )
+from app.services.document_structure_contract import graph_qa_eligible
 
 
 PARSE_PLAN_SCHEMA_VERSION = "document_parse_plan/v1"
@@ -367,9 +369,9 @@ def persist_document_ir_rows(
         execute(
             conn,
             """INSERT INTO document_tables(document_table_id,parse_run_id,table_id,page_no,page_numbers_json,order_index,
-              bbox_json,caption_json,footnote_json,header_rows_json,structure_status,parser_backend,table_asset_hash,
-              raw_artifact_hash,source_block_ids_json)
-              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+              bbox_json,caption_json,footnote_json,header_rows_json,structure_status,row_count,column_count,
+              matrix_status,slot_map_hash,parser_backend,table_asset_hash,raw_artifact_hash,source_block_ids_json)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 _row_id("document_table", parse_run_id, table.get("table_id")),
                 parse_run_id,
@@ -382,6 +384,10 @@ def persist_document_ir_rows(
                 dumps_json(table.get("footnote") or []),
                 dumps_json(table.get("header_rows_json") or []),
                 str(table.get("structure_status") or "needs_human_review"),
+                int(table.get("row_count") or 0) or None,
+                int(table.get("column_count") or 0) or None,
+                table.get("matrix_status"),
+                table.get("slot_map_hash"),
                 str(table.get("parser") or "unknown"),
                 str(table.get("table_asset_hash") or canonical_hash(table)),
                 table.get("raw_artifact_hash") or None,
@@ -392,8 +398,8 @@ def persist_document_ir_rows(
         execute(
             conn,
             """INSERT INTO document_table_cells(document_table_cell_id,parse_run_id,table_id,row_id,cell_id,page_no,
-              row_index,column_index,rowspan,colspan,is_header,header_path_json,text_hash,bbox_json,locator)
-              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+              row_index,column_index,rowspan,colspan,is_header,header_path_json,text_hash,cell_value_state,bbox_json,locator)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 _row_id("document_cell", parse_run_id, cell.get("cell_id")),
                 parse_run_id,
@@ -408,8 +414,74 @@ def persist_document_ir_rows(
                 bool(cell.get("is_header")),
                 dumps_json(cell.get("header_path_json") or []),
                 cell.get("text_hash"),
+                cell.get("cell_value_state"),
                 dumps_json(cell.get("bbox")) if cell.get("bbox") is not None else None,
                 cell.get("locator"),
+            ),
+        )
+    figures_by_id = {str(figure.get("figure_id") or ""): figure for figure in document_ir.get("figures") or []}
+    for figure_id, figure in figures_by_id.items():
+        execute(
+            conn,
+            """INSERT INTO document_figures(
+              document_figure_id,parse_run_id,figure_id,page_no,page_order_index,bbox_json,figure_kind,
+              bbox_space,crop_transform_json,asset_ref,asset_hash,graph_extraction_status,graph_review_status,graph_hash,qa_eligible,
+              source_block_id,extractor_receipt_json)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                _row_id("document_figure", parse_run_id, figure_id),
+                parse_run_id,
+                figure_id,
+                figure.get("page_no"),
+                figure.get("page_order_index"),
+                dumps_json(figure.get("bbox")) if figure.get("bbox") is not None else None,
+                str(figure.get("figure_kind") or "other"),
+                str(figure.get("bbox_space") or "unknown"),
+                dumps_json(figure.get("crop_transform")) if figure.get("crop_transform") is not None else None,
+                figure.get("asset_ref") or None,
+                figure.get("asset_hash") or None,
+                str(figure.get("graph_extraction_status") or "unsupported"),
+                str(figure.get("graph_review_status") or "unreviewed"),
+                figure.get("graph_hash") or None,
+                graph_qa_eligible(figure),
+                figure.get("source_block_id"),
+                dumps_json(figure.get("extractor_receipt") or {}),
+            ),
+        )
+    for node in document_ir.get("figure_nodes") or []:
+        execute(
+            conn,
+            """INSERT INTO document_figure_nodes(
+              document_figure_node_id,parse_run_id,figure_id,node_id,node_kind,text,text_hash,bbox_json)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                _row_id("document_figure_node", parse_run_id, node.get("node_id")),
+                parse_run_id,
+                node.get("figure_id"),
+                node.get("node_id"),
+                str(node.get("node_kind") or "unknown"),
+                node.get("text") or None,
+                node.get("text_hash") or None,
+                dumps_json(node.get("bbox")) if node.get("bbox") is not None else None,
+            ),
+        )
+    for edge in document_ir.get("figure_edges") or []:
+        execute(
+            conn,
+            """INSERT INTO document_figure_edges(
+              document_figure_edge_id,parse_run_id,figure_id,edge_id,from_node_id,to_node_id,
+              condition_label,label_hash,source_bbox_json)
+              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                _row_id("document_figure_edge", parse_run_id, edge.get("edge_id")),
+                parse_run_id,
+                edge.get("figure_id"),
+                edge.get("edge_id"),
+                edge.get("from_node_id"),
+                edge.get("to_node_id"),
+                edge.get("condition_label") or None,
+                edge.get("label_hash") or None,
+                dumps_json(edge.get("source_bbox")) if edge.get("source_bbox") is not None else None,
             ),
         )
     for unit in coverage_ledger.get("units") or []:
@@ -571,6 +643,7 @@ def load_document_table_preview(
     *,
     parse_run_id: str,
     table_id: str,
+    document_ir: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return one table bound to the parse run, preferring verified Document IR text."""
     table = fetch_one(
@@ -580,28 +653,35 @@ def load_document_table_preview(
     )
     if not table:
         raise DocumentParseOrchestratorError("document_table_not_found")
-    parse_row = fetch_one(
-        conn,
-        "SELECT artifact_paths_json FROM document_parse_runs WHERE parse_run_id=%s",
-        (parse_run_id,),
-    ) or {}
-    document_ir: dict[str, Any] = {}
-    paths = loads_json(parse_row.get("artifact_paths_json"), {})
-    relative_path = str(paths.get("document_ir") or "").strip() if isinstance(paths, dict) else ""
-    if relative_path:
-        repo_root = Path(__file__).resolve().parents[3]
-        candidate = (repo_root / relative_path).resolve()
+    if document_ir is None:
         try:
-            candidate.relative_to(repo_root)
-        except ValueError as exc:
-            raise DocumentParseOrchestratorError("document_ir_path_invalid") from exc
-        if candidate.is_file():
-            try:
-                parsed = json.loads(candidate.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                raise DocumentParseOrchestratorError("document_ir_unreadable") from exc
-            if isinstance(parsed, dict) and str(parsed.get("parse_run_id") or "") == parse_run_id:
-                document_ir = parsed
+            document_ir = dict(load_document_ir(conn, parse_run_id).get("document_ir") or {})
+        except DocumentIrRepositoryError:
+            # Compatibility for distillation runs created before the canonical
+            # repository contract. New canonical callers pass their already
+            # hash-verified IR above and never depend on this legacy pointer.
+            parse_row = fetch_one(
+                conn,
+                "SELECT artifact_paths_json FROM document_parse_runs WHERE parse_run_id=%s",
+                (parse_run_id,),
+            ) or {}
+            document_ir = {}
+            paths = loads_json(parse_row.get("artifact_paths_json"), {})
+            relative_path = str(paths.get("document_ir") or "").strip() if isinstance(paths, dict) else ""
+            if relative_path:
+                repo_root = Path(__file__).resolve().parents[3]
+                candidate = (repo_root / relative_path).resolve()
+                try:
+                    candidate.relative_to(repo_root)
+                except ValueError as exc:
+                    raise DocumentParseOrchestratorError("document_ir_path_invalid") from exc
+                if candidate.is_file():
+                    try:
+                        parsed = json.loads(candidate.read_text(encoding="utf-8"))
+                    except (OSError, ValueError) as exc:
+                        raise DocumentParseOrchestratorError("document_ir_unreadable") from exc
+                    if isinstance(parsed, dict) and str(parsed.get("parse_run_id") or "") == parse_run_id:
+                        document_ir = parsed
     ir_table = next(
         (value for value in document_ir.get("tables") or [] if str(value.get("table_id") or "") == table_id),
         {},
@@ -614,7 +694,7 @@ def load_document_table_preview(
     db_cells = fetch_all(
         conn,
         """SELECT row_id,cell_id,page_no,row_index,column_index,rowspan,colspan,is_header,
-                  header_path_json,text_hash,locator
+                  header_path_json,text_hash,cell_value_state,locator
            FROM document_table_cells
            WHERE parse_run_id=%s AND table_id=%s
            ORDER BY row_index,column_index,cell_id""",
@@ -633,6 +713,17 @@ def load_document_table_preview(
         "footnote": loads_json(table.get("footnote_json"), []),
         "headers": ir_table.get("header_rows") or loads_json(table.get("header_rows_json"), []),
         "structure_status": table.get("structure_status"),
+        # The immutable IR is the canonical owner of the table shape.  Legacy
+        # projections can have null dimensions even though the active IR still
+        # records the detected grid.  Prefer the IR so the UI can render every
+        # missing legacy slot explicitly as unknown instead of showing an empty
+        # table that looks like a successful expansion.
+        "row_count": ir_table.get("row_count") if ir_table.get("row_count") is not None else table.get("row_count"),
+        "column_count": ir_table.get("column_count") if ir_table.get("column_count") is not None else table.get("column_count"),
+        "matrix_status": ir_table.get("matrix_status") or table.get("matrix_status"),
+        "slot_map_hash": ir_table.get("slot_map_hash") or table.get("slot_map_hash"),
+        "slot_map": ir_table.get("slot_map") or [],
+        "slot_map_unknown_reasons": ir_table.get("slot_map_unknown_reasons") or [],
         "cells": [
             {
                 "row_id": row.get("row_id"),
@@ -643,6 +734,7 @@ def load_document_table_preview(
                 "colspan": row.get("colspan"),
                 "is_header": bool(row.get("is_header")),
                 "header_path": loads_json(row.get("header_path_json"), []),
+                "cell_value_state": row.get("cell_value_state"),
                 "text": text_by_cell.get(str(row.get("cell_id") or ""), ""),
             }
             for row in db_cells

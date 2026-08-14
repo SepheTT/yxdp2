@@ -179,14 +179,24 @@ def _node_table_ids(packet: dict[str, Any], structure: dict[str, Any]) -> dict[s
 def _table_statuses(conn: Any, parse_run_id: str) -> dict[str, str]:
     rows = fetch_all(
         conn,
-        "SELECT table_id,structure_status FROM document_tables WHERE parse_run_id=%s",
+        "SELECT table_id,structure_status,matrix_status FROM document_tables WHERE parse_run_id=%s",
         (parse_run_id,),
     )
-    return {
-        str(row.get("table_id") or ""): str(row.get("structure_status") or "")
-        for row in rows
-        if str(row.get("table_id") or "")
-    }
+    statuses: dict[str, str] = {}
+    for row in rows:
+        table_id = str(row.get("table_id") or "")
+        if not table_id:
+            continue
+        # Rows returned by older unit fakes do not have the additive column;
+        # preserve their pre-v3 behavior. A real legacy DB row has the key with
+        # NULL and therefore remains untrusted until a matrix-safe rebuild.
+        if "matrix_status" not in row:
+            statuses[table_id] = str(row.get("structure_status") or "")
+        elif str(row.get("structure_status") or "") == "structured" and str(row.get("matrix_status") or "") == "matrix_safe":
+            statuses[table_id] = "structured"
+        else:
+            statuses[table_id] = str(row.get("matrix_status") or "untrusted")
+    return statuses
 
 
 def _hit_source_identity(hit: dict[str, Any]) -> tuple[str, str]:

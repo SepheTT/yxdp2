@@ -183,7 +183,8 @@ class RuntimeGroundedSourceTests(unittest.TestCase):
         units = build_document_ir_source_units(document_ir)
         self.assertEqual(
             [unit.locator.structural_path for unit in units],
-            ["/blocks/0", "/table_cells/0"],
+            ["/blocks/0"],
+            "legacy isolated cells are not relation-safe extraction units",
         )
         for unit in units:
             unit.locator.file_id = self.file_id
@@ -197,6 +198,71 @@ class RuntimeGroundedSourceTests(unittest.TestCase):
             units=units,
         )
         self.assertTrue(all(unit.locator.runtime_source_key for unit in persisted))
+
+    def test_matrix_and_accepted_graph_are_composite_source_units(self) -> None:
+        document_ir = {
+            "source_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "ir_hash": "sha256:" + "c" * 64,
+            "page_semantics": "physical_page",
+            "blocks": [],
+            "table_cells": [],
+            "tables": [{
+                "table_id": "table-1",
+                "page_no": 2,
+                "caption": ["表1 用药范围"],
+                "footnote": ["空白仅表示未标示"],
+                "matrix_status": "matrix_safe",
+                "slot_map_hash": "sha256:slots",
+                "slot_map": [
+                    {"slot_id": "s11", "row_index": 1, "column_index": 1, "cell_value_state": "source_value", "text": "药物", "origin_cell_id": "c11"},
+                    {"slot_id": "s12", "row_index": 1, "column_index": 2, "cell_value_state": "source_value", "text": "适应证", "origin_cell_id": "c12"},
+                    {"slot_id": "s21", "row_index": 2, "column_index": 1, "cell_value_state": "source_value", "text": "奥美拉唑", "origin_cell_id": "c21"},
+                    {"slot_id": "s22", "row_index": 2, "column_index": 2, "cell_value_state": "source_blank", "text": "", "origin_cell_id": "c22"},
+                ],
+            }],
+            "figures": [{
+                "figure_id": "figure-1",
+                "page_no": 9,
+                "graph_extraction_status": "structured",
+                "graph_hash": "sha256:graph",
+            }],
+            "figure_nodes": [
+                {"figure_id": "figure-1", "node_id": "n1", "text": "量表评估"},
+                {"figure_id": "figure-1", "node_id": "n2", "text": "客观检查"},
+            ],
+            "figure_edges": [{
+                "figure_id": "figure-1", "edge_id": "e1", "from_node_id": "n1", "to_node_id": "n2", "condition_label": "阳性",
+            }],
+        }
+        units = build_document_ir_source_units(
+            document_ir,
+            structure_reviews={"figure-1": {"decision": "accepted", "graph_hash": "sha256:graph"}},
+        )
+        by_space = {unit.locator.locator_space: unit for unit in units}
+        self.assertIn("document_ir_table_matrix", by_space)
+        self.assertIn("[源表为空/未标示]", by_space["document_ir_table_matrix"].text)
+        self.assertIn("document_ir_flow_graph", by_space)
+        self.assertIn("量表评估 --[阳性]--> 客观检查", by_space["document_ir_flow_graph"].text)
+
+    def test_table_rows_and_cells_cannot_bypass_matrix_contract(self) -> None:
+        document_ir = {
+            "source_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "ir_hash": "sha256:" + "d" * 64,
+            "page_semantics": "physical_page",
+            "blocks": [{
+                "block_id": "table-row-1", "block_kind": "table_row",
+                "text": "奥美拉唑 | GERD | +", "page_no": 2,
+            }],
+            "table_cells": [{
+                "cell_id": "cell-1", "text": "+", "page_no": 2,
+            }],
+            "tables": [{
+                "table_id": "table-1", "matrix_status": "untrusted", "slot_map": [],
+            }],
+        }
+        self.assertEqual([], build_document_ir_source_units(document_ir))
 
     def test_empty_file_hash_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "runtime_source_file_sha256_invalid"):

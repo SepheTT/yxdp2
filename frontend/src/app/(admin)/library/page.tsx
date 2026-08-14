@@ -21,7 +21,7 @@ import { StorageIntegrityManagerDialog } from "@/components/library/StorageInteg
 import UploadDialog from "@/components/library/UploadDialog";
 import { LibraryDocumentOrganizationDialog } from "@/components/document-distillation/LibraryDocumentOrganizationDialog";
 import { LibraryManagementMenu } from "./LibraryManagementMenu";
-import type { LibraryFile, LibraryFileCategory } from "@/lib/api";
+import type { LibraryDocumentProjection, LibraryFile, LibraryFileCategory } from "@/lib/api";
 import {
   ApiRequestError,
   createCurrentDocumentChatSession,
@@ -68,6 +68,8 @@ export default function LibraryPage() {
   );
   const [selectedFolderOwner, setSelectedFolderOwner] = useState<string | undefined>(undefined);
   const [selectedFile, setSelectedFileState] = useState<LibraryFile | null>(null);
+  const [selectedDocumentProjection, setSelectedDocumentProjection] = useState<LibraryDocumentProjection | null>(null);
+  const [selectedProjectionState, setSelectedProjectionState] = useState({ loading: false, failed: false });
   const [refreshKey, setRefreshKey] = useState(0);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [duplicateManagerOpen, setDuplicateManagerOpen] = useState(false);
@@ -103,6 +105,8 @@ export default function LibraryPage() {
   const selectFile = useCallback((next: LibraryFile | null) => {
     selectedFileIdRef.current = next?.file_id ?? null;
     setSelectedFileState(next);
+    setSelectedDocumentProjection(null);
+    setSelectedProjectionState({ loading: false, failed: false });
   }, []);
   // Unfinished-task counts, delivered by the *same* projection response the file
   // table already requested. A second workbench scan per page load was the price
@@ -403,6 +407,9 @@ export default function LibraryPage() {
       onAskDocument={handleAskDocument}
       onOrganizeByTarget={handleOrganizeByTarget}
       askDocumentBusy={openingChat}
+      documentKnowledgeProjection={selectedDocumentProjection}
+      documentKnowledgeProjectionLoading={selectedProjectionState.loading}
+      documentKnowledgeProjectionFailed={selectedProjectionState.failed}
     />
   ) : (
     <div className="file-detail-empty">
@@ -528,6 +535,10 @@ export default function LibraryPage() {
               refreshKey={refreshKey}
               enableDocumentKnowledgeProjection={!!isAdmin}
               onDocumentTaskActivity={setTaskActivity}
+              onSelectedDocumentProjection={(projection, state) => {
+                setSelectedDocumentProjection(projection);
+                setSelectedProjectionState(state);
+              }}
             />
           </main>
 

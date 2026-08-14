@@ -23,7 +23,7 @@ from app.core.forbidden_models import (
 from app.llm.key_manager import EncryptionKeyMismatch, get_key_manager, key_status_payload
 from app.llm.model_router import default_task_model_map
 
-CAPABILITIES = {"chat", "reasoning"}
+CAPABILITIES = {"chat", "reasoning", "vision"}
 PROVIDER_TYPES = {"openai_compatible"}
 STATUSES = {"enabled", "disabled", "archived"}
 RESOLVED_CACHE_MAXSIZE = 256

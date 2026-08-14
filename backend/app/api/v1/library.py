@@ -20,7 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, get_user_id, get_current_user, require_role, get_is_admin
@@ -80,6 +80,14 @@ from app.services.library_file_service import (
 )
 from app.services.document_knowledge_availability_service import (
     resolve_document_knowledge_availability,
+)
+from app.services.document_parsed_content_service import (
+    ParsedContentError,
+    get_figure_content,
+    get_table_content,
+    list_parsed_content,
+    render_figure_asset,
+    review_figure_structure,
 )
 from app.services.library_folder_service import (
     create_folder,
@@ -966,6 +974,10 @@ def _raise_artifact_http_error(msg: str) -> None:
     raise HTTPException(status_code=400, detail=msg)
 
 
+def _raise_parsed_content_http_error(exc: ParsedContentError) -> None:
+    raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+
+
 @router.get("/files/saved-artifacts")
 def get_saved_artifacts(
     run_id: str = Query(...),
@@ -982,6 +994,126 @@ def get_saved_artifacts(
     except ValueError as e:
         _raise_artifact_http_error(str(e))
     return ok(result)
+
+
+# These routes intentionally appear before the generic ``/files/{file_id}``
+# route.  They are the single user-facing parsed-content entry point for both
+# canonical Document IR files and legacy generic KB projections.
+@router.get("/files/{file_id}/parsed-content")
+def get_parsed_content(
+    file_id: str,
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    kind: str = Query(default="all"),
+    page_no: int | None = Query(default=None, ge=1),
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        return ok(list_parsed_content(conn, row, cursor=cursor, limit=limit, kind=kind, page_no=page_no))
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.get("/files/{file_id}/parsed-content/tables/{table_id}")
+def get_parsed_table(
+    file_id: str,
+    table_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        return ok(get_table_content(conn, row, table_id))
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.get("/files/{file_id}/parsed-content/figures/{figure_id}")
+def get_parsed_figure(
+    file_id: str,
+    figure_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        return ok(get_figure_content(conn, row, figure_id))
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+class FigureStructureReviewBody(BaseModel):
+    expected_parse_run_id: str = Field(min_length=1)
+    expected_graph_hash: str = Field(min_length=1)
+    decision: str = Field(pattern="^(accepted|rejected)$")
+    reason: Optional[str] = Field(default=None, max_length=2000)
+
+
+@router.post("/files/{file_id}/parsed-content/figures/{figure_id}/structure-review")
+def post_parsed_figure_structure_review(
+    file_id: str,
+    figure_id: str,
+    body: FigureStructureReviewBody,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=current_user.user_id, is_admin=True)
+        if str(row.get("owner_user_id") or "") != str(current_user.user_id or ""):
+            raise HTTPException(status_code=403, detail="STRUCTURE_REVIEW_FORBIDDEN")
+        figure = review_figure_structure(
+            conn,
+            row,
+            figure_id=figure_id,
+            expected_parse_run_id=body.expected_parse_run_id,
+            expected_graph_hash=body.expected_graph_hash,
+            decision=body.decision,
+            reason=body.reason,
+            reviewer_user_id=current_user.user_id,
+        )
+        return ok(figure)
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.get("/files/{file_id}/parsed-content/figures/{figure_id}/asset")
+def get_parsed_figure_asset(
+    file_id: str,
+    figure_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    """Render a deterministic, authenticated PDF crop for this exact figure."""
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        figure = get_figure_content(conn, row, figure_id)
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+    try:
+        payload, asset_hash = render_figure_asset(row, figure)
+    except ParsedContentError as exc:
+        _raise_parsed_content_http_error(exc)
+    return Response(
+        content=payload,
+        media_type="image/png",
+        headers={"Cache-Control": "private, no-store", "X-Asset-SHA256": asset_hash},
+    )
 
 
 @router.get("/files/{file_id}")
@@ -1011,6 +1143,12 @@ def get_file(
                 "block_count": int(metrics.get("block_count") or 0),
                 "table_count": int(metrics.get("table_count") or 0),
                 "table_cell_count": int(metrics.get("table_cell_count") or 0),
+                "matrix_safe_table_count": int(metrics.get("matrix_safe_table_count") or 0),
+                "limited_table_count": int(metrics.get("limited_table_count") or 0),
+                "untrusted_table_count": int(metrics.get("untrusted_table_count") or 0),
+                "figure_count": int(metrics.get("figure_count") or 0),
+                "structured_figure_count": int(metrics.get("structured_figure_count") or 0),
+                "figure_needs_review_count": int(metrics.get("figure_needs_review_count") or 0),
                 "warning_count": len(item.get("ingest_warning_codes") or []),
             }
         except Exception as exc:  # noqa: BLE001 - detail stays usable; structure status fails closed
@@ -1021,6 +1159,12 @@ def get_file(
                 "block_count": 0,
                 "table_count": 0,
                 "table_cell_count": 0,
+                "matrix_safe_table_count": 0,
+                "limited_table_count": 0,
+                "untrusted_table_count": 0,
+                "figure_count": 0,
+                "structured_figure_count": 0,
+                "figure_needs_review_count": 0,
                 "warning_count": len(item.get("ingest_warning_codes") or []),
             }
     # The detail response hydrates over the list row on the client, so omitting

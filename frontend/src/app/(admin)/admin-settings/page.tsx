@@ -143,7 +143,7 @@ export default function AdminSettingsPage() {
   const [routeForm, setRouteForm] = useState({
     task_name: "extract_patient_facts",
     model_id: "",
-    capability: "chat" as "chat" | "reasoning",
+    capability: "chat" as "chat" | "reasoning" | "vision",
   });
   const [webSearchForm, setWebSearchForm] = useState({
     enabled: false,
@@ -1301,7 +1301,7 @@ export default function AdminSettingsPage() {
                     onChange={(event) => setModelForm((prev) => ({ ...prev, model_name: event.target.value }))}
                   />
                   <Input
-                    placeholder="chat,reasoning"
+                    placeholder="chat,reasoning,vision"
                     value={modelForm.capabilities}
                     onChange={(event) => setModelForm((prev) => ({ ...prev, capabilities: event.target.value }))}
                   />
@@ -1399,7 +1399,7 @@ export default function AdminSettingsPage() {
                 </div>
               )}
 
-              <div className="grid gap-3 lg:grid-cols-[minmax(180px,1fr)_minmax(220px,1.4fr)_auto]">
+              <div className="grid gap-3 lg:grid-cols-[minmax(180px,1fr)_minmax(130px,0.7fr)_minmax(220px,1.4fr)_auto]">
                 <label className="space-y-1.5">
                   <span className="text-xs font-medium text-muted-foreground">任务名称</span>
                   <Input
@@ -1407,6 +1407,21 @@ export default function AdminSettingsPage() {
                     value={routeForm.task_name}
                     onChange={(event) => setRouteForm((prev) => ({ ...prev, task_name: event.target.value }))}
                   />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">能力类型</span>
+                  <select
+                    className="h-[40px] w-full rounded-sm border border-input bg-surface-raised px-3 text-sm"
+                    value={routeForm.capability}
+                    onChange={(event) => setRouteForm((prev) => ({
+                      ...prev,
+                      capability: event.target.value as "chat" | "reasoning" | "vision",
+                    }))}
+                  >
+                    <option value="chat">对话</option>
+                    <option value="reasoning">推理</option>
+                    <option value="vision">视觉</option>
+                  </select>
                 </label>
                 <label className="space-y-1.5">
                   <span className="text-xs font-medium text-muted-foreground">指定模型</span>
@@ -1443,7 +1458,7 @@ export default function AdminSettingsPage() {
                           <div className="min-w-0">
                             <div className="truncate font-medium">{route.task_name}</div>
                             <div className="mt-1 text-xs text-muted-foreground">
-                              {route.capability === "reasoning" ? "推理任务" : "对话任务"}
+                              {route.capability === "reasoning" ? "推理任务" : route.capability === "vision" ? "视觉任务" : "对话任务"}
                               {route.is_bootstrap ? " · 内置" : ""}
                             </div>
                           </div>

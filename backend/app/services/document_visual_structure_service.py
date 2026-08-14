@@ -1,0 +1,441 @@
+"""Fail-closed visual graph extraction for canonical Document IR figures.
+
+The module is dormant by default. It requires both an explicit transmission
+policy and an exact `vision` task route; it never inherits OCR or chat-model
+authorization and never has a mock/default-model fallback.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import unicodedata
+from typing import Any, Literal
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.core.config import Settings, get_settings
+from app.llm.client import LLMClient
+from app.services.document_distillation_scope import canonical_hash
+from app.services.document_parsed_content_service import render_pdf_figure_crop
+from app.services.document_structure_contract import (
+    GRAPH_NEEDS_REVIEW,
+    GRAPH_PARSE_FAILED,
+    GRAPH_STRUCTURED,
+    GRAPH_UNREVIEWED,
+    GRAPH_UNSUPPORTED,
+    validate_figure_graph,
+)
+from app.services.llm_registry_service import (
+    ProviderNotConfigured,
+    ResolvedProvider,
+    resolve_provider_for_exact_task_route,
+)
+
+
+VISUAL_STRUCTURE_TASK = "document_visual_structure_extract_v1"
+VISUAL_STRUCTURE_CONTRACT = "document_visual_structure/v1"
+VISUAL_STRUCTURE_SHADOW_SCHEMA = "document_visual_structure_shadow/v1"
+_NODE_KINDS = {"start", "process", "decision", "terminal", "annotation", "unknown"}
+
+
+class VisualStructureError(RuntimeError):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+class VisualNodeCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    node_key: str = Field(min_length=1, max_length=128)
+    node_kind: Literal["start", "process", "decision", "terminal", "annotation", "unknown"]
+    text: str = Field(min_length=1, max_length=1000)
+    bbox: list[float] = Field(min_length=4, max_length=4)
+
+    @field_validator("bbox")
+    @classmethod
+    def validate_bbox(cls, value: list[float]) -> list[float]:
+        if any(number < 0 or number > 1000 for number in value) or value[0] >= value[2] or value[1] >= value[3]:
+            raise ValueError("visual_bbox_invalid")
+        return value
+
+
+class VisualEdgeCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_node_key: str = Field(min_length=1, max_length=128)
+    to_node_key: str = Field(min_length=1, max_length=128)
+    condition_label: str = Field(default="", max_length=500)
+    source_bbox: list[float] | None = Field(default=None, min_length=4, max_length=4)
+
+    @field_validator("source_bbox")
+    @classmethod
+    def validate_source_bbox(cls, value: list[float] | None) -> list[float] | None:
+        if value is None:
+            return None
+        if any(number < 0 or number > 1000 for number in value) or value[0] >= value[2] or value[1] >= value[3]:
+            raise ValueError("visual_bbox_invalid")
+        return value
+
+
+class VisualStructureCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    contract_version: Literal[VISUAL_STRUCTURE_CONTRACT]
+    figure_kind: Literal["flowchart", "chart", "image", "other"]
+    nodes: list[VisualNodeCandidate] = Field(default_factory=list, max_length=200)
+    edges: list[VisualEdgeCandidate] = Field(default_factory=list, max_length=400)
+    needs_human_review: bool = False
+    ambiguities: list[str] = Field(default_factory=list, max_length=100)
+
+
+def _stable_id(prefix: str, value: Any) -> str:
+    return prefix + "_" + hashlib.sha256(canonical_hash(value).encode("utf-8")).hexdigest()[:24]
+
+
+def _is_loopback_api_base(value: str) -> bool:
+    host = (urlsplit(str(value or "")).hostname or "").strip().lower()
+    return host in {"127.0.0.1", "localhost", "::1"}
+
+
+def _resolve_visual_route(conn: Any, settings: Settings) -> ResolvedProvider:
+    policy = str(settings.knowledge_document_visual_policy or "disabled")
+    if policy == "disabled":
+        raise VisualStructureError("visual_policy_disabled")
+    try:
+        resolved = resolve_provider_for_exact_task_route(
+            conn,
+            task_name=VISUAL_STRUCTURE_TASK,
+            capability="vision",
+        )
+    except ProviderNotConfigured as exc:
+        raise VisualStructureError("visual_exact_route_unavailable") from exc
+    if policy == "local_trusted" and not _is_loopback_api_base(resolved.api_base):
+        raise VisualStructureError("visual_external_transmission_not_authorized")
+    if policy not in {"local_trusted", "external_authorized"}:
+        raise VisualStructureError("visual_policy_invalid")
+    return resolved
+
+
+def _normalize_graph(
+    *,
+    figure: dict[str, Any],
+    candidate: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    figure_id = str(figure.get("figure_id") or "")
+    node_candidates = list(candidate.get("nodes") or [])
+    edge_candidates = list(candidate.get("edges") or [])
+    if str(candidate.get("figure_kind") or "") != "flowchart":
+        raise VisualStructureError("visual_not_flowchart")
+    if not node_candidates or not edge_candidates:
+        raise VisualStructureError("visual_graph_empty")
+    node_keys = [str(node.get("node_key") or "") for node in node_candidates]
+    if not all(node_keys) or len(node_keys) != len(set(node_keys)):
+        raise VisualStructureError("visual_node_keys_invalid")
+    node_id_by_key: dict[str, str] = {}
+    nodes: list[dict[str, Any]] = []
+    for node in node_candidates:
+        text = unicodedata.normalize("NFKC", str(node.get("text") or "")).strip()
+        node_id = _stable_id("fnode", [figure_id, node.get("node_key"), text, node.get("bbox")])
+        node_id_by_key[str(node["node_key"])] = node_id
+        nodes.append(
+            {
+                "figure_id": figure_id,
+                "node_id": node_id,
+                "node_kind": str(node.get("node_kind") or "unknown") if str(node.get("node_kind") or "") in _NODE_KINDS else "unknown",
+                "text": text,
+                "text_hash": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                "bbox": list(node.get("bbox") or []),
+            }
+        )
+    edges: list[dict[str, Any]] = []
+    for edge in edge_candidates:
+        source_key = str(edge.get("from_node_key") or "")
+        target_key = str(edge.get("to_node_key") or "")
+        if source_key not in node_id_by_key or target_key not in node_id_by_key:
+            raise VisualStructureError("visual_edge_node_missing")
+        condition = unicodedata.normalize("NFKC", str(edge.get("condition_label") or "")).strip()
+        edge_id = _stable_id(
+            "fedge",
+            [figure_id, node_id_by_key[source_key], node_id_by_key[target_key], condition, edge.get("source_bbox")],
+        )
+        edges.append(
+            {
+                "figure_id": figure_id,
+                "edge_id": edge_id,
+                "from_node_id": node_id_by_key[source_key],
+                "to_node_id": node_id_by_key[target_key],
+                "condition_label": condition,
+                "label_hash": "sha256:" + hashlib.sha256(condition.encode("utf-8")).hexdigest() if condition else "",
+                "source_bbox": edge.get("source_bbox"),
+            }
+        )
+    validation = validate_figure_graph(figure, nodes, edges)
+    if not validation["valid"]:
+        raise VisualStructureError("visual_graph_validation_failed")
+    ambiguities = [str(value).strip() for value in candidate.get("ambiguities") or [] if str(value).strip()]
+    normalized_texts = [unicodedata.normalize("NFKC", str(node.get("text") or "")).casefold() for node in nodes]
+    if len(normalized_texts) != len(set(normalized_texts)):
+        ambiguities.append("duplicate_node_text")
+    outgoing: dict[str, list[dict[str, Any]]] = {}
+    node_kind_by_id = {str(node["node_id"]): str(node["node_kind"]) for node in nodes}
+    for edge in edges:
+        outgoing.setdefault(str(edge["from_node_id"]), []).append(edge)
+    if any(
+        node_kind_by_id.get(node_id) == "decision"
+        and len(node_edges) >= 2
+        and any(not str(edge.get("condition_label") or "") for edge in node_edges)
+        for node_id, node_edges in outgoing.items()
+    ):
+        ambiguities.append("decision_branch_label_missing")
+    needs_review = bool(candidate.get("needs_human_review")) or bool(ambiguities)
+    return (
+        {
+            "figure_kind": "flowchart",
+            "graph_extraction_status": GRAPH_NEEDS_REVIEW if needs_review else GRAPH_STRUCTURED,
+            "graph_review_status": GRAPH_UNREVIEWED,
+            "graph_hash": validation["graph_hash"],
+            "qa_eligible": False,
+            "ambiguities": sorted(set(ambiguities)),
+        },
+        nodes,
+        edges,
+    )
+
+
+def extract_figure_graph(
+    conn: Any,
+    *,
+    figure: dict[str, Any],
+    image_bytes: bytes,
+    source_document_id: str,
+    parse_run_id: str,
+    settings: Settings | None = None,
+    client: LLMClient | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    settings = settings or get_settings()
+    resolved = _resolve_visual_route(conn, settings)
+    asset_hash = "sha256:" + hashlib.sha256(image_bytes).hexdigest()
+    payload, receipt = (client or LLMClient()).call_structured_multimodal_exact(
+        task_name=VISUAL_STRUCTURE_TASK,
+        context={
+            "source_document_id": source_document_id,
+            "parse_run_id": parse_run_id,
+            "figure_id": figure.get("figure_id"),
+            "page_no": figure.get("page_no"),
+            "bbox": figure.get("bbox"),
+            "bbox_space": figure.get("bbox_space"),
+            "asset_hash": asset_hash,
+        },
+        image_bytes=image_bytes,
+        image_mime_type="image/png",
+        output_model=VisualStructureCandidate,
+        resolved=resolved,
+        source_context={
+            "source_kind": "document_distillation",
+            "source_id": f"{parse_run_id}:{figure.get('figure_id')}",
+            "source_document_id": source_document_id,
+            "parse_run_id": parse_run_id,
+            "figure_id": figure.get("figure_id"),
+            "asset_hash": asset_hash,
+        },
+    )
+    if str(receipt.get("asset_hash") or "") != asset_hash:
+        raise VisualStructureError("visual_asset_hash_mismatch")
+    patch, nodes, edges = _normalize_graph(figure=figure, candidate=payload)
+    patch["asset_hash"] = asset_hash
+    patch["extractor_receipt"] = {
+        "contract_version": VISUAL_STRUCTURE_CONTRACT,
+        "route": VISUAL_STRUCTURE_TASK,
+        "policy": settings.knowledge_document_visual_policy,
+        "activation_mode": settings.knowledge_document_visual_mode,
+        "asset_hash": asset_hash,
+        "model_id": receipt.get("model_id"),
+        "model_name": receipt.get("model_name"),
+        "provider_id": receipt.get("provider_id"),
+        "config_version": receipt.get("config_version"),
+        "prompt_hash": receipt.get("prompt_hash"),
+        "llm_mode": receipt.get("llm_mode"),
+    }
+    return patch, nodes, edges
+
+
+def _extract_visual_structures_into_ir(
+    conn: Any,
+    *,
+    source_path: Any,
+    source_document_id: str,
+    document_ir: dict[str, Any],
+    settings: Settings | None = None,
+    client: LLMClient | None = None,
+) -> dict[str, Any]:
+    """Extract candidates into one private IR copy or the active IR."""
+    settings = settings or get_settings()
+    mode = str(settings.knowledge_document_visual_mode or "off")
+    policy = str(settings.knowledge_document_visual_policy or "disabled")
+    parse_run_id = str(document_ir.get("parse_run_id") or "")
+    nodes = list(document_ir.get("figure_nodes") or [])
+    edges = list(document_ir.get("figure_edges") or [])
+    for figure in document_ir.get("figures") or []:
+        if not isinstance(figure, dict) or str(figure.get("graph_extraction_status") or "") == GRAPH_STRUCTURED:
+            continue
+        try:
+            image_bytes, asset_hash = render_pdf_figure_crop(source_path, figure)
+            patch, figure_nodes, figure_edges = extract_figure_graph(
+                conn,
+                figure=figure,
+                image_bytes=image_bytes,
+                source_document_id=source_document_id,
+                parse_run_id=parse_run_id,
+                settings=settings,
+                client=client,
+            )
+            if str(patch.get("asset_hash") or "") != asset_hash:
+                raise VisualStructureError("visual_asset_hash_mismatch")
+            figure.update(patch)
+            nodes.extend(figure_nodes)
+            edges.extend(figure_edges)
+        except Exception as exc:  # fail closed: a visual sub-stage may never abort canonical parse
+            code = exc.code if isinstance(exc, VisualStructureError) else str(exc) or type(exc).__name__
+            extraction_status = (
+                GRAPH_UNSUPPORTED
+                if code in {
+                    "visual_not_flowchart",
+                    "figure_bbox_missing",
+                    "figure_bbox_space_unsupported",
+                    "figure_page_invalid",
+                    "figure_source_not_pdf",
+                }
+                else GRAPH_PARSE_FAILED
+            )
+            figure.update(
+                {
+                    "graph_extraction_status": extraction_status,
+                    "graph_review_status": GRAPH_UNREVIEWED,
+                    "graph_hash": "",
+                    "qa_eligible": False,
+                    "extractor_receipt": {
+                        "contract_version": VISUAL_STRUCTURE_CONTRACT,
+                        "route": VISUAL_STRUCTURE_TASK,
+                        "policy": policy,
+                        "activation_mode": mode,
+                        "reason": code,
+                    },
+                }
+            )
+    document_ir["figure_nodes"] = nodes
+    document_ir["figure_edges"] = edges
+    metrics = document_ir.get("metrics") if isinstance(document_ir.get("metrics"), dict) else {}
+    figures = [figure for figure in document_ir.get("figures") or [] if isinstance(figure, dict)]
+    metrics.update(
+        {
+            "structured_figure_count": sum(1 for figure in figures if figure.get("graph_extraction_status") == GRAPH_STRUCTURED),
+            "figure_needs_review_count": sum(1 for figure in figures if figure.get("graph_extraction_status") == GRAPH_NEEDS_REVIEW),
+        }
+    )
+    document_ir["metrics"] = metrics
+    base_hash = str(document_ir.get("base_parse_ir_hash") or document_ir.get("ir_hash") or "")
+    document_ir["base_parse_ir_hash"] = base_hash
+    document_ir["ir_hash"] = canonical_hash(
+        {
+            "base_parse_ir_hash": base_hash,
+            "figures": document_ir.get("figures") or [],
+            "figure_nodes": nodes,
+            "figure_edges": edges,
+        }
+    )
+    return document_ir
+
+
+def prepare_document_ir_visual_structures(
+    conn: Any,
+    *,
+    source_path: Any,
+    source_document_id: str,
+    document_ir: dict[str, Any],
+    settings: Settings | None = None,
+    client: LLMClient | None = None,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Return the active IR plus an optional, non-serving shadow artifact.
+
+    ``shadow`` deliberately extracts into a deep copy.  The serving IR and its
+    hash remain byte-for-byte independent from the candidate graph.  ``active``
+    is the only mode that promotes extracted figures/nodes/edges into the IR.
+    """
+    settings = settings or get_settings()
+    mode = str(settings.knowledge_document_visual_mode or "off")
+    policy = str(settings.knowledge_document_visual_policy or "disabled")
+    if mode == "off" or policy == "disabled":
+        return document_ir, None
+    if mode == "shadow":
+        shadow_ir = _extract_visual_structures_into_ir(
+            conn,
+            source_path=source_path,
+            source_document_id=source_document_id,
+            document_ir=copy.deepcopy(document_ir),
+            settings=settings,
+            client=client,
+        )
+        artifact = {
+            "schema_version": VISUAL_STRUCTURE_SHADOW_SCHEMA,
+            "source_document_id": source_document_id,
+            "parse_run_id": str(document_ir.get("parse_run_id") or ""),
+            "base_document_ir_hash": str(document_ir.get("ir_hash") or ""),
+            "figures": shadow_ir.get("figures") or [],
+            "figure_nodes": shadow_ir.get("figure_nodes") or [],
+            "figure_edges": shadow_ir.get("figure_edges") or [],
+            "metrics": {
+                key: value
+                for key, value in (shadow_ir.get("metrics") or {}).items()
+                if key in {"structured_figure_count", "figure_needs_review_count"}
+            },
+        }
+        artifact["artifact_hash"] = canonical_hash(artifact)
+        return document_ir, artifact
+    if mode == "active":
+        return (
+            _extract_visual_structures_into_ir(
+                conn,
+                source_path=source_path,
+                source_document_id=source_document_id,
+                document_ir=document_ir,
+                settings=settings,
+                client=client,
+            ),
+            None,
+        )
+    raise VisualStructureError("visual_mode_invalid")
+
+
+def enrich_document_ir_visual_structures(
+    conn: Any,
+    *,
+    source_path: Any,
+    source_document_id: str,
+    document_ir: dict[str, Any],
+    settings: Settings | None = None,
+    client: LLMClient | None = None,
+) -> dict[str, Any]:
+    """Compatibility wrapper returning only the serving IR."""
+    active_ir, _shadow = prepare_document_ir_visual_structures(
+        conn,
+        source_path=source_path,
+        source_document_id=source_document_id,
+        document_ir=document_ir,
+        settings=settings,
+        client=client,
+    )
+    return active_ir
+
+
+__all__ = [
+    "VISUAL_STRUCTURE_CONTRACT",
+    "VISUAL_STRUCTURE_SHADOW_SCHEMA",
+    "VISUAL_STRUCTURE_TASK",
+    "VisualStructureCandidate",
+    "VisualStructureError",
+    "enrich_document_ir_visual_structures",
+    "extract_figure_graph",
+    "prepare_document_ir_visual_structures",
+]

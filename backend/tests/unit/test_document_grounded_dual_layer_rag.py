@@ -24,6 +24,31 @@ def _rerank(query, documents, *, top_k, text_key, score_key):
 
 
 class DocumentGroundedDualLayerRagTests(unittest.TestCase):
+    def test_prose_scope_excludes_raw_table_candidates_before_answerability(self) -> None:
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_kb_hybrid",
+            return_value=[
+                {"chunk_id": "prose", "paragraph_id": "p:1", "text": "正文证据"},
+                {"chunk_id": "table", "paragraph_id": "table:t1:row:1", "text": "表格行"},
+            ],
+        ), patch(
+            "app.services.document_dual_layer_rag_service.search_document_source_hybrid",
+            return_value=([], {"retrieval_mode": "lexical_only", "semantic_ready": False}),
+        ), patch(
+            "app.services.document_dual_layer_rag_service._hydrate_approved_source_refs"
+        ):
+            candidates, _meta = retrieve_dual_layer_candidates(
+                object(),
+                query="问题",
+                scope={
+                    "ordinary_kb_doc_ids": ["doc-1"],
+                    "exclude_raw_structural_candidates": True,
+                },
+                rerank_fn=_rerank,
+            )
+
+        self.assertEqual(["prose"], [candidate["chunk_id"] for candidate in candidates])
+
     def test_v2_retrieval_budgets_are_configurable(self) -> None:
         from app.core.config import get_settings
 

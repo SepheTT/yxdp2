@@ -387,6 +387,101 @@ def build_document_target_projection(
     }
 
 
+def organization_headline_state(
+    summary: dict[str, Any],
+    *,
+    current_version_id: str | None,
+) -> str:
+    """One server-owned organization headline; a document shell is irrelevant."""
+    if int(summary.get("failed_count") or 0) or int(summary.get("stale_count") or 0):
+        return "needs_attention"
+    if int(summary.get("running_count") or 0):
+        return "running"
+    if int(summary.get("prepared_count") or 0):
+        return "prepared"
+    if int(summary.get("review_pending_count") or 0):
+        return "review_pending"
+    current = str(current_version_id or "").strip() or None
+    if current and int(summary.get("updated_since_current_count") or 0):
+        return "published_with_updates"
+    if not current and int(summary.get("saved_count") or 0):
+        return "saved"
+    if current:
+        return "published"
+    return "not_started"
+
+
+def _batch_structure_limitations(conn: Any, parse_run_ids: list[str]) -> dict[str, list[str]]:
+    """Read structural capability in three bounded queries for the whole page."""
+    run_ids = [str(value) for value in dict.fromkeys(parse_run_ids) if str(value)]
+    limitations: dict[str, set[str]] = {run_id: set() for run_id in run_ids}
+    if not run_ids:
+        return {}
+    try:
+        table_rows = fetch_all(
+            conn,
+            """SELECT parse_run_id,matrix_status,COUNT(*) AS table_count
+                 FROM document_tables
+                WHERE parse_run_id = ANY(%s)
+                GROUP BY parse_run_id,matrix_status""",
+            (run_ids,),
+        )
+        figure_rows = fetch_all(
+            conn,
+            """SELECT parse_run_id,figure_id,graph_extraction_status,graph_hash
+                 FROM document_figures
+                WHERE parse_run_id = ANY(%s)""",
+            (run_ids,),
+        )
+        visual_rows = fetch_all(
+            conn,
+            """SELECT parse_run_id,COUNT(*) AS visual_count
+                 FROM document_blocks
+                WHERE parse_run_id = ANY(%s)
+                  AND LOWER(COALESCE(block_kind,'')) = ANY(%s)
+                GROUP BY parse_run_id""",
+            (run_ids, ["figure", "image", "chart", "flowchart", "diagram"]),
+        )
+        review_rows = fetch_all(
+            conn,
+            """SELECT review_id,parse_run_id,figure_id,graph_hash,decision,reviewed_at
+                 FROM document_figure_structure_reviews
+                WHERE parse_run_id = ANY(%s)
+                ORDER BY reviewed_at DESC,review_id DESC""",
+            (run_ids,),
+        )
+    except Exception:  # noqa: BLE001 - an unreadable capability projection is never "fully available"
+        return {run_id: ["structure_capabilities_unknown"] for run_id in run_ids}
+    for row in table_rows:
+        run_id = str(row.get("parse_run_id") or "")
+        if str(row.get("matrix_status") or "") != "matrix_safe":
+            limitations.setdefault(run_id, set()).add("table_structure_untrusted")
+    latest_reviews: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in review_rows:
+        key = (str(row.get("parse_run_id") or ""), str(row.get("figure_id") or ""))
+        if key not in latest_reviews:
+            latest_reviews[key] = dict(row)
+    figure_count: dict[str, int] = {}
+    for row in figure_rows:
+        run_id = str(row.get("parse_run_id") or "")
+        figure_id = str(row.get("figure_id") or "")
+        graph_hash = str(row.get("graph_hash") or "")
+        figure_count[run_id] = figure_count.get(run_id, 0) + 1
+        review = latest_reviews.get((run_id, figure_id)) or {}
+        if (
+            str(row.get("graph_extraction_status") or "") != "structured"
+            or not graph_hash
+            or str(review.get("decision") or "") != "accepted"
+            or str(review.get("graph_hash") or "") != graph_hash
+        ):
+            limitations.setdefault(run_id, set()).add("figure_structure_unavailable")
+    for row in visual_rows:
+        run_id = str(row.get("parse_run_id") or "")
+        if int(row.get("visual_count") or 0) > int(figure_count.get(run_id) or 0):
+            limitations.setdefault(run_id, set()).add("figure_structure_unavailable")
+    return {run_id: sorted(values) for run_id, values in limitations.items()}
+
+
 QUEUE_TAB_RUNNING = "running"
 QUEUE_TAB_REVIEW = "review"
 QUEUE_TAB_ATTENTION = "attention"
@@ -564,7 +659,12 @@ def _document_snapshot(
             }
         )
 
-    return {"tasks": tasks, "target_summary": projection["target_summary"]}
+    return {
+        "tasks": tasks,
+        "target_summary": projection["target_summary"],
+        "availability_state": availability_state,
+        "availability_reason": availability_reason,
+    }
 
 
 def _workspace_snapshot(
@@ -592,10 +692,12 @@ def _workspace_snapshot(
 
     documents = fetch_all(
         conn,
-        """SELECT document_id, title, source_authority, created_at, updated_at
-             FROM distilled_documents
-            WHERE status='active'
-            ORDER BY updated_at DESC, document_id""",
+        """SELECT d.document_id,d.title,d.source_authority,d.current_version_id,
+                  d.source_document_id,d.created_at,d.updated_at,k.active_parse_run_id
+             FROM distilled_documents d
+             LEFT JOIN kb_documents k ON k.doc_id=d.source_document_id
+            WHERE d.status='active'
+            ORDER BY d.updated_at DESC,d.document_id""",
     )
     results_by_document = list_all_target_results(conn)
     requested = [str(value) for value in dict.fromkeys(projection_document_ids or [])]
@@ -604,6 +706,10 @@ def _workspace_snapshot(
     # here would be an N+1 hidden behind a table render.
     merge_refs_by_document = (
         current_version_merge_refs_by_document(conn, requested) if requested else {}
+    )
+    limitations_by_run = _batch_structure_limitations(
+        conn,
+        [str(row.get("active_parse_run_id") or "") for row in documents if str(row.get("document_id") or "") in requested_set],
     )
 
     tasks: list[dict[str, Any]] = []
@@ -626,15 +732,50 @@ def _workspace_snapshot(
                 "target_summary": None,
                 "source_task": None,
                 "latest_target_task": None,
+                "source_qa": None,
+                "organization": None,
                 "projection_state": PROJECTION_STATE_UNAVAILABLE,
             }
             continue
         tasks.extend(snapshot["tasks"])
         if wanted:
+            target_summary = snapshot["target_summary"]
+            parse_run_id = str(document.get("active_parse_run_id") or "") or None
+            structural_limitations = (
+                limitations_by_run.get(str(parse_run_id), [])
+                if parse_run_id
+                else ["structure_capabilities_unknown"]
+            )
+            availability_state = str(snapshot.get("availability_state") or "failed")
+            source_state = (
+                "available_with_limits"
+                if availability_state == "available" and structural_limitations
+                else "available"
+                if availability_state == "available"
+                else "processing"
+                if availability_state == "building"
+                else "failed"
+            )
             projections[document_id] = {
-                "target_summary": snapshot["target_summary"],
+                "target_summary": target_summary,
                 "source_task": _source_task_of(snapshot["tasks"]),
                 "latest_target_task": _latest_target_task_of(snapshot["tasks"]),
+                "source_qa": {
+                    "state": source_state,
+                    "document_id": document_id,
+                    "source_document_id": document.get("source_document_id"),
+                    "parse_run_id": parse_run_id,
+                    "limitations": structural_limitations,
+                    "reason": snapshot.get("availability_reason"),
+                },
+                "organization": {
+                    "headline_state": organization_headline_state(
+                        target_summary,
+                        current_version_id=document.get("current_version_id"),
+                    ),
+                    "target_summary": target_summary,
+                    "current_version_id": document.get("current_version_id"),
+                },
                 "projection_state": PROJECTION_STATE_READY,
             }
 
@@ -1200,9 +1341,19 @@ def _exact_document_bindings(
 ) -> dict[str, dict[str, Any]]:
     """Document ids that this exact ``file_id`` is bound to, with their evidence.
 
-    Two sources count, and both are needed: a parse row only appears once the
-    document has actually been parsed, so the run manifest is the *only*
-    evidence during the initial-intake and queued-new-version window.
+    Three sources count during the migration window:
+
+    * a legacy parse row or run manifest whose ``document_id`` names the
+      workbench document;
+    * a canonical ``distilled_documents.source_document_id`` pointing at the
+      KB document whose ``source_file_id`` is this exact file; and
+    * the canonical parse row itself, which deliberately leaves the legacy
+      ``document_id`` column empty.
+
+    The canonical document link is the durable binding. A parse row only appears
+    once the document has actually been parsed, so the run manifest is still the
+    *only* evidence during the legacy initial-intake and queued-new-version
+    window.
 
     ``targeted_derivation`` runs are excluded because they are derivation work
     over an already-established source, not a source binding. Manifests written
@@ -1213,6 +1364,25 @@ def _exact_document_bindings(
     for row in fetch_all(
         conn,
         "SELECT DISTINCT document_id FROM document_parse_runs WHERE source_file_id=%s",
+        (file_id,),
+    ):
+        document_id = str(row.get("document_id") or "")
+        if document_id:
+            bindings.setdefault(document_id, {"document_id": document_id, "run": None})
+
+    # Canonical ingest stores the source ownership on the KB document and the
+    # workbench document points to it through ``source_document_id``. Its parse
+    # row intentionally has no legacy ``document_id``, so the legacy query above
+    # cannot discover this exact file→workbench binding. Resolve through the
+    # canonical KB document instead of falling back to a content-hash candidate.
+    for row in fetch_all(
+        conn,
+        """SELECT DISTINCT d.document_id
+             FROM distilled_documents d
+             JOIN kb_documents k ON k.doc_id = d.source_document_id
+            WHERE d.status = 'active'
+              AND k.source_file_id = %s
+              AND NULLIF(BTRIM(COALESCE(d.source_document_id, '')), '') IS NOT NULL""",
         (file_id,),
     ):
         document_id = str(row.get("document_id") or "")
