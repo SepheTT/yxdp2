@@ -712,8 +712,6 @@ agent_sessions
 agent_entries
 agent_registers
 agent_usage_ledger
-agent_branch_entries          # rebuildable branch index
-agent_branch_meta             # rebuildable branch index
 agent_session_stats
 agent_writer_leases
 agent_operation_index         # rebuildable run_id/operation_id lookup projection
@@ -724,9 +722,10 @@ agent_events                  # durable delivery projection, not safety truth
 
 - `agent_entries` 与 `agent_usage_ledger` write-once，id 为 UUIDv7 且共享 session-wide id namespace；重复 id 是 corruption。
 - `agent_registers(session_id, namespace, key)` 是唯一 mutable truth，value 通过 upstream `RegisterValues` runtime schema；set 覆盖、delete 真删除，不保留 register history/tombstone。
-- 每次 `Storage.commit(Transaction)` 在一个 PostgreSQL transaction 内完成 entry inserts、usage inserts、register set/delete、单调 seq 分配、branch/stats/index projections 与 writer fence 校验；失败 all-or-none。seq 严格递增但允许 gaps。
+- `agent_entries.parent_id` 是 branch 结构的 canonical truth；分支读取使用 PostgreSQL recursive CTE 沿父链解析。禁止为每个 leaf 持久化祖先传递闭包，线性 N-entry session 只能保存 N 条 entry。
+- 每次 `Storage.commit(Transaction)` 在一个 PostgreSQL transaction 内完成 entry inserts、usage inserts、register set/delete、单调 seq 分配、stats/index projections 与 writer fence 校验；失败 all-or-none。seq 严格递增但允许 gaps。
 - `op.meta` 写一次，`op.state` 是完整 current program counter；恢复只做 `lane.* + op.meta/op.state` 和它们直接引用对象的 bounded point lookup，不折叠事件或查询 projection 推断位置。
-- `agent_branch_entries/agent_branch_meta/agent_session_stats/agent_operation_index` 是同事务维护的可重建投影，不具有授权或恢复权威。
+- `agent_session_stats/agent_operation_index` 是同事务维护的可重建投影，不具有授权或恢复权威；branch 不是 projection，而是从 canonical entries 派生的查询视图。
 - V1 PostgreSQL 不实现 Part 6 partition retention；new sessions 只接受当前 storageVersion，R11 migrate-on-open 属 Later。
 - writer lease/fence 仍按 §6.4；每个 commit 在数据库事务内验证 owner/fence/expiry，旧 owner 不能写。
 - 一个 Harness `Storage` instance 逻辑上只服务一个 Session，但不得长期占用一个 PostgreSQL connection；每次 commit/query 从共享有界 pool 借用并在完成后释放，只有 transaction 生命周期持有连接。20 个 Session 不等于 20 个常驻连接，§14.3 必须以 pool instrumentation 证明这一点。

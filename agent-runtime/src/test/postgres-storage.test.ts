@@ -9,6 +9,7 @@ import type {
 
 import {
   type PostgresProjection,
+  PostgresDataCorruptionError,
   type PostgresSessionMetadata,
   PostgresSessionRepository,
   PostgresWriterLeaseLostError,
@@ -99,8 +100,6 @@ test("migrations are idempotent and create exactly the frozen Node-owned tables"
       ORDER BY table_name
     `, [database.schema]);
     assert.deepEqual(result.rows.map((row) => row.table_name), [
-      "agent_branch_entries",
-      "agent_branch_meta",
       "agent_entries",
       "agent_events",
       "agent_operation_index",
@@ -110,6 +109,13 @@ test("migrations are idempotent and create exactly the frozen Node-owned tables"
       "agent_usage_ledger",
       "agent_writer_leases",
     ]);
+    const indexes = await database.pool.query<{ indexname: string }>(`
+      SELECT indexname
+      FROM pg_indexes
+      WHERE schemaname = $1 AND tablename = 'agent_entries'
+      ORDER BY indexname
+    `, [database.schema]);
+    assert.ok(indexes.rows.some((row) => row.indexname === "agent_entries_parent_idx"));
   } finally {
     await database.cleanup();
   }
@@ -318,7 +324,7 @@ test("unknown namespaces, dangling references, and malformed stored JSON fail cl
   }
 });
 
-test("projection rebuild restores branch, stats, current extension snapshot, and advances cursor epoch", async () => {
+test("projection rebuild restores stats and extension snapshots while branch reads stay canonical", async () => {
   const database = await createPostgresTestDatabase({ projections: [syntheticProjection] });
   try {
     const session = await database.repository.create({ id: "rebuild" });
@@ -361,8 +367,6 @@ test("projection rebuild restores branch, stats, current extension snapshot, and
       `SELECT cursor_epoch FROM "${database.schema}".agent_sessions WHERE session_id = 'rebuild'`,
     );
     await database.pool.query(`
-      DELETE FROM "${database.schema}".agent_branch_entries WHERE session_id = 'rebuild';
-      DELETE FROM "${database.schema}".agent_branch_meta WHERE session_id = 'rebuild';
       DELETE FROM "${database.schema}".agent_session_stats WHERE session_id = 'rebuild';
       DELETE FROM "${database.schema}".agent_operation_index WHERE session_id = 'rebuild';
       DELETE FROM "${database.schema}".agent_events WHERE session_id = 'rebuild';
@@ -380,6 +384,88 @@ test("projection rebuild restores branch, stats, current extension snapshot, and
     `, [epochAfter]);
     assert.deepEqual(projections.rows[0], { operations: "1", events: "1" });
     await reopened.close();
+  } finally {
+    await database.cleanup();
+  }
+});
+
+test("ten-thousand-entry branches stay linear and scan from canonical parents", async () => {
+  const database = await createPostgresTestDatabase();
+  try {
+    const { storage } = await database.repository.createStorage({ id: "long-branch" });
+    await database.pool.query(`
+      INSERT INTO "${database.schema}".agent_entries
+        (session_id, id, seq, parent_id, timestamp_ms, entry_type, custom_type, payload)
+      SELECT
+        'long-branch',
+        'entry-' || index,
+        index + 2,
+        CASE WHEN index = 1 THEN NULL ELSE 'entry-' || (index - 1) END,
+        index,
+        'custom',
+        'long-branch',
+        '{}'::jsonb
+      FROM generate_series(1, 10000) AS generated(index)
+    `);
+    await database.pool.query(
+      `UPDATE "${database.schema}".agent_sessions SET next_seq = 10003 WHERE session_id = 'long-branch'`,
+    );
+
+    const before = await database.pool.query<{ entries: string }>(`
+      SELECT count(*) AS entries
+      FROM "${database.schema}".agent_entries
+      WHERE session_id = 'long-branch'
+    `);
+    assert.equal(before.rows[0]?.entries, "10000");
+    assert.deepEqual(
+      (await storage.scanBranch({ start: "entry-10000", order: "newestFirst", limit: 3 })).map((entry) => entry.id),
+      ["entry-10000", "entry-9999", "entry-9998"],
+    );
+    assert.deepEqual(
+      (await storage.scanBranch({ start: "entry-10000", order: "oldestFirst", limit: 3 })).map((entry) => entry.id),
+      ["entry-1", "entry-2", "entry-3"],
+    );
+
+    await storage.commit({
+      writes: [
+        {
+          kind: "entry",
+          entry: { id: "entry-10001", parentId: "entry-10000", type: "custom", customType: "long-branch" },
+        },
+      ],
+    });
+    const after = await database.pool.query<{ entries: string }>(`
+      SELECT count(*) AS entries
+      FROM "${database.schema}".agent_entries
+      WHERE session_id = 'long-branch'
+    `);
+    assert.equal(after.rows[0]?.entries, "10001");
+    assert.deepEqual(
+      (await storage.scanBranch({ start: "entry-10001", order: "newestFirst", limit: 2 })).map((entry) => entry.id),
+      ["entry-10001", "entry-10000"],
+    );
+  } finally {
+    await database.cleanup();
+  }
+});
+
+test("recursive branch scans fail closed on cyclic or non-monotonic parent chains", async () => {
+  const database = await createPostgresTestDatabase();
+  try {
+    const { storage } = await database.repository.createStorage({ id: "branch-corruption" });
+    await storage.commit({
+      writes: [
+        { kind: "entry", entry: { id: "root", parentId: null, type: "custom", customType: "node" } },
+        { kind: "entry", entry: { id: "child", parentId: "root", type: "custom", customType: "node" } },
+      ],
+    });
+    await database.pool.query(
+      `UPDATE "${database.schema}".agent_entries SET parent_id = 'child' WHERE session_id = 'branch-corruption' AND id = 'root'`,
+    );
+    await assert.rejects(
+      storage.scanBranch({ start: "child", order: "newestFirst" }),
+      PostgresDataCorruptionError,
+    );
   } finally {
     await database.cleanup();
   }

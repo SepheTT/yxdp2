@@ -53,6 +53,10 @@ export async function applyPostgresSessionMigrations(database, options = {}) {
     ON ${schema}.agent_entries (session_id, entry_type, custom_type, seq)
   `);
     await database.query(`
+    CREATE INDEX IF NOT EXISTS agent_entries_parent_idx
+    ON ${schema}.agent_entries (session_id, parent_id)
+  `);
+    await database.query(`
     CREATE TABLE IF NOT EXISTS ${schema}.agent_registers (
       session_id TEXT NOT NULL REFERENCES ${schema}.agent_sessions(session_id) ON DELETE CASCADE,
       namespace TEXT NOT NULL CHECK (namespace IN (
@@ -90,38 +94,6 @@ export async function applyPostgresSessionMigrations(database, options = {}) {
     await database.query(`
     CREATE INDEX IF NOT EXISTS agent_usage_scan_idx
     ON ${schema}.agent_usage_ledger (session_id, seq)
-  `);
-    await database.query(`
-    CREATE TABLE IF NOT EXISTS ${schema}.agent_branch_entries (
-      session_id TEXT NOT NULL REFERENCES ${schema}.agent_sessions(session_id) ON DELETE CASCADE,
-      branch_id TEXT NOT NULL,
-      entry_id TEXT NOT NULL,
-      position INTEGER NOT NULL CHECK (position >= 0),
-      entry_seq BIGINT NOT NULL CHECK (entry_seq > 0),
-      entry_type TEXT NOT NULL,
-      custom_type TEXT NULL,
-      PRIMARY KEY (session_id, branch_id, entry_id),
-      UNIQUE (session_id, branch_id, position),
-      FOREIGN KEY (session_id, entry_id)
-        REFERENCES ${schema}.agent_entries(session_id, id) ON DELETE CASCADE
-    )
-  `);
-    await database.query(`
-    CREATE INDEX IF NOT EXISTS agent_branch_entries_order_idx
-    ON ${schema}.agent_branch_entries (session_id, branch_id, position)
-  `);
-    await database.query(`
-    CREATE TABLE IF NOT EXISTS ${schema}.agent_branch_meta (
-      session_id TEXT NOT NULL REFERENCES ${schema}.agent_sessions(session_id) ON DELETE CASCADE,
-      branch_id TEXT NOT NULL,
-      root_id TEXT NOT NULL,
-      leaf_id TEXT NOT NULL,
-      depth INTEGER NOT NULL CHECK (depth > 0),
-      updated_seq BIGINT NOT NULL CHECK (updated_seq > 0),
-      PRIMARY KEY (session_id, branch_id),
-      FOREIGN KEY (session_id, leaf_id)
-        REFERENCES ${schema}.agent_entries(session_id, id) ON DELETE CASCADE
-    )
   `);
     await database.query(`
     CREATE TABLE IF NOT EXISTS ${schema}.agent_session_stats (

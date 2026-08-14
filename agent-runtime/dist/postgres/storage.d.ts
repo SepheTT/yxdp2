@@ -6,8 +6,6 @@ export interface PostgresTableNames {
     entries: string;
     registers: string;
     usage: string;
-    branchEntries: string;
-    branchMeta: string;
     stats: string;
     leases: string;
     operations: string;

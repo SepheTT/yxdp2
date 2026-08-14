@@ -34,11 +34,12 @@ node dist/server.js
 The PostgreSQL adapter is exported from `src/postgres/index.ts`. Call
 `PostgresSessionRepository.migrate()` before use. Production defaults to the
 `public` schema; tests use a unique, validated schema and drop only that exact
-schema. Canonical entries, registers, and usage writes, branch/stats projections,
-and registered extension projections share one fenced transaction. A renewable
-single-writer lease rejects stale writers after takeover, while the repository
-borrows connections from the supplied `pg.Pool` instead of pinning one per
-session.
+schema. Canonical entries, registers, and usage writes, plus stats and registered
+extension projections, share one fenced transaction. Branch paths are derived
+from canonical `agent_entries.parent_id` links with a recursive PostgreSQL query;
+no ancestor closure is materialized per entry. A renewable single-writer lease
+rejects stale writers after takeover, while the repository borrows connections
+from the supplied `pg.Pool` instead of pinning one per session.
 
 The service is disabled by default. With `AGENT_RUNTIME_ENABLED=false`,
 `/healthz` reports process health and `/readyz` remains unavailable. Enabling

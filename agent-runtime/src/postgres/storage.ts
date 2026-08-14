@@ -53,8 +53,6 @@ export interface PostgresTableNames {
   entries: string;
   registers: string;
   usage: string;
-  branchEntries: string;
-  branchMeta: string;
   stats: string;
   leases: string;
   operations: string;
@@ -68,8 +66,6 @@ export function postgresTableNames(schemaName: string): PostgresTableNames {
     entries: `${schema}.agent_entries`,
     registers: `${schema}.agent_registers`,
     usage: `${schema}.agent_usage_ledger`,
-    branchEntries: `${schema}.agent_branch_entries`,
-    branchMeta: `${schema}.agent_branch_meta`,
     stats: `${schema}.agent_session_stats`,
     leases: `${schema}.agent_writer_leases`,
     operations: `${schema}.agent_operation_index`,
@@ -607,45 +603,6 @@ async function validateCommittedRegisterGraph(
   }
 }
 
-async function insertBranchProjection(
-  client: PoolClient,
-  tables: PostgresTableNames,
-  sessionId: string,
-  entry: Extract<CommittedWrite, { kind: "entry" }>,
-): Promise<void> {
-  let position = 0;
-  let rootId = entry.id;
-  if (entry.parentId !== null) {
-    const parent = await client.query<{ root_id: string; depth: number }>(
-      `SELECT root_id, depth FROM ${tables.branchMeta} WHERE session_id = $1 AND branch_id = $2`,
-      [sessionId, entry.parentId],
-    );
-    const parentMeta = parent.rows[0];
-    if (parentMeta === undefined) {
-      throw new PostgresDataCorruptionError(`Branch projection missing parent ${entry.parentId}`);
-    }
-    position = safeInteger(parentMeta.depth, "branch.depth", 1);
-    rootId = parentMeta.root_id;
-    await client.query(`
-      INSERT INTO ${tables.branchEntries}
-        (session_id, branch_id, entry_id, position, entry_seq, entry_type, custom_type)
-      SELECT session_id, $3, entry_id, position, entry_seq, entry_type, custom_type
-      FROM ${tables.branchEntries}
-      WHERE session_id = $1 AND branch_id = $2
-      ORDER BY position
-    `, [sessionId, entry.parentId, entry.id]);
-  }
-  await client.query(`
-    INSERT INTO ${tables.branchEntries}
-      (session_id, branch_id, entry_id, position, entry_seq, entry_type, custom_type)
-    VALUES ($1, $2, $2, $3, $4, $5, $6)
-  `, [sessionId, entry.id, position, entry.seq, entry.type, entry.customType ?? null]);
-  await client.query(`
-    INSERT INTO ${tables.branchMeta} (session_id, branch_id, root_id, leaf_id, depth, updated_seq)
-    VALUES ($1, $2, $3, $2, $4, $5)
-  `, [sessionId, entry.id, rootId, position + 1, entry.seq]);
-}
-
 export async function applyProjectionMutations(
   client: PoolClient,
   tables: PostgresTableNames,
@@ -785,8 +742,6 @@ export async function rebuildCanonicalProjections(
   tables: PostgresTableNames,
   sessionId: string,
 ): Promise<void> {
-  await client.query(`DELETE FROM ${tables.branchEntries} WHERE session_id = $1`, [sessionId]);
-  await client.query(`DELETE FROM ${tables.branchMeta} WHERE session_id = $1`, [sessionId]);
   const entries = await client.query<EntryRow>(`SELECT * FROM ${tables.entries} WHERE session_id = $1 ORDER BY seq`, [
     sessionId,
   ]);
@@ -794,8 +749,6 @@ export async function rebuildCanonicalProjections(
   let lastSeq = 0;
   for (const row of entries.rows) {
     const entry = decodeEntry(row);
-    const committed = { kind: "entry", ...entry } as Extract<CommittedWrite, { kind: "entry" }>;
-    await insertBranchProjection(client, tables, sessionId, committed);
     if (entry.type === "message") messageCount += 1;
     lastSeq = Math.max(lastSeq, entry.seq);
   }
@@ -927,7 +880,6 @@ export class PostgresStorage implements Storage {
               write.customType ?? null,
               JSON.stringify(payload),
             ]);
-            await insertBranchProjection(client, this.tables, this.sessionId, write);
             if (write.type === "message") messageCount += 1;
             break;
           }
@@ -1062,21 +1014,39 @@ export class PostgresStorage implements Storage {
 
   async scanBranch(query: StorageBranchScan): Promise<Entry[]> {
     this.assertReadable();
-    const exists = await this.pool.query(`SELECT 1 FROM ${this.tables.branchMeta} WHERE session_id = $1 AND branch_id = $2`, [
-      this.sessionId,
-      query.start,
-    ]);
-    if (exists.rowCount !== 1) throw new PostgresStorageError(`Unknown branch start: ${query.start}`);
     const result = await this.pool.query<EntryRow>(`
-      SELECT e.*
-      FROM ${this.tables.branchEntries} b
-      JOIN ${this.tables.entries} e ON e.session_id = b.session_id AND e.id = b.entry_id
-      WHERE b.session_id = $1 AND b.branch_id = $2
-      ORDER BY b.position ${query.order === "oldestFirst" ? "ASC" : "DESC"}
+      WITH RECURSIVE branch AS (
+        SELECT e.*, 0 AS branch_depth
+        FROM ${this.tables.entries} e
+        WHERE e.session_id = $1 AND e.id = $2
+
+        UNION ALL
+
+        SELECT parent.*, child.branch_depth + 1
+        FROM branch child
+        JOIN ${this.tables.entries} parent
+          ON parent.session_id = child.session_id
+         AND parent.id = child.parent_id
+         AND parent.seq < child.seq
+      )
+      SELECT id, parent_id, seq, timestamp_ms, entry_type, custom_type, payload
+      FROM branch
+      ORDER BY branch_depth ASC
     `, [this.sessionId, query.start]);
+    if (result.rows.length === 0) throw new PostgresStorageError(`Unknown branch start: ${query.start}`);
+    const newestFirst = result.rows.map(decodeEntry);
+    for (let index = 0; index < newestFirst.length - 1; index += 1) {
+      if (newestFirst[index]?.parentId !== newestFirst[index + 1]?.id) {
+        throw new PostgresDataCorruptionError(`Entry ${newestFirst[index]?.id} has an invalid parent chain`);
+      }
+    }
+    const root = newestFirst.at(-1);
+    if (root?.parentId !== null) {
+      throw new PostgresDataCorruptionError(`Entry ${root?.id} has a cyclic or non-monotonic parent chain`);
+    }
+    const ordered = query.order === "oldestFirst" ? [...newestFirst].reverse() : newestFirst;
     const stopped: Entry[] = [];
-    for (const row of result.rows) {
-      const entry = decodeEntry(row);
+    for (const entry of ordered) {
       stopped.push(entry);
       if (entry.id === query.stopAtId || entry.type === query.stopAtType) break;
     }
