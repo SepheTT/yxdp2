@@ -209,3 +209,34 @@ class TestKnowledgeAssetDDL(unittest.TestCase):
             row = conn.execute("SELECT source_kind FROM llm_call_audit WHERE audit_call_id = %s", (audit_call_id,)).fetchone()
             self.assertEqual(row["source_kind"], "document_distillation")
             conn.rollback()
+
+    def test_llm_call_audit_accepts_vision_capability(self) -> None:
+        audit_call_id = f"audit-document-vision-{self.suffix}"
+        with get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO llm_call_audit(
+                  audit_call_id, logical_call_id, retry_index, source_kind, source_id,
+                  task_name, capability, provider_id, provider_name, api_base_fingerprint,
+                  model_id, model_alias, model_name, config_version, status_code
+                ) VALUES (%s, %s, 0, 'document_distillation', %s, %s, 'vision', %s, %s, %s, %s, %s, %s, 1, 200)
+                """,
+                (
+                    audit_call_id,
+                    f"logical-{self.suffix}",
+                    f"run-{self.suffix}:figure-1",
+                    "document_visual_structure_extract_v1",
+                    "provider-test",
+                    "Provider Test",
+                    "fp-test",
+                    "model-test",
+                    "model-test",
+                    "model-test",
+                ),
+            )
+            row = conn.execute(
+                "SELECT capability FROM llm_call_audit WHERE audit_call_id = %s",
+                (audit_call_id,),
+            ).fetchone()
+            self.assertEqual(row["capability"], "vision")
+            conn.rollback()
