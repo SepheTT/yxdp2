@@ -1,11 +1,11 @@
 # Pi Agent Runtime V1 开发计划
 
-> 状态：Claude 计划闭环通过（第十三轮 APPROVE）；Phase 0 已授权、实现并通过独立 closure-only 复审；Phase 0A 待单独授权
+> 状态：原计划 Claude 闭环通过（第十三轮 APPROVE）；Phase 0 已本地提交并通过 validation；Phase 0A 已授权、实现并经全新 Claude 上下文 closure-only 复审 `APPROVE`；Phase 1/2 边界修订经三轮全新 Claude 上下文评审最终 `APPROVE`；Phase 1 已获用户授权，正在执行
 > 日期：2026-08-14
 > 目标仓库：`/Users/ryan/Documents/dev/vscodeprjs/yxdp2`
-> yxdp2 取证基线：初稿为 `main@b6e03c1423e90217a20fba04db145cdcd10e67cc`；第二轮复核期间并发的 vision-route 工作已合并，`main` 移动到 `4eef8b963dc15a53b8d59b024b1b0b7cf326d793`。实施基线不在 Plan 中永久锁死，必须按 §4.1 开工前重新冻结。
+> yxdp2 取证基线：初稿为 `main@b6e03c1423e90217a20fba04db145cdcd10e67cc`；Phase 0 基于 `4eef8b963dc15a53b8d59b024b1b0b7cf326d793`，本地提交为 `fc2b82170eddd6f251e92bef92c0401d557a2c59`。Phase 0A 期间 `main == origin/main` 已前进到 `324e5f1d634d42e04f62ec69ff2e75bc03eeee71`，当前隔离分支相对 `origin/main` 为 `1 1`。Phase 1 不得沿用旧拓扑假设，必须按 §4.1 重新冻结并重建 clean base。
 > Pi 审计基线：`earendil-works/pi@9d2ec7ffabe927bfad2214c1cee25b6632a78dcf`，`@earendil-works/pi-agent-core@0.84.1`
-> 本文件完成前以及用户确认前：不创建服务、不改数据库、不切换产品入口、不删除旧代码、不推送远端。
+> Phase 0/0A 已按授权完成本地 contract、制品与可丢弃 spike；未获 Phase 1 明确授权前：不进入生产实现、不改产品数据库、不切换产品入口、不删除旧代码、不提交本次 Phase 0A/计划修订、不推送远端。
 
 ## 0. 决策摘要
 
@@ -78,7 +78,7 @@
 - `packages/protocol/README.md` 明确协议为 experimental 且无兼容保证。
 - `packages/coding-agent/docs/security.md` 明确 Pi 无内置 sandbox，工具与 extension 继承进程权限。
 
-结论与明确选择：本仓库尚未正式部署，按“更好能力优先”选择 `harness.md` 的上游目标面，而不保留已计划删除的 record-journal API。低层 Agent loop 行为可复用，但 R4 允许按规范抽取其工具三阶段；PostgreSQL 实现目标 `Storage/SessionRepo` 合约。Harness 仍是最大探索风险，Phase 0A 必须先产出规范/出货差异和可运行 spike；Pi hook 不能成为权限或业务安全边界。用户确认本 Plan 即确认该目标面与相应工期，不需要再为旧接口单独保兼容。
+结论与明确选择：本仓库尚未正式部署，按“更好能力优先”选择 `harness.md` 的上游目标面，而不保留已计划删除的 record-journal API。低层 Agent loop 行为可复用，但 R4 允许按规范抽取其工具三阶段；PostgreSQL 实现目标 `Storage/SessionRepo` 合约。Phase 0A 已用可运行 spike 关闭最大可行性风险并通过独立复审；Pi hook 仍不能成为权限或业务安全边界。用户确认本 Plan 即确认该目标面与更新后的阶段边界/工期，不需要再为旧接口单独保兼容。
 
 ### 2.1.1 MiniMax 强制冲突报告
 
@@ -194,20 +194,25 @@ PostgreSQL / Qdrant / Redis / Object Storage / External Systems
 
 ### 4.1 开发隔离
 
-本计划编写和 Claude 第二轮复核期间，vision-route 工作从未提交改动变为 feature branch commit，随后合并进 `main@4eef8b96`；它实际修改了本计划 Phase 3/5 也会触及的 `database_pg.py`、`llm_registry_service.py` 和相邻测试。因此不能把任何一次 `git status` 或旧 commit 当作实施事实。
+Phase 0 已在隔离 worktree 的 `codex/pi-agent-runtime-v1@fc2b8217` 完成；Phase 0A 继续在该 worktree 形成未提交的可丢弃 spike 与审查证据。其间产品 `main == origin/main` 已前进到 `324e5f1d`，隔离分支相对当前 `origin/main` 为 `1 1`。该 worktree 不能在带 Phase 0A 未提交资产时盲目 rebase/merge，也不能把 `fc2b8217` 继续当成 Phase 1 的产品基线。
 
-用户确认开工后，Phase 0 必须先执行并保存以下只读证据，再创建独立 worktree：
+用户确认 Phase 1 开工后，必须先执行并保存以下只读证据，再建立 Phase 1 clean worktree：
 
-1. 重新读取 `git status --short --branch`、`git worktree list`、`main`、`origin/main` 和当前活动 feature branches。
-2. 证明选定起点 `main == origin/main`；若不相等或有尚未合并但必须包含的并发功能，停止并先确定纳入顺序。
+1. 重新读取原产品 worktree、Phase 0/0A worktree 和 Pi fork 的 `git status --short --branch`、`git worktree list`、`main`、`origin/main`、HEAD 和当前活动 feature branches；保存三者拓扑与 dirty 文件清单。
+2. 证明选定产品起点 `main == origin/main` 且左右计数 `0 0`；若不相等或有尚未合并但必须包含的并发功能，停止并先确定纳入顺序。
 3. 重新读取 `database_pg.py` 的 `llm_call_audit` declarations/constraints/`_migrations`、`llm_registry_service.py` 的 resolver/qualification/audit retention 区，以及相关 tests；按当时源码更新精确插入点，不能照抄本 Plan 的历史行号。
-4. 所有 tracked/untracked 改动均视为用户资产；若与 Pi 范围重叠，不复制、不清理、不覆盖，停止并先隔离或等待其合并。
-5. 记录最终 base commit 和 `main...origin/main` 左右计数 `0 0`，再从该 commit 创建 worktree。
+4. 所有 tracked/untracked 改动均视为用户资产。Phase 0A spike、R4 spike、报告、consumer map、Claude reviews 和本次计划修订先留在各自原 worktree；未经单独本地提交授权，不提交、删除、搬移或清理。原 yxdp worktree 的 `agent-runtime/package.json` spike test-script 行与 `src/spike/**`、`spike/**` 一起留存，不进入 Phase 1。
+5. Phase 1 开工授权必须同时、明确包含两项：**Phase 1 生产文件修改**与**两个隔离分支上的本地 commit/history replay**。任一项未授权都在创建新 worktree 前停止；该授权仍不包含 push/PR/merge/release/deploy。
+6. 产品侧：记录最终 base commit 和 `main...origin/main` 左右计数 `0 0`；从该 commit 创建新的 Phase 1 worktree/branch。在获上述本地提交授权后，先在旧 yxdp 隔离分支只提交 Phase 0A 报告、consumer map、Claude reviews 与本 Plan（不 stage 可丢弃 spike），再把 `fc2b8217` 和该聚焦证据/计划 commit 按顺序 cherry-pick 到新 branch；冲突时停止并按新 main 源码重做，不能带冲突继续。
+7. Pi fork 侧：以已提交且 root-clean 的 `a81ff19c53a1e2f566c7a239c37f3dcf6b59336e` 为唯一 Phase 1 base，从它创建新的 worktree/branch。当前 Pi worktree 中未提交的 Phase 0A R4 `agent-loop.ts`/test spike 留在原 worktree，不 stash、不清理、不复制到 Phase 1；R4 到 Phase 2 再按规范和 spike 证据重新实现。
+8. 两侧 replay/分支建立后，先证明新 product branch 含 Phase 0 contracts/third-party 制品而不含 Phase 0A spike，新 Pi branch 相对 `a81ff19c5` 为 clean 且不含 R4 diff；再重跑 Phase 0 contracts、制品 hash/SBOM/offline gates、Pi root check 和两侧 `git diff --check`。任何基线漂移或冲突都停止并重新评审。
 
-建议隔离位置：
+Phase 1 隔离位置（不得复用当前带 Phase 0A 未提交证据的 worktree）：
 
-- 建议路径：`/Users/ryan/Documents/dev/vscodeprjs/yxdp2-pi-agent-runtime`
-- 建议分支：`codex/pi-agent-runtime-v1`
+- yxdp 路径：`/Users/ryan/Documents/dev/vscodeprjs/yxdp2-pi-agent-runtime-phase1`
+- yxdp 分支：`codex/pi-agent-runtime-v1-phase1`
+- Pi fork 路径：`/Users/ryan/Documents/dev/vscodeprjs/pi-yxdp2-phase1`
+- Pi fork 分支：`codex/yxdp2-agent-runtime-v1-phase1`
 
 不得从当前任务工作区直接施工，也不得顺手格式化或吸收并发任务改动。
 
@@ -217,17 +222,17 @@ PostgreSQL / Qdrant / Redis / Object Storage / External Systems
 2. 创建基线 tag：`yxdp2-base-0.84.1-9d2ec7f`。
 3. yxdp2 只依赖精确 fork tag/commit，不使用 `main`、`latest` 或 semver range。
 4. fork 变更原则上限制在：
-   - 按 `packages/agent/docs/harness.md` Part 8 Slice 1 删除并重建 `packages/agent/src/harness/**`、相应 tests/docs，以及 Slice 1 为恢复根 `npm run check` 必须修改/删除的旧 harness consumers；Phase 0A 必须先给出逐文件 consumer map，未登记文件不得顺带修改。审计基线初扫约有 86 个跨包 TypeScript consumers（其中 `packages/coding-agent/src` 约 33 个、`packages/session-backends` 约 19 个），不能再把它当成小范围 import 修复
-   - consumer 处置规则现在明确授权为：当前 `harness/tools/**` 的通用 bash/edit/read/write helpers 在删除前原样迁移到非 Harness 目录并保留现有 public exports/行为测试；coding-agent/CLI/server/evals/examples 只允许按登记表做 import/type adapter 以保持现有行为；旧 record-journal JSONL/SQLite backend source/tests/package build entries 可按登记表明确移除，待 S1/S2 重新实现，不能留下声称兼容目标 Storage 的空壳。任何 package 的 retain/relocate/adapt/remove 结论、测试替代和估算必须在 Phase 0A Gate 逐项冻结
-   - Runtime R1-R7 指定的 harness 实现；R4 允许对 `packages/agent/src/agent-loop.ts` 做保持现有行为与测试的三阶段抽取，不能改变 provider/tool 对外语义
-   - 产品不交付 JSONL/SQLite；旧 JSONL/SQLite harness implementations 仅按 Slice 1 consumer map 移除过渡引用，不用空壳伪装可用。若根构建必须实现上游 S1/S2 才能清洁通过，Phase 0A 重估并回到用户确认，不静默扩张
+   - 按 `packages/agent/docs/harness.md` Part 8 Slice 1 删除并重建 `packages/agent/src/harness/**`、相应 tests/docs，以及 Slice 1 为恢复根 `npm run check` 必须修改/删除的旧 harness consumers；未登记文件不得顺带修改。Phase 0A 的 TypeScript symbol-resolution 清单已冻结为 **46 个 direct consumers**（agent 24、coding-agent 2、root scripts 1、old sqlite-node 19）；同一迁移的 broader old-path 影响面为 **92 files / 20,025 LOC**，两者有重叠而非相加。原“约 86 个”只是文本初扫过计数，不再作为 Gate
+   - consumer 处置规则现在明确授权为：当前 `harness/tools/**` 的通用 bash/edit/read/write helpers 在删除前原样迁移到非 Harness 目录并保留现有 public exports/行为测试；迁移必须连同这些 helpers 现有的非 durable utility dependencies（`getOrThrow`/`FileError`、`truncateHead`、`executeShellWithCapture`）一起原样搬迁或重定向，不能删掉依赖再以新行为重写工具。coding-agent/CLI/server/evals/examples 只允许按登记表做 import/type adapter 以保持现有行为；旧 record-journal JSONL/SQLite backend source/tests/package build entries 可按登记表明确移除，待 S1/S2 重新实现，不能留下声称兼容目标 Storage 的空壳。任何 package 的 retain/relocate/adapt/remove 结论、测试替代和估算必须在 Phase 0A Gate 逐项冻结
+   - Phase 1 完整关闭 Runtime R1 shell；Phase 2 按 R2→R7 串行实现其余 Harness Runtime。R1 自身允许尚无 owning slice 的 public operations 明确返回 not implemented，但 lane/settings mutation、total-state validation、CAS tokens、snapshot、Effects、manual scheduler/gate、hooks/events、五 register + bounded hydration restore、identity resolution 和 fault/close plumbing 必须全部按 R1 focused tests 实现。R4 允许对 `packages/agent/src/agent-loop.ts` 做保持现有行为与测试的三阶段抽取，不能改变 provider/tool 对外语义
+   - 产品不交付 JSONL/SQLite；旧 JSONL/SQLite harness implementations 仅按 Slice 1 consumer map 移除过渡引用，不用空壳伪装可用。Phase 0A 已证明 clean path 不要求交付上游 S1/S2；若 Phase 1 当前源码反证这一点或出现未登记 consumer，停止并回到用户确认，不静默扩张
    - 为满足永久禁令而删除 MiniMax direct provider 与项目明确禁用 model IDs 的最小安全 patch，明确包括：
      - `packages/ai/scripts/generate-models.ts` 的 direct provider 生成与全 catalog forbidden-model filter、`src/providers/all.ts`、`src/env-api-keys.ts`、`src/providers/minimax*.ts`、`src/types.ts` 的 provider literals、`src/models.generated.ts`、`src/providers/data/**`、相关 generated wrappers，以及 §4.2.2 登记的测试 fixture
      - 删除上述 provider literals 后的必需编译跟随项：`packages/coding-agent/src/core/model-resolver.ts` 的 direct default entries、`packages/coding-agent/src/cli/args.ts` 的 `MINIMAX_*` 凭据说明、`packages/coding-agent/test/model-resolver.test.ts` 的 direct provider assertions、`pi-test.sh` 与 `pi-test.ps1` 的对应 env 清理项
      - 随交付包进入 tarball 或与删除后的 active provider surface 直接矛盾的文档：`packages/ai/README.md` 删除 direct MiniMax provider/credential 行；`packages/coding-agent/docs/providers.md` 与 `packages/coding-agent/README.md` 删除已不存在 provider/credential 的 active-use 行。只删对应 provider、endpoint、env-key、禁用 model 条目，不改 changelog 或其他 provider 文档。
      - fork 根 `.gitignore` 解除对 `packages/ai/src/providers/data/**` 的忽略，以便把 patched hydrate 生成物提交进可离线重建的同一 commit；仅该目录例外，不放宽其他 generated/secret 文件
 5. PostgreSQL backend、yxdp contracts、Python gateway 不进入 Pi fork；PostgreSQL backend 在 yxdp `agent-runtime` 中实现 `harness.md` 的公开 `Storage/SessionRepo` contract，不反向污染通用 fork。
-6. §4.2.4 consumer map 中已登记的 built-in tool 原样迁移与 coding-agent/CLI/server import/type adapter，是 Slice 1 恢复编译和保持原行为的授权范围；MiniMax 跟随项仍按上一条执行。任何未登记 consumer、改变 CLI/built-in tool/server 运行语义而非保持行为的改造、Pi fork 内新增/修改其他 `packages/ai` provider、TUI 或 protocol，必须停止并重新评审。§8.3 位于 yxdp `agent-runtime` 的自定义 gateway provider 只是公开 `createProvider/Models` API 的产品适配器，不修改 Pi fork provider 源码，不触发本停止条件。
+6. Phase 0A consumer map 中已登记的 built-in tool 原样迁移与 coding-agent/CLI/server import/type adapter，是 Slice 1 恢复编译和保持原行为的授权范围；MiniMax 跟随项仍按上一条执行。任何未登记 consumer、改变 CLI/built-in tool/server 运行语义而非保持行为的改造、Pi fork 内新增/修改其他 `packages/ai` provider、TUI 或 protocol，必须停止并重新评审。§8.3 位于 yxdp `agent-runtime` 的自定义 gateway provider 只是公开 `createProvider/Models` API 的产品适配器，不修改 Pi fork provider 源码，不触发本停止条件。
 7. `agent-loop.ts` 只允许 `harness.md` R4 明确要求的三阶段抽取，并必须保持现有 loop compatibility tests；若需要越过 R4 改 provider 调度/终止/消息语义，停止并重新评审。
 8. 每次上游同步先比较新的 upstream 是否已落地 `harness.md` slices，再生成 diff 清单和 MiniMax 处置清单；优先消除本地已被 upstream 同等实现覆盖的 patch，然后运行根 `npm run check`、登记后的 Pi 原测试、新 Storage/Runtime tests、PostgreSQL conformance、yxdp crash suite；不自动合并。
 
@@ -285,6 +290,11 @@ coding-agent 跟随处置也必须登记：
 - 由 fork commit 构建 tarball/package，并记录 SHA-256、源码 commit、SBOM 和 license；patched hydrate 产生的 `packages/ai/src/providers/data/**`/generated catalog 必须提交进同一 fork commit，离线重建不得依赖再次联网。
 - `agent-runtime/package-lock.json` 锁定精确制品。
 - Phase 0 收尾已获用户授权并冻结离线策略：保留 `@earendil-works/*` 包名与精确 `0.84.1-yxdp.N` 版本，不公开发布，也不为三个私有包新增常驻 registry；三个 fork tarball 进入 `third_party/pi/<version>/`，由 manifest 记录 fork commit、SHA-256/SHA-512，`agent-runtime` 只允许指向该目录的 repository-relative `file:` lock entry。此前对 delivery `file:` 的笼统禁令由本条取代；绝对路径、目录外路径、未登记 tarball 和版本范围仍禁止。
+- Phase 1 fork 版本冻结为 **`0.84.1-yxdp.2`**。为满足 monorepo lockstep，以下 **8 个非 private workspace manifests** 的 package version 全部同步到 `.2`：`packages/{agent,ai,client,coding-agent,protocol,server,telemetry,tui}/package.json`；所有仍保留的 workspace 内部 dependency/devDependency pins 同步精确指向 `.2`，明确跟随文件为上述 manifests 加 `packages/evals/package.json`。旧 `packages/session-backends/sqlite-node/package.json` 在版本步骤前已按 consumer map 删除，不参与 bump；`packages/coding-agent/install-lock/package.json`、coding-agent shrinkwrap/install-lock 和 root `package-lock.json` 作为生成物重建。该 follow-set 仅是版本/内部 pin/lock 跟随，不授权改变 client/server/protocol/tui/evals 行为。
+- **实际打包和 yxdp 交付仍只有 3 个包**：`pi-agent-core`、`pi-ai`、`pi-telemetry`。即使 `pi-ai`/`pi-telemetry` 业务源码未改也重打同一个 `.2` 交付集合，避免混装；其余 5 个非 private workspace package 只参加 lockstep/root build/check，不 pack、不发布、不进入 yxdp dependency。旧 `third_party/pi/0.84.1-yxdp.1/` 作为 Phase 0 审计基线保留但不再是 active dependency。
+- 从通过 root check 的 Phase 1 Pi fork **本地 commit** 依次执行三包 `npm pack --dry-run --json`、pack、解包全文件禁用 marker/license 扫描，写入新 `third_party/pi/0.84.1-yxdp.2/`；新 manifest 记录 exact fork commit、SHA-256/SHA-512、scope/version/public-publish=false。同步更新 `contracts/agent-runtime/v1/pi-package-dry-run-files.json`、`pi-packages.cdx.json`、`offline-dependencies.json`，以及 `agent-runtime/package.json`/`package-lock.json` 的三个 repository-relative `.2` file pins；Phase 1 PostgreSQL backend 和 conformance 只能从该 `.2` 制品导入目标类型/共享套件。
+- Phase 1 打包即使不触及 provider source，也必须执行 §4.2.1 制品层全文件扫描、断网 `npm ci --ignore-scripts --offline`、Node build/check 和 lock/manifest/hash 一致性校验；不能沿用“仅 provider surface 变化才打包/扫描”的条件。
+- Phase 1 明确不修改 provider/generator/generated catalog，因此不重新联网 hydrate；直接复用 `a81ff19c5` 已提交的 patched hydrate inputs/generated data，但重新执行 active registry/generator/generated-data scan 与最终 tarball/dist/lock 全文件扫描。若 Phase 1 被迫触及 provider/generator，立即停止并按 §4.2.1 重新获批，不静默触发联网维护流程。
 - 其余 npm transitive closure 由获准联网的 release builder 按同一 lockfile 生成 content-addressable npm cache；cache 不入 Git，交付前必须在干净断网环境执行 `npm ci --ignore-scripts --offline --cache <bundle>/npm-cache`，并保存 cache hashes、SBOM、audit 与安装证据。不同 lockfile 生成的 cache 不得复用。
 - 未获得外部 Git/publish 授权前，只做本地 fork 和本地制品，不推送。
 - 构建顺序冻结为：先应用 generator/provider/env/test/coding-agent/docs 跟随项的 MiniMax 删除补丁 -> 通过受控维护命令联网 hydrate 一次 -> 扫描 active provider registry/generator/generated data 与 coding-agent 默认映射/凭据说明 -> 将 hydrate inputs/checksums/generated data 连同版本变更后的 root lockfile、coding-agent shrinkwrap/install-lock 生成物提交进同一 fork commit -> 从该 commit 在断网条件执行完整根 `build:offline` 与 `npm run check` -> 对上述三个包执行 `npm pack --dry-run`、pack、解包全文件扫描 -> 扫描 agent-runtime dist/lockfile。若任一步重新联网或出现禁用 marker，构建立即失败。
@@ -989,12 +999,18 @@ POST /api/v1/agent-runtime-v1/runs/{id}/resume
 
 ### 9.0 Feasibility spike（先于实现承诺）
 
-Harness 目标 driver 尚未实现，必须先进行 **4-7 工作日**时间盒 spike；spike 代码允许丢弃，不能接产品路径。它不再修补旧 scaffold，而是验证 `packages/agent/docs/harness.md` 的目标面及 yxdp 自定义 provider 接缝。
+Harness 目标 driver 尚未实现。Phase 0A 已在隔离 worktree 完成时间盒 feasibility spike；spike 代码保持可丢弃且未接产品路径。它没有修补旧 scaffold，而是验证 `packages/agent/docs/harness.md` 的目标面、PostgreSQL transaction/fence、public Pi provider 接缝和 clean consumer migration path。
 
-Spike 必交产出：
+Phase 0A 权威证据：
+
+- `tasks/pi-agent-runtime-v1-phase0a-feasibility-report-2026-08-14.md`
+- `tasks/pi-agent-runtime-v1-phase0a-consumer-map-2026-08-14.json`
+- `tasks/pi-agent-runtime-v1-phase0a-claude-closure-review-2026-08-14.md`
+
+Spike 已交产出：
 
 - `harness.md` Part 1-5/8-9 与当前 0.84.1 shipped harness 的逐项差异表：Storage/RegisterValues/Transaction、Session、OperationState、effect sandwich、restore、public surface、旧文件删除清单。
-- Part 8 Slice 1/2、R1-R7 与本 Plan Phase 1/2 的依赖映射；对约 86 个跨包 TypeScript consumers 逐文件/逐 package 给出 retain/relocate/adapt/remove、替代测试与工期，明确 JSONL/SQLite package 和 shrinkwrap/install-lock 生成物处置。
+- Part 8 Slice 1/2、R1-R7 与本 Plan Phase 1/2 的依赖映射；对 46 个 symbol-resolved direct TypeScript consumers 逐文件/逐 package 给出 retain/relocate/adapt/remove、替代测试与工期，并将其与 92 个 old-path files / 20,025 LOC 影响面分开；明确 JSONL/SQLite package 和 shrinkwrap/install-lock 生成物处置。
 - 可丢弃原型：目标 `Write/Transaction/Storage` type + Memory commit/register，单 main lane 的最小 R1/R2 no-tool manual-drive，一次 provider intent/effect/settlement；在 intent 后 kill/reopen，restore 只读 registers 并到达确定 next action。
 - PostgreSQL target schema/transaction 原型：entry + register + usage 在一个 fenced transaction 提交，故障注入证明没有可见 partial write。
 - R4 对 `agent-loop.ts` 三阶段抽取的实际 diff/测试影响，证明不改 provider/tool 语义。
@@ -1004,13 +1020,17 @@ Spike 必交产出：
 
 Spike Gate：只有同时满足以下条件才进入 Phase 1：目标 Storage transaction/restore 原型成立；跨 terminal carrier 不需要第二 program counter；manual before_run acceptance 的单步释放可行；yxdp custom provider generation/deferred 原型通过且无需修改 Pi fork provider；ModelReceipt ref 能仅经公开 `AssistantMessage.responseId` 随 response settlement 原子 round-trip、无需修改 R2 或向 provider usage details 注入 application 字段；R4 不越过规范；consumer map 对每个 package 有获授权的清洁编译与测试路径，built-in tool 仅原样迁移、CLI/server 行为不变。任一失败立即停止并返回用户，不自动退化为旧 record-journal driver、自研另一套 Runtime 或未登记 consumer 改造。
 
+2026-08-14 实测结果：上述 Gate 全部 PASS；全新 Claude 上下文自行重跑 TypeScript/public-provider/PostgreSQL/Pi root/417-agent-tests/consumer-map 证据后给出 closure-only `APPROVE`，无 P0/P1 blocker。Gate 只授权进入 Phase 1 计划修订，不等于授权 Phase 1 实现。
+
 ### 9.1 V1 必须实现的 upstream slices
+
+Phase 0A 后的阶段冻结为：**Phase 1 = Slice 1 + Slice 2 + 完整 R1 Runtime shell + yxdp PostgreSQL Storage；Phase 2 = R2→R7**。R1 是真实目标 slice，不是为旧 `AgentHarness.create()` 保编译的兼容空壳；它按上游规范允许尚无 owning slice 的 public operation 明确返回 not implemented，但其自身列出的 runtime shell 行为与 focused tests 必须完整关闭。
 
 | Slice | V1 要求 |
 |---|---|
 | Slice 1 Types | 完整实现 `Entry/Register/UsageRow/Write/Transaction/Storage/Session/Public surface` type；按上游规范删除旧 `packages/agent/src/harness/**` 与不再适用的旧测试，修复已登记 consumers；这次删除是目标迁移，不是删测试造绿 |
 | Slice 2 Session/Memory | SessionTree、lane/fact/register、branch/context projection、Memory backend、storageVersion gate、完整新 conformance；V1 new sessions only |
-| R1 Runtime shell | total-state validation、manual scheduler/gate、hooks/events primitives、restore inventory、identity resolution、fault/close；`peekAction/executeAction/runToCompletion` 可运行 |
+| R1 Runtime shell | lane/settings mutation、idle lane 在内的 total-state validation、register-seq CAS token、runtime snapshot、`Effects`、manual scheduler/gate、hooks/events primitives、五个 register 点读 + bounded hydration restore、dispatch-time identity resolution、fault/close；尚无 owning slice 的 public operation 可明确返回 not implemented |
 | R2 Minimal no-tool run | prompt acceptance、generation intent/effect/settlement、usage ledger、terminal transaction、basic events/telemetry |
 | R3 Generation recovery | captured retry、unknown-effect policy、synthetic settlement、每个 generation state reopen；provider error/abort 分类 |
 | R4 Tools | 按规范三阶段抽取 loop、complete ToolBatch、`op.tool_args`、safe/never replay、sequential/parallel、batch-AND terminate、tool events/usage |
@@ -1020,7 +1040,7 @@ Spike Gate：只有同时满足以下条件才进入 Phase 1：目标 Storage tr
 | yxdp PostgreSQL | 实现同一 Storage/SessionRepo contract、lease/fence、branch/stats/query projections 和 conformance；不进入 Pi fork |
 | yxdp Node adapter | single main lane、manual drive、`compaction.enabled=false/retry.enabled=false` product profile、prepare/activate/start、Python provider/tool/completion callbacks、§7.3 product projections |
 
-Phase 2 结束时，fork 的上述每个完整 slice 都按 `harness.md` Part 8 的 focused tests 验收，不以“产品没暴露”跳过 slice invariant。yxdp 产品入口仍只允许 single main lane、固定 synthetic model、固定 Authoring tools；实现 core 能力不等于授权产品开放。
+Phase 2 结束时，fork 的 Slice 1/2、Phase 1 R1 与 Phase 2 R2-R7 都已按 `harness.md` Part 8 的 focused tests 验收，不以“产品没暴露”跳过 slice invariant。yxdp 产品入口仍只允许 single main lane、固定 synthetic model、固定 Authoring tools；实现 core 能力不等于授权产品开放。
 
 ### 9.2 Later / 不进入 V1 product surface
 
@@ -1110,6 +1130,8 @@ Agent 必须：
 
 **Phase 1 — Storage/Session contract**：session create/open/list/delete、storageVersion gate、entry/usage write-once 与 duplicate-id corruption、register set/overwrite/delete/recreate、typed `RegisterValues`、transaction all-or-none、session-wide seq 单调且允许 gap、branch/context/fork、lane/fact/stats=usage-ledger semantics。PostgreSQL 必须真实实现完整 fork/context contract，即使 V1 产品 API 不暴露。
 
+Phase 1 R1 Runtime shell focused suite：state/action exhaustiveness、idle-lane validation、register-seq token settlement、parallel scheduler order、hook aggregation、event buffering、gate nesting、parked 时零 effect/零 storage write、五 register + bounded hydration restore 且零 history read、dispatch identity、fault/close；coding-agent server 必须构造真实 R1 `AgentHarness` value，不能使用 compile placeholder。
+
 Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 
 - writer lease acquire/renew/expiry/takeover/fence；concurrent writer 与每种 stale-fence write 均被拒绝
@@ -1118,7 +1140,7 @@ Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 - lease heartbeat transient/persistent failure 与旧 owner 恢复写入
 - 删除 Phase 1 已实现的 rebuildable branch/stats/合成 projections 后，从 canonical entries/registers/usage 重建相同 current fixture snapshot
 
-**Phase 2 — Harness runtime restore**：对 R1-R7 引入的每个 generation/tool/deferred total state，在 intent/settlement 前后 crash/reopen；restore 只做 bounded register/direct-ref lookup，每个状态得到唯一 next action，不扫描或折叠历史 journal。该层同时验证 compaction disabled、R8-R12 不可达。
+**Phase 2 — Harness runtime restore**：对 R2-R7 引入的每个 generation/tool/deferred total state，在 intent/settlement 前后 crash/reopen；restore 继续通过 Phase 1 R1 的五 register inventory 与 bounded direct-ref hydration，每个状态得到唯一 next action，不扫描或折叠历史 journal。该层同时回归 R1 restore invariant，并验证 compaction disabled、R8-R12 不可达。
 
 **Phase 3 — yxdp Run/event projections**：以真实 `yxdp.run-binding.v1/yxdp.run-terminal.v1` pending/custom entries、op/fact registers 和 terminal finalizer 验证 operation index/历史 Run lookup；删除所有 rebuildable product projections 后可从 canonical stores 重建 current/open/terminal lookup。正常同 epoch event replay hash 一致；灾难 rebuild 递增 cursor epoch、旧 cursor 强制 snapshot，不伪造不存在的历史 register transitions。
 
@@ -1245,6 +1267,8 @@ Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 
 ### Phase 0A：Harness feasibility spike
 
+**状态：已完成；独立 Claude closure-only `APPROVE`，无 P0/P1 blocker。Phase 0A 通过只允许修订/申请 Phase 1，不自动授权实现。**
+
 **输出**
 
 - `harness.md` Part 1-5/8-9 与 0.84.1 shipped harness 的逐项差异、旧文件删除清单和 registered consumer map。
@@ -1252,41 +1276,49 @@ Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 - §9.0 的可丢弃目标 Storage/Memory/R1-R2 prototype、PostgreSQL atomic fenced transaction prototype、R4 三阶段实际 diff。
 - `op.meta + op.state + fact.custom` carrier 与 intent/effect/settlement crash proof；`audit_call_id -> AssistantMessage.responseId -> settled response entry` 的 ModelReceipt 原子 carrier proof；明确证明不需要第二 program counter/journal，也不向 usage details 注入 application 字段。
 - 实际修改文件/行数、open questions、Phase 1/2 工期和 patch 边界重估。
+- 权威产物为 §9.0 列出的 feasibility report、机器可读 consumer map 和 Claude closure review。
 
 **Gate**
 
-- 满足 §9.0 spike Gate 才可进入 Phase 1。
+- §9.0 spike Gate 已全部 PASS，canonical plan 的阶段边界修订也已在第三轮全新 Claude 上下文评审中 `APPROVE`；现在只剩用户明确授权，才可进入 Phase 1。
 - 不通过立即停止本 Plan，向用户报告，不自动自研替代 Runtime。
 
-### Phase 1：Harness target foundation + PostgreSQL Storage
+### Phase 1：Harness target foundation + R1 Runtime shell + PostgreSQL Storage
 
 **输出**
 
 - 在 fork 完整交付 `harness.md` Slice 1 type/public surface；按规范删除旧 `packages/agent/src/harness/**` 与旧 tests，并修完 Phase 0A 登记的 consumers。
 - 完整交付 Slice 2 SessionTree/Memory/branch/context/fact/usage/stats/storageVersion 与新共享 conformance。
+- 完整交付 `harness.md` R1 Runtime shell：lane/settings mutation、total-state validation、CAS tokens、snapshot/Effects、manual scheduler/gate、hook/event primitives、五 register + bounded hydration restore、identity resolution、fault/close；coding-agent server 构造真实 R1 `AgentHarness`，不是兼容空壳。
+- 按 §4.3 从 Phase 1 Pi fork local commit 构建 `0.84.1-yxdp.2` 三包离线集合，生成 dry-run 清单、manifest/hashes、SBOM、全文件禁用 marker 扫描和断网安装证据；yxdp `agent-runtime` 精确重 pin `.2`。
+- 按 §4.3 登记的 manifest follow-set 将 8 个非 private workspace package version 与全部保留 internal pins 同步到 `.2`；只做 version/pin/lock 跟随，不扩大实际三包交付集合。
 - yxdp Node-owned migrations 与目标 PostgreSQL `Storage/SessionRepo`，实现 entries/registers/usage、branch/stats projections、operation/event projection 表结构与 extension hooks、writer lease/fence；真实 Run carrier/projector/finalizer 在 Phase 3。
 - §11.1 Phase 1 的 Memory + PostgreSQL Storage/Session contract，以及 PostgreSQL 专属并发/租约/结构投影套件。
+- 保持 root clean 的提交顺序：先并存新增 Slice 1 types/helper 新路径；再新增 Slice 2/Memory/R1 并关闭 conformance/server construction；随后一次性切换 public exports 与 46 direct consumers、删除旧 Harness/JSONL/SQLite path 并更新 build/release/lock；最后新增 PostgreSQL backend 并跑共享 conformance。
 
 **Gate**
 
-- Slice 1/2 focused tests 与 Memory/PostgreSQL 同一目标 conformance 全通过；fork/branch/context/stats 不是空壳。
+- Slice 1/2/R1 focused tests 与 Memory/PostgreSQL 同一目标 conformance 全通过；fork/branch/context/stats/R1 scheduler/restore 不是空壳。
 - `Storage.commit()` 的三 store writes 和 projections all-or-none；两个并发 writer 只有一个可写，旧 fence 的每种写操作均失败。
-- 删除 Phase 1 branch/stats/合成 projections 后，能从 canonical stores 重建相同 current fixture snapshot；本期不要求尚未实现的 Runtime next-action 或历史 Run lookup。
-- Phase 0A 登记的约 86 个 old consumers 全部按逐包 disposition 迁移/删除；built-in tool public behavior 与保留的 CLI/server tests 不变，根 `npm run check`、shrinkwrap/install-lock 检查与登记回归清洁通过；不以 compile placeholder、skip/quarantine 造绿。
+- 删除 Phase 1 branch/stats/合成 projections 后，能从 canonical stores 重建相同 current fixture snapshot；本期要求 R1 restore/action inventory，不要求 R2-R7 generation/tool/deferred states 或 Phase 3 历史 Run lookup。
+- Phase 0A 登记的 46 个 symbol-resolved direct consumers 全部按逐包 disposition 迁移/删除，并完成 92 个 old-path files / 20,025 LOC 处置清单；built-in tool public behavior 与保留的 CLI/server tests 不变，根 `npm run check`、shrinkwrap/install-lock 检查与登记回归清洁通过；不以 compile placeholder、skip/quarantine 造绿。
+- R1 state/action/seq-token/scheduler/hooks/events/gate/restore/identity/fault/close focused tests 全部通过；parked 零 effect，restore 不读 history，coding-agent server construction 使用真实 R1 value。
+- `third_party/pi/0.84.1-yxdp.2/` 三包与 manifest exact fork commit/hash 一致；`agent-runtime` package/lock 只指向该目录，目标 PostgreSQL backend/shared conformance 从 `.2` 实际编译运行；三包 dry-run、解包全文件扫描、SBOM、断网 `npm ci`/build/check 全 PASS。保留 `.1` 只作审计基线，不得解析为 active dependency。
+- 8 个非 private workspace manifests version 均为 `.2`，所有未删除 workspace 的 internal dependency/devDependency pins 均精确为 `.2`；root lock、coding-agent shrinkwrap/install-lock checks 全 PASS。仅 agent/ai/telemetry 产生 tarball，其余 workspace package 未 pack/发布/进入 yxdp lock。
 - 产品不依赖 S1 JSONL/S2 SQLite；若根构建强制要求实施它们，停止并带新成本回到用户确认。
 
-### Phase 2：Harness Runtime R1-R7（仅在 Phase 0A 通过后）
+### Phase 2：Harness Runtime R2-R7（仅在 Phase 1 closure 后）
 
 **输出**
 
-- fork 中完整实现 §9.1 R1-R7 focused slices，使用 deterministic synthetic model/tool/deferred-route fixtures，不接 Python Gateway 或真实业务 effect。
-- R1-R7 的 total-state validation、manual scheduler、generation/tool effect sandwich、restore/queue/config/abort/close/failure drain/deferred redemption tests。
+- 在 Phase 1 已关闭的 R1 shell 上，按 R2→R7 完整实现 §9.1 focused slices，使用 deterministic synthetic model/tool/deferred-route fixtures，不接 Python Gateway 或真实业务 effect。
+- R2-R7 的 generation/tool effect sandwich、restore/queue/config/abort/close/failure drain/deferred redemption tests，并持续回归 R1 total-state/manual scheduler/restore invariants。
 - R4 `agent-loop.ts` 三阶段抽取并保持既有 provider/tool/telemetry compatibility；R7 deferred handle 在 rebind 前零 provider effect，redeem 后继续同一 operation/generation identity。
 - yxdp Node manual-drive adapter 调用 fork package，以 `op.meta/op.state/fact.custom` 接入 run/Grant refs，不创建 control journal。
 
 **Gate**
 
-- Slice 1/2/R1-R7 focused tests、root `npm run check`（含 `tsgo --noEmit`）与保留的 Pi loop/provider/telemetry 回归全部通过；不允许 skip/quarantine。
+- Slice 1/2/R1-R7 累积 focused tests、root `npm run check`（含 `tsgo --noEmit`）与保留的 Pi loop/provider/telemetry 回归全部通过；不允许 skip/quarantine。
 - no-tool、generation recovery、ToolBatch batch-AND、safe/never replay、queues/config/writes、abort/close/failure drain、R7 deferred redemption 的每个指定状态 reopen 均得到唯一 next action。
 - §11.1 Phase 2 runtime restore 层通过：generation/tool/deferred 每个 total state 只做 bounded register/direct-ref lookup，不折叠 history；intent/settlement 每个 crash prefix 的 next action 唯一。
 - product profile 的 `compaction.enabled=false/retry.enabled=false` synthetic context-error test 经 R3 failure drain 终止，零 retry、零 R8/R9 action；genuine `length` 保持原 R1-R7 语义。
@@ -1488,7 +1520,8 @@ V1 不承诺生产 SLA，但在产品切换前必须完成一轮本机基线：
 - 未执行测试及原因。
 - Git diff scope。
 - schema/migration 清单。
-- 若触及 Pi provider surface：patched-generator hydrate 扫描结果、12 个 `packages/ai` 测试 fixture、coding-agent 与 README/docs 跟随项的 old -> replacement/coverage 映射、完整根 `build:offline`/`npm run check` 结果、三个交付包的 `npm pack --dry-run` 文件清单与解包全文件扫描结果。
+- 若触及 Pi provider surface：patched-generator hydrate 扫描结果、12 个 `packages/ai` 测试 fixture、coding-agent 与 README/docs 跟随项的 old -> replacement/coverage 映射。
+- 任何 fork package 重打包（包括 Phase 1 只改 Harness）：8 个非 private workspace versions 与所有保留 internal pins 的 lockstep 清单、root/package/shrinkwrap/install-lock 生成结果、完整根 `build:offline`/`npm run check`、三个实际交付包的 `npm pack --dry-run` 文件清单、解包全文件扫描、manifest exact commit/SHA-256/SHA-512、SBOM/license、agent-runtime exact file pins、断网安装/构建结果。
 - 风险和停止条件状态。
 
 Phase 5 验证包：
@@ -1504,7 +1537,7 @@ tasks/pi-agent-runtime-v1-validation-YYYY-MM-DD.md
 
 | 风险 | 触发证据 | 当前应对 | 停止条件 |
 |---|---|---|---|
-| Harness durable driver 上游不存在 | spike 必须改 provider/agent-loop 核心或无法形成 total next-action mapping | Phase 0A 时间盒 spike 后才排 Phase 2 | spike Gate 不通过即停整个 Plan |
+| Harness durable driver 尚未出货 | 实现必须越过公开 provider/R4 或无法形成 total next-action mapping | Phase 0A 已 PASS；Phase 1 关闭真实 R1 shell，Phase 2 关闭 R2-R7 | 任一 slice 反证 spike 结论、要求第二 program counter 或越过停止边界即停 |
 | Target Storage 语义无法在 PostgreSQL 原子实现 | 三 store commit/fence 需双 writer、partial visibility 或第二 journal | Phase 0A transaction prototype + Memory/PG 同一 conformance | 无法保持公开 `Storage.commit(Transaction)` 与 bounded restore 即停 |
 | Python model stream 不能给出完整 Receipt | audit id/usage/terminal 无法关联 | 扩展现有 chat_stream 可选 terminal event | 必须绕过 Registry/audit 即停 |
 | Redis Authoring 无法原子对账 | Redis + PG 双系统产生 unknown state | 新 Pi path 使用 PG immutable revisions | 要求跨 Redis/PG 原子提交即停 |
@@ -1558,19 +1591,19 @@ tasks/pi-agent-runtime-v1-validation-YYYY-MM-DD.md
 
 ## 18. 粗略工作量与决策点
 
-以下为**单工程师、硬 Gate 串行执行**的风险区间，不是承诺日期；Phase 2 在 spike 前不能当作确定性排期：
+以下为**单工程师、硬 Gate 串行执行**的风险区间，不是承诺日期。Phase 0A 已用实测把 Phase 1/2 重新排期；Phase 0/0A 为已完成工作，不计入剩余区间：
 
 | 阶段 | 预计工作量 | 决策点 |
 |---|---:|---|
-| Phase 0 | 1-2 工作日 | fork/contract/doc 是否冻结 |
-| Phase 0A | 4-7 工作日 timebox | Harness target Storage/manual hook/custom provider/consumer disposition 是否可行；失败即停 |
-| Phase 1 | 12-25 工作日 | Slice 1/2 + Memory/PG conformance、约 86 个 consumer 的保行为处置是否成立 |
-| Phase 2 | 暂估 15-30 工作日 | 完整 R1-R7 以 spike 实测重排；不得提前承诺 |
+| Phase 0 | 已完成 | fork/contract/doc 已冻结，validation pack 已通过 |
+| Phase 0A | 已完成 | Storage/manual hook/custom provider/PostgreSQL/R4/consumer clean path 已 PASS |
+| Phase 1 | 16-27 工作日 | Slice 1/2 + 完整 R1 shell + Memory/PG conformance + 46 direct consumers / 92 old paths 的 clean 切换 |
+| Phase 2 | 16-30 工作日 | 在已关闭 R1 上完整实现 R2-R7；按每个状态/crash/race 串行关闭 |
 | Phase 3 | 6-10 工作日 | Session/Run binding、Grant 恢复、Registry/audit/usage/stopReason/cancel 是否闭环 |
 | Phase 4 | 3-6 工作日 | test-only resource、17 个 crash prefix、Receipt/Completion/cancelled committed-effect 对账是否成立 |
 | Phase 5 | 5-10 工作日 | Authoring 治理平价与真实副作用是否通过 |
 
-Phase 5 完成前当前风险区间约 46-90 个工作日；其中完整 Slice 1/2/R1-R7 与跨包 consumer 处置是主成本，Phase 0A 后必须用实测更新。2-3 天只能得到不完整 Demo，不能满足本计划完成条件。每个 Phase Gate 未通过时不预支下一阶段工作。
+从 Phase 1 到 Phase 5 的剩余风险区间为 **46-83 个工作日**；其中 Slice 1/2/R1-R7 与跨包 clean 切换是主成本。2-3 天只能得到不完整 Demo，不能满足本计划完成条件。每个 Phase Gate 未通过时不预支下一阶段工作。
 
 ## 19. 执行授权边界
 
@@ -1583,4 +1616,4 @@ Phase 5 完成前当前风险区间约 46-90 个工作日；其中完整 Slice 1
 - 删除旧代码/旧表/旧数据
 - 切换 Default Agent/Chat/Clinical 产品入口
 
-首次实施建议授权仅覆盖 Phase 0；Phase 0 验证后再授权 Phase 1。任何超出本文件范围的基础设施、协议或产品迁移必须先解释必要性、成本和验收变化并获得确认。
+Phase 0/0A 已完成。下一次授权请求必须显式列出并由用户同时确认：**(a) Phase 1 生产文件修改；(b) §4.1 规定的 yxdp/Pi 两个隔离分支本地 commit 与 history replay**。任一未确认都不开始 Phase 1。获批后只执行 Phase 1，并在其 closure-only Gate 通过后停止；授权不包含 Phase 2、push/PR/merge/release/deploy。任何超出本文件范围的基础设施、协议或产品迁移必须先解释必要性、成本和验收变化并获得确认。
