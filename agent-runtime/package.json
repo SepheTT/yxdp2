@@ -1,0 +1,28 @@
+{
+  "name": "@yxdp2/agent-runtime",
+  "version": "0.0.0-phase0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.19.0"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc -p tsconfig.json",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "check": "npm run lint && npm run test"
+  },
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "file:../third_party/pi/0.84.1-yxdp.1/earendil-works-pi-agent-core-0.84.1-yxdp.1.tgz",
+    "@earendil-works/pi-ai": "file:../third_party/pi/0.84.1-yxdp.1/earendil-works-pi-ai-0.84.1-yxdp.1.tgz",
+    "@earendil-works/pi-telemetry": "file:../third_party/pi/0.84.1-yxdp.1/earendil-works-pi-telemetry-0.84.1-yxdp.1.tgz",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "canonicalize": "4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.0",
+    "typescript": "5.9.3"
+  }
+}

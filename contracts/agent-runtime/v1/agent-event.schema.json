@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/agent-event.schema.json",
+  "title": "AgentEventV1",
+  "oneOf": [
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "event", "seq", "cursor_epoch", "payload"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "event": { "enum": ["run.accepted", "run.started", "model.started", "model.completed", "tool.started", "tool.completed", "run.waiting", "run.reconciling", "run.suspended", "run.failed", "run.completed", "message.committed"] },
+        "seq": { "type": "integer", "minimum": 1 },
+        "cursor_epoch": { "type": "integer", "minimum": 1 },
+        "payload": {
+          "type": "object", "additionalProperties": false,
+          "required": ["run_id", "session_id"],
+          "properties": {
+            "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "session_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "attempt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "ref_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+            "status": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "error_code": { "type": "string", "minLength": 1, "maxLength": 160 }
+          }
+        }
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "event", "seq", "cursor_epoch", "payload"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "event": { "const": "run.route_change_required" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "cursor_epoch": { "type": "integer", "minimum": 1 },
+        "payload": {
+          "type": "object", "additionalProperties": false,
+          "required": ["run_id", "session_id", "provider_id", "model_name", "api_base_fingerprint", "qualification_status", "qualification_checked_at", "expected_new_route_fingerprint"],
+          "properties": {
+            "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "session_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "provider_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "model_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+            "api_base_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "qualification_status": { "enum": ["qualified", "stale", "unqualified"] },
+            "qualification_checked_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" },
+            "expected_new_route_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        }
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "event", "seq", "cursor_epoch", "payload"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "event": { "const": "run.cancelled" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "cursor_epoch": { "type": "integer", "minimum": 1 },
+        "payload": {
+          "type": "object", "additionalProperties": false,
+          "required": ["run_id", "session_id", "attempt_id", "cancelled_with_committed_effect", "committed_tool_receipt_refs", "business_refs"],
+          "properties": {
+            "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "session_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "attempt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "cancelled_with_committed_effect": { "type": "boolean" },
+            "committed_tool_receipt_refs": { "$ref": "#/$defs/refs" },
+            "business_refs": { "$ref": "#/$defs/refs" }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "refs": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 256 } }
+  }
+}

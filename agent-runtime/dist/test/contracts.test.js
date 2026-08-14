@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+import { canonicalBytes, canonicalDomainHash, canonicalSha256, contractRoot, projectHashPreimage, readRuntimeConstants, uuidV5, validateContract, } from "../contracts.js";
+const corpus = JSON.parse(readFileSync(resolve(contractRoot, "golden", "corpus.json"), "utf8"));
+test("all golden schema cases match their expected verdict", () => {
+    for (const schemaCase of corpus.schema_cases) {
+        const result = validateContract(schemaCase.schema, schemaCase.instance);
+        assert.equal(result.valid, schemaCase.valid, `${schemaCase.name}: ${result.errors.join("; ")}`);
+    }
+});
+test("JCS bytes and SHA-256 match the language-neutral corpus", () => {
+    for (const canonicalCase of corpus.canonical_cases) {
+        assert.equal(canonicalBytes(canonicalCase.value).toString("utf8"), canonicalCase.expected_utf8, canonicalCase.name);
+        assert.equal(canonicalSha256(canonicalCase.value), canonicalCase.expected_sha256, canonicalCase.name);
+    }
+});
+test("business hash preimages, canonical bytes, and SHA-256 match the shared manifest", () => {
+    for (const hashCase of corpus.hash_cases) {
+        const preimage = projectHashPreimage(hashCase.domain, hashCase.input);
+        assert.deepEqual(preimage, hashCase.expected_preimage, hashCase.name);
+        assert.equal(canonicalBytes(preimage).toString("utf8"), hashCase.expected_utf8, hashCase.name);
+        assert.equal(canonicalDomainHash(hashCase.domain, hashCase.input), hashCase.expected_sha256, hashCase.name);
+    }
+});
+test("exact request hash surfaces reject transport or unknown fields", () => {
+    const prepare = corpus.hash_cases.find((entry) => entry.domain === "prepare_request_hash");
+    const model = corpus.hash_cases.find((entry) => entry.domain === "model_request_hash");
+    assert.ok(prepare);
+    assert.ok(model);
+    assert.throws(() => projectHashPreimage(prepare.domain, { ...prepare.input, service_token: "transport-only" }), /exact_object_fields_invalid/);
+    assert.throws(() => projectHashPreimage(model.domain, { ...model.input, grant_token: "transport-only" }), /exact_object_fields_invalid/);
+});
+test("resume request UUIDv5 matches the language-neutral corpus", () => {
+    const constants = readRuntimeConstants();
+    const namespace = constants.AGENT_RUNTIME_RESUME_NAMESPACE;
+    if (typeof namespace !== "string") {
+        assert.fail("AGENT_RUNTIME_RESUME_NAMESPACE must be a string");
+    }
+    const input = corpus.resume_request;
+    assert.equal(uuidV5(namespace, `${input.run_id}:${input.attempt_id}:${input.parent_grant_id}`), input.expected_uuid);
+});
+//# sourceMappingURL=contracts.test.js.map

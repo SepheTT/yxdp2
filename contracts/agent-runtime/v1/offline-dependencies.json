@@ -1,0 +1,104 @@
+{
+  "schema_version": "agent-runtime.v1",
+  "python": [
+    {
+      "name": "jsonschema",
+      "version": "4.26.0",
+      "requirement": "jsonschema==4.26.0",
+      "artifact_policy": "download platform-compatible wheel and transitive wheels into the hospital delivery wheelhouse"
+    },
+    {
+      "name": "rfc8785",
+      "version": "0.1.4",
+      "requirement": "rfc8785==0.1.4",
+      "artifact_policy": "download platform-compatible wheel into the hospital delivery wheelhouse"
+    }
+  ],
+  "python_wheelhouse": {
+    "phase0_validation_target": "CPython 3.11, macOS 11+, arm64",
+    "production_policy": "regenerate and hash the same exact dependency set for the approved hospital Python and OS target before production delivery",
+    "install_check": "python -m pip install --no-index --find-links <wheelhouse> jsonschema==4.26.0 rfc8785==0.1.4",
+    "resolved_wheels": [
+      {
+        "filename": "attrs-26.1.0-py3-none-any.whl",
+        "sha256": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309"
+      },
+      {
+        "filename": "jsonschema-4.26.0-py3-none-any.whl",
+        "sha256": "d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce"
+      },
+      {
+        "filename": "jsonschema_specifications-2025.9.1-py3-none-any.whl",
+        "sha256": "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe"
+      },
+      {
+        "filename": "referencing-0.37.0-py3-none-any.whl",
+        "sha256": "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231"
+      },
+      {
+        "filename": "rfc8785-0.1.4-py3-none-any.whl",
+        "sha256": "520d690b448ecf0703691c76e1a34a24ddcd4fc5bc41d589cb7c58ec651bcd48"
+      },
+      {
+        "filename": "rpds_py-0.30.0-cp311-cp311-macosx_11_0_arm64.whl",
+        "sha256": "dc4f992dfe1e2bc3ebc7444f6c7051b4bc13cd8e33e43511e8ffd13bf407010d"
+      },
+      {
+        "filename": "typing_extensions-4.15.0-py3-none-any.whl",
+        "sha256": "f0fa19c6845758ab08074a0cfa8b7aecb71c999ca73d62883bc25cc018c4e548"
+      }
+    ]
+  },
+  "node": {
+    "runtime": "22.19.0",
+    "phase0_validation_artifact": "node-v22.19.0-darwin-arm64.tar.gz",
+    "phase0_validation_artifact_sha256": "c59006db713c770d6ec63ae16cb3edc11f49ee093b5c415d667bb4f436c6526d",
+    "lockfile": "agent-runtime/package-lock.json",
+    "install": "npm ci --ignore-scripts --offline",
+    "packages": {
+      "ajv": "8.20.0",
+      "ajv-formats": "3.0.1",
+      "canonicalize": "4.0.0",
+      "@types/node": "22.19.0",
+      "typescript": "5.9.3"
+    }
+  },
+  "pi_fork_packages": {
+    "upstream_commit": "9d2ec7ffabe927bfad2214c1cee25b6632a78dcf",
+    "source_commit": "a81ff19c53a1e2f566c7a239c37f3dcf6b59336e",
+    "working_tree_state": "the Phase 0 fork patch is committed locally and the artifacts were rebuilt from that commit",
+    "package_namespace": "retain @earendil-works package identities with exact 0.84.1-yxdp.N fork versions; public publishing is forbidden",
+    "offline_repository": "versioned tarballs under third_party/pi plus a release-generated content-addressable npm cache; no permanent registry service",
+    "delivery_lock_policy": "only manifest-listed repository-relative file dependencies under third_party/pi are allowed for fork packages; all other Node dependencies remain exact package-lock entries and must install from the validated offline cache",
+    "phase0_offline_install_proof": {
+      "result": "pass",
+      "seeded_cache_files": 205,
+      "installed_packages": 102,
+      "command": "npm ci --ignore-scripts --offline --cache <seeded-cache> --no-audit --no-fund",
+      "environment": "second clean temporary checkout layout with no preexisting node_modules"
+    },
+    "artifacts": [
+      {
+        "name": "@earendil-works/pi-agent-core",
+        "version": "0.84.1-yxdp.1",
+        "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.1.tgz",
+        "relative_path": "third_party/pi/0.84.1-yxdp.1/earendil-works-pi-agent-core-0.84.1-yxdp.1.tgz",
+        "sha256": "972d7a38eb77055d86244cb880c6bdcb9b054d592763ffd88295b6c504cb9822"
+      },
+      {
+        "name": "@earendil-works/pi-ai",
+        "version": "0.84.1-yxdp.1",
+        "filename": "earendil-works-pi-ai-0.84.1-yxdp.1.tgz",
+        "relative_path": "third_party/pi/0.84.1-yxdp.1/earendil-works-pi-ai-0.84.1-yxdp.1.tgz",
+        "sha256": "f55f576b643e85f72e267fa9a6ff9967fe096b5b84479c1dc1113757986da7c8"
+      },
+      {
+        "name": "@earendil-works/pi-telemetry",
+        "version": "0.84.1-yxdp.1",
+        "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.1.tgz",
+        "relative_path": "third_party/pi/0.84.1-yxdp.1/earendil-works-pi-telemetry-0.84.1-yxdp.1.tgz",
+        "sha256": "27956faecadf3c0144d096707dc13343a3a45036db3ec557d69f800ce97d64bb"
+      }
+    ]
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/capability-grant.schema.json",
+  "title": "CapabilityGrantV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "grant_id", "grant_token", "parent_grant_id", "resume_request_id",
+    "token_nonce", "scope_hash", "derivation_key_fingerprint", "subject_user_id",
+    "department_id", "allowed_tools", "resource_scope", "max_effect", "issued_at",
+    "expires_at", "revoked_at", "superseded_at"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "grant_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "grant_token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+    "parent_grant_id": { "type": ["string", "null"], "minLength": 1, "maxLength": 128 },
+    "resume_request_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "token_nonce": { "type": "string", "minLength": 16, "maxLength": 256 },
+    "scope_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "derivation_key_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "subject_user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "department_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "allowed_tools": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 160 }
+    },
+    "resource_scope": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["resource_kind", "resource_ids"],
+          "properties": {
+            "resource_kind": { "const": "authoring_draft" },
+            "resource_ids": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 128 } }
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["resource_kind", "resource_ids"],
+          "properties": {
+            "resource_kind": { "const": "effect_probe" },
+            "resource_ids": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 128 } }
+          }
+        }
+      ]
+    },
+    "max_effect": { "enum": ["read", "draft_write", "artifact_write", "external_write"] },
+    "issued_at": { "$ref": "#/$defs/timestamp" },
+    "expires_at": { "$ref": "#/$defs/timestamp" },
+    "revoked_at": { "oneOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] },
+    "superseded_at": { "oneOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] }
+  },
+  "$defs": {
+    "timestamp": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" }
+  }
+}

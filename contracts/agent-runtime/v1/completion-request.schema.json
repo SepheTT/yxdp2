@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/completion-request.schema.json",
+  "title": "CompletionRequestV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "verification_id", "request_hash", "run_id", "completion_kind",
+    "tool_receipt_refs", "model_receipt_refs", "business_refs"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "verification_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "request_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "completion_kind": { "enum": ["effect_probe_v1", "authoring_revision_v1"] },
+    "tool_receipt_refs": { "$ref": "#/$defs/refs" },
+    "model_receipt_refs": { "$ref": "#/$defs/refs" },
+    "business_refs": { "$ref": "#/$defs/refs" }
+  },
+  "$defs": {
+    "refs": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 256 } }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "schema_version": "agent-runtime.v1",
+  "AGENT_RUNTIME_RESUME_NAMESPACE": "2f2e0b30-0c42-5d70-9a6d-5ccba747a0d5",
+  "AGENT_RUNTIME_SYNTHETIC_PROVIDER_ID": "yxdp-python-gateway",
+  "AGENT_RUNTIME_SYNTHETIC_MODEL_ID": "general_capability_authoring_v1",
+  "AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_FLAG": "AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_ENABLED"
+}

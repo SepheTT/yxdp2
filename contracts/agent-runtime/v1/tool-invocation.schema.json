@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/tool-invocation.schema.json",
+  "title": "ToolInvocationV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "invocation_id", "run_id", "attempt_id", "tool_batch_id",
+    "tool_batch_size", "tool_batch_index", "tool_name", "args", "args_hash", "grant_id",
+    "grant_token", "deadline_at", "cancellation_id", "replay_policy"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "invocation_id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "attempt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "tool_batch_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "tool_batch_size": { "type": "integer", "minimum": 1, "maximum": 128 },
+    "tool_batch_index": { "type": "integer", "minimum": 0, "maximum": 127 },
+    "tool_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "args": { "type": "object" },
+    "args_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "grant_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "grant_token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+    "deadline_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" },
+    "cancellation_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "replay_policy": { "enum": ["safe", "never"] }
+  }
+}

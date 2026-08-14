@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/model-stream.schema.json",
+  "title": "ModelStreamEventV1",
+  "oneOf": [
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "event", "logical_call_id", "text"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "event": { "const": "model.delta" },
+        "logical_call_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "text": { "type": "string", "maxLength": 65536 }
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "event", "logical_call_id", "handle"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "event": { "const": "model.deferred" },
+        "logical_call_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "handle": {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "handle_id", "run_id", "route_change_descriptor"],
+          "properties": {
+            "kind": { "const": "authoring_route_rebind" },
+            "handle_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "route_change_descriptor": {
+              "type": "object", "additionalProperties": false,
+              "required": ["provider_id", "model_name", "api_base_fingerprint", "qualification_status", "qualification_checked_at", "expected_new_route_fingerprint"],
+              "properties": {
+                "provider_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "model_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+                "api_base_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                "qualification_status": { "enum": ["qualified", "stale", "unqualified"] },
+                "qualification_checked_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" },
+                "expected_new_route_fingerprint": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "event", "logical_call_id", "stop_reason", "error_code", "receipt"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "event": { "const": "model.terminal" },
+        "logical_call_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "stop_reason": { "enum": ["stop", "toolUse", "length", "error", "aborted"] },
+        "error_code": { "type": ["string", "null"], "maxLength": 160 },
+        "receipt": { "$ref": "model-receipt.schema.json" }
+      }
+    }
+  ]
+}
