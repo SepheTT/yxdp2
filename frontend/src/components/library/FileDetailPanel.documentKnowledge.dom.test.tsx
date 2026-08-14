@@ -77,6 +77,19 @@ Object.defineProperty(globalThis, "fetch", {
             ? [{ row_id: "r1", cell_id: "c1", row_index: 1, column_index: 1, rowspan: 1, colspan: 1, is_header: false, header_path: [], cell_value_state: "source_value", text: "已知旧值" }]
             : [],
         }
+      : url.includes("/parsed-content/figures/f1") && !url.endsWith("/asset")
+        ? {
+            figure_id: "f1", page_no: 9, figure_kind: "flowchart",
+            bbox: [366, 520, 895, 872], bbox_space: "mineru_normalized_1000",
+            parse_run_id: "parse-1", graph_extraction_status: "needs_human_review",
+            graph_review_status: "unreviewed", graph_hash: "sha256:graph",
+            qa_eligible: false, ambiguities: ["node_touches_crop_edge"],
+            nodes: [
+              { node_id: "n1", node_kind: "start", text: "起点" },
+              { node_id: "n2", node_kind: "terminal", text: "终点" },
+            ],
+            edges: [{ edge_id: "e1", from_node_id: "n1", to_node_id: "n2", condition_label: "阳性" }],
+          }
       : url.includes("/references")
       ? { file_id: "file-1", skill_count: 0, chat_count: 0, review_count: 0, ...currentRefs }
       : url.includes("/folders")
@@ -91,19 +104,29 @@ Object.defineProperty(globalThis, "fetch", {
               state: "ready",
               capabilities: { text: "available", tables: "available_with_limits", figures: "available_with_limits" },
               limitations: ["table_structure_untrusted", "figure_structure_unavailable"],
-              total: 2,
+              total: 3,
               items: [
                 { kind: "text", id: "b1", text: "原文正文", page_no: 1, source_kind: "canonical_ir" },
                 {
                   kind: "table", id: "t1", page_no: 2, caption: ["表 1"], structure_status: "structured",
                   matrix_status: "untrusted", row_count: 2, column_count: 2, slot_map_unknown_reasons: ["cell_value_unknown"],
                 },
+                {
+                  kind: "figure", id: "f1", page_no: 9, figure_kind: "flowchart",
+                  graph_extraction_status: "needs_human_review", graph_review_status: "unreviewed",
+                  graph_hash: "sha256:graph", qa_eligible: false, node_count: 2, edge_count: 1,
+                },
               ],
               next_cursor: null,
               generated_at: "2026-08-14T00:00:00Z",
             }
           : {};
-    return { ok: true, status: 200, json: async () => ({ success: true, data: body, error: null }) };
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, data: body, error: null }),
+      blob: async () => new Blob(["png"], { type: "image/png" }),
+    };
   },
   configurable: true,
 });
@@ -235,6 +258,10 @@ async function run() {
     assert.match(tableCard.textContent || "", /已展开矩阵状态/);
     assert.equal(parsedContentUrls.length, 2);
     assert.match(parsedContentUrls[1], /\/parsed-content\/tables\/t1$/);
+    fireEvent.click(view.getByRole("button", { name: "查看结构状态" }));
+    await waitFor(() => assert.ok(view.getByRole("button", { name: "接受整图结构" })));
+    assert.ok(view.getByText("start：起点"));
+    assert.ok(view.getByRole("button", { name: "拒绝结构" }));
     cleanup();
   }
 

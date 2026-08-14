@@ -21,7 +21,7 @@ from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir
 from app.services.document_parse_orchestrator_service import load_document_table_preview
-from app.services.document_structure_contract import graph_qa_eligible
+from app.services.document_structure_contract import GRAPH_REVIEWABLE_STATUSES, graph_qa_eligible
 
 
 MAX_CONTENT_LIMIT = 100
@@ -478,7 +478,7 @@ def review_figure_structure(
     graph_hash = str(figure.get("graph_hash") or "")
     if str(expected_graph_hash or "").strip() != graph_hash:
         raise ParsedContentError("figure_graph_version_changed", status=409)
-    if str(figure.get("graph_extraction_status") or "") != "structured" or not graph_hash:
+    if str(figure.get("graph_extraction_status") or "") not in GRAPH_REVIEWABLE_STATUSES or not graph_hash:
         raise ParsedContentError("figure_structure_not_reviewable", status=422)
     review_reason = str(reason or "").strip() or None
     existing = _figure_reviews(conn, parse_run_id, [str(figure_id)]).get(str(figure_id))
@@ -499,15 +499,30 @@ def review_figure_structure(
 def render_pdf_figure_crop(source_path: Path, figure: dict[str, Any]) -> tuple[bytes, str]:
     """Render one exact PDF bbox from an already-authorized local source path."""
     page_no = _page(figure.get("page_no"))
-    bbox = figure.get("bbox")
+    source_bbox = figure.get("bbox")
     transform = figure.get("crop_transform") if isinstance(figure.get("crop_transform"), dict) else {}
+    transform_kind = str(transform.get("kind") or "")
+    if transform_kind == "normalized_1000_to_pdf_page_rect":
+        bbox = source_bbox
+        transform_valid = transform.get("source_extent") == [1000, 1000]
+    elif transform_kind == "normalized_1000_to_pdf_page_rect_padded_v1":
+        bbox = transform.get("effective_bbox")
+        transform_valid = (
+            transform.get("source_extent") == [1000, 1000]
+            and transform.get("source_bbox") == source_bbox
+            and transform.get("node_bbox_space") == "crop_normalized_1000"
+            and transform.get("padding_normalized")
+            == {"left": 16, "top": 0, "right": 16, "bottom": 32}
+        )
+    else:
+        bbox = None
+        transform_valid = False
     if (
         page_no is None
         or not isinstance(bbox, (list, tuple))
         or len(bbox) != 4
         or str(figure.get("bbox_space") or "") != "mineru_normalized_1000"
-        or str(transform.get("kind") or "") != "normalized_1000_to_pdf_page_rect"
-        or transform.get("source_extent") != [1000, 1000]
+        or not transform_valid
     ):
         raise ParsedContentError("figure_asset_unavailable", status=422)
     try:

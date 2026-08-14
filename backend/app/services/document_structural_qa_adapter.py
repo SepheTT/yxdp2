@@ -23,7 +23,9 @@ from app.services.document_structure_contract import (
     CELL_PARSE_UNKNOWN,
     CELL_SOURCE_BLANK,
     CELL_SOURCE_VALUE,
+    GRAPH_REVIEWABLE_STATUSES,
     TABLE_MATRIX_SAFE,
+    validate_figure_graph,
 )
 
 
@@ -33,11 +35,31 @@ _TABLE_EXPLICIT_RE = re.compile(
     r"单元格|行列|哪一列|哪一行|源表.*空白|空白格|矩阵"
 )
 _FLOW_EXPLICIT_RE = re.compile(
-    r"流程图|箭头|分支|路径|节点|流转|决策框|如果.*(?:然后|下一步)|先.*再.*(?:处理|进入)"
+    r"流程图|诊疗流程|治疗流程|处理流程|临床路径|箭头|分支|路径|节点|流转|决策框|"
+    r"如果.*(?:然后|下一步)|先.*再.*(?:处理|进入)"
 )
 _REVERSE_RE = re.compile(r"哪些|哪几|全部|所有|列出|分别有|有哪")
 _COMPARE_RE = re.compile(r"比较|对比|区别|分别|口服.*注射|注射.*口服")
 _NEXT_RE = re.compile(r"下一步|之后|后续|分支|流向|走向|箭头")
+_FIRST_STEP_RE = re.compile(r"第一步|起始(?:步骤|节点)|开始(?:步骤|节点)|从哪里开始")
+_FLOW_DEICTIC_RE = re.compile(r"(?:这|该|本)(?:张)?流程图|图中(?:的)?")
+_FLOW_SCOPE_MARKER_RE = re.compile(r"流程图|诊疗流程|治疗流程|处理流程|临床路径")
+_FLOW_NODE_ACTION_RE = re.compile(
+    r"检查|评估|治疗|改善|用药|监测|诊断|确诊|鉴别|依从性|剂量|停药|手术|"
+    r"正常|异常|阳性|阴性|rsi|rfs|ppi|p-cab",
+    re.IGNORECASE,
+)
+_FLOW_RELEVANCE_FRAME_RE = re.compile(
+    r"流程图|诊疗流程|治疗流程|处理流程|临床路径|第一步|起始步骤|开始步骤|"
+    r"起始节点|开始节点|从哪里开始|下一步|之后|后续|分支|流向|走向|箭头|"
+    r"是什么|怎么做|如何处理"
+)
+_FLOW_TOPIC_GENERIC_RE = re.compile(
+    r"患者|就诊后?|症状|相关|诊疗|流程|临床|路径|第一步|下一步|之后|后续|分支|"
+    r"流向|走向|箭头|起始|开始|节点|图中|图|"
+    r"处理|检查|评估|诊断|治疗|应用|什么|怎么|如何|详细|这个|这张|该|本|"
+    r"从|到|的|后|再|里|中|请|问"
+)
 _PATH_RE = re.compile(r"路径|从.+到|如何到达|经过哪些")
 _PUNCT_RE = re.compile(r"[\s，,。．；;：:？?！!、（）()\[\]{}<>《》「」『』\"'“”‘’/\\|*_—-]+")
 _CAPTION_STOP_PHRASES = (
@@ -54,7 +76,22 @@ _IR_CACHE: OrderedDict[str, tuple[tuple[str, int, int], dict[str, Any]]] = Order
 
 def _normalize(value: Any) -> str:
     text = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    # Flow nodes often encode thresholds with mathematical symbols while users
+    # ask with natural-language comparators.  Preserve the comparator semantics
+    # while mapping both spellings onto the same searchable form.
+    for pattern, replacement in (
+        (r"小于等于|不大于|不超过|至多|<=|≤", "le"),
+        (r"大于等于|不小于|不低于|至少|>=|≥", "ge"),
+        (r"大于|超过|>", "gt"),
+        (r"小于|低于|<", "lt"),
+    ):
+        text = re.sub(pattern, replacement, text)
     return _PUNCT_RE.sub("", text)
+
+
+def _comparator_sequence(value: Any) -> tuple[str, ...]:
+    """Return ordered comparator tokens after semantic normalization."""
+    return tuple(re.findall(r"le|ge|gt|lt", _normalize(value)))
 
 
 def _raw_hash(value: str) -> str:
@@ -69,6 +106,156 @@ def _source_key(payload: dict[str, Any]) -> str:
 def _mentioned(question: str, value: Any) -> bool:
     needle = _normalize(value)
     return len(needle) >= 2 and needle in question
+
+
+def _longest_common_substring_length(left: str, right: str) -> int:
+    return len(_longest_common_substring(left, right))
+
+
+def _longest_common_substring(left: str, right: str) -> str:
+    if not left or not right:
+        return ""
+    previous = [0] * (len(right) + 1)
+    best = 0
+    best_end = 0
+    for left_index, left_char in enumerate(left, start=1):
+        current = [0]
+        for index, right_char in enumerate(right, start=1):
+            value = previous[index - 1] + 1 if left_char == right_char else 0
+            current.append(value)
+            if value > best:
+                best = value
+                best_end = left_index
+        previous = current
+    return left[best_end - best:best_end]
+
+
+def _flow_figure_relevance(
+    question_text: str,
+    figure: dict[str, Any],
+    nodes: list[dict[str, Any]],
+) -> int:
+    question = _flow_topic_text(question_text)
+    page_no = int(figure.get("page_no") or 0)
+    if page_no > 0 and re.search(rf"(?<!\d)(?:第\s*)?{page_no}\s*页(?!\d)", question_text):
+        return 100_000
+    return _flow_figure_topic_score(question, figure, nodes)
+
+
+def _flow_figure_topic_score(
+    question_topic: str,
+    figure: dict[str, Any],
+    nodes: list[dict[str, Any]],
+) -> int:
+    candidates = [
+        *(figure.get("caption") or []),
+        *(figure.get("note") or []),
+        *(node.get("text") for node in nodes),
+    ]
+    return max(
+        (
+            _flow_topic_score(question_topic, _flow_topic_text(candidate))
+            for candidate in candidates
+            if _flow_topic_text(candidate)
+        ),
+        default=0,
+    )
+
+
+def _flow_topic_text(value: Any) -> str:
+    framed = _FLOW_RELEVANCE_FRAME_RE.sub("", str(value or ""))
+    return _FLOW_TOPIC_GENERIC_RE.sub("", _normalize(framed))
+
+
+def _flow_topic_score(question_topic: str, candidate_topic: str) -> int:
+    if not question_topic or not candidate_topic:
+        return 0
+    if len(question_topic) >= 2 and question_topic in candidate_topic:
+        return 1_000 + len(question_topic)
+    return _longest_common_substring_length(question_topic, candidate_topic)
+
+
+def _flow_node_anchor_score(question_text: str, node_text: Any) -> int:
+    question = _normalize(_FLOW_RELEVANCE_FRAME_RE.sub("", question_text))
+    node = _normalize(_FLOW_RELEVANCE_FRAME_RE.sub("", str(node_text or "")))
+    if not question or not node:
+        return 0
+    question_comparators = _comparator_sequence(question_text)
+    node_comparators = _comparator_sequence(node_text)
+    if (question_comparators or node_comparators) and question_comparators != node_comparators:
+        return 0
+    if len(node) >= 2 and node in question:
+        return 1_000 + len(node)
+    return _longest_common_substring_length(question, node)
+
+
+def _flow_node_anchor_fragment(question_text: str, node_text: Any) -> str:
+    question = _normalize(_FLOW_RELEVANCE_FRAME_RE.sub("", question_text))
+    node = _normalize(_FLOW_RELEVANCE_FRAME_RE.sub("", str(node_text or "")))
+    if not question or not node:
+        return ""
+    question_comparators = _comparator_sequence(question_text)
+    node_comparators = _comparator_sequence(node_text)
+    if (question_comparators or node_comparators) and question_comparators != node_comparators:
+        return ""
+    if len(node) >= 2 and node in question:
+        return node
+    return _longest_common_substring(question, node)
+
+
+def _flow_residual_topic(question_text: str, exact_nodes: list[dict[str, Any]]) -> str:
+    residual = _normalize(_FLOW_RELEVANCE_FRAME_RE.sub("", question_text))
+    for node in exact_nodes:
+        normalized_node = _normalize(
+            _FLOW_RELEVANCE_FRAME_RE.sub("", str(node.get("text") or ""))
+        )
+        if normalized_node:
+            residual = residual.replace(normalized_node, "")
+    return _FLOW_TOPIC_GENERIC_RE.sub("", residual)
+
+
+def _flow_node_query_text(question_text: str) -> str:
+    """Keep node anchors after an explicit flow-scope marker.
+
+    In "咽喉反流性疾病诊疗流程中，客观检查的下一步", text before
+    "诊疗流程" names the figure topic while text after it names the node.  This
+    boundary is stable even when the upload filename or figure caption is not.
+    """
+    matches = list(_FLOW_SCOPE_MARKER_RE.finditer(question_text))
+    if not matches:
+        return question_text
+    tail = question_text[matches[-1].end():]
+    return re.sub(r"^[图的中里内：:，,、\s]+", "", tail)
+
+
+def _flow_pre_scope_text(question_text: str) -> str:
+    matches = list(_FLOW_SCOPE_MARKER_RE.finditer(question_text))
+    if not matches:
+        return ""
+    return question_text[:matches[-1].start()]
+
+
+def _flow_relevance_is_strong(score: int) -> bool:
+    return score >= 1_002 or score >= 3
+
+
+def _graph_matches_accepted_review(
+    figure: dict[str, Any],
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+    review: dict[str, Any],
+) -> bool:
+    validation = validate_figure_graph(figure, nodes, edges)
+    graph_hash = str(figure.get("graph_hash") or "")
+    return (
+        str(figure.get("graph_extraction_status") or "") in GRAPH_REVIEWABLE_STATUSES
+        and bool(graph_hash)
+        and bool(validation.get("valid"))
+        and str(validation.get("graph_hash") or "") == graph_hash
+        and str(review.get("decision") or "") == "accepted"
+        and str(review.get("graph_hash") or "") == graph_hash
+        and bool(str(review.get("reviewer_user_id") or ""))
+    )
 
 
 def _limitation(code: str, message: str, *, kind: str) -> dict[str, Any]:
@@ -525,6 +712,39 @@ def _flow_source(
     }
 
 
+def _flow_root_source(
+    *,
+    ir: dict[str, Any],
+    figure: dict[str, Any],
+    root: dict[str, Any],
+) -> dict[str, Any]:
+    root_text = str(root.get("text") or root.get("node_id") or "")
+    source_text = f"流程图起始步骤：{root_text}"
+    identity = {
+        "source_document_id": ir.get("source_id"),
+        "parse_run_id": ir.get("parse_run_id"),
+        "document_ir_hash": ir.get("ir_hash"),
+        "unit_kind": "figure_root",
+        "figure_id": figure.get("figure_id"),
+        "graph_hash": figure.get("graph_hash"),
+        "root_node_id": root.get("node_id"),
+    }
+    return {
+        "source_key": _source_key(identity),
+        **identity,
+        "claim_kind": "flow_root",
+        "source_bucket": "document_structure",
+        "source_role": "flow_graph",
+        "page_no": figure.get("page_no"),
+        "bbox": figure.get("bbox"),
+        "paragraph_id": f"figure:{figure.get('figure_id')}:root:{root.get('node_id')}",
+        "locator": f"figure:{figure.get('figure_id')}:root:{root.get('node_id')}",
+        "quote_text": source_text,
+        "matched_excerpt": source_text,
+        "raw_text_hash": _raw_hash(source_text),
+    }
+
+
 def _answer_flow(conn: Any, ir: dict[str, Any], question_text: str) -> dict[str, Any] | None:
     question = _normalize(question_text)
     figures = [figure for figure in ir.get("figures") or [] if isinstance(figure, dict)]
@@ -540,50 +760,179 @@ def _answer_flow(conn: Any, ir: dict[str, Any], question_text: str) -> dict[str,
         str(ir.get("parse_run_id") or ""),
         [str(figure.get("figure_id") or "") for figure in figures],
     )
-    eligible = [
-        figure for figure in figures
-        if str(figure.get("graph_extraction_status") or "") == "structured"
-        and str(figure.get("graph_hash") or "")
-        and str((reviews.get(str(figure.get("figure_id") or "")) or {}).get("decision") or "") == "accepted"
-        and str((reviews.get(str(figure.get("figure_id") or "")) or {}).get("graph_hash") or "") == str(figure.get("graph_hash") or "")
-    ]
+    nodes_by_figure: dict[str, list[dict[str, Any]]] = {}
+    edges_by_figure: dict[str, list[dict[str, Any]]] = {}
+    for node in nodes_all:
+        nodes_by_figure.setdefault(str(node.get("figure_id") or ""), []).append(node)
+    for edge in ir.get("figure_edges") or []:
+        if isinstance(edge, dict):
+            edges_by_figure.setdefault(str(edge.get("figure_id") or ""), []).append(edge)
+    eligible: list[dict[str, Any]] = []
+    for figure in figures:
+        figure_id = str(figure.get("figure_id") or "")
+        if _graph_matches_accepted_review(
+            figure,
+            nodes_by_figure.get(figure_id, []),
+            edges_by_figure.get(figure_id, []),
+            reviews.get(figure_id) or {},
+        ):
+            eligible.append(figure)
     if not eligible:
         return _limitation(
             "figure_structure_unavailable",
             "当前流程图尚未完成节点、连线和整图复核；本次不根据附近文字猜测路径或分支。",
             kind="flow",
         )
-    matching_figures: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+
+    # Figure selection is shared by root and node execution.  Generic process
+    # words are removed before scoring, so neither branch can bind an unrelated
+    # accepted graph merely because both texts say "患者就诊" or "诊疗流程".
+    figure_scores: list[tuple[int, dict[str, Any]]] = []
+    node_query_text = _flow_node_query_text(question_text)
+    node_query = _normalize(node_query_text)
     for figure in eligible:
-        figure_nodes = [node for node in nodes_all if str(node.get("figure_id") or "") == str(figure.get("figure_id") or "")]
-        mentioned = [node for node in figure_nodes if _mentioned(question, node.get("text"))]
-        mentioned.sort(
-            key=lambda node: (
-                question.find(_normalize(node.get("text")))
-                if question.find(_normalize(node.get("text"))) >= 0
-                else len(question),
-                -len(_normalize(node.get("text"))),
-                str(node.get("node_id") or ""),
-            )
+        figure_id = str(figure.get("figure_id") or "")
+        figure_nodes_for_score = nodes_by_figure.get(figure_id, [])
+        score = _flow_figure_relevance(
+            question_text,
+            figure,
+            figure_nodes_for_score,
         )
-        if mentioned:
-            matching_figures.append((figure, mentioned))
-    if len(matching_figures) != 1:
+        exact_nodes_for_score = [
+            node for node in figure_nodes_for_score
+            if _mentioned(node_query, node.get("text"))
+        ]
+        if exact_nodes_for_score:
+            residual_topic = _flow_residual_topic(question_text, exact_nodes_for_score)
+            residual_score = _flow_figure_topic_score(
+                residual_topic,
+                figure,
+                figure_nodes_for_score,
+            )
+            if not residual_topic or _flow_relevance_is_strong(residual_score):
+                score = max(
+                    score,
+                    20_000 + sum(len(_normalize(node.get("text"))) for node in exact_nodes_for_score),
+                )
+        figure_scores.append((score, figure))
+    ranked_figures = sorted(
+        figure_scores,
+        key=lambda item: (-item[0], str(item[1].get("figure_id") or "")),
+    )
+    top_score = ranked_figures[0][0] if ranked_figures else 0
+    top_figures = [figure for score, figure in ranked_figures if score == top_score]
+    deictic_single_figure = bool(
+        len(figures) == 1
+        and len(eligible) == 1
+        and _FLOW_DEICTIC_RE.search(question_text)
+    )
+    if (
+        not ranked_figures
+        or len(top_figures) != 1
+        or (not _flow_relevance_is_strong(top_score) and not deictic_single_figure)
+    ):
+        return _limitation(
+            "flow_root_ambiguous" if _FIRST_STEP_RE.search(question_text) else "flow_node_ambiguous",
+            "已找到可核验流程图，但不能唯一绑定目标图；请补充页码、图题或疾病名称。",
+            kind="flow",
+        )
+    figure = top_figures[0]
+    figure_id = str(figure.get("figure_id") or "")
+    figure_nodes = [
+        node for node in nodes_by_figure.get(figure_id, [])
+        if str(node.get("node_id") or "")
+    ]
+    figure_edges = edges_by_figure.get(figure_id, [])
+    exact_mentions = [
+        node for node in figure_nodes
+        if _mentioned(node_query, node.get("text"))
+    ]
+    if exact_mentions:
+        mentioned_nodes = exact_mentions
+    else:
+        node_scores: list[tuple[int, dict[str, Any]]] = []
+        for node in figure_nodes:
+            node_scores.append(
+                (_flow_node_anchor_score(node_query_text, node.get("text")), node)
+            )
+        best_node_score = max((score for score, _ in node_scores), default=0)
+        mentioned_nodes = [
+            node for score, node in node_scores
+            if score == best_node_score and _flow_relevance_is_strong(score)
+        ]
+    mentioned_nodes.sort(
+        key=lambda node: (
+            question.find(_normalize(node.get("text")))
+            if question.find(_normalize(node.get("text"))) >= 0
+            else len(question),
+            -len(_normalize(node.get("text"))),
+            str(node.get("node_id") or ""),
+        )
+    )
+
+    incoming = {str(edge.get("to_node_id") or "") for edge in figure_edges}
+    roots = [
+        node for node in figure_nodes
+        if str(node.get("node_id") or "") not in incoming
+    ]
+    root_question = bool(
+        _FIRST_STEP_RE.search(question_text)
+        and explicit
+        and not _NEXT_RE.search(question_text)
+    )
+    non_root_mentions = [
+        node for node in mentioned_nodes
+        if (
+            not roots
+            or str(node.get("node_id") or "") != str(roots[0].get("node_id") or "")
+        )
+    ]
+    pre_scope_non_root_anchor = False
+    if root_question:
+        pre_scope_text = _flow_pre_scope_text(question_text)
+        for node in figure_nodes:
+            node_id = str(node.get("node_id") or "")
+            if roots and node_id == str(roots[0].get("node_id") or ""):
+                continue
+            score = _flow_node_anchor_score(pre_scope_text, node.get("text"))
+            fragment = _flow_node_anchor_fragment(pre_scope_text, node.get("text"))
+            if _flow_relevance_is_strong(score) and _FLOW_NODE_ACTION_RE.search(fragment):
+                pre_scope_non_root_anchor = True
+                break
+    if root_question and not non_root_mentions and not pre_scope_non_root_anchor:
+        if len(roots) != 1:
+            return _limitation(
+                "flow_root_ambiguous",
+                "目标流程图没有唯一可核验的起始节点；请在解析内容中核对图例、入口和连线。",
+                kind="flow",
+            )
+        root = roots[0]
+        root_id = str(root.get("node_id") or "")
+        if not any(str(edge.get("from_node_id") or "") == root_id for edge in figure_edges):
+            return _limitation(
+                "flow_root_edge_missing",
+                "目标流程图的起始节点没有可核验的后续连线，不能形成结构答案。",
+                kind="flow",
+            )
+        sources = [_flow_root_source(ir=ir, figure=figure, root=root)]
+        return _direct(
+            f"流程图的起始步骤：{str(root.get('text') or root.get('node_id') or '')}。",
+            sources,
+            kind="flow",
+        )
+
+    if not mentioned_nodes:
         return _limitation(
             "flow_node_ambiguous",
             "已找到可核验流程图，但问题尚不能唯一定位到一个起点/终点节点；请引用图中的节点文字。",
             kind="flow",
         )
-    figure, mentioned_nodes = matching_figures[0]
     nodes = {
         str(node.get("node_id") or ""): node
-        for node in nodes_all
-        if str(node.get("figure_id") or "") == str(figure.get("figure_id") or "") and str(node.get("node_id") or "")
+        for node in figure_nodes
+        if str(node.get("node_id") or "")
     }
-    edges = [
-        edge for edge in ir.get("figure_edges") or []
-        if isinstance(edge, dict) and str(edge.get("figure_id") or "") == str(figure.get("figure_id") or "")
-    ]
+    edges = figure_edges
     adjacency: dict[str, list[tuple[str, dict[str, Any]]]] = {}
     for edge in edges:
         adjacency.setdefault(str(edge.get("from_node_id") or ""), []).append((str(edge.get("to_node_id") or ""), edge))
@@ -605,7 +954,7 @@ def _answer_flow(conn: Any, ir: dict[str, Any], question_text: str) -> dict[str,
             target = nodes[str(edge.get("to_node_id") or "")]
             parts.append((f"--[{condition}]--> " if condition else "--> ") + str(target.get("text") or target.get("node_id")))
         answer_text = "流程图中的已核对路径：" + " ".join(parts) + "。"
-    elif _NEXT_RE.search(question_text) and len(mentioned_nodes) == 1:
+    elif (_NEXT_RE.search(question_text) or _FIRST_STEP_RE.search(question_text)) and len(mentioned_nodes) == 1:
         start = str(mentioned_nodes[0].get("node_id") or "")
         selected_edges = [edge for _, edge in adjacency.get(start, [])]
         if not selected_edges:
@@ -688,6 +1037,7 @@ def validate_structural_source(
         "edge_id",
         "from_node_id",
         "to_node_id",
+        "root_node_id",
     )
     identity = {key: source.get(key) for key in identity_keys if source.get(key) not in {None, ""}}
     if _source_key(identity) != str(source.get("source_key") or ""):
@@ -752,40 +1102,60 @@ def validate_structural_source(
             slot=resolved,
             claim_kind=claim_kind,
         )
-    elif str(source.get("unit_kind") or "") == "figure_edge":
+    elif str(source.get("unit_kind") or "") in {"figure_edge", "figure_root"}:
         figure = next(
             (item for item in ir.get("figures") or [] if str(item.get("figure_id") or "") == str(source.get("figure_id") or "")),
             None,
         )
-        edge = next(
-            (
-                item for item in ir.get("figure_edges") or []
-                if str(item.get("figure_id") or "") == str(source.get("figure_id") or "")
-                and str(item.get("edge_id") or "") == str(source.get("edge_id") or "")
-            ),
-            None,
-        )
-        if (
-            not figure
-            or not edge
-            or str(figure.get("graph_extraction_status") or "") != "structured"
-            or str(figure.get("graph_hash") or "") != str(source.get("graph_hash") or "")
-            or str(edge.get("from_node_id") or "") != str(source.get("from_node_id") or "")
-            or str(edge.get("to_node_id") or "") != str(source.get("to_node_id") or "")
-        ):
+        figure_id = str(source.get("figure_id") or "")
+        figure_nodes = [
+            item for item in ir.get("figure_nodes") or []
+            if isinstance(item, dict) and str(item.get("figure_id") or "") == figure_id
+        ]
+        figure_edges = [
+            item for item in ir.get("figure_edges") or []
+            if isinstance(item, dict) and str(item.get("figure_id") or "") == figure_id
+        ]
+        if not figure or str(figure.get("graph_hash") or "") != str(source.get("graph_hash") or ""):
             raise ValueError("document_source_hash_mismatch")
         reviews = _latest_graph_reviews(conn, parse_run_id, [str(source.get("figure_id") or "")])
         review = reviews.get(str(source.get("figure_id") or "")) or {}
-        if str(review.get("decision") or "") != "accepted" or str(review.get("graph_hash") or "") != str(source.get("graph_hash") or ""):
+        if not _graph_matches_accepted_review(figure, figure_nodes, figure_edges, review):
             raise ValueError("document_source_hash_mismatch")
         nodes = {
             str(node.get("node_id") or ""): node
-            for node in ir.get("figure_nodes") or []
-            if str(node.get("figure_id") or "") == str(source.get("figure_id") or "")
+            for node in figure_nodes
+            if str(node.get("node_id") or "")
         }
-        if str(edge.get("from_node_id") or "") not in nodes or str(edge.get("to_node_id") or "") not in nodes:
-            raise ValueError("document_source_hash_mismatch")
-        reconstructed = _flow_source(ir=ir, figure=figure, edge=edge, nodes=nodes)
+        if str(source.get("unit_kind") or "") == "figure_edge":
+            edge = next(
+                (
+                    item for item in figure_edges
+                    if str(item.get("edge_id") or "") == str(source.get("edge_id") or "")
+                ),
+                None,
+            )
+            if (
+                not edge
+                or str(edge.get("from_node_id") or "") != str(source.get("from_node_id") or "")
+                or str(edge.get("to_node_id") or "") != str(source.get("to_node_id") or "")
+                or str(edge.get("from_node_id") or "") not in nodes
+                or str(edge.get("to_node_id") or "") not in nodes
+            ):
+                raise ValueError("document_source_hash_mismatch")
+            reconstructed = _flow_source(ir=ir, figure=figure, edge=edge, nodes=nodes)
+        else:
+            root_node_id = str(source.get("root_node_id") or "")
+            root = nodes.get(root_node_id)
+            incoming = {str(edge.get("to_node_id") or "") for edge in figure_edges}
+            roots = [node_id for node_id in nodes if node_id not in incoming]
+            outgoing = [
+                edge for edge in figure_edges
+                if str(edge.get("from_node_id") or "") == root_node_id
+            ]
+            if not root or len(roots) != 1 or roots[0] != root_node_id or not outgoing:
+                raise ValueError("document_source_hash_mismatch")
+            reconstructed = _flow_root_source(ir=ir, figure=figure, root=root)
     else:
         raise ValueError("document_source_identity_mismatch")
     for key in ("source_key", "quote_text", "raw_text_hash", "locator", "paragraph_id", "claim_kind"):

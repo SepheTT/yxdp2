@@ -32,6 +32,7 @@ GRAPH_PARSE_FAILED = "parse_failed"
 GRAPH_EXTRACTION_STATUSES = frozenset(
     {GRAPH_STRUCTURED, GRAPH_NEEDS_REVIEW, GRAPH_UNSUPPORTED, GRAPH_PARSE_FAILED}
 )
+GRAPH_REVIEWABLE_STATUSES = frozenset({GRAPH_STRUCTURED, GRAPH_NEEDS_REVIEW})
 GRAPH_UNREVIEWED = "unreviewed"
 GRAPH_ACCEPTED = "accepted"
 GRAPH_REJECTED = "rejected"
@@ -219,7 +220,7 @@ def graph_qa_eligible(figure: dict[str, Any]) -> bool:
     """Only an exact accepted graph may enter structure-aware QA."""
     review = figure.get("structure_review") if isinstance(figure.get("structure_review"), dict) else {}
     return (
-        str(figure.get("graph_extraction_status") or "") == GRAPH_STRUCTURED
+        str(figure.get("graph_extraction_status") or "") in GRAPH_REVIEWABLE_STATUSES
         and str(figure.get("graph_review_status") or "") == GRAPH_ACCEPTED
         and bool(str(figure.get("graph_hash") or ""))
         and str(review.get("graph_hash") or "") == str(figure.get("graph_hash") or "")
@@ -270,6 +271,7 @@ __all__ = [
     "GRAPH_NEEDS_REVIEW",
     "GRAPH_PARSE_FAILED",
     "GRAPH_REJECTED",
+    "GRAPH_REVIEWABLE_STATUSES",
     "GRAPH_STRUCTURED",
     "GRAPH_UNSUPPORTED",
     "TABLE_MATRIX_LIMITED",
