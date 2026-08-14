@@ -1,0 +1,99 @@
+# Pi Agent Runtime V1 — Phase 1 validation
+
+Status: **READY FOR CLAUDE CLOSURE REVIEW**. The authorized Phase 1 implementation
+is committed locally. Nothing was pushed, merged, released, deployed, or applied
+to a production database.
+
+## Outcome
+
+- Pi now provides the frozen Slice 1/2 public surface, Memory/SessionTree and
+  shared conformance, plus a real R1 `AgentHarness` runtime shell. The
+  coding-agent server constructs that real value. Phase 2 generation/tool and
+  deferred-route behavior was not started.
+- yxdp2 now provides a PostgreSQL `Storage` and `SessionRepo` for Pi. Canonical
+  entries/registers/usage, branch/stats projections, and registered
+  operation/event extension projections commit atomically under a renewable
+  single-writer lease and fence.
+- Forks are placed into the same local admission queue as commits, so a fork
+  captures one coherent boundary. Corrupt JSON, unknown namespaces, dangling
+  final references, incompatible storage versions, active competing writers,
+  and stale fences fail closed.
+- The adapter borrows connections from a supplied `pg.Pool`; twenty open
+  sessions stayed within a pool maximum of four instead of pinning one
+  connection per session.
+- The exact `.2` Pi bundle, package lists, hashes, lockfile, CycloneDX SBOM,
+  license inventory, forbidden-marker scans, offline install, and audit evidence
+  are mutually consistent.
+
+## Commits and topology
+
+| Repository | Branch | Commit |
+|---|---|---|
+| yxdp2 Phase 1 implementation | `codex/pi-agent-runtime-v1-phase1` | `f68960a9` |
+| Pi R1 foundation | `codex/yxdp2-agent-runtime-v1-phase1` | `82f8eeac0` |
+| Pi durable adapter SPI | `codex/yxdp2-agent-runtime-v1-phase1` | `8479a9f4a` |
+
+The original yxdp2 checkout remains untouched at
+`HEAD == main == origin/main == 324e5f1d634d42e04f62ec69ff2e75bc03eeee71`
+with `main...origin/main = 0 0`. The Pi Phase 1 worktree is clean at the source
+commit recorded by the `.2` manifest.
+
+## Verification
+
+| Gate | Result |
+|---|---|
+| Pi root `npm run check` | pass |
+| Pi complete `npm run build:offline` | pass |
+| Pi Harness focused suite | 16 files, 138 tests passed |
+| coding-agent real R1 construction | 12 tests passed |
+| provider/model policy regression | 5 files, 66 tests passed |
+| agent-runtime check on PostgreSQL 16 | 47 tests passed, 0 failed |
+| PostgreSQL focused reporter | 36 reported tests passed, 0 failed |
+| Python contract verifier | 24 schema, 3 canonical, 4 hash cases passed |
+| package/hash/SBOM verifier | pass for all three `.2` packages |
+| clean exact-lock offline install | 117 packages from 116 cache files; check passed |
+| delivered dependency `npm audit` | 0 vulnerabilities |
+| disabled live service | `health=200`, `ready=503` |
+| enabled live service | `ready=200` |
+| unpacked tarball/dist/lock forbidden scan | 0 matches |
+| old Harness/JSONL/SQLite product-path scan | 0 matches |
+| `git diff --check` in both worktrees | pass |
+
+The final Node evidence uses Node `22.19.0` and npm `10.9.3`. The SBOM has 116
+unique components and 117 unique dependency nodes, with no duplicate refs, no
+missing license metadata, and no workstation paths. npm 10.9.3 emitted two
+identical components for the same nested package version; the saved SBOM
+normalizes that identical duplicate and verifies that every dependency ref is
+still resolved.
+
+## PostgreSQL migration surface
+
+Phase 1 owns exactly ten tables:
+
+`agent_sessions`, `agent_entries`, `agent_registers`, `agent_usage_ledger`,
+`agent_branch_entries`, `agent_branch_meta`, `agent_session_stats`,
+`agent_writer_leases`, `agent_operation_index`, and `agent_events`.
+
+Tests used a unique validated schema per case and dropped only that exact test
+schema. No production migration was run.
+
+## Diagnostics excluded from pass evidence
+
+- The first offline attempt incorrectly inherited `--offline` while trying to
+  seed an empty cache. A second setup omitted the shared contract corpus. Both
+  were discarded; the final clean checkout had no `node_modules`, used the
+  exact lockfile/cache, included the corpus, and passed 47/47.
+- The isolated worktree has no ignored backend virtualenv. Python contracts were
+  therefore verified in a temporary CPython 3.11.14 environment containing only
+  the frozen dependencies.
+- An earlier Pi full `./test.sh` run retained 12 baseline/environment failures:
+  two stale Cloudflare fixture expectations and ten missing-`fd` isolated-cache
+  cases. The affected files were unchanged. Phase 1 added no skip or quarantine;
+  the required root check/build and the registered focused suites are green.
+
+## Stop boundary
+
+Phase 2 R2-R7, Python Gateway/product routes, medical/business tools, durable Run
+carriers, Receipts, Completion, push/PR/merge/release/deploy, and production DB
+migration remain outside this authorization. Run/receipt/crash-prefix evidence
+is not applicable to this phase and was not fabricated.
