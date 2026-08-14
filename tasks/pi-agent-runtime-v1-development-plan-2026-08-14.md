@@ -1,11 +1,11 @@
 # Pi Agent Runtime V1 开发计划
 
-> 状态：原计划 Claude 闭环通过（第十三轮 APPROVE）；Phase 0 已本地提交并通过 validation；Phase 0A 已授权、实现并经全新 Claude 上下文 closure-only 复审 `APPROVE`；Phase 1/2 边界修订经三轮全新 Claude 上下文评审最终 `APPROVE`；Phase 1 已获用户授权，正在执行
+> 状态：原计划 Claude 闭环通过（第十三轮 APPROVE）；Phase 0、0A、1、2 均已在隔离分支完成本地实现、验证与提交。Phase 2 首轮全新 Claude 审查提出的两项 P1、首轮全新 Codex closure-only 审查提出的两项 P1 均已关闭；最终全新 Codex closure-only 复审 `APPROVE`。第二次 Claude closure-only 复审因会话额度耗尽未返回结论。Phase 3 未获授权，尚未开始。
 > 日期：2026-08-14
 > 目标仓库：`/Users/ryan/Documents/dev/vscodeprjs/yxdp2`
-> yxdp2 取证基线：初稿为 `main@b6e03c1423e90217a20fba04db145cdcd10e67cc`；Phase 0 基于 `4eef8b963dc15a53b8d59b024b1b0b7cf326d793`，本地提交为 `fc2b82170eddd6f251e92bef92c0401d557a2c59`。Phase 0A 期间 `main == origin/main` 已前进到 `324e5f1d634d42e04f62ec69ff2e75bc03eeee71`，当前隔离分支相对 `origin/main` 为 `1 1`。Phase 1 不得沿用旧拓扑假设，必须按 §4.1 重新冻结并重建 clean base。
+> yxdp2 取证基线：初稿为 `main@b6e03c1423e90217a20fba04db145cdcd10e67cc`；Phase 0 基于 `4eef8b963dc15a53b8d59b024b1b0b7cf326d793`，本地提交为 `fc2b82170eddd6f251e92bef92c0401d557a2c59`。Phase 0A 期间 `main == origin/main` 前进到 `324e5f1d634d42e04f62ec69ff2e75bc03eeee71`；Phase 1/2 均按 §4.1 重新冻结并在 clean base 上建立隔离分支。Phase 2 closure 时原始仓库仍满足 `HEAD == main == origin/main == 324e5f1d634d42e04f62ec69ff2e75bc03eeee71`、左右差异 `0 0`。
 > Pi 审计基线：`earendil-works/pi@9d2ec7ffabe927bfad2214c1cee25b6632a78dcf`，`@earendil-works/pi-agent-core@0.84.1`
-> Phase 0/0A 已按授权完成本地 contract、制品与可丢弃 spike；未获 Phase 1 明确授权前：不进入生产实现、不改产品数据库、不切换产品入口、不删除旧代码、不提交本次 Phase 0A/计划修订、不推送远端。
+> Phase 0-2 已按授权完成本地 contract、制品、Harness R1-R7 与 yxdp manual-drive adapter；未获 Phase 3 明确授权前：不进入 Model Gateway/产品数据库/产品入口迁移，不删除旧代码，不推送远端。
 
 ## 0. 决策摘要
 
@@ -1308,6 +1308,8 @@ Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 
 ### Phase 2：Harness Runtime R2-R7（仅在 Phase 1 closure 后）
 
+**状态：已完成。** 实现、制品与验证均已本地提交；首次 Claude review 的两项 P1 与首次 Codex closure 的两项 P1 均已关闭，最终全新 Codex closure-only 复审 `APPROVE`。第二次 Claude closure 因会话额度未返回结论，不将其记为通过。
+
 **输出**
 
 - 在 Phase 1 已关闭的 R1 shell 上，按 R2→R7 完整实现 §9.1 focused slices，使用 deterministic synthetic model/tool/deferred-route fixtures，不接 Python Gateway 或真实业务 effect。
@@ -1596,13 +1598,13 @@ tasks/pi-agent-runtime-v1-validation-YYYY-MM-DD.md
 |---|---:|---|
 | Phase 0 | 已完成 | fork/contract/doc 已冻结，validation pack 已通过 |
 | Phase 0A | 已完成 | Storage/manual hook/custom provider/PostgreSQL/R4/consumer clean path 已 PASS |
-| Phase 1 | 16-27 工作日 | Slice 1/2 + 完整 R1 shell + Memory/PG conformance + 46 direct consumers / 92 old paths 的 clean 切换 |
-| Phase 2 | 16-30 工作日 | 在已关闭 R1 上完整实现 R2-R7；按每个状态/crash/race 串行关闭 |
+| Phase 1 | 已完成 | Slice 1/2、R1、Memory/PG conformance、direct-consumer/old-path clean 切换均已关闭 |
+| Phase 2 | 已完成 | R2-R7、manual-drive adapter、不可变 `.4` 制品、离线安装与 closure-only Gate 均已关闭 |
 | Phase 3 | 6-10 工作日 | Session/Run binding、Grant 恢复、Registry/audit/usage/stopReason/cancel 是否闭环 |
 | Phase 4 | 3-6 工作日 | test-only resource、17 个 crash prefix、Receipt/Completion/cancelled committed-effect 对账是否成立 |
 | Phase 5 | 5-10 工作日 | Authoring 治理平价与真实副作用是否通过 |
 
-从 Phase 1 到 Phase 5 的剩余风险区间为 **46-83 个工作日**；其中 Slice 1/2/R1-R7 与跨包 clean 切换是主成本。2-3 天只能得到不完整 Demo，不能满足本计划完成条件。每个 Phase Gate 未通过时不预支下一阶段工作。
+Phase 1/2 已完成，不再计入剩余风险区间。Phase 3-5 仍须逐阶段重新取证、授权和估算；每个 Phase Gate 未通过时不预支下一阶段工作。
 
 ## 19. 执行授权边界
 
@@ -1615,4 +1617,4 @@ tasks/pi-agent-runtime-v1-validation-YYYY-MM-DD.md
 - 删除旧代码/旧表/旧数据
 - 切换 Default Agent/Chat/Clinical 产品入口
 
-Phase 0/0A 已完成。下一次授权请求必须显式列出并由用户同时确认：**(a) Phase 1 生产文件修改；(b) §4.1 规定的 yxdp/Pi 两个隔离分支本地 commit 与 history replay**。任一未确认都不开始 Phase 1。获批后只执行 Phase 1，并在其 closure-only Gate 通过后停止；授权不包含 Phase 2、push/PR/merge/release/deploy。任何超出本文件范围的基础设施、协议或产品迁移必须先解释必要性、成本和验收变化并获得确认。
+Phase 0-2 已完成并停在本地隔离分支。下一次授权请求是 **Phase 3：Python Model Gateway + yxdp custom provider**；必须在重新取证当前代码/数据库/运行态后，显式确认 Phase 3 的生产文件与 migration 范围。Phase 3 授权仍不包含 Phase 4/5、push/PR/merge/release/deploy、切换产品入口或删除旧代码。任何超出本文件范围的基础设施、协议或产品迁移必须先解释必要性、成本和验收变化并获得确认。

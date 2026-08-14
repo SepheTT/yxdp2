@@ -1,0 +1,211 @@
+{
+  "schema_version": "yxdp2.pi-agent-runtime.phase-validation.v1",
+  "phase": 2,
+  "date": "2026-08-15",
+  "status": "complete",
+  "closure_verdict": "APPROVE",
+  "closure_reviewer": "fresh-context-codex",
+  "claude_closure_status": "initial_findings_closed_retry_blocked_by_session_limit_no_verdict",
+  "boundary": {
+    "included": [
+      "pi_harness_r2_r7",
+      "yxdp_manual_drive_adapter",
+      "immutable_offline_packages_yxdp_4",
+      "supply_chain_and_offline_install_validation",
+      "closure_only_review"
+    ],
+    "not_started": [
+      "phase_3_python_model_gateway",
+      "product_database_migrations",
+      "product_entrypoint_cutover",
+      "legacy_runtime_deletion",
+      "push_pr_merge_release_deploy"
+    ]
+  },
+  "branches": {
+    "yxdp2": "codex/pi-agent-runtime-v1-phase2",
+    "pi": "codex/yxdp2-agent-runtime-v1-phase2"
+  },
+  "commits": {
+    "yxdp2": [
+      "ea3ab4de",
+      "92ba75b1",
+      "d8293c90"
+    ],
+    "pi": [
+      "f5b9508e6",
+      "6a8b8d093",
+      "73d42f7b4",
+      "03aa2d64a",
+      "c68b0a28b929fe73425f2aa771b72f8b0b27bb95"
+    ]
+  },
+  "toolchain": {
+    "node": "22.19.0",
+    "npm": "10.9.3"
+  },
+  "runtime": {
+    "profile": "single-main-lane-manual-drive",
+    "retry_enabled": false,
+    "compaction_enabled": false,
+    "second_control_journal": false,
+    "implemented": [
+      "generation_recovery",
+      "tool_effect_sandwich_and_replay",
+      "queues_config_and_writes",
+      "abort_close_failure_drain",
+      "deferred_redemption",
+      "bounded_restore",
+      "host_only_write_checkpoint_preservation",
+      "deferred_handle_mismatch_terminal_cleanup"
+    ]
+  },
+  "validation": {
+    "pi_root_build_offline": "pass",
+    "pi_root_check": "pass",
+    "r3_r7_focused": {
+      "passed": 20,
+      "failed": 0
+    },
+    "pi_agent_full": {
+      "files": 31,
+      "passed": 333,
+      "failed": 0,
+      "platform_conditional_skipped": 1
+    },
+    "pi_ai_compatibility": {
+      "passed": 905,
+      "registered_skipped": 802,
+      "note": "run before subsequent version-and-test-metadata-only changes"
+    },
+    "pi_telemetry": {
+      "passed": 15,
+      "failed": 0,
+      "note": "run before subsequent version-metadata-only changes"
+    },
+    "coding_agent_real_create_harness": {
+      "passed": 12,
+      "failed": 0,
+      "note": "run before subsequent version-metadata-only changes"
+    },
+    "yxdp_agent_runtime": {
+      "passed": 52,
+      "failed": 0
+    },
+    "offline_install": {
+      "fresh_seed": true,
+      "fresh_cache": true,
+      "npm_ci_offline": "pass",
+      "check": "pass",
+      "dependencies": 117
+    },
+    "npm_audit": {
+      "vulnerabilities": 0
+    },
+    "artifact_members": {
+      "matched": 972,
+      "total": 972
+    },
+    "forbidden_marker_scan_matches": 0,
+    "licenses": {
+      "mit": 3,
+      "missing": 0
+    },
+    "schemas": {
+      "schema_cases_passed": 24,
+      "canonical_cases_passed": 3,
+      "hash_cases_passed": 4
+    },
+    "live_probes": {
+      "disabled_health_status": 200,
+      "disabled_readiness_status": 503,
+      "enabled_health_status": 200,
+      "enabled_readiness_status": 200,
+      "enabled_phase": "phase2-r2-r7",
+      "server_source_changed_after_probe": false
+    }
+  },
+  "artifacts": {
+    "directory": "third_party/pi/0.84.1-yxdp.4",
+    "fork_commit": "c68b0a28b929fe73425f2aa771b72f8b0b27bb95",
+    "packages": [
+      {
+        "name": "@earendil-works/pi-agent-core",
+        "sha256": "b4809e8faf399931aec852755aadf8b0d5148eee8cd582f7a0cc61787b7ba2a9",
+        "sha512": "7d9f9ce4b3605cbbac8f81eea39196cb47fd0a54fcd9ed5308ef6e20cfd4c2256e034bd63e18dc795b8a50893de0d9c4adb6b6206cda742a2b846a7c70255532",
+        "files": 222,
+        "packed_bytes": 483779,
+        "unpacked_bytes": 2715511
+      },
+      {
+        "name": "@earendil-works/pi-ai",
+        "sha256": "3654a1f650dc1eb5bc7dec9a70cbc32d2852a7c19f90733efd4764dd831a8e3c",
+        "sha512": "8778ad166f0358029b603c065c5d1d979c7fe29b3af9f05252a4c039b33bca923f2455aca50477b9822b5ae27cce57eb1a1399f57a8c53d3e52a7c60a859a72d",
+        "files": 724,
+        "packed_bytes": 753334,
+        "unpacked_bytes": 4010573
+      },
+      {
+        "name": "@earendil-works/pi-telemetry",
+        "sha256": "8fff6f1bbb15dc6640e092a8a147dd17b65855503cfd2a093a1a165a5fea6d45",
+        "sha512": "7b9c4ab1dc1040bc63bf30b64a7cccb5bd794aeb1d26f7ade2d78829153208b99df7ab48790fc5a1433fb5e4b824f676f9bdb83ae1f3773caf784dfe7689dd2e",
+        "files": 26,
+        "packed_bytes": 27335,
+        "unpacked_bytes": 157999
+      }
+    ],
+    "sbom": {
+      "component_rows": 117,
+      "unique_component_refs": 116,
+      "dependency_rows": 118,
+      "unique_dependency_refs": 117,
+      "missing_licenses": 0,
+      "workstation_or_local_file_urls": 0
+    },
+    "previous_yxdp_3": {
+      "restored_to_commit": "ea3ab4de",
+      "tree": "08e94af76238e7f4f944d732cc71e7164ee1825c",
+      "agent_tarball_sha256": "0820051a25783d79f9ca93862c95a573ef0de2d50f7fbcc0583767ea2270ff1c",
+      "active_dependency": false
+    }
+  },
+  "reviews": [
+    {
+      "reviewer": "fresh-context-claude",
+      "verdict": "CHANGES_REQUIRED",
+      "p1_findings": 2,
+      "p2_followups": 4,
+      "p1_closed": true
+    },
+    {
+      "reviewer": "fresh-context-claude-closure-retry",
+      "verdict": null,
+      "blocked_reason": "session_limit"
+    },
+    {
+      "reviewer": "fresh-context-codex-first-closure",
+      "verdict": "CHANGES_REQUIRED",
+      "p1_findings": 2,
+      "p1_closed": true
+    },
+    {
+      "reviewer": "fresh-context-codex-final-closure",
+      "verdict": "APPROVE",
+      "p0_findings": 0,
+      "p1_findings": 0
+    }
+  ],
+  "later_non_blocking": [
+    "adapter_post_acceptance_failure_window",
+    "discarded_suspended_list",
+    "guard_error_type_precision",
+    "overflow_recovery_used_before_r9"
+  ],
+  "original_main_topology_at_closure": {
+    "head": "324e5f1d634d42e04f62ec69ff2e75bc03eeee71",
+    "main": "324e5f1d634d42e04f62ec69ff2e75bc03eeee71",
+    "origin_main": "324e5f1d634d42e04f62ec69ff2e75bc03eeee71",
+    "left": 0,
+    "right": 0
+  }
+}
