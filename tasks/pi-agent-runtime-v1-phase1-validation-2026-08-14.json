@@ -1,7 +1,7 @@
 {
   "phase": "Phase 1",
   "date": "2026-08-14",
-  "status": "READY_FOR_CLAUDE_CLOSURE_REVIEW",
+  "status": "PHASE1_COMPLETE_CLAUDE_APPROVED",
   "authorization_boundary": {
     "implemented": [
       "Pi Harness Slice 1 and Slice 2",
@@ -191,6 +191,32 @@
   "closure_review": {
     "reviewer": "fresh-context local Claude CLI",
     "mode": "closure-only, read-only, no edits",
-    "status": "pending"
+    "review_date": "2026-08-15",
+    "reviewed_product_commits": [
+      "f68960a9c8e51c94511d4f11324ab14b9313b4f5",
+      "22cdc4a7"
+    ],
+    "reviewed_pi_commits": [
+      "82f8eeac0b49d9b09960214732eb784aa26a5b46",
+      "8479a9f4a68edd4332dbc1ff3bc83ffeef2e771a"
+    ],
+    "phase1_blockers": 0,
+    "scope_verdict": "clean; no Phase 2 work was smuggled in",
+    "test_and_evidence_verdict": "structurally credible and reconciled against code",
+    "git_topology_verdict": "both worktrees clean; original main unchanged and equal to origin/main",
+    "status": "APPROVE"
+  },
+  "recorded_followups": {
+    "required_before_any_production_migration": [
+      "Replace or bound the current branch projection representation: a linear N-entry session materializes N(N+1)/2 agent_branch_entries rows, and rebuild/fork replay the same cost. This is not a frozen Phase 1 correctness gate, but deferring beyond pre-production makes the correction a live data migration."
+    ],
+    "non_blocking": [
+      "Capture mutable fork options before the admission barrier.",
+      "Add committed storage-version, populated-delete, and longer-branch tests.",
+      "Decide list() behavior when one future storage-version row exists.",
+      "Document that fork does not copy operation/event extension projections.",
+      "Remove stale SQLite tsconfig and biome references when the old workspace cleanup is scheduled.",
+      "Strengthen the pool test assertion beyond the configured maximum tautology."
+    ]
   }
 }

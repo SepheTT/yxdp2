@@ -1,8 +1,8 @@
 # Pi Agent Runtime V1 — Phase 1 validation
 
-Status: **READY FOR CLAUDE CLOSURE REVIEW**. The authorized Phase 1 implementation
-is committed locally. Nothing was pushed, merged, released, deployed, or applied
-to a production database.
+Status: **PHASE 1 COMPLETE — CLAUDE APPROVE**. The authorized Phase 1
+implementation and validation evidence are committed locally. Nothing was
+pushed, merged, released, deployed, or applied to a production database.
 
 ## Outcome
 
@@ -97,3 +97,27 @@ Phase 2 R2-R7, Python Gateway/product routes, medical/business tools, durable Ru
 carriers, Receipts, Completion, push/PR/merge/release/deploy, and production DB
 migration remain outside this authorization. Run/receipt/crash-prefix evidence
 is not applicable to this phase and was not fabricated.
+
+## Independent closure review
+
+On 2026-08-15, a fresh-context local Claude CLI process performed a read-only,
+closure-only review of product commits `f68960a9` and `22cdc4a7` and Pi commits
+`82f8eeac0` and `8479a9f4a`. It independently inspected Git, implementation,
+tests, tarballs, manifest, lockfile, dry-run inventory, SBOM, forbidden surfaces,
+and the original-main topology. Its verdicts were:
+
+- Phase 1 blockers: **0**
+- Scope: clean; no Phase 2 work was smuggled in
+- Test/evidence: structurally credible and reconciled against the code
+- Git topology: clean and original main unchanged
+- Final verdict: **APPROVE**
+
+The review identified one important non-Gate performance follow-up: the current
+branch projection stores all ancestors for every entry, so a linear N-entry
+session creates `N(N+1)/2` `agent_branch_entries` rows; rebuild and fork replay
+the same shape. This does not change Phase 1 correctness or its frozen Gate, but
+it must be redesigned or bounded **before any production migration**, while no
+live data migration is required. Other non-blocking follow-ups are captured in
+the JSON validation pack: eager fork-option capture, storage-version/populated-
+delete/long-branch tests, future-version `list()` behavior, fork projection
+documentation, stale SQLite config cleanup, and a stronger pool assertion.
