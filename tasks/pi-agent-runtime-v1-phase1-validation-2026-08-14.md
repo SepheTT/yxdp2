@@ -1,8 +1,9 @@
 # Pi Agent Runtime V1 — Phase 1 validation
 
-Status: **PHASE 1 COMPLETE — CLAUDE APPROVE**. The authorized Phase 1
-implementation and validation evidence are committed locally. Nothing was
-pushed, merged, released, deployed, or applied to a production database.
+Status: **PHASE 1 COMPLETE — BRANCH FIX REVIEW PENDING**. The authorized Phase
+1 implementation and the pre-production branch-storage correction are committed
+locally. Nothing was pushed, merged, released, deployed, or applied to a
+production database.
 
 ## Outcome
 
@@ -11,9 +12,10 @@ pushed, merged, released, deployed, or applied to a production database.
   coding-agent server constructs that real value. Phase 2 generation/tool and
   deferred-route behavior was not started.
 - yxdp2 now provides a PostgreSQL `Storage` and `SessionRepo` for Pi. Canonical
-  entries/registers/usage, branch/stats projections, and registered
-  operation/event extension projections commit atomically under a renewable
-  single-writer lease and fence.
+  entries/registers/usage, the stats projection, and registered operation/event
+  extension projections commit atomically under a renewable single-writer lease
+  and fence. Branches are derived from canonical `agent_entries.parent_id` by a
+  recursive CTE; no ancestor closure is persisted per entry.
 - Forks are placed into the same local admission queue as commits, so a fork
   captures one coherent boundary. Corrupt JSON, unknown namespaces, dangling
   final references, incompatible storage versions, active competing writers,
@@ -30,6 +32,7 @@ pushed, merged, released, deployed, or applied to a production database.
 | Repository | Branch | Commit |
 |---|---|---|
 | yxdp2 Phase 1 implementation | `codex/pi-agent-runtime-v1-phase1` | `f68960a9` |
+| yxdp2 linear branch-storage correction | `codex/pi-agent-runtime-v1-phase1` | `d210f557` |
 | Pi R1 foundation | `codex/yxdp2-agent-runtime-v1-phase1` | `82f8eeac0` |
 | Pi durable adapter SPI | `codex/yxdp2-agent-runtime-v1-phase1` | `8479a9f4a` |
 
@@ -47,11 +50,12 @@ commit recorded by the `.2` manifest.
 | Pi Harness focused suite | 16 files, 138 tests passed |
 | coding-agent real R1 construction | 12 tests passed |
 | provider/model policy regression | 5 files, 66 tests passed |
-| agent-runtime check on PostgreSQL 16 | 47 tests passed, 0 failed |
-| PostgreSQL focused reporter | 36 reported tests passed, 0 failed |
+| agent-runtime check on PostgreSQL 16 | 49 tests passed, 0 failed |
+| PostgreSQL focused reporter | 38 reported tests passed, 0 failed |
+| 10,000-entry linear branch | 10,000 canonical rows; one append produced 10,001 |
 | Python contract verifier | 24 schema, 3 canonical, 4 hash cases passed |
 | package/hash/SBOM verifier | pass for all three `.2` packages |
-| clean exact-lock offline install | 117 packages from 116 cache files; check passed |
+| clean exact-lock offline install | 117 packages; 49/49 check passed |
 | delivered dependency `npm audit` | 0 vulnerabilities |
 | disabled live service | `health=200`, `ready=503` |
 | enabled live service | `ready=200` |
@@ -68,21 +72,38 @@ still resolved.
 
 ## PostgreSQL migration surface
 
-Phase 1 owns exactly ten tables:
+Phase 1 owns exactly eight tables:
 
 `agent_sessions`, `agent_entries`, `agent_registers`, `agent_usage_ledger`,
-`agent_branch_entries`, `agent_branch_meta`, `agent_session_stats`,
-`agent_writer_leases`, `agent_operation_index`, and `agent_events`.
+`agent_session_stats`, `agent_writer_leases`, `agent_operation_index`, and
+`agent_events`.
 
 Tests used a unique validated schema per case and dropped only that exact test
 schema. No production migration was run.
+
+## Closed branch-storage finding
+
+The initial review found that materializing every ancestor for every leaf made a
+linear N-entry session store `N(N+1)/2` branch rows. Commit `d210f557` removes
+both transitive-closure tables and derives branch paths from canonical parent
+links. The recursive query requires parent sequence numbers to decrease, so a
+cyclic or non-monotonic corrupted chain terminates and fails closed.
+
+The new real-PostgreSQL probe created a 10,000-entry chain, verified exactly
+10,000 canonical rows, exercised newest/oldest scans, appended one child through
+`Storage.commit`, and verified exactly 10,001 rows. Existing shared conformance,
+fork, and rebuild tests remain green. Because no production migration has ever
+run, the frozen fresh schema was corrected directly and no live-data migration
+or destructive compatibility DDL was introduced.
 
 ## Diagnostics excluded from pass evidence
 
 - The first offline attempt incorrectly inherited `--offline` while trying to
   seed an empty cache. A second setup omitted the shared contract corpus. Both
   were discarded; the final clean checkout had no `node_modules`, used the
-  exact lockfile/cache, included the corpus, and passed 47/47.
+  exact lockfile/cache, included the corpus, and passed 47/47. The branch
+  correction was independently installed from a clean detached worktree and
+  passed 49/49 with zero audit vulnerabilities.
 - The isolated worktree has no ignored backend virtualenv. Python contracts were
   therefore verified in a temporary CPython 3.11.14 environment containing only
   the frozen dependencies.
@@ -112,12 +133,9 @@ and the original-main topology. Its verdicts were:
 - Git topology: clean and original main unchanged
 - Final verdict: **APPROVE**
 
-The review identified one important non-Gate performance follow-up: the current
-branch projection stores all ancestors for every entry, so a linear N-entry
-session creates `N(N+1)/2` `agent_branch_entries` rows; rebuild and fork replay
-the same shape. This does not change Phase 1 correctness or its frozen Gate, but
-it must be redesigned or bounded **before any production migration**, while no
-live data migration is required. Other non-blocking follow-ups are captured in
-the JSON validation pack: eager fork-option capture, storage-version/populated-
-delete/long-branch tests, future-version `list()` behavior, fork projection
+That review's branch-storage follow-up is now closed by `d210f557` and the
+10,000-entry probe above. A fresh-context Claude closure-only review of this
+specific correction is pending. Other non-blocking follow-ups remain captured
+in the JSON validation pack: eager fork-option capture, storage-version and
+populated-delete tests, future-version `list()` behavior, fork projection
 documentation, stale SQLite config cleanup, and a stronger pool assertion.

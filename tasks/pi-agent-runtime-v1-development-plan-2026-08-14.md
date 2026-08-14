@@ -747,7 +747,7 @@ agent_events                  # durable delivery projection, not safety truth
 
 `agent_events` 是 append-only semantic **delivery projection**：PostgreSQL adapter 的纯 projector 从已成功 commit 的 entry/register/usage writes 生成 `run.accepted/started/waiting/reconciling/cancelled/failed/completed`、model/tool settled 等 schema-bounded事件，并在同一数据库 transaction 写入。它不包含 token delta/正文/args，不参与恢复、授权、Receipt 或 succeeded 判断。由于 registers 不保留历史，灾难性 projection rebuild 不伪造旧事件：重建当前 snapshot/operation index，递增 `cursor_epoch`，客户端发现 epoch 变化后强制重新取 snapshot；正常运行的同 epoch reconnect 仍按 durable `(cursor_epoch, seq)` 补投。验证包分别证明“正常 replay hash 一致”和“projection rebuild 后 snapshot 一致 + cursor epoch 正确失效”，不再声称可从不存在的 register 历史重建旧事件流。
 
-PostgreSQL 专属测试必须证明：一个 `Storage.commit()` 的三 store writes、branch/stats/operation/event projections 与 fence 校验 all-or-none；删除全部 projections 后，entries/registers/usage 可重建 branch/stats/current operation snapshot，安全与恢复结果不变。
+PostgreSQL 专属测试必须证明：一个 `Storage.commit()` 的三 store writes、stats/operation/event projections 与 fence 校验 all-or-none；branch 从 canonical parent links 读取且不持久化传递闭包；删除全部 projections 后，entries/registers/usage 可重建 stats/current operation snapshot，branch 结果、安全与恢复结果不变。
 
 ### 7.4 Python domain tables
 
@@ -1036,7 +1036,7 @@ Phase 0A 后的阶段冻结为：**Phase 1 = Slice 1 + Slice 2 + 完整 R1 Runti
 | R5 Inbox/config/writes | steer/followUp/nextRun/cancelQueued、pending.entry、configuration setters、deferred custom writes；core 实现完整，但 yxdp V1 public API 只暴露 steer/followUp |
 | R6 Abort/close/failure drain | durable cancel control、per-phase reconcile、waiters/runWhenIdle、controlled-crash close、external finalization |
 | R7 Deferred redemption | 用于 exact-route 漂移：yxdp custom provider `stream()` 返回 schema-bounded deferred handle，`fetchDeferred()` 在用户完成 rebind 后对同一 operation 单次 poll/redeem，`cancelDeferred()` 取消 handle；无 rebind 不发外部 provider effect |
-| yxdp PostgreSQL | 实现同一 Storage/SessionRepo contract、lease/fence、branch/stats/query projections 和 conformance；不进入 Pi fork |
+| yxdp PostgreSQL | 实现同一 Storage/SessionRepo contract、lease/fence、parent-linked recursive branch query、stats/query projections 和 conformance；不进入 Pi fork |
 | yxdp Node adapter | single main lane、manual drive、`compaction.enabled=false/retry.enabled=false` product profile、prepare/activate/start、Python provider/tool/completion callbacks、§7.3 product projections |
 
 Phase 2 结束时，fork 的 Slice 1/2、Phase 1 R1 与 Phase 2 R2-R7 都已按 `harness.md` Part 8 的 focused tests 验收，不以“产品没暴露”跳过 slice invariant。yxdp 产品入口仍只允许 single main lane、固定 synthetic model、固定 Authoring tools；实现 core 能力不等于授权产品开放。
@@ -1134,10 +1134,10 @@ Phase 1 R1 Runtime shell focused suite：state/action exhaustiveness、idle-lane
 Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 
 - writer lease acquire/renew/expiry/takeover/fence；concurrent writer 与每种 stale-fence write 均被拒绝
-- entry/register/usage + branch/stats projections 以及 operation/event projector extension hooks 在一个 `Storage.commit()` 中 all-or-none；operation/event 只用合成 register/entry fixture验证表结构与 hook 原子性，真实 carriers/finalizer 不在 Phase 1 冒充已实现
+- entry/register/usage + stats projection 以及 operation/event projector extension hooks 在一个 `Storage.commit()` 中 all-or-none；branch 直接从 canonical parent links 查询；operation/event 只用合成 register/entry fixture验证表结构与 hook 原子性，真实 carriers/finalizer 不在 Phase 1 冒充已实现
 - malformed JSON、未知 register namespace/value、悬空 entry/register ref fail closed
 - lease heartbeat transient/persistent failure 与旧 owner 恢复写入
-- 删除 Phase 1 已实现的 rebuildable branch/stats/合成 projections 后，从 canonical entries/registers/usage 重建相同 current fixture snapshot
+- 删除 Phase 1 已实现的 rebuildable stats/合成 projections 后，从 canonical entries/registers/usage 重建相同 current fixture snapshot，并证明 branch 查询无需 projection 仍保持一致
 
 **Phase 2 — Harness runtime restore**：对 R2-R7 引入的每个 generation/tool/deferred total state，在 intent/settlement 前后 crash/reopen；restore 继续通过 Phase 1 R1 的五 register inventory 与 bounded direct-ref hydration，每个状态得到唯一 next action，不扫描或折叠历史 journal。该层同时回归 R1 restore invariant，并验证 compaction disabled、R8-R12 不可达。
 
@@ -1291,7 +1291,7 @@ Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 - 完整交付 `harness.md` R1 Runtime shell：lane/settings mutation、total-state validation、CAS tokens、snapshot/Effects、manual scheduler/gate、hook/event primitives、五 register + bounded hydration restore、identity resolution、fault/close；coding-agent server 构造真实 R1 `AgentHarness`，不是兼容空壳。
 - 按 §4.3 从 Phase 1 Pi fork local commit 构建 `0.84.1-yxdp.2` 三包离线集合，生成 dry-run 清单、manifest/hashes、SBOM、全文件禁用 marker 扫描和断网安装证据；yxdp `agent-runtime` 精确重 pin `.2`。
 - 按 §4.3 登记的 manifest follow-set 将 8 个非 private workspace package version 与全部保留 internal pins 同步到 `.2`；只做 version/pin/lock 跟随，不扩大实际三包交付集合。
-- yxdp Node-owned migrations 与目标 PostgreSQL `Storage/SessionRepo`，实现 entries/registers/usage、branch/stats projections、operation/event projection 表结构与 extension hooks、writer lease/fence；真实 Run carrier/projector/finalizer 在 Phase 3。
+- yxdp Node-owned migrations 与目标 PostgreSQL `Storage/SessionRepo`，实现 entries/registers/usage、parent-linked recursive branch query、stats projection、operation/event projection 表结构与 extension hooks、writer lease/fence；真实 Run carrier/projector/finalizer 在 Phase 3。
 - §11.1 Phase 1 的 Memory + PostgreSQL Storage/Session contract，以及 PostgreSQL 专属并发/租约/结构投影套件。
 - 保持 root clean 的提交顺序：先并存新增 Slice 1 types/helper 新路径；再新增 Slice 2/Memory/R1 并关闭 conformance/server construction；随后一次性切换 public exports 与 46 direct consumers、删除旧 Harness/JSONL/SQLite path 并更新 build/release/lock；最后新增 PostgreSQL backend 并跑共享 conformance。
 
@@ -1299,7 +1299,7 @@ Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 
 - Slice 1/2/R1 focused tests 与 Memory/PostgreSQL 同一目标 conformance 全通过；fork/branch/context/stats/R1 scheduler/restore 不是空壳。
 - `Storage.commit()` 的三 store writes 和 projections all-or-none；两个并发 writer 只有一个可写，旧 fence 的每种写操作均失败。
-- 删除 Phase 1 branch/stats/合成 projections 后，能从 canonical stores 重建相同 current fixture snapshot；本期要求 R1 restore/action inventory，不要求 R2-R7 generation/tool/deferred states 或 Phase 3 历史 Run lookup。
+- 删除 Phase 1 stats/合成 projections 后，能从 canonical stores 重建相同 current fixture snapshot，且 branch query 继续从 canonical parent links 得到同一结果；本期要求 R1 restore/action inventory，不要求 R2-R7 generation/tool/deferred states 或 Phase 3 历史 Run lookup。
 - Phase 0A 登记的 46 个 symbol-resolved direct consumers 全部按逐包 disposition 迁移/删除，并完成 92 个 old-path files / 20,025 LOC 处置清单；built-in tool public behavior 与保留的 CLI/server tests 不变，根 `npm run check`、shrinkwrap/install-lock 检查与登记回归清洁通过；不以 compile placeholder、skip/quarantine 造绿。
 - R1 state/action/seq-token/scheduler/hooks/events/gate/restore/identity/fault/close focused tests 全部通过；parked 零 effect，restore 不读 history，coding-agent server construction 使用真实 R1 value。
 - `third_party/pi/0.84.1-yxdp.2/` 三包与 manifest exact fork commit/hash 一致；`agent-runtime` package/lock 只指向该目录，目标 PostgreSQL backend/shared conformance 从 `.2` 实际编译运行；三包 dry-run、解包全文件扫描、SBOM、断网 `npm ci`/build/check 全 PASS。保留 `.1` 只作审计基线，不得解析为 active dependency。

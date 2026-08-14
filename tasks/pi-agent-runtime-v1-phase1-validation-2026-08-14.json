@@ -1,7 +1,7 @@
 {
   "phase": "Phase 1",
   "date": "2026-08-14",
-  "status": "PHASE1_COMPLETE_CLAUDE_APPROVED",
+  "status": "PHASE1_COMPLETE_BRANCH_FIX_REVIEW_PENDING",
   "authorization_boundary": {
     "implemented": [
       "Pi Harness Slice 1 and Slice 2",
@@ -9,7 +9,7 @@
       "0.84.1-yxdp.2 repository-owned Pi package bundle",
       "yxdp2 PostgreSQL Storage and SessionRepo foundation",
       "writer lease and fence",
-      "canonical branch and stats projections",
+      "canonical parent-linked branch queries and stats projection",
       "bounded operation and event projection extension hooks"
     ],
     "not_started": [
@@ -26,7 +26,8 @@
       "branch": "codex/pi-agent-runtime-v1-phase1",
       "implementation_parent": "2b69d93541b26758d77353aafa75d5d19bc1fac9",
       "implementation_commit": "f68960a9c8e51c94511d4f11324ab14b9313b4f5",
-      "working_tree_after_implementation_commit": "clean before adding this validation pack"
+      "branch_storage_correction_commit": "d210f557e8e3b3473e6640bc16ddba65c12937fb",
+      "working_tree_after_branch_storage_correction": "clean before updating this validation pack"
     },
     "pi": {
       "worktree": "/Users/ryan/Documents/dev/vscodeprjs/pi-yxdp2-phase1",
@@ -76,15 +77,14 @@
       "agent_entries",
       "agent_registers",
       "agent_usage_ledger",
-      "agent_branch_entries",
-      "agent_branch_meta",
       "agent_session_stats",
       "agent_writer_leases",
       "agent_operation_index",
       "agent_events"
     ],
     "canonical_stores": ["entries", "registers", "usage"],
-    "canonical_projections": ["branch", "stats"],
+    "canonical_projections": ["stats"],
+    "derived_views": ["branch via recursive CTE over agent_entries.parent_id"],
     "extension_projections": ["operation upsert/delete", "event append"],
     "atomic_canonical_and_extension_commit": true,
     "single_writer_lease": true,
@@ -93,10 +93,12 @@
     "expiry_takeover": true,
     "projection_rebuild_advances_cursor_epoch": true,
     "fail_closed_corruption_checks": true,
+    "cyclic_or_non_monotonic_parent_chain_fails_closed": true,
     "fork_snapshot_barrier": true,
+    "linear_branch_probe": "10000 canonical entries remained 10000 rows; one append produced exactly 10001 rows",
     "pool_test": "20 open sessions remained within pool max 4",
-    "real_database_focused_result": "36 reported tests passed, 0 failed",
-    "full_agent_runtime_result": "47 tests passed, 0 failed"
+    "real_database_focused_result": "38 reported tests passed, 0 failed",
+    "full_agent_runtime_result": "49 tests passed, 0 failed"
   },
   "packages": [
     {
@@ -138,7 +140,7 @@
       "preexisting_node_modules": false,
       "cache_files": 116,
       "installed_packages": 117,
-      "check_result": "47 passed, 0 failed"
+      "check_result": "49 passed, 0 failed"
     },
     "npm_audit": {
       "critical": 0,
@@ -172,6 +174,7 @@
     "vitest --run packages/coding-agent/test/server/create-harness.test.ts",
     "vitest --run five provider/model policy files",
     "npx --offline --yes --package node@22.19.0 --package npm@10.9.3 -- npm run check (agent-runtime)",
+    "npx --offline --yes --package node@22.19.0 -- node --test --test-reporter=spec dist/test/postgres-conformance.test.js dist/test/postgres-storage.test.js",
     "npm ci --ignore-scripts --offline from a clean checkout followed by npm run check",
     "verify_python.py",
     "verify_pi_artifacts.py",
@@ -188,7 +191,7 @@
     "Run, invocation, receipt, revision, crash-prefix, duplicate-effect, CompletionReceipt, and event-replay-hash evidence belongs to the later durable Run and effect phases and was not fabricated here.",
     "No production database migration was executed; tests created unique schemas and dropped only those exact schemas."
   ],
-  "closure_review": {
+  "initial_closure_review": {
     "reviewer": "fresh-context local Claude CLI",
     "mode": "closure-only, read-only, no edits",
     "review_date": "2026-08-15",
@@ -206,13 +209,25 @@
     "git_topology_verdict": "both worktrees clean; original main unchanged and equal to origin/main",
     "status": "APPROVE"
   },
+  "branch_storage_correction": {
+    "root_cause": "materializing every ancestor for every branch leaf made a linear N-entry session consume N(N+1)/2 branch rows and made rebuild/fork replay the same cost",
+    "solution": "remove persisted transitive-closure tables and derive each branch from canonical agent_entries.parent_id with a monotonic recursive CTE",
+    "schema_tables_before": 10,
+    "schema_tables_after": 8,
+    "production_data_migration_required": false,
+    "reason_no_migration": "the Phase 1 schema has not been applied to a production database",
+    "implementation_commit": "d210f557e8e3b3473e6640bc16ddba65c12937fb",
+    "ten_thousand_entry_probe": "pass",
+    "pi_conformance_and_fork_rebuild_regression": "pass",
+    "fresh_context_claude_closure_review": "PENDING"
+  },
   "recorded_followups": {
-    "required_before_any_production_migration": [
-      "Replace or bound the current branch projection representation: a linear N-entry session materializes N(N+1)/2 agent_branch_entries rows, and rebuild/fork replay the same cost. This is not a frozen Phase 1 correctness gate, but deferring beyond pre-production makes the correction a live data migration."
+    "resolved_before_any_production_migration": [
+      "The quadratic persisted branch closure was removed in d210f557e8e3b3473e6640bc16ddba65c12937fb; fresh schemas contain eight Node-owned tables and branch reads derive from canonical parent links."
     ],
     "non_blocking": [
       "Capture mutable fork options before the admission barrier.",
-      "Add committed storage-version, populated-delete, and longer-branch tests.",
+      "Add committed storage-version and populated-delete tests.",
       "Decide list() behavior when one future storage-version row exists.",
       "Document that fork does not copy operation/event extension projections.",
       "Remove stale SQLite tsconfig and biome references when the old workspace cleanup is scheduled.",
