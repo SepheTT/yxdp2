@@ -3,19 +3,18 @@
   "node": "22.19.0",
   "packages": {
     "pi-agent-core": {
-      "id": "@earendil-works/pi-agent-core@0.84.1-yxdp.1",
+      "id": "@earendil-works/pi-agent-core@0.84.1-yxdp.2",
       "name": "@earendil-works/pi-agent-core",
-      "version": "0.84.1-yxdp.1",
-      "size": 352698,
-      "unpackedSize": 1908843,
-      "shasum": "adf720e9f48b000a133ecc22475e4137031dcc82",
-      "integrity": "sha512-fJDJzBlSJbflKtvdWf/kJ+FKjU/mY2ue70LgTsyf3nas9gItxLF7pRgaM/H4f7BxPzdFBsNvM/BMKU4Aebjf5g==",
-      "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.1.tgz",
-      "fileCount": 202,
+      "version": "0.84.1-yxdp.2",
+      "size": 393985,
+      "unpackedSize": 2122813,
+      "shasum": "b52679b9cc56296bc3b45bd452529add06ab8892",
+      "integrity": "sha512-Ell5WDqXvuv7OuzGtMxsAsxD9ZzkkWqCVADALKwlBao4qy8IHlZMhVApFhuPCXJQC6cqJ7bBBxitGY8fy5Bh9w==",
+      "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.2.tgz",
       "files": [
         {
           "path": "README.md",
-          "size": 17445,
+          "size": 17366,
           "mode": 420
         },
         {
@@ -59,123 +58,303 @@
           "mode": 420
         },
         {
-          "path": "dist/harness/agent-harness.d.ts",
-          "size": 16183,
+          "path": "dist/compat/compaction/branch-summarization.d.ts",
+          "size": 3187,
           "mode": 420
         },
         {
-          "path": "dist/harness/agent-harness.d.ts.map",
-          "size": 35711,
+          "path": "dist/compat/compaction/branch-summarization.d.ts.map",
+          "size": 11391,
           "mode": 420
         },
         {
-          "path": "dist/harness/agent-harness.js",
-          "size": 7883,
+          "path": "dist/compat/compaction/branch-summarization.js",
+          "size": 6874,
           "mode": 420
         },
         {
-          "path": "dist/harness/agent-harness.js.map",
-          "size": 28677,
+          "path": "dist/compat/compaction/branch-summarization.js.map",
+          "size": 15101,
           "mode": 420
         },
         {
-          "path": "dist/harness/compaction/branch-summarization.d.ts",
-          "size": 3120,
+          "path": "dist/compat/compaction/compaction.d.ts",
+          "size": 6879,
           "mode": 420
         },
         {
-          "path": "dist/harness/compaction/branch-summarization.d.ts.map",
-          "size": 11228,
+          "path": "dist/compat/compaction/compaction.d.ts.map",
+          "size": 31451,
           "mode": 420
         },
         {
-          "path": "dist/harness/compaction/branch-summarization.js",
-          "size": 6805,
+          "path": "dist/compat/compaction/compaction.js",
+          "size": 22439,
           "mode": 420
         },
         {
-          "path": "dist/harness/compaction/branch-summarization.js.map",
-          "size": 14907,
+          "path": "dist/compat/compaction/compaction.js.map",
+          "size": 45292,
           "mode": 420
         },
         {
-          "path": "dist/harness/compaction/compaction.d.ts",
-          "size": 6857,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/compaction/compaction.d.ts.map",
-          "size": 32134,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/compaction/compaction.js",
-          "size": 23169,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/compaction/compaction.js.map",
-          "size": 46884,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/compaction/utils.d.ts",
+          "path": "dist/compat/compaction/utils.d.ts",
           "size": 1266,
           "mode": 420
         },
         {
-          "path": "dist/harness/compaction/utils.d.ts.map",
-          "size": 5615,
+          "path": "dist/compat/compaction/utils.d.ts.map",
+          "size": 5614,
           "mode": 420
         },
         {
-          "path": "dist/harness/compaction/utils.js",
+          "path": "dist/compat/compaction/utils.js",
           "size": 4396,
           "mode": 420
         },
         {
-          "path": "dist/harness/compaction/utils.js.map",
-          "size": 9182,
+          "path": "dist/compat/compaction/utils.js.map",
+          "size": 9181,
           "mode": 420
         },
         {
-          "path": "dist/harness/env/nodejs.d.ts",
-          "size": 2197,
+          "path": "dist/compat/prompt-templates.d.ts",
+          "size": 2379,
           "mode": 420
         },
         {
-          "path": "dist/harness/env/nodejs.d.ts.map",
-          "size": 26378,
+          "path": "dist/compat/prompt-templates.d.ts.map",
+          "size": 11295,
           "mode": 420
         },
         {
-          "path": "dist/harness/env/nodejs.js",
-          "size": 22865,
+          "path": "dist/compat/prompt-templates.js",
+          "size": 8418,
           "mode": 420
         },
         {
-          "path": "dist/harness/env/nodejs.js.map",
-          "size": 46854,
+          "path": "dist/compat/prompt-templates.js.map",
+          "size": 18279,
+          "mode": 420
+        },
+        {
+          "path": "dist/compat/skills.d.ts",
+          "size": 1848,
+          "mode": 420
+        },
+        {
+          "path": "dist/compat/skills.d.ts.map",
+          "size": 15457,
+          "mode": 420
+        },
+        {
+          "path": "dist/compat/skills.js",
+          "size": 12854,
+          "mode": 420
+        },
+        {
+          "path": "dist/compat/skills.js.map",
+          "size": 27421,
+          "mode": 420
+        },
+        {
+          "path": "dist/compat/system-prompt.d.ts",
+          "size": 171,
+          "mode": 420
+        },
+        {
+          "path": "dist/compat/system-prompt.d.ts.map",
+          "size": 1555,
+          "mode": 420
+        },
+        {
+          "path": "dist/compat/system-prompt.js",
+          "size": 1266,
+          "mode": 420
+        },
+        {
+          "path": "dist/compat/system-prompt.js.map",
+          "size": 2435,
+          "mode": 420
+        },
+        {
+          "path": "dist/env/nodejs.d.ts",
+          "size": 2205,
+          "mode": 420
+        },
+        {
+          "path": "dist/env/nodejs.d.ts.map",
+          "size": 26377,
+          "mode": 420
+        },
+        {
+          "path": "dist/env/nodejs.js",
+          "size": 22873,
+          "mode": 420
+        },
+        {
+          "path": "dist/env/nodejs.js.map",
+          "size": 46853,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/agent-harness-runtime.d.ts",
+          "size": 388,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/agent-harness-runtime.d.ts.map",
+          "size": 42221,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/agent-harness-runtime.js",
+          "size": 36664,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/agent-harness-runtime.js.map",
+          "size": 77541,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/agent-harness.d.ts",
+          "size": 27386,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/agent-harness.d.ts.map",
+          "size": 52326,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/agent-harness.js",
+          "size": 1683,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/agent-harness.js.map",
+          "size": 27088,
           "mode": 420
         },
         {
           "path": "dist/harness/events.d.ts",
-          "size": 1799,
+          "size": 716,
           "mode": 420
         },
         {
           "path": "dist/harness/events.d.ts.map",
-          "size": 5226,
+          "size": 6340,
           "mode": 420
         },
         {
           "path": "dist/harness/events.js",
-          "size": 2531,
+          "size": 4940,
           "mode": 420
         },
         {
           "path": "dist/harness/events.js.map",
-          "size": 5669,
+          "size": 10794,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/assistant.d.ts",
+          "size": 2172,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/assistant.d.ts.map",
+          "size": 6587,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/assistant.js",
+          "size": 2540,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/assistant.js.map",
+          "size": 7374,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/breakpoint.d.ts",
+          "size": 762,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/breakpoint.d.ts.map",
+          "size": 3243,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/breakpoint.js",
+          "size": 2148,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/breakpoint.js.map",
+          "size": 4645,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/effect-gate.d.ts",
+          "size": 1231,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/effect-gate.d.ts.map",
+          "size": 3087,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/effect-gate.js",
+          "size": 1374,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/effect-gate.js.map",
+          "size": 3604,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/tools.d.ts",
+          "size": 3018,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/tools.d.ts.map",
+          "size": 8549,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/tools.js",
+          "size": 4079,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/execution/tools.js.map",
+          "size": 10577,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/hooks.d.ts",
+          "size": 2032,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/hooks.d.ts.map",
+          "size": 19441,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/hooks.js",
+          "size": 15816,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/hooks.js.map",
+          "size": 33177,
           "mode": 420
         },
         {
@@ -199,43 +378,23 @@
           "mode": 420
         },
         {
-          "path": "dist/harness/prompt-templates.d.ts",
-          "size": 2370,
+          "path": "dist/harness/restore.d.ts",
+          "size": 786,
           "mode": 420
         },
         {
-          "path": "dist/harness/prompt-templates.d.ts.map",
-          "size": 11285,
+          "path": "dist/harness/restore.d.ts.map",
+          "size": 4803,
           "mode": 420
         },
         {
-          "path": "dist/harness/prompt-templates.js",
-          "size": 8409,
+          "path": "dist/harness/restore.js",
+          "size": 3519,
           "mode": 420
         },
         {
-          "path": "dist/harness/prompt-templates.js.map",
-          "size": 18269,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/reducer.d.ts",
-          "size": 4220,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/reducer.d.ts.map",
-          "size": 27431,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/reducer.js",
-          "size": 19500,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/reducer.js.map",
-          "size": 43385,
+          "path": "dist/harness/restore.js.map",
+          "size": 7591,
           "mode": 420
         },
         {
@@ -259,273 +418,253 @@
           "mode": 420
         },
         {
+          "path": "dist/harness/session/commit.d.ts",
+          "size": 1090,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/commit.d.ts.map",
+          "size": 2895,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/commit.js",
+          "size": 858,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/commit.js.map",
+          "size": 2940,
+          "mode": 420
+        },
+        {
           "path": "dist/harness/session/context.d.ts",
-          "size": 1289,
+          "size": 567,
           "mode": 420
         },
         {
           "path": "dist/harness/session/context.d.ts.map",
-          "size": 5048,
+          "size": 2865,
           "mode": 420
         },
         {
           "path": "dist/harness/session/context.js",
-          "size": 2803,
+          "size": 1935,
           "mode": 420
         },
         {
           "path": "dist/harness/session/context.js.map",
-          "size": 6821,
+          "size": 4338,
           "mode": 420
         },
         {
           "path": "dist/harness/session/index.d.ts",
-          "size": 376,
+          "size": 595,
           "mode": 420
         },
         {
           "path": "dist/harness/session/index.d.ts.map",
-          "size": 757,
+          "size": 1134,
           "mode": 420
         },
         {
           "path": "dist/harness/session/index.js",
-          "size": 197,
+          "size": 365,
           "mode": 420
         },
         {
           "path": "dist/harness/session/index.js.map",
-          "size": 649,
+          "size": 986,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/jsonl.d.ts",
-          "size": 270,
+          "path": "dist/harness/session/lane-mutations.d.ts",
+          "size": 323,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/jsonl.d.ts.map",
-          "size": 559,
+          "path": "dist/harness/session/lane-mutations.d.ts.map",
+          "size": 1630,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/jsonl.js",
-          "size": 85,
+          "path": "dist/harness/session/lane-mutations.js",
+          "size": 1217,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/jsonl.js.map",
-          "size": 449,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/codec.d.ts",
-          "size": 707,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/codec.d.ts.map",
-          "size": 9894,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/codec.js",
-          "size": 8082,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/codec.js.map",
-          "size": 17514,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/errors.d.ts",
-          "size": 491,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/errors.d.ts.map",
-          "size": 1570,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/errors.js",
-          "size": 735,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/errors.js.map",
-          "size": 1917,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/repo.d.ts",
-          "size": 1612,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/repo.d.ts.map",
-          "size": 11473,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/repo.js",
-          "size": 8506,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/repo.js.map",
-          "size": 18496,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/storage.d.ts",
-          "size": 2393,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/storage.d.ts.map",
-          "size": 13369,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/storage.js",
-          "size": 9136,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/storage.js.map",
-          "size": 19760,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/types.d.ts",
-          "size": 1546,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/types.d.ts.map",
-          "size": 2868,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/types.js",
-          "size": 44,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/session/jsonl/types.js.map",
-          "size": 1741,
+          "path": "dist/harness/session/lane-mutations.js.map",
+          "size": 2605,
           "mode": 420
         },
         {
           "path": "dist/harness/session/memory.d.ts",
-          "size": 2424,
+          "size": 2395,
           "mode": 420
         },
         {
           "path": "dist/harness/session/memory.d.ts.map",
-          "size": 9406,
+          "size": 22608,
           "mode": 420
         },
         {
           "path": "dist/harness/session/memory.js",
-          "size": 5198,
+          "size": 17715,
           "mode": 420
         },
         {
           "path": "dist/harness/session/memory.js.map",
-          "size": 12762,
+          "size": 39659,
           "mode": 420
         },
         {
           "path": "dist/harness/session/session.d.ts",
-          "size": 2606,
+          "size": 3816,
           "mode": 420
         },
         {
           "path": "dist/harness/session/session.d.ts.map",
-          "size": 14021,
+          "size": 22430,
           "mode": 420
         },
         {
           "path": "dist/harness/session/session.js",
-          "size": 9178,
+          "size": 17383,
           "mode": 420
         },
         {
           "path": "dist/harness/session/session.js.map",
-          "size": 21025,
+          "size": 35375,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/state.d.ts",
-          "size": 2089,
+          "path": "dist/harness/session/storage-state.d.ts",
+          "size": 1812,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/state.d.ts.map",
-          "size": 16300,
+          "path": "dist/harness/session/storage-state.d.ts.map",
+          "size": 10298,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/state.js",
-          "size": 13573,
+          "path": "dist/harness/session/storage-state.js",
+          "size": 7820,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/state.js.map",
-          "size": 27922,
+          "path": "dist/harness/session/storage-state.js.map",
+          "size": 17274,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/testing/conformance.d.ts",
-          "size": 376,
+          "path": "dist/harness/session/testing/conformance/session-repo.d.ts",
+          "size": 1428,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/testing/conformance.d.ts.map",
-          "size": 42729,
+          "path": "dist/harness/session/testing/conformance/session-repo.d.ts.map",
+          "size": 23068,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/testing/conformance.js",
-          "size": 43279,
+          "path": "dist/harness/session/testing/conformance/session-repo.js",
+          "size": 21232,
           "mode": 420
         },
         {
-          "path": "dist/harness/session/testing/conformance.js.map",
-          "size": 82035,
+          "path": "dist/harness/session/testing/conformance/session-repo.js.map",
+          "size": 41863,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/conformance/storage.d.ts",
+          "size": 304,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/conformance/storage.d.ts.map",
+          "size": 26607,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/conformance/storage.js",
+          "size": 28570,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/conformance/storage.js.map",
+          "size": 51225,
           "mode": 420
         },
         {
           "path": "dist/harness/session/testing/index.d.ts",
-          "size": 222,
+          "size": 484,
           "mode": 420
         },
         {
           "path": "dist/harness/session/testing/index.d.ts.map",
-          "size": 475,
+          "size": 905,
           "mode": 420
         },
         {
           "path": "dist/harness/session/testing/index.js",
-          "size": 101,
+          "size": 415,
           "mode": 420
         },
         {
           "path": "dist/harness/session/testing/index.js.map",
-          "size": 403,
+          "size": 852,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/instrumented-storage.d.ts",
+          "size": 499,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/instrumented-storage.d.ts.map",
+          "size": 1172,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/instrumented-storage.js",
+          "size": 551,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/instrumented-storage.js.map",
+          "size": 1275,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/storage-decorator.d.ts",
+          "size": 1163,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/storage-decorator.d.ts.map",
+          "size": 2996,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/storage-decorator.js",
+          "size": 1070,
+          "mode": 420
+        },
+        {
+          "path": "dist/harness/session/testing/storage-decorator.js.map",
+          "size": 3011,
           "mode": 420
         },
         {
           "path": "dist/harness/session/testing/types.d.ts",
-          "size": 618,
+          "size": 458,
           "mode": 420
         },
         {
           "path": "dist/harness/session/testing/types.d.ts.map",
-          "size": 1114,
+          "size": 873,
           "mode": 420
         },
         {
@@ -535,297 +674,57 @@
         },
         {
           "path": "dist/harness/session/testing/types.js.map",
-          "size": 753,
+          "size": 589,
           "mode": 420
         },
         {
           "path": "dist/harness/session/types.d.ts",
-          "size": 11617,
+          "size": 16106,
           "mode": 420
         },
         {
           "path": "dist/harness/session/types.d.ts.map",
-          "size": 23354,
+          "size": 33017,
           "mode": 420
         },
         {
           "path": "dist/harness/session/types.js",
-          "size": 289,
+          "size": 44,
           "mode": 420
         },
         {
           "path": "dist/harness/session/types.js.map",
-          "size": 13014,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/skills.d.ts",
-          "size": 1839,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/skills.d.ts.map",
-          "size": 15447,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/skills.js",
-          "size": 12845,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/skills.js.map",
-          "size": 27411,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/system-prompt.d.ts",
-          "size": 162,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/system-prompt.d.ts.map",
-          "size": 1545,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/system-prompt.js",
-          "size": 1266,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/system-prompt.js.map",
-          "size": 2427,
+          "size": 16757,
           "mode": 420
         },
         {
           "path": "dist/harness/telemetry.d.ts",
-          "size": 57238,
+          "size": 58474,
           "mode": 420
         },
         {
           "path": "dist/harness/telemetry.d.ts.map",
-          "size": 24903,
+          "size": 25498,
           "mode": 420
         },
         {
           "path": "dist/harness/telemetry.js",
-          "size": 19165,
+          "size": 19875,
           "mode": 420
         },
         {
           "path": "dist/harness/telemetry.js.map",
-          "size": 31778,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/bash.d.ts",
-          "size": 1230,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/bash.d.ts.map",
-          "size": 7966,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/bash.js",
-          "size": 6428,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/bash.js.map",
-          "size": 11834,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/edit-diff.d.ts",
-          "size": 3935,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/edit-diff.d.ts.map",
-          "size": 19742,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/edit-diff.js",
-          "size": 17004,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/edit-diff.js.map",
-          "size": 31884,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/edit.d.ts",
-          "size": 724,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/edit.d.ts.map",
-          "size": 6179,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/edit.js",
-          "size": 5130,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/edit.js.map",
-          "size": 9798,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/file-mutation-queue.d.ts",
-          "size": 298,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/file-mutation-queue.d.ts.map",
-          "size": 2380,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/file-mutation-queue.js",
-          "size": 1779,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/file-mutation-queue.js.map",
-          "size": 4091,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/image.d.ts",
-          "size": 194,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/image.d.ts.map",
-          "size": 4401,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/image.js",
-          "size": 4059,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/image.js.map",
-          "size": 9151,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/index.d.ts",
-          "size": 564,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/index.d.ts.map",
-          "size": 1156,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/index.js",
-          "size": 214,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/index.js.map",
-          "size": 899,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/path-utils.d.ts",
-          "size": 319,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/path-utils.d.ts.map",
-          "size": 1614,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/path-utils.js",
-          "size": 1043,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/path-utils.js.map",
-          "size": 2424,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/read.d.ts",
-          "size": 1323,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/read.d.ts.map",
-          "size": 7766,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/read.js",
-          "size": 6079,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/read.js.map",
-          "size": 11244,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/tool-context.d.ts",
-          "size": 234,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/tool-context.d.ts.map",
-          "size": 471,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/tool-context.js",
-          "size": 51,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/tool-context.js.map",
-          "size": 357,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/write.d.ts",
-          "size": 525,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/write.d.ts.map",
-          "size": 2151,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/write.js",
-          "size": 1445,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/tools/write.js.map",
-          "size": 2938,
+          "size": 32573,
           "mode": 420
         },
         {
           "path": "dist/harness/types.d.ts",
-          "size": 13373,
+          "size": 13848,
           "mode": 420
         },
         {
           "path": "dist/harness/types.d.ts.map",
-          "size": 21918,
+          "size": 22649,
           "mode": 420
         },
         {
@@ -835,87 +734,67 @@
         },
         {
           "path": "dist/harness/types.js.map",
-          "size": 16708,
+          "size": 17180,
           "mode": 420
         },
         {
-          "path": "dist/harness/utils/shell-output.d.ts",
-          "size": 1083,
+          "path": "dist/harness/utils/usage.d.ts",
+          "size": 155,
           "mode": 420
         },
         {
-          "path": "dist/harness/utils/shell-output.d.ts.map",
-          "size": 8279,
+          "path": "dist/harness/utils/usage.d.ts.map",
+          "size": 1273,
           "mode": 420
         },
         {
-          "path": "dist/harness/utils/shell-output.js",
-          "size": 6956,
+          "path": "dist/harness/utils/usage.js",
+          "size": 1033,
           "mode": 420
         },
         {
-          "path": "dist/harness/utils/shell-output.js.map",
-          "size": 13931,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/utils/truncate.d.ts",
-          "size": 2678,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/utils/truncate.d.ts.map",
-          "size": 11891,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/utils/truncate.js",
-          "size": 9769,
-          "mode": 420
-        },
-        {
-          "path": "dist/harness/utils/truncate.js.map",
-          "size": 18889,
+          "path": "dist/harness/utils/usage.js.map",
+          "size": 2269,
           "mode": 420
         },
         {
           "path": "dist/index.d.ts",
-          "size": 3442,
+          "size": 3446,
           "mode": 420
         },
         {
           "path": "dist/index.d.ts.map",
-          "size": 6118,
+          "size": 6045,
           "mode": 420
         },
         {
           "path": "dist/index.js",
-          "size": 1695,
+          "size": 1576,
           "mode": 420
         },
         {
           "path": "dist/index.js.map",
-          "size": 5090,
+          "size": 4930,
           "mode": 420
         },
         {
           "path": "dist/node.d.ts",
-          "size": 122,
+          "size": 114,
           "mode": 420
         },
         {
           "path": "dist/node.d.ts.map",
-          "size": 282,
+          "size": 274,
           "mode": 420
         },
         {
           "path": "dist/node.js",
-          "size": 120,
+          "size": 112,
           "mode": 420
         },
         {
           "path": "dist/node.js.map",
-          "size": 280,
+          "size": 272,
           "mode": 420
         },
         {
@@ -940,42 +819,22 @@
         },
         {
           "path": "dist/search/index.d.ts",
-          "size": 1106,
+          "size": 745,
           "mode": 420
         },
         {
           "path": "dist/search/index.d.ts.map",
-          "size": 1954,
+          "size": 1611,
           "mode": 420
         },
         {
           "path": "dist/search/index.js",
-          "size": 111,
+          "size": 44,
           "mode": 420
         },
         {
           "path": "dist/search/index.js.map",
-          "size": 1292,
-          "mode": 420
-        },
-        {
-          "path": "dist/search/scanning.d.ts",
-          "size": 2353,
-          "mode": 420
-        },
-        {
-          "path": "dist/search/scanning.d.ts.map",
-          "size": 9304,
-          "mode": 420
-        },
-        {
-          "path": "dist/search/scanning.js",
-          "size": 4420,
-          "mode": 420
-        },
-        {
-          "path": "dist/search/scanning.js.map",
-          "size": 11641,
+          "size": 813,
           "mode": 420
         },
         {
@@ -999,13 +858,213 @@
           "mode": 420
         },
         {
+          "path": "dist/tools/bash.d.ts",
+          "size": 1238,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/bash.d.ts.map",
+          "size": 7973,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/bash.js",
+          "size": 6436,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/bash.js.map",
+          "size": 11841,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/edit-diff.d.ts",
+          "size": 3935,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/edit-diff.d.ts.map",
+          "size": 19731,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/edit-diff.js",
+          "size": 17004,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/edit-diff.js.map",
+          "size": 31873,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/edit.d.ts",
+          "size": 732,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/edit.d.ts.map",
+          "size": 6178,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/edit.js",
+          "size": 5130,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/edit.js.map",
+          "size": 9795,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/file-mutation-queue.d.ts",
+          "size": 306,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/file-mutation-queue.d.ts.map",
+          "size": 2387,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/file-mutation-queue.js",
+          "size": 1787,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/file-mutation-queue.js.map",
+          "size": 4098,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/image.d.ts",
+          "size": 194,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/image.d.ts.map",
+          "size": 4390,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/image.js",
+          "size": 4059,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/image.js.map",
+          "size": 9140,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/index.d.ts",
+          "size": 564,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/index.d.ts.map",
+          "size": 1145,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/index.js",
+          "size": 214,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/index.js.map",
+          "size": 888,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/path-utils.d.ts",
+          "size": 327,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/path-utils.d.ts.map",
+          "size": 1621,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/path-utils.js",
+          "size": 1051,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/path-utils.js.map",
+          "size": 2431,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/read.d.ts",
+          "size": 1331,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/read.d.ts.map",
+          "size": 7773,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/read.js",
+          "size": 6087,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/read.js.map",
+          "size": 11251,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/tool-context.d.ts",
+          "size": 242,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/tool-context.d.ts.map",
+          "size": 470,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/tool-context.js",
+          "size": 51,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/tool-context.js.map",
+          "size": 354,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/write.d.ts",
+          "size": 533,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/write.d.ts.map",
+          "size": 2158,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/write.js",
+          "size": 1453,
+          "mode": 420
+        },
+        {
+          "path": "dist/tools/write.js.map",
+          "size": 2945,
+          "mode": 420
+        },
+        {
           "path": "dist/types.d.ts",
-          "size": 17869,
+          "size": 17999,
           "mode": 420
         },
         {
           "path": "dist/types.d.ts.map",
-          "size": 24274,
+          "size": 24460,
           "mode": 420
         },
         {
@@ -1015,7 +1074,47 @@
         },
         {
           "path": "dist/types.js.map",
-          "size": 18321,
+          "size": 18453,
+          "mode": 420
+        },
+        {
+          "path": "dist/utils/shell-output.d.ts",
+          "size": 1091,
+          "mode": 420
+        },
+        {
+          "path": "dist/utils/shell-output.d.ts.map",
+          "size": 8303,
+          "mode": 420
+        },
+        {
+          "path": "dist/utils/shell-output.js",
+          "size": 6965,
+          "mode": 420
+        },
+        {
+          "path": "dist/utils/shell-output.js.map",
+          "size": 13951,
+          "mode": 420
+        },
+        {
+          "path": "dist/utils/truncate.d.ts",
+          "size": 2678,
+          "mode": 420
+        },
+        {
+          "path": "dist/utils/truncate.d.ts.map",
+          "size": 11880,
+          "mode": 420
+        },
+        {
+          "path": "dist/utils/truncate.js",
+          "size": 9769,
+          "mode": 420
+        },
+        {
+          "path": "dist/utils/truncate.js.map",
+          "size": 18878,
           "mode": 420
         },
         {
@@ -1024,19 +1123,18 @@
           "mode": 420
         }
       ],
-      "entryCount": 202,
-      "bundled": []
+      "bundled": [],
+      "fileCount": 222
     },
     "pi-ai": {
-      "id": "@earendil-works/pi-ai@0.84.1-yxdp.1",
+      "id": "@earendil-works/pi-ai@0.84.1-yxdp.2",
       "name": "@earendil-works/pi-ai",
-      "version": "0.84.1-yxdp.1",
-      "size": 753077,
-      "unpackedSize": 4009759,
-      "shasum": "bd73122596a996d655dbedc0afdb0f2f6a3aaecc",
-      "integrity": "sha512-ck/dDOTUy8rxxjlleC0GTOmceOqLjOSXts1LrML5BiMqAH9lRrKUShCio3hCakd2Ztpqv+osIjW7B/YWIziFYQ==",
-      "filename": "earendil-works-pi-ai-0.84.1-yxdp.1.tgz",
-      "fileCount": 724,
+      "version": "0.84.1-yxdp.2",
+      "size": 753338,
+      "unpackedSize": 4010573,
+      "shasum": "d71dbedf2d41641057d55d899ad0efdba03d2126",
+      "integrity": "sha512-+qelNNOFI+/0atebiSfEksauouw3G2Fs5Mg99BnJMi99nCGgkBHOF7pQnmt2+i42c6z9i6jwmdrlmLyKiXI7Ng==",
+      "filename": "earendil-works-pi-ai-0.84.1-yxdp.2.tgz",
       "files": [
         {
           "path": "README.md",
@@ -4615,22 +4713,22 @@
         },
         {
           "path": "dist/utils/uuid.d.ts",
-          "size": 115,
+          "size": 187,
           "mode": 420
         },
         {
           "path": "dist/utils/uuid.d.ts.map",
-          "size": 1899,
+          "size": 2191,
           "mode": 420
         },
         {
           "path": "dist/utils/uuid.js",
-          "size": 1750,
+          "size": 2045,
           "mode": 420
         },
         {
           "path": "dist/utils/uuid.js.map",
-          "size": 4489,
+          "size": 4644,
           "mode": 420
         },
         {
@@ -4659,19 +4757,18 @@
           "mode": 420
         }
       ],
-      "entryCount": 724,
-      "bundled": []
+      "bundled": [],
+      "fileCount": 724
     },
     "pi-telemetry": {
-      "id": "@earendil-works/pi-telemetry@0.84.1-yxdp.1",
+      "id": "@earendil-works/pi-telemetry@0.84.1-yxdp.2",
       "name": "@earendil-works/pi-telemetry",
-      "version": "0.84.1-yxdp.1",
+      "version": "0.84.1-yxdp.2",
       "size": 27336,
       "unpackedSize": 157999,
-      "shasum": "bbe136a5b76acff90d6116df7babf0f3c2d0c997",
-      "integrity": "sha512-1CwNmIBEBGXO2m+bN5ecRhCZxC4WM5WM17fCqXksZJNSvtUyr0deRTYF+tUEa0X6fU6Qkt51hN9cHNS7dvr27g==",
-      "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.1.tgz",
-      "fileCount": 26,
+      "shasum": "a1423110f6abb8baa05aa9f9b3dc21d0245c77d1",
+      "integrity": "sha512-TvGPGWoYpCKEmRwW1VNCX9PAo441+K+Wnmpd74KSJND9hml2H1EnqTPwgcbotptj7qc0Xz/QrsoQmrMXo+dy/w==",
+      "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.2.tgz",
       "files": [
         {
           "path": "README.md",
@@ -4804,8 +4901,8 @@
           "mode": 420
         }
       ],
-      "entryCount": 26,
-      "bundled": []
+      "bundled": [],
+      "fileCount": 26
     }
   }
 }

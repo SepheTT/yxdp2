@@ -1,6 +1,6 @@
 {
   "name": "@yxdp2/agent-runtime",
-  "version": "0.0.0-phase0",
+  "version": "0.0.0-phase1",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,15 +14,17 @@
     "check": "npm run lint && npm run test"
   },
   "dependencies": {
-    "@earendil-works/pi-agent-core": "file:../third_party/pi/0.84.1-yxdp.1/earendil-works-pi-agent-core-0.84.1-yxdp.1.tgz",
-    "@earendil-works/pi-ai": "file:../third_party/pi/0.84.1-yxdp.1/earendil-works-pi-ai-0.84.1-yxdp.1.tgz",
-    "@earendil-works/pi-telemetry": "file:../third_party/pi/0.84.1-yxdp.1/earendil-works-pi-telemetry-0.84.1-yxdp.1.tgz",
+    "@earendil-works/pi-agent-core": "file:../third_party/pi/0.84.1-yxdp.2/earendil-works-pi-agent-core-0.84.1-yxdp.2.tgz",
+    "@earendil-works/pi-ai": "file:../third_party/pi/0.84.1-yxdp.2/earendil-works-pi-ai-0.84.1-yxdp.2.tgz",
+    "@earendil-works/pi-telemetry": "file:../third_party/pi/0.84.1-yxdp.2/earendil-works-pi-telemetry-0.84.1-yxdp.2.tgz",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
-    "canonicalize": "4.0.0"
+    "canonicalize": "4.0.0",
+    "pg": "8.23.0"
   },
   "devDependencies": {
     "@types/node": "22.19.0",
+    "@types/pg": "8.21.0",
     "typescript": "5.9.3"
   }
 }

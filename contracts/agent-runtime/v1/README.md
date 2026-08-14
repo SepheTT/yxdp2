@@ -4,8 +4,9 @@ These JSON Schemas are the language-neutral protocol truth for the planned
 yxdp2 Agent Runtime. TypeScript and Python types are adapters; they may not
 replace or diverge from these files.
 
-Status: Phase 0 contract freeze. The runtime is not implemented or connected to
-the product.
+Status: the Phase 0 contract freeze is unchanged. Phase 1 implements the Pi R1
+Harness foundation and PostgreSQL storage adapter, but these contracts are not
+yet connected to product routes or clinical decision paths.
 
 Rules:
 

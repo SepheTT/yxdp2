@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the three frozen Pi package artifacts against all Phase 0 evidence."""
+"""Verify the three frozen Pi package artifacts against committed evidence."""
 
 from __future__ import annotations
 

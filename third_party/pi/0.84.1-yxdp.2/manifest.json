@@ -1,0 +1,29 @@
+{
+  "schema_version": "yxdp2.pi-offline-bundle.v1",
+  "package_scope": "@earendil-works",
+  "fork_version": "0.84.1-yxdp.2",
+  "upstream_commit": "9d2ec7ffabe927bfad2214c1cee25b6632a78dcf",
+  "fork_commit": "8479a9f4a68edd4332dbc1ff3bc83ffeef2e771a",
+  "public_publish_allowed": false,
+  "registry_service_required": false,
+  "artifacts": [
+    {
+      "name": "@earendil-works/pi-agent-core",
+      "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.2.tgz",
+      "sha256": "86d7253e14d7d1630f6bc14b2bbdeea705d9bacad0c9bb49bb9598f9d5b91691",
+      "sha512": "125979583a97beebfb3aecc6b4cc6c02cc43f59ce4916a825400c02cac2505aa38ab2f081e564c855029161b8f0972500ba72a27b6c10718ad198f1fcb9061f7"
+    },
+    {
+      "name": "@earendil-works/pi-ai",
+      "filename": "earendil-works-pi-ai-0.84.1-yxdp.2.tgz",
+      "sha256": "9575d26d8cb66d7c5b33a4d5dd12af04cbf83e3b729689e88d615993db1eb5d5",
+      "sha512": "faa7a534d38523eff46ad79b8927c492c6aea2ec371b616ce4c83df419c9322f7d9c21a09011ce17ba509e6b76fa2e3673acfd8ba8f099dae598bc8a89723b36"
+    },
+    {
+      "name": "@earendil-works/pi-telemetry",
+      "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.2.tgz",
+      "sha256": "a9b22a1281e1bd73d163168ce7aaba1d0d76bbb6ec16c00e4e25470d23632847",
+      "sha512": "4ef18f196a18a42284991c16d553425fd3c0a38e35f8af969e6a5def829224d0fd8669761f5127a933f081c6e8b69b63eea7345f3fd0aeca109ab317a3e772ff"
+    }
+  ]
+}

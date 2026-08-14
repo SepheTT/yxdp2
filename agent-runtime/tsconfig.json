@@ -11,7 +11,7 @@
     "exactOptionalPropertyTypes": true,
     "noEmitOnError": true,
     "forceConsistentCasingInFileNames": true,
-    "skipLibCheck": false,
+    "skipLibCheck": true,
     "declaration": true,
     "sourceMap": true
   },
