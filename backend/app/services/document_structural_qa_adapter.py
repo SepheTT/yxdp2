@@ -40,6 +40,14 @@ _FLOW_EXPLICIT_RE = re.compile(
 )
 _REVERSE_RE = re.compile(r"哪些|哪几|全部|所有|列出|分别有|有哪")
 _COMPARE_RE = re.compile(r"比较|对比|区别|分别|口服.*注射|注射.*口服")
+_INTERSECTION_RE = re.compile(
+    r"同时|共同|交集|并且|而且|既.+又|"
+    r"(?:都|均)(?:被)?(?:可)?(?:标注|适用|用于|满足|包含|存在|有|为)|"
+    r"\bAND\b|\bBOTH\b",
+    re.IGNORECASE,
+)
+_FOOTNOTE_QUERY_RE = re.compile(r"脚注|表注|备注|星号|上标|标记.*(?:表示|含义|意思)|(?:表示|含义|意思).*标记")
+_FOOTNOTE_MARKER_RE = re.compile(r"\*{1,4}|[†‡§¶]|[①-⑳]")
 _NEXT_RE = re.compile(r"下一步|之后|后续|分支|流向|走向|箭头")
 _FIRST_STEP_RE = re.compile(r"第一步|起始(?:步骤|节点)|开始(?:步骤|节点)|从哪里开始")
 _FLOW_DEICTIC_RE = re.compile(r"(?:这|该|本)(?:张)?流程图|图中(?:的)?")
@@ -62,6 +70,7 @@ _FLOW_TOPIC_GENERIC_RE = re.compile(
 )
 _PATH_RE = re.compile(r"路径|从.+到|如何到达|经过哪些")
 _PUNCT_RE = re.compile(r"[\s，,。．；;：:？?！!、（）()\[\]{}<>《》「」『』\"'“”‘’/\\|*_—-]+")
+_PAGE_RE = re.compile(r"(?:第\s*)?(\d+)\s*页")
 _CAPTION_STOP_PHRASES = (
     "不同质子泵抑制剂",
     "质子泵抑制剂",
@@ -239,6 +248,122 @@ def _flow_relevance_is_strong(score: int) -> bool:
     return score >= 1_002 or score >= 3
 
 
+def select_structural_visual_page(
+    ir: dict[str, Any],
+    question_text: str,
+    *,
+    kind: str,
+    require_anchor: bool = False,
+) -> dict[str, Any] | None:
+    """Select one original PDF page without trusting parsed cells or graph edges.
+
+    The returned identity is only a retrieval locator.  It deliberately carries
+    no generated description, table value, node bbox, or edge relation into the
+    answering prompt; the vision model must re-read the original page.
+
+    ``require_anchor`` is used only after prose RAG has missed.  It disables the
+    single-page rescue that is useful for explicit "this table/flowchart"
+    questions, so an unrelated question cannot trigger a visual model merely
+    because the document happens to contain one table or figure.
+    """
+    explicit_pages = {
+        int(match.group(1))
+        for match in _PAGE_RE.finditer(str(question_text or ""))
+        if int(match.group(1)) > 0
+    }
+    if kind == "table":
+        tables = [item for item in ir.get("tables") or [] if isinstance(item, dict)]
+        candidates: list[tuple[int, dict[str, Any]]] = []
+        question = _normalize(question_text)
+        for table in tables:
+            page_no = int(table.get("page_no") or 0)
+            if page_no <= 0 or (explicit_pages and page_no not in explicit_pages):
+                continue
+            match = _table_match(table, question)
+            score = int(match["score"])
+            caption = _caption_text(table)
+            table_labels = re.findall(
+                r"表\s*\d+(?:\s*[-－]\s*\d+)?",
+                caption,
+                flags=re.IGNORECASE,
+            )
+            if any(_mentioned(question, label) for label in table_labels):
+                score += 20_000
+            if page_no in explicit_pages:
+                score += 100_000
+            candidates.append((score, table))
+        if not candidates:
+            return None
+        positive = [item for item in candidates if item[0] > 0]
+        if require_anchor and not positive:
+            return None
+        ranked = positive or candidates
+        unique_pages = {int(item[1].get("page_no") or 0) for item in ranked}
+        ranked.sort(key=lambda item: (-item[0], str(item[1].get("table_id") or "")))
+        top_score = ranked[0][0]
+        top_pages = {
+            int(item.get("page_no") or 0)
+            for score, item in ranked
+            if score == top_score
+        }
+        if len(top_pages) != 1 and len(unique_pages) != 1:
+            return None
+        selected = next(
+            item for _score, item in ranked
+            if int(item.get("page_no") or 0) in (top_pages if len(top_pages) == 1 else unique_pages)
+        )
+        return {
+            "kind": "table",
+            "page_no": int(selected.get("page_no") or 0),
+            "source_unit_id": str(selected.get("table_id") or ""),
+        }
+
+    if kind == "flow":
+        figures = [item for item in ir.get("figures") or [] if isinstance(item, dict)]
+        nodes_by_figure: dict[str, list[dict[str, Any]]] = {}
+        for node in ir.get("figure_nodes") or []:
+            if isinstance(node, dict):
+                nodes_by_figure.setdefault(str(node.get("figure_id") or ""), []).append(node)
+        candidates = []
+        for figure in figures:
+            page_no = int(figure.get("page_no") or 0)
+            if page_no <= 0 or (explicit_pages and page_no not in explicit_pages):
+                continue
+            figure_id = str(figure.get("figure_id") or "")
+            score = _flow_figure_relevance(
+                question_text,
+                figure,
+                nodes_by_figure.get(figure_id, []),
+            )
+            if page_no in explicit_pages:
+                score += 100_000
+            candidates.append((score, figure))
+        if not candidates:
+            return None
+        unique_pages = {int(item[1].get("page_no") or 0) for item in candidates}
+        candidates.sort(key=lambda item: (-item[0], str(item[1].get("figure_id") or "")))
+        top_score = candidates[0][0]
+        if require_anchor and not _flow_relevance_is_strong(top_score):
+            return None
+        top_pages = {
+            int(item.get("page_no") or 0)
+            for score, item in candidates
+            if score == top_score
+        }
+        if len(top_pages) != 1 and len(unique_pages) != 1:
+            return None
+        selected = next(
+            item for _score, item in candidates
+            if int(item.get("page_no") or 0) in (top_pages if len(top_pages) == 1 else unique_pages)
+        )
+        return {
+            "kind": "flow",
+            "page_no": int(selected.get("page_no") or 0),
+            "source_unit_id": str(selected.get("figure_id") or ""),
+        }
+    return None
+
+
 def _graph_matches_accepted_review(
     figure: dict[str, Any],
     nodes: list[dict[str, Any]],
@@ -284,7 +409,13 @@ def build_structural_limitation(code: str, message: str, *, kind: str = "unknown
     return _limitation(code, message, kind=kind)
 
 
-def _direct(answer_text: str, sources: list[dict[str, Any]], *, kind: str) -> dict[str, Any]:
+def _direct(
+    answer_text: str,
+    sources: list[dict[str, Any]],
+    *,
+    kind: str,
+    absence_proven: bool = False,
+) -> dict[str, Any]:
     return {
         "contract_version": STRUCTURAL_ANSWER_CONTRACT,
         "answer_status": "answered",
@@ -296,7 +427,7 @@ def _direct(answer_text: str, sources: list[dict[str, Any]], *, kind: str) -> di
         "missing_information": "",
         "knowledge_citations": [],
         "raw_block_matches": sources,
-        "absence_proven": False,
+        "absence_proven": absence_proven,
         "answer_interpretation": "deterministic_structural_execution",
         "limitations": ["document_scope_only"],
         "safe_actions": ["open_parsed_content", "report_possible_omission"],
@@ -430,13 +561,17 @@ def _table_axes(table: dict[str, Any]) -> tuple[dict[int, dict[str, Any]], dict[
         column = int(slot.get("column_index") or 0)
         if not row or not column or not str(slot.get("text") or "").strip():
             continue
-        if row in header_rows:
+        # This adapter defines row identities from column 1, so the top-left
+        # header is the row-axis name (for example ``drug\\indication``), not a
+        # queryable data column.  Treating it as both axes produces tautologies
+        # such as ``primary x metabolic pathway = primary``.
+        if row in header_rows and column > 1:
             previous = column_labels.get(column)
             if previous:
                 previous["text"] = f"{previous['text']} / {slot['text']}"
             else:
                 column_labels[column] = dict(slot)
-        elif column == 1:
+        elif row not in header_rows and column == 1:
             row_labels[row] = dict(slot)
     return row_labels, column_labels
 
@@ -447,6 +582,87 @@ def _slot_by_coordinate(table: dict[str, Any]) -> dict[tuple[int, int], dict[str
         for slot in table.get("slot_map") or []
         if isinstance(slot, dict) and int(slot.get("row_index") or 0) > 0 and int(slot.get("column_index") or 0) > 0
     }
+
+
+def _footnote_markers(value: Any) -> list[str]:
+    """Return ordered unique source markers without interpreting typography."""
+    return list(dict.fromkeys(_FOOTNOTE_MARKER_RE.findall(str(value or ""))))
+
+
+def _footnote_entries(table: dict[str, Any]) -> dict[str, list[str]]:
+    """Map conventional table-note markers to their source explanations."""
+    entries: dict[str, list[str]] = {}
+    for raw_note in table.get("footnote") or []:
+        note = str(raw_note or "").strip()
+        if not note:
+            continue
+        matches = list(_FOOTNOTE_MARKER_RE.finditer(note))
+        for index, match in enumerate(matches):
+            end = matches[index + 1].start() if index + 1 < len(matches) else len(note)
+            explanation = note[match.end():end]
+            explanation = re.split(r"[;；\n]", explanation, maxsplit=1)[0]
+            explanation = re.sub(r"^[\s:：、,，.．^{}$+-]+", "", explanation).strip()
+            explanation = explanation.rstrip(" ，,。.；;")
+            if explanation:
+                entries.setdefault(match.group(0), []).append(explanation)
+    return entries
+
+
+def _resolved_footnote_explanations(
+    table: dict[str, Any],
+    *,
+    cell_value: Any,
+    question_text: str,
+) -> list[tuple[str, str]]:
+    if not _FOOTNOTE_QUERY_RE.search(question_text):
+        return []
+    markers = _footnote_markers(cell_value)
+    explicit_markers = _footnote_markers(question_text)
+    if explicit_markers:
+        markers = [marker for marker in markers if marker in explicit_markers]
+    entries = _footnote_entries(table)
+    return [
+        (marker, explanation)
+        for marker in markers
+        for explanation in entries.get(marker) or []
+    ]
+
+
+def _positive_rows_for_column(
+    *,
+    ir: dict[str, Any],
+    table: dict[str, Any],
+    row_labels: dict[int, dict[str, Any]],
+    column_labels: dict[int, dict[str, Any]],
+    slots: dict[tuple[int, int], dict[str, Any]],
+    column: int,
+) -> tuple[dict[str, tuple[str, dict[str, Any]]], list[dict[str, Any]], dict[str, Any] | None]:
+    positive: dict[str, tuple[str, dict[str, Any]]] = {}
+    exhaustive_sources: list[dict[str, Any]] = []
+    column_label = str(column_labels[column].get("text") or "")
+    for row, row_slot in sorted(row_labels.items()):
+        slot = slots.get((row, column))
+        if not slot:
+            return {}, [], _limitation("table_matrix_drift", "表格槽位在读取时不完整，不能回答。", kind="table")
+        slot = _resolved_slot(table, slot)
+        state = str(slot.get("cell_value_state") or CELL_PARSE_UNKNOWN)
+        if state == CELL_PARSE_UNKNOWN:
+            return {}, [], _limitation("table_cell_unknown", "相关单元格解析状态未知，不能把它当作空白或否定。", kind="table")
+        row_label = str(row_slot.get("text") or "")
+        source = _table_source(
+            ir=ir,
+            table=table,
+            row_label=row_label,
+            column_label=column_label,
+            slot=slot,
+            claim_kind="table_blank" if state == CELL_SOURCE_BLANK else "table_comparison",
+        )
+        exhaustive_sources.append(source)
+        if state in {CELL_SOURCE_VALUE, CELL_MERGED_INHERITED} and str(slot.get("text") or "").strip():
+            normalized = _normalize(row_label)
+            if normalized:
+                positive[normalized] = (row_label, source)
+    return positive, exhaustive_sources, None
 
 
 def _table_match(table: dict[str, Any], question: str) -> dict[str, Any]:
@@ -556,6 +772,70 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
     answers: list[str] = []
     sources: list[dict[str, Any]] = []
     reverse = bool(_REVERSE_RE.search(question_text))
+    intersection = reverse and bool(_INTERSECTION_RE.search(question_text))
+
+    if intersection:
+        criteria: list[dict[str, Any]] = []
+        exhaustive_sources: list[dict[str, Any]] = []
+        for match in selected:
+            if match["rows"] or not match["columns"]:
+                continue
+            table = match["table"]
+            row_labels = match["row_labels"]
+            column_labels = match["column_labels"]
+            slots = _slot_by_coordinate(table)
+            caption = _caption_text(table) or str(table.get("table_id") or "表格")
+            for column in match["columns"]:
+                positive, criterion_sources, error = _positive_rows_for_column(
+                    ir=ir,
+                    table=table,
+                    row_labels=row_labels,
+                    column_labels=column_labels,
+                    slots=slots,
+                    column=column,
+                )
+                if error is not None:
+                    return error
+                exhaustive_sources.extend(criterion_sources)
+                criteria.append({
+                    "caption": caption,
+                    "column_label": str(column_labels[column].get("text") or ""),
+                    "positive": positive,
+                })
+        if len(criteria) >= 2:
+            common_keys = set(criteria[0]["positive"])
+            for criterion in criteria[1:]:
+                common_keys.intersection_update(criterion["positive"])
+            ordered_keys = [key for key in criteria[0]["positive"] if key in common_keys]
+            common_labels = [criteria[0]["positive"][key][0] for key in ordered_keys]
+            common_sources = [
+                criterion["positive"][key][1]
+                for key in ordered_keys
+                for criterion in criteria
+            ]
+            captions = list(dict.fromkeys(str(criterion["caption"]) for criterion in criteria))
+            if len(captions) == 1:
+                columns = "、".join(str(criterion["column_label"]) for criterion in criteria)
+                answer_text = (
+                    f"{captions[0]}中，同时在{columns}列有明确标示的项目："
+                    f"{'、'.join(common_labels) if common_labels else '没有'}。"
+                )
+            else:
+                labels = "；".join(
+                    f"{criterion['caption']}的{criterion['column_label']}列"
+                    for criterion in criteria
+                )
+                answer_text = (
+                    f"同时满足{labels}的项目："
+                    f"{'、'.join(common_labels) if common_labels else '没有'}。"
+                )
+            return _direct(
+                answer_text,
+                common_sources or exhaustive_sources,
+                kind="table",
+                absence_proven=not bool(common_labels),
+            )
+
     for match in selected:
         table = match["table"]
         row_labels = match["row_labels"]
@@ -567,30 +847,20 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
 
         if reverse and column_coordinates and not row_coordinates:
             for column in column_coordinates:
-                positive: list[str] = []
                 column_label = str(column_labels[column].get("text") or "")
-                for row, row_slot in sorted(row_labels.items()):
-                    slot = slots.get((row, column))
-                    if not slot:
-                        return _limitation("table_matrix_drift", "表格槽位在读取时不完整，不能回答。", kind="table")
-                    slot = _resolved_slot(table, slot)
-                    state = str(slot.get("cell_value_state") or CELL_PARSE_UNKNOWN)
-                    if state == CELL_PARSE_UNKNOWN:
-                        return _limitation("table_cell_unknown", "相关单元格解析状态未知，不能把它当作空白或否定。", kind="table")
-                    if state in {CELL_SOURCE_VALUE, CELL_MERGED_INHERITED} and str(slot.get("text") or "").strip():
-                        row_label = str(row_slot.get("text") or "")
-                        positive.append(row_label)
-                        sources.append(
-                            _table_source(
-                                ir=ir,
-                                table=table,
-                                row_label=row_label,
-                                column_label=column_label,
-                                slot=slot,
-                                claim_kind="table_comparison",
-                            )
-                        )
-                answers.append(f"{caption}中，{column_label}列有明确标示的项目：{'、'.join(positive) if positive else '没有源值标示'}。")
+                positive, _criterion_sources, error = _positive_rows_for_column(
+                    ir=ir,
+                    table=table,
+                    row_labels=row_labels,
+                    column_labels=column_labels,
+                    slots=slots,
+                    column=column,
+                )
+                if error is not None:
+                    return error
+                positive_labels = [item[0] for item in positive.values()]
+                sources.extend(item[1] for item in positive.values())
+                answers.append(f"{caption}中，{column_label}列有明确标示的项目：{'、'.join(positive_labels) if positive_labels else '没有源值标示'}。")
             continue
 
         if not row_coordinates or not column_coordinates:
@@ -614,8 +884,21 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
                     statement = f"{caption}：{row_label} × {column_label} 的源表单元格为空/未标示；这不等于禁忌或不适用。"
                     claim_kind = "table_blank"
                 else:
-                    statement = f"{caption}：{row_label} × {column_label} = {str(slot.get('text') or '')}。"
-                    claim_kind = "table_value"
+                    footnote_explanations = _resolved_footnote_explanations(
+                        table,
+                        cell_value=slot.get("text"),
+                        question_text=question_text,
+                    )
+                    if footnote_explanations:
+                        explanation = "；".join(
+                            f"标记“{marker}”表示：{text}"
+                            for marker, text in footnote_explanations
+                        )
+                        statement = f"{caption}：{row_label} × {column_label} 中的{explanation}。"
+                        claim_kind = "table_footnote"
+                    else:
+                        statement = f"{caption}：{row_label} × {column_label} = {str(slot.get('text') or '')}。"
+                        claim_kind = "table_value"
                 answers.append(statement)
                 sources.append(
                     _table_source(
@@ -1088,10 +1371,10 @@ def validate_structural_source(
         claim_kind = str(source.get("claim_kind") or "")
         state = str(resolved.get("cell_value_state") or CELL_PARSE_UNKNOWN)
         if (
-            claim_kind not in {"table_value", "table_blank", "table_comparison"}
+            claim_kind not in {"table_value", "table_blank", "table_comparison", "table_footnote"}
             or state == CELL_PARSE_UNKNOWN
             or (claim_kind == "table_blank" and state != CELL_SOURCE_BLANK)
-            or (claim_kind == "table_value" and state != CELL_SOURCE_VALUE)
+            or (claim_kind in {"table_value", "table_footnote"} and state != CELL_SOURCE_VALUE)
         ):
             raise ValueError("document_source_hash_mismatch")
         reconstructed = _table_source(
@@ -1180,5 +1463,6 @@ __all__ = [
     "build_structural_limitation",
     "fail_closed_if_prose_used_structure",
     "resolve_structural_question",
+    "select_structural_visual_page",
     "validate_structural_source",
 ]

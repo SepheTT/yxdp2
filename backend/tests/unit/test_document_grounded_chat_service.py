@@ -495,6 +495,251 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertIs(structural, answer)
         rag.assert_not_called()
 
+    def test_flow_question_reads_original_page_before_graph_execution(self) -> None:
+        visual = {
+            "contract_version": "document_visual_page_qa/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "原页视觉回答",
+            "raw_block_matches": [{"source_key": "visual-1"}],
+        }
+        context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=visual,
+        ) as visual_call, patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question"
+        ) as structural, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag"
+        ) as rag:
+            answer = build_document_grounded_answer(
+                object(),
+                context,
+                "咽喉反流相关症状患者就诊后，诊疗流程的第一步是什么？",
+            )
+        self.assertIs(visual, answer)
+        self.assertEqual("flow", visual_call.call_args.kwargs["kind"])
+        structural.assert_not_called()
+        rag.assert_not_called()
+
+    def test_disabled_visual_route_preserves_structural_flow_answer(self) -> None:
+        structural = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "retrieval_path": "flow_deterministic_adapter",
+            "answer_text": "结构路径回答",
+        }
+        context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=None,
+        ) as visual_call, patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=structural,
+        ) as structural_call, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+        ) as rag:
+            answer = build_document_grounded_answer(
+                object(),
+                context,
+                "诊疗流程的第一步是什么？",
+        )
+
+        self.assertIs(structural, answer)
+        visual_call.assert_called_once()
+        structural_call.assert_called_once()
+        rag.assert_not_called()
+
+    def test_untrusted_table_falls_back_to_original_page(self) -> None:
+        structural = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "needs_clarification",
+            "answerability": "needs_clarification",
+            "retrieval_path": "table_structural_fail_closed",
+        }
+        visual = {
+            "contract_version": "document_visual_page_qa/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "原页表格回答",
+            "raw_block_matches": [{"source_key": "visual-1"}],
+        }
+        context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=structural,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=visual,
+        ) as visual_call, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag"
+        ) as rag:
+            answer = build_document_grounded_answer(
+                object(),
+                context,
+                "表2中奥美拉唑对应的适应证是什么？",
+            )
+        self.assertIs(visual, answer)
+        self.assertEqual("table", visual_call.call_args.kwargs["kind"])
+        rag.assert_not_called()
+
+    def test_structurally_detected_flow_without_flow_keywords_uses_original_page(self) -> None:
+        structural = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "needs_clarification",
+            "answerability": "needs_clarification",
+            "retrieval_path": "flow_structural_fail_closed",
+        }
+        visual = {
+            "contract_version": "document_visual_page_qa/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "正常与异常分别处理",
+            "raw_block_matches": [{"source_key": "visual-1"}],
+        }
+        context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=structural,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=visual,
+        ) as visual_call, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag"
+        ) as rag:
+            answer = build_document_grounded_answer(
+                object(),
+                context,
+                "进一步进行24小时MII-pH监测后，结果正常和异常分别如何处理？",
+            )
+        self.assertIs(visual, answer)
+        self.assertEqual("flow", visual_call.call_args.kwargs["kind"])
+        rag.assert_not_called()
+
+    def test_deterministic_flow_answer_is_rechecked_from_original_page(self) -> None:
+        structural = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "retrieval_path": "flow_deterministic_adapter",
+            "answer_text": "旧图结构回答",
+        }
+        visual = {
+            "contract_version": "document_visual_page_qa/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "原图回答",
+            "raw_block_matches": [{"source_key": "visual-1"}],
+        }
+        context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=structural,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=visual,
+        ) as visual_call:
+            answer = build_document_grounded_answer(
+                object(),
+                context,
+                "RSI 大于13分和/或 RFS 大于7分时，下一步是什么？",
+            )
+        self.assertIs(visual, answer)
+        self.assertEqual("flow", visual_call.call_args.kwargs["kind"])
+
+    def test_generic_next_step_does_not_force_an_unrelated_visual_page(self) -> None:
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            side_effect=[None, None],
+        ) as visual_call, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={
+                "answer_status": "not_found_in_document",
+                "answerability": "none",
+                "answer_text": "",
+                "selected_candidates": [],
+                "retrieval_mode": "hybrid",
+                "reranker_applied": False,
+            },
+        ):
+            build_document_grounded_answer(
+                object(),
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                "这个患者下一步应该怎么处理？",
+            )
+        self.assertEqual(2, visual_call.call_count)
+        self.assertEqual(
+            [("flow", True), ("table", True)],
+            [
+                (item.kwargs["kind"], item.kwargs["require_anchor"])
+                for item in visual_call.call_args_list
+            ],
+        )
+
+    def test_rag_none_retries_strict_visual_for_numeric_flow_anchor(self) -> None:
+        visual = {
+            "contract_version": "document_visual_page_qa/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "RSI＞20满足RSI＞13，应进行客观检查。",
+            "raw_block_matches": [{"source_key": "visual-1"}],
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            return_value=visual,
+        ) as visual_call, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={
+                "answer_status": "not_found_in_document",
+                "answerability": "none",
+                "answer_text": "",
+                "selected_candidates": [],
+                "retrieval_mode": "hybrid",
+                "reranker_applied": False,
+            },
+        ):
+            answer = build_document_grounded_answer(
+                object(),
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                "当患者 RSI＞20分时，下一步应进行什么检查？",
+            )
+
+        self.assertIs(visual, answer)
+        self.assertEqual("flow", visual_call.call_args.kwargs["kind"])
+        self.assertTrue(visual_call.call_args.kwargs["require_anchor"])
+
+    def test_rag_contract_failure_does_not_trigger_visual_fallback(self) -> None:
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+        ) as visual_call, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={
+                "contract_version": "default_agent_kb_decision_v2",
+                "decision_status": "contract_invalid",
+                "answerability": "none",
+                "resolved_claims": [],
+                "candidate_records": [],
+            },
+        ):
+            answer = build_document_grounded_answer(
+                object(),
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                "当患者 RSI＞20分时，下一步应进行什么检查？",
+            )
+
+        visual_call.assert_not_called()
+        self.assertEqual("evidence_validation_failed", answer["answer_status"])
+
     def test_prose_rag_cannot_publish_table_row_as_direct_answer(self) -> None:
         source = {
             "candidate_id": "table-row-1",
