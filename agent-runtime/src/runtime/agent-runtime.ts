@@ -37,6 +37,20 @@ interface OperationRow {
   updated_seq: string | number;
 }
 
+interface InFlightPrepare {
+  sessionId: string;
+  prepareRequestId: string;
+  prepareRequestHash: string;
+  initialGrantId: string;
+  grantExpiresAt: string;
+  promise: Promise<Phase2PreparedRun>;
+}
+
+interface InFlightSession {
+  create: boolean;
+  promise: Promise<RuntimeSession>;
+}
+
 function safeNumber(value: string | number): number {
   const number = typeof value === "string" ? Number(value) : value;
   if (!Number.isSafeInteger(number) || number < 0) throw new Error("agent_runtime_sequence_invalid");
@@ -67,6 +81,8 @@ export class AgentRuntimeService {
   private readonly pool: Pool;
   private readonly repository: PostgresSessionRepository;
   private readonly sessions = new Map<string, RuntimeSession>();
+  private readonly sessionInitializations = new Map<string, InFlightSession>();
+  private readonly prepares = new Map<string, InFlightPrepare>();
   private readonly drives = new Map<string, Promise<void>>();
   private readonly schema: string;
   private closed = false;
@@ -103,6 +119,39 @@ export class AgentRuntimeService {
   }
 
   async prepare(body: Phase2RunPrepareBody, grantExpiresAt: string): Promise<Phase2PreparedRun> {
+    this.requireIdentity(body.run_id, "agent_runtime_run_id");
+    const prepareRequestHash = canonicalDomainHash("prepare_request_hash", body);
+    const inFlight = this.prepares.get(body.run_id);
+    if (inFlight !== undefined) {
+      if (
+        inFlight.sessionId !== body.session_id ||
+        inFlight.prepareRequestId !== body.prepare_request_id ||
+        inFlight.prepareRequestHash !== prepareRequestHash ||
+        inFlight.initialGrantId !== body.initial_grant_id ||
+        inFlight.grantExpiresAt !== grantExpiresAt
+      ) {
+        throw new Error("agent_run_prepare_conflict");
+      }
+      return inFlight.promise;
+    }
+    const promise = this.prepareOnce(body, grantExpiresAt);
+    const entry: InFlightPrepare = {
+      sessionId: body.session_id,
+      prepareRequestId: body.prepare_request_id,
+      prepareRequestHash,
+      initialGrantId: body.initial_grant_id,
+      grantExpiresAt,
+      promise,
+    };
+    this.prepares.set(body.run_id, entry);
+    try {
+      return await promise;
+    } finally {
+      if (this.prepares.get(body.run_id) === entry) this.prepares.delete(body.run_id);
+    }
+  }
+
+  private async prepareOnce(body: Phase2RunPrepareBody, grantExpiresAt: string): Promise<Phase2PreparedRun> {
     const existing = await this.operationByRun(body.run_id);
     if (existing !== undefined) {
       const prepared = preparedFromRow(existing);
@@ -230,6 +279,10 @@ export class AgentRuntimeService {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    await Promise.allSettled([
+      ...[...this.prepares.values()].map((entry) => entry.promise),
+      ...[...this.sessionInitializations.values()].map((entry) => entry.promise),
+    ]);
     await Promise.allSettled([...this.drives.values()]);
     await Promise.all([...this.sessions.values()].map((runtime) => runtime.adapter.close()));
     await this.repository.close();
@@ -239,6 +292,33 @@ export class AgentRuntimeService {
   private async ensureSession(sessionId: string, create: boolean): Promise<RuntimeSession> {
     const existing = this.sessions.get(sessionId);
     if (existing !== undefined) return existing;
+    const inFlight = this.sessionInitializations.get(sessionId);
+    if (inFlight !== undefined) {
+      try {
+        return await inFlight.promise;
+      } catch (error) {
+        if (create && !inFlight.create) {
+          if (this.sessionInitializations.get(sessionId) === inFlight) {
+            this.sessionInitializations.delete(sessionId);
+          }
+          return this.ensureSession(sessionId, true);
+        }
+        throw error;
+      }
+    }
+    const promise = this.initializeSession(sessionId, create);
+    const entry: InFlightSession = { create, promise };
+    this.sessionInitializations.set(sessionId, entry);
+    try {
+      return await promise;
+    } finally {
+      if (this.sessionInitializations.get(sessionId) === entry) {
+        this.sessionInitializations.delete(sessionId);
+      }
+    }
+  }
+
+  private async initializeSession(sessionId: string, create: boolean): Promise<RuntimeSession> {
     const metadata = (await this.repository.list()).find((item) => item.id === sessionId);
     let session: Session<PostgresSessionMetadata>;
     if (metadata === undefined) {

@@ -1973,6 +1973,24 @@ agent_run_bindings = Table(
     Index("idx_agent_run_bindings_reconcile", "state", "provisioning_lease_expires_at", "start_lease_expires_at"),
 )
 
+agent_run_prepare_envelopes = Table(
+    "agent_run_prepare_envelopes",
+    metadata,
+    Column(
+        "run_id",
+        String,
+        ForeignKey("agent_run_bindings.run_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("request_id", String, nullable=False, unique=True),
+    Column("prepare_request_hash", String, nullable=False),
+    Column("prepare_body_cipher", Text, nullable=False),
+    Column("derivation_key_fingerprint", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("length(prepare_request_hash) = 64", name="ck_agent_run_prepare_envelope_hash"),
+    Index("idx_agent_run_prepare_envelopes_request", "request_id"),
+)
+
 agent_model_route_bindings = Table(
     "agent_model_route_bindings",
     metadata,

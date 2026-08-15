@@ -184,9 +184,6 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
     if (options.body.session_id !== this.session.metadata.id) {
       throw new Error("agent_runtime_prepare_session_mismatch");
     }
-    if ((await this.harness.inspectExecution()).current !== null) {
-      throw new Error("agent_runtime_prepare_lane_busy");
-    }
     requireIsoMicroseconds(options.grantExpiresAt, "agent_runtime_grant_expires_at");
     const prepareRequestHash = canonicalDomainHash("prepare_request_hash", options.body);
     const attemptId = options.attemptId ?? uuidv7();
@@ -201,87 +198,93 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       initial_grant_id: options.body.initial_grant_id,
     } satisfies JsonValue;
 
-    let resolveRunStart: ((operationId: string) => void) | undefined;
-    const runStarted = new Promise<string>((resolve) => {
-      resolveRunStart = resolve;
-    });
-    const unsubscribe = this.harness.events.on("run_start", (event) => resolveRunStart?.(event.runId));
     this.pendingPrepare = { runId: "", resumeData };
-    const runPromise = this.harness.prompt(options.body.initial_messages);
-    runPromise.catch(() => undefined);
     try {
-      const hookAction = await this.waitForAction();
-      if (hookAction.kind !== "hook.before_run") throw new Error("agent_runtime_prepare_hook_not_parked");
-      const operationId = this.actionOperationId(hookAction.details);
-      this.pendingPrepare.runId = operationId;
-      await this.harness.executeAction();
-      const admissionFailure = runPromise.then((result) => {
-        if (!result.ok) throw result.error;
-        return new Promise<never>(() => {});
-      });
-      const startedOperationId = await Promise.race([runStarted, admissionFailure]);
-      if (startedOperationId !== operationId) throw new Error("agent_runtime_prepare_operation_mismatch");
-      this.runPromises.set(operationId, runPromise);
-      const procedureAction = await this.waitForAction();
-      if (procedureAction.kind === "hook.before_run") throw new Error("agent_runtime_prepare_hook_repeated");
-
-      const [metadata, state] = await Promise.all([
-        this.session.getRegister("op.meta", operationId),
-        this.session.getRegister("op.state", operationId),
-      ]);
-      if (metadata === undefined || state === undefined) throw new Error("agent_runtime_prepare_state_missing");
-      const operation = operationRecord(metadata.value, operationId);
-      const persistedResumeData = operation.intent.resumeData?.[RUN_BINDING_HOOK_ID];
-      if (persistedResumeData === undefined || canonicalSha256(persistedResumeData) !== canonicalSha256(resumeData)) {
-        throw new Error("agent_runtime_prepare_resume_data_mismatch");
+      if ((await this.harness.inspectExecution()).current !== null) {
+        throw new Error("agent_runtime_prepare_lane_busy");
       }
-
-      const bindingData = {
-        schema_version: "agent-runtime.v1",
-        custom_type: RUN_BINDING_CUSTOM_TYPE,
-        run_id: options.body.run_id,
-        session_id: options.body.session_id,
-        operation_id: operationId,
-        attempt_id: attemptId,
-        prepare_request_id: options.body.prepare_request_id,
-        prepare_request_hash: prepareRequestHash,
-        initial_grant_id: options.body.initial_grant_id,
-        created_at: createdAt,
-      } satisfies JsonValue;
-      const validation = validateContract("run-binding-entry.schema.json", bindingData);
-      if (!validation.valid) throw new Error(`agent_runtime_run_binding_invalid:${validation.errors.join("|")}`);
-      const runBindingEntryId = await this.harness.session.appendCustomEntry(RUN_BINDING_CUSTOM_TYPE, bindingData);
-      const resumeRequestId = uuidV5(
-        RESUME_NAMESPACE,
-        `${options.body.run_id}:${attemptId}:${options.body.initial_grant_id}`,
-      );
-      await this.harness.session.setCustomFact(`${RUN_FACT_PREFIX}${options.body.run_id}`, {
-        operation_id: operationId,
-        attempt_id: attemptId,
-        current_grant_id: options.body.initial_grant_id,
-        grant_expires_at: options.grantExpiresAt,
-        resume_request_id: resumeRequestId,
-        authorization_state: "prepared",
+      let resolveRunStart: ((operationId: string) => void) | undefined;
+      const runStarted = new Promise<string>((resolve) => {
+        resolveRunStart = resolve;
       });
+      const unsubscribe = this.harness.events.on("run_start", (event) => resolveRunStart?.(event.runId));
+      const runPromise = this.harness.prompt(options.body.initial_messages);
+      runPromise.catch(() => undefined);
+      try {
+        const hookAction = await this.waitForAction();
+        if (hookAction.kind !== "hook.before_run") throw new Error("agent_runtime_prepare_hook_not_parked");
+        const operationId = this.actionOperationId(hookAction.details);
+        this.pendingPrepare.runId = operationId;
+        await this.harness.executeAction();
+        const admissionFailure = runPromise.then((result) => {
+          if (!result.ok) throw result.error;
+          return new Promise<never>(() => {});
+        });
+        const startedOperationId = await Promise.race([runStarted, admissionFailure]);
+        if (startedOperationId !== operationId) throw new Error("agent_runtime_prepare_operation_mismatch");
+        this.runPromises.set(operationId, runPromise);
+        const procedureAction = await this.waitForAction();
+        if (procedureAction.kind === "hook.before_run") throw new Error("agent_runtime_prepare_hook_repeated");
 
-      const prepared: Phase2PreparedRun = {
-        run_id: options.body.run_id,
-        session_id: options.body.session_id,
-        operation_id: operationId,
-        attempt_id: attemptId,
-        prepare_request_id: options.body.prepare_request_id,
-        prepare_request_hash: prepareRequestHash,
-        initial_grant_id: options.body.initial_grant_id,
-        engine_state: "prepared",
-        pi_entry_ids: {
-          initial_message_entry_ids: [...operation.intent.promptEntryIds],
-          run_binding_entry_id: runBindingEntryId,
-        },
-      };
-      this.preparedRuns.set(operationId, prepared);
-      return prepared;
+        const [metadata, state] = await Promise.all([
+          this.session.getRegister("op.meta", operationId),
+          this.session.getRegister("op.state", operationId),
+        ]);
+        if (metadata === undefined || state === undefined) throw new Error("agent_runtime_prepare_state_missing");
+        const operation = operationRecord(metadata.value, operationId);
+        const persistedResumeData = operation.intent.resumeData?.[RUN_BINDING_HOOK_ID];
+        if (persistedResumeData === undefined || canonicalSha256(persistedResumeData) !== canonicalSha256(resumeData)) {
+          throw new Error("agent_runtime_prepare_resume_data_mismatch");
+        }
+
+        const bindingData = {
+          schema_version: "agent-runtime.v1",
+          custom_type: RUN_BINDING_CUSTOM_TYPE,
+          run_id: options.body.run_id,
+          session_id: options.body.session_id,
+          operation_id: operationId,
+          attempt_id: attemptId,
+          prepare_request_id: options.body.prepare_request_id,
+          prepare_request_hash: prepareRequestHash,
+          initial_grant_id: options.body.initial_grant_id,
+          created_at: createdAt,
+        } satisfies JsonValue;
+        const validation = validateContract("run-binding-entry.schema.json", bindingData);
+        if (!validation.valid) throw new Error(`agent_runtime_run_binding_invalid:${validation.errors.join("|")}`);
+        const runBindingEntryId = await this.harness.session.appendCustomEntry(RUN_BINDING_CUSTOM_TYPE, bindingData);
+        const resumeRequestId = uuidV5(
+          RESUME_NAMESPACE,
+          `${options.body.run_id}:${attemptId}:${options.body.initial_grant_id}`,
+        );
+        await this.harness.session.setCustomFact(`${RUN_FACT_PREFIX}${options.body.run_id}`, {
+          operation_id: operationId,
+          attempt_id: attemptId,
+          current_grant_id: options.body.initial_grant_id,
+          grant_expires_at: options.grantExpiresAt,
+          resume_request_id: resumeRequestId,
+          authorization_state: "prepared",
+        });
+
+        const prepared: Phase2PreparedRun = {
+          run_id: options.body.run_id,
+          session_id: options.body.session_id,
+          operation_id: operationId,
+          attempt_id: attemptId,
+          prepare_request_id: options.body.prepare_request_id,
+          prepare_request_hash: prepareRequestHash,
+          initial_grant_id: options.body.initial_grant_id,
+          engine_state: "prepared",
+          pi_entry_ids: {
+            initial_message_entry_ids: [...operation.intent.promptEntryIds],
+            run_binding_entry_id: runBindingEntryId,
+          },
+        };
+        this.preparedRuns.set(operationId, prepared);
+        return prepared;
+      } finally {
+        unsubscribe();
+      }
     } finally {
-      unsubscribe();
       this.pendingPrepare = undefined;
     }
   }

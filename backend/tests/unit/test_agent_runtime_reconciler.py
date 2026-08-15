@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+from app.services.agent_runtime_reconciler import (
+    agent_runtime_reconcile_loop,
+    reconcile_agent_runtime_sync,
+)
+
+
+class AgentRuntimeReconcilerTests(unittest.TestCase):
+    def test_sync_owner_uses_durable_default_loader_and_closes_node_client(self) -> None:
+        settings = SimpleNamespace(
+            agent_runtime_provisioning_timeout_ms=30_000,
+            agent_runtime_start_timeout_ms=20_000,
+        )
+        node = Mock()
+        with patch(
+            "app.services.agent_runtime_reconciler.get_settings",
+            return_value=settings,
+        ), patch(
+            "app.services.agent_runtime_reconciler.AgentRuntimeNodeClient",
+            return_value=node,
+        ) as client_factory, patch(
+            "app.services.agent_runtime_reconciler.reconcile_once",
+            return_value={"deferred": 0},
+        ) as reconcile:
+            result = reconcile_agent_runtime_sync()
+        self.assertEqual(result, {"deferred": 0})
+        client_factory.assert_called_once_with(timeout_seconds=20.0)
+        reconcile.assert_called_once_with(node=node)
+        node.close.assert_called_once_with()
+
+
+class AgentRuntimeReconcilerAsyncTests(unittest.IsolatedAsyncioTestCase):
+    async def test_loop_reconciles_immediately_before_first_interval_sleep(self) -> None:
+        settings = SimpleNamespace(agent_runtime_reconcile_interval_ms=5_000)
+        calls: list[object] = []
+
+        async def cancel_on_first_call(function):
+            calls.append(function)
+            raise asyncio.CancelledError
+
+        with patch(
+            "app.services.agent_runtime_reconciler.get_settings",
+            return_value=settings,
+        ), patch(
+            "app.services.agent_runtime_reconciler.asyncio.to_thread",
+            side_effect=cancel_on_first_call,
+        ), patch(
+            "app.services.agent_runtime_reconciler.asyncio.sleep"
+        ) as sleep:
+            with self.assertRaises(asyncio.CancelledError):
+                await agent_runtime_reconcile_loop()
+        self.assertEqual(len(calls), 1)
+        sleep.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

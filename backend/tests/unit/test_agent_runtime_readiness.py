@@ -27,10 +27,14 @@ class AgentRuntimeReadinessTests(unittest.TestCase):
         rows = iter([
             {"definition": "CHECK source_kind IN ('document_distillation','agent_runtime_run')"},
             None,
+            None,
         ])
         target = SimpleNamespace(exact_route=True, resolved=SimpleNamespace(provider_id="provider-1"))
         with patch("app.services.agent_runtime_readiness_service.get_settings", return_value=settings), patch(
             "app.services.agent_runtime_readiness_service.active_derivation_key_fingerprint", return_value="key-fp"
+        ), patch(
+            "app.services.agent_runtime_readiness_service.active_prepare_envelope_key_fingerprint",
+            return_value="envelope-key-fp",
         ), patch("app.services.agent_runtime_readiness_service.get_conn", return_value=nullcontext(object())), patch(
             "app.services.agent_runtime_readiness_service.fetch_one", side_effect=lambda *_args, **_kwargs: next(rows)
         ), patch(
@@ -40,6 +44,25 @@ class AgentRuntimeReadinessTests(unittest.TestCase):
         self.assertTrue(result["ready"])
         self.assertEqual(result["blockers"], [])
         resolver.assert_called_once()
+
+    def test_readiness_blocks_a_missing_or_wrong_prepare_envelope(self) -> None:
+        settings = SimpleNamespace(agent_runtime_enabled=True, llm_mock_mode=False, llm_enabled=True)
+        rows = iter([
+            {"definition": "CHECK source_kind IN ('agent_runtime_run')"},
+            None,
+            {"run_id": "run-without-valid-envelope"},
+        ])
+        with patch("app.services.agent_runtime_readiness_service.get_settings", return_value=settings), patch(
+            "app.services.agent_runtime_readiness_service.active_derivation_key_fingerprint", return_value="key-fp"
+        ), patch(
+            "app.services.agent_runtime_readiness_service.active_prepare_envelope_key_fingerprint",
+            return_value="envelope-key-fp",
+        ), patch("app.services.agent_runtime_readiness_service.get_conn", return_value=nullcontext(object())), patch(
+            "app.services.agent_runtime_readiness_service.fetch_one", side_effect=lambda *_args, **_kwargs: next(rows)
+        ):
+            result = agent_runtime_readiness()
+        self.assertFalse(result["ready"])
+        self.assertEqual(result["blockers"], ["agent_prepare_envelope_continuity_conflict"])
 
     def test_internal_readiness_requires_service_auth_and_returns_503_when_blocked(self) -> None:
         settings = SimpleNamespace(agent_runtime_python_service_token="python-service-token-at-least-32-characters")

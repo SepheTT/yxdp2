@@ -2,7 +2,7 @@
   "schema_version": "yxdp2.pi-agent-runtime.phase-validation.v1",
   "phase": 3,
   "date": "2026-08-15",
-  "status": "implementation_complete_closure_pending",
+  "status": "closure_remediation_complete_second_closure_pending",
   "closure_verdict": null,
   "boundary": {
     "included": [
@@ -13,6 +13,8 @@
       "node_prepare_activate_start",
       "pi_custom_provider",
       "postgres_run_event_projections_and_rebuild",
+      "production_reconciler_and_encrypted_prepare_recovery",
+      "cross_process_and_node_singleflight_provisioning_idempotency",
       "readiness_and_audit_retention"
     ],
     "not_started": [
@@ -43,7 +45,7 @@
       "vulnerabilities": 0
     },
     "node_check": {
-      "passed": 59,
+      "passed": 60,
       "failed": 0,
       "skipped": 0
     },
@@ -53,7 +55,7 @@
       "hash_cases_passed": 4
     },
     "phase_3_python_focused": {
-      "passed": 21,
+      "passed": 28,
       "failed": 0
     },
     "authoring_registry_forbidden_regression": {
@@ -81,5 +83,23 @@
     "model_provider_fallback": false,
     "minimax_allowed": false,
     "reprepare_total_attempt_budget": 3
-  }
+  },
+  "closure_rounds": [
+    {
+      "round": 1,
+      "reviewer": "fresh_context_codex",
+      "verdict": "changes_required",
+      "findings": [
+        "production_reconciler_owner_and_durable_prepare_source_missing",
+        "concurrent_session_run_provisioning_not_atomic_idempotent"
+      ],
+      "remediation_status": "closed_by_implementation_and_focused_tests"
+    },
+    {
+      "round": 2,
+      "reviewer": "fresh_context_codex",
+      "verdict": null,
+      "status": "pending"
+    }
+  ]
 }

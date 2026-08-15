@@ -77,15 +77,45 @@ test("service drives prepare/start through the Python gateway and finalizes with
     const admin = new Pool({ connectionString: PG_DSN, max: 1 });
     try {
         await service.initialize();
-        await service.createSession("session-service-e2e");
-        const prepared = await service.prepare({
+        const sessions = await Promise.all([
+            service.createSession("session-service-e2e"),
+            service.createSession("session-service-e2e"),
+        ]);
+        assert.deepEqual(sessions[0], sessions[1]);
+        const sessionEvidence = await admin.query(`
+      SELECT count(*) AS sessions
+      FROM "${schema}".agent_sessions
+      WHERE session_id = 'session-service-e2e'
+    `);
+        assert.equal(Number(sessionEvidence.rows[0]?.sessions ?? "0"), 1);
+        const prepareBody = {
             run_id: "run-service-e2e",
             session_id: "session-service-e2e",
             initial_messages: [{ role: "user", content: "safe fixture", timestamp: 1_723_597_444_123 }],
             initial_grant_id: "grant-service-e2e",
             prepare_request_id: "prepare-service-e2e",
-        }, "2026-08-15T02:02:03.004000Z");
+        };
+        const [prepared, concurrentReplay] = await Promise.all([
+            service.prepare(prepareBody, "2026-08-15T02:02:03.004000Z"),
+            service.prepare(prepareBody, "2026-08-15T02:02:03.004000Z"),
+        ]);
         assert.equal(prepared.engine_state, "prepared");
+        assert.deepEqual({
+            operation_id: concurrentReplay.operation_id,
+            attempt_id: concurrentReplay.attempt_id,
+            prepare_request_hash: concurrentReplay.prepare_request_hash,
+        }, {
+            operation_id: prepared.operation_id,
+            attempt_id: prepared.attempt_id,
+            prepare_request_hash: prepared.prepare_request_hash,
+        });
+        const prepareEvidence = await admin.query(`
+      SELECT count(*) AS operations, count(DISTINCT attempt_id) AS attempts
+      FROM "${schema}".agent_operation_index
+      WHERE run_id = 'run-service-e2e'
+    `);
+        assert.equal(Number(prepareEvidence.rows[0]?.operations ?? "0"), 1);
+        assert.equal(Number(prepareEvidence.rows[0]?.attempts ?? "0"), 1);
         assert.equal(modelCalls, 0);
         await service.start(prepared.run_id, prepared.attempt_id, prepared.initial_grant_id, "grant-token-transport-only", "2026-08-15T02:02:03.004000Z");
         let lookup = await service.lookupRun(prepared.run_id);

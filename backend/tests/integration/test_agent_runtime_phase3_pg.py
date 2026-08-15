@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 import os
+from threading import Lock
+import time
 from types import SimpleNamespace
 import unittest
 import uuid
@@ -20,6 +22,7 @@ from app.services.agent_capability_grant_service import (
 )
 from app.services.agent_runtime_contracts import resume_request_id
 from app.services.agent_runtime_node_client import AgentRuntimeNodeError
+from app.services.agent_prepare_envelope_service import store_prepare_envelope
 from app.services.agent_model_gateway_service import ensure_route_binding, rebind_route
 from app.services.agent_session_binding_service import (
     AgentBindingError,
@@ -28,6 +31,7 @@ from app.services.agent_session_binding_service import (
     create_run_binding,
     create_session_binding,
     provision_run,
+    provision_session,
     reconcile_once,
 )
 
@@ -81,6 +85,12 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
               last_prepare_attempt_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
               activated_at TIMESTAMPTZ, start_owner_id TEXT, start_lease_expires_at TIMESTAMPTZ,
               started_at TIMESTAMPTZ, failed_at TIMESTAMPTZ
+            );
+            CREATE TABLE agent_run_prepare_envelopes (
+              run_id TEXT PRIMARY KEY REFERENCES agent_run_bindings(run_id) ON DELETE CASCADE,
+              request_id TEXT NOT NULL UNIQUE, prepare_request_hash TEXT NOT NULL,
+              prepare_body_cipher TEXT NOT NULL, derivation_key_fingerprint TEXT NOT NULL,
+              created_at TIMESTAMPTZ NOT NULL DEFAULT now()
             );
             CREATE TABLE agent_model_route_bindings (
               route_binding_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, task_name TEXT NOT NULL,
@@ -442,6 +452,8 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
         )
         with patch("app.services.agent_session_binding_service.get_conn", self._get_conn), patch(
             "app.services.agent_session_binding_service.get_settings", return_value=settings
+        ), patch(
+            "app.services.agent_prepare_envelope_service.get_settings", return_value=settings
         ), patch("app.services.agent_capability_grant_service.get_settings", return_value=settings):
             first = provision_run(
                 body=request,
@@ -466,6 +478,192 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
         self.assertEqual(
             self.conn.execute("SELECT count(*) AS count FROM agent_run_bindings").fetchone()["count"],
             1,
+        )
+
+    def test_concurrent_session_binding_is_one_stable_prefix(self) -> None:
+        def create(index: int) -> tuple[str, str, str]:
+            with self._get_conn() as conn:
+                row = create_session_binding(
+                    conn,
+                    request_id="session-request-concurrent",
+                    session_id="session-concurrent",
+                    subject_user_id="user-1",
+                    department_id="department-1",
+                    resource_kind="authoring_draft",
+                    resource_id="draft-1",
+                    runtime_profile="authoring_revision_v1",
+                    owner_id=f"owner-{index}",
+                    lease_expires_at=self.now + timedelta(seconds=30),
+                )
+                conn.commit()
+                return str(row["session_id"]), str(row["request_id"]), str(row["provisioning_owner_id"])
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(create, range(2)))
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(
+            self.conn.execute("SELECT count(*) AS count FROM agent_session_bindings").fetchone()["count"],
+            1,
+        )
+
+    def test_concurrent_session_provisioning_dispatches_once_and_returns_active(self) -> None:
+        lock = Lock()
+
+        class _ConcurrentSessionNode:
+            create_calls = 0
+            created = False
+
+            def create_session(inner, *, session_id):
+                with lock:
+                    inner.create_calls += 1
+                time.sleep(0.05)
+                with lock:
+                    inner.created = True
+                return {"session_id": session_id, "engine_state": "ready"}
+
+            def lookup_session(inner, session_id):
+                with lock:
+                    if not inner.created:
+                        raise AgentRuntimeNodeError(
+                            "agent_runtime_node_not_found",
+                            status_code=404,
+                            reachable=True,
+                        )
+                return {"session_id": session_id, "engine_state": "ready"}
+
+        node = _ConcurrentSessionNode()
+        settings = SimpleNamespace(agent_runtime_provisioning_timeout_ms=5_000)
+
+        def provision() -> dict:
+            return provision_session(
+                request_id="session-request-provision-concurrent",
+                session_id="session-provision-concurrent",
+                subject_user_id="user-1",
+                department_id="department-1",
+                resource_kind="authoring_draft",
+                resource_id="draft-1",
+                runtime_profile="authoring_revision_v1",
+                node=node,
+                now=self.now,
+            )
+
+        with patch("app.services.agent_session_binding_service.get_conn", self._get_conn), patch(
+            "app.services.agent_session_binding_service.get_settings", return_value=settings
+        ), ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _index: provision(), range(2)))
+        self.assertEqual(results[0]["session_id"], results[1]["session_id"])
+        self.assertEqual(results[0]["state"], "active")
+        self.assertEqual(results[1]["state"], "active")
+        self.assertEqual(node.create_calls, 1)
+        self.assertEqual(
+            self.conn.execute("SELECT count(*) AS count FROM agent_session_bindings").fetchone()["count"],
+            1,
+        )
+
+    def test_concurrent_run_provisioning_creates_one_grant_operation_and_attempt(self) -> None:
+        self._session()
+        self.conn.commit()
+        lock = Lock()
+
+        class _ConcurrentNode:
+            prepare_calls = 0
+            start_calls = 0
+            lookup: dict | None = None
+            started = False
+
+            def prepare_run(inner, *, session_id, body, grant_expires_at):
+                with lock:
+                    inner.prepare_calls += 1
+                time.sleep(0.05)
+                from app.services.agent_runtime_contracts import canonical_domain_hash
+                lookup = {
+                    "run_id": body["run_id"],
+                    "session_id": session_id,
+                    "prepare_request_id": body["prepare_request_id"],
+                    "prepare_request_hash": canonical_domain_hash("prepare_request_hash", body),
+                    "initial_grant_id": body["initial_grant_id"],
+                    "operation_id": "operation-concurrent",
+                    "attempt_id": "attempt-concurrent",
+                    "engine_state": "prepared",
+                }
+                with lock:
+                    inner.lookup = lookup
+                return lookup
+
+            def lookup_run(inner, _run_id):
+                with lock:
+                    if inner.lookup is None:
+                        raise AgentRuntimeNodeError(
+                            "agent_runtime_node_not_found",
+                            status_code=404,
+                            reachable=True,
+                        )
+                    return {
+                        **inner.lookup,
+                        "engine_state": "running" if inner.started else "prepared",
+                    }
+
+            def start_run(inner, **kwargs):
+                with lock:
+                    inner.start_calls += 1
+                    inner.started = True
+                return {"run_id": kwargs["run_id"], "engine_state": "running"}
+
+        node = _ConcurrentNode()
+        request = {
+            "run_id": "run-concurrent",
+            "session_id": "session-1",
+            "initial_messages": [{"role": "user", "content": "safe fixture", "timestamp": 1}],
+            "prepare_request_id": "prepare-concurrent",
+        }
+        settings = SimpleNamespace(
+            agent_runtime_provisioning_timeout_ms=5_000,
+            agent_runtime_start_timeout_ms=5_000,
+            agent_runtime_grant_derivation_key=self.key,
+        )
+
+        def provision() -> dict:
+            return provision_run(
+                body=request,
+                allowed_tools=["authoring.draft.get"],
+                max_effect="read",
+                grant_expires_at=self.now + timedelta(minutes=5),
+                node=node,
+                now=self.now,
+            )
+
+        with patch("app.services.agent_session_binding_service.get_conn", self._get_conn), patch(
+            "app.services.agent_session_binding_service.get_settings", return_value=settings
+        ), patch(
+            "app.services.agent_prepare_envelope_service.get_settings", return_value=settings
+        ), patch(
+            "app.services.agent_capability_grant_service.get_settings", return_value=settings
+        ), ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _index: provision(), range(2)))
+
+        identities = {
+            (
+                result["binding"]["run_id"],
+                result["binding"]["operation_id"],
+                result["binding"]["attempt_id"],
+                result["node"]["engine_state"],
+            )
+            for result in results
+        }
+        self.assertEqual(identities, {("run-concurrent", "operation-concurrent", "attempt-concurrent", "running")})
+        self.assertEqual(node.prepare_calls, 1)
+        self.assertEqual(node.start_calls, 1)
+        self.assertEqual(
+            self.conn.execute("SELECT count(*) AS count FROM agent_run_bindings").fetchone()["count"],
+            1,
+        )
+        self.assertEqual(
+            self.conn.execute("SELECT count(*) AS count FROM capability_grants").fetchone()["count"],
+            1,
+        )
+        self.assertEqual(
+            self.conn.execute("SELECT count(*) AS count FROM agent_run_prepare_envelopes").fetchone()["count"],
+            0,
         )
 
     def test_reconciler_uses_three_total_prepare_attempts_and_fresh_double_404(self) -> None:
@@ -539,6 +737,105 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(row, {"state": "failed", "prepare_attempt_count": 3})
         self.assertEqual(node.prepare_calls, 2)
+
+    def test_production_reconciler_recovers_from_encrypted_prepare_envelope(self) -> None:
+        self._session()
+        grant = issue_grant(
+            self.conn,
+            subject_user_id="user-1",
+            department_id="department-1",
+            allowed_tools=["authoring.draft.get"],
+            resource_scope={"resource_kind": "authoring_draft", "resource_ids": ["draft-1"]},
+            max_effect="read",
+            expires_at=self.now + timedelta(minutes=10),
+            now=self.now,
+            derivation_key=self.key,
+        )
+        prepare_body = {
+            "run_id": "run-envelope-recovery",
+            "session_id": "session-1",
+            "initial_messages": [{"role": "user", "content": "sensitive recovery fixture", "timestamp": 1}],
+            "initial_grant_id": grant["grant_id"],
+            "prepare_request_id": "prepare-envelope-recovery",
+        }
+        settings = SimpleNamespace(
+            agent_runtime_provisioning_timeout_ms=30_000,
+            agent_runtime_start_timeout_ms=30_000,
+            agent_runtime_grant_derivation_key=self.key,
+        )
+        with patch("app.services.agent_prepare_envelope_service.get_settings", return_value=settings):
+            binding = create_run_binding(
+                self.conn,
+                body=prepare_body,
+                initial_grant_id=grant["grant_id"],
+                owner_id="dead-owner",
+                lease_expires_at=self.now - timedelta(seconds=60),
+            )
+            store_prepare_envelope(
+                self.conn,
+                body=prepare_body,
+                prepare_request_hash=binding["prepare_request_hash"],
+            )
+        self.conn.execute(
+            """
+            UPDATE agent_run_bindings
+            SET prepare_attempt_count = 1, last_prepare_attempt_at = %s, absence_observed_at = %s
+            WHERE run_id = %s
+            """,
+            (self.now - timedelta(seconds=60), self.now - timedelta(seconds=60), binding["run_id"]),
+        )
+        self.conn.commit()
+        envelope_text = self.conn.execute(
+            "SELECT prepare_body_cipher FROM agent_run_prepare_envelopes WHERE run_id = %s",
+            (binding["run_id"],),
+        ).fetchone()["prepare_body_cipher"]
+        self.assertNotIn("sensitive recovery fixture", envelope_text)
+
+        class _RecoveringNode:
+            def lookup_run(inner, _run_id):
+                raise AgentRuntimeNodeError("agent_runtime_node_not_found", status_code=404, reachable=True)
+
+            def prepare_run(inner, *, session_id, body, grant_expires_at):
+                from app.services.agent_runtime_contracts import canonical_domain_hash
+                return {
+                    "run_id": body["run_id"],
+                    "session_id": session_id,
+                    "prepare_request_id": body["prepare_request_id"],
+                    "prepare_request_hash": canonical_domain_hash("prepare_request_hash", body),
+                    "initial_grant_id": body["initial_grant_id"],
+                    "operation_id": "operation-envelope-recovery",
+                    "attempt_id": "attempt-envelope-recovery",
+                    "engine_state": "prepared",
+                }
+
+            def start_run(inner, **kwargs):
+                return {"run_id": kwargs["run_id"], "engine_state": "running"}
+
+        with patch("app.services.agent_session_binding_service.get_conn", self._get_conn), patch(
+            "app.services.agent_session_binding_service.get_settings", return_value=settings
+        ), patch(
+            "app.services.agent_prepare_envelope_service.get_settings", return_value=settings
+        ), patch(
+            "app.services.agent_capability_grant_service.get_settings", return_value=settings
+        ):
+            counts = reconcile_once(node=_RecoveringNode(), now=self.now)
+        self.assertEqual(counts["runs_reprepared"], 1)
+        self.assertEqual(counts["runs_started"], 1)
+        recovered = self.conn.execute(
+            "SELECT state, operation_id, attempt_id, started_at FROM agent_run_bindings WHERE run_id = %s",
+            (binding["run_id"],),
+        ).fetchone()
+        self.assertEqual(recovered["state"], "active")
+        self.assertEqual(recovered["operation_id"], "operation-envelope-recovery")
+        self.assertEqual(recovered["attempt_id"], "attempt-envelope-recovery")
+        self.assertIsNotNone(recovered["started_at"])
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS count FROM agent_run_prepare_envelopes WHERE run_id = %s",
+                (binding["run_id"],),
+            ).fetchone()["count"],
+            0,
+        )
 
     def test_route_binding_ignores_global_version_churn_and_requires_explicit_rebind_for_drift(self) -> None:
         self._session()

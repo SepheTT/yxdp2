@@ -33,6 +33,8 @@ export class AgentRuntimeService {
     pool;
     repository;
     sessions = new Map();
+    sessionInitializations = new Map();
+    prepares = new Map();
     drives = new Map();
     schema;
     closed = false;
@@ -67,6 +69,38 @@ export class AgentRuntimeService {
         return { session_id: sessionId, engine_state: "ready" };
     }
     async prepare(body, grantExpiresAt) {
+        this.requireIdentity(body.run_id, "agent_runtime_run_id");
+        const prepareRequestHash = canonicalDomainHash("prepare_request_hash", body);
+        const inFlight = this.prepares.get(body.run_id);
+        if (inFlight !== undefined) {
+            if (inFlight.sessionId !== body.session_id ||
+                inFlight.prepareRequestId !== body.prepare_request_id ||
+                inFlight.prepareRequestHash !== prepareRequestHash ||
+                inFlight.initialGrantId !== body.initial_grant_id ||
+                inFlight.grantExpiresAt !== grantExpiresAt) {
+                throw new Error("agent_run_prepare_conflict");
+            }
+            return inFlight.promise;
+        }
+        const promise = this.prepareOnce(body, grantExpiresAt);
+        const entry = {
+            sessionId: body.session_id,
+            prepareRequestId: body.prepare_request_id,
+            prepareRequestHash,
+            initialGrantId: body.initial_grant_id,
+            grantExpiresAt,
+            promise,
+        };
+        this.prepares.set(body.run_id, entry);
+        try {
+            return await promise;
+        }
+        finally {
+            if (this.prepares.get(body.run_id) === entry)
+                this.prepares.delete(body.run_id);
+        }
+    }
+    async prepareOnce(body, grantExpiresAt) {
         const existing = await this.operationByRun(body.run_id);
         if (existing !== undefined) {
             const prepared = preparedFromRow(existing);
@@ -180,6 +214,10 @@ export class AgentRuntimeService {
         if (this.closed)
             return;
         this.closed = true;
+        await Promise.allSettled([
+            ...[...this.prepares.values()].map((entry) => entry.promise),
+            ...[...this.sessionInitializations.values()].map((entry) => entry.promise),
+        ]);
         await Promise.allSettled([...this.drives.values()]);
         await Promise.all([...this.sessions.values()].map((runtime) => runtime.adapter.close()));
         await this.repository.close();
@@ -189,6 +227,34 @@ export class AgentRuntimeService {
         const existing = this.sessions.get(sessionId);
         if (existing !== undefined)
             return existing;
+        const inFlight = this.sessionInitializations.get(sessionId);
+        if (inFlight !== undefined) {
+            try {
+                return await inFlight.promise;
+            }
+            catch (error) {
+                if (create && !inFlight.create) {
+                    if (this.sessionInitializations.get(sessionId) === inFlight) {
+                        this.sessionInitializations.delete(sessionId);
+                    }
+                    return this.ensureSession(sessionId, true);
+                }
+                throw error;
+            }
+        }
+        const promise = this.initializeSession(sessionId, create);
+        const entry = { create, promise };
+        this.sessionInitializations.set(sessionId, entry);
+        try {
+            return await promise;
+        }
+        finally {
+            if (this.sessionInitializations.get(sessionId) === entry) {
+                this.sessionInitializations.delete(sessionId);
+            }
+        }
+    }
+    async initializeSession(sessionId, create) {
         const metadata = (await this.repository.list()).find((item) => item.id === sessionId);
         let session;
         if (metadata === undefined) {

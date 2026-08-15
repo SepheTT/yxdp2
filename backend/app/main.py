@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+from contextlib import suppress
 import logging
 import threading
 
@@ -364,12 +366,22 @@ async def startup() -> None:
             logger.info("Sandbox backend: nsjail (effective)")
     await _start_mcp_lifespan_if_needed()
     threading.Thread(target=_sync_kb_background, daemon=True).start()
+    if settings.agent_runtime_enabled:
+        from app.services.agent_runtime_reconciler import start_agent_runtime_reconciler
+
+        app.state.agent_runtime_reconciler_task = start_agent_runtime_reconciler()
     app.state.startup_complete = True
 
 
 @app.on_event("shutdown")
 async def shutdown() -> None:
     app.state.startup_complete = False
+    reconciler_task = getattr(app.state, "agent_runtime_reconciler_task", None)
+    if reconciler_task is not None:
+        reconciler_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await reconciler_task
+        app.state.agent_runtime_reconciler_task = None
     from app.services.general_task_service import _EXECUTOR
     from app.services.skill_eval_service import _EVAL_EXECUTOR
     await _stop_mcp_lifespan_if_needed()

@@ -75,6 +75,19 @@ class AgentRuntimePhase3MigrationTests(unittest.TestCase):
         init_pg_tables()
         init_pg_tables()
         with psycopg.connect(_schema_dsn(self.schema), row_factory=dict_row) as conn:
+            envelope_table = conn.execute(
+                "SELECT to_regclass('agent_run_prepare_envelopes') AS table_name"
+            ).fetchone()["table_name"]
+            self.assertEqual(envelope_table, "agent_run_prepare_envelopes")
+            envelope_fk = conn.execute(
+                """
+                SELECT pg_get_constraintdef(oid) AS definition
+                FROM pg_constraint
+                WHERE conrelid = 'agent_run_prepare_envelopes'::regclass
+                  AND contype = 'f'
+                """
+            ).fetchone()["definition"]
+            self.assertIn("REFERENCES agent_run_bindings(run_id) ON DELETE CASCADE", envelope_fk)
             definition = conn.execute(
                 """
                 SELECT pg_get_constraintdef(oid) AS definition

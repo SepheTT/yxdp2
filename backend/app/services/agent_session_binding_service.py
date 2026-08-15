@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import time
 import uuid
 from typing import Any, Callable
 
@@ -16,6 +17,12 @@ from app.services.agent_capability_grant_service import (
 )
 from app.services.agent_runtime_contracts import canonical_domain_hash, resume_request_id
 from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
+from app.services.agent_prepare_envelope_service import (
+    AgentPrepareEnvelopeError,
+    delete_prepare_envelope,
+    load_prepare_envelope,
+    store_prepare_envelope,
+)
 
 MAX_PREPARE_ATTEMPTS = 3
 _PREPARE_KEYS = frozenset({
@@ -37,6 +44,16 @@ class AgentBindingError(ValueError):
 def _now(value: datetime | None = None) -> datetime:
     current = value or datetime.now(timezone.utc)
     return current if current.tzinfo is not None else current.replace(tzinfo=timezone.utc)
+
+
+def _lock_idempotency_prefix(conn, *, domain: str, request_id: str) -> None:
+    """Serialize first-writer decisions across API processes for one request."""
+
+    fetch_one(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 73021)) AS locked",
+        (f"agent-runtime-v1:{domain}:{request_id}",),
+    )
 
 
 def _require_product_profile(resource_kind: str, runtime_profile: str, *, allow_effect_probe: bool) -> None:
@@ -101,6 +118,7 @@ def create_session_binding(
     allow_effect_probe: bool = False,
 ) -> dict[str, Any]:
     _require_product_profile(resource_kind, runtime_profile, allow_effect_probe=allow_effect_probe)
+    _lock_idempotency_prefix(conn, domain="session", request_id=request_id)
     existing = fetch_one(conn, "SELECT * FROM agent_session_bindings WHERE request_id = %s", (request_id,))
     if existing is not None:
         expected = (session_id, subject_user_id, department_id, resource_kind, resource_id, runtime_profile)
@@ -117,6 +135,7 @@ def create_session_binding(
           session_id, request_id, subject_user_id, department_id, resource_kind, resource_id,
           runtime_profile, state, provisioning_owner_id, provisioning_lease_expires_at
         ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'provisioning', %s, %s)
+        ON CONFLICT DO NOTHING
         RETURNING *
         """,
         (
@@ -125,7 +144,20 @@ def create_session_binding(
         ),
     )
     if row is None:
-        raise AgentBindingError("agent_session_binding_insert_failed")
+        conflict = fetch_one(
+            conn,
+            "SELECT * FROM agent_session_bindings WHERE request_id = %s OR session_id = %s",
+            (request_id, session_id),
+        )
+        if conflict is None:
+            raise AgentBindingError("agent_session_binding_insert_failed")
+        expected = (session_id, subject_user_id, department_id, resource_kind, resource_id, runtime_profile)
+        actual = tuple(conflict.get(key) for key in (
+            "session_id", "subject_user_id", "department_id", "resource_kind", "resource_id", "runtime_profile"
+        ))
+        if str(conflict.get("request_id") or "") != request_id or actual != expected:
+            raise AgentBindingError("agent_session_binding_conflict")
+        return conflict
     return row
 
 
@@ -158,6 +190,7 @@ def create_run_binding(
     lease_expires_at: datetime,
 ) -> dict[str, Any]:
     _validate_prepare_body(body, initial_grant_id=initial_grant_id)
+    _lock_idempotency_prefix(conn, domain="run", request_id=body["prepare_request_id"])
     session = fetch_one(
         conn,
         "SELECT * FROM agent_session_bindings WHERE session_id = %s AND state = 'active'",
@@ -185,6 +218,7 @@ def create_run_binding(
           run_id, session_id, request_id, prepare_request_hash, initial_grant_id,
           state, provisioning_owner_id, provisioning_lease_expires_at
         ) VALUES (%s, %s, %s, %s, %s, 'provisioning', %s, %s)
+        ON CONFLICT DO NOTHING
         RETURNING *
         """,
         (
@@ -193,7 +227,23 @@ def create_run_binding(
         ),
     )
     if row is None:
-        raise AgentBindingError("agent_run_binding_insert_failed")
+        conflict = fetch_one(
+            conn,
+            "SELECT * FROM agent_run_bindings WHERE request_id = %s OR run_id = %s",
+            (body["prepare_request_id"], body["run_id"]),
+        )
+        if conflict is None:
+            raise AgentBindingError("agent_run_binding_insert_failed")
+        if (
+            str(conflict.get("request_id") or "") != body["prepare_request_id"]
+            or str(conflict.get("session_id") or "") != body["session_id"]
+            or str(conflict.get("prepare_request_hash") or "") != prepare_hash
+            or str(conflict.get("initial_grant_id") or "") != initial_grant_id
+        ):
+            raise AgentBindingError("agent_run_binding_conflict")
+        if conflict.get("state") == "failed":
+            raise AgentBindingError("agent_run_provisioning_failed")
+        return conflict
     return row
 
 
@@ -279,10 +329,12 @@ def provision_session(
     if binding.get("state") == "active":
         return binding
     if str(binding.get("provisioning_owner_id") or "") != owner_id:
-        # Another live or crashed provisioning prefix owns this row. A retry
-        # must not redispatch while that prefix is externally indistinguishable;
-        # the bounded reconciler is the only takeover owner.
-        return binding
+        return _await_existing_session_prefix(
+            binding=binding,
+            node=node,
+            timeout_ms=settings.agent_runtime_provisioning_timeout_ms,
+            now=current,
+        )
     lookup = node.create_session(session_id=session_id)
     if str(lookup.get("session_id") or "") != session_id:
         raise AgentBindingError("agent_session_node_binding_mismatch")
@@ -290,6 +342,56 @@ def provision_session(
         activated = activate_session_binding(conn, session_id=session_id, owner_id=owner_id, now=current)
         conn.commit()
         return activated
+
+
+def _await_existing_session_prefix(
+    *,
+    binding: dict[str, Any],
+    node: AgentRuntimeNodeClient,
+    timeout_ms: int,
+    now: datetime,
+) -> dict[str, Any]:
+    """Join one concurrent create without redispatching the Node side effect."""
+
+    deadline = time.monotonic() + (timeout_ms / 1000)
+    while time.monotonic() < deadline:
+        with get_conn() as conn:
+            current = fetch_one(
+                conn,
+                "SELECT * FROM agent_session_bindings WHERE session_id = %s",
+                (binding["session_id"],),
+            )
+        if current is None:
+            raise AgentBindingError("agent_session_binding_missing")
+        if current.get("state") == "active":
+            return current
+        if current.get("state") in {"failed", "revoked"}:
+            raise AgentBindingError("agent_session_provisioning_failed")
+        try:
+            lookup = node.lookup_session(str(current["session_id"]))
+        except AgentRuntimeNodeError as exc:
+            if exc.reachable and exc.status_code == 404:
+                time.sleep(0.01)
+                continue
+            return current
+        if str(lookup.get("session_id") or "") != str(current["session_id"]):
+            raise AgentBindingError("agent_session_node_binding_mismatch")
+        with get_conn() as conn:
+            active = activate_session_binding(
+                conn,
+                session_id=str(current["session_id"]),
+                owner_id=str(current.get("provisioning_owner_id") or ""),
+                now=now,
+            )
+            conn.commit()
+            return active
+    with get_conn() as conn:
+        latest = fetch_one(
+            conn,
+            "SELECT * FROM agent_session_bindings WHERE session_id = %s",
+            (binding["session_id"],),
+        )
+    return latest or binding
 
 
 def provision_run(
@@ -307,6 +409,7 @@ def provision_run(
     current = _now(now)
     owner_id = f"provision_{uuid.uuid4().hex}"
     with get_conn() as conn:
+        _lock_idempotency_prefix(conn, domain="run", request_id=str(body["prepare_request_id"]))
         session = fetch_one(conn, "SELECT * FROM agent_session_bindings WHERE session_id = %s AND state = 'active'", (body["session_id"],))
         if session is None:
             raise AgentBindingError("agent_session_binding_inactive")
@@ -331,6 +434,11 @@ def provision_run(
                 owner_id=owner_id,
                 lease_expires_at=current + timedelta(milliseconds=settings.agent_runtime_provisioning_timeout_ms),
             )
+            store_prepare_envelope(
+                conn,
+                body=prepare_body,
+                prepare_request_hash=str(binding["prepare_request_hash"]),
+            )
         else:
             binding = existing
             prepare_body = {**body, "initial_grant_id": str(binding["initial_grant_id"])}
@@ -341,17 +449,26 @@ def provision_run(
                 or str(binding.get("prepare_request_hash") or "") != expected_hash
             ):
                 raise AgentBindingError("agent_run_binding_conflict")
+            grant = rederive_active_grant_token(
+                conn,
+                grant_id=str(binding["initial_grant_id"]),
+                now=current,
+            )
+            expected_scope = {
+                "resource_kind": str(session["resource_kind"]),
+                "resource_ids": [str(session["resource_id"])],
+            }
+            if (
+                sorted(str(tool) for tool in grant["allowed_tools"]) != sorted(set(allowed_tools))
+                or dict(grant["resource_scope"]) != expected_scope
+                or str(grant["max_effect"]) != max_effect
+                or _now(grant_expires_at).isoformat(timespec="microseconds").replace("+00:00", "Z")
+                != str(grant["expires_at"])
+            ):
+                raise AgentBindingError("agent_run_grant_parameters_conflict")
         if binding.get("state") == "failed":
             raise AgentBindingError("agent_run_provisioning_failed")
-        if binding.get("state") == "provisioning" and not created:
-            # Preserve an active/unknown prepare prefix. Only reconcile_once()
-            # may consume another dispatch attempt after its double-404 oracle.
-            conn.commit()
-            return {"binding": binding, "node": {"engine_state": "provisioning"}}
-        if binding.get("state") == "active" and not created:
-            conn.commit()
-            return {"binding": binding, "node": node.lookup_run(str(binding["run_id"]))}
-        if binding.get("state") == "provisioning":
+        if binding.get("state") == "provisioning" and created:
             row = fetch_one(
                 conn,
                 """
@@ -365,9 +482,17 @@ def provision_run(
             )
             binding = row or binding
         conn.commit()
-    if binding.get("state") == "active":
-        lookup = node.lookup_run(str(binding["run_id"]))
-    else:
+    lookup: dict[str, Any] | None = None
+    if binding.get("state") == "provisioning" and not created:
+        binding, lookup = _await_existing_prepare_prefix(
+            binding=binding,
+            node=node,
+            timeout_ms=settings.agent_runtime_provisioning_timeout_ms,
+            now=current,
+        )
+        if binding.get("state") != "active":
+            return {"binding": binding, "node": {"engine_state": "provisioning"}}
+    elif binding.get("state") == "provisioning":
         lookup = node.prepare_run(
             session_id=body["session_id"],
             body=prepare_body,
@@ -384,7 +509,90 @@ def provision_run(
                 owner_id=str(current_binding.get("provisioning_owner_id") or owner_id),
                 now=current,
             )
+            delete_prepare_envelope(conn, run_id=str(binding["run_id"]))
             conn.commit()
+    if lookup is None:
+        lookup = node.lookup_run(str(binding["run_id"]))
+    return _start_bound_run(
+        binding=binding,
+        lookup=lookup,
+        grant=grant,
+        node=node,
+        now=current,
+        timeout_ms=settings.agent_runtime_start_timeout_ms,
+    )
+
+
+def _await_existing_prepare_prefix(
+    *,
+    binding: dict[str, Any],
+    node: AgentRuntimeNodeClient,
+    timeout_ms: int,
+    now: datetime,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Join an in-flight idempotent prefix without issuing another prepare."""
+
+    deadline = time.monotonic() + (timeout_ms / 1000)
+    while time.monotonic() < deadline:
+        with get_conn() as conn:
+            current = fetch_one(conn, "SELECT * FROM agent_run_bindings WHERE run_id = %s", (binding["run_id"],))
+        if current is None:
+            raise AgentBindingError("agent_run_binding_missing")
+        if current.get("state") == "failed":
+            raise AgentBindingError("agent_run_provisioning_failed")
+        if current.get("state") == "active":
+            return current, node.lookup_run(str(current["run_id"]))
+        try:
+            lookup = node.lookup_run(str(current["run_id"]))
+        except AgentRuntimeNodeError as exc:
+            if exc.reachable and exc.status_code == 404:
+                time.sleep(0.01)
+                continue
+            return current, None
+        with get_conn() as conn:
+            latest = fetch_one(conn, "SELECT * FROM agent_run_bindings WHERE run_id = %s", (current["run_id"],))
+            if latest is None:
+                raise AgentBindingError("agent_run_binding_missing")
+            active = activate_run_binding(
+                conn,
+                binding=latest,
+                lookup=lookup,
+                owner_id=str(latest.get("provisioning_owner_id") or ""),
+                now=now,
+            )
+            delete_prepare_envelope(conn, run_id=str(active["run_id"]))
+            conn.commit()
+        return active, lookup
+    with get_conn() as conn:
+        latest = fetch_one(conn, "SELECT * FROM agent_run_bindings WHERE run_id = %s", (binding["run_id"],))
+    return latest or binding, None
+
+
+def _start_bound_run(
+    *,
+    binding: dict[str, Any],
+    lookup: dict[str, Any],
+    grant: dict[str, Any],
+    node: AgentRuntimeNodeClient,
+    now: datetime,
+    timeout_ms: int,
+) -> dict[str, Any]:
+    if binding.get("started_at") is not None:
+        return {"binding": binding, "node": lookup}
+    if str(lookup.get("engine_state") or "") != "prepared":
+        with get_conn() as conn:
+            current_binding = fetch_one(
+                conn,
+                """
+                UPDATE agent_run_bindings
+                SET started_at = COALESCE(started_at, %s)
+                WHERE run_id = %s AND state = 'active'
+                RETURNING *
+                """,
+                (now, binding["run_id"]),
+            )
+            conn.commit()
+        return {"binding": current_binding or binding, "node": lookup}
     start_owner_id = f"start_{uuid.uuid4().hex}"
     with get_conn() as conn:
         start_binding = fetch_one(
@@ -398,15 +606,25 @@ def provision_run(
             """,
             (
                 start_owner_id,
-                current + timedelta(milliseconds=settings.agent_runtime_start_timeout_ms),
+                now + timedelta(milliseconds=timeout_ms),
                 binding["run_id"],
-                current,
+                now,
             ),
         )
         conn.commit()
     if start_binding is None:
-        current_node = node.lookup_run(str(binding["run_id"]))
-        return {"binding": binding, "node": current_node}
+        deadline = time.monotonic() + (timeout_ms / 1000)
+        while time.monotonic() < deadline:
+            with get_conn() as conn:
+                current_binding = fetch_one(
+                    conn,
+                    "SELECT * FROM agent_run_bindings WHERE run_id = %s",
+                    (binding["run_id"],),
+                )
+            if current_binding is not None and current_binding.get("started_at") is not None:
+                return {"binding": current_binding, "node": node.lookup_run(str(binding["run_id"]))}
+            time.sleep(0.01)
+        return {"binding": binding, "node": node.lookup_run(str(binding["run_id"]))}
     start = node.start_run(
         run_id=str(binding["run_id"]),
         attempt_id=str(binding["attempt_id"]),
@@ -415,17 +633,18 @@ def provision_run(
         grant_expires_at=str(grant["expires_at"]),
     )
     with get_conn() as conn:
-        execute(
+        final_binding = fetch_one(
             conn,
             """
             UPDATE agent_run_bindings
             SET started_at = COALESCE(started_at, %s), start_owner_id = NULL, start_lease_expires_at = NULL
             WHERE run_id = %s AND state = 'active' AND start_owner_id = %s
+            RETURNING *
             """,
-            (current, binding["run_id"], start_owner_id),
+            (now, binding["run_id"], start_owner_id),
         )
         conn.commit()
-    return {"binding": binding, "node": start}
+    return {"binding": final_binding or start_binding, "node": start}
 
 
 PrepareBodyLoader = Callable[[dict[str, Any]], dict[str, Any] | None]
@@ -434,7 +653,7 @@ PrepareBodyLoader = Callable[[dict[str, Any]], dict[str, Any] | None]
 def reconcile_once(
     *,
     node: AgentRuntimeNodeClient,
-    prepare_body_loader: PrepareBodyLoader,
+    prepare_body_loader: PrepareBodyLoader | None = None,
     now: datetime | None = None,
 ) -> dict[str, int]:
     """Reconcile expired Phase-3 prefixes; a missing prepare body never guesses prompt data."""
@@ -500,7 +719,32 @@ def reconcile_once(
                     counts["deferred"] += 1
                     continue
                 attempts = int(binding.get("prepare_attempt_count") or 0)
-                body = prepare_body_loader(binding)
+                try:
+                    body = (
+                        prepare_body_loader(binding)
+                        if prepare_body_loader is not None
+                        else load_prepare_envelope(conn, binding)
+                    )
+                except AgentPrepareEnvelopeError:
+                    execute(
+                        conn,
+                        "UPDATE agent_run_bindings SET state = 'failed', failed_at = %s WHERE run_id = %s AND state = 'provisioning'",
+                        (current, binding["run_id"]),
+                    )
+                    delete_prepare_envelope(conn, run_id=str(binding["run_id"]))
+                    conn.commit()
+                    counts["failed"] += 1
+                    continue
+                if body is None:
+                    execute(
+                        conn,
+                        "UPDATE agent_run_bindings SET state = 'failed', failed_at = %s WHERE run_id = %s AND state = 'provisioning'",
+                        (current, binding["run_id"]),
+                    )
+                    delete_prepare_envelope(conn, run_id=str(binding["run_id"]))
+                    conn.commit()
+                    counts["failed"] += 1
+                    continue
                 if attempts < MAX_PREPARE_ATTEMPTS and body is not None:
                     expected_hash = canonical_domain_hash("prepare_request_hash", body)
                     if expected_hash != str(binding["prepare_request_hash"]):
@@ -543,11 +787,13 @@ def reconcile_once(
                         continue
                     with get_conn() as activate_conn:
                         active = activate_run_binding(activate_conn, binding=updated, lookup=lookup, owner_id=owner, now=current)
+                        delete_prepare_envelope(activate_conn, run_id=str(active["run_id"]))
                         activate_conn.commit()
                     binding = active
                     counts["runs_reprepared"] += 1
                 elif attempts >= MAX_PREPARE_ATTEMPTS and _now(binding.get("last_prepare_attempt_at")) <= current - timedelta(milliseconds=settings.agent_runtime_provisioning_timeout_ms):
                     execute(conn, "UPDATE agent_run_bindings SET state = 'failed', failed_at = %s WHERE run_id = %s AND state = 'provisioning'", (current, binding["run_id"]))
+                    delete_prepare_envelope(conn, run_id=str(binding["run_id"]))
                     conn.commit()
                     counts["failed"] += 1
                     continue
@@ -559,6 +805,7 @@ def reconcile_once(
             owner = str(binding.get("provisioning_owner_id") or "")
             with get_conn() as conn:
                 active = activate_run_binding(conn, binding=binding, lookup=lookup, owner_id=owner, now=current)
+                delete_prepare_envelope(conn, run_id=str(active["run_id"]))
                 conn.commit()
             binding = active
             counts["runs_activated"] += 1

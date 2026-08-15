@@ -147,3 +147,37 @@ test("manual-drive adapter rejects an empty prepare before parking a Harness ope
     await repository.close();
   }
 });
+
+test("manual-drive adapter claims the prepare lane before its first await", async () => {
+  const repository = new MemorySessionRepo();
+  const session = await repository.create({ id: "session-phase2-concurrent" });
+  const faux = fauxProvider();
+  const models = createModels();
+  models.setProvider(faux.provider);
+  const adapter = await Phase2ManualDriveAdapter.create({ session, models, model: faux.getModel() });
+  const firstBody: Phase2RunPrepareBody = {
+    run_id: "run-phase2-concurrent-a",
+    session_id: session.metadata.id,
+    initial_messages: [{ role: "user", content: "first", timestamp: 1 }],
+    initial_grant_id: "grant-phase2-concurrent-a",
+    prepare_request_id: "prepare-phase2-concurrent-a",
+  };
+  try {
+    const first = adapter.prepare({ body: firstBody, grantExpiresAt: GRANT_EXPIRES_AT });
+    const second = adapter.prepare({
+      body: {
+        ...firstBody,
+        run_id: "run-phase2-concurrent-b",
+        initial_grant_id: "grant-phase2-concurrent-b",
+        prepare_request_id: "prepare-phase2-concurrent-b",
+      },
+      grantExpiresAt: GRANT_EXPIRES_AT,
+    });
+    await assert.rejects(second, /agent_runtime_prepare_already_pending/);
+    const prepared = await first;
+    assert.equal(prepared.run_id, firstBody.run_id);
+  } finally {
+    await adapter.close();
+    await repository.close();
+  }
+});

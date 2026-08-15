@@ -8,6 +8,7 @@ from app.core.config import get_settings
 from app.core.database import fetch_one, get_conn
 from app.llm.registry_runtime import resolve_exact_chat_completion_target
 from app.services.agent_capability_grant_service import active_derivation_key_fingerprint
+from app.services.agent_prepare_envelope_service import active_prepare_envelope_key_fingerprint
 from app.services.llm_registry_service import GENERAL_CAPABILITY_AUTHORING_ROUTE
 
 
@@ -22,9 +23,11 @@ def agent_runtime_readiness() -> dict[str, Any]:
     if not blockers:
         try:
             expected_key_fingerprint = active_derivation_key_fingerprint()
+            expected_envelope_key_fingerprint = active_prepare_envelope_key_fingerprint()
         except Exception:
             blockers.append("agent_grant_derivation_key_invalid")
             expected_key_fingerprint = ""
+            expected_envelope_key_fingerprint = ""
         try:
             with get_conn() as conn:
                 constraint = fetch_one(
@@ -52,6 +55,26 @@ def agent_runtime_readiness() -> dict[str, Any]:
                     )
                     if mismatch is not None:
                         blockers.append("agent_grant_derivation_key_continuity_conflict")
+                if expected_envelope_key_fingerprint:
+                    envelope_mismatch = fetch_one(
+                        conn,
+                        """
+                        SELECT r.run_id
+                        FROM agent_run_bindings r
+                        LEFT JOIN agent_run_prepare_envelopes e ON e.run_id = r.run_id
+                        WHERE r.state = 'provisioning'
+                          AND (
+                            e.run_id IS NULL
+                            OR e.request_id <> r.request_id
+                            OR e.prepare_request_hash <> r.prepare_request_hash
+                            OR e.derivation_key_fingerprint <> %s
+                          )
+                        LIMIT 1
+                        """,
+                        (expected_envelope_key_fingerprint,),
+                    )
+                    if envelope_mismatch is not None:
+                        blockers.append("agent_prepare_envelope_continuity_conflict")
         except Exception:
             blockers.append("agent_runtime_database_not_ready")
 

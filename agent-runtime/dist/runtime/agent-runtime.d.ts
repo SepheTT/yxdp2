@@ -5,6 +5,8 @@ export declare class AgentRuntimeService {
     private readonly pool;
     private readonly repository;
     private readonly sessions;
+    private readonly sessionInitializations;
+    private readonly prepares;
     private readonly drives;
     private readonly schema;
     private closed;
@@ -19,6 +21,7 @@ export declare class AgentRuntimeService {
         engine_state: "ready";
     }>;
     prepare(body: Phase2RunPrepareBody, grantExpiresAt: string): Promise<Phase2PreparedRun>;
+    private prepareOnce;
     lookupRun(runId: string): Promise<Record<string, unknown>>;
     start(runId: string, attemptId: string, grantId: string, grantToken: string, grantExpiresAt: string, pollDeferred?: boolean): Promise<Record<string, unknown>>;
     cancel(runId: string): Promise<Record<string, unknown>>;
@@ -26,6 +29,7 @@ export declare class AgentRuntimeService {
     rebuildSessionProjections(sessionId: string): Promise<number>;
     close(): Promise<void>;
     private ensureSession;
+    private initializeSession;
     private operationByRun;
     private requirePythonGatewayReady;
     private requireIdentity;
