@@ -2,8 +2,8 @@
   "schema_version": "yxdp2.pi-agent-runtime.phase-validation.v1",
   "phase": 3,
   "date": "2026-08-15",
-  "status": "closure_remediation_complete_second_closure_pending",
-  "closure_verdict": null,
+  "status": "complete_closure_approved",
+  "closure_verdict": "approve",
   "boundary": {
     "included": [
       "python_model_gateway",
@@ -55,7 +55,7 @@
       "hash_cases_passed": 4
     },
     "phase_3_python_focused": {
-      "passed": 28,
+      "passed": 29,
       "failed": 0
     },
     "authoring_registry_forbidden_regression": {
@@ -98,8 +98,26 @@
     {
       "round": 2,
       "reviewer": "fresh_context_codex",
-      "verdict": null,
-      "status": "pending"
+      "verdict": "changes_required",
+      "findings": [
+        "full_readiness_blocks_recovery_lookup_and_reconciler",
+        "original_provision_replay_fails_after_resume_grant_supersede"
+      ],
+      "remediation_status": "closed_by_implementation_and_focused_tests"
+    },
+    {
+      "round": 3,
+      "reviewer": "fresh_context_claude",
+      "verdict": "approve",
+      "findings": [],
+      "non_blocking_follow_up": [
+        "add_real_envelope_corruption_and_key_drift_regression"
+      ],
+      "reviewer_runtime_evidence": {
+        "node_dist_focused_passed": 18,
+        "python_tests_run": false,
+        "python_test_reason": "reviewer_checkout_missing_project_virtualenv"
+      }
     }
   ]
 }

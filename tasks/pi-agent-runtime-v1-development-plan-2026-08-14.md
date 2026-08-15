@@ -1,6 +1,6 @@
 # Pi Agent Runtime V1 开发计划
 
-> 状态：原计划 Claude 闭环通过（第十三轮 APPROVE）；Phase 0、0A、1、2 均已在隔离分支完成本地实现、验证与提交。Phase 2 最终全新 Codex closure-only 复审 `APPROVE`。Phase 3 已获授权并完成本地实现；首次全新上下文 Codex closure-only 复审提出两项 P1，生产 reconciler/durable recovery source 与并发 provisioning remediation 已完成并通过精确测试，等待第二次全新上下文 closure-only 复审。Phase 4 未获授权，尚未开始。
+> 状态：原计划 Claude 闭环通过（第十三轮 APPROVE）；Phase 0、0A、1、2 均已在隔离分支完成本地实现、验证与提交。Phase 2 最终全新 Codex closure-only 复审 `APPROVE`。Phase 3 已获授权并完成本地实现、两轮 P1 remediation 与精确验证，最终全新无上下文 Claude closure-only 复审 `APPROVE`。Phase 4 未获授权，尚未开始。
 > 日期：2026-08-14
 > 目标仓库：`/Users/ryan/Documents/dev/vscodeprjs/yxdp2`
 > yxdp2 取证基线：初稿为 `main@b6e03c1423e90217a20fba04db145cdcd10e67cc`；Phase 0 基于 `4eef8b963dc15a53b8d59b024b1b0b7cf326d793`，本地提交为 `fc2b82170eddd6f251e92bef92c0401d557a2c59`。Phase 0A 期间 `main == origin/main` 前进到 `324e5f1d634d42e04f62ec69ff2e75bc03eeee71`；Phase 1/2 均按 §4.1 重新冻结并在 clean base 上建立隔离分支。Phase 2 closure 时原始仓库仍满足 `HEAD == main == origin/main == 324e5f1d634d42e04f62ec69ff2e75bc03eeee71`、左右差异 `0 0`。
@@ -1329,7 +1329,7 @@ Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 
 ### Phase 3：Python Model Gateway + yxdp custom provider
 
-**状态：本地实现、首次 closure remediation 与精确验证已完成，等待第二次全新上下文 Codex closure-only 复审。** Phase 3 没有修改 Pi fork；继续精确使用 Phase 2 `c68b0a28b` / `0.84.1-yxdp.4`。没有 CompletionReceipt 的自然 Pi stop 被 finalizer 固定映射为失败，绝不升级为产品成功。
+**状态：已完成；最终全新无上下文 Claude closure-only `APPROVE`，无 P0/P1 blocker。** Phase 3 没有修改 Pi fork；继续精确使用 Phase 2 `c68b0a28b` / `0.84.1-yxdp.4`。没有 CompletionReceipt 的自然 Pi stop 被 finalizer 固定映射为失败，绝不升级为产品成功。两轮 closure remediation 已关闭生产 reconciler/durable recovery source、并发 provisioning 原子幂等、recovery readiness 死锁和 resume Grant supersede 后原请求重放四项问题；29/29 Python focused tests、60/60 exact Node checks 与 26/3/4 contract corpus 通过。
 
 **输出**
 
@@ -1619,4 +1619,4 @@ Phase 1/2 已完成，不再计入剩余风险区间。Phase 3-5 仍须逐阶段
 - 删除旧代码/旧表/旧数据
 - 切换 Default Agent/Chat/Clinical 产品入口
 
-Phase 0-2 已完成并停在本地隔离分支。下一次授权请求是 **Phase 3：Python Model Gateway + yxdp custom provider**；必须在重新取证当前代码/数据库/运行态后，显式确认 Phase 3 的生产文件与 migration 范围。Phase 3 授权仍不包含 Phase 4/5、push/PR/merge/release/deploy、切换产品入口或删除旧代码。任何超出本文件范围的基础设施、协议或产品迁移必须先解释必要性、成本和验收变化并获得确认。
+Phase 0-3 已完成并停在本地隔离分支；Phase 3 最终 closure 为 `APPROVE`。下一次授权请求是 **Phase 4：Tool/Receipt 与内部事务探针**；必须在重新取证当前代码、数据库与运行态后，显式确认 Phase 4 的生产文件和 migration 范围。当前授权仍不包含 Phase 4/5、push/PR/merge/release/deploy、切换产品入口或删除旧代码。任何超出本文件范围的基础设施、协议或产品迁移必须先解释必要性、成本和验收变化并获得确认。
