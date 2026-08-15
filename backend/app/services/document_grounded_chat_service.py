@@ -23,6 +23,12 @@ from app.services.document_structural_qa_adapter import (
     resolve_structural_question,
     validate_structural_source,
 )
+from app.services.document_visual_qa_service import (
+    VISUAL_PAGE_QA_CONTRACT,
+    is_flow_visual_question,
+    resolve_visual_page_question,
+    validate_visual_page_source,
+)
 from app.skills_runtime.structured_asset_provenance import quote_hash
 
 
@@ -111,6 +117,7 @@ def attach_document_answer_source_keys(answer: dict[str, Any]) -> dict[str, Any]
         V2_CONTRACT_VERSION,
         "grounded_fact_set/v1",
         STRUCTURAL_ANSWER_CONTRACT,
+        VISUAL_PAGE_QA_CONTRACT,
     }:
         # A V2 projection already owns its source identities and pins the
         # document that owns each of them; recomputing legacy identities here
@@ -1104,8 +1111,48 @@ def build_document_grounded_answer(
             conn, [source_run_id] if source_run_id else []
         )
         canonical_doc_pairs = []
+    # Flow diagrams are answered by re-reading original PDF pixels (prefer the
+    # figure region, otherwise the full page). Parsed nodes/edges only locate
+    # the asset and are never sent to the vision model, so they cannot anchor it.
+    flow_visual_attempted = is_flow_visual_question(question)
+    if flow_visual_attempted:
+        visual_answer = resolve_visual_page_question(
+            conn,
+            context,
+            question,
+            kind="flow",
+        )
+        if visual_answer is not None:
+            return visual_answer
+
     structural_answer = resolve_structural_question(conn, context, question)
     if structural_answer is not None:
+        structural_path = str(structural_answer.get("retrieval_path") or "")
+        if structural_path.startswith("flow_") and not flow_visual_attempted:
+            visual_answer = resolve_visual_page_question(
+                conn,
+                context,
+                question,
+                kind="flow",
+            )
+            if visual_answer is not None:
+                return visual_answer
+        if str(structural_answer.get("answerability") or "") == "direct":
+            return structural_answer
+        fallback_kind = (
+            "table"
+            if structural_path.startswith("table_")
+            else ""
+        )
+        if fallback_kind:
+            visual_answer = resolve_visual_page_question(
+                conn,
+                context,
+                question,
+                kind=fallback_kind,
+            )
+            if visual_answer is not None:
+                return visual_answer
         return structural_answer
     scope = {
         "ordinary_kb_doc_ids": canonical_doc_ids,
@@ -1120,6 +1167,30 @@ def build_document_grounded_answer(
         scope=scope,
         collection_id=str(context.get("collection_id") or ""),
     )
+    # Parsed table/figure text is intentionally excluded from prose RAG so it
+    # cannot be rewritten as an unsupported structural claim.  If prose RAG
+    # genuinely found no answer, allow one existing original-page path to run
+    # only when the Document IR itself provides a strong content anchor.  This
+    # lets numeric or paraphrased variants (for example RSI >20 vs RSI >13) reach
+    # the source image without turning every unrelated RAG miss into a VLM call.
+    rag_answerability = str(result.get("answerability") or "")
+    rag_contract = str(result.get("contract_version") or "")
+    rag_decision_ok = (
+        str(result.get("decision_status") or "") == "ok"
+        if rag_contract == V2_CONTRACT_VERSION
+        else True
+    )
+    if rag_answerability == "none" and rag_decision_ok:
+        for visual_kind in ("flow", "table"):
+            visual_answer = resolve_visual_page_question(
+                conn,
+                context,
+                question,
+                kind=visual_kind,
+                require_anchor=True,
+            )
+            if visual_answer is not None:
+                return visual_answer
     return fail_closed_if_prose_used_structure(
         _format_dual_layer_answer(result, document_contexts=[context])
     )
@@ -1602,6 +1673,18 @@ def load_document_answer_source(
         if len(matched) != 1:
             raise ValueError("document_source_not_found")
         return validate_structural_source(
+            conn,
+            source=matched[0],
+            document_contexts=list(document_contexts or []),
+        )
+    if str(answer.get("contract_version") or "") == VISUAL_PAGE_QA_CONTRACT:
+        matched = [
+            item for item in answer.get("raw_block_matches") or []
+            if isinstance(item, dict) and str(item.get("source_key") or "") == source_key
+        ]
+        if len(matched) != 1:
+            raise ValueError("document_source_not_found")
+        return validate_visual_page_source(
             conn,
             source=matched[0],
             document_contexts=list(document_contexts or []),

@@ -754,6 +754,7 @@ class LLMClient:
         output_model: Type[BaseModel],
         resolved: ResolvedProvider,
         source_context: dict[str, Any],
+        structured_tool_name: str = "submit_document_visual_structure_v1",
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Call one exact vision route; never mock, fall back, or use a chat default."""
         if (
@@ -803,7 +804,7 @@ class LLMClient:
             source_context=source_context,
             generation_controls=controls,
             force_audit=True,
-            structured_tool_name_override="submit_document_visual_structure_v1",
+            structured_tool_name_override=structured_tool_name,
             user_content_override=[
                 {
                     "type": "text",

@@ -394,6 +394,36 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
             "is_bootstrap": False,
         })
 
+    def test_visual_qa_route_is_exact_and_idempotent(self) -> None:
+        from app.services.llm_registry_service import ensure_document_visual_qa_task_route
+
+        first = ensure_document_visual_qa_task_route(self.conn)
+        first_version = self.conn.execute(
+            "SELECT version FROM llm_config_version WHERE singleton = true"
+        ).fetchone()["version"]
+        second = ensure_document_visual_qa_task_route(self.conn)
+        second_version = self.conn.execute(
+            "SELECT version FROM llm_config_version WHERE singleton = true"
+        ).fetchone()["version"]
+        route = dict(
+            self.conn.execute(
+                """SELECT task_name, capability, model_id, description, is_bootstrap
+                     FROM llm_task_routing
+                    WHERE task_name = 'document_visual_page_qa_v1'"""
+            ).fetchone()
+        )
+
+        self.assertTrue(first["changed"])
+        self.assertFalse(second["changed"])
+        self.assertEqual(first_version, second_version)
+        self.assertEqual(route, {
+            "task_name": "document_visual_page_qa_v1",
+            "capability": "vision",
+            "model_id": "model-qwen",
+            "description": "Document original-page visual Q&A",
+            "is_bootstrap": False,
+        })
+
     def test_visual_route_refuses_to_overwrite_an_existing_route(self) -> None:
         from app.services.llm_registry_service import ensure_document_visual_structure_task_route
 
