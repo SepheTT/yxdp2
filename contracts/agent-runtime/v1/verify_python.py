@@ -17,6 +17,7 @@ import rfc8785
 CONTRACT_ROOT = Path(__file__).resolve().parent
 SCHEMA_FILES = (
     "capability-grant.schema.json",
+    "model-gateway-request.schema.json",
     "model-stream.schema.json",
     "model-receipt.schema.json",
     "tool-invocation.schema.json",

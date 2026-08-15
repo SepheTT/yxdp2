@@ -57,6 +57,72 @@
       }
     },
     {
+      "name": "model_gateway_request_valid",
+      "schema": "model-gateway-request.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-call-golden",
+        "run_id": "run-golden",
+        "session_id": "session-golden",
+        "attempt_id": "attempt-golden",
+        "task_name": "general_capability_authoring_v1",
+        "model": {
+          "provider": "yxdp-python-gateway",
+          "id": "general_capability_authoring_v1",
+          "api": "yxdp-python-gateway-v1"
+        },
+        "context": {
+          "systemPrompt": "只根据已授权工具修改草稿。",
+          "messages": [
+            {
+              "role": "user",
+              "content": "把说明改成剂量检查",
+              "timestamp": 1723597444123
+            }
+          ],
+          "tools": [
+            {
+              "name": "authoring.draft.revise",
+              "description": "修改当前草稿",
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["draft_id", "commands"]
+              }
+            }
+          ]
+        },
+        "options": {
+          "cacheRetention": "short",
+          "reasoning": "medium"
+        },
+        "grant_id": "grant-golden"
+      }
+    },
+    {
+      "name": "model_gateway_request_rejects_transport_or_provider_fields",
+      "schema": "model-gateway-request.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-call-golden",
+        "run_id": "run-golden",
+        "session_id": "session-golden",
+        "attempt_id": "attempt-golden",
+        "task_name": "general_capability_authoring_v1",
+        "model": {
+          "provider": "yxdp-python-gateway",
+          "id": "general_capability_authoring_v1",
+          "api": "yxdp-python-gateway-v1",
+          "api_base": "https://must-not-be-accepted.example"
+        },
+        "context": { "messages": [] },
+        "options": {},
+        "grant_id": "grant-golden"
+      }
+    },
+    {
       "name": "model_receipt_valid",
       "schema": "model-receipt.schema.json",
       "valid": true,

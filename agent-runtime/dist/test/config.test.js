@@ -10,6 +10,13 @@ const forbiddenModels = [
     ["Mini", "Max-M2.5"].join(""),
     ["Mini", "Max-M3"].join(""),
 ];
+const enabledEnvironment = {
+    AGENT_RUNTIME_ENABLED: "true",
+    AGENT_RUNTIME_SERVICE_TOKEN: "node-service-token-at-least-32-characters",
+    AGENT_RUNTIME_PYTHON_GATEWAY_URL: "http://127.0.0.1:8000",
+    AGENT_RUNTIME_PYTHON_SERVICE_TOKEN: "python-service-token-at-least-32-characters",
+    AGENT_RUNTIME_PG_DSN: "postgresql://localhost/agent-runtime-test",
+};
 test("runtime is disabled and loopback-only by default", () => {
     const config = loadRuntimeConfig({});
     assert.equal(config.enabled, false);
@@ -17,6 +24,13 @@ test("runtime is disabled and loopback-only by default", () => {
 });
 test("enabled runtime requires a strong internal service token", () => {
     assert.throws(() => loadRuntimeConfig({ AGENT_RUNTIME_ENABLED: "true" }), /service_token_invalid/);
+});
+test("enabled runtime pins loopback Python gateway and bounded PostgreSQL pool", () => {
+    assert.equal(loadRuntimeConfig(enabledEnvironment).pgPoolMax, 10);
+    assert.throws(() => loadRuntimeConfig({ ...enabledEnvironment, AGENT_RUNTIME_PYTHON_GATEWAY_URL: "https://example.com" }), /python_gateway_must_be_loopback_http/);
+    for (const value of ["1", "21", "2.5"]) {
+        assert.throws(() => loadRuntimeConfig({ ...enabledEnvironment, AGENT_RUNTIME_PG_POOL_MAX: value }), /pg_pool_max_invalid/);
+    }
 });
 test("non-loopback binding is rejected", () => {
     assert.throws(() => loadRuntimeConfig({ AGENT_RUNTIME_HOST: "0.0.0.0" }), /host_must_be_loopback/);

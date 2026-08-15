@@ -34,6 +34,7 @@ from app.services.llm_registry_service import (
     old_effective_config,
     record_llm_call_with_policy,
     record_shadow_diff,
+    resolve_provider_for_exact_task_route,
     resolve_provider_for_model_name,
     resolve_provider_for_task,
 )
@@ -157,6 +158,7 @@ class ChatCompletionTarget:
     qwen36_thinking_mode: str = "provider_default"
     qwen36_thinking_source: str = "default"
     resolved: Optional[ResolvedProvider] = None
+    exact_route: bool = False
 
     def __post_init__(self) -> None:
         # Final outbound target. Every branch above (registry false, shadow,
@@ -322,6 +324,49 @@ def resolve_chat_completion_target(
         qwen36_thinking_mode=qwen36_thinking_mode,
         qwen36_thinking_source=qwen36_thinking_source,
         resolved=resolved if registry_mode == "true" else None,
+    )
+
+
+def resolve_exact_chat_completion_target(
+    *,
+    task_name: str,
+    source_context: dict[str, Any],
+    settings: Settings | None = None,
+) -> ChatCompletionTarget:
+    """Resolve one qualified Registry route with no model override or fallback."""
+
+    from app.services.authoring_model_governance import route_is_qualified
+
+    settings = settings or get_settings()
+    if getattr(settings, "model_registry_enabled", "false") != "true":
+        raise ProviderResolverNotInitialized("agent_runtime_registry_true_required")
+    with get_conn() as conn:
+        if effective_model_registry_mode(conn, settings) != "true":
+            raise ProviderResolverNotInitialized("agent_runtime_registry_true_required")
+        resolved = resolve_provider_for_exact_task_route(
+            conn,
+            task_name=task_name,
+            capability="chat",
+        )
+        if not route_is_qualified(conn, resolved):
+            raise ProviderNotConfigured("authoring_model_unqualified")
+        qwen36_thinking_mode, qwen36_thinking_source = get_effective_qwen36_thinking_mode(
+            conn,
+            settings=settings,
+        )
+        conn.commit()
+    return ChatCompletionTarget(
+        settings=settings,
+        task_name=task_name,
+        source_context=dict(source_context),
+        model_name=resolved.model_name,
+        api_base=resolved.api_base,
+        api_key=resolved.api_key,
+        registry_mode="true",
+        qwen36_thinking_mode=qwen36_thinking_mode,
+        qwen36_thinking_source=qwen36_thinking_source,
+        resolved=resolved,
+        exact_route=True,
     )
 
 

@@ -1,11 +1,11 @@
 # Pi Agent Runtime V1 开发计划
 
-> 状态：原计划 Claude 闭环通过（第十三轮 APPROVE）；Phase 0、0A、1、2 均已在隔离分支完成本地实现、验证与提交。Phase 2 首轮全新 Claude 审查提出的两项 P1、首轮全新 Codex closure-only 审查提出的两项 P1 均已关闭；最终全新 Codex closure-only 复审 `APPROVE`。第二次 Claude closure-only 复审因会话额度耗尽未返回结论。Phase 3 未获授权，尚未开始。
+> 状态：原计划 Claude 闭环通过（第十三轮 APPROVE）；Phase 0、0A、1、2 均已在隔离分支完成本地实现、验证与提交。Phase 2 最终全新 Codex closure-only 复审 `APPROVE`。Phase 3 已获授权，并在独立 worktree 完成本地实现与验证；全新上下文 Codex closure-only 复审待执行。Phase 4 未获授权，尚未开始。
 > 日期：2026-08-14
 > 目标仓库：`/Users/ryan/Documents/dev/vscodeprjs/yxdp2`
 > yxdp2 取证基线：初稿为 `main@b6e03c1423e90217a20fba04db145cdcd10e67cc`；Phase 0 基于 `4eef8b963dc15a53b8d59b024b1b0b7cf326d793`，本地提交为 `fc2b82170eddd6f251e92bef92c0401d557a2c59`。Phase 0A 期间 `main == origin/main` 前进到 `324e5f1d634d42e04f62ec69ff2e75bc03eeee71`；Phase 1/2 均按 §4.1 重新冻结并在 clean base 上建立隔离分支。Phase 2 closure 时原始仓库仍满足 `HEAD == main == origin/main == 324e5f1d634d42e04f62ec69ff2e75bc03eeee71`、左右差异 `0 0`。
 > Pi 审计基线：`earendil-works/pi@9d2ec7ffabe927bfad2214c1cee25b6632a78dcf`，`@earendil-works/pi-agent-core@0.84.1`
-> Phase 0-2 已按授权完成本地 contract、制品、Harness R1-R7 与 yxdp manual-drive adapter；未获 Phase 3 明确授权前：不进入 Model Gateway/产品数据库/产品入口迁移，不删除旧代码，不推送远端。
+> Phase 0-3 已按授权完成本地 contract、制品、Harness R1-R7、yxdp manual-drive adapter、Python Model Gateway、CapabilityGrant/binding、PostgreSQL projection 与 custom provider；Phase 4 未获授权前：不进入 Tool/Receipt/Completion 探针，不删除旧代码，不推送远端。
 
 ## 0. 决策摘要
 
@@ -1328,6 +1328,8 @@ Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 - 不存在第二 control journal/program counter；产品未暴露 R8-R12 或 S1-S4 不影响本期完整 R1-R7 Gate。
 
 ### Phase 3：Python Model Gateway + yxdp custom provider
+
+**状态：本地实现与精确验证已完成，等待全新上下文 Codex closure-only 复审。** Phase 3 没有修改 Pi fork；继续精确使用 Phase 2 `c68b0a28b` / `0.84.1-yxdp.4`。没有 CompletionReceipt 的自然 Pi stop 被 finalizer 固定映射为失败，绝不升级为产品成功。
 
 **输出**
 

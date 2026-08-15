@@ -1,6 +1,6 @@
 {
   "name": "@yxdp2/agent-runtime",
-  "version": "0.0.0-phase2",
+  "version": "0.0.0-phase3",
   "private": true,
   "type": "module",
   "engines": {

@@ -219,6 +219,16 @@ class Settings:
     chat_max_tool_rounds: int
     chat_stream_timeout_seconds: int
     chat_available_models: str
+    # Pi-based Agent Runtime V1 internal control plane (disabled by default).
+    agent_runtime_enabled: bool
+    agent_runtime_node_url: str
+    agent_runtime_node_service_token: str
+    agent_runtime_python_service_token: str
+    agent_runtime_grant_derivation_key: str
+    agent_runtime_provisioning_timeout_ms: int
+    agent_runtime_provisioning_max_prepare_attempts: int
+    agent_runtime_start_timeout_ms: int
+    agent_runtime_reconcile_interval_ms: int
     # Deep Agents
     deep_agent_planning: bool  # enable <<<PLAN>>> sentinel + multi-step execution
     deep_agent_context_compression: bool  # stdout offload + sliding window trim
@@ -750,6 +760,17 @@ def _get_settings_cached() -> Settings:
                 "deepseek-v4-flash,qwen3.6-27b",
             ),
         ),
+        agent_runtime_enabled=_parse_bool_env("AGENT_RUNTIME_ENABLED", False),
+        agent_runtime_node_url=os.getenv("AGENT_RUNTIME_NODE_URL", "http://127.0.0.1:8091").strip(),
+        agent_runtime_node_service_token=os.getenv("AGENT_RUNTIME_NODE_SERVICE_TOKEN", "").strip(),
+        agent_runtime_python_service_token=os.getenv("AGENT_RUNTIME_PYTHON_SERVICE_TOKEN", "").strip(),
+        agent_runtime_grant_derivation_key=os.getenv("AGENT_RUNTIME_GRANT_DERIVATION_KEY", "").strip(),
+        agent_runtime_provisioning_timeout_ms=int(os.getenv("AGENT_RUNTIME_PROVISIONING_TIMEOUT_MS", "30000")),
+        agent_runtime_provisioning_max_prepare_attempts=int(
+            os.getenv("AGENT_RUNTIME_PROVISIONING_MAX_PREPARE_ATTEMPTS", "3")
+        ),
+        agent_runtime_start_timeout_ms=int(os.getenv("AGENT_RUNTIME_START_TIMEOUT_MS", "30000")),
+        agent_runtime_reconcile_interval_ms=int(os.getenv("AGENT_RUNTIME_RECONCILE_INTERVAL_MS", "10000")),
         deep_agent_planning=os.getenv("DEEP_AGENT_PLANNING", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_context_compression=os.getenv("DEEP_AGENT_CONTEXT_COMPRESSION", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_tool_runtime_enabled=os.getenv("DEEP_AGENT_TOOL_RUNTIME_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
@@ -836,6 +857,37 @@ def _get_settings_cached() -> Settings:
             f"SANDBOX_BACKEND='{s.sandbox_backend}' is not valid. "
             f"Must be 'docker' or 'nsjail'."
         )
+
+    if s.agent_runtime_enabled:
+        from urllib.parse import urlsplit
+
+        parsed_runtime_url = urlsplit(s.agent_runtime_node_url)
+        if parsed_runtime_url.scheme not in {"http", "https"} or parsed_runtime_url.hostname not in {
+            "127.0.0.1",
+            "::1",
+            "localhost",
+        }:
+            raise RuntimeError("AGENT_RUNTIME_NODE_URL must be loopback")
+        if len(s.agent_runtime_node_service_token) < 32:
+            raise RuntimeError("AGENT_RUNTIME_NODE_SERVICE_TOKEN must contain at least 32 characters")
+        if len(s.agent_runtime_python_service_token) < 32:
+            raise RuntimeError("AGENT_RUNTIME_PYTHON_SERVICE_TOKEN must contain at least 32 characters")
+        if len(s.agent_runtime_grant_derivation_key.encode("utf-8")) < 32:
+            raise RuntimeError("AGENT_RUNTIME_GRANT_DERIVATION_KEY must contain at least 32 UTF-8 bytes")
+        for name, value in (
+            ("AGENT_RUNTIME_PROVISIONING_TIMEOUT_MS", s.agent_runtime_provisioning_timeout_ms),
+            ("AGENT_RUNTIME_START_TIMEOUT_MS", s.agent_runtime_start_timeout_ms),
+        ):
+            if value < 5_000 or value > 300_000:
+                raise RuntimeError(f"{name} must be between 5000 and 300000")
+        if s.agent_runtime_provisioning_max_prepare_attempts != 3:
+            raise RuntimeError("AGENT_RUNTIME_PROVISIONING_MAX_PREPARE_ATTEMPTS must equal 3")
+        if (
+            s.agent_runtime_reconcile_interval_ms < 1_000
+            or s.agent_runtime_reconcile_interval_ms
+            > min(s.agent_runtime_provisioning_timeout_ms, s.agent_runtime_start_timeout_ms) // 3
+        ):
+            raise RuntimeError("AGENT_RUNTIME_RECONCILE_INTERVAL_MS is outside the safe bounded range")
 
     _validate_linearrag_general(s)
     _validate_forbidden_models(s)

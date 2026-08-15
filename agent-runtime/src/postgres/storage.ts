@@ -620,14 +620,14 @@ export async function applyProjectionMutations(
              prepare_request_hash, initial_grant_id, engine_state, terminal_outcome, snapshot, updated_seq)
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)
           ON CONFLICT (session_id, operation_id) DO UPDATE SET
-            run_id = EXCLUDED.run_id,
-            lane = EXCLUDED.lane,
-            attempt_id = EXCLUDED.attempt_id,
-            prepare_request_id = EXCLUDED.prepare_request_id,
-            prepare_request_hash = EXCLUDED.prepare_request_hash,
-            initial_grant_id = EXCLUDED.initial_grant_id,
-            engine_state = EXCLUDED.engine_state,
-            terminal_outcome = EXCLUDED.terminal_outcome,
+            run_id = COALESCE(EXCLUDED.run_id, ${tables.operations}.run_id),
+            lane = COALESCE(EXCLUDED.lane, ${tables.operations}.lane),
+            attempt_id = COALESCE(EXCLUDED.attempt_id, ${tables.operations}.attempt_id),
+            prepare_request_id = COALESCE(EXCLUDED.prepare_request_id, ${tables.operations}.prepare_request_id),
+            prepare_request_hash = COALESCE(EXCLUDED.prepare_request_hash, ${tables.operations}.prepare_request_hash),
+            initial_grant_id = COALESCE(EXCLUDED.initial_grant_id, ${tables.operations}.initial_grant_id),
+            engine_state = COALESCE(EXCLUDED.engine_state, ${tables.operations}.engine_state),
+            terminal_outcome = COALESCE(EXCLUDED.terminal_outcome, ${tables.operations}.terminal_outcome),
             snapshot = EXCLUDED.snapshot,
             updated_seq = EXCLUDED.updated_seq
         `, [
@@ -668,6 +668,7 @@ export async function applyProjectionMutations(
           INSERT INTO ${tables.events}
             (session_id, cursor_epoch, seq, event_id, event_type, source_seq, payload)
           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+          ON CONFLICT (session_id, event_id) DO NOTHING
         `, [
           sessionId,
           safeInteger(cursor.cursor_epoch, "event.cursor_epoch", 1),

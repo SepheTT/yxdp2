@@ -61,10 +61,14 @@ class AuditWriteFailed(RuntimeError):
         self.original_error = original_error
 
 
-REGISTRY_FAIL_CLOSED_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_distillation"})
-AUDIT_FATAL_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_distillation"})
+REGISTRY_FAIL_CLOSED_SOURCE_KINDS = frozenset(
+    {"review_run", "qc_run", "document_distillation", "agent_runtime_run"}
+)
+AUDIT_FATAL_SOURCE_KINDS = frozenset(
+    {"review_run", "qc_run", "document_distillation", "agent_runtime_run"}
+)
 RUN_CONTEXT_PINNED_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_distillation"})
-REGISTRY_AUDIT_REQUIRED_SOURCE_KINDS = frozenset({"document_distillation"})
+REGISTRY_AUDIT_REQUIRED_SOURCE_KINDS = frozenset({"document_distillation", "agent_runtime_run"})
 DEFAULT_AGENT_KB_V2_TASK = "document_rag_answerability_v2"
 DEFAULT_AGENT_KB_V2_MODEL = "qwen3.6-27b"
 DEFAULT_AGENT_KB_V2_LEGACY_MODELS = frozenset({
@@ -383,6 +387,47 @@ def qualification_model_configuration_matches(
         current_provider,
         current_model,
     )
+
+
+def qualification_model_configuration_fingerprint(
+    conn,
+    *,
+    provider_id: str,
+    model_id: str,
+) -> str:
+    """Return a non-reversible fingerprint of the qualification technical identity."""
+
+    current = fetch_one(
+        conn,
+        """
+        SELECT p.provider_id, p.provider_type, p.api_base, p.api_key_cipher, p.api_key_kid,
+               p.status AS provider_status,
+               m.model_id, m.model_name, m.capabilities, m.status AS model_status
+        FROM llm_model_registry m
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE p.provider_id = %s AND m.model_id = %s
+        """,
+        (provider_id, model_id),
+    )
+    if not current:
+        raise ProviderNotConfigured("qualification_model_configuration_missing")
+    provider = {
+        "provider_id": current.get("provider_id"),
+        "provider_type": current.get("provider_type"),
+        "api_base": current.get("api_base"),
+        "api_key_cipher": current.get("api_key_cipher"),
+        "api_key_kid": current.get("api_key_kid"),
+        "status": current.get("provider_status"),
+    }
+    model = {
+        "model_id": current.get("model_id"),
+        "model_name": current.get("model_name"),
+        "capabilities": current.get("capabilities"),
+        "status": current.get("model_status"),
+    }
+    identity = _qualification_model_identity(provider, model)
+    encoded = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _snapshot_model_enabled(model: dict[str, Any], provider: dict[str, Any] | None) -> bool:
@@ -1117,6 +1162,23 @@ def resolve_provider_for_exact_task_route(
     )
 
 
+def assert_exact_resolved_provider(
+    task_name: str,
+    resolved: ResolvedProvider | None,
+    *,
+    capability: str | None = None,
+) -> ResolvedProvider:
+    """Require one already-resolved exact route; never accept a default/fallback target."""
+
+    if (
+        resolved is None
+        or resolved.task_name != str(task_name or "").strip()
+        or (capability is not None and resolved.capability != capability)
+    ):
+        raise ProviderNotConfigured("exact_resolved_provider_required")
+    return resolved
+
+
 def resolve_provider_for_model_name(
     conn,
     *,
@@ -1310,7 +1372,7 @@ def purge_llm_call_audit_retention(conn) -> dict[str, int]:
         """
         WITH deleted AS (
             DELETE FROM llm_call_audit
-            WHERE source_kind IN ('admin_test', 'sandbox', 'unknown', 'document_distillation')
+            WHERE source_kind IN ('admin_test', 'sandbox', 'unknown', 'document_distillation', 'agent_runtime_run')
               AND created_at < now() - interval '6 months'
             RETURNING 1
         )
@@ -1935,7 +1997,7 @@ def _require_active_model(conn, model_id: str, *, capability: str = "chat", wher
 
 
 def _require_authoring_model_qualified(conn, model_id: str) -> None:
-    from app.services.general_authoring_session_service import authoring_model_is_qualified
+    from app.services.authoring_model_governance import authoring_model_is_qualified
 
     if not authoring_model_is_qualified(conn, model_id):
         raise ValueError("authoring_model_unqualified")

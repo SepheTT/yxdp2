@@ -1,0 +1,79 @@
+"""Fail-closed readiness proof for the internal Phase-3 Agent Runtime gateway."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.core.config import get_settings
+from app.core.database import fetch_one, get_conn
+from app.llm.registry_runtime import resolve_exact_chat_completion_target
+from app.services.agent_capability_grant_service import active_derivation_key_fingerprint
+from app.services.llm_registry_service import GENERAL_CAPABILITY_AUTHORING_ROUTE
+
+
+def agent_runtime_readiness() -> dict[str, Any]:
+    settings = get_settings()
+    blockers: list[str] = []
+    if not settings.agent_runtime_enabled:
+        blockers.append("agent_runtime_disabled")
+    if settings.llm_mock_mode or not settings.llm_enabled:
+        blockers.append("agent_runtime_model_mock_mode_forbidden")
+
+    if not blockers:
+        try:
+            expected_key_fingerprint = active_derivation_key_fingerprint()
+        except Exception:
+            blockers.append("agent_grant_derivation_key_invalid")
+            expected_key_fingerprint = ""
+        try:
+            with get_conn() as conn:
+                constraint = fetch_one(
+                    conn,
+                    """
+                    SELECT pg_get_constraintdef(c.oid) AS definition
+                    FROM pg_constraint c
+                    WHERE c.conname = 'ck_llm_call_audit_source_kind'
+                      AND c.conrelid = 'llm_call_audit'::regclass
+                    """,
+                )
+                if "agent_runtime_run" not in str((constraint or {}).get("definition") or ""):
+                    blockers.append("agent_runtime_audit_constraint_missing")
+                if expected_key_fingerprint:
+                    mismatch = fetch_one(
+                        conn,
+                        """
+                        SELECT grant_id
+                        FROM capability_grants
+                        WHERE expires_at > now() AND revoked_at IS NULL AND superseded_at IS NULL
+                          AND derivation_key_fingerprint <> %s
+                        LIMIT 1
+                        """,
+                        (expected_key_fingerprint,),
+                    )
+                    if mismatch is not None:
+                        blockers.append("agent_grant_derivation_key_continuity_conflict")
+        except Exception:
+            blockers.append("agent_runtime_database_not_ready")
+
+    if not blockers:
+        try:
+            target = resolve_exact_chat_completion_target(
+                task_name=GENERAL_CAPABILITY_AUTHORING_ROUTE,
+                source_context={"source_kind": "agent_runtime_run", "source_id": "readiness"},
+                settings=settings,
+            )
+            if not target.exact_route or target.resolved is None:
+                blockers.append("agent_runtime_exact_route_not_ready")
+        except Exception:
+            blockers.append("agent_runtime_exact_route_not_ready")
+
+    return {
+        "schema_version": "agent-runtime.v1",
+        "ready": not blockers,
+        "blockers": blockers,
+        "model_identity": {
+            "provider": "yxdp-python-gateway",
+            "model": GENERAL_CAPABILITY_AUTHORING_ROUTE,
+            "api": "yxdp-python-gateway-v1",
+        },
+    }

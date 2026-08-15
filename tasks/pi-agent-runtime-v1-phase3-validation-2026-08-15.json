@@ -1,0 +1,85 @@
+{
+  "schema_version": "yxdp2.pi-agent-runtime.phase-validation.v1",
+  "phase": 3,
+  "date": "2026-08-15",
+  "status": "implementation_complete_closure_pending",
+  "closure_verdict": null,
+  "boundary": {
+    "included": [
+      "python_model_gateway",
+      "exact_route_binding_and_rebind",
+      "capability_grants",
+      "python_owned_session_and_run_bindings",
+      "node_prepare_activate_start",
+      "pi_custom_provider",
+      "postgres_run_event_projections_and_rebuild",
+      "readiness_and_audit_retention"
+    ],
+    "not_started": [
+      "phase_4_tool_receipt_completion_probe",
+      "phase_5_authoring_revision",
+      "public_product_entrypoint_cutover",
+      "legacy_runtime_deletion",
+      "push_pr_merge_release_deploy"
+    ]
+  },
+  "branches": {
+    "yxdp2": "codex/pi-agent-runtime-v1-phase3",
+    "pi": "codex/yxdp2-agent-runtime-v1-phase3"
+  },
+  "bases": {
+    "yxdp2": "55245c8662dc690997d7d8906a22af5fd90d4569",
+    "pi": "c68b0a28b929fe73425f2aa771b72f8b0b27bb95",
+    "pi_changed_in_phase_3": false
+  },
+  "toolchain": {
+    "node": "22.19.0",
+    "npm": "10.9.3"
+  },
+  "validation": {
+    "node_offline_install": {
+      "status": "pass",
+      "packages": 117,
+      "vulnerabilities": 0
+    },
+    "node_check": {
+      "passed": 59,
+      "failed": 0,
+      "skipped": 0
+    },
+    "python_contracts": {
+      "schema_cases_passed": 26,
+      "canonical_cases_passed": 3,
+      "hash_cases_passed": 4
+    },
+    "phase_3_python_focused": {
+      "passed": 21,
+      "failed": 0
+    },
+    "authoring_registry_forbidden_regression": {
+      "passed": 205,
+      "failed": 0
+    },
+    "backend_full_snapshot": {
+      "ran": 8635,
+      "failures": 94,
+      "errors": 265,
+      "skipped": 58,
+      "status": "baseline_and_environment_failures_not_pass",
+      "phase_3_new_tests_passed": true
+    },
+    "python_compile": "pass",
+    "git_diff_check": "pass"
+  },
+  "invariants": {
+    "prepare_model_effects": 0,
+    "start_model_effects_in_vertical_fixture": 1,
+    "raw_grant_token_persisted": false,
+    "audit_call_id_maps_to_assistant_response_id": true,
+    "usage_has_application_receipt_details": false,
+    "natural_stop_without_completion_receipt": "failed",
+    "model_provider_fallback": false,
+    "minimax_allowed": false,
+    "reprepare_total_attempt_budget": 3
+  }
+}

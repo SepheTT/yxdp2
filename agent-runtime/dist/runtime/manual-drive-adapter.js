@@ -2,6 +2,7 @@ import { AgentHarness, DEFAULT_COMPACTION_SETTINGS, uuidv7, } from "@earendil-wo
 import { canonicalDomainHash, canonicalSha256, readRuntimeConstants, validateContract, uuidV5, } from "../contracts.js";
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
+const RUN_TERMINAL_CUSTOM_TYPE = "yxdp.run-terminal.v1";
 const RUN_FACT_PREFIX = "yxdp.run/";
 const runtimeConstants = readRuntimeConstants();
 const resumeNamespace = runtimeConstants.AGENT_RUNTIME_RESUME_NAMESPACE;
@@ -21,6 +22,11 @@ function requireIdentity(value, field) {
         throw new Error(`${field}_invalid`);
 }
 function validatePrepareBody(body) {
+    const keys = Object.keys(body).sort();
+    const expected = ["initial_grant_id", "initial_messages", "prepare_request_id", "run_id", "session_id"];
+    if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
+        throw new Error("agent_runtime_prepare_schema_invalid");
+    }
     requireIdentity(body.run_id, "agent_runtime_run_id");
     requireIdentity(body.session_id, "agent_runtime_session_id");
     requireIdentity(body.initial_grant_id, "agent_runtime_initial_grant_id");
@@ -54,6 +60,7 @@ function operationRecord(value, operationId) {
 export class Phase2ManualDriveAdapter {
     pendingPrepare;
     runPromises = new Map();
+    preparedRuns = new Map();
     harness;
     session;
     constructor(harness, session) {
@@ -167,13 +174,14 @@ export class Phase2ManualDriveAdapter {
             const runBindingEntryId = await this.harness.session.appendCustomEntry(RUN_BINDING_CUSTOM_TYPE, bindingData);
             const resumeRequestId = uuidV5(RESUME_NAMESPACE, `${options.body.run_id}:${attemptId}:${options.body.initial_grant_id}`);
             await this.harness.session.setCustomFact(`${RUN_FACT_PREFIX}${options.body.run_id}`, {
+                operation_id: operationId,
                 attempt_id: attemptId,
                 current_grant_id: options.body.initial_grant_id,
                 grant_expires_at: options.grantExpiresAt,
                 resume_request_id: resumeRequestId,
                 authorization_state: "prepared",
             });
-            return {
+            const prepared = {
                 run_id: options.body.run_id,
                 session_id: options.body.session_id,
                 operation_id: operationId,
@@ -187,21 +195,58 @@ export class Phase2ManualDriveAdapter {
                     run_binding_entry_id: runBindingEntryId,
                 },
             };
+            this.preparedRuns.set(operationId, prepared);
+            return prepared;
         }
         finally {
             unsubscribe();
             this.pendingPrepare = undefined;
         }
     }
-    async drivePrepared(operationId) {
-        const drive = this.harness.drive({ operationId, waitForRetry: false, pollDeferred: false });
+    async activateGrant(operationId, grantId, grantExpiresAt) {
+        const prepared = this.preparedRuns.get(operationId);
+        if (prepared === undefined)
+            throw new Error("agent_runtime_prepared_run_missing");
+        requireIdentity(grantId, "agent_runtime_current_grant_id");
+        requireIsoMicroseconds(grantExpiresAt, "agent_runtime_grant_expires_at");
+        await this.harness.session.setCustomFact(`${RUN_FACT_PREFIX}${prepared.run_id}`, {
+            operation_id: prepared.operation_id,
+            attempt_id: prepared.attempt_id,
+            current_grant_id: grantId,
+            grant_expires_at: grantExpiresAt,
+            resume_request_id: uuidV5(RESUME_NAMESPACE, `${prepared.run_id}:${prepared.attempt_id}:${grantId}`),
+            authorization_state: "active",
+        });
+    }
+    attachPrepared(prepared) {
+        const existing = this.preparedRuns.get(prepared.operation_id);
+        if (existing !== undefined) {
+            const identity = (value) => ({
+                run_id: value.run_id,
+                session_id: value.session_id,
+                operation_id: value.operation_id,
+                attempt_id: value.attempt_id,
+                prepare_request_id: value.prepare_request_id,
+                prepare_request_hash: value.prepare_request_hash,
+                initial_grant_id: value.initial_grant_id,
+            });
+            if (canonicalSha256(identity(existing)) !== canonicalSha256(identity(prepared))) {
+                throw new Error("agent_runtime_prepared_run_conflict");
+            }
+            return;
+        }
+        this.preparedRuns.set(prepared.operation_id, prepared);
+    }
+    async drivePrepared(operationId, pollDeferred = false) {
+        const drive = this.harness.drive({ operationId, waitForRetry: false, pollDeferred });
         await this.harness.runToCompletion();
         const result = await drive;
         const original = this.runPromises.get(operationId);
         if (original !== undefined) {
-            await original;
+            await original.catch(() => undefined);
             this.runPromises.delete(operationId);
         }
+        await this.finalizeRun(operationId);
         return result;
     }
     inspectExecution() {
@@ -218,6 +263,56 @@ export class Phase2ManualDriveAdapter {
     }
     close() {
         return this.harness.close();
+    }
+    async finalizeRun(operationId) {
+        const prepared = this.preparedRuns.get(operationId);
+        if (prepared === undefined)
+            throw new Error("agent_runtime_prepared_run_missing");
+        const prior = await this.harness.session.findEntries({ type: "custom", customType: RUN_TERMINAL_CUSTOM_TYPE, order: "desc" });
+        if (prior.some((entry) => entry.type === "custom" && typeof entry.data === "object" && entry.data !== null && !Array.isArray(entry.data) && entry.data.run_id === prepared.run_id)) {
+            await this.harness.session.setCustomFact(`${RUN_FACT_PREFIX}${prepared.run_id}`, undefined);
+            return;
+        }
+        const register = await this.session.getRegister("lane.lastResult", "main");
+        const last = register?.value;
+        if (last === undefined || last.kind !== "run" || last.operationId !== operationId) {
+            throw new Error("agent_runtime_terminal_last_result_missing");
+        }
+        const laneLastResult = {
+            operationId: last.operationId,
+            kind: "run",
+            leafId: last.leafId,
+            outcome: last.outcome,
+        };
+        if (last.finalAssistantEntryId !== undefined)
+            laneLastResult.finalAssistantEntryId = last.finalAssistantEntryId;
+        if (last.outcome === "completed")
+            laneLastResult.runCompletion = last.runCompletion;
+        if (last.outcome === "failed") {
+            laneLastResult.error = {
+                code: String(last.error.code).slice(0, 160),
+                message: String(last.error.message).slice(0, 2_048),
+            };
+        }
+        const terminal = {
+            schema_version: "agent-runtime.v1",
+            custom_type: RUN_TERMINAL_CUSTOM_TYPE,
+            run_id: prepared.run_id,
+            operation_id: prepared.operation_id,
+            attempt_id: prepared.attempt_id,
+            terminal_outcome: last.outcome === "aborted" ? "cancelled" : "failed",
+            lane_last_result: laneLastResult,
+            qualifying_completion_receipt_ref: null,
+            cancelled_with_committed_effect: false,
+            committed_tool_receipt_refs: [],
+            business_refs: [],
+            terminal_at: isoWithMicroseconds(Date.now()),
+        };
+        const validation = validateContract("run-terminal-entry.schema.json", terminal);
+        if (!validation.valid)
+            throw new Error(`agent_runtime_run_terminal_invalid:${validation.errors.join("|")}`);
+        await this.harness.session.appendCustomEntry(RUN_TERMINAL_CUSTOM_TYPE, terminal);
+        await this.harness.session.setCustomFact(`${RUN_FACT_PREFIX}${prepared.run_id}`, undefined);
     }
     async waitForAction() {
         for (let attempt = 0; attempt < 1_000; attempt++) {

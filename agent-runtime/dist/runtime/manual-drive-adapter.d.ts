@@ -46,17 +46,21 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
 export declare class Phase2ManualDriveAdapter<TContext extends object | undefined = object | undefined> {
     private pendingPrepare;
     private readonly runPromises;
+    private readonly preparedRuns;
     private readonly harness;
     private readonly session;
     private constructor();
     static create<TContext extends object | undefined = object | undefined>(options: Phase2ManualDriveAdapterOptions<TContext>): Promise<Phase2ManualDriveAdapter<TContext>>;
     prepare(options: Phase2PrepareOptions): Promise<Phase2PreparedRun>;
-    drivePrepared(operationId: string): Promise<DriveResult>;
+    activateGrant(operationId: string, grantId: string, grantExpiresAt: string): Promise<void>;
+    attachPrepared(prepared: Phase2PreparedRun): void;
+    drivePrepared(operationId: string, pollDeferred?: boolean): Promise<DriveResult>;
     inspectExecution(): Promise<import("@earendil-works/pi-agent-core").LaneExecutionInfo>;
     steer(message: string | AgentMessage): Promise<import("@earendil-works/pi-agent-core").QueueResult>;
     followUp(message: string | AgentMessage): Promise<import("@earendil-works/pi-agent-core").QueueResult>;
     abort(): Promise<import("@earendil-works/pi-agent-core").AbortResult>;
     close(): Promise<void>;
+    private finalizeRun;
     private waitForAction;
     private actionOperationId;
 }

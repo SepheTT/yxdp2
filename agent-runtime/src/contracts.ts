@@ -12,6 +12,7 @@ const addFormats = addFormatsModule as unknown as typeof import("ajv-formats").d
 
 const CONTRACT_FILES = [
   "capability-grant.schema.json",
+  "model-gateway-request.schema.json",
   "model-stream.schema.json",
   "model-receipt.schema.json",
   "tool-invocation.schema.json",

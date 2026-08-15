@@ -1884,7 +1884,7 @@ llm_call_audit = Table(
     Column("error_text", Text),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     CheckConstraint(
-        "source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation')",
+        "source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation','agent_runtime_run')",
         name="ck_llm_call_audit_source_kind",
     ),
     CheckConstraint("capability IN ('chat','reasoning','vision')", name="ck_llm_call_audit_capability"),
@@ -1894,6 +1894,112 @@ llm_call_audit = Table(
     Index("idx_llm_call_audit_task_created", "task_name", "created_at"),
     Index("idx_llm_call_audit_config_version", "config_version"),
     Index("idx_llm_call_audit_logical", "logical_call_id", "retry_index"),
+)
+
+agent_session_bindings = Table(
+    "agent_session_bindings",
+    metadata,
+    Column("session_id", String, primary_key=True),
+    Column("request_id", String, nullable=False, unique=True),
+    Column("subject_user_id", String, nullable=False),
+    Column("department_id", String, nullable=False),
+    Column("resource_kind", String, nullable=False),
+    Column("resource_id", String, nullable=False),
+    Column("runtime_profile", String, nullable=False),
+    Column("state", String, nullable=False, server_default="provisioning"),
+    Column("provisioning_owner_id", String),
+    Column("provisioning_lease_expires_at", DateTime(timezone=True)),
+    Column("absence_observed_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("activated_at", DateTime(timezone=True)),
+    Column("failed_at", DateTime(timezone=True)),
+    Column("revoked_at", DateTime(timezone=True)),
+    CheckConstraint("resource_kind IN ('authoring_draft','effect_probe')", name="ck_agent_session_binding_resource_kind"),
+    CheckConstraint("runtime_profile IN ('authoring_revision_v1','effect_probe_v1')", name="ck_agent_session_binding_profile"),
+    CheckConstraint("state IN ('provisioning','active','failed','revoked')", name="ck_agent_session_binding_state"),
+    Index("idx_agent_session_bindings_state_lease", "state", "provisioning_lease_expires_at"),
+    Index("idx_agent_session_bindings_subject", "subject_user_id", "department_id", "resource_kind", "resource_id"),
+)
+
+capability_grants = Table(
+    "capability_grants",
+    metadata,
+    Column("grant_id", String, primary_key=True),
+    Column("parent_grant_id", String, ForeignKey("capability_grants.grant_id"), unique=True),
+    Column("resume_request_id", String, unique=True),
+    Column("token_nonce", String, nullable=False),
+    Column("scope_hash", String, nullable=False),
+    Column("grant_token_hash", String, nullable=False, unique=True),
+    Column("derivation_key_fingerprint", String, nullable=False),
+    Column("subject_user_id", String, nullable=False),
+    Column("department_id", String, nullable=False),
+    Column("allowed_tools", JSONB, nullable=False),
+    Column("resource_scope", JSONB, nullable=False),
+    Column("max_effect", String, nullable=False),
+    Column("issued_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("superseded_at", DateTime(timezone=True)),
+    CheckConstraint("max_effect IN ('read','draft_write','artifact_write','external_write')", name="ck_capability_grant_max_effect"),
+    Index("idx_capability_grants_subject_expiry", "subject_user_id", "department_id", "expires_at"),
+    Index("idx_capability_grants_parent", "parent_grant_id"),
+)
+
+agent_run_bindings = Table(
+    "agent_run_bindings",
+    metadata,
+    Column("run_id", String, primary_key=True),
+    Column("session_id", String, ForeignKey("agent_session_bindings.session_id"), nullable=False),
+    Column("request_id", String, nullable=False, unique=True),
+    Column("prepare_request_hash", String, nullable=False),
+    Column("initial_grant_id", String, ForeignKey("capability_grants.grant_id"), nullable=False),
+    Column("operation_id", String),
+    Column("attempt_id", String),
+    Column("state", String, nullable=False, server_default="provisioning"),
+    Column("provisioning_owner_id", String),
+    Column("provisioning_lease_expires_at", DateTime(timezone=True)),
+    Column("absence_observed_at", DateTime(timezone=True)),
+    Column("prepare_attempt_count", Integer, nullable=False, server_default="0"),
+    Column("last_prepare_attempt_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("activated_at", DateTime(timezone=True)),
+    Column("start_owner_id", String),
+    Column("start_lease_expires_at", DateTime(timezone=True)),
+    Column("started_at", DateTime(timezone=True)),
+    Column("failed_at", DateTime(timezone=True)),
+    CheckConstraint("state IN ('provisioning','active','failed')", name="ck_agent_run_binding_state"),
+    CheckConstraint("prepare_attempt_count >= 0 AND prepare_attempt_count <= 3", name="ck_agent_run_prepare_attempt_count"),
+    Index("idx_agent_run_bindings_session", "session_id", "created_at"),
+    Index("idx_agent_run_bindings_reconcile", "state", "provisioning_lease_expires_at", "start_lease_expires_at"),
+)
+
+agent_model_route_bindings = Table(
+    "agent_model_route_bindings",
+    metadata,
+    Column("route_binding_id", String, primary_key=True),
+    Column("session_id", String, ForeignKey("agent_session_bindings.session_id"), nullable=False),
+    Column("task_name", String, nullable=False),
+    Column("binding_epoch", Integer, nullable=False),
+    Column("state", String, nullable=False, server_default="active"),
+    Column("provider_id", String, nullable=False),
+    Column("model_id", String, nullable=False),
+    Column("model_name", String, nullable=False),
+    Column("api_base_fingerprint", String, nullable=False),
+    Column("technical_config_fingerprint", String, nullable=False),
+    Column("route_fingerprint", String, nullable=False),
+    Column("qualification_config_version", BigInteger, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("superseded_at", DateTime(timezone=True)),
+    CheckConstraint("binding_epoch > 0", name="ck_agent_model_route_binding_epoch"),
+    CheckConstraint("state IN ('active','superseded')", name="ck_agent_model_route_binding_state"),
+    UniqueConstraint("session_id", "task_name", "binding_epoch", name="uq_agent_model_route_binding_epoch"),
+    Index(
+        "uq_agent_model_route_binding_active",
+        "session_id",
+        "task_name",
+        unique=True,
+        postgresql_where=text("state = 'active'"),
+    ),
 )
 
 llm_shadow_diff = Table(
@@ -3551,7 +3657,7 @@ def init_pg_tables() -> None:
                 SELECT 1 FROM pg_constraint
                 WHERE conname = 'ck_llm_call_audit_source_kind'
                   AND conrelid = 'llm_call_audit'::regclass
-                  AND pg_get_constraintdef(oid) NOT LIKE '%document_distillation%'
+                AND pg_get_constraintdef(oid) NOT LIKE '%agent_runtime_run%'
             ) THEN
                 ALTER TABLE llm_call_audit DROP CONSTRAINT ck_llm_call_audit_source_kind;
             END IF;
@@ -3562,7 +3668,7 @@ def init_pg_tables() -> None:
             ) THEN
                 ALTER TABLE llm_call_audit
                     ADD CONSTRAINT ck_llm_call_audit_source_kind
-                    CHECK (source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation'));
+                    CHECK (source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation','agent_runtime_run'));
             END IF;
         END $$""",
         "ALTER TABLE review_case_files ADD COLUMN IF NOT EXISTS file_order INTEGER",

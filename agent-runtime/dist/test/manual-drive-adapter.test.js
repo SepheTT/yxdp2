@@ -75,6 +75,7 @@ async function exerciseManualAdapter(repository, sessionId) {
             },
         });
         assert.deepEqual(await session.getCustomFact(`yxdp.run/${body.run_id}`), {
+            operation_id: prepared.operation_id,
             attempt_id: ATTEMPT_ID,
             current_grant_id: body.initial_grant_id,
             grant_expires_at: GRANT_EXPIRES_AT,

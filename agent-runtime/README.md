@@ -1,15 +1,19 @@
 # yxdp2 Agent Runtime
 
-Phase 2 foundation for the Pi-based Agent control plane.
+Phase 3 foundation for the Pi-based Agent control plane.
 
-Current status: the frozen V1 contracts, loopback-only service skeleton, Pi
-R1-R7 Harness package, durable PostgreSQL `Storage`/`SessionRepo`, and the
-single-main-lane manual-drive carrier adapter are implemented. The adapter
-persists Run identity in `op.meta` plus a pending `yxdp.run-binding.v1` entry,
-and keeps the current Grant reference in `fact.custom`; it does not create a
-second control journal. Python gateways, service-authenticated product routes,
-idempotent provisioning/start, terminal finalization, and all clinical
-decision paths remain gated by Phase 3 and later.
+Current status: the frozen V1 contracts, Pi R1-R7 Harness, durable PostgreSQL
+`Storage`/`SessionRepo`, service-authenticated session/run controller, real Run
+carrier/projection/finalizer, and Python exact-route model gateway are
+implemented. The adapter persists Run identity in `op.meta` plus
+`yxdp.run-binding.v1`, keeps only the current Grant reference in `fact.custom`,
+and maps the Python audit id to the settled Pi assistant `responseId`; it does
+not create a second control journal or hold provider credentials.
+
+Phase 3 intentionally has no product-facing route and no business write tool.
+Therefore a natural model stop cannot produce product success: until Phase 4
+adds qualified Completion Receipts, the terminal finalizer records a failed or
+cancelled outcome. Existing yxdp product paths remain unchanged.
 
 Requirements:
 
@@ -19,7 +23,7 @@ Requirements:
 
 The controlled Pi packages are repository-owned immutable tarballs under
 `../third_party/pi/0.84.1-yxdp.4/`. Their names intentionally retain the
-upstream-compatible `@earendil-works` scope, while the exact `-yxdp.3` version,
+upstream-compatible `@earendil-works` scope, while the exact `-yxdp.4` version,
 fork commit, manifest hashes, and relative lock entries identify the fork.
 See `contracts/agent-runtime/v1/PI_PACKAGE_DISTRIBUTION.md` for the offline
 release-cache procedure.
@@ -47,6 +51,24 @@ from the supplied `pg.Pool` instead of pinning one per session.
 
 The service is disabled by default. With `AGENT_RUNTIME_ENABLED=false`,
 `/healthz` reports process health and `/readyz` remains unavailable. Enabling
-the skeleton requires a 32-character internal service token. Phase 2 tests use
-only deterministic synthetic models/tools; no Python Gateway, real provider,
-medical, or business effect is connected.
+it requires loopback Python/Node URLs, distinct 32-character service tokens,
+the existing PostgreSQL DSN, and a ready Python gateway:
+
+```text
+AGENT_RUNTIME_ENABLED=true
+AGENT_RUNTIME_SERVICE_TOKEN=<Node service token, 32+ chars>
+AGENT_RUNTIME_PYTHON_GATEWAY_URL=http://127.0.0.1:8000
+AGENT_RUNTIME_PYTHON_SERVICE_TOKEN=<Python service token, 32+ chars>
+AGENT_RUNTIME_PG_DSN=<existing PostgreSQL DSN>
+AGENT_RUNTIME_PG_SCHEMA=agent_runtime
+AGENT_RUNTIME_PG_POOL_MAX=10
+```
+
+Python separately requires `AGENT_RUNTIME_NODE_URL`,
+`AGENT_RUNTIME_NODE_SERVICE_TOKEN`, `AGENT_RUNTIME_PYTHON_SERVICE_TOKEN`, and
+the Python-only `AGENT_RUNTIME_GRANT_DERIVATION_KEY`. Its internal readiness
+gate proves mock mode is off, Registry effective mode is true, the exact
+`general_capability_authoring_v1` route is qualified, the audit constraint is
+migrated, and every active Grant matches the current derivation-key
+fingerprint. No service token, Grant token, provider key, or raw provider base
+is stored in Node canonical data or model request bodies.

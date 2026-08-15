@@ -42,6 +42,7 @@ from app.api.v1.offline_delivery_status import router as offline_delivery_status
 from app.api.v1.external_api_readiness import router as external_api_readiness_router
 from app.api.v1.runtime_diagnostics import router as runtime_diagnostics_router
 from app.api.v1.document_distillation import router as document_distillation_router
+from app.api.internal.agent_runtime import router as internal_agent_runtime_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
@@ -78,6 +79,10 @@ _CONTENT_MAINTENANCE_ALLOWED_MUTATIONS = (
 
 
 def _content_maintenance_mutation_allowed(path: str) -> bool:
+    if path.startswith("/internal/agent-runtime/v1/"):
+        # Internal service-authenticated runtime commits must remain recoverable
+        # while public product writes are fenced.
+        return True
     if path in {
         f"{settings.api_prefix}/files",
         f"{settings.api_prefix}/library/files/upload",
@@ -412,6 +417,7 @@ app.include_router(offline_delivery_status_router, prefix=settings.api_prefix)
 app.include_router(external_api_readiness_router, prefix=settings.api_prefix)
 app.include_router(runtime_diagnostics_router, prefix=settings.api_prefix)
 app.include_router(document_distillation_router, prefix=settings.api_prefix)
+app.include_router(internal_agent_runtime_router)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(general_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_runs_router, prefix=settings.api_prefix)

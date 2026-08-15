@@ -1,0 +1,632 @@
+"""Python-owned Session/Run binding provisioning and bounded reconciliation."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import uuid
+from typing import Any, Callable
+
+from app.core.config import get_settings
+from app.core.database import execute, fetch_all, fetch_one, get_conn
+from app.services.agent_capability_grant_service import (
+    AgentGrantError,
+    issue_grant,
+    rederive_active_grant_token,
+    rotate_resume_grant,
+)
+from app.services.agent_runtime_contracts import canonical_domain_hash, resume_request_id
+from app.services.agent_runtime_node_client import AgentRuntimeNodeClient, AgentRuntimeNodeError
+
+MAX_PREPARE_ATTEMPTS = 3
+_PREPARE_KEYS = frozenset({
+    "run_id",
+    "session_id",
+    "initial_messages",
+    "initial_grant_id",
+    "prepare_request_id",
+})
+_PROVISION_RUN_KEYS = frozenset({"run_id", "session_id", "initial_messages", "prepare_request_id"})
+
+
+class AgentBindingError(ValueError):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _now(value: datetime | None = None) -> datetime:
+    current = value or datetime.now(timezone.utc)
+    return current if current.tzinfo is not None else current.replace(tzinfo=timezone.utc)
+
+
+def _require_product_profile(resource_kind: str, runtime_profile: str, *, allow_effect_probe: bool) -> None:
+    if resource_kind == "authoring_draft" and runtime_profile == "authoring_revision_v1":
+        return
+    if resource_kind == "effect_probe" and runtime_profile == "effect_probe_v1" and allow_effect_probe:
+        return
+    raise AgentBindingError("agent_runtime_profile_forbidden")
+
+
+def _validate_prepare_body(body: dict[str, Any], *, initial_grant_id: str) -> None:
+    if set(body) != _PREPARE_KEYS:
+        raise AgentBindingError("agent_run_prepare_schema_invalid")
+    for key in ("run_id", "session_id", "initial_grant_id", "prepare_request_id"):
+        value = body.get(key)
+        if not isinstance(value, str) or not value or len(value) > 128:
+            raise AgentBindingError("agent_run_prepare_schema_invalid")
+    if body["initial_grant_id"] != initial_grant_id:
+        raise AgentBindingError("agent_run_initial_grant_mismatch")
+    messages = body.get("initial_messages")
+    if not isinstance(messages, list) or not messages or len(messages) > 512:
+        raise AgentBindingError("agent_run_prepare_schema_invalid")
+    for message in messages:
+        if not isinstance(message, dict):
+            raise AgentBindingError("agent_run_prepare_schema_invalid")
+        role = message.get("role")
+        expected_keys = {
+            "user": {"role", "content", "timestamp"},
+            "assistant": {"role", "content", "timestamp"},
+            "toolResult": {"role", "toolCallId", "toolName", "content", "isError", "timestamp"},
+        }.get(str(role))
+        if expected_keys is None or set(message) != expected_keys:
+            raise AgentBindingError("agent_run_prepare_schema_invalid")
+        if not isinstance(message.get("timestamp"), int) or int(message["timestamp"]) < 0:
+            raise AgentBindingError("agent_run_prepare_schema_invalid")
+        content = message.get("content")
+        if not isinstance(content, (str, list)):
+            raise AgentBindingError("agent_run_prepare_schema_invalid")
+        if role == "toolResult" and (
+            not isinstance(message.get("toolCallId"), str)
+            or not message.get("toolCallId")
+            or not isinstance(message.get("toolName"), str)
+            or not message.get("toolName")
+            or not isinstance(message.get("isError"), bool)
+            or not isinstance(content, list)
+        ):
+            raise AgentBindingError("agent_run_prepare_schema_invalid")
+
+
+def create_session_binding(
+    conn,
+    *,
+    request_id: str,
+    session_id: str,
+    subject_user_id: str,
+    department_id: str,
+    resource_kind: str,
+    resource_id: str,
+    runtime_profile: str,
+    owner_id: str,
+    lease_expires_at: datetime,
+    allow_effect_probe: bool = False,
+) -> dict[str, Any]:
+    _require_product_profile(resource_kind, runtime_profile, allow_effect_probe=allow_effect_probe)
+    existing = fetch_one(conn, "SELECT * FROM agent_session_bindings WHERE request_id = %s", (request_id,))
+    if existing is not None:
+        expected = (session_id, subject_user_id, department_id, resource_kind, resource_id, runtime_profile)
+        actual = tuple(existing.get(key) for key in (
+            "session_id", "subject_user_id", "department_id", "resource_kind", "resource_id", "runtime_profile"
+        ))
+        if actual != expected:
+            raise AgentBindingError("agent_session_binding_conflict")
+        return existing
+    row = fetch_one(
+        conn,
+        """
+        INSERT INTO agent_session_bindings (
+          session_id, request_id, subject_user_id, department_id, resource_kind, resource_id,
+          runtime_profile, state, provisioning_owner_id, provisioning_lease_expires_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'provisioning', %s, %s)
+        RETURNING *
+        """,
+        (
+            session_id, request_id, subject_user_id, department_id, resource_kind, resource_id,
+            runtime_profile, owner_id, lease_expires_at,
+        ),
+    )
+    if row is None:
+        raise AgentBindingError("agent_session_binding_insert_failed")
+    return row
+
+
+def activate_session_binding(conn, *, session_id: str, owner_id: str, now: datetime | None = None) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        """
+        UPDATE agent_session_bindings
+        SET state = 'active', activated_at = %s, provisioning_owner_id = NULL,
+            provisioning_lease_expires_at = NULL, absence_observed_at = NULL
+        WHERE session_id = %s AND state = 'provisioning' AND provisioning_owner_id = %s
+        RETURNING *
+        """,
+        (_now(now), session_id, owner_id),
+    )
+    if row is None:
+        current = fetch_one(conn, "SELECT * FROM agent_session_bindings WHERE session_id = %s", (session_id,))
+        if current is None or current.get("state") != "active":
+            raise AgentBindingError("agent_session_activation_conflict")
+        return current
+    return row
+
+
+def create_run_binding(
+    conn,
+    *,
+    body: dict[str, Any],
+    initial_grant_id: str,
+    owner_id: str,
+    lease_expires_at: datetime,
+) -> dict[str, Any]:
+    _validate_prepare_body(body, initial_grant_id=initial_grant_id)
+    session = fetch_one(
+        conn,
+        "SELECT * FROM agent_session_bindings WHERE session_id = %s AND state = 'active'",
+        (body["session_id"],),
+    )
+    if session is None:
+        raise AgentBindingError("agent_session_binding_inactive")
+    prepare_hash = canonical_domain_hash("prepare_request_hash", body)
+    existing = fetch_one(conn, "SELECT * FROM agent_run_bindings WHERE request_id = %s", (body["prepare_request_id"],))
+    if existing is not None:
+        if (
+            str(existing.get("run_id")) != body["run_id"]
+            or str(existing.get("session_id")) != body["session_id"]
+            or str(existing.get("prepare_request_hash")) != prepare_hash
+            or str(existing.get("initial_grant_id")) != initial_grant_id
+        ):
+            raise AgentBindingError("agent_run_binding_conflict")
+        if existing.get("state") == "failed":
+            raise AgentBindingError("agent_run_provisioning_failed")
+        return existing
+    row = fetch_one(
+        conn,
+        """
+        INSERT INTO agent_run_bindings (
+          run_id, session_id, request_id, prepare_request_hash, initial_grant_id,
+          state, provisioning_owner_id, provisioning_lease_expires_at
+        ) VALUES (%s, %s, %s, %s, %s, 'provisioning', %s, %s)
+        RETURNING *
+        """,
+        (
+            body["run_id"], body["session_id"], body["prepare_request_id"], prepare_hash,
+            initial_grant_id, owner_id, lease_expires_at,
+        ),
+    )
+    if row is None:
+        raise AgentBindingError("agent_run_binding_insert_failed")
+    return row
+
+
+def _compare_prepare_lookup(binding: dict[str, Any], lookup: dict[str, Any]) -> None:
+    comparisons = {
+        "run_id": binding.get("run_id"),
+        "session_id": binding.get("session_id"),
+        "prepare_request_id": binding.get("request_id"),
+        "prepare_request_hash": binding.get("prepare_request_hash"),
+        "initial_grant_id": binding.get("initial_grant_id"),
+    }
+    if any(str(lookup.get(key) or "") != str(expected or "") for key, expected in comparisons.items()):
+        raise AgentBindingError("agent_run_node_binding_mismatch")
+
+
+def activate_run_binding(
+    conn,
+    *,
+    binding: dict[str, Any],
+    lookup: dict[str, Any],
+    owner_id: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    _compare_prepare_lookup(binding, lookup)
+    operation_id = str(lookup.get("operation_id") or "")
+    attempt_id = str(lookup.get("attempt_id") or "")
+    if not operation_id or not attempt_id:
+        raise AgentBindingError("agent_run_node_identity_missing")
+    row = fetch_one(
+        conn,
+        """
+        UPDATE agent_run_bindings
+        SET state = 'active', operation_id = %s, attempt_id = %s, activated_at = %s,
+            provisioning_owner_id = NULL, provisioning_lease_expires_at = NULL,
+            absence_observed_at = NULL
+        WHERE run_id = %s AND state = 'provisioning' AND provisioning_owner_id = %s
+        RETURNING *
+        """,
+        (operation_id, attempt_id, _now(now), binding["run_id"], owner_id),
+    )
+    if row is None:
+        current = fetch_one(conn, "SELECT * FROM agent_run_bindings WHERE run_id = %s", (binding["run_id"],))
+        if current is None or current.get("state") != "active":
+            raise AgentBindingError("agent_run_activation_conflict")
+        _compare_prepare_lookup(current, lookup)
+        if str(current.get("operation_id")) != operation_id or str(current.get("attempt_id")) != attempt_id:
+            raise AgentBindingError("agent_run_activation_conflict")
+        return current
+    return row
+
+
+def provision_session(
+    *,
+    request_id: str,
+    session_id: str,
+    subject_user_id: str,
+    department_id: str,
+    resource_kind: str,
+    resource_id: str,
+    runtime_profile: str,
+    node: AgentRuntimeNodeClient,
+    now: datetime | None = None,
+    allow_effect_probe: bool = False,
+) -> dict[str, Any]:
+    settings = get_settings()
+    current = _now(now)
+    owner_id = f"provision_{uuid.uuid4().hex}"
+    with get_conn() as conn:
+        binding = create_session_binding(
+            conn,
+            request_id=request_id,
+            session_id=session_id,
+            subject_user_id=subject_user_id,
+            department_id=department_id,
+            resource_kind=resource_kind,
+            resource_id=resource_id,
+            runtime_profile=runtime_profile,
+            owner_id=owner_id,
+            lease_expires_at=current + timedelta(milliseconds=settings.agent_runtime_provisioning_timeout_ms),
+            allow_effect_probe=allow_effect_probe,
+        )
+        conn.commit()
+    if binding.get("state") == "active":
+        return binding
+    if str(binding.get("provisioning_owner_id") or "") != owner_id:
+        # Another live or crashed provisioning prefix owns this row. A retry
+        # must not redispatch while that prefix is externally indistinguishable;
+        # the bounded reconciler is the only takeover owner.
+        return binding
+    lookup = node.create_session(session_id=session_id)
+    if str(lookup.get("session_id") or "") != session_id:
+        raise AgentBindingError("agent_session_node_binding_mismatch")
+    with get_conn() as conn:
+        activated = activate_session_binding(conn, session_id=session_id, owner_id=owner_id, now=current)
+        conn.commit()
+        return activated
+
+
+def provision_run(
+    *,
+    body: dict[str, Any],
+    allowed_tools: list[str],
+    max_effect: str,
+    grant_expires_at: datetime,
+    node: AgentRuntimeNodeClient,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    if set(body) != _PROVISION_RUN_KEYS:
+        raise AgentBindingError("agent_run_provision_schema_invalid")
+    settings = get_settings()
+    current = _now(now)
+    owner_id = f"provision_{uuid.uuid4().hex}"
+    with get_conn() as conn:
+        session = fetch_one(conn, "SELECT * FROM agent_session_bindings WHERE session_id = %s AND state = 'active'", (body["session_id"],))
+        if session is None:
+            raise AgentBindingError("agent_session_binding_inactive")
+        existing = fetch_one(conn, "SELECT * FROM agent_run_bindings WHERE request_id = %s", (body["prepare_request_id"],))
+        created = existing is None
+        if created:
+            grant = issue_grant(
+                conn,
+                subject_user_id=str(session["subject_user_id"]),
+                department_id=str(session["department_id"]),
+                allowed_tools=allowed_tools,
+                resource_scope={"resource_kind": session["resource_kind"], "resource_ids": [session["resource_id"]]},
+                max_effect=max_effect,
+                expires_at=grant_expires_at,
+                now=current,
+            )
+            prepare_body = {**body, "initial_grant_id": str(grant["grant_id"])}
+            binding = create_run_binding(
+                conn,
+                body=prepare_body,
+                initial_grant_id=str(grant["grant_id"]),
+                owner_id=owner_id,
+                lease_expires_at=current + timedelta(milliseconds=settings.agent_runtime_provisioning_timeout_ms),
+            )
+        else:
+            binding = existing
+            prepare_body = {**body, "initial_grant_id": str(binding["initial_grant_id"])}
+            expected_hash = canonical_domain_hash("prepare_request_hash", prepare_body)
+            if (
+                str(binding.get("run_id") or "") != str(body["run_id"])
+                or str(binding.get("session_id") or "") != str(body["session_id"])
+                or str(binding.get("prepare_request_hash") or "") != expected_hash
+            ):
+                raise AgentBindingError("agent_run_binding_conflict")
+        if binding.get("state") == "failed":
+            raise AgentBindingError("agent_run_provisioning_failed")
+        if binding.get("state") == "provisioning" and not created:
+            # Preserve an active/unknown prepare prefix. Only reconcile_once()
+            # may consume another dispatch attempt after its double-404 oracle.
+            conn.commit()
+            return {"binding": binding, "node": {"engine_state": "provisioning"}}
+        if binding.get("state") == "active" and not created:
+            conn.commit()
+            return {"binding": binding, "node": node.lookup_run(str(binding["run_id"]))}
+        if binding.get("state") == "provisioning":
+            row = fetch_one(
+                conn,
+                """
+                UPDATE agent_run_bindings
+                SET prepare_attempt_count = CASE WHEN prepare_attempt_count = 0 THEN 1 ELSE prepare_attempt_count END,
+                    last_prepare_attempt_at = CASE WHEN prepare_attempt_count = 0 THEN %s ELSE last_prepare_attempt_at END
+                WHERE run_id = %s
+                RETURNING *
+                """,
+                (current, body["run_id"]),
+            )
+            binding = row or binding
+        conn.commit()
+    if binding.get("state") == "active":
+        lookup = node.lookup_run(str(binding["run_id"]))
+    else:
+        lookup = node.prepare_run(
+            session_id=body["session_id"],
+            body=prepare_body,
+            grant_expires_at=str(grant["expires_at"]),
+        )
+        with get_conn() as conn:
+            current_binding = fetch_one(conn, "SELECT * FROM agent_run_bindings WHERE run_id = %s", (body["run_id"],))
+            if current_binding is None:
+                raise AgentBindingError("agent_run_binding_missing")
+            binding = activate_run_binding(
+                conn,
+                binding=current_binding,
+                lookup=lookup,
+                owner_id=str(current_binding.get("provisioning_owner_id") or owner_id),
+                now=current,
+            )
+            conn.commit()
+    start_owner_id = f"start_{uuid.uuid4().hex}"
+    with get_conn() as conn:
+        start_binding = fetch_one(
+            conn,
+            """
+            UPDATE agent_run_bindings
+            SET start_owner_id = %s, start_lease_expires_at = %s
+            WHERE run_id = %s AND state = 'active' AND started_at IS NULL
+              AND (start_owner_id IS NULL OR start_lease_expires_at < %s)
+            RETURNING *
+            """,
+            (
+                start_owner_id,
+                current + timedelta(milliseconds=settings.agent_runtime_start_timeout_ms),
+                binding["run_id"],
+                current,
+            ),
+        )
+        conn.commit()
+    if start_binding is None:
+        current_node = node.lookup_run(str(binding["run_id"]))
+        return {"binding": binding, "node": current_node}
+    start = node.start_run(
+        run_id=str(binding["run_id"]),
+        attempt_id=str(binding["attempt_id"]),
+        grant_id=str(grant["grant_id"]),
+        grant_token=str(grant["grant_token"]),
+        grant_expires_at=str(grant["expires_at"]),
+    )
+    with get_conn() as conn:
+        execute(
+            conn,
+            """
+            UPDATE agent_run_bindings
+            SET started_at = COALESCE(started_at, %s), start_owner_id = NULL, start_lease_expires_at = NULL
+            WHERE run_id = %s AND state = 'active' AND start_owner_id = %s
+            """,
+            (current, binding["run_id"], start_owner_id),
+        )
+        conn.commit()
+    return {"binding": binding, "node": start}
+
+
+PrepareBodyLoader = Callable[[dict[str, Any]], dict[str, Any] | None]
+
+
+def reconcile_once(
+    *,
+    node: AgentRuntimeNodeClient,
+    prepare_body_loader: PrepareBodyLoader,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Reconcile expired Phase-3 prefixes; a missing prepare body never guesses prompt data."""
+
+    settings = get_settings()
+    current = _now(now)
+    counts = {"sessions_activated": 0, "runs_activated": 0, "runs_reprepared": 0, "runs_started": 0, "failed": 0, "deferred": 0}
+    with get_conn() as conn:
+        sessions = fetch_all(
+            conn,
+            "SELECT * FROM agent_session_bindings WHERE state = 'provisioning' AND provisioning_lease_expires_at < %s",
+            (current,),
+        )
+        runs = fetch_all(
+            conn,
+            """
+            SELECT * FROM agent_run_bindings
+            WHERE (state = 'provisioning' AND provisioning_lease_expires_at < %s)
+               OR (state = 'active' AND started_at IS NULL AND (start_lease_expires_at IS NULL OR start_lease_expires_at < %s))
+            """,
+            (current, current),
+        )
+    for binding in sessions:
+        try:
+            lookup = node.lookup_session(str(binding["session_id"]))
+        except AgentRuntimeNodeError as exc:
+            if not (exc.reachable and exc.status_code == 404):
+                counts["deferred"] += 1
+                continue
+            with get_conn() as conn:
+                marker = binding.get("absence_observed_at")
+                if marker is None:
+                    execute(conn, "UPDATE agent_session_bindings SET absence_observed_at = %s WHERE session_id = %s AND state = 'provisioning'", (current, binding["session_id"]))
+                elif _now(marker) <= current - timedelta(milliseconds=settings.agent_runtime_provisioning_timeout_ms):
+                    execute(conn, "UPDATE agent_session_bindings SET state = 'failed', failed_at = %s WHERE session_id = %s AND state = 'provisioning'", (current, binding["session_id"]))
+                    counts["failed"] += 1
+                conn.commit()
+            continue
+        if str(lookup.get("session_id") or "") != str(binding["session_id"]):
+            counts["deferred"] += 1
+            continue
+        with get_conn() as conn:
+            execute(conn, "UPDATE agent_session_bindings SET state = 'active', activated_at = %s, absence_observed_at = NULL, provisioning_owner_id = NULL, provisioning_lease_expires_at = NULL WHERE session_id = %s AND state = 'provisioning'", (current, binding["session_id"]))
+            conn.commit()
+        counts["sessions_activated"] += 1
+    for binding in runs:
+        try:
+            lookup = node.lookup_run(str(binding["run_id"]))
+        except AgentRuntimeNodeError as exc:
+            if not (exc.reachable and exc.status_code == 404):
+                counts["deferred"] += 1
+                continue
+            if binding.get("state") != "provisioning":
+                counts["deferred"] += 1
+                continue
+            marker = binding.get("absence_observed_at")
+            with get_conn() as conn:
+                if marker is None:
+                    execute(conn, "UPDATE agent_run_bindings SET absence_observed_at = %s WHERE run_id = %s AND state = 'provisioning'", (current, binding["run_id"]))
+                    conn.commit()
+                    continue
+                if _now(marker) > current - timedelta(milliseconds=settings.agent_runtime_provisioning_timeout_ms):
+                    counts["deferred"] += 1
+                    continue
+                attempts = int(binding.get("prepare_attempt_count") or 0)
+                body = prepare_body_loader(binding)
+                if attempts < MAX_PREPARE_ATTEMPTS and body is not None:
+                    expected_hash = canonical_domain_hash("prepare_request_hash", body)
+                    if expected_hash != str(binding["prepare_request_hash"]):
+                        raise AgentBindingError("agent_run_prepare_body_hash_mismatch")
+                    owner = f"reconcile_{uuid.uuid4().hex}"
+                    updated = fetch_one(
+                        conn,
+                        """
+                        UPDATE agent_run_bindings
+                        SET prepare_attempt_count = prepare_attempt_count + 1,
+                            last_prepare_attempt_at = %s, absence_observed_at = NULL,
+                            provisioning_owner_id = %s, provisioning_lease_expires_at = %s
+                        WHERE run_id = %s AND state = 'provisioning' AND prepare_attempt_count = %s
+                        RETURNING *
+                        """,
+                        (
+                            current, owner,
+                            current + timedelta(milliseconds=settings.agent_runtime_provisioning_timeout_ms),
+                            binding["run_id"], attempts,
+                        ),
+                    )
+                    conn.commit()
+                    if updated is None:
+                        counts["deferred"] += 1
+                        continue
+                    with get_conn() as grant_conn:
+                        grant = rederive_active_grant_token(
+                            grant_conn,
+                            grant_id=str(binding["initial_grant_id"]),
+                            now=current,
+                        )
+                    try:
+                        lookup = node.prepare_run(
+                            session_id=str(binding["session_id"]),
+                            body=body,
+                            grant_expires_at=str(grant["expires_at"]),
+                        )
+                    except AgentRuntimeNodeError:
+                        counts["deferred"] += 1
+                        continue
+                    with get_conn() as activate_conn:
+                        active = activate_run_binding(activate_conn, binding=updated, lookup=lookup, owner_id=owner, now=current)
+                        activate_conn.commit()
+                    binding = active
+                    counts["runs_reprepared"] += 1
+                elif attempts >= MAX_PREPARE_ATTEMPTS and _now(binding.get("last_prepare_attempt_at")) <= current - timedelta(milliseconds=settings.agent_runtime_provisioning_timeout_ms):
+                    execute(conn, "UPDATE agent_run_bindings SET state = 'failed', failed_at = %s WHERE run_id = %s AND state = 'provisioning'", (current, binding["run_id"]))
+                    conn.commit()
+                    counts["failed"] += 1
+                    continue
+                else:
+                    conn.commit()
+                    counts["deferred"] += 1
+                    continue
+        if binding.get("state") == "provisioning":
+            owner = str(binding.get("provisioning_owner_id") or "")
+            with get_conn() as conn:
+                active = activate_run_binding(conn, binding=binding, lookup=lookup, owner_id=owner, now=current)
+                conn.commit()
+            binding = active
+            counts["runs_activated"] += 1
+        if binding.get("state") != "active" or binding.get("started_at") is not None:
+            continue
+        engine_state = str(lookup.get("engine_state") or "")
+        if engine_state != "prepared":
+            with get_conn() as conn:
+                execute(conn, "UPDATE agent_run_bindings SET started_at = COALESCE(started_at, %s) WHERE run_id = %s AND state = 'active'", (current, binding["run_id"]))
+                conn.commit()
+            counts["runs_started"] += 1
+            continue
+        start_owner = f"reconcile_start_{uuid.uuid4().hex}"
+        with get_conn() as conn:
+            claimed = fetch_one(
+                conn,
+                """
+                UPDATE agent_run_bindings
+                SET start_owner_id = %s, start_lease_expires_at = %s
+                WHERE run_id = %s AND state = 'active' AND started_at IS NULL
+                  AND (start_owner_id IS NULL OR start_lease_expires_at < %s)
+                RETURNING run_id
+                """,
+                (
+                    start_owner,
+                    current + timedelta(milliseconds=settings.agent_runtime_start_timeout_ms),
+                    binding["run_id"],
+                    current,
+                ),
+            )
+            conn.commit()
+        if claimed is None:
+            counts["deferred"] += 1
+            continue
+        try:
+            with get_conn() as conn:
+                parent_id = str(binding["initial_grant_id"])
+                resume_id = resume_request_id(str(binding["run_id"]), str(binding["attempt_id"]), parent_id)
+                child = rotate_resume_grant(
+                    conn,
+                    run_id=str(binding["run_id"]),
+                    attempt_id=str(binding["attempt_id"]),
+                    parent_grant_id=parent_id,
+                    requested_resume_id=resume_id,
+                    now=current,
+                )
+                conn.commit()
+            node.start_run(
+                run_id=str(binding["run_id"]),
+                attempt_id=str(binding["attempt_id"]),
+                grant_id=str(child["grant_id"]),
+                grant_token=str(child["grant_token"]),
+                grant_expires_at=str(child["expires_at"]),
+                resume=True,
+            )
+        except (AgentGrantError, AgentRuntimeNodeError):
+            counts["deferred"] += 1
+            continue
+        with get_conn() as conn:
+            execute(
+                conn,
+                """
+                UPDATE agent_run_bindings
+                SET started_at = COALESCE(started_at, %s), start_owner_id = NULL, start_lease_expires_at = NULL
+                WHERE run_id = %s AND state = 'active' AND start_owner_id = %s
+                """,
+                (current, binding["run_id"], start_owner),
+            )
+            conn.commit()
+        counts["runs_started"] += 1
+    return counts

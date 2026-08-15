@@ -25,13 +25,11 @@ import logging
 import re
 import uuid
 from copy import deepcopy
-from types import SimpleNamespace
 from typing import Any
 
 from pydantic import ValidationError
 
 from app.core.database import fetch_one, loads_json
-from app.core.forbidden_models import ForbiddenModelError, assert_api_base_allowed, assert_model_allowed
 from app.llm.client import LLMClient
 from app.schemas.general_authoring import (
     GeneralAuthoringModelDraft,
@@ -55,6 +53,8 @@ from app.services.general_authoring_draft_store import (
     GeneralAuthoringDraftStore,
 )
 from app.services.general_authoring_service import _runtime_model_ready
+from app.services import authoring_model_governance as _authoring_governance
+from app.services.authoring_model_governance import legacy_or_current_route_matches, route_provenance
 from app.services.llm_registry_service import (
     ProviderNotConfigured,
     qualification_model_configuration_matches,
@@ -64,18 +64,9 @@ from app.services.llm_registry_service import (
 logger = logging.getLogger(__name__)
 
 GENERAL_AUTHORING_TASK = "general_capability_authoring_v1"
-QUALIFICATION_SUITE = "general_authoring_v1"
-QUALIFICATION_GATE_PHASE = "manual"
-#: The six frozen qualification cases.  All must be present and passing in the
-#: latest manual record for the exact route, otherwise authoring is fail-closed.
-QUALIFICATION_CASES = frozenset({
-    "default_skill_tool_loop",
-    "deep_agent_skill_tool_loop",
-    "skill_partial_revise",
-    "workflow_plan_and_build",
-    "workflow_graph_edit",
-    "illegal_request_rejected",
-})
+QUALIFICATION_SUITE = _authoring_governance.QUALIFICATION_SUITE
+QUALIFICATION_GATE_PHASE = _authoring_governance.QUALIFICATION_GATE_PHASE
+QUALIFICATION_CASES = _authoring_governance.QUALIFICATION_CASES
 ALLOWED_RUNTIME_MODES = frozenset({"default", "deep_agent"})
 GENERAL_WORKFLOW_FORMAT = "general_workflow_v1"
 GENERAL_WORKFLOW_V2_FORMAT = "general_workflow_v2"
@@ -94,22 +85,30 @@ class AuthoringError(ValueError):
 
 
 # ---------------------------------------------------------------------------
+
+
+def route_is_qualified(conn, resolved: Any) -> bool:
+    """Compatibility facade over the shared governance implementation."""
+
+    return _authoring_governance.route_is_qualified(
+        conn,
+        resolved,
+        fetcher=fetch_one,
+        configuration_matches=qualification_model_configuration_matches,
+    )
+
+
+def authoring_model_is_qualified(conn, model_id: str) -> bool:
+    """Compatibility facade over the shared governance implementation."""
+
+    return _authoring_governance.authoring_model_is_qualified(
+        conn,
+        model_id,
+        fetcher=fetch_one,
+        qualification_check=route_is_qualified,
+    )
 # Model route + qualification
 # ---------------------------------------------------------------------------
-
-
-def _fingerprint(value: str) -> str:
-    return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()[:16]
-
-
-def route_provenance(resolved: Any) -> dict[str, Any]:
-    """Non-sensitive route identity.  No key, no raw api_base."""
-    return {
-        "provider_id": str(resolved.provider_id or ""),
-        "model_id": str(resolved.model_id or ""),
-        "config_version": int(resolved.config_version or 0),
-        "api_base_fingerprint": _fingerprint(getattr(resolved, "api_base", "")),
-    }
 
 
 def _resolve_route(conn) -> Any:
@@ -126,99 +125,6 @@ def _resolve_route(conn) -> Any:
         if name == "ProviderTemporaryKeyCannotDecrypt":
             raise AuthoringError("route_unavailable", "provider_key_unavailable") from exc
         raise AuthoringError("route_unavailable", name) from exc
-
-
-def route_is_qualified(conn, resolved: Any) -> bool:
-    """Latest manual qualification record for this exact route must be passing.
-
-    Deliberately "latest record then require passed", not "latest passing
-    record": a newer failing run must block, never silently fall back to an
-    older success.  Only ``gate_phase='manual'`` rows are written and read, so
-    these rows are outside the ``gate_phase IN ('daily', phase)`` aggregate used
-    by the global registry preflight/postflight gate and cannot close it.
-    """
-    row = fetch_one(
-        conn,
-        """
-        SELECT passed, case_results, config_version
-        FROM llm_capability_health
-        WHERE gate_phase = %s
-          AND provider_id = %s
-          AND model_id = %s
-          AND case_results @> %s::jsonb
-        ORDER BY created_at DESC
-        LIMIT 1
-        """,
-        (
-            QUALIFICATION_GATE_PHASE,
-            str(resolved.provider_id or ""),
-            str(resolved.model_id or ""),
-            json.dumps([{"suite": QUALIFICATION_SUITE}]),
-        ),
-    )
-    if not row:
-        return False
-    if not qualification_model_configuration_matches(
-        conn,
-        provider_id=str(resolved.provider_id or ""),
-        model_id=str(resolved.model_id or ""),
-        qualification_config_version=int(row.get("config_version") or 0),
-    ):
-        return False
-    cases = row.get("case_results")
-    if isinstance(cases, str):
-        cases = loads_json(cases, [])
-    if not isinstance(cases, list):
-        return False
-    passed_cases = {
-        str(item.get("case"))
-        for item in cases
-        if isinstance(item, dict)
-        and item.get("suite") == QUALIFICATION_SUITE
-        and bool(item.get("passed"))
-    }
-    # The whole frozen suite must be present and passing: an arbitrary subset,
-    # or a newer run that dropped a case, must not keep the route qualified.
-    if not QUALIFICATION_CASES.issubset(passed_cases):
-        return False
-    return bool(row.get("passed"))
-
-
-def authoring_model_is_qualified(conn, model_id: str) -> bool:
-    """Check a candidate model before assigning the exact authoring route."""
-
-    normalized = str(model_id or "").strip()
-    row = fetch_one(
-        conn,
-        """
-        SELECT p.provider_id, p.api_base, m.model_id, m.model_alias, m.model_name, m.capabilities
-        FROM llm_model_registry m
-        JOIN llm_provider p ON p.provider_id = m.provider_id
-        WHERE (m.model_id = %s OR m.model_name = %s OR m.model_alias = %s)
-          AND m.status = 'enabled'
-          AND p.status = 'enabled'
-        ORDER BY
-          CASE WHEN m.model_id = %s THEN 0 WHEN m.model_name = %s THEN 1 ELSE 2 END,
-          m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.created_at ASC
-        LIMIT 1
-        """,
-        (normalized, normalized, normalized, normalized, normalized),
-    )
-    if not row:
-        return False
-    capabilities = row.get("capabilities")
-    if isinstance(capabilities, str):
-        capabilities = loads_json(capabilities, [])
-    if not isinstance(capabilities, list) or "chat" not in capabilities:
-        return False
-    try:
-        assert_model_allowed(row.get("model_id"), row.get("model_alias"), row.get("model_name"), where="authoring qualification")
-        assert_api_base_allowed(row.get("api_base"), where="authoring qualification")
-    except ForbiddenModelError:
-        return False
-    resolved = SimpleNamespace(provider_id=row.get("provider_id"), model_id=row.get("model_id"))
-    return route_is_qualified(conn, resolved)
-
 
 def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None) -> dict[str, Any]:
     # Host-owned: whether a *new* 流程 created right now would be the format
@@ -243,7 +149,7 @@ def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None
     return {
         "authoring_ready": True,
         "reason_code": None,
-        "route": route_provenance(resolved),
+        "route": route_provenance(conn, resolved),
         **scope,
     }
 
@@ -1321,7 +1227,7 @@ def create_session(
         "conversation": [],
         "active_turn": None,
         "apply_result": None,
-        "authoring_model_provenance": route_provenance(resolved),
+        "authoring_model_provenance": route_provenance(conn, resolved),
         "base": None,
         "resources": [],
         "collections": [],
@@ -1478,8 +1384,8 @@ def _assert_route_stable(conn, session: dict[str, Any]) -> Any:
     """Re-resolve the exact route every turn; drift fails closed."""
     resolved = _resolve_route(conn)
     frozen = session.get("authoring_model_provenance") if isinstance(session.get("authoring_model_provenance"), dict) else {}
-    current = route_provenance(resolved)
-    if frozen and any(frozen.get(key) != current.get(key) for key in current):
+    current = route_provenance(conn, resolved)
+    if frozen and not legacy_or_current_route_matches(frozen, current):
         raise AuthoringError("authoring_route_changed")
     if not route_is_qualified(conn, resolved):
         raise AuthoringError("authoring_model_unqualified")
@@ -2392,7 +2298,7 @@ def run_turn(
         diff=diff,
         validation={"blocking": [], "checked": "static"},
         conversation_entries=turn_conversation,
-        provenance=route_provenance(resolved),
+        provenance=route_provenance(conn, resolved),
     )
     return _public_session(updated)
 

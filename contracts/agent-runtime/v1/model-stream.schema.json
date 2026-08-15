@@ -45,6 +45,40 @@
     },
     {
       "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "event", "logical_call_id", "id", "name"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "event": { "const": "model.tool_call_start" },
+        "logical_call_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 }
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "event", "logical_call_id", "id", "delta"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "event": { "const": "model.tool_call_delta" },
+        "logical_call_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "delta": { "type": "string", "maxLength": 65536 }
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "event", "logical_call_id", "id", "name", "args"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "event": { "const": "model.tool_call_done" },
+        "logical_call_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "args": { "type": "object" }
+      }
+    },
+    {
+      "type": "object", "additionalProperties": false,
       "required": ["schema_version", "event", "logical_call_id", "stop_reason", "error_code", "receipt"],
       "properties": {
         "schema_version": { "const": "agent-runtime.v1" },

@@ -1,10 +1,9 @@
-"""Async streaming LLM client for chat completions with tool calling support."""
+"""Async OpenAI-compatible streaming with an exact-route Agent Gateway mode."""
 
 from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import time
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Dict, List, Optional
@@ -16,77 +15,113 @@ from app.llm.output_sanitizer import sanitize_llm_text
 from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
 from app.llm.registry_runtime import (
     AuditWriteFailed,
+    ChatCompletionTarget,
     new_logical_call_id,
     record_chat_completion_attempt,
     request_hash,
     resolve_chat_completion_target,
+    resolve_exact_chat_completion_target,
 )
 
-logger = logging.getLogger(__name__)
-
 _MOCK_TEXT = "这是一条模拟回复。系统当前处于 Mock 模式，实际 LLM 未被调用。如需真实响应，请关闭 LLM_MOCK_MODE。"
+_CONTEXT_MARKERS = (
+    "context length",
+    "context window",
+    "maximum context",
+    "too many tokens",
+    "input is too long",
+    "prompt is too long",
+    "max context",
+)
+_CONTEXT_FINISH_REASONS = frozenset({
+    "context_length",
+    "context_length_exceeded",
+    "context_window_exceeded",
+    "input_too_long",
+    "prompt_too_long",
+})
 
 
 @dataclass
 class StreamEvent:
-    """Event yielded by stream_chat_completion."""
-    type: str  # "text" | "tool_call_start" | "tool_call_delta" | "tool_call_done"
+    type: str
     data: Any = None
 
 
 @dataclass
 class _ToolCallAccumulator:
-    """Accumulates incremental tool_call deltas from the SSE stream."""
     id: str = ""
     name: str = ""
     arguments: str = ""
     started: bool = False
 
 
+class StreamProtocolError(RuntimeError):
+    pass
+
+
 def _get_safe_text(raw: str, *, strip_think: bool = True) -> str:
-    """Return only text safe to show the user from a streaming raw buffer."""
     return sanitize_llm_text(raw, strip_think=strip_think)
 
 
-async def stream_chat_completion(
+def _usage(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, Any] = {}
+    for source, target in (
+        ("prompt_tokens", "prompt_tokens"),
+        ("completion_tokens", "completion_tokens"),
+        ("total_tokens", "total_tokens"),
+    ):
+        value = raw.get(source)
+        if isinstance(value, int) and value >= 0:
+            result[target] = value
+    return result
+
+
+def _context_overflow(error: BaseException) -> bool:
+    parts = [str(error)]
+    if isinstance(error, httpx.HTTPStatusError) and error.response is not None:
+        try:
+            parts.append(error.response.text)
+        except Exception:
+            pass
+    text = " ".join(parts).lower().replace("_", " ").replace("-", " ")
+    return any(marker in text for marker in _CONTEXT_MARKERS)
+
+
+def _stop_reason(finish_reason: str | None, error: BaseException | None) -> tuple[str, str | None]:
+    if error is not None:
+        if _context_overflow(error):
+            return "error", "agent_context_overflow_v1"
+        return "error", "agent_model_stream_error"
+    if finish_reason in {"tool_calls", "tool_use"}:
+        return "toolUse", None
+    if finish_reason in _CONTEXT_FINISH_REASONS:
+        return "error", "agent_context_overflow_v1"
+    if finish_reason == "length":
+        return "length", None
+    if finish_reason in {None, "stop"}:
+        return "stop", None
+    return "error", "agent_model_stream_error"
+
+
+def _build_payload(
+    target: ChatCompletionTarget,
+    *,
     messages: List[Dict[str, Any]],
-    model: Optional[str] = None,
-    temperature: Optional[float] = None,
-    max_tokens: int = 2000,
-    tools: Optional[List[Dict[str, Any]]] = None,
-    task_name: str = "chat",
-    source_context: Optional[Dict[str, Any]] = None,
-) -> AsyncGenerator[StreamEvent, None]:
-    """Stream chat completion from OpenAI-compatible API.
-
-    Yields StreamEvent objects:
-    - type="text": data is a text token string
-    - type="tool_call_start": data is {"id": str, "name": str}
-    - type="tool_call_delta": data is {"id": str, "delta": str}
-    - type="tool_call_done": data is {"id": str, "name": str, "args": dict}
-
-    In mock mode, yields text events character by character.
-    """
-    settings = get_settings()
-
-    if settings.llm_mock_mode or not settings.llm_enabled:
-        for char in _MOCK_TEXT:
-            yield StreamEvent(type="text", data=char)
-            await asyncio.sleep(0.02)
-        return
-
-    target = resolve_chat_completion_target(
-        task_name=task_name,
-        model_override=model,
-        source_context=source_context,
-        settings=settings,
-    )
-    payload: Dict[str, Any] = {
+    temperature: Optional[float],
+    max_tokens: int,
+    tools: Optional[List[Dict[str, Any]]],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    settings = target.settings
+    payload: dict[str, Any] = {
         "model": target.model_name,
         "messages": messages,
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "max_tokens": max_tokens,
         "stream": True,
+        "stream_options": {"include_usage": True},
     }
     if tools:
         payload["tools"] = tools
@@ -98,7 +133,7 @@ async def stream_chat_completion(
         reasoning_split=settings.llm_reasoning_split,
         legacy_enable_thinking=getattr(settings, "llm_enable_thinking", False),
     )
-    generation_params = {
+    metadata = {
         "temperature": payload.get("temperature"),
         "qwen36_thinking_mode": target.qwen36_thinking_mode,
         "qwen36_thinking_source": target.qwen36_thinking_source,
@@ -108,130 +143,249 @@ async def stream_chat_completion(
             qwen36_thinking_source=target.qwen36_thinking_source,
         ),
     }
+    return payload, metadata
 
+
+async def stream_chat_completion_to_target(
+    target: ChatCompletionTarget,
+    *,
+    messages: List[Dict[str, Any]],
+    temperature: Optional[float] = None,
+    max_tokens: int = 2000,
+    tools: Optional[List[Dict[str, Any]]] = None,
+    logical_call_id: str | None = None,
+    emit_terminal_receipt: bool = False,
+) -> AsyncGenerator[StreamEvent, None]:
+    """Stream one already-resolved target. This function never resolves or retries."""
+
+    payload, generation_params = _build_payload(
+        target,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        tools=tools,
+    )
     headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
-    logical_call_id = new_logical_call_id()
+    call_id = logical_call_id or new_logical_call_id()
     req_hash = request_hash(payload)
     status_code: int | None = None
     started = time.monotonic()
-
-    # Track tool_calls being accumulated (keyed by index)
-    tc_accumulators: Dict[int, _ToolCallAccumulator] = {}
+    finish_reason: str | None = None
+    usage: dict[str, Any] = {}
+    accumulators: dict[int, _ToolCallAccumulator] = {}
+    terminal_error: BaseException | None = None
+    audit_call_id: str | None = None
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(settings.chat_stream_timeout_seconds, connect=10.0)) as client:
-            async with client.stream("POST", target.url, json=payload, headers=headers) as resp:
-                status_code = resp.status_code
-                resp.raise_for_status()
-
+        timeout = httpx.Timeout(target.settings.chat_stream_timeout_seconds, connect=10.0)
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            async with client.stream("POST", target.url, json=payload, headers=headers) as response:
+                status_code = response.status_code
+                response.raise_for_status()
                 raw_buffer = ""
                 yielded_len = 0
-
-                async for line in resp.aiter_lines():
-                    if not line.startswith("data: "):
+                saw_done = False
+                async for line in response.aiter_lines():
+                    if not line or line.startswith(":") or line.startswith("event:"):
                         continue
+                    if not line.startswith("data: "):
+                        raise StreamProtocolError("agent_model_stream_unknown_sse_line")
                     data = line[6:].strip()
                     if data == "[DONE]":
+                        saw_done = True
                         break
                     try:
                         chunk = json.loads(data)
-                        choice = chunk.get("choices", [{}])[0]
-                        delta = choice.get("delta", {})
-
-                        # --- Text content ---
-                        content = delta.get("content")
-                        if content:
-                            raw_buffer += content
-                            safe = _get_safe_text(
-                                raw_buffer,
-                                strip_think=settings.llm_reasoning_split,
-                            )
-                            if len(safe) > yielded_len:
-                                delta_text = safe[yielded_len:]
-                                yielded_len = len(safe)
-                                yield StreamEvent(type="text", data=delta_text)
-
-                        # --- Tool calls ---
-                        tool_calls = delta.get("tool_calls")
-                        if tool_calls:
-                            for tc_delta in tool_calls:
-                                idx = tc_delta.get("index", 0)
-                                if idx not in tc_accumulators:
-                                    tc_accumulators[idx] = _ToolCallAccumulator()
-                                acc = tc_accumulators[idx]
-
-                                # First chunk: has id and function.name
-                                tc_id = tc_delta.get("id")
-                                if tc_id:
-                                    acc.id = tc_id
-                                func = tc_delta.get("function", {})
-                                if func.get("name"):
-                                    acc.name = func["name"]
-
-                                # Emit start event on first encounter
-                                if acc.id and acc.name and not acc.started:
-                                    acc.started = True
-                                    yield StreamEvent(
-                                        type="tool_call_start",
-                                        data={"id": acc.id, "name": acc.name},
-                                    )
-
-                                # Accumulate arguments
-                                args_delta = func.get("arguments", "")
-                                if args_delta:
-                                    acc.arguments += args_delta
-                                    if acc.started:
-                                        yield StreamEvent(
-                                            type="tool_call_delta",
-                                            data={"id": acc.id, "delta": args_delta},
-                                        )
-
-                    except (json.JSONDecodeError, IndexError, KeyError):
+                    except json.JSONDecodeError as exc:
+                        raise StreamProtocolError("agent_model_stream_malformed_json") from exc
+                    if not isinstance(chunk, dict):
+                        raise StreamProtocolError("agent_model_stream_chunk_not_object")
+                    if chunk.get("error") is not None:
+                        raise StreamProtocolError(
+                            "agent_model_provider_error:" + json.dumps(chunk["error"], ensure_ascii=False)[:500]
+                        )
+                    usage.update(_usage(chunk.get("usage")))
+                    choices = chunk.get("choices", [])
+                    if not isinstance(choices, list):
+                        raise StreamProtocolError("agent_model_stream_choices_invalid")
+                    if not choices:
                         continue
-
-                # Flush remaining safe text
+                    choice = choices[0]
+                    if not isinstance(choice, dict):
+                        raise StreamProtocolError("agent_model_stream_choice_invalid")
+                    if choice.get("finish_reason") is not None:
+                        finish_reason = str(choice["finish_reason"])
+                    delta = choice.get("delta", {})
+                    if not isinstance(delta, dict):
+                        raise StreamProtocolError("agent_model_stream_delta_invalid")
+                    content = delta.get("content")
+                    if content is not None and not isinstance(content, str):
+                        raise StreamProtocolError("agent_model_stream_content_invalid")
+                    if content:
+                        raw_buffer += content
+                        safe = _get_safe_text(raw_buffer, strip_think=target.settings.llm_reasoning_split)
+                        if len(safe) > yielded_len:
+                            yield StreamEvent("text", safe[yielded_len:])
+                            yielded_len = len(safe)
+                    tool_calls = delta.get("tool_calls")
+                    if tool_calls is not None and not isinstance(tool_calls, list):
+                        raise StreamProtocolError("agent_model_stream_tool_calls_invalid")
+                    for tool_delta in tool_calls or []:
+                        if not isinstance(tool_delta, dict):
+                            raise StreamProtocolError("agent_model_stream_tool_call_invalid")
+                        index = tool_delta.get("index", 0)
+                        if not isinstance(index, int) or index < 0:
+                            raise StreamProtocolError("agent_model_stream_tool_index_invalid")
+                        accumulator = accumulators.setdefault(index, _ToolCallAccumulator())
+                        tool_id = tool_delta.get("id")
+                        function = tool_delta.get("function") or {}
+                        if not isinstance(function, dict):
+                            raise StreamProtocolError("agent_model_stream_tool_function_invalid")
+                        if tool_id:
+                            accumulator.id = str(tool_id)
+                        if function.get("name"):
+                            accumulator.name = str(function["name"])
+                        if accumulator.id and accumulator.name and not accumulator.started:
+                            accumulator.started = True
+                            yield StreamEvent("tool_call_start", {"id": accumulator.id, "name": accumulator.name})
+                        arguments = function.get("arguments", "")
+                        if not isinstance(arguments, str):
+                            raise StreamProtocolError("agent_model_stream_tool_arguments_invalid")
+                        if arguments:
+                            accumulator.arguments += arguments
+                            if accumulator.started:
+                                yield StreamEvent("tool_call_delta", {"id": accumulator.id, "delta": arguments})
                 if raw_buffer:
-                    safe = _get_safe_text(
-                        raw_buffer,
-                        strip_think=settings.llm_reasoning_split,
-                    )
+                    safe = _get_safe_text(raw_buffer, strip_think=target.settings.llm_reasoning_split)
                     if len(safe) > yielded_len:
-                        yield StreamEvent(type="text", data=safe[yielded_len:])
-        record_chat_completion_attempt(
-            target,
-            logical_call_id=logical_call_id,
-            retry_index=0,
-            request_hash_value=req_hash,
-            status_code=status_code,
-            elapsed_ms=int((time.monotonic() - started) * 1000),
-            usage={},
-            error=None,
-            generation_params=generation_params,
-        )
+                        yield StreamEvent("text", safe[yielded_len:])
+                if not saw_done and finish_reason is None:
+                    raise StreamProtocolError("agent_model_stream_missing_terminal")
+    except (GeneratorExit, asyncio.CancelledError) as exc:
+        try:
+            record_chat_completion_attempt(
+                target,
+                logical_call_id=call_id,
+                retry_index=0,
+                request_hash_value=req_hash,
+                status_code=status_code,
+                elapsed_ms=int((time.monotonic() - started) * 1000),
+                usage=usage,
+                error=exc,
+                generation_params=generation_params,
+            )
+        finally:
+            raise
     except AuditWriteFailed:
         raise
     except Exception as exc:
-        record_chat_completion_attempt(
-            target,
-            logical_call_id=logical_call_id,
-            retry_index=0,
-            request_hash_value=req_hash,
-            status_code=status_code,
-            elapsed_ms=int((time.monotonic() - started) * 1000),
-            usage={},
-            error=exc,
-            generation_params=generation_params,
-        )
-        raise
+        terminal_error = exc
 
-    # Emit tool_call_done for all accumulated tool calls
-    for acc in tc_accumulators.values():
-        if acc.id and acc.name:
-            try:
-                args_dict = json.loads(acc.arguments) if acc.arguments else {}
-            except json.JSONDecodeError:
-                args_dict = {"_raw": acc.arguments}
-            yield StreamEvent(
-                type="tool_call_done",
-                data={"id": acc.id, "name": acc.name, "args": args_dict},
-            )
+    if terminal_error is None and finish_reason in _CONTEXT_FINISH_REASONS:
+        terminal_error = StreamProtocolError(f"context length exceeded:{finish_reason}")
+    elif terminal_error is None and finish_reason not in {None, "stop", "tool_calls", "tool_use", "length"}:
+        terminal_error = StreamProtocolError(f"agent_model_stream_finish_reason_unknown:{finish_reason}")
+
+    completed_tool_calls: list[dict[str, Any]] = []
+    if terminal_error is None:
+        try:
+            for accumulator in accumulators.values():
+                if not accumulator.id or not accumulator.name:
+                    raise StreamProtocolError("agent_model_stream_incomplete_tool_call")
+                arguments = json.loads(accumulator.arguments) if accumulator.arguments else {}
+                if not isinstance(arguments, dict):
+                    raise StreamProtocolError("agent_model_stream_tool_arguments_not_object")
+                completed_tool_calls.append({"id": accumulator.id, "name": accumulator.name, "args": arguments})
+        except Exception as exc:
+            terminal_error = exc
+
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    audit_call_id = record_chat_completion_attempt(
+        target,
+        logical_call_id=call_id,
+        retry_index=0,
+        request_hash_value=req_hash,
+        status_code=status_code,
+        elapsed_ms=elapsed_ms,
+        usage=usage,
+        error=terminal_error if isinstance(terminal_error, Exception) else None,
+        generation_params=generation_params,
+    )
+
+    if terminal_error is None:
+        for tool_call in completed_tool_calls:
+            yield StreamEvent("tool_call_done", tool_call)
+
+    stop_reason, error_code = _stop_reason(finish_reason, terminal_error)
+    if emit_terminal_receipt:
+        if not audit_call_id:
+            raise AuditWriteFailed("agent runtime model audit receipt missing")
+        yield StreamEvent(
+            "terminal_receipt",
+            {
+                "logical_call_id": call_id,
+                "audit_call_id": audit_call_id,
+                "request_hash": req_hash,
+                "stop_reason": stop_reason,
+                "error_code": error_code,
+                "usage": usage,
+                "elapsed_ms": elapsed_ms,
+            },
+        )
+        return
+    if terminal_error is not None:
+        raise terminal_error
+
+
+async def stream_chat_completion_exact(
+    *,
+    messages: List[Dict[str, Any]],
+    task_name: str,
+    source_context: Dict[str, Any],
+    temperature: Optional[float] = None,
+    max_tokens: int = 2000,
+    tools: Optional[List[Dict[str, Any]]] = None,
+    logical_call_id: str | None = None,
+) -> AsyncGenerator[StreamEvent, None]:
+    target = resolve_exact_chat_completion_target(task_name=task_name, source_context=source_context)
+    async for event in stream_chat_completion_to_target(
+        target,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        tools=tools,
+        logical_call_id=logical_call_id,
+        emit_terminal_receipt=True,
+    ):
+        yield event
+
+
+async def stream_chat_completion(
+    messages: List[Dict[str, Any]],
+    model: Optional[str] = None,
+    temperature: Optional[float] = None,
+    max_tokens: int = 2000,
+    tools: Optional[List[Dict[str, Any]]] = None,
+    task_name: str = "chat",
+    source_context: Optional[Dict[str, Any]] = None,
+) -> AsyncGenerator[StreamEvent, None]:
+    settings = get_settings()
+    if settings.llm_mock_mode or not settings.llm_enabled:
+        for char in _MOCK_TEXT:
+            yield StreamEvent("text", char)
+            await asyncio.sleep(0.02)
+        return
+    target = resolve_chat_completion_target(
+        task_name=task_name,
+        model_override=model,
+        source_context=source_context,
+        settings=settings,
+    )
+    async for event in stream_chat_completion_to_target(
+        target,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        tools=tools,
+    ):
+        yield event
