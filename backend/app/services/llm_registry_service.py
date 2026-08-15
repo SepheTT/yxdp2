@@ -75,6 +75,9 @@ DEFAULT_AGENT_KB_V2_ROUTE_DESCRIPTION = "Default Agent KB answerability v2"
 DOCUMENT_VISUAL_STRUCTURE_TASK = "document_visual_structure_extract_v1"
 DOCUMENT_VISUAL_STRUCTURE_MODEL = DEFAULT_AGENT_KB_V2_MODEL
 DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION = "Document visual structure extraction"
+DOCUMENT_VISUAL_QA_TASK = "document_visual_page_qa_v1"
+DOCUMENT_VISUAL_QA_MODEL = DEFAULT_AGENT_KB_V2_MODEL
+DOCUMENT_VISUAL_QA_ROUTE_DESCRIPTION = "Document original-page visual Q&A"
 DOCUMENT_DISTILLATION_ROUTE = "document_distillation_extract"
 GENERAL_CAPABILITY_AUTHORING_ROUTE = "general_capability_authoring_v1"
 PROVIDER_DISCOVERY_MODEL_LIMIT = 200
@@ -677,12 +680,19 @@ def ensure_default_agent_kb_v2_task_route(conn) -> dict[str, Any]:
     return route_result
 
 
-def ensure_document_visual_structure_task_route(conn) -> dict[str, Any]:
-    """Bind the exact visual extraction route to the existing Qwen3.6-27B.
+def _ensure_document_visual_task_route(
+    conn,
+    *,
+    task_name: str,
+    model_name: str,
+    description: str,
+    error_prefix: str,
+) -> dict[str, Any]:
+    """Bind one exact document-vision task without changing chat routing.
 
     Qwen3.6-27B is natively multimodal, but legacy registry rows only declared
-    chat/reasoning.  This narrowly upgrades that exact model and creates the
-    fail-closed vision route without changing any chat or reasoning route.
+    chat/reasoning. This narrowly upgrades that exact model and creates one
+    fail-closed vision route.
     """
 
     targets = fetch_all(
@@ -696,21 +706,21 @@ def ensure_document_visual_structure_task_route(conn) -> dict[str, Any]:
           AND p.status = 'enabled'
         ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
         """,
-        (DOCUMENT_VISUAL_STRUCTURE_MODEL,),
+        (model_name,),
     )
     if not targets:
-        raise RuntimeError("document_visual_structure_model_unavailable")
+        raise RuntimeError(f"{error_prefix}_model_unavailable")
     if len(targets) != 1:
-        raise RuntimeError("document_visual_structure_model_ambiguous")
+        raise RuntimeError(f"{error_prefix}_model_ambiguous")
 
     target = targets[0]
     target_model_id = str(target.get("model_id") or "").strip()
     if not target_model_id:
-        raise RuntimeError("document_visual_structure_model_unavailable")
+        raise RuntimeError(f"{error_prefix}_model_unavailable")
     _assert_registry_model_allowed(
         conn,
         target_model_id,
-        where="ensure_document_visual_structure_task_route",
+        where=f"ensure_{error_prefix}_task_route",
     )
 
     existing = fetch_one(
@@ -720,22 +730,22 @@ def ensure_document_visual_structure_task_route(conn) -> dict[str, Any]:
         FROM llm_task_routing
         WHERE task_name = %s
         """,
-        (DOCUMENT_VISUAL_STRUCTURE_TASK,),
+        (task_name,),
     )
     if existing and (
         str(existing.get("model_id") or "") != target_model_id
         or str(existing.get("capability") or "") != "vision"
     ):
-        raise RuntimeError("document_visual_structure_route_conflict")
+        raise RuntimeError(f"{error_prefix}_route_conflict")
 
     capabilities = _capability_json(target.get("capabilities"))
     model_changed = "vision" not in capabilities
     route_changed = existing is None
     if not model_changed and not route_changed:
         return {
-            "task_name": DOCUMENT_VISUAL_STRUCTURE_TASK,
+            "task_name": task_name,
             "model_id": target_model_id,
-            "model_name": DOCUMENT_VISUAL_STRUCTURE_MODEL,
+            "model_name": model_name,
             "changed": False,
             "global_config_version": get_config_version(conn),
         }
@@ -753,20 +763,40 @@ def ensure_document_visual_structure_task_route(conn) -> dict[str, Any]:
     if route_changed:
         _upsert_task_route_without_version(
             conn,
-            task_name=DOCUMENT_VISUAL_STRUCTURE_TASK,
+            task_name=task_name,
             model_id=target_model_id,
             capability="vision",
-            description=DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION,
+            description=description,
         )
     version = _bump_config_version(conn)
     _after_config_write(conn, version)
     return {
-        "task_name": DOCUMENT_VISUAL_STRUCTURE_TASK,
+        "task_name": task_name,
         "model_id": target_model_id,
-        "model_name": DOCUMENT_VISUAL_STRUCTURE_MODEL,
+        "model_name": model_name,
         "changed": True,
         "global_config_version": version,
     }
+
+
+def ensure_document_visual_structure_task_route(conn) -> dict[str, Any]:
+    return _ensure_document_visual_task_route(
+        conn,
+        task_name=DOCUMENT_VISUAL_STRUCTURE_TASK,
+        model_name=DOCUMENT_VISUAL_STRUCTURE_MODEL,
+        description=DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION,
+        error_prefix="document_visual_structure",
+    )
+
+
+def ensure_document_visual_qa_task_route(conn) -> dict[str, Any]:
+    return _ensure_document_visual_task_route(
+        conn,
+        task_name=DOCUMENT_VISUAL_QA_TASK,
+        model_name=DOCUMENT_VISUAL_QA_MODEL,
+        description=DOCUMENT_VISUAL_QA_ROUTE_DESCRIPTION,
+        error_prefix="document_visual_qa",
+    )
 
 
 def seed_task_routing_from_code(conn, *, allow_single_bootstrap_fallback: bool = False) -> None:

@@ -782,21 +782,23 @@ class TestSessionAccessHelper(unittest.TestCase):
         from app.api.v1 import chat as chat_api
         from app.schemas.auth import CurrentUser
 
-        conn = MagicMock()
-        session = {"session_id": "s1", "user_id": "owner"}
         current_user = CurrentUser(user_id="admin-user", role="admin", display_name="Admin", auth_method="test")
-        source_key = "approved_" + "a" * 32
-        with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
-             patch.object(chat_api, "_require_session_access", return_value=session) as require_access, \
-             patch.object(chat_api, "_document_context", return_value={"run_id": "run-1"}), \
-             patch("app.services.document_distillation_lifecycle_service.validate_pinned_context"), \
-             patch.object(chat_api, "_document_run_dir", return_value=Path("/tmp/run-1")), \
-             patch.object(chat_api, "load_document_answer_source", return_value={"source_key": source_key}) as load_source:
-            result = chat_api.api_get_document_answer_source("s1", "m1", source_key, current_user)
-        require_access.assert_called_once_with(conn, "s1", user_id="admin-user", is_admin=True)
-        load_source.assert_called_once()
-        conn.rollback.assert_called_once()
-        self.assertEqual(result["source_key"], source_key)
+        for prefix in ("approved", "structure", "visual_page"):
+            with self.subTest(prefix=prefix):
+                conn = MagicMock()
+                session = {"session_id": "s1", "user_id": "owner"}
+                source_key = prefix + "_" + "a" * 32
+                with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+                     patch.object(chat_api, "_require_session_access", return_value=session) as require_access, \
+                     patch.object(chat_api, "_document_context", return_value={"run_id": "run-1"}), \
+                     patch("app.services.document_distillation_lifecycle_service.validate_pinned_context"), \
+                     patch.object(chat_api, "_document_run_dir", return_value=Path("/tmp/run-1")), \
+                     patch.object(chat_api, "load_document_answer_source", return_value={"source_key": source_key}) as load_source:
+                    result = chat_api.api_get_document_answer_source("s1", "m1", source_key, current_user)
+                require_access.assert_called_once_with(conn, "s1", user_id="admin-user", is_admin=True)
+                load_source.assert_called_once()
+                conn.rollback.assert_called_once()
+                self.assertEqual(result["source_key"], source_key)
 
 
 class TestSessionUploadDownload(unittest.TestCase):

@@ -4132,7 +4132,7 @@ def api_get_document_answer_source(
     source_key: str,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> dict[str, Any]:
-    if not re.fullmatch(r"(?:approved|raw|runtime)_[0-9a-f]{32}", source_key):
+    if not re.fullmatch(r"(?:approved|raw|runtime|structure|visual_page)_[0-9a-f]{32}", source_key):
         raise HTTPException(status_code=400, detail="document_source_key_invalid")
     with get_conn() as conn:
         session = _require_session_access(
