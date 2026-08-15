@@ -51,7 +51,9 @@ export declare class YxdpPythonToolGateway {
     private readonly options;
     readonly tools: AgentHarnessTool<object | undefined>[];
     private readonly now;
+    private testBoundaryHook;
     constructor(options: ToolGatewayOptions);
+    installTestBoundaryHook(hook: ((boundary: "receipt_parsed_before_persist") => Promise<void>) | undefined): void;
     reconcileEffectProbe(invocationId: string, identity: {
         run_id: string;
         attempt_id: string;

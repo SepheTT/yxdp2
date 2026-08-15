@@ -12,6 +12,15 @@ from app.services.agent_prepare_envelope_service import active_prepare_envelope_
 from app.services.llm_registry_service import GENERAL_CAPABILITY_AUTHORING_ROUTE
 
 
+_PHASE4_RECEIPT_TABLES = (
+    "domain_tool_invocations",
+    "domain_tool_receipts",
+    "domain_outbox",
+    "agent_effect_probes",
+    "completion_receipts",
+)
+
+
 def _readiness(*, check_continuity: bool) -> dict[str, Any]:
     settings = get_settings()
     blockers: list[str] = []
@@ -50,13 +59,7 @@ def _readiness(*, check_continuity: bool) -> dict[str, Any]:
                 if not (envelope_table or {}).get("table_name"):
                     blockers.append("agent_prepare_envelope_table_missing")
                 if bool(getattr(settings, "agent_runtime_test_only_effect_probe_enabled", False)):
-                    for table_name in (
-                        "domain_tool_invocations",
-                        "domain_tool_receipts",
-                        "domain_outbox",
-                        "agent_effect_probes",
-                        "completion_receipts",
-                    ):
+                    for table_name in _PHASE4_RECEIPT_TABLES:
                         table = fetch_one(
                             conn,
                             "SELECT to_regclass(%s) AS table_name",
@@ -140,3 +143,39 @@ def agent_runtime_recovery_readiness() -> dict[str, Any]:
     """
 
     return _readiness(check_continuity=False)
+
+
+def agent_runtime_receipt_recovery_readiness() -> dict[str, Any]:
+    """Effect-free readiness for reconciling already committed Phase-4 truth.
+
+    This path deliberately does not resolve a model route or require Grant and
+    prepare-envelope key continuity: receipt lookup and Completion verification
+    cannot create a model/tool effect and each endpoint still validates durable
+    ownership and fails closed.
+    """
+
+    settings = get_settings()
+    blockers: list[str] = []
+    if not settings.agent_runtime_enabled:
+        blockers.append("agent_runtime_disabled")
+    if not bool(getattr(settings, "agent_runtime_test_only_effect_probe_enabled", False)):
+        blockers.append("agent_effect_probe_test_only_disabled")
+    if not blockers:
+        try:
+            with get_conn() as conn:
+                for table_name in _PHASE4_RECEIPT_TABLES:
+                    table = fetch_one(
+                        conn,
+                        "SELECT to_regclass(%s) AS table_name",
+                        (table_name,),
+                    )
+                    if not (table or {}).get("table_name"):
+                        blockers.append(f"agent_phase4_table_missing:{table_name}")
+        except Exception:
+            blockers.append("agent_runtime_database_not_ready")
+    return {
+        "schema_version": "agent-runtime.v1",
+        "ready": not blockers,
+        "blockers": blockers,
+        "mode": "receipt_only",
+    }

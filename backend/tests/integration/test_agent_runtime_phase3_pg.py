@@ -866,6 +866,116 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
             0,
         )
 
+    def test_production_reconciler_owns_started_run_recovery_by_grant_state(self) -> None:
+        self._session()
+
+        def started_run(suffix: str, *, expires_at: datetime, controller_active: bool = False) -> dict:
+            grant = issue_grant(
+                self.conn,
+                subject_user_id="user-1",
+                department_id="department-1",
+                allowed_tools=["authoring.draft.get"],
+                resource_scope={"resource_kind": "authoring_draft", "resource_ids": ["draft-1"]},
+                max_effect="read",
+                expires_at=expires_at,
+                now=self.now,
+                derivation_key=self.key,
+            )
+            body = {
+                "run_id": f"run-recovery-{suffix}",
+                "session_id": "session-1",
+                "initial_messages": [{"role": "user", "content": "safe recovery fixture", "timestamp": 1}],
+                "initial_grant_id": grant["grant_id"],
+                "prepare_request_id": f"prepare-recovery-{suffix}",
+            }
+            binding = create_run_binding(
+                self.conn,
+                body=body,
+                initial_grant_id=grant["grant_id"],
+                owner_id=f"owner-{suffix}",
+                lease_expires_at=self.now + timedelta(seconds=30),
+            )
+            active = activate_run_binding(
+                self.conn,
+                binding=binding,
+                lookup={
+                    "run_id": body["run_id"],
+                    "session_id": "session-1",
+                    "prepare_request_id": body["prepare_request_id"],
+                    "prepare_request_hash": binding["prepare_request_hash"],
+                    "initial_grant_id": grant["grant_id"],
+                    "operation_id": f"operation-{suffix}",
+                    "attempt_id": f"attempt-{suffix}",
+                },
+                owner_id=f"owner-{suffix}",
+                now=self.now,
+            )
+            self.conn.execute(
+                "UPDATE agent_run_bindings SET started_at = %s WHERE run_id = %s",
+                (self.now, active["run_id"]),
+            )
+            return {**active, "grant": grant, "controller_active": controller_active}
+
+        active = started_run("active", expires_at=self.now + timedelta(minutes=10))
+        expired = started_run("expired", expires_at=self.now + timedelta(seconds=1))
+        revoked = started_run("revoked", expires_at=self.now + timedelta(minutes=10))
+        healthy = started_run("healthy", expires_at=self.now + timedelta(minutes=10), controller_active=True)
+        self.conn.execute(
+            "UPDATE capability_grants SET revoked_at = %s WHERE grant_id = %s",
+            (self.now + timedelta(seconds=1), revoked["grant"]["grant_id"]),
+        )
+        self.conn.commit()
+
+        class _RecoveryNode:
+            calls: list[dict] = []
+
+            def lookup_run(inner, run_id):
+                source = {
+                    active["run_id"]: active,
+                    expired["run_id"]: expired,
+                    revoked["run_id"]: revoked,
+                    healthy["run_id"]: healthy,
+                }[run_id]
+                return {
+                    "run_id": run_id,
+                    "engine_state": "running",
+                    "controller_active": source["controller_active"],
+                }
+
+            def start_run(inner, **kwargs):
+                inner.calls.append(kwargs)
+                state = "waiting_authorization" if kwargs["reconciliation_mode"] == "authorization_denied" else "running"
+                return {"run_id": kwargs["run_id"], "engine_state": state}
+
+        node = _RecoveryNode()
+        settings = SimpleNamespace(
+            agent_runtime_provisioning_timeout_ms=30_000,
+            agent_runtime_start_timeout_ms=30_000,
+            agent_runtime_grant_derivation_key=self.key,
+        )
+        with patch("app.services.agent_session_binding_service.get_conn", self._get_conn), patch(
+            "app.services.agent_session_binding_service.get_settings", return_value=settings
+        ), patch("app.services.agent_capability_grant_service.get_settings", return_value=settings):
+            counts = reconcile_once(node=node, now=self.now + timedelta(seconds=2))
+
+        calls = {call["run_id"]: call for call in node.calls}
+        self.assertEqual(set(calls), {active["run_id"], expired["run_id"], revoked["run_id"]})
+        self.assertEqual(calls[active["run_id"]]["reconciliation_mode"], "authorized")
+        self.assertTrue(calls[active["run_id"]]["grant_token"])
+        self.assertEqual(calls[expired["run_id"]]["reconciliation_mode"], "receipt_only")
+        self.assertEqual(calls[expired["run_id"]]["grant_token"], "")
+        self.assertEqual(calls[revoked["run_id"]]["reconciliation_mode"], "authorization_denied")
+        self.assertEqual(calls[revoked["run_id"]]["grant_token"], "")
+        self.assertEqual(counts["runs_resumed"], 1)
+        self.assertEqual(counts["runs_receipt_reconciled"], 1)
+        self.assertEqual(counts["runs_waiting_authorization"], 1)
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS count FROM agent_run_bindings WHERE start_owner_id IS NOT NULL"
+            ).fetchone()["count"],
+            0,
+        )
+
     def test_route_binding_ignores_global_version_churn_and_requires_explicit_rebind_for_drift(self) -> None:
         self._session()
         stable_identity = {

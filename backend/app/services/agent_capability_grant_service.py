@@ -344,6 +344,58 @@ def get_grant_parameters(conn, *, grant_id: str) -> dict[str, Any]:
     }
 
 
+def get_reconciliation_grant_state(
+    conn,
+    *,
+    run_id: str,
+    attempt_id: str,
+    initial_grant_id: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Classify a failed resume rotation without deriving or returning a token."""
+
+    row = fetch_one(
+        conn,
+        """
+        WITH RECURSIVE grant_lineage AS (
+          SELECT root.*, 0 AS depth
+          FROM capability_grants root
+          WHERE root.grant_id = %s
+          UNION ALL
+          SELECT child.*, parent.depth + 1
+          FROM capability_grants child
+          JOIN grant_lineage parent ON child.parent_grant_id = parent.grant_id
+        ), classified AS (
+          SELECT grant_lineage.*,
+                 bool_or(revoked_at IS NOT NULL) OVER () AS lineage_revoked
+          FROM grant_lineage
+        )
+        SELECT classified.*, run.state AS run_state, session.state AS session_state
+        FROM classified
+        JOIN agent_run_bindings run
+          ON run.run_id = %s AND run.attempt_id = %s AND run.initial_grant_id = %s
+        JOIN agent_session_bindings session ON session.session_id = run.session_id
+        ORDER BY classified.depth DESC
+        LIMIT 1
+        """,
+        (initial_grant_id, run_id, attempt_id, initial_grant_id),
+    )
+    if row is None:
+        raise AgentGrantError("agent_resume_authorization_denied")
+    expired = _utc(row["expires_at"]) <= _utc(now)
+    receipt_only = (
+        expired
+        and not bool(row.get("lineage_revoked"))
+        and row.get("run_state") == "active"
+        and row.get("session_state") == "active"
+    )
+    return {
+        "grant_id": str(row["grant_id"]),
+        "expires_at": _iso(row["expires_at"]),
+        "reconciliation_mode": "receipt_only" if receipt_only else "authorization_denied",
+    }
+
+
 def rotate_resume_grant(
     conn,
     *,

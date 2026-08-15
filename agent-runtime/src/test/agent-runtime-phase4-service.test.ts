@@ -37,7 +37,11 @@ test("Phase 4 service reaches product success only through tool and qualified co
       assert.equal(request.headers.authorization, `Bearer ${serviceToken}`);
       if (
         request.method === "GET" &&
-        (request.url === "/internal/agent-runtime/v1/recovery-ready" || request.url === "/internal/agent-runtime/v1/ready")
+        [
+          "/internal/agent-runtime/v1/recovery-ready",
+          "/internal/agent-runtime/v1/receipt-recovery-ready",
+          "/internal/agent-runtime/v1/ready",
+        ].includes(request.url ?? "")
       ) {
         json(response, { ready: true });
         return;

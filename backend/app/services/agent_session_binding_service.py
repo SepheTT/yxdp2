@@ -12,6 +12,7 @@ from app.core.database import execute, fetch_all, fetch_one, get_conn
 from app.services.agent_capability_grant_service import (
     AgentGrantError,
     get_grant_parameters,
+    get_reconciliation_grant_state,
     issue_grant,
     rederive_active_grant_token,
     rotate_resume_grant,
@@ -695,7 +696,17 @@ def reconcile_once(
 
     settings = get_settings()
     current = _now(now)
-    counts = {"sessions_activated": 0, "runs_activated": 0, "runs_reprepared": 0, "runs_started": 0, "failed": 0, "deferred": 0}
+    counts = {
+        "sessions_activated": 0,
+        "runs_activated": 0,
+        "runs_reprepared": 0,
+        "runs_started": 0,
+        "runs_resumed": 0,
+        "runs_receipt_reconciled": 0,
+        "runs_waiting_authorization": 0,
+        "failed": 0,
+        "deferred": 0,
+    }
     with get_conn() as conn:
         sessions = fetch_all(
             conn,
@@ -708,8 +719,9 @@ def reconcile_once(
             SELECT * FROM agent_run_bindings
             WHERE (state = 'provisioning' AND provisioning_lease_expires_at < %s)
                OR (state = 'active' AND started_at IS NULL AND (start_lease_expires_at IS NULL OR start_lease_expires_at < %s))
+               OR (state = 'active' AND started_at IS NOT NULL AND (start_lease_expires_at IS NULL OR start_lease_expires_at < %s))
             """,
-            (current, current),
+            (current, current, current),
         )
     for binding in sessions:
         try:
@@ -844,9 +856,93 @@ def reconcile_once(
                 conn.commit()
             binding = active
             counts["runs_activated"] += 1
-        if binding.get("state") != "active" or binding.get("started_at") is not None:
+        if binding.get("state") != "active":
             continue
         engine_state = str(lookup.get("engine_state") or "")
+        if binding.get("started_at") is not None:
+            if engine_state in {"terminal", "waiting_authorization", "suspended_manual"}:
+                continue
+            if lookup.get("controller_active") is True:
+                continue
+            recovery_owner = f"reconcile_resume_{uuid.uuid4().hex}"
+            with get_conn() as conn:
+                claimed = fetch_one(
+                    conn,
+                    """
+                    UPDATE agent_run_bindings
+                    SET start_owner_id = %s, start_lease_expires_at = %s
+                    WHERE run_id = %s AND state = 'active' AND started_at IS NOT NULL
+                      AND (start_owner_id IS NULL OR start_lease_expires_at < %s)
+                    RETURNING run_id
+                    """,
+                    (
+                        recovery_owner,
+                        current + timedelta(milliseconds=settings.agent_runtime_start_timeout_ms),
+                        binding["run_id"],
+                        current,
+                    ),
+                )
+                conn.commit()
+            if claimed is None:
+                counts["deferred"] += 1
+                continue
+            parent_id = str(binding["initial_grant_id"])
+            reconciliation_mode = "authorized"
+            try:
+                with get_conn() as conn:
+                    try:
+                        resume_grant = rotate_resume_grant(
+                            conn,
+                            run_id=str(binding["run_id"]),
+                            attempt_id=str(binding["attempt_id"]),
+                            parent_grant_id=parent_id,
+                            requested_resume_id=resume_request_id(
+                                str(binding["run_id"]),
+                                str(binding["attempt_id"]),
+                                parent_id,
+                            ),
+                            now=current,
+                        )
+                    except AgentGrantError:
+                        resume_grant = get_reconciliation_grant_state(
+                            conn,
+                            run_id=str(binding["run_id"]),
+                            attempt_id=str(binding["attempt_id"]),
+                            initial_grant_id=parent_id,
+                            now=current,
+                        )
+                        reconciliation_mode = str(resume_grant["reconciliation_mode"])
+                    conn.commit()
+                resumed = node.start_run(
+                    run_id=str(binding["run_id"]),
+                    attempt_id=str(binding["attempt_id"]),
+                    grant_id=str(resume_grant["grant_id"]),
+                    grant_token=str(resume_grant.get("grant_token") or ""),
+                    grant_expires_at=str(resume_grant["expires_at"]),
+                    resume=True,
+                    reconciliation_mode=reconciliation_mode,
+                )
+            except (AgentGrantError, AgentRuntimeNodeError):
+                counts["deferred"] += 1
+                continue
+            with get_conn() as conn:
+                execute(
+                    conn,
+                    """
+                    UPDATE agent_run_bindings
+                    SET start_owner_id = NULL, start_lease_expires_at = NULL
+                    WHERE run_id = %s AND state = 'active' AND start_owner_id = %s
+                    """,
+                    (binding["run_id"], recovery_owner),
+                )
+                conn.commit()
+            if reconciliation_mode == "receipt_only":
+                counts["runs_receipt_reconciled"] += 1
+            elif reconciliation_mode == "authorization_denied" or str(resumed.get("engine_state") or "") == "waiting_authorization":
+                counts["runs_waiting_authorization"] += 1
+            else:
+                counts["runs_resumed"] += 1
+            continue
         if engine_state != "prepared":
             with get_conn() as conn:
                 execute(conn, "UPDATE agent_run_bindings SET started_at = COALESCE(started_at, %s) WHERE run_id = %s AND state = 'active'", (current, binding["run_id"]))

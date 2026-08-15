@@ -94,6 +94,7 @@ export class YxdpPythonToolGateway {
     options;
     tools;
     now;
+    testBoundaryHook;
     constructor(options) {
         this.options = options;
         if (options.baseUrl.length === 0 || options.serviceToken.length < 32) {
@@ -101,6 +102,9 @@ export class YxdpPythonToolGateway {
         }
         this.now = options.now ?? Date.now;
         this.tools = [this.effectProbeTool()];
+    }
+    installTestBoundaryHook(hook) {
+        this.testBoundaryHook = hook;
     }
     async reconcileEffectProbe(invocationId, identity) {
         const toolReceipt = await this.lookupReceipt(invocationId, identity);
@@ -210,6 +214,7 @@ export class YxdpPythonToolGateway {
                 if (toolReceipt.invocation_id !== invocation.invocationId || toolReceipt.args_hash !== request.args_hash) {
                     throw new Error("agent_tool_receipt_identity_mismatch");
                 }
+                await this.testBoundaryHook?.("receipt_parsed_before_persist");
                 await this.persistToolReceiptFact(toolReceipt, {
                     run_id: authorization.runId,
                     attempt_id: authorization.attemptId,

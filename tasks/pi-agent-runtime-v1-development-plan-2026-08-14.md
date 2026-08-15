@@ -1604,11 +1604,11 @@ tasks/pi-agent-runtime-v1-validation-YYYY-MM-DD.md
 | Phase 0A | 已完成 | Storage/manual hook/custom provider/PostgreSQL/R4/consumer clean path 已 PASS |
 | Phase 1 | 已完成 | Slice 1/2、R1、Memory/PG conformance、direct-consumer/old-path clean 切换均已关闭 |
 | Phase 2 | 已完成 | R2-R7、manual-drive adapter、不可变 `.4` 制品、离线安装与 closure-only Gate 均已关闭 |
-| Phase 3 | 6-10 工作日 | Session/Run binding、Grant 恢复、Registry/audit/usage/stopReason/cancel 是否闭环 |
-| Phase 4 | 3-6 工作日 | test-only resource、17 个 crash prefix、Receipt/Completion/cancelled committed-effect 对账是否成立 |
+| Phase 3 | 已完成 | Session/Run binding、Grant 恢复、Registry/audit/usage/stopReason/cancel 已闭环并获 closure `APPROVE` |
+| Phase 4 | 已实现，closure 中 | test-only resource、17 个 crash prefix、Receipt/Completion/cancelled committed-effect 已实现并完成首轮阻断修复，等待最终 closure-only 判定 |
 | Phase 5 | 5-10 工作日 | Authoring 治理平价与真实副作用是否通过 |
 
-Phase 1/2 已完成，不再计入剩余风险区间。Phase 3-5 仍须逐阶段重新取证、授权和估算；每个 Phase Gate 未通过时不预支下一阶段工作。
+Phase 1-3 已完成，不再计入剩余风险区间。Phase 4 已获用户授权并完成实现与首轮 closure 阻断修复；最终 closure Gate 未通过前不预支 Phase 5。Phase 5 仍须重新取证、授权和估算。
 
 ## 19. 执行授权边界
 
@@ -1621,4 +1621,4 @@ Phase 1/2 已完成，不再计入剩余风险区间。Phase 3-5 仍须逐阶段
 - 删除旧代码/旧表/旧数据
 - 切换 Default Agent/Chat/Clinical 产品入口
 
-Phase 0-3 已完成并停在本地隔离分支；Phase 3 最终 closure 为 `APPROVE`。下一次授权请求是 **Phase 4：Tool/Receipt 与内部事务探针**；必须在重新取证当前代码、数据库与运行态后，显式确认 Phase 4 的生产文件和 migration 范围。当前授权仍不包含 Phase 4/5、push/PR/merge/release/deploy、切换产品入口或删除旧代码。任何超出本文件范围的基础设施、协议或产品迁移必须先解释必要性、成本和验收变化并获得确认。
+Phase 0-3 已完成；Phase 3 最终 closure 为 `APPROVE`。用户已授权 **Phase 4：Tool/Receipt 与内部事务探针**，当前实现位于本地隔离分支并等待最终 closure-only 判定。当前授权不包含 Phase 5、push/PR/merge/release/deploy、切换产品入口或删除旧代码。任何超出本文件范围的基础设施、协议或产品迁移必须先解释必要性、成本和验收变化并获得确认。

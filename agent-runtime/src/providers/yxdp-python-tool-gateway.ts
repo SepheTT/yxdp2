@@ -156,6 +156,7 @@ async function responseJson(response: Response): Promise<unknown> {
 export class YxdpPythonToolGateway {
   readonly tools: AgentHarnessTool<object | undefined>[];
   private readonly now: () => number;
+  private testBoundaryHook: ((boundary: "receipt_parsed_before_persist") => Promise<void>) | undefined;
 
   constructor(private readonly options: ToolGatewayOptions) {
     if (options.baseUrl.length === 0 || options.serviceToken.length < 32) {
@@ -163,6 +164,12 @@ export class YxdpPythonToolGateway {
     }
     this.now = options.now ?? Date.now;
     this.tools = [this.effectProbeTool()];
+  }
+
+  installTestBoundaryHook(
+    hook: ((boundary: "receipt_parsed_before_persist") => Promise<void>) | undefined,
+  ): void {
+    this.testBoundaryHook = hook;
   }
 
   async reconcileEffectProbe(
@@ -281,6 +288,7 @@ export class YxdpPythonToolGateway {
         if (toolReceipt.invocation_id !== invocation.invocationId || toolReceipt.args_hash !== request.args_hash) {
           throw new Error("agent_tool_receipt_identity_mismatch");
         }
+        await this.testBoundaryHook?.("receipt_parsed_before_persist");
         await this.persistToolReceiptFact(toolReceipt, {
           run_id: authorization.runId,
           attempt_id: authorization.attemptId,

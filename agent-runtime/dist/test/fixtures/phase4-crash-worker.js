@@ -14,6 +14,7 @@ const runId = required("PHASE4_RUN_ID");
 const grantId = required("PHASE4_GRANT_ID");
 const grantToken = process.env.PHASE4_GRANT_TOKEN ?? "";
 const grantExpiresAt = required("PHASE4_GRANT_EXPIRES_AT");
+const scenario = process.env.PHASE4_SCENARIO ?? "";
 const config = {
     enabled: true,
     host: "127.0.0.1",
@@ -51,7 +52,7 @@ if (mode === "seed") {
 }
 else if (mode === "resume") {
     const prepared = preparedFromEnvironment();
-    const started = await service.start(runId, prepared.attempt_id, grantId, grantToken, grantExpiresAt, true);
+    const started = await service.start(runId, prepared.attempt_id, grantId, grantToken, grantExpiresAt, true, grantToken.length === 0 ? "receipt_only" : "authorized");
     output({ event: "resume_started", started });
     let lookup = await service.lookupRun(runId);
     for (let attempt = 0; attempt < 1_000; attempt++) {
@@ -69,9 +70,64 @@ else if (mode === "service") {
     output({ event: "service_started", started });
     await hold();
 }
+else if (mode === "cancel") {
+    const prepared = preparedFromEnvironment();
+    const runtime = await service.ensureSession(sessionId, false);
+    runtime.adapter.attachPrepared(prepared);
+    const harness = runtime.adapter.harness;
+    const session = runtime.adapter.session;
+    const storage = harness.sessionStorage;
+    const originalMutate = storage.mutate.bind(storage);
+    let boundaryReached = false;
+    let releaseBoundary;
+    const boundaryRelease = new Promise((resolve) => {
+        releaseBoundary = resolve;
+    });
+    storage.mutate = async (lane, transaction) => {
+        const result = await originalMutate(lane, transaction);
+        if (!boundaryReached) {
+            const register = await session.getRegister("op.state", prepared.operation_id);
+            const state = register?.value;
+            if (state?.control?.status === "cancel_requested") {
+                boundaryReached = true;
+                output({ event: "cancel_committed_before_signal" });
+                await boundaryRelease;
+            }
+        }
+        return result;
+    };
+    process.on("message", (message) => {
+        if (message === "abort") {
+            void harness.requestAbort(prepared.operation_id).then(async (result) => {
+                output({ event: "abort_requested", result });
+                let lookup = await service.lookupRun(runId);
+                for (let attempt = 0; attempt < 1_000 && lookup.engine_state !== "terminal"; attempt++) {
+                    await new Promise((resolve) => setTimeout(resolve, 5));
+                    lookup = await service.lookupRun(runId);
+                }
+                output({ event: "cancel_result", lookup });
+                await service.close();
+                process.exit(0);
+            });
+        }
+        else if (message === "release_abort_boundary") {
+            releaseBoundary?.();
+            releaseBoundary = undefined;
+        }
+    });
+    const started = await service.start(runId, prepared.attempt_id, grantId, grantToken, grantExpiresAt, false);
+    output({ event: "cancel_started", started });
+    await hold();
+}
 else {
     const prepared = preparedFromEnvironment();
     const runtime = await service.ensureSession(sessionId, false);
+    if (scenario === "7") {
+        runtime.toolGateway?.installTestBoundaryHook(async (boundary) => {
+            output({ event: boundary });
+            await hold();
+        });
+    }
     runtime.adapter.attachPrepared(prepared);
     runtime.authorization.current = {
         runId,

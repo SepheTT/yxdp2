@@ -40,6 +40,14 @@ function header(request, name) {
         throw new Error(`agent_runtime_${name.replaceAll("-", "_")}_required`);
     return value;
 }
+function optionalHeader(request, name) {
+    const value = request.headers[name];
+    if (value === undefined)
+        return undefined;
+    if (typeof value !== "string" || value.length === 0)
+        throw new Error(`agent_runtime_${name.replaceAll("-", "_")}_invalid`);
+    return value;
+}
 function requireExactKeys(value, expected, code) {
     const actual = Object.keys(value).sort();
     const sorted = [...expected].sort();
@@ -107,7 +115,11 @@ async function handle(request, response) {
         if (request.method === "POST" && startMatch?.[1] !== undefined && startMatch[2] !== undefined) {
             const input = await body(request);
             requireExactKeys(input, ["attempt_id", "grant_id", "grant_token"], "agent_runtime_start_schema_invalid");
-            json(response, 200, await runtime.start(decodeURIComponent(startMatch[1]), String(input.attempt_id ?? ""), String(input.grant_id ?? ""), String(input.grant_token ?? ""), header(request, "x-agent-grant-expires-at"), startMatch[2] === "resume"));
+            const requestedMode = optionalHeader(request, "x-agent-reconciliation-mode") ?? "authorized";
+            if (!["authorized", "receipt_only", "authorization_denied"].includes(requestedMode)) {
+                throw new Error("agent_runtime_reconciliation_mode_invalid");
+            }
+            json(response, 200, await runtime.start(decodeURIComponent(startMatch[1]), String(input.attempt_id ?? ""), String(input.grant_id ?? ""), String(input.grant_token ?? ""), header(request, "x-agent-grant-expires-at"), startMatch[2] === "resume", requestedMode));
             return;
         }
         const cancelMatch = /^\/internal\/v1\/runs\/([^/]+)\/cancel$/.exec(url.pathname);

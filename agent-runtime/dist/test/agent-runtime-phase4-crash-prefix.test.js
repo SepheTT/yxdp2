@@ -10,6 +10,9 @@ const PG_DSN = process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ??
 const serviceToken = "python-service-token-at-least-32-characters";
 const grantToken = "B".repeat(43);
 const workerPath = fileURLToPath(new URL("./fixtures/phase4-crash-worker.js", import.meta.url));
+function isoWithMicroseconds(value) {
+    return new Date(value).toISOString().replace(/(\.\d{3})Z$/, "$1000Z");
+}
 class Signal {
     promise;
     resolveValue;
@@ -96,6 +99,7 @@ async function gatewayFixture(scenario, probeId) {
     let invocationRequests = 0;
     const invocations = new Map();
     const completions = new Map();
+    const readinessPaths = [];
     const modelReceived = new Signal();
     const invocationReceived = new Signal();
     const businessCommitted = new Signal();
@@ -154,7 +158,16 @@ async function gatewayFixture(scenario, probeId) {
         void (async () => {
             assert.equal(request.headers.authorization, `Bearer ${serviceToken}`);
             if (request.method === "GET" &&
-                (request.url === "/internal/agent-runtime/v1/recovery-ready" || request.url === "/internal/agent-runtime/v1/ready")) {
+                [
+                    "/internal/agent-runtime/v1/recovery-ready",
+                    "/internal/agent-runtime/v1/receipt-recovery-ready",
+                    "/internal/agent-runtime/v1/ready",
+                ].includes(request.url ?? "")) {
+                readinessPaths.push(request.url ?? "");
+                if (recovery && scenario === "12" && request.url === "/internal/agent-runtime/v1/ready") {
+                    json(response, { ready: false, blockers: ["agent_runtime_exact_route_not_ready"] }, 503);
+                    return;
+                }
                 json(response, { ready: true });
                 return;
             }
@@ -255,6 +268,7 @@ async function gatewayFixture(scenario, probeId) {
             invocationRequests,
             invocationIds: [...invocations.keys()],
             completionIds: [...completions.keys()],
+            readinessPaths: [...readinessPaths],
         }),
     };
 }
@@ -263,6 +277,77 @@ async function killAndExpire(child, pool, schema) {
     const exited = await timeout(child.exit, "sigkill");
     assert.equal(exited.signal, "SIGKILL", exited.stderr);
     await pool.query(`UPDATE "${schema}".agent_writer_leases SET expires_at = clock_timestamp() - interval '1 second'`);
+}
+async function cancellationSnapshot(pool, schema, lookup, evidence) {
+    const database = await pool.query(`
+    SELECT
+      (SELECT payload->'data' FROM "${schema}".agent_entries
+        WHERE custom_type = 'yxdp.run-terminal.v1' ORDER BY seq DESC LIMIT 1) AS terminal
+  `);
+    const terminal = database.rows[0]?.terminal;
+    return {
+        terminalOutcome: String(lookup.terminal_outcome),
+        cancelledWithCommittedEffect: terminal.cancelled_with_committed_effect === true,
+        committedReceiptCount: Array.isArray(terminal.committed_tool_receipt_refs)
+            ? terminal.committed_tool_receipt_refs.length
+            : -1,
+        businessRefCount: Array.isArray(terminal.business_refs) ? terminal.business_refs.length : -1,
+        effectCount: evidence.effectCount,
+        invocationRequests: evidence.invocationRequests,
+    };
+}
+async function uninterruptedCancellationOracle(pool, scenario) {
+    const probeId = randomUUID();
+    const suffix = randomUUID().replaceAll("-", "");
+    const schema = `agent_phase4_cancel_oracle_${suffix}`;
+    const sessionId = `session-oracle-${suffix}`;
+    const runId = `run-oracle-${suffix}`;
+    const grantId = `grant-oracle-${suffix}`;
+    const gateway = await gatewayFixture(scenario, probeId);
+    const environment = {
+        PHASE4_SESSION_ID: sessionId,
+        PHASE4_RUN_ID: runId,
+        PHASE4_GRANT_ID: grantId,
+        PHASE4_GRANT_TOKEN: grantToken,
+        PHASE4_GRANT_EXPIRES_AT: isoWithMicroseconds(Date.now() + 24 * 60 * 60 * 1_000),
+        PHASE4_GATEWAY_URL: gateway.url,
+        PHASE4_PYTHON_SERVICE_TOKEN: serviceToken,
+        PHASE4_PG_DSN: PG_DSN,
+        PHASE4_PG_SCHEMA: schema,
+        PHASE4_PROBE_ID: probeId,
+        PHASE4_SCENARIO: scenario,
+    };
+    let child;
+    try {
+        const seed = launch("seed", environment);
+        const preparedLine = await seed.next((value) => value.event === "prepared", `oracle-seed-${scenario}`);
+        const seeded = await timeout(seed.exit, `oracle-seed-exit-${scenario}`);
+        assert.equal(seeded.code, 0, seeded.stderr);
+        child = launch("cancel", {
+            ...environment,
+            PHASE4_PREPARED: JSON.stringify(preparedLine.prepared),
+        });
+        await child.next((value) => value.event === "cancel_started", `oracle-start-${scenario}`);
+        if (scenario === "10A")
+            await timeout(gateway.modelReceived.promise, "oracle-model-10A");
+        else
+            await timeout(gateway.businessCommitted.promise, "oracle-business-10B");
+        child.child.send?.("abort");
+        await child.next((value) => value.event === "cancel_committed_before_signal", `oracle-cancel-boundary-${scenario}`);
+        child.child.send?.("release_abort_boundary");
+        const result = await child.next((value) => value.event === "cancel_result", `oracle-result-${scenario}`);
+        const exited = await timeout(child.exit, `oracle-exit-${scenario}`);
+        assert.equal(exited.code, 0, exited.stderr);
+        const lookup = result.lookup;
+        assert.equal(lookup.engine_state, "terminal", JSON.stringify(lookup));
+        return cancellationSnapshot(pool, schema, lookup, gateway.evidence());
+    }
+    finally {
+        if (child?.child.exitCode === null && child.child.signalCode === null)
+            child.child.kill("SIGKILL");
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+        await gateway.close();
+    }
 }
 test("Phase 4 hard-crash prefixes preserve one effect and receipt-qualified terminal semantics", async (context) => {
     const selected = process.env.PHASE4_CRASH_SCENARIO;
@@ -279,18 +364,25 @@ test("Phase 4 hard-crash prefixes preserve one effect and receipt-qualified term
                 const sessionId = `session-${suffix}`;
                 const runId = `run-${suffix}`;
                 const grantId = `grant-${suffix}`;
+                const cancelOracle = scenario === "10A" || scenario === "10B"
+                    ? await uninterruptedCancellationOracle(pool, scenario)
+                    : undefined;
                 const gateway = await gatewayFixture(scenario, probeId);
+                const grantExpiresAt = isoWithMicroseconds(Date.now() + (scenario === "12" ? -60_000 : 24 * 60 * 60 * 1_000));
+                if (scenario === "12")
+                    assert.ok(Date.parse(grantExpiresAt) < Date.now());
                 const baseEnvironment = {
                     PHASE4_SESSION_ID: sessionId,
                     PHASE4_RUN_ID: runId,
                     PHASE4_GRANT_ID: grantId,
                     PHASE4_GRANT_TOKEN: grantToken,
-                    PHASE4_GRANT_EXPIRES_AT: "2026-08-16T03:02:03.004000Z",
+                    PHASE4_GRANT_EXPIRES_AT: grantExpiresAt,
                     PHASE4_GATEWAY_URL: gateway.url,
                     PHASE4_PYTHON_SERVICE_TOKEN: serviceToken,
                     PHASE4_PG_DSN: PG_DSN,
                     PHASE4_PG_SCHEMA: schema,
                     PHASE4_PROBE_ID: probeId,
+                    PHASE4_SCENARIO: scenario,
                 };
                 try {
                     const seed = launch("seed", baseEnvironment);
@@ -305,7 +397,9 @@ test("Phase 4 hard-crash prefixes preserve one effect and receipt-qualified term
                             ? "position4"
                             : scenario === "9B"
                                 ? "service"
-                                : "step";
+                                : scenario === "10A" || scenario === "10B"
+                                    ? "cancel"
+                                    : "step";
                     const crashing = launch(mode, environment);
                     if (scenario === "2" || scenario === "11") {
                         await crashing.next((value) => value.event === "activated", "position2");
@@ -323,7 +417,7 @@ test("Phase 4 hard-crash prefixes preserve one effect and receipt-qualified term
                         await timeout(gateway.businessCommitted.promise, `business-${scenario}`);
                     }
                     else if (scenario === "7") {
-                        await timeout(gateway.toolResponseSent.promise, "position7");
+                        await crashing.next((value) => value.event === "receipt_parsed_before_persist", "position7-receipt-parsed");
                     }
                     else if (scenario === "8") {
                         await timeout(gateway.completionRequested.promise, "position8");
@@ -368,7 +462,7 @@ test("Phase 4 hard-crash prefixes preserve one effect and receipt-qualified term
                     }
                     if (scenario === "10A" || scenario === "10B") {
                         crashing.child.send?.("abort");
-                        await crashing.next((value) => value.event === "abort_requested", `abort-${scenario}`);
+                        await crashing.next((value) => value.event === "cancel_committed_before_signal", `cancel-boundary-${scenario}`);
                     }
                     if (scenario === "11") {
                         assert.equal(crashing.child.kill("SIGSTOP"), true);
@@ -410,6 +504,9 @@ test("Phase 4 hard-crash prefixes preserve one effect and receipt-qualified term
                     if (scenario === "10B" || scenario === "12") {
                         assert.equal(evidence.invocationRequests, 1, JSON.stringify(evidence));
                     }
+                    if (scenario === "12") {
+                        assert.ok(evidence.readinessPaths.includes("/internal/agent-runtime/v1/receipt-recovery-ready"), JSON.stringify(evidence));
+                    }
                     const database = await pool.query(`
             SELECT
               (SELECT count(*) FROM "${schema}".agent_entries WHERE custom_type = 'yxdp.run-terminal.v1') AS terminal_entries,
@@ -434,6 +531,10 @@ test("Phase 4 hard-crash prefixes preserve one effect and receipt-qualified term
                     if (scenario === "10A") {
                         assert.equal(terminal.cancelled_with_committed_effect, false);
                         assert.deepEqual(terminal.committed_tool_receipt_refs, []);
+                    }
+                    if (cancelOracle !== undefined) {
+                        const recoveredSnapshot = await cancellationSnapshot(pool, schema, lookup, evidence);
+                        assert.deepEqual(recoveredSnapshot, cancelOracle);
                     }
                 }
                 finally {

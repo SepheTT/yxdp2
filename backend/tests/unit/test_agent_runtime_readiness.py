@@ -7,8 +7,14 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from app.api.internal.agent_runtime import _service_auth, readiness, recovery_readiness
+from app.api.internal.agent_runtime import (
+    _service_auth,
+    readiness,
+    receipt_recovery_readiness,
+    recovery_readiness,
+)
 from app.services.agent_runtime_readiness_service import (
+    agent_runtime_receipt_recovery_readiness,
     agent_runtime_readiness,
     agent_runtime_recovery_readiness,
 )
@@ -93,6 +99,35 @@ class AgentRuntimeReadinessTests(unittest.TestCase):
         grant_fingerprint.assert_not_called()
         envelope_fingerprint.assert_not_called()
 
+    def test_receipt_recovery_readiness_requires_only_phase4_tables(self) -> None:
+        settings = SimpleNamespace(
+            agent_runtime_enabled=True,
+            agent_runtime_test_only_effect_probe_enabled=True,
+            llm_mock_mode=True,
+            llm_enabled=False,
+        )
+        rows = iter({"table_name": name} for name in (
+            "domain_tool_invocations",
+            "domain_tool_receipts",
+            "domain_outbox",
+            "agent_effect_probes",
+            "completion_receipts",
+        ))
+        with patch("app.services.agent_runtime_readiness_service.get_settings", return_value=settings), patch(
+            "app.services.agent_runtime_readiness_service.get_conn", return_value=nullcontext(object())
+        ), patch(
+            "app.services.agent_runtime_readiness_service.fetch_one", side_effect=lambda *_args, **_kwargs: next(rows)
+        ), patch(
+            "app.services.agent_runtime_readiness_service.resolve_exact_chat_completion_target"
+        ) as resolver, patch(
+            "app.services.agent_runtime_readiness_service.active_derivation_key_fingerprint"
+        ) as grant_fingerprint:
+            result = agent_runtime_receipt_recovery_readiness()
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["mode"], "receipt_only")
+        resolver.assert_not_called()
+        grant_fingerprint.assert_not_called()
+
     def test_internal_readiness_requires_service_auth_and_returns_503_when_blocked(self) -> None:
         settings = SimpleNamespace(agent_runtime_python_service_token="python-service-token-at-least-32-characters")
         with patch("app.api.internal.agent_runtime.get_settings", return_value=settings):
@@ -111,6 +146,14 @@ class AgentRuntimeReadinessTests(unittest.TestCase):
                 return_value={"ready": True, "blockers": []},
             ):
                 result = recovery_readiness(
+                    authorization=f"Bearer {settings.agent_runtime_python_service_token}"
+                )
+                self.assertTrue(result["ready"])
+            with patch(
+                "app.api.internal.agent_runtime.agent_runtime_receipt_recovery_readiness",
+                return_value={"ready": True, "blockers": [], "mode": "receipt_only"},
+            ):
+                result = receipt_recovery_readiness(
                     authorization=f"Bearer {settings.agent_runtime_python_service_token}"
                 )
                 self.assertTrue(result["ready"])

@@ -23,7 +23,7 @@ export declare class AgentRuntimeService {
     prepare(body: Phase2RunPrepareBody, grantExpiresAt: string): Promise<Phase2PreparedRun>;
     private prepareOnce;
     lookupRun(runId: string): Promise<Record<string, unknown>>;
-    start(runId: string, attemptId: string, grantId: string, grantToken: string, grantExpiresAt: string, pollDeferred?: boolean): Promise<Record<string, unknown>>;
+    start(runId: string, attemptId: string, grantId: string, grantToken: string, grantExpiresAt: string, pollDeferred?: boolean, reconciliationMode?: "authorized" | "receipt_only" | "authorization_denied"): Promise<Record<string, unknown>>;
     cancel(runId: string): Promise<Record<string, unknown>>;
     events(runId: string, afterSeq: number): Promise<Record<string, unknown>>;
     rebuildSessionProjections(sessionId: string): Promise<number>;

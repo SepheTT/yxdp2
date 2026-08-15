@@ -46,6 +46,13 @@ function header(request: IncomingMessage, name: string): string {
   return value;
 }
 
+function optionalHeader(request: IncomingMessage, name: string): string | undefined {
+  const value = request.headers[name];
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length === 0) throw new Error(`agent_runtime_${name.replaceAll("-", "_")}_invalid`);
+  return value;
+}
+
 function requireExactKeys(value: Record<string, unknown>, expected: readonly string[], code: string): void {
   const actual = Object.keys(value).sort();
   const sorted = [...expected].sort();
@@ -110,6 +117,10 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
     if (request.method === "POST" && startMatch?.[1] !== undefined && startMatch[2] !== undefined) {
       const input = await body(request);
       requireExactKeys(input, ["attempt_id", "grant_id", "grant_token"], "agent_runtime_start_schema_invalid");
+      const requestedMode = optionalHeader(request, "x-agent-reconciliation-mode") ?? "authorized";
+      if (!["authorized", "receipt_only", "authorization_denied"].includes(requestedMode)) {
+        throw new Error("agent_runtime_reconciliation_mode_invalid");
+      }
       json(response, 200, await runtime.start(
         decodeURIComponent(startMatch[1]),
         String(input.attempt_id ?? ""),
@@ -117,6 +128,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
         String(input.grant_token ?? ""),
         header(request, "x-agent-grant-expires-at"),
         startMatch[2] === "resume",
+        requestedMode as "authorized" | "receipt_only" | "authorization_denied",
       ));
       return;
     }

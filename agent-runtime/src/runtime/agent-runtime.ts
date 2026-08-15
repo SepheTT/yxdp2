@@ -104,7 +104,7 @@ export class AgentRuntimeService {
   async initialize(): Promise<void> {
     await this.repository.migrate();
     await this.pool.query("SELECT 1");
-    await this.requirePythonGatewayReady(true);
+    await this.requirePythonGatewayReady("recovery");
   }
 
   async createSession(sessionId: string): Promise<{ session_id: string; engine_state: "ready" }> {
@@ -168,7 +168,7 @@ export class AgentRuntimeService {
       }
       return prepared;
     }
-    await this.requirePythonGatewayReady(false);
+    await this.requirePythonGatewayReady("full");
     const runtime = await this.ensureSession(body.session_id, false);
     const prepared = await runtime.adapter.prepare({ body, grantExpiresAt });
     return prepared;
@@ -183,6 +183,7 @@ export class AgentRuntimeService {
       engine_state: row.engine_state ?? "unknown",
       terminal_outcome: row.terminal_outcome,
       updated_seq: safeNumber(row.updated_seq),
+      controller_active: this.drives.has(runId),
     };
   }
 
@@ -193,19 +194,35 @@ export class AgentRuntimeService {
     grantToken: string,
     grantExpiresAt: string,
     pollDeferred = false,
+    reconciliationMode: "authorized" | "receipt_only" | "authorization_denied" = "authorized",
   ): Promise<Record<string, unknown>> {
     const row = await this.operationByRun(runId);
     if (row === undefined) throw new Error("agent_runtime_run_not_found");
     const prepared = preparedFromRow(row);
     this.requireIdentity(grantId, "agent_runtime_grant_id");
-    const receiptOnlyReconciliation = pollDeferred && grantToken.length === 0;
-    if (!receiptOnlyReconciliation && grantToken.length === 0) throw new Error("agent_runtime_grant_token_invalid");
+    if (!pollDeferred && reconciliationMode !== "authorized") {
+      throw new Error("agent_runtime_reconciliation_mode_invalid");
+    }
+    const receiptOnlyReconciliation = pollDeferred && reconciliationMode === "receipt_only";
+    const authorizationDeniedReconciliation = pollDeferred && reconciliationMode === "authorization_denied";
+    if (reconciliationMode === "authorized" && grantToken.length === 0) {
+      throw new Error("agent_runtime_grant_token_invalid");
+    }
+    if ((receiptOnlyReconciliation || authorizationDeniedReconciliation) && grantToken.length !== 0) {
+      throw new Error("agent_runtime_reconciliation_token_forbidden");
+    }
     if (prepared.attempt_id !== attemptId) throw new Error("agent_runtime_attempt_mismatch");
     if (!pollDeferred && prepared.initial_grant_id !== grantId) throw new Error("agent_runtime_initial_grant_mismatch");
     if (row.engine_state === "terminal") return this.lookupRun(runId);
-    await this.requirePythonGatewayReady(false);
+    if (!authorizationDeniedReconciliation) {
+      await this.requirePythonGatewayReady(receiptOnlyReconciliation ? "receipt_only" : "full");
+    }
     const runtime = await this.ensureSession(prepared.session_id, false);
     runtime.adapter.attachPrepared(prepared);
+    if (authorizationDeniedReconciliation) {
+      await runtime.adapter.markControllerState(prepared.operation_id, "waiting_authorization");
+      return { ...prepared, engine_state: "waiting_authorization" };
+    }
     if (receiptOnlyReconciliation) {
       if (runtime.toolGateway === undefined) throw new Error("agent_runtime_receipt_reconciliation_unavailable");
       const disposition = await runtime.adapter.reconciliationDisposition(prepared.operation_id);
@@ -406,8 +423,12 @@ export class AgentRuntimeService {
     return result.rows[0];
   }
 
-  private async requirePythonGatewayReady(recoveryOnly: boolean): Promise<void> {
-    const readinessPath = recoveryOnly ? "recovery-ready" : "ready";
+  private async requirePythonGatewayReady(mode: "full" | "recovery" | "receipt_only"): Promise<void> {
+    const readinessPath = mode === "recovery"
+      ? "recovery-ready"
+      : mode === "receipt_only"
+        ? "receipt-recovery-ready"
+        : "ready";
     const response = await fetch(`${this.config.pythonGatewayUrl ?? ""}/internal/agent-runtime/v1/${readinessPath}`, {
       method: "GET",
       headers: { authorization: `Bearer ${this.config.pythonServiceToken ?? ""}` },

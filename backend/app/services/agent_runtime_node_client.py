@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -95,12 +95,16 @@ class AgentRuntimeNodeClient:
         grant_token: str,
         grant_expires_at: str,
         resume: bool = False,
+        reconciliation_mode: Literal["authorized", "receipt_only", "authorization_denied"] = "authorized",
     ) -> dict[str, Any]:
         return self._request(
             "POST",
             f"/internal/v1/runs/{run_id}/{'resume' if resume else 'start'}",
             json_body={"attempt_id": attempt_id, "grant_id": grant_id, "grant_token": grant_token},
-            transport_headers={"X-Agent-Grant-Expires-At": grant_expires_at},
+            transport_headers={
+                "X-Agent-Grant-Expires-At": grant_expires_at,
+                "X-Agent-Reconciliation-Mode": reconciliation_mode,
+            },
         )
 
     def close(self) -> None:

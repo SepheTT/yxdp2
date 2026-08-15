@@ -6,10 +6,12 @@ import type {
   Phase2RunPrepareBody,
 } from "../../runtime/manual-drive-adapter.js";
 import type { GatewayAuthorization } from "../../providers/yxdp-python-gateway.js";
+import type { YxdpPythonToolGateway } from "../../providers/yxdp-python-tool-gateway.js";
 
 interface InternalRuntimeSession {
   adapter: Phase2ManualDriveAdapter;
   authorization: { current: GatewayAuthorization | undefined };
+  toolGateway?: YxdpPythonToolGateway;
 }
 
 interface InternalService {
@@ -17,6 +19,9 @@ interface InternalService {
 }
 
 interface InternalHarness {
+  sessionStorage: {
+    mutate<T>(lane: string, transaction: (mutator: unknown) => T | Promise<T>): Promise<T>;
+  };
   drive(options: { operationId: string; waitForRetry: boolean; pollDeferred: boolean }): Promise<unknown>;
   peekAction(): Promise<{ kind: string } | undefined>;
   executeAction(): Promise<unknown>;
@@ -39,6 +44,7 @@ const runId = required("PHASE4_RUN_ID");
 const grantId = required("PHASE4_GRANT_ID");
 const grantToken = process.env.PHASE4_GRANT_TOKEN ?? "";
 const grantExpiresAt = required("PHASE4_GRANT_EXPIRES_AT");
+const scenario = process.env.PHASE4_SCENARIO ?? "";
 const config: RuntimeConfig = {
   enabled: true,
   host: "127.0.0.1",
@@ -85,6 +91,7 @@ if (mode === "seed") {
     grantToken,
     grantExpiresAt,
     true,
+    grantToken.length === 0 ? "receipt_only" : "authorized",
   );
   output({ event: "resume_started", started });
   let lookup = await service.lookupRun(runId);
@@ -107,9 +114,74 @@ if (mode === "seed") {
   );
   output({ event: "service_started", started });
   await hold();
+} else if (mode === "cancel") {
+  const prepared = preparedFromEnvironment();
+  const runtime = await (service as unknown as InternalService).ensureSession(sessionId, false);
+  runtime.adapter.attachPrepared(prepared);
+  const harness = (runtime.adapter as unknown as { harness: InternalHarness }).harness;
+  const session = (runtime.adapter as unknown as { session: {
+    getRegister(namespace: string, key: string): Promise<{ value: unknown } | undefined>;
+  } }).session;
+  const storage = harness.sessionStorage;
+  const originalMutate = storage.mutate.bind(storage);
+  let boundaryReached = false;
+  let releaseBoundary: (() => void) | undefined;
+  const boundaryRelease = new Promise<void>((resolve) => {
+    releaseBoundary = resolve;
+  });
+  storage.mutate = async <T>(
+    lane: string,
+    transaction: (mutator: unknown) => T | Promise<T>,
+  ): Promise<T> => {
+    const result = await originalMutate(lane, transaction);
+    if (!boundaryReached) {
+      const register = await session.getRegister("op.state", prepared.operation_id);
+      const state = register?.value as { control?: { status?: string } } | undefined;
+      if (state?.control?.status === "cancel_requested") {
+        boundaryReached = true;
+        output({ event: "cancel_committed_before_signal" });
+        await boundaryRelease;
+      }
+    }
+    return result;
+  };
+  process.on("message", (message: unknown) => {
+    if (message === "abort") {
+      void harness.requestAbort(prepared.operation_id).then(async (result) => {
+        output({ event: "abort_requested", result });
+        let lookup = await service.lookupRun(runId);
+        for (let attempt = 0; attempt < 1_000 && lookup.engine_state !== "terminal"; attempt++) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 5));
+          lookup = await service.lookupRun(runId);
+        }
+        output({ event: "cancel_result", lookup });
+        await service.close();
+        process.exit(0);
+      });
+    } else if (message === "release_abort_boundary") {
+      releaseBoundary?.();
+      releaseBoundary = undefined;
+    }
+  });
+  const started = await service.start(
+    runId,
+    prepared.attempt_id,
+    grantId,
+    grantToken,
+    grantExpiresAt,
+    false,
+  );
+  output({ event: "cancel_started", started });
+  await hold();
 } else {
   const prepared = preparedFromEnvironment();
   const runtime = await (service as unknown as InternalService).ensureSession(sessionId, false);
+  if (scenario === "7") {
+    runtime.toolGateway?.installTestBoundaryHook(async (boundary) => {
+      output({ event: boundary });
+      await hold();
+    });
+  }
   runtime.adapter.attachPrepared(prepared);
   runtime.authorization.current = {
     runId,
