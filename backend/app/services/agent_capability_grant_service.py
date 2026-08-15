@@ -279,6 +279,21 @@ def rederive_active_grant_token(
     return _row_payload(row, _rederive(row, derivation_key=derivation_key))
 
 
+def get_grant_parameters(conn, *, grant_id: str) -> dict[str, Any]:
+    """Return immutable idempotency inputs without requiring an active token."""
+
+    row = fetch_one(conn, "SELECT * FROM capability_grants WHERE grant_id = %s", (grant_id,))
+    if row is None:
+        raise AgentGrantError("agent_grant_invalid")
+    return {
+        "grant_id": str(row["grant_id"]),
+        "allowed_tools": list(row.get("allowed_tools") or []),
+        "resource_scope": dict(row.get("resource_scope") or {}),
+        "max_effect": str(row["max_effect"]),
+        "expires_at": _iso(row["expires_at"]),
+    }
+
+
 def rotate_resume_grant(
     conn,
     *,

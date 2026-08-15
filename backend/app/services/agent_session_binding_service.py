@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn
 from app.services.agent_capability_grant_service import (
     AgentGrantError,
+    get_grant_parameters,
     issue_grant,
     rederive_active_grant_token,
     rotate_resume_grant,
@@ -449,23 +450,29 @@ def provision_run(
                 or str(binding.get("prepare_request_hash") or "") != expected_hash
             ):
                 raise AgentBindingError("agent_run_binding_conflict")
-            grant = rederive_active_grant_token(
+            grant_parameters = get_grant_parameters(
                 conn,
                 grant_id=str(binding["initial_grant_id"]),
-                now=current,
             )
             expected_scope = {
                 "resource_kind": str(session["resource_kind"]),
                 "resource_ids": [str(session["resource_id"])],
             }
             if (
-                sorted(str(tool) for tool in grant["allowed_tools"]) != sorted(set(allowed_tools))
-                or dict(grant["resource_scope"]) != expected_scope
-                or str(grant["max_effect"]) != max_effect
+                sorted(str(tool) for tool in grant_parameters["allowed_tools"]) != sorted(set(allowed_tools))
+                or dict(grant_parameters["resource_scope"]) != expected_scope
+                or str(grant_parameters["max_effect"]) != max_effect
                 or _now(grant_expires_at).isoformat(timespec="microseconds").replace("+00:00", "Z")
-                != str(grant["expires_at"])
+                != str(grant_parameters["expires_at"])
             ):
                 raise AgentBindingError("agent_run_grant_parameters_conflict")
+            grant = None
+            if binding.get("state") == "provisioning":
+                grant = rederive_active_grant_token(
+                    conn,
+                    grant_id=str(binding["initial_grant_id"]),
+                    now=current,
+                )
         if binding.get("state") == "failed":
             raise AgentBindingError("agent_run_provisioning_failed")
         if binding.get("state") == "provisioning" and created:
@@ -572,7 +579,7 @@ def _start_bound_run(
     *,
     binding: dict[str, Any],
     lookup: dict[str, Any],
-    grant: dict[str, Any],
+    grant: dict[str, Any] | None,
     node: AgentRuntimeNodeClient,
     now: datetime,
     timeout_ms: int,
@@ -625,12 +632,40 @@ def _start_bound_run(
                 return {"binding": current_binding, "node": node.lookup_run(str(binding["run_id"]))}
             time.sleep(0.01)
         return {"binding": binding, "node": node.lookup_run(str(binding["run_id"]))}
+    resume = False
+    if grant is None:
+        with get_conn() as conn:
+            try:
+                grant = rederive_active_grant_token(
+                    conn,
+                    grant_id=str(binding["initial_grant_id"]),
+                    now=now,
+                )
+            except AgentGrantError as exc:
+                if exc.code != "agent_grant_inactive":
+                    raise
+                parent_id = str(binding["initial_grant_id"])
+                grant = rotate_resume_grant(
+                    conn,
+                    run_id=str(binding["run_id"]),
+                    attempt_id=str(binding["attempt_id"]),
+                    parent_grant_id=parent_id,
+                    requested_resume_id=resume_request_id(
+                        str(binding["run_id"]),
+                        str(binding["attempt_id"]),
+                        parent_id,
+                    ),
+                    now=now,
+                )
+                resume = True
+            conn.commit()
     start = node.start_run(
         run_id=str(binding["run_id"]),
         attempt_id=str(binding["attempt_id"]),
         grant_id=str(grant["grant_id"]),
         grant_token=str(grant["grant_token"]),
         grant_expires_at=str(grant["expires_at"]),
+        resume=resume,
     )
     with get_conn() as conn:
         final_binding = fetch_one(

@@ -19,7 +19,10 @@ from app.services.agent_model_gateway_service import (
     stream_model,
 )
 from app.services.agent_runtime_contracts import AgentRuntimeContractError
-from app.services.agent_runtime_readiness_service import agent_runtime_readiness
+from app.services.agent_runtime_readiness_service import (
+    agent_runtime_readiness,
+    agent_runtime_recovery_readiness,
+)
 
 router = APIRouter(prefix="/internal/agent-runtime/v1", include_in_schema=False)
 
@@ -59,6 +62,15 @@ async def _sse(events: AsyncGenerator[dict[str, Any], None]) -> AsyncGenerator[b
 def readiness(authorization: str | None = Header(default=None)) -> dict[str, Any]:
     _service_auth(authorization)
     result = agent_runtime_readiness()
+    if not result["ready"]:
+        raise HTTPException(status_code=503, detail=result)
+    return result
+
+
+@router.get("/recovery-ready")
+def recovery_readiness(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    _service_auth(authorization)
+    result = agent_runtime_recovery_readiness()
     if not result["ready"]:
         raise HTTPException(status_code=503, detail=result)
     return result

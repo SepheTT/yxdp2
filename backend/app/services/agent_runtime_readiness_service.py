@@ -12,7 +12,7 @@ from app.services.agent_prepare_envelope_service import active_prepare_envelope_
 from app.services.llm_registry_service import GENERAL_CAPABILITY_AUTHORING_ROUTE
 
 
-def agent_runtime_readiness() -> dict[str, Any]:
+def _readiness(*, check_continuity: bool) -> dict[str, Any]:
     settings = get_settings()
     blockers: list[str] = []
     if not settings.agent_runtime_enabled:
@@ -20,14 +20,16 @@ def agent_runtime_readiness() -> dict[str, Any]:
     if settings.llm_mock_mode or not settings.llm_enabled:
         blockers.append("agent_runtime_model_mock_mode_forbidden")
 
-    if not blockers:
+    expected_key_fingerprint = ""
+    expected_envelope_key_fingerprint = ""
+    if not blockers and check_continuity:
         try:
             expected_key_fingerprint = active_derivation_key_fingerprint()
             expected_envelope_key_fingerprint = active_prepare_envelope_key_fingerprint()
         except Exception:
             blockers.append("agent_grant_derivation_key_invalid")
-            expected_key_fingerprint = ""
-            expected_envelope_key_fingerprint = ""
+
+    if not blockers:
         try:
             with get_conn() as conn:
                 constraint = fetch_one(
@@ -41,6 +43,12 @@ def agent_runtime_readiness() -> dict[str, Any]:
                 )
                 if "agent_runtime_run" not in str((constraint or {}).get("definition") or ""):
                     blockers.append("agent_runtime_audit_constraint_missing")
+                envelope_table = fetch_one(
+                    conn,
+                    "SELECT to_regclass('agent_run_prepare_envelopes') AS table_name",
+                )
+                if not (envelope_table or {}).get("table_name"):
+                    blockers.append("agent_prepare_envelope_table_missing")
                 if expected_key_fingerprint:
                     mismatch = fetch_one(
                         conn,
@@ -100,3 +108,20 @@ def agent_runtime_readiness() -> dict[str, Any]:
             "api": "yxdp-python-gateway-v1",
         },
     }
+
+
+def agent_runtime_readiness() -> dict[str, Any]:
+    """Full effect readiness, including persisted authorization continuity."""
+
+    return _readiness(check_continuity=True)
+
+
+def agent_runtime_recovery_readiness() -> dict[str, Any]:
+    """Recovery lookup readiness without row-level continuity deadlocks.
+
+    Node must remain able to answer durable lookup while the Python reconciler
+    resolves an individual Grant or prepare-envelope continuity fault. Model
+    effects remain fail-closed at the full readiness and per-call Grant gates.
+    """
+
+    return _readiness(check_continuity=False)

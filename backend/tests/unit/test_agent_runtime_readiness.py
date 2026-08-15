@@ -7,8 +7,11 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from app.api.internal.agent_runtime import _service_auth, readiness
-from app.services.agent_runtime_readiness_service import agent_runtime_readiness
+from app.api.internal.agent_runtime import _service_auth, readiness, recovery_readiness
+from app.services.agent_runtime_readiness_service import (
+    agent_runtime_readiness,
+    agent_runtime_recovery_readiness,
+)
 
 
 class AgentRuntimeReadinessTests(unittest.TestCase):
@@ -26,6 +29,7 @@ class AgentRuntimeReadinessTests(unittest.TestCase):
         settings = SimpleNamespace(agent_runtime_enabled=True, llm_mock_mode=False, llm_enabled=True)
         rows = iter([
             {"definition": "CHECK source_kind IN ('document_distillation','agent_runtime_run')"},
+            {"table_name": "agent_run_prepare_envelopes"},
             None,
             None,
         ])
@@ -49,6 +53,7 @@ class AgentRuntimeReadinessTests(unittest.TestCase):
         settings = SimpleNamespace(agent_runtime_enabled=True, llm_mock_mode=False, llm_enabled=True)
         rows = iter([
             {"definition": "CHECK source_kind IN ('agent_runtime_run')"},
+            {"table_name": "agent_run_prepare_envelopes"},
             None,
             {"run_id": "run-without-valid-envelope"},
         ])
@@ -64,6 +69,30 @@ class AgentRuntimeReadinessTests(unittest.TestCase):
         self.assertFalse(result["ready"])
         self.assertEqual(result["blockers"], ["agent_prepare_envelope_continuity_conflict"])
 
+    def test_recovery_readiness_keeps_lookup_available_during_continuity_faults(self) -> None:
+        settings = SimpleNamespace(agent_runtime_enabled=True, llm_mock_mode=False, llm_enabled=True)
+        rows = iter([
+            {"definition": "CHECK source_kind IN ('agent_runtime_run')"},
+            {"table_name": "agent_run_prepare_envelopes"},
+        ])
+        target = SimpleNamespace(exact_route=True, resolved=SimpleNamespace(provider_id="provider-1"))
+        with patch("app.services.agent_runtime_readiness_service.get_settings", return_value=settings), patch(
+            "app.services.agent_runtime_readiness_service.active_derivation_key_fingerprint"
+        ) as grant_fingerprint, patch(
+            "app.services.agent_runtime_readiness_service.active_prepare_envelope_key_fingerprint"
+        ) as envelope_fingerprint, patch(
+            "app.services.agent_runtime_readiness_service.get_conn", return_value=nullcontext(object())
+        ), patch(
+            "app.services.agent_runtime_readiness_service.fetch_one", side_effect=lambda *_args, **_kwargs: next(rows)
+        ), patch(
+            "app.services.agent_runtime_readiness_service.resolve_exact_chat_completion_target", return_value=target
+        ):
+            result = agent_runtime_recovery_readiness()
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["blockers"], [])
+        grant_fingerprint.assert_not_called()
+        envelope_fingerprint.assert_not_called()
+
     def test_internal_readiness_requires_service_auth_and_returns_503_when_blocked(self) -> None:
         settings = SimpleNamespace(agent_runtime_python_service_token="python-service-token-at-least-32-characters")
         with patch("app.api.internal.agent_runtime.get_settings", return_value=settings):
@@ -77,6 +106,14 @@ class AgentRuntimeReadinessTests(unittest.TestCase):
                 with self.assertRaises(HTTPException) as unavailable:
                     readiness(authorization=f"Bearer {settings.agent_runtime_python_service_token}")
                 self.assertEqual(unavailable.exception.status_code, 503)
+            with patch(
+                "app.api.internal.agent_runtime.agent_runtime_recovery_readiness",
+                return_value={"ready": True, "blockers": []},
+            ):
+                result = recovery_readiness(
+                    authorization=f"Bearer {settings.agent_runtime_python_service_token}"
+                )
+                self.assertTrue(result["ready"])
 
 
 if __name__ == "__main__":

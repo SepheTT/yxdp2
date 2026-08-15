@@ -792,12 +792,21 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
         self.assertNotIn("sensitive recovery fixture", envelope_text)
 
         class _RecoveringNode:
+            lookup = None
+            started = False
+            resume_calls = 0
+
             def lookup_run(inner, _run_id):
-                raise AgentRuntimeNodeError("agent_runtime_node_not_found", status_code=404, reachable=True)
+                if inner.lookup is None:
+                    raise AgentRuntimeNodeError("agent_runtime_node_not_found", status_code=404, reachable=True)
+                return {
+                    **inner.lookup,
+                    "engine_state": "running" if inner.started else "prepared",
+                }
 
             def prepare_run(inner, *, session_id, body, grant_expires_at):
                 from app.services.agent_runtime_contracts import canonical_domain_hash
-                return {
+                inner.lookup = {
                     "run_id": body["run_id"],
                     "session_id": session_id,
                     "prepare_request_id": body["prepare_request_id"],
@@ -807,10 +816,14 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
                     "attempt_id": "attempt-envelope-recovery",
                     "engine_state": "prepared",
                 }
+                return inner.lookup
 
             def start_run(inner, **kwargs):
+                inner.resume_calls += int(bool(kwargs.get("resume")))
+                inner.started = True
                 return {"run_id": kwargs["run_id"], "engine_state": "running"}
 
+        node = _RecoveringNode()
         with patch("app.services.agent_session_binding_service.get_conn", self._get_conn), patch(
             "app.services.agent_session_binding_service.get_settings", return_value=settings
         ), patch(
@@ -818,9 +831,25 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
         ), patch(
             "app.services.agent_capability_grant_service.get_settings", return_value=settings
         ):
-            counts = reconcile_once(node=_RecoveringNode(), now=self.now)
+            counts = reconcile_once(node=node, now=self.now)
+            replay = provision_run(
+                body={
+                    "run_id": prepare_body["run_id"],
+                    "session_id": prepare_body["session_id"],
+                    "initial_messages": prepare_body["initial_messages"],
+                    "prepare_request_id": prepare_body["prepare_request_id"],
+                },
+                allowed_tools=["authoring.draft.get"],
+                max_effect="read",
+                grant_expires_at=self.now + timedelta(minutes=10),
+                node=node,
+                now=self.now + timedelta(seconds=1),
+            )
         self.assertEqual(counts["runs_reprepared"], 1)
         self.assertEqual(counts["runs_started"], 1)
+        self.assertEqual(node.resume_calls, 1)
+        self.assertEqual(replay["binding"]["operation_id"], "operation-envelope-recovery")
+        self.assertEqual(replay["binding"]["attempt_id"], "attempt-envelope-recovery")
         recovered = self.conn.execute(
             "SELECT state, operation_id, attempt_id, started_at FROM agent_run_bindings WHERE run_id = %s",
             (binding["run_id"],),

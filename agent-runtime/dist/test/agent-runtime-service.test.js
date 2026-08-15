@@ -8,9 +8,16 @@ const PG_DSN = process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ??
     "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
 test("service drives prepare/start through the Python gateway and finalizes without false success", async () => {
     let modelCalls = 0;
+    let recoveryReadinessCalls = 0;
+    let effectReadinessCalls = 0;
     const gateway = createServer((request, response) => {
-        if (request.method === "GET" && request.url === "/internal/agent-runtime/v1/ready") {
+        if (request.method === "GET" &&
+            (request.url === "/internal/agent-runtime/v1/recovery-ready" || request.url === "/internal/agent-runtime/v1/ready")) {
             assert.equal(request.headers.authorization, "Bearer python-service-token-at-least-32-characters");
+            if (request.url?.endsWith("/recovery-ready"))
+                recoveryReadinessCalls += 1;
+            else
+                effectReadinessCalls += 1;
             response.writeHead(200, { "content-type": "application/json" });
             response.end(JSON.stringify({ ready: true }));
             return;
@@ -124,6 +131,8 @@ test("service drives prepare/start through the Python gateway and finalizes with
             lookup = await service.lookupRun(prepared.run_id);
         }
         assert.equal(modelCalls, 1);
+        assert.equal(recoveryReadinessCalls, 1);
+        assert.equal(effectReadinessCalls, 2);
         assert.equal(lookup.engine_state, "terminal");
         assert.equal(lookup.terminal_outcome, "failed");
         const evidence = await admin.query(`

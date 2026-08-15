@@ -54,7 +54,7 @@ export class AgentRuntimeService {
     async initialize() {
         await this.repository.migrate();
         await this.pool.query("SELECT 1");
-        await this.requirePythonGatewayReady();
+        await this.requirePythonGatewayReady(true);
     }
     async createSession(sessionId) {
         this.requireIdentity(sessionId, "agent_runtime_session_id");
@@ -113,6 +113,7 @@ export class AgentRuntimeService {
             }
             return prepared;
         }
+        await this.requirePythonGatewayReady(false);
         const runtime = await this.ensureSession(body.session_id, false);
         const prepared = await runtime.adapter.prepare({ body, grantExpiresAt });
         return prepared;
@@ -143,6 +144,7 @@ export class AgentRuntimeService {
             throw new Error("agent_runtime_initial_grant_mismatch");
         if (row.engine_state === "terminal")
             return this.lookupRun(runId);
+        await this.requirePythonGatewayReady(false);
         const runtime = await this.ensureSession(prepared.session_id, false);
         runtime.adapter.attachPrepared(prepared);
         runtime.authorization.current = {
@@ -291,8 +293,9 @@ export class AgentRuntimeService {
     `, [runId]);
         return result.rows[0];
     }
-    async requirePythonGatewayReady() {
-        const response = await fetch(`${this.config.pythonGatewayUrl ?? ""}/internal/agent-runtime/v1/ready`, {
+    async requirePythonGatewayReady(recoveryOnly) {
+        const readinessPath = recoveryOnly ? "recovery-ready" : "ready";
+        const response = await fetch(`${this.config.pythonGatewayUrl ?? ""}/internal/agent-runtime/v1/${readinessPath}`, {
             method: "GET",
             headers: { authorization: `Bearer ${this.config.pythonServiceToken ?? ""}` },
             signal: AbortSignal.timeout(5_000),
