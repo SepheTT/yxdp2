@@ -22,7 +22,7 @@ function payloadFromWrite(write) {
     }
     return undefined;
 }
-function bindingMutations(data, sourceSeq, eventType) {
+function bindingMutations(data, sourceSeq, eventType, sessionId) {
     const validation = validateContract("run-binding-entry.schema.json", data);
     if (!validation.valid)
         throw new Error(`agent_runtime_projection_binding_invalid:${validation.errors.join("|")}`);
@@ -47,11 +47,11 @@ function bindingMutations(data, sourceSeq, eventType) {
             eventId: `${runId}:${eventType}`,
             eventType,
             sourceSeq,
-            payload: { run_id: runId, operation_id: operationId, engine_state: "prepared" },
+            payload: { run_id: runId, session_id: sessionId, attempt_id: String(data.attempt_id), status: "prepared" },
         },
     ];
 }
-function terminalMutations(data, sourceSeq, eventType) {
+function terminalMutations(data, sourceSeq, eventType, sessionId) {
     const validation = validateContract("run-terminal-entry.schema.json", data);
     if (!validation.valid)
         throw new Error(`agent_runtime_projection_terminal_invalid:${validation.errors.join("|")}`);
@@ -75,16 +75,39 @@ function terminalMutations(data, sourceSeq, eventType) {
             eventId: `${runId}:${eventType}:${terminalOutcome}`,
             eventType,
             sourceSeq,
-            payload: { run_id: runId, operation_id: operationId, terminal_outcome: terminalOutcome },
+            payload: terminalOutcome === "cancelled"
+                ? {
+                    run_id: runId,
+                    session_id: sessionId,
+                    attempt_id: String(data.attempt_id),
+                    cancelled_with_committed_effect: data.cancelled_with_committed_effect === true,
+                    committed_tool_receipt_refs: data.committed_tool_receipt_refs,
+                    business_refs: data.business_refs,
+                }
+                : {
+                    run_id: runId,
+                    session_id: sessionId,
+                    attempt_id: String(data.attempt_id),
+                    status: terminalOutcome,
+                },
         },
     ];
 }
-function activeFactMutations(runId, fact, sourceSeq, snapshot) {
+function runFactMutations(runId, fact, sourceSeq, snapshot, sessionId) {
     const operationId = String(fact.operation_id ?? "");
     const attemptId = String(fact.attempt_id ?? "");
     if (operationId.length === 0 || attemptId.length === 0) {
         throw new Error("agent_runtime_projection_active_fact_identity_missing");
     }
+    const authorizationState = String(fact.authorization_state ?? "");
+    const engineState = authorizationState === "active" ? "running" : authorizationState;
+    const eventType = snapshot
+        ? "run.snapshot"
+        : authorizationState === "active"
+            ? "run.started"
+            : authorizationState === "suspended_manual"
+                ? "run.suspended"
+                : "run.waiting";
     return [
         {
             kind: "operation.upsert",
@@ -94,21 +117,28 @@ function activeFactMutations(runId, fact, sourceSeq, snapshot) {
             runId,
             lane: "main",
             attemptId,
-            engineState: "running",
+            engineState,
         },
         {
             kind: "event.append",
-            eventId: snapshot ? `${runId}:run.snapshot:running` : `${runId}:run.started:${sourceSeq}`,
-            eventType: snapshot ? "run.snapshot" : "run.started",
+            eventId: snapshot ? `${runId}:run.snapshot:${engineState}` : `${runId}:${eventType}:${sourceSeq}`,
+            eventType,
             sourceSeq,
-            payload: { run_id: runId, operation_id: operationId, attempt_id: attemptId, engine_state: "running" },
+            payload: { run_id: runId, session_id: sessionId, attempt_id: attemptId, status: engineState },
         },
     ];
 }
-function projectPayload(type, data, seq, snapshot = false) {
+function terminalEventType(outcome) {
+    if (outcome === "succeeded")
+        return "run.completed";
+    if (outcome === "cancelled")
+        return "run.cancelled";
+    return "run.failed";
+}
+function projectPayload(type, data, seq, sessionId, snapshot = false) {
     if (type === RUN_BINDING)
-        return bindingMutations(data, seq, snapshot ? "run.snapshot" : "run.accepted");
-    return terminalMutations(data, seq, snapshot ? "run.snapshot" : `run.${String(data.terminal_outcome)}`);
+        return bindingMutations(data, seq, snapshot ? "run.snapshot" : "run.accepted", sessionId);
+    return terminalMutations(data, seq, snapshot ? "run.snapshot" : terminalEventType(String(data.terminal_outcome)), sessionId);
 }
 export class YxdpRunProjection {
     name = "yxdp.run-projection.v1";
@@ -117,15 +147,16 @@ export class YxdpRunProjection {
         for (const write of context.writes) {
             const payload = payloadFromWrite(write);
             if (payload !== undefined)
-                result.push(...projectPayload(payload.type, payload.data, payload.sourceSeq));
+                result.push(...projectPayload(payload.type, payload.data, payload.sourceSeq, context.sessionId));
             if (write.kind === "register" &&
                 write.op === "set" &&
                 write.namespace === "fact.custom" &&
                 write.key.startsWith("yxdp.run/")) {
                 const fact = record(write.value);
                 const runId = write.key.slice("yxdp.run/".length);
-                if (fact?.authorization_state === "active") {
-                    result.push(...activeFactMutations(runId, fact, write.seq, false));
+                if (fact !== undefined &&
+                    ["active", "waiting_authorization", "suspended_manual"].includes(String(fact.authorization_state ?? ""))) {
+                    result.push(...runFactMutations(runId, fact, write.seq, false, context.sessionId));
                 }
             }
         }
@@ -147,7 +178,8 @@ export class YxdpRunProjection {
         for (const register of snapshot.registers) {
             if (register.namespace === "fact.custom" && register.key.startsWith("yxdp.run/")) {
                 const fact = record(register.value);
-                if (fact?.authorization_state === "active") {
+                if (fact !== undefined &&
+                    ["active", "waiting_authorization", "suspended_manual"].includes(String(fact.authorization_state ?? ""))) {
                     activeFacts.set(register.key.slice("yxdp.run/".length), { data: fact, seq: register.seq });
                 }
             }
@@ -166,13 +198,14 @@ export class YxdpRunProjection {
         const result = [];
         for (const [runId, binding] of bindings) {
             const terminal = terminals.get(runId);
-            result.push(...projectPayload(RUN_BINDING, binding.data, binding.seq, true));
+            result.push(...projectPayload(RUN_BINDING, binding.data, binding.seq, snapshot.sessionId, true));
             const active = activeFacts.get(runId);
             if (active !== undefined && terminal === undefined) {
-                result.push(...activeFactMutations(runId, active.data, active.seq, true));
+                result.push(...runFactMutations(runId, active.data, active.seq, true, snapshot.sessionId));
             }
-            if (terminal !== undefined)
-                result.push(...projectPayload(RUN_TERMINAL, terminal.data, terminal.seq, true));
+            if (terminal !== undefined) {
+                result.push(...projectPayload(RUN_TERMINAL, terminal.data, terminal.seq, snapshot.sessionId, true));
+            }
         }
         return result;
     }

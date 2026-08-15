@@ -49,6 +49,21 @@ def _readiness(*, check_continuity: bool) -> dict[str, Any]:
                 )
                 if not (envelope_table or {}).get("table_name"):
                     blockers.append("agent_prepare_envelope_table_missing")
+                if bool(getattr(settings, "agent_runtime_test_only_effect_probe_enabled", False)):
+                    for table_name in (
+                        "domain_tool_invocations",
+                        "domain_tool_receipts",
+                        "domain_outbox",
+                        "agent_effect_probes",
+                        "completion_receipts",
+                    ):
+                        table = fetch_one(
+                            conn,
+                            "SELECT to_regclass(%s) AS table_name",
+                            (table_name,),
+                        )
+                        if not (table or {}).get("table_name"):
+                            blockers.append(f"agent_phase4_table_missing:{table_name}")
                 if expected_key_fingerprint:
                     mismatch = fetch_one(
                         conn,

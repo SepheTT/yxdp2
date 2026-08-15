@@ -35,7 +35,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.engine import Engine
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.core.config import get_settings, normalize_stored_path
 from app.core.storage import derive_storage_key_from_stored_path
@@ -2018,6 +2018,147 @@ agent_model_route_bindings = Table(
         unique=True,
         postgresql_where=text("state = 'active'"),
     ),
+)
+
+domain_tool_invocations = Table(
+    "domain_tool_invocations",
+    metadata,
+    Column("invocation_id", UUID(as_uuid=False), primary_key=True),
+    Column("run_id", String, ForeignKey("agent_run_bindings.run_id"), nullable=False),
+    Column("attempt_id", String, nullable=False),
+    Column("tool_batch_id", String, nullable=False),
+    Column("tool_batch_size", Integer, nullable=False),
+    Column("tool_batch_index", Integer, nullable=False),
+    Column("tool_name", String, nullable=False),
+    Column("args_json", JSONB, nullable=False),
+    Column("args_hash", String, nullable=False),
+    Column("grant_id", String, ForeignKey("capability_grants.grant_id"), nullable=False),
+    Column("deadline_at", DateTime(timezone=True), nullable=False),
+    Column("cancellation_id", String, nullable=False),
+    Column("replay_policy", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("tool_batch_size >= 1 AND tool_batch_size <= 128", name="ck_domain_tool_invocation_batch_size"),
+    CheckConstraint(
+        "tool_batch_index >= 0 AND tool_batch_index < tool_batch_size",
+        name="ck_domain_tool_invocation_batch_index",
+    ),
+    CheckConstraint("replay_policy IN ('safe','never')", name="ck_domain_tool_invocation_replay"),
+    CheckConstraint("length(args_hash) = 64", name="ck_domain_tool_invocation_args_hash"),
+    Index("idx_domain_tool_invocations_run", "run_id", "created_at"),
+    Index("idx_domain_tool_invocations_batch", "run_id", "tool_batch_id", "tool_batch_index"),
+)
+
+domain_tool_receipts = Table(
+    "domain_tool_receipts",
+    metadata,
+    Column("receipt_id", String, primary_key=True),
+    Column(
+        "invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("tool_name", String, nullable=False),
+    Column("args_hash", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("replay_policy", String, nullable=False),
+    Column("effect_committed", Boolean, nullable=False),
+    Column("termination_eligible", Boolean, nullable=False),
+    Column("result_json", JSONB, nullable=False),
+    Column("error_code", String),
+    Column("error_message_safe", Text),
+    Column("business_refs", JSONB, nullable=False),
+    Column("evidence_refs", JSONB, nullable=False),
+    Column("artifact_refs", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint(
+        "status IN ('succeeded','failed','rejected','cancelled')",
+        name="ck_domain_tool_receipt_status",
+    ),
+    CheckConstraint("replay_policy IN ('safe','never')", name="ck_domain_tool_receipt_replay"),
+    CheckConstraint(
+        "NOT termination_eligible OR (status = 'succeeded' AND effect_committed)",
+        name="ck_domain_tool_receipt_termination",
+    ),
+    Index("idx_domain_tool_receipts_created", "created_at"),
+)
+
+domain_outbox = Table(
+    "domain_outbox",
+    metadata,
+    Column("outbox_id", String, primary_key=True),
+    Column(
+        "invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("event_type", String, nullable=False),
+    Column("aggregate_kind", String, nullable=False),
+    Column("aggregate_id", String, nullable=False),
+    Column("payload_json", JSONB, nullable=False),
+    Column("state", String, nullable=False, server_default="pending"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("published_at", DateTime(timezone=True)),
+    CheckConstraint("state IN ('pending','published')", name="ck_domain_outbox_state"),
+    Index("idx_domain_outbox_pending", "state", "created_at"),
+)
+
+agent_effect_probes = Table(
+    "agent_effect_probes",
+    metadata,
+    Column("probe_id", UUID(as_uuid=False), primary_key=True),
+    Column("owner_user_id", String, nullable=False),
+    Column("owner_department_id", String),
+    Column("effect_count", Integer, nullable=False, server_default="0"),
+    Column(
+        "source_invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id"),
+        unique=True,
+    ),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("effect_count IN (0,1)", name="ck_agent_effect_probe_count"),
+    Index("idx_agent_effect_probes_owner", "owner_user_id", "owner_department_id"),
+)
+
+completion_receipts = Table(
+    "completion_receipts",
+    metadata,
+    Column("completion_receipt_id", String, primary_key=True),
+    Column("verification_id", String, nullable=False),
+    Column("request_hash", String, nullable=False),
+    Column("run_id", String, ForeignKey("agent_run_bindings.run_id"), nullable=False),
+    Column("completion_kind", String, nullable=False),
+    Column("qualified", Boolean, nullable=False),
+    Column("tool_receipt_refs", JSONB, nullable=False),
+    Column("model_receipt_refs", JSONB, nullable=False),
+    Column("business_refs", JSONB, nullable=False),
+    Column("validation_refs", JSONB, nullable=False),
+    Column("failure_codes", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint(
+        "completion_kind IN ('effect_probe_v1','authoring_revision_v1')",
+        name="ck_completion_receipt_kind",
+    ),
+    CheckConstraint("length(request_hash) = 64", name="ck_completion_receipt_request_hash"),
+    UniqueConstraint(
+        "run_id",
+        "completion_kind",
+        "verification_id",
+        name="uq_completion_receipt_verification",
+    ),
+    Index(
+        "uq_completion_receipt_qualified",
+        "run_id",
+        "completion_kind",
+        unique=True,
+        postgresql_where=text("qualified = TRUE"),
+    ),
+    Index("idx_completion_receipts_run", "run_id", "created_at"),
 )
 
 llm_shadow_diff = Table(

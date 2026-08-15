@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MemorySessionRepo } from "@earendil-works/pi-agent-core";
-import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { canonicalDomainHash, readRuntimeConstants, uuidV5 } from "../contracts.js";
 import { Phase2ManualDriveAdapter } from "../runtime/manual-drive-adapter.js";
 const ATTEMPT_ID = "0198b0e4-1b40-7000-8000-000000000001";
@@ -163,6 +164,62 @@ test("manual-drive adapter claims the prepare lane before its first await", asyn
         await assert.rejects(second, /agent_runtime_prepare_already_pending/);
         const prepared = await first;
         assert.equal(prepared.run_id, firstBody.run_id);
+    }
+    finally {
+        await adapter.close();
+        await repository.close();
+    }
+});
+test("product reconciliation maps an unknown replay-never effect to suspended_manual", async () => {
+    const repository = new MemorySessionRepo();
+    const session = await repository.create({ id: "session-phase4-never" });
+    const faux = fauxProvider();
+    faux.setResponses([
+        fauxAssistantMessage(fauxToolCall("unsafe.write", { value: "once" }), { stopReason: "toolUse" }),
+    ]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const tool = {
+        name: "unsafe.write",
+        label: "Unsafe write",
+        description: "Fixture write that must never be replayed.",
+        parameters: Type.Object({ value: Type.String() }),
+        replay: "never",
+        execute: async () => new Promise(() => undefined),
+    };
+    const adapter = await Phase2ManualDriveAdapter.create({
+        session,
+        models,
+        model: faux.getModel(),
+        tools: [tool],
+    });
+    const prepared = await adapter.prepare({
+        body: {
+            run_id: "run-phase4-never",
+            session_id: session.metadata.id,
+            initial_messages: [{ role: "user", content: "write once", timestamp: 1 }],
+            initial_grant_id: "grant-phase4-never",
+            prepare_request_id: "prepare-phase4-never",
+        },
+        grantExpiresAt: GRANT_EXPIRES_AT,
+    });
+    await adapter.activateGrant(prepared.operation_id, prepared.initial_grant_id, GRANT_EXPIRES_AT);
+    const harness = adapter.harness;
+    const drive = harness.drive({ operationId: prepared.operation_id });
+    drive.catch(() => undefined);
+    try {
+        for (let attempt = 0; attempt < 1_000; attempt++) {
+            const action = await harness.peekAction();
+            if (action?.kind === "tool.settlement")
+                break;
+            if (action !== undefined)
+                await harness.executeAction();
+            else
+                await new Promise((resolve) => setImmediate(resolve));
+        }
+        assert.deepEqual(await adapter.reconciliationDisposition(prepared.operation_id), { kind: "suspended_manual" });
+        await adapter.markControllerState(prepared.operation_id, "suspended_manual");
+        assert.equal((await session.getCustomFact("yxdp.run/run-phase4-never")).authorization_state, "suspended_manual");
     }
     finally {
         await adapter.close();

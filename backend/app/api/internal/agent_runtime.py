@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from app.core.config import get_settings
 from app.core.database import get_conn
 from app.services.agent_capability_grant_service import AgentGrantError, rotate_resume_grant
+from app.services.agent_completion_service import AgentCompletionError, verify_completion
 from app.services.agent_model_gateway_service import (
     AgentModelGatewayError,
     preflight_model_request,
@@ -22,6 +23,11 @@ from app.services.agent_runtime_contracts import AgentRuntimeContractError
 from app.services.agent_runtime_readiness_service import (
     agent_runtime_readiness,
     agent_runtime_recovery_readiness,
+)
+from app.services.agent_tool_gateway_service import (
+    AgentToolGatewayError,
+    get_tool_receipt,
+    invoke_tool,
 )
 
 router = APIRouter(prefix="/internal/agent-runtime/v1", include_in_schema=False)
@@ -41,6 +47,10 @@ def _map_error(exc: Exception) -> HTTPException:
         return HTTPException(status_code=exc.status_code, detail={"code": exc.code})
     if isinstance(exc, AgentGrantError):
         return HTTPException(status_code=403, detail={"code": exc.code})
+    if isinstance(exc, AgentToolGatewayError):
+        return HTTPException(status_code=exc.status_code, detail={"code": exc.code})
+    if isinstance(exc, AgentCompletionError):
+        return HTTPException(status_code=exc.status_code, detail={"code": exc.code})
     if isinstance(exc, AgentRuntimeContractError):
         return HTTPException(status_code=422, detail={"code": "agent_runtime_contract_invalid"})
     return HTTPException(status_code=503, detail={"code": str(exc)[:160] or "agent_runtime_gateway_unavailable"})
@@ -74,6 +84,68 @@ def recovery_readiness(authorization: str | None = Header(default=None)) -> dict
     if not result["ready"]:
         raise HTTPException(status_code=503, detail=result)
     return result
+
+
+@router.post("/tools/invoke")
+def tool_invoke(
+    body: dict[str, Any] = Body(...),
+    authorization: str | None = Header(default=None),
+    x_agent_grant_token: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _service_auth(authorization)
+    try:
+        with get_conn() as conn:
+            receipt = invoke_tool(
+                conn,
+                body=body,
+                grant_token=_grant_token(x_agent_grant_token),
+            )
+            conn.commit()
+            return receipt
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _map_error(exc) from exc
+
+
+@router.get("/tool-invocations/{invocation_id}/receipt")
+def tool_receipt_lookup(
+    invocation_id: str,
+    run_id: str,
+    attempt_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _service_auth(authorization)
+    try:
+        with get_conn() as conn:
+            receipt = get_tool_receipt(
+                conn,
+                invocation_id=invocation_id,
+                run_id=run_id,
+                attempt_id=attempt_id,
+            )
+        if receipt is None:
+            raise HTTPException(status_code=404, detail={"code": "agent_tool_receipt_not_found"})
+        return receipt
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _map_error(exc) from exc
+
+
+@router.post("/completions/verify")
+def completion_verify(
+    body: dict[str, Any] = Body(...),
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _service_auth(authorization)
+    try:
+        with get_conn() as conn:
+            receipt = verify_completion(conn, body=body)
+            conn.commit()
+            return receipt
+    except Exception as exc:
+        raise _map_error(exc) from exc
 
 
 @router.post("/model/stream")

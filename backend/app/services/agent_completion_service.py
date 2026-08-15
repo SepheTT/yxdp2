@@ -1,0 +1,234 @@
+"""Receipt-based host completion verification for the Agent Runtime."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import uuid
+from typing import Any
+
+from app.core.config import get_settings
+from app.core.database import fetch_one
+from app.services.agent_runtime_contracts import canonical_domain_hash, validate_contract
+from app.services.agent_tool_gateway_service import EFFECT_PROBE_TOOL
+
+
+class AgentCompletionError(ValueError):
+    def __init__(self, code: str, *, status_code: int = 422) -> None:
+        super().__init__(code)
+        self.code = code
+        self.status_code = status_code
+
+
+def _utc(value: datetime | None = None) -> datetime:
+    current = value or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return current.astimezone(timezone.utc)
+
+
+def _iso(value: datetime) -> str:
+    return _utc(value).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _test_only_enabled(allow_test_only: bool | None) -> bool:
+    if allow_test_only is not None:
+        return allow_test_only
+    return bool(get_settings().agent_runtime_test_only_effect_probe_enabled)
+
+
+def _payload(row: dict[str, Any]) -> dict[str, Any]:
+    payload = {
+        "schema_version": "agent-runtime.v1",
+        "completion_receipt_id": str(row["completion_receipt_id"]),
+        "verification_id": str(row["verification_id"]),
+        "request_hash": str(row["request_hash"]),
+        "run_id": str(row["run_id"]),
+        "completion_kind": str(row["completion_kind"]),
+        "qualified": bool(row["qualified"]),
+        "tool_receipt_refs": list(row.get("tool_receipt_refs") or []),
+        "model_receipt_refs": list(row.get("model_receipt_refs") or []),
+        "business_refs": list(row.get("business_refs") or []),
+        "validation_refs": list(row.get("validation_refs") or []),
+        "failure_codes": list(row.get("failure_codes") or []),
+        "created_at": _iso(row["created_at"]),
+    }
+    validate_contract("completion-receipt.schema.json", payload)
+    return payload
+
+
+def verify_completion(
+    conn,
+    *,
+    body: dict[str, Any],
+    now: datetime | None = None,
+    allow_test_only: bool | None = None,
+) -> dict[str, Any]:
+    validate_contract("completion-request.schema.json", body)
+    if canonical_domain_hash("completion_request_hash", body) != str(body["request_hash"]):
+        raise AgentCompletionError("completion_request_hash_mismatch")
+    completion_kind = str(body["completion_kind"])
+    if completion_kind != "effect_probe_v1":
+        raise AgentCompletionError("completion_kind_not_implemented", status_code=404)
+    if not _test_only_enabled(allow_test_only):
+        raise AgentCompletionError("agent_effect_probe_test_only_forbidden", status_code=403)
+
+    fetch_one(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 73025)) AS locked",
+        (f"agent-runtime-v1:completion:{body['run_id']}:{completion_kind}:{body['verification_id']}",),
+    )
+    existing = fetch_one(
+        conn,
+        """
+        SELECT * FROM completion_receipts
+        WHERE run_id = %s AND completion_kind = %s AND verification_id = %s
+        FOR UPDATE
+        """,
+        (body["run_id"], completion_kind, body["verification_id"]),
+    )
+    if existing is not None:
+        if str(existing.get("request_hash") or "") != str(body["request_hash"]):
+            raise AgentCompletionError("verification_conflict", status_code=409)
+        return _payload(existing)
+
+    failure_codes: list[str] = []
+    validation_refs: list[str] = []
+    run = fetch_one(
+        conn,
+        """
+        SELECT run.run_id, run.state AS run_state, run.attempt_id,
+               session.session_id, session.state AS session_state,
+               session.subject_user_id, session.department_id,
+               session.resource_kind, session.resource_id, session.runtime_profile
+        FROM agent_run_bindings run
+        JOIN agent_session_bindings session ON session.session_id = run.session_id
+        WHERE run.run_id = %s
+        """,
+        (body["run_id"],),
+    )
+    if run is None:
+        failure_codes.append("completion_run_binding_missing")
+    elif run.get("run_state") != "active" or run.get("session_state") != "active":
+        failure_codes.append("completion_binding_inactive")
+    elif run.get("resource_kind") != "effect_probe" or run.get("runtime_profile") != "effect_probe_v1":
+        failure_codes.append("completion_profile_mismatch")
+
+    tool_refs = [str(item) for item in body.get("tool_receipt_refs") or []]
+    business_refs = [str(item) for item in body.get("business_refs") or []]
+    receipt: dict[str, Any] | None = None
+    invocation: dict[str, Any] | None = None
+    if len(tool_refs) != 1:
+        failure_codes.append("completion_effect_probe_single_receipt_required")
+    else:
+        receipt = fetch_one(
+            conn,
+            """
+            SELECT receipt.*, invocation.run_id AS invocation_run_id,
+                   invocation.attempt_id AS invocation_attempt_id,
+                   invocation.tool_batch_id, invocation.tool_batch_size,
+                   invocation.tool_batch_index, invocation.args_json
+            FROM domain_tool_receipts receipt
+            JOIN domain_tool_invocations invocation
+              ON invocation.invocation_id = receipt.invocation_id
+            WHERE receipt.receipt_id = %s
+            """,
+            (tool_refs[0],),
+        )
+        if receipt is None:
+            failure_codes.append("completion_tool_receipt_missing")
+        else:
+            invocation = receipt
+            validation_refs.extend([f"tool_receipt:{tool_refs[0]}", f"tool_batch:{receipt['tool_batch_id']}"])
+            if str(receipt.get("invocation_run_id") or "") != str(body["run_id"]):
+                failure_codes.append("completion_tool_receipt_run_mismatch")
+            if run is not None and str(receipt.get("invocation_attempt_id") or "") != str(run.get("attempt_id") or ""):
+                failure_codes.append("completion_tool_receipt_attempt_mismatch")
+            if (
+                str(receipt.get("tool_name") or "") != EFFECT_PROBE_TOOL
+                or str(receipt.get("status") or "") != "succeeded"
+                or not bool(receipt.get("effect_committed"))
+                or not bool(receipt.get("termination_eligible"))
+            ):
+                failure_codes.append("completion_tool_receipt_not_eligible")
+            batch_size = receipt.get("tool_batch_size")
+            batch_index = receipt.get("tool_batch_index")
+            if batch_size is None or int(batch_size) != 1 or batch_index is None or int(batch_index) != 0:
+                failure_codes.append("completion_tool_batch_not_exclusive")
+
+    expected_business_ref = None if run is None else f"effect_probe:{run['resource_id']}"
+    if expected_business_ref is None or business_refs != [expected_business_ref]:
+        failure_codes.append("completion_business_ref_mismatch")
+    if receipt is not None and list(receipt.get("business_refs") or []) != business_refs:
+        failure_codes.append("completion_receipt_business_ref_mismatch")
+
+    if run is not None:
+        probe = fetch_one(
+            conn,
+            "SELECT * FROM agent_effect_probes WHERE probe_id = %s",
+            (run["resource_id"],),
+        )
+        if probe is None:
+            failure_codes.append("completion_effect_probe_missing")
+        else:
+            validation_refs.append(f"effect_probe:{probe['probe_id']}")
+            args = dict((invocation or {}).get("args_json") or {})
+            if (
+                int(probe.get("effect_count") or 0) != 1
+                or receipt is None
+                or str(probe.get("source_invocation_id") or "") != str(receipt.get("invocation_id") or "")
+                or str(args.get("probe_id") or "") != str(probe.get("probe_id") or "")
+                or str(probe.get("owner_user_id") or "") != str(run.get("subject_user_id") or "")
+                or (probe.get("owner_department_id") or None) != (run.get("department_id") or None)
+            ):
+                failure_codes.append("completion_effect_probe_fact_mismatch")
+
+    qualified = not failure_codes
+    row = fetch_one(
+        conn,
+        """
+        INSERT INTO completion_receipts (
+          completion_receipt_id, verification_id, request_hash, run_id,
+          completion_kind, qualified, tool_receipt_refs, model_receipt_refs,
+          business_refs, validation_refs, failure_codes, created_at
+        ) VALUES (
+          %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb,
+          %s::jsonb, %s::jsonb, %s::jsonb, %s
+        )
+        ON CONFLICT DO NOTHING
+        RETURNING *
+        """,
+        (
+            f"completion_receipt_{uuid.uuid4().hex}",
+            body["verification_id"],
+            body["request_hash"],
+            body["run_id"],
+            completion_kind,
+            qualified,
+            json.dumps(tool_refs),
+            json.dumps(list(body.get("model_receipt_refs") or [])),
+            json.dumps(business_refs),
+            json.dumps(sorted(set(validation_refs))),
+            json.dumps(sorted(set(failure_codes))),
+            _utc(now),
+        ),
+    )
+    if row is None:
+        row = fetch_one(
+            conn,
+            """
+            SELECT * FROM completion_receipts
+            WHERE run_id = %s AND completion_kind = %s
+              AND (verification_id = %s OR qualified = TRUE)
+            ORDER BY qualified DESC, created_at
+            LIMIT 1
+            """,
+            (body["run_id"], completion_kind, body["verification_id"]),
+        )
+    if row is None:
+        raise AgentCompletionError("completion_receipt_insert_failed", status_code=503)
+    if str(row.get("verification_id") or "") == str(body["verification_id"]) and str(
+        row.get("request_hash") or ""
+    ) != str(body["request_hash"]):
+        raise AgentCompletionError("verification_conflict", status_code=409)
+    return _payload(row)

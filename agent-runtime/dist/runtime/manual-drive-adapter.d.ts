@@ -1,5 +1,6 @@
 import { type AgentHarnessTool, type AgentMessage, type DriveResult, type Session } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
+import { type EffectProbeSettlement } from "../providers/yxdp-python-tool-gateway.js";
 export interface Phase2RunPrepareBody {
     run_id: string;
     session_id: string;
@@ -34,7 +35,19 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
     tools?: AgentHarnessTool<TContext>[];
     toolContext?: TContext | (() => TContext | Promise<TContext>);
     systemPrompt?: string | ((context: TContext) => string | Promise<string>);
+    receiptReconciler?: (invocationId: string, identity: {
+        run_id: string;
+        attempt_id: string;
+    }) => Promise<EffectProbeSettlement | undefined>;
 }
+export type Phase4ReconciliationDisposition = {
+    kind: "receipt_only";
+    invocationId: string;
+} | {
+    kind: "waiting_authorization";
+} | {
+    kind: "suspended_manual";
+};
 /**
  * Phase 2's product-profile carrier adapter. It intentionally exposes only the
  * single-main-lane, manual-drive subset needed to prove that yxdp run/grant
@@ -49,10 +62,13 @@ export declare class Phase2ManualDriveAdapter<TContext extends object | undefine
     private readonly preparedRuns;
     private readonly harness;
     private readonly session;
+    private readonly receiptReconciler;
     private constructor();
     static create<TContext extends object | undefined = object | undefined>(options: Phase2ManualDriveAdapterOptions<TContext>): Promise<Phase2ManualDriveAdapter<TContext>>;
     prepare(options: Phase2PrepareOptions): Promise<Phase2PreparedRun>;
     activateGrant(operationId: string, grantId: string, grantExpiresAt: string): Promise<void>;
+    reconciliationDisposition(operationId: string): Promise<Phase4ReconciliationDisposition>;
+    markControllerState(operationId: string, state: "waiting_authorization" | "suspended_manual"): Promise<void>;
     attachPrepared(prepared: Phase2PreparedRun): void;
     drivePrepared(operationId: string, pollDeferred?: boolean): Promise<DriveResult>;
     inspectExecution(): Promise<import("@earendil-works/pi-agent-core").LaneExecutionInfo>;

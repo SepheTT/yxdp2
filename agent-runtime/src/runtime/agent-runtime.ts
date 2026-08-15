@@ -10,6 +10,7 @@ import {
   createYxdpPythonGateway,
   type GatewayAuthorization,
 } from "../providers/yxdp-python-gateway.js";
+import { YxdpPythonToolGateway } from "../providers/yxdp-python-tool-gateway.js";
 import { YxdpRunProjection } from "./event-projector.js";
 import {
   Phase2ManualDriveAdapter,
@@ -21,6 +22,7 @@ interface RuntimeSession {
   session: Session<PostgresSessionMetadata>;
   adapter: Phase2ManualDriveAdapter;
   authorization: { current: GatewayAuthorization | undefined };
+  toolGateway?: YxdpPythonToolGateway;
 }
 
 interface OperationRow {
@@ -196,13 +198,37 @@ export class AgentRuntimeService {
     if (row === undefined) throw new Error("agent_runtime_run_not_found");
     const prepared = preparedFromRow(row);
     this.requireIdentity(grantId, "agent_runtime_grant_id");
-    if (grantToken.length === 0) throw new Error("agent_runtime_grant_token_invalid");
+    const receiptOnlyReconciliation = pollDeferred && grantToken.length === 0;
+    if (!receiptOnlyReconciliation && grantToken.length === 0) throw new Error("agent_runtime_grant_token_invalid");
     if (prepared.attempt_id !== attemptId) throw new Error("agent_runtime_attempt_mismatch");
     if (!pollDeferred && prepared.initial_grant_id !== grantId) throw new Error("agent_runtime_initial_grant_mismatch");
     if (row.engine_state === "terminal") return this.lookupRun(runId);
     await this.requirePythonGatewayReady(false);
     const runtime = await this.ensureSession(prepared.session_id, false);
     runtime.adapter.attachPrepared(prepared);
+    if (receiptOnlyReconciliation) {
+      if (runtime.toolGateway === undefined) throw new Error("agent_runtime_receipt_reconciliation_unavailable");
+      const disposition = await runtime.adapter.reconciliationDisposition(prepared.operation_id);
+      if (disposition.kind === "suspended_manual") {
+        await runtime.adapter.markControllerState(prepared.operation_id, "suspended_manual");
+        return { ...prepared, engine_state: "suspended_manual" };
+      }
+      if (disposition.kind === "waiting_authorization") {
+        await runtime.adapter.markControllerState(prepared.operation_id, "waiting_authorization");
+        return { ...prepared, engine_state: "waiting_authorization" };
+      }
+      const settlement = await runtime.toolGateway.reconcileEffectProbe(disposition.invocationId, {
+        run_id: runId,
+        attempt_id: attemptId,
+      });
+      if (
+        settlement?.toolReceipt.status !== "succeeded" || !settlement.toolReceipt.effect_committed ||
+        !settlement.toolReceipt.termination_eligible || settlement.completionReceipt?.qualified !== true
+      ) {
+        await runtime.adapter.markControllerState(prepared.operation_id, "waiting_authorization");
+        return { ...prepared, engine_state: "waiting_authorization" };
+      }
+    }
     runtime.authorization.current = {
       runId,
       sessionId: prepared.session_id,
@@ -210,7 +236,9 @@ export class AgentRuntimeService {
       grantId,
       grantToken,
     };
-    await runtime.adapter.activateGrant(prepared.operation_id, grantId, grantExpiresAt);
+    if (!receiptOnlyReconciliation) {
+      await runtime.adapter.activateGrant(prepared.operation_id, grantId, grantExpiresAt);
+    }
     if (!this.drives.has(runId)) {
       const drive = runtime.adapter.drivePrepared(prepared.operation_id, pollDeferred)
         .then(() => undefined)
@@ -335,10 +363,31 @@ export class AgentRuntimeService {
       serviceToken: this.config.pythonServiceToken ?? "",
       authorization: () => authorization.current,
     });
+    const toolGateway = this.config.testOnlyEffectProbeEnabled
+      ? new YxdpPythonToolGateway({
+          baseUrl: this.config.pythonGatewayUrl ?? "",
+          serviceToken: this.config.pythonServiceToken ?? "",
+          authorization: () => authorization.current,
+          session,
+        })
+      : undefined;
     const runtime: RuntimeSession = {
       session,
       authorization,
-      adapter: await Phase2ManualDriveAdapter.create({ session, models: gateway.models, model: gateway.model }),
+      ...(toolGateway === undefined ? {} : { toolGateway }),
+      adapter: await Phase2ManualDriveAdapter.create({
+        session,
+        models: gateway.models,
+        model: gateway.model,
+        ...(toolGateway === undefined
+          ? {}
+          : {
+              tools: toolGateway.tools,
+              receiptReconciler: (invocationId: string, identity: { run_id: string; attempt_id: string }) =>
+                toolGateway.reconcileEffectProbe(invocationId, identity),
+              systemPrompt: "Use effect_probe.increment only for the exact pre-authorized probe. Host receipts alone determine completion.",
+            }),
+      }),
     };
     this.sessions.set(sessionId, runtime);
     return runtime;

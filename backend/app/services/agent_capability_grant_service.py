@@ -264,6 +264,56 @@ def verify_model_grant(
     return row
 
 
+def verify_tool_grant(
+    conn,
+    *,
+    run_id: str,
+    attempt_id: str,
+    grant_id: str,
+    grant_token: str,
+    tool_name: str,
+    resource_kind: str,
+    resource_id: str,
+    required_effect: str,
+    now: datetime | None = None,
+    derivation_key: str | None = None,
+) -> dict[str, Any]:
+    """Verify one new governed tool effect against Python-owned truth."""
+
+    binding = fetch_one(
+        conn,
+        "SELECT session_id FROM agent_run_bindings WHERE run_id = %s",
+        (run_id,),
+    )
+    if binding is None:
+        raise AgentGrantError("agent_grant_invalid")
+    row = verify_model_grant(
+        conn,
+        run_id=run_id,
+        session_id=str(binding["session_id"]),
+        attempt_id=attempt_id,
+        grant_id=grant_id,
+        grant_token=grant_token,
+        now=now,
+        derivation_key=derivation_key,
+    )
+    allowed_tools = {str(item) for item in (row.get("allowed_tools") or [])}
+    scope = dict(row.get("resource_scope") or {})
+    max_effect = str(row.get("max_effect") or "")
+    if tool_name not in allowed_tools:
+        raise AgentGrantError("agent_grant_tool_forbidden")
+    if required_effect not in _EFFECT_ORDER or _EFFECT_ORDER.get(max_effect, -1) < _EFFECT_ORDER[required_effect]:
+        raise AgentGrantError("agent_grant_effect_forbidden")
+    if (
+        str(scope.get("resource_kind") or "") != resource_kind
+        or resource_id not in {str(item) for item in (scope.get("resource_ids") or [])}
+        or str(row.get("resource_kind") or "") != resource_kind
+        or str(row.get("resource_id") or "") != resource_id
+    ):
+        raise AgentGrantError("agent_grant_resource_forbidden")
+    return row
+
+
 def rederive_active_grant_token(
     conn,
     *,

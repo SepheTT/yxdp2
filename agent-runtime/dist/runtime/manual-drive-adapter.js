@@ -1,4 +1,5 @@
 import { AgentHarness, DEFAULT_COMPACTION_SETTINGS, uuidv7, } from "@earendil-works/pi-agent-core";
+import { COMPLETION_RECEIPT_FACT_PREFIX, TOOL_RECEIPT_FACT_PREFIX, } from "../providers/yxdp-python-tool-gateway.js";
 import { canonicalDomainHash, canonicalSha256, readRuntimeConstants, validateContract, uuidV5, } from "../contracts.js";
 const RUN_BINDING_HOOK_ID = "yxdp.run-binding.v1";
 const RUN_BINDING_CUSTOM_TYPE = "yxdp.run-binding.v1";
@@ -63,9 +64,11 @@ export class Phase2ManualDriveAdapter {
     preparedRuns = new Map();
     harness;
     session;
-    constructor(harness, session) {
+    receiptReconciler;
+    constructor(harness, session, receiptReconciler) {
         this.harness = harness;
         this.session = session;
+        this.receiptReconciler = receiptReconciler;
         this.harness.hooks.on("before_run", ({ runId }) => {
             const pending = this.pendingPrepare;
             if (pending === undefined || pending.runId !== runId) {
@@ -93,7 +96,7 @@ export class Phase2ManualDriveAdapter {
             await created.harness.close();
             throw new Error("agent_runtime_single_main_lane_required");
         }
-        return new Phase2ManualDriveAdapter(created.harness, options.session);
+        return new Phase2ManualDriveAdapter(created.harness, options.session, options.receiptReconciler);
     }
     async prepare(options) {
         if (this.pendingPrepare !== undefined)
@@ -222,6 +225,51 @@ export class Phase2ManualDriveAdapter {
             authorization_state: "active",
         });
     }
+    async reconciliationDisposition(operationId) {
+        const prepared = this.preparedRuns.get(operationId);
+        if (prepared === undefined)
+            throw new Error("agent_runtime_prepared_run_missing");
+        const register = await this.session.getRegister("op.state", operationId);
+        const state = register?.value;
+        if (typeof state !== "object" || state === null || Array.isArray(state)) {
+            return { kind: "waiting_authorization" };
+        }
+        if (state.kind !== "run")
+            return { kind: "waiting_authorization" };
+        const phase = state.phase;
+        if (typeof phase !== "object" || phase === null || Array.isArray(phase) || phase.kind !== "tools") {
+            return { kind: "waiting_authorization" };
+        }
+        const batch = phase.batch;
+        if (typeof batch !== "object" || batch === null || Array.isArray(batch) || !Array.isArray(batch.calls)) {
+            return { kind: "waiting_authorization" };
+        }
+        const pendingCount = batch.calls.filter((candidate) => candidate.status === "effect_pending").length;
+        if (batch.calls.some((candidate) => candidate.status === "effect_pending" && candidate.replay === "never")) {
+            return { kind: "suspended_manual" };
+        }
+        const pending = batch.calls.find((candidate) => candidate.status === "effect_pending");
+        if (batch.calls.length !== 1 || pendingCount !== 1 || pending?.status !== "effect_pending" || pending.replay !== "safe") {
+            return { kind: "waiting_authorization" };
+        }
+        const invocationId = pending.resultEntryId;
+        if (typeof invocationId !== "string" || invocationId.length === 0) {
+            return { kind: "waiting_authorization" };
+        }
+        return { kind: "receipt_only", invocationId };
+    }
+    async markControllerState(operationId, state) {
+        const prepared = this.preparedRuns.get(operationId);
+        if (prepared === undefined)
+            throw new Error("agent_runtime_prepared_run_missing");
+        const key = `${RUN_FACT_PREFIX}${prepared.run_id}`;
+        const register = await this.session.getRegister("fact.custom", key);
+        const value = register?.value;
+        if (typeof value !== "object" || value === null || Array.isArray(value)) {
+            throw new Error("agent_runtime_run_fact_missing");
+        }
+        await this.session.setCustomFact(key, { ...value, authorization_state: state });
+    }
     attachPrepared(prepared) {
         const existing = this.preparedRuns.get(prepared.operation_id);
         if (existing !== undefined) {
@@ -243,6 +291,15 @@ export class Phase2ManualDriveAdapter {
     }
     async drivePrepared(operationId, pollDeferred = false) {
         const drive = this.harness.drive({ operationId, waitForRetry: false, pollDeferred });
+        let driveSettled = false;
+        void drive.finally(() => {
+            driveSettled = true;
+        }).catch(() => undefined);
+        for (let attempt = 0; attempt < 1_000 && !driveSettled; attempt++) {
+            if (await this.harness.peekAction() !== undefined)
+                break;
+            await new Promise((resolve) => setImmediate(resolve));
+        }
         await this.harness.runToCompletion();
         const result = await drive;
         const original = this.runPromises.get(operationId);
@@ -298,24 +355,51 @@ export class Phase2ManualDriveAdapter {
                 message: String(last.error.message).slice(0, 2_048),
             };
         }
+        const settlement = typeof last.leafId === "string" && this.receiptReconciler !== undefined
+            ? await this.receiptReconciler(last.leafId, {
+                run_id: prepared.run_id,
+                attempt_id: prepared.attempt_id,
+            })
+            : undefined;
+        const toolReceipt = settlement?.toolReceipt;
+        const completionReceipt = settlement?.completionReceipt;
+        const receiptQualifiedSuccess = last.outcome === "completed" &&
+            last.runCompletion === "terminated_tools" &&
+            toolReceipt?.status === "succeeded" &&
+            toolReceipt.effect_committed &&
+            toolReceipt.termination_eligible &&
+            completionReceipt?.qualified === true &&
+            completionReceipt.tool_receipt_refs.includes(toolReceipt.receipt_id);
+        const cancelledWithCommittedEffect = last.outcome === "aborted" && toolReceipt?.effect_committed === true;
+        const terminalOutcome = last.outcome === "aborted"
+            ? "cancelled"
+            : receiptQualifiedSuccess
+                ? "succeeded"
+                : "failed";
         const terminal = {
             schema_version: "agent-runtime.v1",
             custom_type: RUN_TERMINAL_CUSTOM_TYPE,
             run_id: prepared.run_id,
             operation_id: prepared.operation_id,
             attempt_id: prepared.attempt_id,
-            terminal_outcome: last.outcome === "aborted" ? "cancelled" : "failed",
+            terminal_outcome: terminalOutcome,
             lane_last_result: laneLastResult,
-            qualifying_completion_receipt_ref: null,
-            cancelled_with_committed_effect: false,
-            committed_tool_receipt_refs: [],
-            business_refs: [],
+            qualifying_completion_receipt_ref: receiptQualifiedSuccess
+                ? completionReceipt.completion_receipt_id
+                : null,
+            cancelled_with_committed_effect: cancelledWithCommittedEffect,
+            committed_tool_receipt_refs: toolReceipt?.effect_committed ? [toolReceipt.receipt_id] : [],
+            business_refs: toolReceipt?.effect_committed ? toolReceipt.business_refs : [],
             terminal_at: isoWithMicroseconds(Date.now()),
         };
         const validation = validateContract("run-terminal-entry.schema.json", terminal);
         if (!validation.valid)
             throw new Error(`agent_runtime_run_terminal_invalid:${validation.errors.join("|")}`);
         await this.harness.session.appendCustomEntry(RUN_TERMINAL_CUSTOM_TYPE, terminal);
+        if (toolReceipt !== undefined) {
+            await this.harness.session.setCustomFact(`${TOOL_RECEIPT_FACT_PREFIX}${toolReceipt.invocation_id}`, undefined);
+            await this.harness.session.setCustomFact(`${COMPLETION_RECEIPT_FACT_PREFIX}${toolReceipt.invocation_id}`, undefined);
+        }
         await this.harness.session.setCustomFact(`${RUN_FACT_PREFIX}${prepared.run_id}`, undefined);
     }
     async waitForAction() {
