@@ -21,12 +21,12 @@ _PHASE4_RECEIPT_TABLES = (
 )
 
 
-def _readiness(*, check_continuity: bool) -> dict[str, Any]:
+def _readiness(*, check_continuity: bool, check_model_route: bool) -> dict[str, Any]:
     settings = get_settings()
     blockers: list[str] = []
     if not settings.agent_runtime_enabled:
         blockers.append("agent_runtime_disabled")
-    if settings.llm_mock_mode or not settings.llm_enabled:
+    if check_model_route and (settings.llm_mock_mode or not settings.llm_enabled):
         blockers.append("agent_runtime_model_mock_mode_forbidden")
 
     expected_key_fingerprint = ""
@@ -104,7 +104,7 @@ def _readiness(*, check_continuity: bool) -> dict[str, Any]:
         except Exception:
             blockers.append("agent_runtime_database_not_ready")
 
-    if not blockers:
+    if not blockers and check_model_route:
         try:
             target = resolve_exact_chat_completion_target(
                 task_name=GENERAL_CAPABILITY_AUTHORING_ROUTE,
@@ -131,18 +131,20 @@ def _readiness(*, check_continuity: bool) -> dict[str, Any]:
 def agent_runtime_readiness() -> dict[str, Any]:
     """Full effect readiness, including persisted authorization continuity."""
 
-    return _readiness(check_continuity=True)
+    return _readiness(check_continuity=True, check_model_route=True)
 
 
 def agent_runtime_recovery_readiness() -> dict[str, Any]:
-    """Recovery lookup readiness without row-level continuity deadlocks.
+    """Effect-free startup/recovery readiness for durable runtime lookup.
 
     Node must remain able to answer durable lookup while the Python reconciler
-    resolves an individual Grant or prepare-envelope continuity fault. Model
-    effects remain fail-closed at the full readiness and per-call Grant gates.
+    resolves an individual Grant, prepare-envelope, or model-route fault. This
+    path checks the required PostgreSQL structures but deliberately does not
+    resolve a model route. New model/tool effects remain fail-closed at the full
+    readiness and per-call Grant gates.
     """
 
-    return _readiness(check_continuity=False)
+    return _readiness(check_continuity=False, check_model_route=False)
 
 
 def agent_runtime_receipt_recovery_readiness() -> dict[str, Any]:

@@ -75,13 +75,12 @@ class AgentRuntimeReadinessTests(unittest.TestCase):
         self.assertFalse(result["ready"])
         self.assertEqual(result["blockers"], ["agent_prepare_envelope_continuity_conflict"])
 
-    def test_recovery_readiness_keeps_lookup_available_during_continuity_faults(self) -> None:
-        settings = SimpleNamespace(agent_runtime_enabled=True, llm_mock_mode=False, llm_enabled=True)
+    def test_recovery_readiness_keeps_lookup_available_during_continuity_and_model_faults(self) -> None:
+        settings = SimpleNamespace(agent_runtime_enabled=True, llm_mock_mode=True, llm_enabled=False)
         rows = iter([
             {"definition": "CHECK source_kind IN ('agent_runtime_run')"},
             {"table_name": "agent_run_prepare_envelopes"},
         ])
-        target = SimpleNamespace(exact_route=True, resolved=SimpleNamespace(provider_id="provider-1"))
         with patch("app.services.agent_runtime_readiness_service.get_settings", return_value=settings), patch(
             "app.services.agent_runtime_readiness_service.active_derivation_key_fingerprint"
         ) as grant_fingerprint, patch(
@@ -91,13 +90,14 @@ class AgentRuntimeReadinessTests(unittest.TestCase):
         ), patch(
             "app.services.agent_runtime_readiness_service.fetch_one", side_effect=lambda *_args, **_kwargs: next(rows)
         ), patch(
-            "app.services.agent_runtime_readiness_service.resolve_exact_chat_completion_target", return_value=target
-        ):
+            "app.services.agent_runtime_readiness_service.resolve_exact_chat_completion_target"
+        ) as resolver:
             result = agent_runtime_recovery_readiness()
         self.assertTrue(result["ready"])
         self.assertEqual(result["blockers"], [])
         grant_fingerprint.assert_not_called()
         envelope_fingerprint.assert_not_called()
+        resolver.assert_not_called()
 
     def test_receipt_recovery_readiness_requires_only_phase4_tables(self) -> None:
         settings = SimpleNamespace(
