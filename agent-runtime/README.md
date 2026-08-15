@@ -1,6 +1,6 @@
 # yxdp2 Agent Runtime
 
-Phase 3 foundation for the Pi-based Agent control plane.
+Phase 5 hidden experimental vertical slice for the Pi-based Agent control plane.
 
 Current status: the frozen V1 contracts, Pi R1-R7 Harness, durable PostgreSQL
 `Storage`/`SessionRepo`, service-authenticated session/run controller, real Run
@@ -10,10 +10,12 @@ implemented. The adapter persists Run identity in `op.meta` plus
 and maps the Python audit id to the settled Pi assistant `responseId`; it does
 not create a second control journal or hold provider credentials.
 
-Phase 3 intentionally has no product-facing route and no business write tool.
-Therefore a natural model stop cannot produce product success: until Phase 4
-adds qualified Completion Receipts, the terminal finalizer records a failed or
-cancelled outcome. Existing yxdp product paths remain unchanged.
+Two execution profiles are implemented: the test-only `effect_probe_v1` and
+the hidden `authoring_revision_v1`. The Authoring profile can read one
+Session-bound PostgreSQL draft and commit one immutable, host-validated identity
+revision; it cannot Apply, publish, enumerate drafts, or call an external
+business operation. Product success requires a qualified host Completion
+Receipt. Existing product paths and the legacy Authoring loop remain unchanged.
 
 Requirements:
 
@@ -70,5 +72,23 @@ the Python-only `AGENT_RUNTIME_GRANT_DERIVATION_KEY`. Its internal readiness
 gate proves mock mode is off, Registry effective mode is true, the exact
 `general_capability_authoring_v1` route is qualified, the audit constraint is
 migrated, and every active Grant matches the current derivation-key
-fingerprint. No service token, Grant token, provider key, or raw provider base
-is stored in Node canonical data or model request bodies.
+fingerprint. The Authoring path additionally requires the Python-only
+`AGENT_RUNTIME_EXPERIMENTAL_AUTHORING_ENABLED=true`; Node never reads that
+switch. No service token, Grant token, provider key, or raw provider base is
+stored in Node canonical data or model request bodies.
+
+The canonical local-stack scripts manage this process only when
+`AGENT_RUNTIME_ENABLED=true`. They wait for Python migrations and health first,
+resolve and verify an already-installed offline Node `22.19.0`/npm `10.9.3`
+bundle, build with those exact binaries, then launch Node through an
+explicit clean-environment allowlist and require Node `/readyz` before starting
+workers and the frontend. Python-only derivation/encryption keys and provider
+credentials are rejected by Node as a second boundary. With the default false
+switch, the existing local stack is unchanged.
+
+Set `AGENT_RUNTIME_TOOLCHAIN_DIR` to the root of a delivery bundle containing
+either `bin/node` plus `lib/node_modules/npm/bin/npm-cli.js`, or the equivalent
+`node_modules/node` and `node_modules/npm` layout. If unset, local development
+may reuse an exact, fully installed npm `_npx` bundle; every candidate is
+executed and must report the frozen versions before it is used. The stack never
+asks `npx` to resolve packages or access a registry while starting.

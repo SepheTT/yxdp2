@@ -347,6 +347,29 @@ class AuthoringDraftResponse(BaseModel):
     revision: int
 
 
+class ExperimentalAgentAuthoringDraftCreateRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    create_request_id: str = Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+    candidate_snapshot: dict[str, Any]
+
+
+class ExperimentalAgentAuthoringSessionCreateRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    request_id: str = Field(min_length=1, max_length=128)
+    session_id: str = Field(min_length=1, max_length=128)
+
+
+class ExperimentalAgentAuthoringRunCreateRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    run_id: str = Field(min_length=1, max_length=128)
+    prepare_request_id: str = Field(min_length=1, max_length=128)
+    message: str = Field(min_length=1, max_length=8000)
+    message_timestamp_ms: int = Field(strict=True, ge=0, le=9_007_199_254_740_991)
+
+
 # ---------------------------------------------------------------------------
 # Workflow Planner / Node Builder (initial generation)
 # ---------------------------------------------------------------------------

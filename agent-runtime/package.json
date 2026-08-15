@@ -1,6 +1,6 @@
 {
   "name": "@yxdp2/agent-runtime",
-  "version": "0.0.0-phase4",
+  "version": "0.0.0-phase5",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,10 +8,10 @@
   },
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "npm run clean && tsc -p tsconfig.json",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test dist/test/*.test.js",
-    "check": "npm run lint && npm run test"
+    "test": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node --test dist/test/*.test.js",
+    "check": "tsc -p tsconfig.json --noEmit && node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node --test dist/test/*.test.js"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "file:../third_party/pi/0.84.1-yxdp.4/earendil-works-pi-agent-core-0.84.1-yxdp.4.tgz",

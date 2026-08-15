@@ -1,8 +1,25 @@
-const prohibitedDirectProviderMarker = ["mini", "max"].join("");
 const forbiddenEnvironmentKeys = [
     ["MINI", "MAX_API_KEY"].join(""),
     ["MINI", "MAX_CN_API_KEY"].join(""),
 ];
+const allowedEnvironmentKeys = new Set([
+    "HOME",
+    "PATH",
+    "NODE_ENV",
+    "__CF_USER_TEXT_ENCODING",
+    "AGENT_RUNTIME_ENABLED",
+    "AGENT_RUNTIME_HOST",
+    "AGENT_RUNTIME_PORT",
+    "AGENT_RUNTIME_SERVICE_TOKEN",
+    "AGENT_RUNTIME_PYTHON_GATEWAY_URL",
+    "AGENT_RUNTIME_PYTHON_SERVICE_TOKEN",
+    "AGENT_RUNTIME_PG_DSN",
+    "AGENT_RUNTIME_PG_SCHEMA",
+    "AGENT_RUNTIME_PG_POOL_MAX",
+    "AGENT_RUNTIME_LEASE_TTL_MS",
+    "AGENT_RUNTIME_LEASE_HEARTBEAT_MS",
+    "AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_ENABLED",
+]);
 function readBoolean(name, raw, defaultValue) {
     if (raw === undefined || raw === "") {
         return defaultValue;
@@ -21,13 +38,10 @@ export function assertForbiddenRuntimeConfiguration(environment) {
             throw new Error("agent_runtime_forbidden_provider_environment");
         }
     }
-    const providerIdentity = (environment.AGENT_RUNTIME_PROVIDER_ID ?? "").toLocaleLowerCase("en-US");
-    if (providerIdentity.includes(prohibitedDirectProviderMarker)) {
-        throw new Error("agent_runtime_forbidden_provider_identity");
-    }
-    const modelIdentity = (environment.AGENT_RUNTIME_MODEL_ID ?? "").toLocaleLowerCase("en-US");
-    if (modelIdentity.includes(prohibitedDirectProviderMarker)) {
-        throw new Error("agent_runtime_forbidden_model_identity");
+    for (const key of Object.keys(environment)) {
+        if (!allowedEnvironmentKeys.has(key)) {
+            throw new Error("agent_runtime_python_owned_or_provider_environment");
+        }
     }
 }
 export function loadRuntimeConfig(environment = process.env) {

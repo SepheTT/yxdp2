@@ -5,6 +5,7 @@ import { canonicalDomainHash } from "../contracts.js";
 import { createYxdpPythonGateway, } from "../providers/yxdp-python-gateway.js";
 import { YxdpPythonToolGateway } from "../providers/yxdp-python-tool-gateway.js";
 import { YxdpRunProjection } from "./event-projector.js";
+import { parseRuntimeProfile, runtimeProfilePolicy, } from "./runtime-profile.js";
 import { Phase2ManualDriveAdapter, } from "./manual-drive-adapter.js";
 function safeNumber(value) {
     const number = typeof value === "string" ? Number(value) : value;
@@ -59,7 +60,8 @@ export class AgentRuntimeService {
     }
     async createSession(sessionId) {
         this.requireIdentity(sessionId, "agent_runtime_session_id");
-        await this.ensureSession(sessionId, true);
+        const profile = await this.resolveExecutionProfile(sessionId, "materialize_or_run");
+        await this.ensureSession(sessionId, true, profile.runtimeProfile);
         return { session_id: sessionId, engine_state: "ready" };
     }
     async lookupSession(sessionId) {
@@ -102,6 +104,7 @@ export class AgentRuntimeService {
         }
     }
     async prepareOnce(body, grantExpiresAt) {
+        const profile = await this.resolveExecutionProfile(body.session_id, "materialize_or_run");
         const existing = await this.operationByRun(body.run_id);
         if (existing !== undefined) {
             const prepared = preparedFromRow(existing);
@@ -114,8 +117,8 @@ export class AgentRuntimeService {
             }
             return prepared;
         }
-        await this.requirePythonGatewayReady("full");
-        const runtime = await this.ensureSession(body.session_id, false);
+        await this.requirePythonGatewayReady("full", profile.runtimeProfile);
+        const runtime = await this.ensureSession(body.session_id, false, profile.runtimeProfile);
         const prepared = await runtime.adapter.prepare({ body, grantExpiresAt });
         return prepared;
     }
@@ -155,10 +158,11 @@ export class AgentRuntimeService {
             throw new Error("agent_runtime_initial_grant_mismatch");
         if (row.engine_state === "terminal")
             return this.lookupRun(runId);
+        const profile = await this.resolveExecutionProfile(prepared.session_id, "materialize_or_run");
         if (!authorizationDeniedReconciliation) {
-            await this.requirePythonGatewayReady(receiptOnlyReconciliation ? "receipt_only" : "full");
+            await this.requirePythonGatewayReady(receiptOnlyReconciliation ? "receipt_only" : "full", profile.runtimeProfile);
         }
-        const runtime = await this.ensureSession(prepared.session_id, false);
+        const runtime = await this.ensureSession(prepared.session_id, false, profile.runtimeProfile);
         runtime.adapter.attachPrepared(prepared);
         if (authorizationDeniedReconciliation) {
             await runtime.adapter.markControllerState(prepared.operation_id, "waiting_authorization");
@@ -176,7 +180,7 @@ export class AgentRuntimeService {
                 await runtime.adapter.markControllerState(prepared.operation_id, "waiting_authorization");
                 return { ...prepared, engine_state: "waiting_authorization" };
             }
-            const settlement = await runtime.toolGateway.reconcileEffectProbe(disposition.invocationId, {
+            const settlement = await runtime.toolGateway.reconcileInvocation(disposition.invocationId, {
                 run_id: runId,
                 attempt_id: attemptId,
             });
@@ -215,7 +219,15 @@ export class AgentRuntimeService {
         const row = await this.operationByRun(runId);
         if (row === undefined)
             throw new Error("agent_runtime_run_not_found");
-        const runtime = await this.ensureSession(row.session_id, false);
+        const profile = await this.resolveExecutionProfile(row.session_id, "cancel_or_rebuild");
+        const cached = this.sessions.get(row.session_id);
+        if (cached !== undefined && cached.runtimeProfile !== profile.runtimeProfile) {
+            throw new Error("agent_runtime_profile_mismatch");
+        }
+        if (cached === undefined && ["failed", "revoked"].includes(profile.bindingState)) {
+            return { run_id: runId, cancel_requested: false, no_active_drive: true };
+        }
+        const runtime = cached ?? await this.ensureSession(row.session_id, false, profile.runtimeProfile);
         await runtime.adapter.abort();
         return { run_id: runId, cancel_requested: true };
     }
@@ -243,11 +255,14 @@ export class AgentRuntimeService {
         };
     }
     async rebuildSessionProjections(sessionId) {
+        const profile = await this.resolveExecutionProfile(sessionId, "cancel_or_rebuild");
         const metadata = (await this.repository.list()).find((item) => item.id === sessionId);
         if (metadata === undefined)
             throw new Error("agent_runtime_session_not_found");
         const runtime = this.sessions.get(sessionId);
         if (runtime !== undefined) {
+            if (runtime.runtimeProfile !== profile.runtimeProfile)
+                throw new Error("agent_runtime_profile_mismatch");
             await runtime.adapter.close();
             this.sessions.delete(sessionId);
         }
@@ -266,12 +281,17 @@ export class AgentRuntimeService {
         await this.repository.close();
         await this.pool.end();
     }
-    async ensureSession(sessionId, create) {
+    async ensureSession(sessionId, create, resolvedProfile) {
         const existing = this.sessions.get(sessionId);
-        if (existing !== undefined)
+        if (existing !== undefined) {
+            if (existing.runtimeProfile !== resolvedProfile)
+                throw new Error("agent_runtime_profile_mismatch");
             return existing;
+        }
         const inFlight = this.sessionInitializations.get(sessionId);
         if (inFlight !== undefined) {
+            if (inFlight.runtimeProfile !== resolvedProfile)
+                throw new Error("agent_runtime_profile_mismatch");
             try {
                 return await inFlight.promise;
             }
@@ -280,13 +300,13 @@ export class AgentRuntimeService {
                     if (this.sessionInitializations.get(sessionId) === inFlight) {
                         this.sessionInitializations.delete(sessionId);
                     }
-                    return this.ensureSession(sessionId, true);
+                    return this.ensureSession(sessionId, true, resolvedProfile);
                 }
                 throw error;
             }
         }
-        const promise = this.initializeSession(sessionId, create);
-        const entry = { create, promise };
+        const promise = this.initializeSession(sessionId, create, resolvedProfile);
+        const entry = { create, runtimeProfile: resolvedProfile, promise };
         this.sessionInitializations.set(sessionId, entry);
         try {
             return await promise;
@@ -297,7 +317,7 @@ export class AgentRuntimeService {
             }
         }
     }
-    async initializeSession(sessionId, create) {
+    async initializeSession(sessionId, create, resolvedProfile) {
         const metadata = (await this.repository.list()).find((item) => item.id === sessionId);
         let session;
         if (metadata === undefined) {
@@ -309,34 +329,34 @@ export class AgentRuntimeService {
             session = await this.repository.open(metadata);
         }
         const authorization = { current: undefined };
+        const policy = runtimeProfilePolicy(resolvedProfile);
+        if (resolvedProfile === "effect_probe_v1" && !this.config.testOnlyEffectProbeEnabled) {
+            throw new Error("agent_effect_probe_test_only_disabled");
+        }
         const gateway = createYxdpPythonGateway({
             baseUrl: this.config.pythonGatewayUrl ?? "",
             serviceToken: this.config.pythonServiceToken ?? "",
             authorization: () => authorization.current,
         });
-        const toolGateway = this.config.testOnlyEffectProbeEnabled
-            ? new YxdpPythonToolGateway({
-                baseUrl: this.config.pythonGatewayUrl ?? "",
-                serviceToken: this.config.pythonServiceToken ?? "",
-                authorization: () => authorization.current,
-                session,
-            })
-            : undefined;
+        const toolGateway = new YxdpPythonToolGateway({
+            baseUrl: this.config.pythonGatewayUrl ?? "",
+            serviceToken: this.config.pythonServiceToken ?? "",
+            authorization: () => authorization.current,
+            session,
+            policy,
+        });
         const runtime = {
+            runtimeProfile: resolvedProfile,
             session,
             authorization,
-            ...(toolGateway === undefined ? {} : { toolGateway }),
+            toolGateway,
             adapter: await Phase2ManualDriveAdapter.create({
                 session,
                 models: gateway.models,
                 model: gateway.model,
-                ...(toolGateway === undefined
-                    ? {}
-                    : {
-                        tools: toolGateway.tools,
-                        receiptReconciler: (invocationId, identity) => toolGateway.reconcileEffectProbe(invocationId, identity),
-                        systemPrompt: "Use effect_probe.increment only for the exact pre-authorized probe. Host receipts alone determine completion.",
-                    }),
+                tools: toolGateway.tools,
+                receiptReconciler: (invocationId, identity) => toolGateway.reconcileInvocation(invocationId, identity),
+                systemPrompt: policy.systemPrompt,
             }),
         };
         this.sessions.set(sessionId, runtime);
@@ -354,13 +374,16 @@ export class AgentRuntimeService {
     `, [runId]);
         return result.rows[0];
     }
-    async requirePythonGatewayReady(mode) {
+    async requirePythonGatewayReady(mode, runtimeProfile) {
         const readinessPath = mode === "recovery"
             ? "recovery-ready"
             : mode === "receipt_only"
                 ? "receipt-recovery-ready"
                 : "ready";
-        const response = await fetch(`${this.config.pythonGatewayUrl ?? ""}/internal/agent-runtime/v1/${readinessPath}`, {
+        const query = mode === "recovery"
+            ? ""
+            : `?runtime_profile=${encodeURIComponent(runtimeProfile ?? "")}`;
+        const response = await fetch(`${this.config.pythonGatewayUrl ?? ""}/internal/agent-runtime/v1/${readinessPath}${query}`, {
             method: "GET",
             headers: { authorization: `Bearer ${this.config.pythonServiceToken ?? ""}` },
             signal: AbortSignal.timeout(5_000),
@@ -371,6 +394,37 @@ export class AgentRuntimeService {
         if (typeof value !== "object" || value === null || !("ready" in value) || value.ready !== true) {
             throw new Error("agent_runtime_python_gateway_not_ready");
         }
+    }
+    async resolveExecutionProfile(sessionId, purpose) {
+        this.requireIdentity(sessionId, "agent_runtime_session_id");
+        const response = await fetch(`${this.config.pythonGatewayUrl ?? ""}/internal/agent-runtime/v1/sessions/${encodeURIComponent(sessionId)}/execution-profile`, {
+            headers: { authorization: `Bearer ${this.config.pythonServiceToken ?? ""}` },
+            signal: AbortSignal.timeout(5_000),
+        });
+        if (response.status === 404)
+            throw new Error("agent_runtime_session_binding_not_found");
+        if (!response.ok)
+            throw new Error("agent_runtime_execution_profile_unavailable");
+        const raw = await response.json();
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+            throw new Error("agent_runtime_execution_profile_invalid");
+        }
+        const value = raw;
+        const runtimeProfile = parseRuntimeProfile(value.runtime_profile);
+        const bindingState = value.binding_state;
+        if (!["provisioning", "active", "failed", "revoked"].includes(String(bindingState))) {
+            throw new Error("agent_runtime_binding_state_invalid");
+        }
+        if (value.session_id !== sessionId)
+            throw new Error("agent_runtime_execution_profile_mismatch");
+        if (purpose === "materialize_or_run" && !["provisioning", "active"].includes(String(bindingState))) {
+            throw new Error("agent_runtime_session_binding_inactive");
+        }
+        return {
+            sessionId,
+            runtimeProfile,
+            bindingState: bindingState,
+        };
     }
     requireIdentity(value, field) {
         if (value.length === 0 || value.length > 128)

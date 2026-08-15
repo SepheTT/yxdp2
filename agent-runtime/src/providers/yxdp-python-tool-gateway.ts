@@ -1,23 +1,35 @@
-import type {
-  AgentHarnessTool,
-  AgentHarnessToolInvocation,
-  JsonValue,
-  Session,
-} from "@earendil-works/pi-agent-core";
+import type { AgentHarnessTool, AgentHarnessToolInvocation, JsonValue, Session } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 
 import { canonicalDomainHash, validateContract } from "../contracts.js";
+import type { RuntimeProfilePolicy } from "../runtime/runtime-profile.js";
 import type { GatewayAuthorization } from "./yxdp-python-gateway.js";
 
-const EFFECT_PROBE_TOOL = "effect_probe.increment";
 export const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
-const effectProbeParameters = Type.Object(
-  {
-    probe_id: Type.String({ description: "Exact UUID of the already-authorized test effect probe." }),
-  },
-  { additionalProperties: false },
-);
+
+const PARAMETERS = {
+  "effect_probe.increment": Type.Object({
+    probe_id: Type.String({ description: "Exact UUID of the pre-authorized test probe." }),
+  }, { additionalProperties: false }),
+  "authoring.draft.get": Type.Object({
+    draft_id: Type.String({ format: "uuid", description: "Exact UUID of the Session-bound draft." }),
+  }, { additionalProperties: false }),
+  "authoring.draft.revise": Type.Object({
+    draft_id: Type.String({ format: "uuid", description: "Exact UUID returned by authoring.draft.get." }),
+    base_revision: Type.Object({
+      revision: Type.Integer({ minimum: 0 }),
+      content_hash: Type.String({ pattern: "^[0-9a-f]{64}$" }),
+    }, { additionalProperties: false }),
+    commands: Type.Array(Type.Object({
+      name: Type.Literal("set_skill_identity"),
+      arguments: Type.Object({
+        display_name: Type.String({ minLength: 1, maxLength: 120 }),
+        description: Type.String({ minLength: 1, maxLength: 1000 }),
+      }, { additionalProperties: false }),
+    }, { additionalProperties: false }), { minItems: 1, maxItems: 16 }),
+  }, { additionalProperties: false }),
+} as const;
 
 type JsonRecord = Record<string, unknown>;
 
@@ -46,7 +58,7 @@ export interface CompletionReceiptV1 extends JsonRecord {
   verification_id: string;
   request_hash: string;
   run_id: string;
-  completion_kind: "effect_probe_v1";
+  completion_kind: "effect_probe_v1" | "authoring_revision_v1";
   qualified: boolean;
   tool_receipt_refs: string[];
   model_receipt_refs: string[];
@@ -56,7 +68,7 @@ export interface CompletionReceiptV1 extends JsonRecord {
   created_at: string;
 }
 
-export interface EffectProbeSettlement {
+export interface ToolSettlement {
   toolReceipt: ToolReceiptV1;
   completionReceipt?: CompletionReceiptV1;
 }
@@ -66,16 +78,13 @@ interface ToolGatewayOptions {
   serviceToken: string;
   authorization: () => GatewayAuthorization | undefined;
   session: Session;
+  policy: RuntimeProfilePolicy;
   now?: () => number;
 }
 
 function record(value: unknown, code: string): JsonRecord {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(code);
   return value as JsonRecord;
-}
-
-function isoWithMicroseconds(value: number): string {
-  return new Date(value).toISOString().replace(/(\.\d{3})Z$/, "$1000Z");
 }
 
 function requireString(value: unknown, code: string): string {
@@ -86,6 +95,10 @@ function requireString(value: unknown, code: string): string {
 function stringArray(value: unknown, code: string): string[] {
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) throw new Error(code);
   return value as string[];
+}
+
+function isoWithMicroseconds(value: number): string {
+  return new Date(value).toISOString().replace(/(\.\d{3})Z$/, "$1000Z");
 }
 
 function parseToolReceipt(value: unknown): ToolReceiptV1 {
@@ -106,8 +119,7 @@ function parseToolReceipt(value: unknown): ToolReceiptV1 {
     result: record(item.result, "agent_tool_receipt_result_invalid"),
     error_code: item.error_code === null ? null : requireString(item.error_code, "agent_tool_receipt_error_invalid"),
     error_message_safe: item.error_message_safe === null
-      ? null
-      : requireString(item.error_message_safe, "agent_tool_receipt_message_invalid"),
+      ? null : requireString(item.error_message_safe, "agent_tool_receipt_message_invalid"),
     business_refs: stringArray(item.business_refs, "agent_tool_receipt_business_refs_invalid"),
     evidence_refs: stringArray(item.evidence_refs, "agent_tool_receipt_evidence_refs_invalid"),
     artifact_refs: stringArray(item.artifact_refs, "agent_tool_receipt_artifact_refs_invalid"),
@@ -119,7 +131,9 @@ function parseCompletionReceipt(value: unknown): CompletionReceiptV1 {
   const validation = validateContract("completion-receipt.schema.json", value);
   if (!validation.valid) throw new Error(`agent_completion_receipt_invalid:${validation.errors.join("|")}`);
   const item = record(value, "agent_completion_receipt_invalid");
-  if (item.completion_kind !== "effect_probe_v1") throw new Error("agent_completion_kind_invalid");
+  if (item.completion_kind !== "effect_probe_v1" && item.completion_kind !== "authoring_revision_v1") {
+    throw new Error("agent_completion_kind_invalid");
+  }
   return {
     ...item,
     schema_version: "agent-runtime.v1",
@@ -127,7 +141,7 @@ function parseCompletionReceipt(value: unknown): CompletionReceiptV1 {
     verification_id: requireString(item.verification_id, "agent_completion_verification_id_invalid"),
     request_hash: requireString(item.request_hash, "agent_completion_request_hash_invalid"),
     run_id: requireString(item.run_id, "agent_completion_run_invalid"),
-    completion_kind: "effect_probe_v1",
+    completion_kind: item.completion_kind,
     qualified: item.qualified === true,
     tool_receipt_refs: stringArray(item.tool_receipt_refs, "agent_completion_tool_refs_invalid"),
     model_receipt_refs: stringArray(item.model_receipt_refs, "agent_completion_model_refs_invalid"),
@@ -147,7 +161,8 @@ async function responseJson(response: Response): Promise<unknown> {
   }
   if (!response.ok) {
     const item = record(value, "agent_python_tool_gateway_rejected");
-    const detail = typeof item.detail === "object" && item.detail !== null ? record(item.detail, "agent_python_tool_gateway_rejected") : item;
+    const detail = typeof item.detail === "object" && item.detail !== null
+      ? record(item.detail, "agent_python_tool_gateway_rejected") : item;
     throw new Error(typeof detail.code === "string" ? detail.code : "agent_python_tool_gateway_rejected");
   }
   return value;
@@ -163,47 +178,49 @@ export class YxdpPythonToolGateway {
       throw new Error("agent_python_tool_gateway_config_invalid");
     }
     this.now = options.now ?? Date.now;
-    this.tools = [this.effectProbeTool()];
+    this.tools = options.policy.toolNames.map((name) => this.tool(name));
   }
 
-  installTestBoundaryHook(
-    hook: ((boundary: "receipt_parsed_before_persist") => Promise<void>) | undefined,
-  ): void {
+  installTestBoundaryHook(hook: ((boundary: "receipt_parsed_before_persist") => Promise<void>) | undefined): void {
     this.testBoundaryHook = hook;
   }
 
-  async reconcileEffectProbe(
+  async reconcileInvocation(
     invocationId: string,
     identity: { run_id: string; attempt_id: string },
-  ): Promise<EffectProbeSettlement | undefined> {
+  ): Promise<ToolSettlement | undefined> {
     const toolReceipt = await this.lookupReceipt(invocationId, identity);
     if (toolReceipt === undefined) return undefined;
     await this.persistToolReceiptFact(toolReceipt, identity);
     if (
       toolReceipt.status !== "succeeded" || !toolReceipt.effect_committed ||
-      !toolReceipt.termination_eligible || toolReceipt.tool_name !== EFFECT_PROBE_TOOL
-    ) {
-      return { toolReceipt };
-    }
-    const completionReceipt = await this.verifyCompletion(toolReceipt, identity.run_id);
-    return { toolReceipt, completionReceipt };
+      !toolReceipt.termination_eligible || toolReceipt.tool_name !== this.options.policy.terminalToolName
+    ) return { toolReceipt };
+    return { toolReceipt, completionReceipt: await this.verifyCompletion(toolReceipt, identity.run_id) };
   }
 
-  private toolResult(invocationId: string, settlement: EffectProbeSettlement): {
-    content: [{ type: "text"; text: string }];
-    details: JsonValue;
-    terminate: boolean;
+  async reconcileEffectProbe(
+    invocationId: string,
+    identity: { run_id: string; attempt_id: string },
+  ): Promise<ToolSettlement | undefined> {
+    if (this.options.policy.runtimeProfile !== "effect_probe_v1") throw new Error("agent_runtime_profile_mismatch");
+    return this.reconcileInvocation(invocationId, identity);
+  }
+
+  private toolResult(invocationId: string, settlement: ToolSettlement): {
+    content: [{ type: "text"; text: string }]; details: JsonValue; terminate: boolean;
   } {
     const { toolReceipt, completionReceipt } = settlement;
     const qualified =
+      toolReceipt.tool_name === this.options.policy.terminalToolName &&
       toolReceipt.status === "succeeded" && toolReceipt.effect_committed &&
       toolReceipt.termination_eligible && completionReceipt?.qualified === true;
     return {
       content: [{
         type: "text",
         text: qualified
-          ? "The authorized effect probe was committed and host completion was qualified."
-          : `The host returned tool status ${toolReceipt.status}; completion was not qualified.`,
+          ? "The authorized host effect was committed and completion was qualified."
+          : `The host returned ${toolReceipt.status} for ${toolReceipt.tool_name}; continue only if the goal is not complete.`,
       }],
       details: {
         schema_version: "agent-runtime.v1",
@@ -217,32 +234,46 @@ export class YxdpPythonToolGateway {
     };
   }
 
-  private effectProbeTool(): AgentHarnessTool<object | undefined, typeof effectProbeParameters, JsonValue> {
+  private tool(name: string): AgentHarnessTool<object | undefined> {
+    if (!(name in PARAMETERS)) throw new Error("agent_runtime_profile_tool_invalid");
+    const descriptions: Record<string, { label: string; description: string }> = {
+      "effect_probe.increment": {
+        label: "Increment authorized effect probe",
+        description: "Increment the exact pre-authorized test probe once.",
+      },
+      "authoring.draft.get": {
+        label: "Read bound Authoring draft",
+        description: "Read only the current immutable revision of the Session-bound draft.",
+      },
+      "authoring.draft.revise": {
+        label: "Revise bound Authoring draft",
+        description: "Commit one identity-only immutable revision. Never Apply or publish.",
+      },
+    };
+    const definition = descriptions[name]!;
     return {
-      name: EFFECT_PROBE_TOOL,
-      label: "Increment authorized effect probe",
-      description: "Increment the one pre-authorized test effect probe exactly once. Use only when the current goal explicitly targets that probe; returns immutable ToolReceipt and CompletionReceipt references.",
-      parameters: effectProbeParameters,
+      name,
+      label: definition.label,
+      description: definition.description,
+      parameters: PARAMETERS[name as keyof typeof PARAMETERS],
       executionMode: "sequential",
       replay: "safe",
-      execute: async (_toolCallId, args, signal, _onUpdate, _context, invocation) => {
+      execute: async (_toolCallId, rawArgs, signal, _onUpdate, _context, invocation) => {
+        const args = rawArgs as JsonRecord;
         const authorization = this.options.authorization();
         if (authorization === undefined) throw new Error("agent_tool_authorization_missing");
         const metadata = await this.batchMetadata(invocation);
         const argsHash = canonicalDomainHash("tool_args_hash", { args });
         if (authorization.grantToken.length === 0) {
-          const recovered = await this.reconcileEffectProbe(invocation.invocationId, {
-            run_id: authorization.runId,
-            attempt_id: authorization.attemptId,
+          const recovered = await this.reconcileInvocation(invocation.invocationId, {
+            run_id: authorization.runId, attempt_id: authorization.attemptId,
           });
           if (recovered === undefined) throw new Error("agent_tool_receipt_missing_for_reconciliation");
           if (
             metadata.toolBatchSize !== 1 || metadata.toolBatchIndex !== 0 ||
             recovered.toolReceipt.invocation_id !== invocation.invocationId ||
             recovered.toolReceipt.args_hash !== argsHash
-          ) {
-            throw new Error("agent_tool_reconciliation_identity_mismatch");
-          }
+          ) throw new Error("agent_tool_reconciliation_identity_mismatch");
           return this.toolResult(invocation.invocationId, recovered);
         }
         const request = {
@@ -253,7 +284,7 @@ export class YxdpPythonToolGateway {
           tool_batch_id: metadata.toolBatchId,
           tool_batch_size: metadata.toolBatchSize,
           tool_batch_index: metadata.toolBatchIndex,
-          tool_name: EFFECT_PROBE_TOOL,
+          tool_name: name,
           args,
           args_hash: argsHash,
           grant_id: authorization.grantId,
@@ -279,8 +310,7 @@ export class YxdpPythonToolGateway {
           toolReceipt = parseToolReceipt(await responseJson(response));
         } catch (error) {
           const reconciled = await this.lookupReceipt(invocation.invocationId, {
-            run_id: authorization.runId,
-            attempt_id: authorization.attemptId,
+            run_id: authorization.runId, attempt_id: authorization.attemptId,
           });
           if (reconciled === undefined) throw error;
           toolReceipt = reconciled;
@@ -290,24 +320,21 @@ export class YxdpPythonToolGateway {
         }
         await this.testBoundaryHook?.("receipt_parsed_before_persist");
         await this.persistToolReceiptFact(toolReceipt, {
-          run_id: authorization.runId,
-          attempt_id: authorization.attemptId,
+          run_id: authorization.runId, attempt_id: authorization.attemptId,
         });
-        const completionReceipt = toolReceipt.status === "succeeded" && toolReceipt.effect_committed && toolReceipt.termination_eligible
-          ? await this.verifyCompletion(toolReceipt, authorization.runId)
-          : undefined;
+        const completionReceipt =
+          toolReceipt.tool_name === this.options.policy.terminalToolName &&
+          toolReceipt.status === "succeeded" && toolReceipt.effect_committed && toolReceipt.termination_eligible
+            ? await this.verifyCompletion(toolReceipt, authorization.runId) : undefined;
         return this.toolResult(invocation.invocationId, {
-          toolReceipt,
-          ...(completionReceipt === undefined ? {} : { completionReceipt }),
+          toolReceipt, ...(completionReceipt === undefined ? {} : { completionReceipt }),
         });
       },
-    };
+    } as AgentHarnessTool<object | undefined>;
   }
 
   private async batchMetadata(invocation: AgentHarnessToolInvocation): Promise<{
-    toolBatchId: string;
-    toolBatchSize: number;
-    toolBatchIndex: number;
+    toolBatchId: string; toolBatchSize: number; toolBatchIndex: number;
   }> {
     const register = await this.options.session.getRegister("op.state", invocation.operationId);
     const state = record(register?.value, "agent_tool_operation_state_missing");
@@ -319,8 +346,7 @@ export class YxdpPythonToolGateway {
     }
     const index = batch.calls.findIndex((candidate) => {
       const call = typeof candidate === "object" && candidate !== null && !Array.isArray(candidate)
-        ? candidate as JsonRecord
-        : undefined;
+        ? candidate as JsonRecord : undefined;
       return call?.resultEntryId === invocation.invocationId;
     });
     if (index < 0) throw new Error("agent_tool_invocation_not_in_batch");
@@ -349,7 +375,7 @@ export class YxdpPythonToolGateway {
       schema_version: "agent-runtime.v1",
       verification_id: `verify:${toolReceipt.invocation_id}`,
       run_id: runId,
-      completion_kind: "effect_probe_v1" as const,
+      completion_kind: this.options.policy.completionKind,
       tool_receipt_refs: [toolReceipt.receipt_id],
       model_receipt_refs: [],
       business_refs: toolReceipt.business_refs,
@@ -368,11 +394,12 @@ export class YxdpPythonToolGateway {
     });
     const receipt = parseCompletionReceipt(await responseJson(response));
     if (
-      receipt.run_id !== runId || receipt.verification_id !== request.verification_id ||
-      receipt.request_hash !== request.request_hash || !receipt.tool_receipt_refs.includes(toolReceipt.receipt_id)
-    ) {
-      throw new Error("agent_completion_receipt_identity_mismatch");
-    }
+      receipt.completion_kind !== this.options.policy.completionKind ||
+      receipt.run_id !== runId ||
+      receipt.verification_id !== request.verification_id ||
+      receipt.request_hash !== request.request_hash ||
+      !receipt.tool_receipt_refs.includes(toolReceipt.receipt_id)
+    ) throw new Error("agent_completion_receipt_identity_mismatch");
     await this.options.session.setCustomFact(`${COMPLETION_RECEIPT_FACT_PREFIX}${toolReceipt.invocation_id}`, {
       run_id: runId,
       invocation_id: toolReceipt.invocation_id,

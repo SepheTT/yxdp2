@@ -7,11 +7,6 @@ const forbiddenKeys = [
   ["MINI", "MAX_API_KEY"].join(""),
   ["MINI", "MAX_CN_API_KEY"].join(""),
 ];
-const forbiddenProvider = ["mini", "max"].join("");
-const forbiddenModels = [
-  ["Mini", "Max-M2.5"].join(""),
-  ["Mini", "Max-M3"].join(""),
-];
 const enabledEnvironment = {
   AGENT_RUNTIME_ENABLED: "true",
   AGENT_RUNTIME_SERVICE_TOKEN: "node-service-token-at-least-32-characters",
@@ -55,20 +50,60 @@ test("forbidden provider environment is rejected when present, including empty v
   }
 });
 
-test("direct provider and every matching synthetic model identity are rejected", () => {
-  assert.throws(
-    () => loadRuntimeConfig({ AGENT_RUNTIME_PROVIDER_ID: forbiddenProvider }),
-    /forbidden_provider_identity/,
-  );
-  for (const model of forbiddenModels) {
-    assert.throws(() => loadRuntimeConfig({ AGENT_RUNTIME_MODEL_ID: model }), /forbidden_model_identity/);
+test("Python-owned keys and provider credentials are rejected even when empty", () => {
+  for (const key of [
+    "AGENT_RUNTIME_GRANT_DERIVATION_KEY",
+    "SETTINGS_ENCRYPTION_KEY",
+    "LLM_API_KEY",
+    "OPENAI_API_KEY",
+    "LLM_API_BASE",
+    "OPENAI_BASE_URL",
+    "QDRANT_API_KEY",
+    "QDRANT_URL",
+    "QDRANT_TIMEOUT_SECONDS",
+    "EMBEDDING_MODEL_NAME",
+    "RERANKER_MODEL_NAME",
+    "WEB_SEARCH_PROVIDER",
+    "MINERU_API_TOKEN",
+    "VLM_OCR_INTERNAL_TOKEN",
+    "VLM_OCR_MODEL",
+    "LANGFUSE_SECRET_KEY",
+    "GITHUB_TOKEN",
+    "JWT_SECRET",
+    "ADMIN_TOKEN",
+    "STUDIO_TOKEN_SECRET",
+    "MCP_HMAC_SECRET",
+    "FUTURE_PROVIDER_API_TOKEN",
+    "MODEL_REGISTRY_ENABLED",
+    "CHAT_AVAILABLE_MODELS",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "ANTHROPIC_API_VERSION",
+    "FUTURE_PROVIDER_REGION",
+  ]) {
+    assert.throws(
+      () => loadRuntimeConfig({ ...enabledEnvironment, [key]: "provider-or-python-owned-secret" }),
+      /python_owned_or_provider_environment/,
+    );
+    assert.throws(
+      () => loadRuntimeConfig({ ...enabledEnvironment, [key]: "" }),
+      /python_owned_or_provider_environment/,
+    );
   }
-  assert.doesNotThrow(() =>
-    loadRuntimeConfig({
-      AGENT_RUNTIME_PROVIDER_ID: "yxdp-python-gateway",
-      AGENT_RUNTIME_MODEL_ID: "general_capability_authoring_v1",
-    }),
-  );
+  assert.doesNotThrow(() => loadRuntimeConfig({
+    ...enabledEnvironment,
+    HOME: "/runtime-home",
+    PATH: "/runtime-bin",
+    NODE_ENV: "development",
+    __CF_USER_TEXT_ENCODING: "0x1F5:0x19:0x34",
+  }));
+});
+
+test("direct provider and model identity environment is never accepted", () => {
+  for (const key of ["AGENT_RUNTIME_PROVIDER_ID", "AGENT_RUNTIME_MODEL_ID"]) {
+    assert.throws(() => loadRuntimeConfig({ [key]: "any-direct-identity" }), /python_owned_or_provider_environment/);
+  }
 });
 
 test("test-only probe gate cannot open outside NODE_ENV=test", () => {

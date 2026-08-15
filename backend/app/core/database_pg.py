@@ -2125,6 +2125,66 @@ agent_effect_probes = Table(
     Index("idx_agent_effect_probes_owner", "owner_user_id", "owner_department_id"),
 )
 
+authoring_drafts = Table(
+    "authoring_drafts",
+    metadata,
+    Column("draft_id", UUID(as_uuid=False), primary_key=True),
+    Column("create_request_id", UUID(as_uuid=False), nullable=False),
+    Column("object_type", String, nullable=False),
+    Column("owner_user_id", String, nullable=False),
+    Column("owner_department_id", String, nullable=False),
+    Column("state", String, nullable=False, server_default="active"),
+    Column("current_revision", Integer, nullable=False, server_default="0"),
+    Column("applied_at", DateTime(timezone=True)),
+    Column("published_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("object_type = 'skill'", name="ck_authoring_draft_object_type"),
+    CheckConstraint("state IN ('active','archived')", name="ck_authoring_draft_state"),
+    CheckConstraint("current_revision >= 0", name="ck_authoring_draft_current_revision"),
+    UniqueConstraint("owner_user_id", "create_request_id", name="uq_authoring_draft_owner_request"),
+    Index("idx_authoring_drafts_owner", "owner_user_id", "owner_department_id", "state"),
+)
+
+authoring_draft_revisions = Table(
+    "authoring_draft_revisions",
+    metadata,
+    Column(
+        "draft_id",
+        UUID(as_uuid=False),
+        ForeignKey("authoring_drafts.draft_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("revision", Integer, primary_key=True),
+    Column("snapshot_json", JSONB, nullable=False),
+    Column("content_hash", String, nullable=False),
+    Column("editable_projection_hash", String, nullable=False),
+    Column("validation_status", String, nullable=False),
+    Column("validation_refs", JSONB, nullable=False),
+    Column("source_kind", String, nullable=False),
+    Column(
+        "source_invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id"),
+    ),
+    Column("created_by_user_id", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("revision >= 0", name="ck_authoring_draft_revision_nonnegative"),
+    CheckConstraint("length(content_hash) = 64", name="ck_authoring_draft_revision_content_hash"),
+    CheckConstraint(
+        "length(editable_projection_hash) = 64",
+        name="ck_authoring_draft_revision_projection_hash",
+    ),
+    CheckConstraint("validation_status = 'qualified'", name="ck_authoring_draft_revision_validation"),
+    CheckConstraint("source_kind IN ('initial','agent_tool')", name="ck_authoring_draft_revision_source"),
+    UniqueConstraint(
+        "draft_id",
+        "source_invocation_id",
+        name="uq_authoring_draft_revision_source_invocation",
+    ),
+    Index("idx_authoring_draft_revisions_created", "draft_id", "created_at"),
+)
+
 completion_receipts = Table(
     "completion_receipts",
     metadata,
@@ -3463,6 +3523,11 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_authoring_active_session_per_draft
+           ON agent_session_bindings(resource_kind, resource_id, runtime_profile)
+           WHERE resource_kind = 'authoring_draft'
+             AND runtime_profile = 'authoring_revision_v1'
+             AND state IN ('provisioning','active')""",
         # Existing registries predate multimodal task routes.  Keep this
         # migration idempotent so an already-configured vision route survives
         # every startup while older databases gain the new capability.

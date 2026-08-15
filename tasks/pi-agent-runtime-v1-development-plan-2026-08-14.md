@@ -1,11 +1,11 @@
 # Pi Agent Runtime V1 开发计划
 
-> 状态：原计划 Claude 闭环通过（第十三轮 APPROVE）；Phase 0、0A、1、2 均已在隔离分支完成本地实现、验证与提交。Phase 2 最终全新 Codex closure-only 复审 `APPROVE`。Phase 3 已获授权并完成本地实现、两轮 P1 remediation 与精确验证，最终全新无上下文 Claude closure-only 复审 `APPROVE`。Phase 4 未获授权，尚未开始。
+> 状态：原计划 Claude 闭环通过（第十三轮 APPROVE）；Phase 0、0A、1、2 均已在隔离分支完成本地实现、验证与提交。Phase 2 最终全新 Codex closure-only 复审 `APPROVE`。Phase 3、4 均已完成并获得最终 closure-only `APPROVE`。Phase 5 已在隔离分支完成本地实现、验证及内部契约修订，最终全新上下文 Codex closure-only 复审 `APPROVE`；尚未提交。
 > 日期：2026-08-14
 > 目标仓库：`/Users/ryan/Documents/dev/vscodeprjs/yxdp2`
 > yxdp2 取证基线：初稿为 `main@b6e03c1423e90217a20fba04db145cdcd10e67cc`；Phase 0 基于 `4eef8b963dc15a53b8d59b024b1b0b7cf326d793`，本地提交为 `fc2b82170eddd6f251e92bef92c0401d557a2c59`。Phase 0A 期间 `main == origin/main` 前进到 `324e5f1d634d42e04f62ec69ff2e75bc03eeee71`；Phase 1/2 均按 §4.1 重新冻结并在 clean base 上建立隔离分支。Phase 2 closure 时原始仓库仍满足 `HEAD == main == origin/main == 324e5f1d634d42e04f62ec69ff2e75bc03eeee71`、左右差异 `0 0`。
 > Pi 审计基线：`earendil-works/pi@9d2ec7ffabe927bfad2214c1cee25b6632a78dcf`，`@earendil-works/pi-agent-core@0.84.1`
-> Phase 0-3 已按授权完成本地 contract、制品、Harness R1-R7、yxdp manual-drive adapter、Python Model Gateway、CapabilityGrant/binding、PostgreSQL projection 与 custom provider；Phase 4 未获授权前：不进入 Tool/Receipt/Completion 探针，不删除旧代码，不推送远端。
+> Phase 0-5 已按各阶段授权完成相应本地实现与 Gate；Phase 5 仍保持 hidden experimental，不删除旧代码、不切换产品入口、不推送远端。
 
 ## 0. 决策摘要
 
@@ -1384,6 +1384,30 @@ Phase 1 PostgreSQL 专属并发/租约/结构投影套件：
 
 ### Phase 5：真实 Authoring revision 纵切
 
+**状态：已完成；最终全新上下文 Codex closure-only `APPROVE`，无未闭合 P0/P1。** Phase 5 没有修改 Pi fork；79/79 exact Node、56/56 Python focused、72/72 model policy 与 32/3/4 contract corpus 全部通过。复审发现的稳定时间戳/Grant replay、Node 环境隔离、严格时间戳校验、精确离线工具链、无嵌套 npm 与完整环境键白名单问题均已关闭。
+
+#### Phase 5 授权实施勘误（2026-08-15）
+
+本节是本轮用户确认后的冻结实施契约；与前文 Phase 5 的概括不一致时，以本节为准。它只修订内部契约，不授权产品入口切换、UI、Apply/Publish、外部业务操作调用、Pi fork 修改或 release。
+
+- 新路径仅在 Python `AGENT_RUNTIME_EXPERIMENTAL_AUTHORING_ENABLED=false` 默认关闭的开关下存在，并继续与全局 runtime 开关做 AND；它门控 experimental create/session、authoring binding、full/receipt readiness、invoke/receipt/completion，不影响 legacy Redis Authoring 或 probe。Node 不读取该环境变量。
+- Authoring 真相为 PostgreSQL `authoring_drafts` 与 immutable `authoring_draft_revisions`。draft 必须具有 `owner_department_id NOT NULL`；revision 只允许 `validation_status='qualified'`。authoritative `content_hash` 是完整 canonical snapshot 的 JCS SHA-256；现有 `normalize_snapshot/snapshot_hash/build_diff` 仍只是 UI 有损投影、展示 hash/diff，禁止回写 truth。
+- revision 0 candidate 顶层只接受 `object_type/display_name/description/skill_spec/environment_requirements`。host 注入 `schema_version` 后构造 `GeneralAuthoringModelDraft`，使用 `model_dump(mode="json", exclude_none=True)` 并显式保留上述五个顶层字段；不得引入 `schema_version/workflow_spec/resources`。完整 `skill_spec` 默认值（含 `external_operations`）必须进入 truth。JCS 只规范 object key；数组顺序保留，重排数组产生不同 hash。
+- 工具名固定为 `authoring.draft.get`、`authoring.draft.revise`，只能访问 Session/Grant 绑定的唯一 draft，并同时校验 owner user 与 department；不提供枚举。`base_revision` 精确为 `{revision: integer >= 0, content_hash: 64 位小写十六进制}` 且拒绝额外字段。revise 在 `SELECT FOR UPDATE` 下同时 CAS revision/hash，成功 revision 必须为 base+1。
+- `set_skill_identity` 的共享 schema/validator 只能抽取复用，旧 loop 的 unknown/missing 行为和 `str(value).strip()` 类型强制保持不变；新 Pi JSON Schema 要求字符串。良构输入的结论必须逐项相同，畸形类型由旧路径保持原行为、新路径在 schema 层拒绝。
+- 同一 draft 只能有一个 provisioning/active Authoring session。显式幂等 migration 建立精确索引 `uq_agent_authoring_active_session_per_draft`，唯一键 `(resource_kind, resource_id, runtime_profile)`，predicate 为 `resource_kind='authoring_draft' AND runtime_profile='authoring_revision_v1' AND state IN ('provisioning','active')`。同一 request/session 幂等返回；其他 active session 稳定失败 `agent_authoring_session_already_active`。
+- revise 成功时 invocation、immutable revision、draft current pointer、succeeded/effect_committed Receipt 与 outbox 必须在一个外层事务提交。确定性 host 拒绝使用业务 savepoint 回滚 candidate 写入，但提交 invocation + rejected Receipt；revision/pointer/outbox 均为零。只有 succeeded + effect_committed Receipt 可置 `termination_eligible=true`，rejected/cancelled/failed 必须为 false。
+- 新 service-auth truth lookup 为 `GET /internal/agent-runtime/v1/sessions/{session_id}/execution-profile`，对存在的 provisioning/active/failed/revoked binding 精确返回 `session_id/runtime_profile/binding_state`，缺失 404；它不是 auth gate。Node 将 lookup purpose 分为 materialize_or_run（只允许 provisioning/active）和 cancel/rebuild（允许所有现存状态，但 failed/revoked 不得创建 runtime/effect）。
+- `/ready` 与 `/receipt-recovery-ready` 必须接收 enum `runtime_profile` query；`/recovery-ready` 保持无 profile。full readiness 的公共条件为全局 runtime、真实 LLM、Grant/envelope key 解析与连续性、audit constraint、prepare table、generic binding/invocation/receipt/outbox/completion tables，以及精确 qualified `general_capability_authoring_v1` route；probe 与 authoring 再分别检查自己的产品开关和业务表/索引。receipt-only 不检查 model/route/key continuity，只检查全局、generic tables、profile flag/business tables。recovery-ready 只检查全局、DB、audit constraint、prepare-envelope table，不依赖模型、路由、key continuity、产品 flag 或 profile business tables。
+- Node runtime profile policy 固定：`effect_probe_v1` 仅允许 `effect_probe.increment`，terminal tool/Completion kind 均为 probe；`authoring_revision_v1` 仅允许 `authoring.draft.get/revise`，terminal tool 为 revise、Completion kind 为 authoring，prompt 明确禁止 Apply/Publish/外部操作。`RuntimeSession`、resolved cache 与 in-flight cache 都携带并严格比较 runtime profile，create-upgrade 递归必须沿用相同 profile。
+- create/prepare/start/cancel/rebuild 的 profile lookup 与 readiness 时点按冻结调用矩阵实现：prepared 的 prepare 仍先校验 profile/state 但不再做 full readiness/ensure；start terminal 直接返回，非 terminal 才 lookup；authorization_denied 跳过 full readiness但仍 ensure；cancel/rebuild 对 failed/revoked 只做无 effect 的幂等清理/重建，不初始化新 runtime。projection-only lookup/run/events 不查询 profile。
+- receipt reconciliation 泛化为 profile policy：receipt lookup 仍只接 service-auth + invocation/run/attempt，由 Python 单查询 invocation→run binding→session binding 推导 resource/profile，不接受客户端提供这些身份。registry 只允许 `(effect_probe,effect_probe_v1)` 与 `(authoring_draft,authoring_revision_v1)`。只有精确 terminal tool、succeeded/effect_committed/eligible Receipt 才请求匹配 kind 的 Completion；qualified 才结算成功，否则稳定 `waiting_authorization`，不得产生新 effect。
+- `authoring_revision_v1` Completion 必须证明独占 batch 中唯一 revise Receipt、其 committed revision 的 `source_invocation_id` 匹配、validation/business refs 匹配，并且 applied/published 仍为 null。崩溃位置 12 验收为：revision+Receipt 已提交、Grant 已过期、Node 尚未 settlement；重启后零新模型/工具/业务 effect，仅对账既有 Receipt/Completion，最终唯一 succeeded。
+- 当前外部操作 fixture 只使用确定性本机 loopback health stub、测试 managed connection 与真实 `check_connection`，必须证明 active/success/revision 相等；不得调用业务 operation，且只清理自己创建的 fixture。使用已有含 department 的非管理员用户；不存在时停止，不修改用户数据。
+- 契约 schema/golden corpus 必须同步更新 TypeScript `CONTRACT_FILES`、Python `SCHEMA_FILES` 与 backend glob consumer，并新增测试证明目录 `*.schema.json` 集合与两个硬编码列表完全一致。
+- Phase 5 仍是 hidden experimental。Grant TTL 固定 15 分钟，只有未过期 Grant 可 rotate/resume。Session retention 未解决前不得开放产品入口。
+- public run 首次创建固定签发 15 分钟 Grant；请求必须显式携带稳定的 `message_timestamp_ms`，使完整 `initial_messages` 在同一 `prepare_request_id` 重放时保持相同。expiry 不属于 prepare request hash，必须复用已签发 Grant 的 durable expiry，不能以重试时的新时钟延长 TTL，也不能因此制造幂等冲突。
+
 **输出**
 
 - PostgreSQL immutable draft aggregate。
@@ -1606,9 +1630,9 @@ tasks/pi-agent-runtime-v1-validation-YYYY-MM-DD.md
 | Phase 2 | 已完成 | R2-R7、manual-drive adapter、不可变 `.4` 制品、离线安装与 closure-only Gate 均已关闭 |
 | Phase 3 | 已完成 | Session/Run binding、Grant 恢复、Registry/audit/usage/stopReason/cancel 已闭环并获 closure `APPROVE` |
 | Phase 4 | 已完成 | test-only resource、17 个 crash prefix、Receipt/Completion/cancelled committed-effect、生产恢复 owner 与 effect-free recovery readiness 均已闭环并获最终 closure `APPROVE` |
-| Phase 5 | 5-10 工作日 | Authoring 治理平价与真实副作用是否通过 |
+| Phase 5 | 已完成 | Authoring 治理平价与真实 revision 纵切已通过最终 fresh-context closure-only `APPROVE` |
 
-Phase 1-4 已完成，不再计入剩余风险区间。Phase 4 最终 closure Gate 为 `APPROVE`。Phase 5 仍须重新取证、授权和估算。
+Phase 1-5 已完成，不再计入剩余风险区间。Phase 5 最终 closure Gate 为 `APPROVE`。Phase 6 仍须按 §13.4 先关闭 Session retention 与生产/离线部署前置项，并重新取证、授权和估算。
 
 ## 19. 执行授权边界
 
@@ -1621,4 +1645,4 @@ Phase 1-4 已完成，不再计入剩余风险区间。Phase 4 最终 closure Ga
 - 删除旧代码/旧表/旧数据
 - 切换 Default Agent/Chat/Clinical 产品入口
 
-Phase 0-4 已完成；Phase 4 最终 closure 为 `APPROVE`。当前实现位于本地隔离分支。当前授权不包含 Phase 5、push/PR/merge/release/deploy、切换产品入口或删除旧代码。任何超出本文件范围的基础设施、协议或产品迁移必须先解释必要性、成本和验收变化并获得确认。
+Phase 0-5 已完成；Phase 5 最终 fresh-context closure-only 复审为 `APPROVE`。Phase 5 的本地隔离分支仍未提交。当前授权不包含 commit、push/PR/merge/release/deploy、切换产品入口或删除旧代码。任何超出本文件范围的基础设施、协议或产品迁移必须先解释必要性、成本和验收变化并获得确认。

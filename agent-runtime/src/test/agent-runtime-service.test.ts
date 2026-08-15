@@ -19,13 +19,22 @@ test("service drives prepare/start through the Python gateway and finalizes with
   const gateway = createServer((request, response) => {
     if (
       request.method === "GET" &&
-      (request.url === "/internal/agent-runtime/v1/recovery-ready" || request.url === "/internal/agent-runtime/v1/ready")
+      (request.url === "/internal/agent-runtime/v1/recovery-ready" || request.url?.startsWith("/internal/agent-runtime/v1/ready?runtime_profile=authoring_revision_v1"))
     ) {
       assert.equal(request.headers.authorization, "Bearer python-service-token-at-least-32-characters");
       if (request.url?.endsWith("/recovery-ready")) recoveryReadinessCalls += 1;
       else effectReadinessCalls += 1;
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ ready: true }));
+      return;
+    }
+    if (request.method === "GET" && request.url?.includes("/execution-profile")) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({
+        session_id: "session-service-e2e",
+        runtime_profile: "authoring_revision_v1",
+        binding_state: "active",
+      }));
       return;
     }
     if (request.method === "POST" && request.url === "/internal/agent-runtime/v1/model/stream") {

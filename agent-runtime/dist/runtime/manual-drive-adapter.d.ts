@@ -1,6 +1,6 @@
 import { type AgentHarnessTool, type AgentMessage, type DriveResult, type Session } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
-import { type EffectProbeSettlement } from "../providers/yxdp-python-tool-gateway.js";
+import { type ToolSettlement } from "../providers/yxdp-python-tool-gateway.js";
 export interface Phase2RunPrepareBody {
     run_id: string;
     session_id: string;
@@ -38,7 +38,7 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
     receiptReconciler?: (invocationId: string, identity: {
         run_id: string;
         attempt_id: string;
-    }) => Promise<EffectProbeSettlement | undefined>;
+    }) => Promise<ToolSettlement | undefined>;
 }
 export type Phase4ReconciliationDisposition = {
     kind: "receipt_only";

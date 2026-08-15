@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hmac
 import json
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, Literal
 
 from fastapi import APIRouter, Body, Header, HTTPException
 from fastapi.responses import StreamingResponse
@@ -20,6 +20,7 @@ from app.services.agent_model_gateway_service import (
     stream_model,
 )
 from app.services.agent_runtime_contracts import AgentRuntimeContractError
+from app.services.agent_session_binding_service import get_session_execution_profile
 from app.services.agent_runtime_readiness_service import (
     agent_runtime_receipt_recovery_readiness,
     agent_runtime_readiness,
@@ -70,9 +71,12 @@ async def _sse(events: AsyncGenerator[dict[str, Any], None]) -> AsyncGenerator[b
 
 
 @router.get("/ready")
-def readiness(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+def readiness(
+    runtime_profile: Literal["effect_probe_v1", "authoring_revision_v1"],
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
     _service_auth(authorization)
-    result = agent_runtime_readiness()
+    result = agent_runtime_readiness(runtime_profile)
     if not result["ready"]:
         raise HTTPException(status_code=503, detail=result)
     return result
@@ -88,11 +92,27 @@ def recovery_readiness(authorization: str | None = Header(default=None)) -> dict
 
 
 @router.get("/receipt-recovery-ready")
-def receipt_recovery_readiness(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+def receipt_recovery_readiness(
+    runtime_profile: Literal["effect_probe_v1", "authoring_revision_v1"],
+    authorization: str | None = Header(default=None),
+) -> dict[str, Any]:
     _service_auth(authorization)
-    result = agent_runtime_receipt_recovery_readiness()
+    result = agent_runtime_receipt_recovery_readiness(runtime_profile)
     if not result["ready"]:
         raise HTTPException(status_code=503, detail=result)
+    return result
+
+
+@router.get("/sessions/{session_id}/execution-profile")
+def session_execution_profile(
+    session_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict[str, str]:
+    _service_auth(authorization)
+    with get_conn() as conn:
+        result = get_session_execution_profile(conn, session_id=session_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail={"code": "agent_session_binding_not_found"})
     return result
 
 

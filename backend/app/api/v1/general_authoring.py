@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import get_db, require_role
@@ -12,9 +14,21 @@ from app.schemas.general_authoring import (
     AuthoringTurnRequest,
     CreateAuthoringSessionRequest,
     GenerateAuthoringDraftRequest,
+    ExperimentalAgentAuthoringDraftCreateRequest,
+    ExperimentalAgentAuthoringRunCreateRequest,
+    ExperimentalAgentAuthoringSessionCreateRequest,
     RevisionRequest,
     UpdateAuthoringDraftRequest,
 )
+from app.core.config import get_settings
+from app.core.database import fetch_one
+from app.services.agent_authoring_revision_service import (
+    AgentAuthoringError,
+    create_authoring_draft,
+    owned_authoring_draft,
+)
+from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+from app.services.agent_session_binding_service import AgentBindingError, provision_run, provision_session
 from app.services.general_authoring_draft_store import (
     DraftAccessDenied,
     DraftConflict,
@@ -103,6 +117,140 @@ def _raise_session_error(exc: Exception) -> None:
     if reason:
         raise HTTPException(status_code=422, detail=reason) from exc
     _raise_authoring_error(exc)
+
+
+def _raise_experimental_agent_error(exc: Exception) -> None:
+    code = getattr(exc, "code", None) or str(exc) or type(exc).__name__
+    if isinstance(exc, AgentAuthoringError):
+        raise HTTPException(status_code=exc.status_code, detail={"code": code}) from exc
+    if isinstance(exc, AgentBindingError):
+        status = 409 if code in {
+            "agent_authoring_session_already_active",
+            "agent_session_binding_conflict",
+            "agent_run_binding_conflict",
+            "agent_run_provisioning_failed",
+        } else 422
+        raise HTTPException(status_code=status, detail={"code": code}) from exc
+    raise HTTPException(status_code=503, detail={"code": code}) from exc
+
+
+def _require_agent_authoring_owner(conn, *, draft_id: str, current_user: CurrentUser) -> None:
+    if not current_user.department:
+        raise AgentAuthoringError("authoring_draft_department_required")
+    owned_authoring_draft(
+        conn,
+        draft_id=draft_id,
+        owner_user_id=current_user.user_id,
+        owner_department_id=current_user.department,
+    )
+
+
+@router.post("/agent-runtime/experimental/drafts", include_in_schema=False)
+def create_experimental_agent_draft_endpoint(
+    payload: ExperimentalAgentAuthoringDraftCreateRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        if not current_user.department:
+            raise AgentAuthoringError("authoring_draft_department_required")
+        return ok(create_authoring_draft(
+            conn,
+            create_request_id=payload.create_request_id,
+            candidate_snapshot=payload.candidate_snapshot,
+            owner_user_id=current_user.user_id,
+            owner_department_id=current_user.department,
+        ))
+    except Exception as exc:  # noqa: BLE001
+        _raise_experimental_agent_error(exc)
+
+
+@router.post("/agent-runtime/experimental/drafts/{draft_id}/sessions", include_in_schema=False)
+def create_experimental_agent_session_endpoint(
+    draft_id: str,
+    payload: ExperimentalAgentAuthoringSessionCreateRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    node: AgentRuntimeNodeClient | None = None
+    try:
+        _require_agent_authoring_owner(conn, draft_id=draft_id, current_user=current_user)
+        node = AgentRuntimeNodeClient()
+        binding = provision_session(
+            request_id=payload.request_id,
+            session_id=payload.session_id,
+            subject_user_id=current_user.user_id,
+            department_id=str(current_user.department),
+            resource_kind="authoring_draft",
+            resource_id=draft_id,
+            runtime_profile="authoring_revision_v1",
+            node=node,
+            allow_authoring=bool(
+                get_settings().agent_runtime_enabled
+                and get_settings().agent_runtime_experimental_authoring_enabled
+            ),
+        )
+        return ok({
+            "session_id": str(binding["session_id"]),
+            "runtime_profile": str(binding["runtime_profile"]),
+            "binding_state": str(binding["state"]),
+            "draft_id": draft_id,
+        })
+    except Exception as exc:  # noqa: BLE001
+        _raise_experimental_agent_error(exc)
+    finally:
+        if node is not None:
+            node.close()
+
+
+@router.post("/agent-runtime/experimental/sessions/{session_id}/runs", include_in_schema=False)
+def create_experimental_agent_run_endpoint(
+    session_id: str,
+    payload: ExperimentalAgentAuthoringRunCreateRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    node: AgentRuntimeNodeClient | None = None
+    try:
+        settings = get_settings()
+        if not settings.agent_runtime_enabled or not settings.agent_runtime_experimental_authoring_enabled:
+            raise AgentAuthoringError("agent_experimental_authoring_forbidden", status_code=403)
+        binding = fetch_one(
+            conn,
+            """
+            SELECT * FROM agent_session_bindings
+            WHERE session_id = %s AND state = 'active'
+              AND subject_user_id = %s AND department_id = %s
+              AND resource_kind = 'authoring_draft'
+              AND runtime_profile = 'authoring_revision_v1'
+            """,
+            (session_id, current_user.user_id, current_user.department),
+        )
+        if binding is None:
+            raise AgentAuthoringError("agent_authoring_session_not_found", status_code=404)
+        node = AgentRuntimeNodeClient()
+        result = provision_run(
+            body={
+                "run_id": payload.run_id,
+                "session_id": session_id,
+                "initial_messages": [{
+                    "role": "user",
+                    "content": payload.message,
+                    "timestamp": payload.message_timestamp_ms,
+                }],
+                "prepare_request_id": payload.prepare_request_id,
+            },
+            allowed_tools=["authoring.draft.get", "authoring.draft.revise"],
+            max_effect="draft_write",
+            grant_expires_at=datetime.now(timezone.utc) + timedelta(minutes=15),
+            node=node,
+        )
+        return ok(result)
+    except Exception as exc:  # noqa: BLE001
+        _raise_experimental_agent_error(exc)
+    finally:
+        if node is not None:
+            node.close()
 
 
 @router.get("/readiness")

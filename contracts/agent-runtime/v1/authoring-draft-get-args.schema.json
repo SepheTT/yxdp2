@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/authoring-draft-get-args.schema.json",
+  "title": "AuthoringDraftGetArgsV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["draft_id"],
+  "properties": {
+    "draft_id": { "type": "string", "format": "uuid" }
+  }
+}

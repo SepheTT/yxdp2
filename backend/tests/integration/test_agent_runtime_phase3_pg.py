@@ -125,6 +125,7 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
             runtime_profile="authoring_revision_v1",
             owner_id="owner-1",
             lease_expires_at=self.now + timedelta(seconds=30),
+            allow_authoring=True,
         )
         return activate_session_binding(self.conn, session_id=row["session_id"], owner_id="owner-1", now=self.now)
 
@@ -467,7 +468,9 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
                 body=request,
                 allowed_tools=["authoring.draft.get"],
                 max_effect="read",
-                grant_expires_at=self.now + timedelta(minutes=5),
+                # Expiry is not part of the prepare request identity. A retry
+                # reuses the already-issued Grant instead of moving its TTL.
+                grant_expires_at=self.now + timedelta(minutes=15),
                 node=node,
                 now=self.now + timedelta(seconds=1),
             )
@@ -479,6 +482,11 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
             self.conn.execute("SELECT count(*) AS count FROM agent_run_bindings").fetchone()["count"],
             1,
         )
+        grant_row = self.conn.execute(
+            "SELECT count(*) AS count, min(expires_at) AS expires_at FROM capability_grants"
+        ).fetchone()
+        self.assertEqual(grant_row["count"], 1)
+        self.assertEqual(grant_row["expires_at"], self.now + timedelta(minutes=5))
 
     def test_concurrent_session_binding_is_one_stable_prefix(self) -> None:
         def create(index: int) -> tuple[str, str, str]:
@@ -494,6 +502,7 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
                     runtime_profile="authoring_revision_v1",
                     owner_id=f"owner-{index}",
                     lease_expires_at=self.now + timedelta(seconds=30),
+                    allow_authoring=True,
                 )
                 conn.commit()
                 return str(row["session_id"]), str(row["request_id"]), str(row["provisioning_owner_id"])
@@ -545,6 +554,7 @@ class AgentRuntimePhase3PostgresTests(unittest.TestCase):
                 runtime_profile="authoring_revision_v1",
                 node=node,
                 now=self.now,
+                allow_authoring=True,
             )
 
         with patch("app.services.agent_session_binding_service.get_conn", self._get_conn), patch(

@@ -58,8 +58,14 @@ def _lock_idempotency_prefix(conn, *, domain: str, request_id: str) -> None:
     )
 
 
-def _require_product_profile(resource_kind: str, runtime_profile: str, *, allow_effect_probe: bool) -> None:
-    if resource_kind == "authoring_draft" and runtime_profile == "authoring_revision_v1":
+def _require_product_profile(
+    resource_kind: str,
+    runtime_profile: str,
+    *,
+    allow_effect_probe: bool,
+    allow_authoring: bool,
+) -> None:
+    if resource_kind == "authoring_draft" and runtime_profile == "authoring_revision_v1" and allow_authoring:
         return
     if resource_kind == "effect_probe" and runtime_profile == "effect_probe_v1" and allow_effect_probe:
         return
@@ -118,8 +124,14 @@ def create_session_binding(
     owner_id: str,
     lease_expires_at: datetime,
     allow_effect_probe: bool = False,
+    allow_authoring: bool = False,
 ) -> dict[str, Any]:
-    _require_product_profile(resource_kind, runtime_profile, allow_effect_probe=allow_effect_probe)
+    _require_product_profile(
+        resource_kind,
+        runtime_profile,
+        allow_effect_probe=allow_effect_probe,
+        allow_authoring=allow_authoring,
+    )
     _lock_idempotency_prefix(conn, domain="session", request_id=request_id)
     existing = fetch_one(conn, "SELECT * FROM agent_session_bindings WHERE request_id = %s", (request_id,))
     if existing is not None:
@@ -146,6 +158,20 @@ def create_session_binding(
         ),
     )
     if row is None:
+        if resource_kind == "authoring_draft" and runtime_profile == "authoring_revision_v1":
+            active_authoring = fetch_one(
+                conn,
+                """
+                SELECT * FROM agent_session_bindings
+                WHERE resource_kind = 'authoring_draft'
+                  AND resource_id = %s
+                  AND runtime_profile = 'authoring_revision_v1'
+                  AND state IN ('provisioning','active')
+                """,
+                (resource_id,),
+            )
+            if active_authoring is not None:
+                raise AgentBindingError("agent_authoring_session_already_active")
         conflict = fetch_one(
             conn,
             "SELECT * FROM agent_session_bindings WHERE request_id = %s OR session_id = %s",
@@ -309,6 +335,7 @@ def provision_session(
     node: AgentRuntimeNodeClient,
     now: datetime | None = None,
     allow_effect_probe: bool = False,
+    allow_authoring: bool = False,
 ) -> dict[str, Any]:
     settings = get_settings()
     current = _now(now)
@@ -326,6 +353,7 @@ def provision_session(
             owner_id=owner_id,
             lease_expires_at=current + timedelta(milliseconds=settings.agent_runtime_provisioning_timeout_ms),
             allow_effect_probe=allow_effect_probe,
+            allow_authoring=allow_authoring,
         )
         conn.commit()
     if binding.get("state") == "active":
@@ -344,6 +372,27 @@ def provision_session(
         activated = activate_session_binding(conn, session_id=session_id, owner_id=owner_id, now=current)
         conn.commit()
         return activated
+
+
+def get_session_execution_profile(conn, *, session_id: str) -> dict[str, str] | None:
+    """Return durable profile truth for every existing binding state."""
+
+    row = fetch_one(
+        conn,
+        """
+        SELECT session_id, runtime_profile, state AS binding_state
+        FROM agent_session_bindings
+        WHERE session_id = %s
+        """,
+        (session_id,),
+    )
+    if row is None:
+        return None
+    return {
+        "session_id": str(row["session_id"]),
+        "runtime_profile": str(row["runtime_profile"]),
+        "binding_state": str(row["binding_state"]),
+    }
 
 
 def _await_existing_session_prefix(
@@ -463,8 +512,6 @@ def provision_run(
                 sorted(str(tool) for tool in grant_parameters["allowed_tools"]) != sorted(set(allowed_tools))
                 or dict(grant_parameters["resource_scope"]) != expected_scope
                 or str(grant_parameters["max_effect"]) != max_effect
-                or _now(grant_expires_at).isoformat(timespec="microseconds").replace("+00:00", "Z")
-                != str(grant_parameters["expires_at"])
             ):
                 raise AgentBindingError("agent_run_grant_parameters_conflict")
             grant = None

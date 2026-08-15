@@ -73,12 +73,12 @@ function errorStatus(error: unknown): number {
 async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const url = new URL(request.url ?? "/", `http://${config.host}:${config.port}`);
   if (request.method === "GET" && url.pathname === "/healthz") {
-    json(response, 200, { status: "ok", phase: "phase4-tool-receipt" });
+    json(response, 200, { status: "ok", phase: "phase5-authoring" });
     return;
   }
   if (request.method === "GET" && url.pathname === "/readyz") {
     const ready = config.enabled && runtime !== undefined && startupError === undefined;
-    json(response, ready ? 200 : 503, { ready, phase: "phase4-tool-receipt", error: startupError });
+    json(response, ready ? 200 : 503, { ready, phase: "phase5-authoring", error: startupError });
     return;
   }
   if (!serviceAuthorized(request)) {
@@ -178,7 +178,7 @@ async function bootstrap(): Promise<void> {
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
   server.listen(config.port, config.host, () => {
-    process.stdout.write(`agent-runtime phase4 listening on ${config.host}:${config.port}\n`);
+    process.stdout.write(`agent-runtime phase5 listening on ${config.host}:${config.port}\n`);
   });
 }
 

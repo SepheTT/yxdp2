@@ -10,6 +10,11 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.database import execute, fetch_one
 from app.services.agent_capability_grant_service import AgentGrantError, verify_tool_grant
+from app.services.agent_authoring_revision_service import (
+    AUTHORING_GET_TOOL,
+    AUTHORING_REVISE_TOOL,
+    execute_authoring_action,
+)
 from app.services.agent_runtime_contracts import canonical_domain_hash, validate_contract
 
 EFFECT_PROBE_TOOL = "effect_probe.increment"
@@ -51,6 +56,18 @@ def _test_only_enabled(allow_test_only: bool | None) -> bool:
 def _require_test_only(allow_test_only: bool | None) -> None:
     if not _test_only_enabled(allow_test_only):
         raise AgentToolGatewayError("agent_effect_probe_test_only_forbidden", status_code=403)
+
+
+def _authoring_enabled(allow_authoring: bool | None) -> bool:
+    if allow_authoring is not None:
+        return allow_authoring
+    settings = get_settings()
+    return bool(settings.agent_runtime_enabled and settings.agent_runtime_experimental_authoring_enabled)
+
+
+def _require_authoring(allow_authoring: bool | None) -> None:
+    if not _authoring_enabled(allow_authoring):
+        raise AgentToolGatewayError("agent_experimental_authoring_forbidden", status_code=403)
 
 
 def create_effect_probe(
@@ -125,6 +142,7 @@ def _write_receipt(
     error_code: str | None = None,
     error_message_safe: str | None = None,
     business_refs: list[str] | None = None,
+    evidence_refs: list[str] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     row = fetch_one(
@@ -136,7 +154,7 @@ def _write_receipt(
           error_message_safe, business_refs, evidence_refs, artifact_refs, created_at
         ) VALUES (
           %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s,
-          %s::jsonb, '[]'::jsonb, '[]'::jsonb, %s
+          %s::jsonb, %s::jsonb, '[]'::jsonb, %s
         )
         ON CONFLICT (invocation_id) DO NOTHING
         RETURNING *
@@ -154,6 +172,7 @@ def _write_receipt(
             error_code,
             (error_message_safe or "")[:2048] or None,
             json.dumps(sorted(set(business_refs or []))),
+            json.dumps(sorted(set(evidence_refs or []))),
             _utc(now),
         ),
     )
@@ -193,6 +212,7 @@ def invoke_tool(
     grant_token: str,
     now: datetime | None = None,
     allow_test_only: bool | None = None,
+    allow_authoring: bool | None = None,
     derivation_key: str | None = None,
 ) -> dict[str, Any]:
     """Execute one deterministic tool transaction or replay its Receipt."""
@@ -204,6 +224,8 @@ def invoke_tool(
     # database lock, invocation row, resource read, or business write.
     if str(body["tool_name"]) == EFFECT_PROBE_TOOL:
         _require_test_only(allow_test_only)
+    elif str(body["tool_name"]) in {AUTHORING_GET_TOOL, AUTHORING_REVISE_TOOL}:
+        _require_authoring(allow_authoring)
     else:
         raise AgentToolGatewayError("agent_tool_not_registered", status_code=404)
 
@@ -260,6 +282,59 @@ def invoke_tool(
     )
     if invocation is None:
         raise AgentToolGatewayError("agent_tool_invocation_insert_failed", status_code=503)
+
+    if str(body["tool_name"]) in {AUTHORING_GET_TOOL, AUTHORING_REVISE_TOOL}:
+        if _parse_iso(str(body["deadline_at"])) <= _utc(now):
+            return _write_receipt(
+                conn,
+                invocation=invocation,
+                status="cancelled",
+                effect_committed=False,
+                termination_eligible=False,
+                error_code="agent_tool_deadline_expired",
+                error_message_safe="tool deadline expired before the transaction",
+                now=now,
+            )
+        outcome = execute_authoring_action(
+            conn,
+            invocation=invocation,
+            body=body,
+            grant_token=grant_token,
+            now=now,
+            allow_authoring=allow_authoring,
+            derivation_key=derivation_key,
+        )
+        receipt = _write_receipt(
+            conn,
+            invocation=invocation,
+            status=str(outcome["status"]),
+            effect_committed=bool(outcome["effect_committed"]),
+            termination_eligible=bool(outcome["termination_eligible"]),
+            result=dict(outcome.get("result") or {}),
+            error_code=outcome.get("error_code"),
+            error_message_safe=outcome.get("error_message_safe"),
+            business_refs=list(outcome.get("business_refs") or []),
+            evidence_refs=list(outcome.get("evidence_refs") or []),
+            now=now,
+        )
+        outbox = outcome.get("outbox")
+        if isinstance(outbox, dict):
+            execute(
+                conn,
+                """
+                INSERT INTO domain_outbox (
+                  outbox_id, invocation_id, event_type, aggregate_kind, aggregate_id,
+                  payload_json, state, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s::jsonb, 'pending', %s)
+                """,
+                (
+                    f"outbox_{uuid.uuid4().hex}", body["invocation_id"], outbox["event_type"],
+                    outbox["aggregate_kind"], outbox["aggregate_id"],
+                    json.dumps(outbox["payload"], ensure_ascii=False, separators=(",", ":")),
+                    _utc(now),
+                ),
+            )
+        return receipt
 
     args = dict(body.get("args") or {})
     if set(args) != {"probe_id"}:
@@ -320,6 +395,17 @@ def invoke_tool(
             termination_eligible=False,
             error_code=exc.code,
             error_message_safe="tool authorization was rejected",
+            now=now,
+        )
+    if str(grant.get("runtime_profile") or "") != EFFECT_PROBE_COMPLETION_KIND:
+        return _write_receipt(
+            conn,
+            invocation=invocation,
+            status="rejected",
+            effect_committed=False,
+            termination_eligible=False,
+            error_code="agent_effect_probe_profile_mismatch",
+            error_message_safe="tool authorization profile was rejected",
             now=now,
         )
     if _parse_iso(str(body["deadline_at"])) <= _utc(now):
@@ -428,24 +514,32 @@ def get_tool_receipt(
     run_id: str,
     attempt_id: str,
     allow_test_only: bool | None = None,
+    allow_authoring: bool | None = None,
 ) -> dict[str, Any] | None:
     """Reconcile an existing fact using service auth, never a new effect."""
 
-    _require_test_only(allow_test_only)
     row = fetch_one(
         conn,
         """
-        SELECT receipt.*
+        SELECT receipt.*, session.resource_kind, session.runtime_profile
         FROM domain_tool_invocations invocation
         JOIN domain_tool_receipts receipt ON receipt.invocation_id = invocation.invocation_id
-        JOIN agent_run_bindings run ON run.run_id = invocation.run_id
+        JOIN agent_run_bindings run
+          ON run.run_id = invocation.run_id AND run.attempt_id = invocation.attempt_id
         JOIN agent_session_bindings session ON session.session_id = run.session_id
         WHERE invocation.invocation_id = %s
           AND invocation.run_id = %s
           AND invocation.attempt_id = %s
-          AND session.resource_kind = 'effect_probe'
-          AND session.runtime_profile = 'effect_probe_v1'
         """,
         (invocation_id, run_id, attempt_id),
     )
-    return None if row is None else _receipt_payload(row)
+    if row is None:
+        return None
+    pair = (str(row.get("resource_kind") or ""), str(row.get("runtime_profile") or ""))
+    if pair == ("effect_probe", "effect_probe_v1"):
+        _require_test_only(allow_test_only)
+    elif pair == ("authoring_draft", "authoring_revision_v1"):
+        _require_authoring(allow_authoring)
+    else:
+        raise AgentToolGatewayError("agent_tool_receipt_profile_mismatch", status_code=403)
+    return _receipt_payload(row)

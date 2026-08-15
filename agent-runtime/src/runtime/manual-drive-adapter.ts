@@ -15,7 +15,7 @@ import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import {
   COMPLETION_RECEIPT_FACT_PREFIX,
   TOOL_RECEIPT_FACT_PREFIX,
-  type EffectProbeSettlement,
+  type ToolSettlement,
 } from "../providers/yxdp-python-tool-gateway.js";
 
 import {
@@ -75,7 +75,7 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
   receiptReconciler?: (
     invocationId: string,
     identity: { run_id: string; attempt_id: string },
-  ) => Promise<EffectProbeSettlement | undefined>;
+  ) => Promise<ToolSettlement | undefined>;
 }
 
 export type Phase4ReconciliationDisposition =

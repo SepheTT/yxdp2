@@ -1,4 +1,4 @@
-"""Receipt-based host completion verification for the Agent Runtime."""
+"""Receipt-based host completion verification for both V1 runtime profiles."""
 
 from __future__ import annotations
 
@@ -9,6 +9,10 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.core.database import fetch_one
+from app.services.agent_authoring_revision_service import (
+    AUTHORING_COMPLETION_KIND,
+    AUTHORING_REVISE_TOOL,
+)
 from app.services.agent_runtime_contracts import canonical_domain_hash, validate_contract
 from app.services.agent_tool_gateway_service import EFFECT_PROBE_TOOL
 
@@ -31,12 +35,6 @@ def _iso(value: datetime) -> str:
     return _utc(value).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
-def _test_only_enabled(allow_test_only: bool | None) -> bool:
-    if allow_test_only is not None:
-        return allow_test_only
-    return bool(get_settings().agent_runtime_test_only_effect_probe_enabled)
-
-
 def _payload(row: dict[str, Any]) -> dict[str, Any]:
     payload = {
         "schema_version": "agent-runtime.v1",
@@ -57,21 +55,140 @@ def _payload(row: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _require_kind_enabled(
+    completion_kind: str,
+    *,
+    allow_test_only: bool | None,
+    allow_authoring: bool | None,
+) -> tuple[str, str, str]:
+    if completion_kind == "effect_probe_v1":
+        enabled = (
+            get_settings().agent_runtime_test_only_effect_probe_enabled
+            if allow_test_only is None else allow_test_only
+        )
+        if not enabled:
+            raise AgentCompletionError("agent_effect_probe_test_only_forbidden", status_code=403)
+        return "effect_probe", "effect_probe_v1", EFFECT_PROBE_TOOL
+    if completion_kind == AUTHORING_COMPLETION_KIND:
+        enabled = (
+            bool(
+                get_settings().agent_runtime_enabled
+                and get_settings().agent_runtime_experimental_authoring_enabled
+            )
+            if allow_authoring is None else allow_authoring
+        )
+        if not enabled:
+            raise AgentCompletionError("agent_experimental_authoring_forbidden", status_code=403)
+        return "authoring_draft", AUTHORING_COMPLETION_KIND, AUTHORING_REVISE_TOOL
+    raise AgentCompletionError("completion_kind_not_implemented", status_code=404)
+
+
+def _verify_probe_fact(
+    conn,
+    *,
+    run: dict[str, Any],
+    receipt: dict[str, Any] | None,
+    invocation: dict[str, Any] | None,
+    failure_codes: list[str],
+    validation_refs: list[str],
+) -> None:
+    probe = fetch_one(conn, "SELECT * FROM agent_effect_probes WHERE probe_id = %s", (run["resource_id"],))
+    if probe is None:
+        failure_codes.append("completion_effect_probe_missing")
+        return
+    validation_refs.append(f"effect_probe:{probe['probe_id']}")
+    args = dict((invocation or {}).get("args_json") or {})
+    if (
+        int(probe.get("effect_count") or 0) != 1
+        or receipt is None
+        or str(probe.get("source_invocation_id") or "") != str(receipt.get("invocation_id") or "")
+        or str(args.get("probe_id") or "") != str(probe.get("probe_id") or "")
+        or str(probe.get("owner_user_id") or "") != str(run.get("subject_user_id") or "")
+        or (probe.get("owner_department_id") or None) != (run.get("department_id") or None)
+    ):
+        failure_codes.append("completion_effect_probe_fact_mismatch")
+
+
+def _verify_authoring_fact(
+    conn,
+    *,
+    run: dict[str, Any],
+    receipt: dict[str, Any] | None,
+    invocation: dict[str, Any] | None,
+    failure_codes: list[str],
+    validation_refs: list[str],
+) -> None:
+    if receipt is None:
+        failure_codes.append("completion_authoring_receipt_missing")
+        return
+    result = dict(receipt.get("result_json") or {})
+    try:
+        revision_number = int(result["new_revision"])
+    except (KeyError, TypeError, ValueError):
+        failure_codes.append("completion_authoring_revision_ref_invalid")
+        return
+    draft = fetch_one(
+        conn,
+        "SELECT * FROM authoring_drafts WHERE draft_id = %s",
+        (run["resource_id"],),
+    )
+    revision = fetch_one(
+        conn,
+        "SELECT * FROM authoring_draft_revisions WHERE draft_id = %s AND revision = %s",
+        (run["resource_id"], revision_number),
+    )
+    if draft is None or revision is None:
+        failure_codes.append("completion_authoring_revision_missing")
+        return
+    committed = fetch_one(
+        conn,
+        """
+        SELECT count(*) AS committed_count
+        FROM domain_tool_invocations candidate
+        JOIN domain_tool_receipts candidate_receipt
+          ON candidate_receipt.invocation_id = candidate.invocation_id
+        WHERE candidate.run_id = %s
+          AND candidate.tool_name = 'authoring.draft.revise'
+          AND candidate_receipt.status = 'succeeded'
+          AND candidate_receipt.effect_committed = TRUE
+        """,
+        (run["run_id"],),
+    )
+    if int((committed or {}).get("committed_count") or 0) != 1:
+        failure_codes.append("completion_authoring_single_revision_required")
+    revision_ref = f"authoring_draft:{draft['draft_id']}:revision:{revision_number}"
+    validation_refs.extend([revision_ref, *list(revision.get("validation_refs") or [])])
+    args = dict((invocation or {}).get("args_json") or {})
+    if (
+        str(draft.get("owner_user_id") or "") != str(run.get("subject_user_id") or "")
+        or str(draft.get("owner_department_id") or "") != str(run.get("department_id") or "")
+        or draft.get("applied_at") is not None
+        or draft.get("published_at") is not None
+        or str(revision.get("source_invocation_id") or "") != str(receipt.get("invocation_id") or "")
+        or str(revision.get("validation_status") or "") != "qualified"
+        or str(args.get("draft_id") or "") != str(draft.get("draft_id") or "")
+        or set(revision.get("validation_refs") or []) != set(receipt.get("evidence_refs") or [])
+    ):
+        failure_codes.append("completion_authoring_fact_mismatch")
+
+
 def verify_completion(
     conn,
     *,
     body: dict[str, Any],
     now: datetime | None = None,
     allow_test_only: bool | None = None,
+    allow_authoring: bool | None = None,
 ) -> dict[str, Any]:
     validate_contract("completion-request.schema.json", body)
     if canonical_domain_hash("completion_request_hash", body) != str(body["request_hash"]):
         raise AgentCompletionError("completion_request_hash_mismatch")
     completion_kind = str(body["completion_kind"])
-    if completion_kind != "effect_probe_v1":
-        raise AgentCompletionError("completion_kind_not_implemented", status_code=404)
-    if not _test_only_enabled(allow_test_only):
-        raise AgentCompletionError("agent_effect_probe_test_only_forbidden", status_code=403)
+    expected_resource_kind, expected_profile, expected_tool = _require_kind_enabled(
+        completion_kind,
+        allow_test_only=allow_test_only,
+        allow_authoring=allow_authoring,
+    )
 
     fetch_one(
         conn,
@@ -111,7 +228,10 @@ def verify_completion(
         failure_codes.append("completion_run_binding_missing")
     elif run.get("run_state") != "active" or run.get("session_state") != "active":
         failure_codes.append("completion_binding_inactive")
-    elif run.get("resource_kind") != "effect_probe" or run.get("runtime_profile") != "effect_probe_v1":
+    elif (
+        run.get("resource_kind") != expected_resource_kind
+        or run.get("runtime_profile") != expected_profile
+    ):
         failure_codes.append("completion_profile_mismatch")
 
     tool_refs = [str(item) for item in body.get("tool_receipt_refs") or []]
@@ -119,7 +239,11 @@ def verify_completion(
     receipt: dict[str, Any] | None = None
     invocation: dict[str, Any] | None = None
     if len(tool_refs) != 1:
-        failure_codes.append("completion_effect_probe_single_receipt_required")
+        failure_codes.append(
+            "completion_effect_probe_single_receipt_required"
+            if completion_kind == "effect_probe_v1"
+            else "completion_authoring_single_receipt_required"
+        )
     else:
         receipt = fetch_one(
             conn,
@@ -145,7 +269,7 @@ def verify_completion(
             if run is not None and str(receipt.get("invocation_attempt_id") or "") != str(run.get("attempt_id") or ""):
                 failure_codes.append("completion_tool_receipt_attempt_mismatch")
             if (
-                str(receipt.get("tool_name") or "") != EFFECT_PROBE_TOOL
+                str(receipt.get("tool_name") or "") != expected_tool
                 or str(receipt.get("status") or "") != "succeeded"
                 or not bool(receipt.get("effect_committed"))
                 or not bool(receipt.get("termination_eligible"))
@@ -156,32 +280,30 @@ def verify_completion(
             if batch_size is None or int(batch_size) != 1 or batch_index is None or int(batch_index) != 0:
                 failure_codes.append("completion_tool_batch_not_exclusive")
 
-    expected_business_ref = None if run is None else f"effect_probe:{run['resource_id']}"
-    if expected_business_ref is None or business_refs != [expected_business_ref]:
-        failure_codes.append("completion_business_ref_mismatch")
     if receipt is not None and list(receipt.get("business_refs") or []) != business_refs:
         failure_codes.append("completion_receipt_business_ref_mismatch")
+    if len(business_refs) != 1:
+        failure_codes.append("completion_business_ref_mismatch")
+    elif run is not None:
+        if completion_kind == "effect_probe_v1":
+            expected_ref = f"effect_probe:{run['resource_id']}"
+        else:
+            result = dict((receipt or {}).get("result_json") or {})
+            expected_ref = f"authoring_draft:{run['resource_id']}:revision:{result.get('new_revision', '')}"
+        if business_refs[0] != expected_ref:
+            failure_codes.append("completion_business_ref_mismatch")
 
     if run is not None:
-        probe = fetch_one(
-            conn,
-            "SELECT * FROM agent_effect_probes WHERE probe_id = %s",
-            (run["resource_id"],),
-        )
-        if probe is None:
-            failure_codes.append("completion_effect_probe_missing")
+        if completion_kind == "effect_probe_v1":
+            _verify_probe_fact(
+                conn, run=run, receipt=receipt, invocation=invocation,
+                failure_codes=failure_codes, validation_refs=validation_refs,
+            )
         else:
-            validation_refs.append(f"effect_probe:{probe['probe_id']}")
-            args = dict((invocation or {}).get("args_json") or {})
-            if (
-                int(probe.get("effect_count") or 0) != 1
-                or receipt is None
-                or str(probe.get("source_invocation_id") or "") != str(receipt.get("invocation_id") or "")
-                or str(args.get("probe_id") or "") != str(probe.get("probe_id") or "")
-                or str(probe.get("owner_user_id") or "") != str(run.get("subject_user_id") or "")
-                or (probe.get("owner_department_id") or None) != (run.get("department_id") or None)
-            ):
-                failure_codes.append("completion_effect_probe_fact_mismatch")
+            _verify_authoring_fact(
+                conn, run=run, receipt=receipt, invocation=invocation,
+                failure_codes=failure_codes, validation_refs=validation_refs,
+            )
 
     qualified = not failure_codes
     row = fetch_one(
@@ -195,22 +317,14 @@ def verify_completion(
           %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb,
           %s::jsonb, %s::jsonb, %s::jsonb, %s
         )
-        ON CONFLICT DO NOTHING
-        RETURNING *
+        ON CONFLICT DO NOTHING RETURNING *
         """,
         (
-            f"completion_receipt_{uuid.uuid4().hex}",
-            body["verification_id"],
-            body["request_hash"],
-            body["run_id"],
-            completion_kind,
-            qualified,
-            json.dumps(tool_refs),
-            json.dumps(list(body.get("model_receipt_refs") or [])),
-            json.dumps(business_refs),
-            json.dumps(sorted(set(validation_refs))),
-            json.dumps(sorted(set(failure_codes))),
-            _utc(now),
+            f"completion_receipt_{uuid.uuid4().hex}", body["verification_id"],
+            body["request_hash"], body["run_id"], completion_kind, qualified,
+            json.dumps(tool_refs), json.dumps(list(body.get("model_receipt_refs") or [])),
+            json.dumps(business_refs), json.dumps(sorted(set(validation_refs))),
+            json.dumps(sorted(set(failure_codes))), _utc(now),
         ),
     )
     if row is None:
@@ -220,8 +334,7 @@ def verify_completion(
             SELECT * FROM completion_receipts
             WHERE run_id = %s AND completion_kind = %s
               AND (verification_id = %s OR qualified = TRUE)
-            ORDER BY qualified DESC, created_at
-            LIMIT 1
+            ORDER BY qualified DESC, created_at LIMIT 1
             """,
             (body["run_id"], completion_kind, body["verification_id"]),
         )

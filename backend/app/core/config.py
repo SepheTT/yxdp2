@@ -230,6 +230,7 @@ class Settings:
     agent_runtime_start_timeout_ms: int
     agent_runtime_reconcile_interval_ms: int
     agent_runtime_test_only_effect_probe_enabled: bool
+    agent_runtime_experimental_authoring_enabled: bool
     # Deep Agents
     deep_agent_planning: bool  # enable <<<PLAN>>> sentinel + multi-step execution
     deep_agent_context_compression: bool  # stdout offload + sliding window trim
@@ -774,6 +775,10 @@ def _get_settings_cached() -> Settings:
         agent_runtime_reconcile_interval_ms=int(os.getenv("AGENT_RUNTIME_RECONCILE_INTERVAL_MS", "10000")),
         agent_runtime_test_only_effect_probe_enabled=_parse_bool_env(
             "AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_ENABLED",
+            False,
+        ),
+        agent_runtime_experimental_authoring_enabled=_parse_bool_env(
+            "AGENT_RUNTIME_EXPERIMENTAL_AUTHORING_ENABLED",
             False,
         ),
         deep_agent_planning=os.getenv("DEEP_AGENT_PLANNING", "true").lower() in {"1", "true", "yes", "on"},

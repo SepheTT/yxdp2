@@ -2,6 +2,82 @@
   "schema_version": "agent-runtime.v1",
   "schema_cases": [
     {
+      "name": "authoring_candidate_snapshot_valid",
+      "schema": "authoring-candidate-snapshot.schema.json",
+      "valid": true,
+      "instance": {
+        "object_type": "skill",
+        "display_name": "抗菌药物用药审核",
+        "description": "所有结论必须绑定证据",
+        "skill_spec": {"runtime_mode": "default"},
+        "environment_requirements": []
+      }
+    },
+    {
+      "name": "authoring_candidate_snapshot_rejects_host_fields",
+      "schema": "authoring-candidate-snapshot.schema.json",
+      "valid": false,
+      "instance": {
+        "object_type": "skill",
+        "display_name": "抗菌药物用药审核",
+        "description": "所有结论必须绑定证据",
+        "skill_spec": {"runtime_mode": "default"},
+        "environment_requirements": [],
+        "owner_user_id": "forged-owner"
+      }
+    },
+    {
+      "name": "authoring_draft_get_args_valid",
+      "schema": "authoring-draft-get-args.schema.json",
+      "valid": true,
+      "instance": {"draft_id": "018f3d2e-8f00-7abc-8def-0123456789ab"}
+    },
+    {
+      "name": "authoring_draft_get_args_rejects_enumeration",
+      "schema": "authoring-draft-get-args.schema.json",
+      "valid": false,
+      "instance": {
+        "draft_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "list_all": true
+      }
+    },
+    {
+      "name": "authoring_draft_revise_args_valid",
+      "schema": "authoring-draft-revise-args.schema.json",
+      "valid": true,
+      "instance": {
+        "draft_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "base_revision": {
+          "revision": 0,
+          "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "commands": [{
+          "name": "set_skill_identity",
+          "arguments": {
+            "display_name": "抗菌药物用药审核",
+            "description": "所有结论必须绑定证据"
+          }
+        }]
+      }
+    },
+    {
+      "name": "authoring_draft_revise_args_rejects_malformed_identity",
+      "schema": "authoring-draft-revise-args.schema.json",
+      "valid": false,
+      "instance": {
+        "draft_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "base_revision": {
+          "revision": 0,
+          "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "force": true
+        },
+        "commands": [{
+          "name": "set_skill_identity",
+          "arguments": {"display_name": 7, "description": "说明"}
+        }]
+      }
+    },
+    {
       "name": "capability_grant_valid",
       "schema": "capability-grant.schema.json",
       "valid": true,

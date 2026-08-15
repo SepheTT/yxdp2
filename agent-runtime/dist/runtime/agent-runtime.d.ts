@@ -32,5 +32,6 @@ export declare class AgentRuntimeService {
     private initializeSession;
     private operationByRun;
     private requirePythonGatewayReady;
+    private resolveExecutionProfile;
     private requireIdentity;
 }

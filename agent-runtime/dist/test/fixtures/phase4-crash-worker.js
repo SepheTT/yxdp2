@@ -15,6 +15,10 @@ const grantId = required("PHASE4_GRANT_ID");
 const grantToken = process.env.PHASE4_GRANT_TOKEN ?? "";
 const grantExpiresAt = required("PHASE4_GRANT_EXPIRES_AT");
 const scenario = process.env.PHASE4_SCENARIO ?? "";
+const runtimeProfile = (process.env.PHASE4_RUNTIME_PROFILE ?? "effect_probe_v1");
+if (runtimeProfile !== "effect_probe_v1" && runtimeProfile !== "authoring_revision_v1") {
+    throw new Error("phase4_worker_runtime_profile_invalid");
+}
 const config = {
     enabled: true,
     host: "127.0.0.1",
@@ -42,7 +46,13 @@ if (mode === "seed") {
     const body = {
         run_id: runId,
         session_id: sessionId,
-        initial_messages: [{ role: "user", content: `increment authorized probe ${required("PHASE4_PROBE_ID")}`, timestamp: 1_723_597_444_123 }],
+        initial_messages: [{
+                role: "user",
+                content: runtimeProfile === "effect_probe_v1"
+                    ? `increment authorized probe ${required("PHASE4_PROBE_ID")}`
+                    : `revise the bound authoring draft ${required("PHASE4_PROBE_ID")}`,
+                timestamp: 1_723_597_444_123,
+            }],
         initial_grant_id: grantId,
         prepare_request_id: `prepare-${runId}`,
     };
@@ -72,7 +82,7 @@ else if (mode === "service") {
 }
 else if (mode === "cancel") {
     const prepared = preparedFromEnvironment();
-    const runtime = await service.ensureSession(sessionId, false);
+    const runtime = await service.ensureSession(sessionId, false, runtimeProfile);
     runtime.adapter.attachPrepared(prepared);
     const harness = runtime.adapter.harness;
     const session = runtime.adapter.session;
@@ -121,7 +131,7 @@ else if (mode === "cancel") {
 }
 else {
     const prepared = preparedFromEnvironment();
-    const runtime = await service.ensureSession(sessionId, false);
+    const runtime = await service.ensureSession(sessionId, false, runtimeProfile);
     if (scenario === "7") {
         runtime.toolGateway?.installTestBoundaryHook(async (boundary) => {
             output({ event: boundary });

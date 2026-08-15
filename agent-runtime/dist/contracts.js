@@ -7,7 +7,10 @@ import addFormatsModule from "ajv-formats";
 import canonicalize from "canonicalize";
 const Ajv2020 = Ajv2020Module;
 const addFormats = addFormatsModule;
-const CONTRACT_FILES = [
+export const CONTRACT_FILES = [
+    "authoring-candidate-snapshot.schema.json",
+    "authoring-draft-get-args.schema.json",
+    "authoring-draft-revise-args.schema.json",
     "capability-grant.schema.json",
     "model-gateway-request.schema.json",
     "model-stream.schema.json",

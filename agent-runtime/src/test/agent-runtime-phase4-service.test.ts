@@ -37,13 +37,19 @@ test("Phase 4 service reaches product success only through tool and qualified co
       assert.equal(request.headers.authorization, `Bearer ${serviceToken}`);
       if (
         request.method === "GET" &&
-        [
-          "/internal/agent-runtime/v1/recovery-ready",
-          "/internal/agent-runtime/v1/receipt-recovery-ready",
-          "/internal/agent-runtime/v1/ready",
-        ].includes(request.url ?? "")
+        (request.url === "/internal/agent-runtime/v1/recovery-ready" ||
+          request.url?.startsWith("/internal/agent-runtime/v1/receipt-recovery-ready?runtime_profile=effect_probe_v1") ||
+          request.url?.startsWith("/internal/agent-runtime/v1/ready?runtime_profile=effect_probe_v1"))
       ) {
         json(response, { ready: true });
+        return;
+      }
+      if (request.method === "GET" && request.url?.includes("/execution-profile")) {
+        json(response, {
+          session_id: "session-phase4-service",
+          runtime_profile: "effect_probe_v1",
+          binding_state: "active",
+        });
         return;
       }
       if (request.method === "POST" && request.url === "/internal/agent-runtime/v1/model/stream") {

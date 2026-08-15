@@ -1,4 +1,5 @@
 import type { AgentHarnessTool, Session } from "@earendil-works/pi-agent-core";
+import type { RuntimeProfilePolicy } from "../runtime/runtime-profile.js";
 import type { GatewayAuthorization } from "./yxdp-python-gateway.js";
 export declare const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export declare const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
@@ -27,7 +28,7 @@ export interface CompletionReceiptV1 extends JsonRecord {
     verification_id: string;
     request_hash: string;
     run_id: string;
-    completion_kind: "effect_probe_v1";
+    completion_kind: "effect_probe_v1" | "authoring_revision_v1";
     qualified: boolean;
     tool_receipt_refs: string[];
     model_receipt_refs: string[];
@@ -36,7 +37,7 @@ export interface CompletionReceiptV1 extends JsonRecord {
     failure_codes: string[];
     created_at: string;
 }
-export interface EffectProbeSettlement {
+export interface ToolSettlement {
     toolReceipt: ToolReceiptV1;
     completionReceipt?: CompletionReceiptV1;
 }
@@ -45,6 +46,7 @@ interface ToolGatewayOptions {
     serviceToken: string;
     authorization: () => GatewayAuthorization | undefined;
     session: Session;
+    policy: RuntimeProfilePolicy;
     now?: () => number;
 }
 export declare class YxdpPythonToolGateway {
@@ -54,12 +56,16 @@ export declare class YxdpPythonToolGateway {
     private testBoundaryHook;
     constructor(options: ToolGatewayOptions);
     installTestBoundaryHook(hook: ((boundary: "receipt_parsed_before_persist") => Promise<void>) | undefined): void;
+    reconcileInvocation(invocationId: string, identity: {
+        run_id: string;
+        attempt_id: string;
+    }): Promise<ToolSettlement | undefined>;
     reconcileEffectProbe(invocationId: string, identity: {
         run_id: string;
         attempt_id: string;
-    }): Promise<EffectProbeSettlement | undefined>;
+    }): Promise<ToolSettlement | undefined>;
     private toolResult;
-    private effectProbeTool;
+    private tool;
     private batchMetadata;
     private lookupReceipt;
     private verifyCompletion;

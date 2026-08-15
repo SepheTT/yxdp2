@@ -1,3 +1,4 @@
+export declare const CONTRACT_FILES: readonly ["authoring-candidate-snapshot.schema.json", "authoring-draft-get-args.schema.json", "authoring-draft-revise-args.schema.json", "capability-grant.schema.json", "model-gateway-request.schema.json", "model-stream.schema.json", "model-receipt.schema.json", "tool-invocation.schema.json", "tool-receipt.schema.json", "completion-request.schema.json", "completion-receipt.schema.json", "run-binding-entry.schema.json", "run-terminal-entry.schema.json", "agent-event.schema.json"];
 export declare const repositoryRoot: string;
 export declare const contractRoot: string;
 export declare function validateContract(schemaFile: string, value: unknown): {

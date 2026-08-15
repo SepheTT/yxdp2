@@ -16,6 +16,9 @@ import rfc8785
 
 CONTRACT_ROOT = Path(__file__).resolve().parent
 SCHEMA_FILES = (
+    "authoring-candidate-snapshot.schema.json",
+    "authoring-draft-get-args.schema.json",
+    "authoring-draft-revise-args.schema.json",
     "capability-grant.schema.json",
     "model-gateway-request.schema.json",
     "model-stream.schema.json",

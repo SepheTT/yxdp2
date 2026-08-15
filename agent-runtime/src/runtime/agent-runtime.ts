@@ -13,12 +13,18 @@ import {
 import { YxdpPythonToolGateway } from "../providers/yxdp-python-tool-gateway.js";
 import { YxdpRunProjection } from "./event-projector.js";
 import {
+  parseRuntimeProfile,
+  runtimeProfilePolicy,
+  type RuntimeProfile,
+} from "./runtime-profile.js";
+import {
   Phase2ManualDriveAdapter,
   type Phase2PreparedRun,
   type Phase2RunPrepareBody,
 } from "./manual-drive-adapter.js";
 
 interface RuntimeSession {
+  runtimeProfile: RuntimeProfile;
   session: Session<PostgresSessionMetadata>;
   adapter: Phase2ManualDriveAdapter;
   authorization: { current: GatewayAuthorization | undefined };
@@ -50,7 +56,14 @@ interface InFlightPrepare {
 
 interface InFlightSession {
   create: boolean;
+  runtimeProfile: RuntimeProfile;
   promise: Promise<RuntimeSession>;
+}
+
+interface ExecutionProfile {
+  sessionId: string;
+  runtimeProfile: RuntimeProfile;
+  bindingState: "provisioning" | "active" | "failed" | "revoked";
 }
 
 function safeNumber(value: string | number): number {
@@ -109,7 +122,8 @@ export class AgentRuntimeService {
 
   async createSession(sessionId: string): Promise<{ session_id: string; engine_state: "ready" }> {
     this.requireIdentity(sessionId, "agent_runtime_session_id");
-    await this.ensureSession(sessionId, true);
+    const profile = await this.resolveExecutionProfile(sessionId, "materialize_or_run");
+    await this.ensureSession(sessionId, true, profile.runtimeProfile);
     return { session_id: sessionId, engine_state: "ready" };
   }
 
@@ -154,6 +168,7 @@ export class AgentRuntimeService {
   }
 
   private async prepareOnce(body: Phase2RunPrepareBody, grantExpiresAt: string): Promise<Phase2PreparedRun> {
+    const profile = await this.resolveExecutionProfile(body.session_id, "materialize_or_run");
     const existing = await this.operationByRun(body.run_id);
     if (existing !== undefined) {
       const prepared = preparedFromRow(existing);
@@ -168,8 +183,8 @@ export class AgentRuntimeService {
       }
       return prepared;
     }
-    await this.requirePythonGatewayReady("full");
-    const runtime = await this.ensureSession(body.session_id, false);
+    await this.requirePythonGatewayReady("full", profile.runtimeProfile);
+    const runtime = await this.ensureSession(body.session_id, false, profile.runtimeProfile);
     const prepared = await runtime.adapter.prepare({ body, grantExpiresAt });
     return prepared;
   }
@@ -214,10 +229,14 @@ export class AgentRuntimeService {
     if (prepared.attempt_id !== attemptId) throw new Error("agent_runtime_attempt_mismatch");
     if (!pollDeferred && prepared.initial_grant_id !== grantId) throw new Error("agent_runtime_initial_grant_mismatch");
     if (row.engine_state === "terminal") return this.lookupRun(runId);
+    const profile = await this.resolveExecutionProfile(prepared.session_id, "materialize_or_run");
     if (!authorizationDeniedReconciliation) {
-      await this.requirePythonGatewayReady(receiptOnlyReconciliation ? "receipt_only" : "full");
+      await this.requirePythonGatewayReady(
+        receiptOnlyReconciliation ? "receipt_only" : "full",
+        profile.runtimeProfile,
+      );
     }
-    const runtime = await this.ensureSession(prepared.session_id, false);
+    const runtime = await this.ensureSession(prepared.session_id, false, profile.runtimeProfile);
     runtime.adapter.attachPrepared(prepared);
     if (authorizationDeniedReconciliation) {
       await runtime.adapter.markControllerState(prepared.operation_id, "waiting_authorization");
@@ -234,7 +253,7 @@ export class AgentRuntimeService {
         await runtime.adapter.markControllerState(prepared.operation_id, "waiting_authorization");
         return { ...prepared, engine_state: "waiting_authorization" };
       }
-      const settlement = await runtime.toolGateway.reconcileEffectProbe(disposition.invocationId, {
+      const settlement = await runtime.toolGateway.reconcileInvocation(disposition.invocationId, {
         run_id: runId,
         attempt_id: attemptId,
       });
@@ -275,7 +294,15 @@ export class AgentRuntimeService {
   async cancel(runId: string): Promise<Record<string, unknown>> {
     const row = await this.operationByRun(runId);
     if (row === undefined) throw new Error("agent_runtime_run_not_found");
-    const runtime = await this.ensureSession(row.session_id, false);
+    const profile = await this.resolveExecutionProfile(row.session_id, "cancel_or_rebuild");
+    const cached = this.sessions.get(row.session_id);
+    if (cached !== undefined && cached.runtimeProfile !== profile.runtimeProfile) {
+      throw new Error("agent_runtime_profile_mismatch");
+    }
+    if (cached === undefined && ["failed", "revoked"].includes(profile.bindingState)) {
+      return { run_id: runId, cancel_requested: false, no_active_drive: true };
+    }
+    const runtime = cached ?? await this.ensureSession(row.session_id, false, profile.runtimeProfile);
     await runtime.adapter.abort();
     return { run_id: runId, cancel_requested: true };
   }
@@ -313,10 +340,12 @@ export class AgentRuntimeService {
   }
 
   async rebuildSessionProjections(sessionId: string): Promise<number> {
+    const profile = await this.resolveExecutionProfile(sessionId, "cancel_or_rebuild");
     const metadata = (await this.repository.list()).find((item) => item.id === sessionId);
     if (metadata === undefined) throw new Error("agent_runtime_session_not_found");
     const runtime = this.sessions.get(sessionId);
     if (runtime !== undefined) {
+      if (runtime.runtimeProfile !== profile.runtimeProfile) throw new Error("agent_runtime_profile_mismatch");
       await runtime.adapter.close();
       this.sessions.delete(sessionId);
     }
@@ -336,11 +365,19 @@ export class AgentRuntimeService {
     await this.pool.end();
   }
 
-  private async ensureSession(sessionId: string, create: boolean): Promise<RuntimeSession> {
+  private async ensureSession(
+    sessionId: string,
+    create: boolean,
+    resolvedProfile: RuntimeProfile,
+  ): Promise<RuntimeSession> {
     const existing = this.sessions.get(sessionId);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) {
+      if (existing.runtimeProfile !== resolvedProfile) throw new Error("agent_runtime_profile_mismatch");
+      return existing;
+    }
     const inFlight = this.sessionInitializations.get(sessionId);
     if (inFlight !== undefined) {
+      if (inFlight.runtimeProfile !== resolvedProfile) throw new Error("agent_runtime_profile_mismatch");
       try {
         return await inFlight.promise;
       } catch (error) {
@@ -348,13 +385,13 @@ export class AgentRuntimeService {
           if (this.sessionInitializations.get(sessionId) === inFlight) {
             this.sessionInitializations.delete(sessionId);
           }
-          return this.ensureSession(sessionId, true);
+          return this.ensureSession(sessionId, true, resolvedProfile);
         }
         throw error;
       }
     }
-    const promise = this.initializeSession(sessionId, create);
-    const entry: InFlightSession = { create, promise };
+    const promise = this.initializeSession(sessionId, create, resolvedProfile);
+    const entry: InFlightSession = { create, runtimeProfile: resolvedProfile, promise };
     this.sessionInitializations.set(sessionId, entry);
     try {
       return await promise;
@@ -365,7 +402,11 @@ export class AgentRuntimeService {
     }
   }
 
-  private async initializeSession(sessionId: string, create: boolean): Promise<RuntimeSession> {
+  private async initializeSession(
+    sessionId: string,
+    create: boolean,
+    resolvedProfile: RuntimeProfile,
+  ): Promise<RuntimeSession> {
     const metadata = (await this.repository.list()).find((item) => item.id === sessionId);
     let session: Session<PostgresSessionMetadata>;
     if (metadata === undefined) {
@@ -375,35 +416,35 @@ export class AgentRuntimeService {
       session = await this.repository.open(metadata);
     }
     const authorization: { current: GatewayAuthorization | undefined } = { current: undefined };
+    const policy = runtimeProfilePolicy(resolvedProfile);
+    if (resolvedProfile === "effect_probe_v1" && !this.config.testOnlyEffectProbeEnabled) {
+      throw new Error("agent_effect_probe_test_only_disabled");
+    }
     const gateway = createYxdpPythonGateway({
       baseUrl: this.config.pythonGatewayUrl ?? "",
       serviceToken: this.config.pythonServiceToken ?? "",
       authorization: () => authorization.current,
     });
-    const toolGateway = this.config.testOnlyEffectProbeEnabled
-      ? new YxdpPythonToolGateway({
-          baseUrl: this.config.pythonGatewayUrl ?? "",
-          serviceToken: this.config.pythonServiceToken ?? "",
-          authorization: () => authorization.current,
-          session,
-        })
-      : undefined;
+    const toolGateway = new YxdpPythonToolGateway({
+      baseUrl: this.config.pythonGatewayUrl ?? "",
+      serviceToken: this.config.pythonServiceToken ?? "",
+      authorization: () => authorization.current,
+      session,
+      policy,
+    });
     const runtime: RuntimeSession = {
+      runtimeProfile: resolvedProfile,
       session,
       authorization,
-      ...(toolGateway === undefined ? {} : { toolGateway }),
+      toolGateway,
       adapter: await Phase2ManualDriveAdapter.create({
         session,
         models: gateway.models,
         model: gateway.model,
-        ...(toolGateway === undefined
-          ? {}
-          : {
-              tools: toolGateway.tools,
-              receiptReconciler: (invocationId: string, identity: { run_id: string; attempt_id: string }) =>
-                toolGateway.reconcileEffectProbe(invocationId, identity),
-              systemPrompt: "Use effect_probe.increment only for the exact pre-authorized probe. Host receipts alone determine completion.",
-            }),
+        tools: toolGateway.tools,
+        receiptReconciler: (invocationId: string, identity: { run_id: string; attempt_id: string }) =>
+          toolGateway.reconcileInvocation(invocationId, identity),
+        systemPrompt: policy.systemPrompt,
       }),
     };
     this.sessions.set(sessionId, runtime);
@@ -423,13 +464,19 @@ export class AgentRuntimeService {
     return result.rows[0];
   }
 
-  private async requirePythonGatewayReady(mode: "full" | "recovery" | "receipt_only"): Promise<void> {
+  private async requirePythonGatewayReady(
+    mode: "full" | "recovery" | "receipt_only",
+    runtimeProfile?: RuntimeProfile,
+  ): Promise<void> {
     const readinessPath = mode === "recovery"
       ? "recovery-ready"
       : mode === "receipt_only"
         ? "receipt-recovery-ready"
         : "ready";
-    const response = await fetch(`${this.config.pythonGatewayUrl ?? ""}/internal/agent-runtime/v1/${readinessPath}`, {
+    const query = mode === "recovery"
+      ? ""
+      : `?runtime_profile=${encodeURIComponent(runtimeProfile ?? "")}`;
+    const response = await fetch(`${this.config.pythonGatewayUrl ?? ""}/internal/agent-runtime/v1/${readinessPath}${query}`, {
       method: "GET",
       headers: { authorization: `Bearer ${this.config.pythonServiceToken ?? ""}` },
       signal: AbortSignal.timeout(5_000),
@@ -439,6 +486,41 @@ export class AgentRuntimeService {
     if (typeof value !== "object" || value === null || !("ready" in value) || value.ready !== true) {
       throw new Error("agent_runtime_python_gateway_not_ready");
     }
+  }
+
+  private async resolveExecutionProfile(
+    sessionId: string,
+    purpose: "materialize_or_run" | "cancel_or_rebuild",
+  ): Promise<ExecutionProfile> {
+    this.requireIdentity(sessionId, "agent_runtime_session_id");
+    const response = await fetch(
+      `${this.config.pythonGatewayUrl ?? ""}/internal/agent-runtime/v1/sessions/${encodeURIComponent(sessionId)}/execution-profile`,
+      {
+        headers: { authorization: `Bearer ${this.config.pythonServiceToken ?? ""}` },
+        signal: AbortSignal.timeout(5_000),
+      },
+    );
+    if (response.status === 404) throw new Error("agent_runtime_session_binding_not_found");
+    if (!response.ok) throw new Error("agent_runtime_execution_profile_unavailable");
+    const raw: unknown = await response.json();
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      throw new Error("agent_runtime_execution_profile_invalid");
+    }
+    const value = raw as Record<string, unknown>;
+    const runtimeProfile = parseRuntimeProfile(value.runtime_profile);
+    const bindingState = value.binding_state;
+    if (!["provisioning", "active", "failed", "revoked"].includes(String(bindingState))) {
+      throw new Error("agent_runtime_binding_state_invalid");
+    }
+    if (value.session_id !== sessionId) throw new Error("agent_runtime_execution_profile_mismatch");
+    if (purpose === "materialize_or_run" && !["provisioning", "active"].includes(String(bindingState))) {
+      throw new Error("agent_runtime_session_binding_inactive");
+    }
+    return {
+      sessionId,
+      runtimeProfile,
+      bindingState: bindingState as ExecutionProfile["bindingState"],
+    };
   }
 
   private requireIdentity(value: string, field: string): void {

@@ -7,6 +7,7 @@ import type {
 } from "../../runtime/manual-drive-adapter.js";
 import type { GatewayAuthorization } from "../../providers/yxdp-python-gateway.js";
 import type { YxdpPythonToolGateway } from "../../providers/yxdp-python-tool-gateway.js";
+import type { RuntimeProfile } from "../../runtime/runtime-profile.js";
 
 interface InternalRuntimeSession {
   adapter: Phase2ManualDriveAdapter;
@@ -15,7 +16,7 @@ interface InternalRuntimeSession {
 }
 
 interface InternalService {
-  ensureSession(sessionId: string, create: boolean): Promise<InternalRuntimeSession>;
+  ensureSession(sessionId: string, create: boolean, runtimeProfile: RuntimeProfile): Promise<InternalRuntimeSession>;
 }
 
 interface InternalHarness {
@@ -45,6 +46,10 @@ const grantId = required("PHASE4_GRANT_ID");
 const grantToken = process.env.PHASE4_GRANT_TOKEN ?? "";
 const grantExpiresAt = required("PHASE4_GRANT_EXPIRES_AT");
 const scenario = process.env.PHASE4_SCENARIO ?? "";
+const runtimeProfile = (process.env.PHASE4_RUNTIME_PROFILE ?? "effect_probe_v1") as RuntimeProfile;
+if (runtimeProfile !== "effect_probe_v1" && runtimeProfile !== "authoring_revision_v1") {
+  throw new Error("phase4_worker_runtime_profile_invalid");
+}
 const config: RuntimeConfig = {
   enabled: true,
   host: "127.0.0.1",
@@ -75,7 +80,13 @@ if (mode === "seed") {
   const body: Phase2RunPrepareBody = {
     run_id: runId,
     session_id: sessionId,
-    initial_messages: [{ role: "user", content: `increment authorized probe ${required("PHASE4_PROBE_ID")}`, timestamp: 1_723_597_444_123 }],
+    initial_messages: [{
+      role: "user",
+      content: runtimeProfile === "effect_probe_v1"
+        ? `increment authorized probe ${required("PHASE4_PROBE_ID")}`
+        : `revise the bound authoring draft ${required("PHASE4_PROBE_ID")}`,
+      timestamp: 1_723_597_444_123,
+    }],
     initial_grant_id: grantId,
     prepare_request_id: `prepare-${runId}`,
   };
@@ -116,7 +127,7 @@ if (mode === "seed") {
   await hold();
 } else if (mode === "cancel") {
   const prepared = preparedFromEnvironment();
-  const runtime = await (service as unknown as InternalService).ensureSession(sessionId, false);
+  const runtime = await (service as unknown as InternalService).ensureSession(sessionId, false, runtimeProfile);
   runtime.adapter.attachPrepared(prepared);
   const harness = (runtime.adapter as unknown as { harness: InternalHarness }).harness;
   const session = (runtime.adapter as unknown as { session: {
@@ -175,7 +186,7 @@ if (mode === "seed") {
   await hold();
 } else {
   const prepared = preparedFromEnvironment();
-  const runtime = await (service as unknown as InternalService).ensureSession(sessionId, false);
+  const runtime = await (service as unknown as InternalService).ensureSession(sessionId, false, runtimeProfile);
   if (scenario === "7") {
     runtime.toolGateway?.installTestBoundaryHook(async (boundary) => {
       output({ event: boundary });

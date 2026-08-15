@@ -202,18 +202,25 @@ async function gatewayFixture(scenario: Scenario, probeId: string): Promise<Gate
       assert.equal(request.headers.authorization, `Bearer ${serviceToken}`);
       if (
         request.method === "GET" &&
-        [
-          "/internal/agent-runtime/v1/recovery-ready",
-          "/internal/agent-runtime/v1/receipt-recovery-ready",
-          "/internal/agent-runtime/v1/ready",
-        ].includes(request.url ?? "")
+        (request.url === "/internal/agent-runtime/v1/recovery-ready" ||
+          request.url?.startsWith("/internal/agent-runtime/v1/receipt-recovery-ready?runtime_profile=effect_probe_v1") ||
+          request.url?.startsWith("/internal/agent-runtime/v1/ready?runtime_profile=effect_probe_v1"))
       ) {
         readinessPaths.push(request.url ?? "");
-        if (recovery && scenario === "12" && request.url === "/internal/agent-runtime/v1/ready") {
+        if (recovery && scenario === "12" && request.url?.startsWith("/internal/agent-runtime/v1/ready?")) {
           json(response, { ready: false, blockers: ["agent_runtime_exact_route_not_ready"] }, 503);
           return;
         }
         json(response, { ready: true });
+        return;
+      }
+      if (request.method === "GET" && request.url?.includes("/execution-profile")) {
+        const sessionId = decodeURIComponent(request.url.split("/").at(-2) ?? "");
+        json(response, {
+          session_id: sessionId,
+          runtime_profile: "effect_probe_v1",
+          binding_state: "active",
+        });
         return;
       }
       if (request.method === "POST" && request.url === "/internal/agent-runtime/v1/model/stream") {
@@ -569,7 +576,7 @@ test("Phase 4 hard-crash prefixes preserve one effect and receipt-qualified term
           }
           if (scenario === "12") {
             assert.ok(
-              evidence.readinessPaths.includes("/internal/agent-runtime/v1/receipt-recovery-ready"),
+              evidence.readinessPaths.includes("/internal/agent-runtime/v1/receipt-recovery-ready?runtime_profile=effect_probe_v1"),
               JSON.stringify(evidence),
             );
           }
