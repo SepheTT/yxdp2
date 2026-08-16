@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Read-only three-way consistency check for canonical document projections.
 
-For each document this compares the *active* parse run's projection across the
-three places it must be identical (plan §9.2):
+For each document this compares the exact *active* parse/projection pair across
+the three places it must be identical (plan §9.2):
 
-    set(kb_chunks.kb_chunk_id       where parse_run_id = active)
- == set(retrieval_chunks.chunk_id   where source_scope='kb' and run_id = active)
- == set(Qdrant payload chunk_id     where source_scope='kb' and run_id = active)
+    set(kb_chunks.kb_chunk_id       where parse/projection = active)
+ == set(retrieval_chunks.chunk_id   where source_scope='kb' and parse/projection = active)
+ == set(Qdrant payload chunk_id     where source_scope='kb' and parse/projection = active)
 
 and compares the builder's full-text ``text_hash`` sets rather than the stored
 display text, because PG and Qdrant may truncate for display/transport while the
@@ -57,6 +57,7 @@ def _load_documents(conn: Any, *, doc_ids: list[str] | None, limit: int | None) 
 
     sql = """
         SELECT doc_id, doc_title, source_channel, active_parse_run_id,
+               active_retrieval_projection_id,
                latest_parse_run_id, index_status, availability_state,
                active_projection_hash
           FROM kb_documents
@@ -71,14 +72,17 @@ def _load_documents(conn: Any, *, doc_ids: list[str] | None, limit: int | None) 
     return [dict(row) for row in fetch_all(conn, sql, params)]
 
 
-def _local_projection(conn: Any, doc_id: str, run_id: str) -> dict[str, Any]:
+def _local_projection(
+    conn: Any, doc_id: str, run_id: str, projection_id: str
+) -> dict[str, Any]:
     from app.core.database import fetch_all
 
     rows = fetch_all(
         conn,
         """SELECT kb_chunk_id, text_hash, projection_status, projection_write_token
-             FROM kb_chunks WHERE doc_id = %s AND parse_run_id = %s""",
-        (doc_id, run_id),
+             FROM kb_chunks
+            WHERE doc_id = %s AND parse_run_id = %s AND projection_id = %s""",
+        (doc_id, run_id, projection_id),
     )
     return {
         "ids": {str(row["kb_chunk_id"]) for row in rows},
@@ -93,7 +97,9 @@ def _local_projection(conn: Any, doc_id: str, run_id: str) -> dict[str, Any]:
     }
 
 
-def _pg_projection(conn: Any, doc_id: str, run_id: str) -> dict[str, Any]:
+def _pg_projection(
+    conn: Any, doc_id: str, run_id: str, projection_id: str
+) -> dict[str, Any]:
     from app.core.database import fetch_all
     from app.retrieval.pg_fts import get_retrieval_chunks_table
 
@@ -102,8 +108,9 @@ def _pg_projection(conn: Any, doc_id: str, run_id: str) -> dict[str, Any]:
         conn,
         f"""SELECT chunk_id, text_hash, is_searchable, projection_write_token
               FROM {table}
-             WHERE source_scope = 'kb' AND doc_id = %s AND run_id = %s""",
-        (doc_id, run_id),
+             WHERE source_scope = 'kb' AND doc_id = %s AND run_id = %s
+               AND projection_id = %s""",
+        (doc_id, run_id, projection_id),
     )
     return {
         "ids": {str(row["chunk_id"]) for row in rows},
@@ -116,7 +123,7 @@ def _pg_projection(conn: Any, doc_id: str, run_id: str) -> dict[str, Any]:
     }
 
 
-def _qdrant_projection(doc_id: str, run_id: str) -> dict[str, Any]:
+def _qdrant_projection(doc_id: str, run_id: str, projection_id: str) -> dict[str, Any]:
     """Exact-run scroll. Raises `Inconclusive` when Qdrant cannot be reached.
 
     A doc-level count is deliberately *not* accepted as a substitute: it cannot
@@ -124,13 +131,18 @@ def _qdrant_projection(doc_id: str, run_id: str) -> dict[str, Any]:
     checked here.
     """
     try:
-        from app.retrieval.vector_qdrant import scroll_kb_points_by_run
+        from app.retrieval.vector_qdrant import scroll_qdrant_chunk_identities_by_run
     except ImportError as exc:  # pragma: no cover - primitive not built yet
         raise Inconclusive(f"qdrant_run_scroll_unavailable:{exc}") from exc
     try:
-        points = scroll_kb_points_by_run(doc_id=doc_id, run_id=run_id)
+        points = scroll_qdrant_chunk_identities_by_run(
+            run_id,
+            projection_id=projection_id,
+        )
     except Exception as exc:  # noqa: BLE001 - any transport failure is inconclusive
         raise Inconclusive(f"qdrant_unavailable:{exc}") from exc
+    if points is None:
+        raise Inconclusive("qdrant_disabled")
     return {
         "ids": {str(point.get("chunk_id") or "") for point in points},
         "text_hashes": {str(point.get("text_hash") or "") for point in points},
@@ -142,11 +154,15 @@ def _qdrant_projection(doc_id: str, run_id: str) -> dict[str, Any]:
 def check_document(conn: Any, document: dict[str, Any]) -> dict[str, Any]:
     doc_id = str(document["doc_id"])
     run_id = str(document.get("active_parse_run_id") or "").strip()
+    projection_id = str(
+        document.get("active_retrieval_projection_id") or ""
+    ).strip()
     result: dict[str, Any] = {
         "doc_id": doc_id,
         "doc_title": document.get("doc_title"),
         "source_channel": document.get("source_channel"),
         "active_parse_run_id": run_id or None,
+        "active_retrieval_projection_id": projection_id or None,
         "availability_state": document.get("availability_state"),
         "status": "ok",
         "failures": [],
@@ -156,11 +172,15 @@ def check_document(conn: Any, document: dict[str, Any]) -> dict[str, Any]:
         # are not canonical source projections and are not a failure here.
         result["status"] = "skipped_legacy"
         return result
+    if not projection_id:
+        result["status"] = "inconclusive"
+        result["reason"] = "active_projection_missing"
+        return result
 
-    local = _local_projection(conn, doc_id, run_id)
-    pg = _pg_projection(conn, doc_id, run_id)
+    local = _local_projection(conn, doc_id, run_id, projection_id)
+    pg = _pg_projection(conn, doc_id, run_id, projection_id)
     try:
-        qdrant = _qdrant_projection(doc_id, run_id)
+        qdrant = _qdrant_projection(doc_id, run_id, projection_id)
     except Inconclusive as exc:
         result["status"] = "inconclusive"
         result["reason"] = str(exc)

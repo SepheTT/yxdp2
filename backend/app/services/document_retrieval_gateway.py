@@ -73,6 +73,10 @@ _CLAUSE_PREFIX_PATTERN = re.compile(
     r"(?:第\s*)?(\d+(?:\.\d+)+)\s*(?:条|节|章节|章|款|项)",
     re.IGNORECASE,
 )
+_CLAUSE_LEADING_DEEP_PATTERN = re.compile(
+    r"^\s*(\d+(?:\.\d+){2,})\s*(?=[\u3400-\u9fff])",
+    re.IGNORECASE,
+)
 
 
 class DocumentRetrievalGatewayError(ValueError):
@@ -526,9 +530,25 @@ def _explicit_clause_references(query: str) -> tuple[str, ...]:
     """Return contextual, dotted clause references without guessing decimals."""
     text = str(query or "")
     references: list[str] = []
-    for pattern in (_CLAUSE_CONTEXT_PATTERN, _CLAUSE_PREFIX_PATTERN):
+    for pattern in (
+        _CLAUSE_CONTEXT_PATTERN,
+        _CLAUSE_PREFIX_PATTERN,
+        _CLAUSE_LEADING_DEEP_PATTERN,
+    ):
         references.extend(match.group(1) for match in pattern.finditer(text))
     return tuple(dict.fromkeys(references))
+
+
+def _normalized_section_path(value: Any) -> list[str]:
+    parsed = value
+    if isinstance(parsed, str):
+        try:
+            parsed = json.loads(parsed)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return []
+    if not isinstance(parsed, (list, tuple)):
+        return []
+    return [str(item) for item in parsed if str(item or "").strip()]
 
 
 def _is_exact_clause_prefix(text: Any, reference: str) -> bool:
@@ -1198,6 +1218,9 @@ def _validated_candidates(
                 "evidence_text": evidence_text,
                 "retrieval_score": float(hit.get("retrieval_score") or hit.get("score") or 0.0),
                 "retrieval_tier": exact_scope.retrieval_tier,
+                "section_path_json": _normalized_section_path(
+                    hit.get("section_path_json")
+                ),
                 "child_identity": {
                     "child_id": child_id,
                     "semantic_parent_id": str(hit.get("semantic_parent_id") or "") or None,

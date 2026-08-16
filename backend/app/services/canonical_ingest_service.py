@@ -2110,7 +2110,8 @@ def _record_failure(
         execute(
             conn,
             """UPDATE kb_documents
-                  SET availability_state = %s,
+                  SET parse_status = 'success',
+                      availability_state = %s,
                       ingest_warning_codes_json = %s,
                       last_ingest_stage = %s,
                       active_job_id = NULL,

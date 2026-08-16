@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+import unicodedata
 from typing import Any
 
 from app.services.document_distillation_scope import canonical_hash, canonical_json
@@ -128,32 +129,88 @@ def _ordered_ir_units(document_ir: dict[str, Any]) -> list[dict[str, Any]]:
     return units
 
 
-def _deterministic_heading(text: str) -> dict[str, Any] | None:
+def _deterministic_heading(
+    text: str,
+    *,
+    source_heading_label: Any = None,
+    source_heading_label_kind: Any = None,
+) -> dict[str, Any] | None:
     value = _compact(text)
-    if not value or len(value) > 180:
+    source_label = _compact(source_heading_label)
+    if not value:
+        return None
+    heading_value = source_label or value
+    # A source label reconstructed from native PDF visual lines is useful when
+    # a long parser block contains a short heading followed by body text.  For
+    # a compact numbered block, however, that visual line may end mid-sentence
+    # because of column width.  When both values prove the same multi-level
+    # numbering, retain the complete parser block instead of publishing the
+    # visually truncated label into section paths and retrieval context.
+    if (
+        source_label
+        and str(source_heading_label_kind or "").strip() == "first_visual_line"
+        and len(value) <= 180
+    ):
+        normalized_source = re.sub(
+            r"(?<=\d)\s*[.．]\s*(?=\d)", ".", source_label
+        )
+        normalized_value = re.sub(
+            r"(?<=\d)\s*[.．]\s*(?=\d)", ".", value
+        )
+        source_number = re.match(
+            r"^(\d+(?:\.\d+){1,7})(?![\d.])", normalized_source
+        )
+        value_number = re.match(
+            r"^(\d+(?:\.\d+){1,7})(?![\d.])", normalized_value
+        )
+        if (
+            source_number
+            and value_number
+            and source_number.group(1) == value_number.group(1)
+        ):
+            heading_value = value
+    # Native PDF heading recovery may preserve layout spacing around a decimal
+    # separator (for example ``4 . 2``). That spacing is not part of the
+    # numbering identity. Normalize only digit-to-digit separators so prose
+    # punctuation remains untouched.
+    heading_value = re.sub(r"(?<=\d)\s*[.．]\s*(?=\d)", ".", heading_value)
+    if len(heading_value) > 180:
         return None
 
-    match = re.match(rf"^第([{_CHINESE_NUMBER}0-9]+)[章节篇部]\s*[:：、.]?\s*(.+)$", value)
+    # Some PDFs put the section number and title in separate native text
+    # runs. In that case source_heading_label can prove only the number while
+    # the parser block carries the title/body. A multi-level number is still a
+    # complete deterministic hierarchy fact; do not demote it to an
+    # unnumbered top-level heading merely because no label text follows it.
+    if source_label and re.fullmatch(r"\d+(?:\.\d+){1,7}", heading_value):
+        return {
+            "level": heading_value.count(".") + 1,
+            "label": heading_value,
+            "source_kind": "deterministic_numbered",
+            "numbering": heading_value,
+        }
+
+    match = re.match(rf"^第([{_CHINESE_NUMBER}0-9]+)[章节篇部]\s*[:：、.]?\s*(.+)$", heading_value)
     if match:
         return {
             "level": 1,
-            "label": value,
+            "label": heading_value,
             "source_kind": "deterministic_chinese_numbering",
             "numbering": match.group(1),
         }
-    match = re.match(rf"^([{_CHINESE_NUMBER}]+)[、.．]\s*(.+)$", value)
+    match = re.match(rf"^([{_CHINESE_NUMBER}]+)[、.．]\s*(.+)$", heading_value)
     if match:
         return {
             "level": 1,
-            "label": value,
+            "label": heading_value,
             "source_kind": "deterministic_chinese_numbering",
             "numbering": match.group(1),
         }
-    match = re.match(rf"^[（(]([{_CHINESE_NUMBER}]+)[）)]\s*(.+)$", value)
+    match = re.match(rf"^[（(]([{_CHINESE_NUMBER}]+)[）)]\s*(.+)$", heading_value)
     if match:
         return {
             "level": 2,
-            "label": value,
+            "label": heading_value,
             "source_kind": "deterministic_chinese_numbering",
             "numbering": match.group(1),
         }
@@ -161,10 +218,10 @@ def _deterministic_heading(text: str) -> dict[str, Any] | None:
     # A single regex with ``.`` as both numbering punctuation and delimiter
     # can backtrack ``3.1共识意见`` to numbering=3 + label=1共识意见.  That
     # silently changes the hierarchy and any downstream exhaustive span.
-    match = re.match(r"^(\d+(?:\.\d+){0,7})", value)
+    match = re.match(r"^(\d+(?:\.\d+){0,7})", heading_value)
     if match:
         numbering = match.group(1)
-        remainder = value[match.end() :]
+        remainder = heading_value[match.end() :]
         if remainder[:1] in {"、", ".", "．"}:
             remainder = remainder[1:].lstrip()
         elif remainder[:1].isspace():
@@ -180,19 +237,19 @@ def _deterministic_heading(text: str) -> dict[str, Any] | None:
     if match:
         return {
             "level": numbering.count(".") + 1,
-            "label": value,
+            "label": heading_value,
             "source_kind": "deterministic_numbered",
             "numbering": numbering,
         }
-    match = re.match(r"^[（(](\d+)[）)]\s*(\S.+)$", value)
+    match = re.match(r"^[（(](\d+)[）)]\s*(\S.+)$", heading_value)
     if match:
         return {
             "level": 2,
-            "label": value,
+            "label": heading_value,
             "source_kind": "deterministic_numbered",
             "numbering": match.group(1),
         }
-    match = re.match(r"^【([^】]{1,80})】\s*$", value)
+    match = re.match(r"^【([^】]{1,80})】\s*$", heading_value)
     if match:
         return {
             "level": None,
@@ -203,9 +260,24 @@ def _deterministic_heading(text: str) -> dict[str, Any] | None:
     return None
 
 
+def _table_reference_key(value: Any) -> str | None:
+    normalized = unicodedata.normalize("NFKC", _compact(value)).casefold()
+    normalized = re.sub(r"[—–‑−]", "-", normalized)
+    normalized = re.sub(r"\s+", "", normalized)
+    match = re.search(r"表(\d+(?:[-.]\d+)+)", normalized)
+    return f"表{match.group(1).replace('.', '-')}" if match else None
+
+
 def _is_parser_heading(block: dict[str, Any]) -> bool:
     kind = str(block.get("block_kind") or "").strip().lower()
     role = str(block.get("role_hint") or block.get("source_role") or "").strip().lower()
+    text = _compact(block.get("text"))
+    if re.fullmatch(
+        r"[\[【].*(?:证据等级|证据级别).*(?:推荐级别|推荐强度).*[\]】]",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        return False
     return kind in _HEADING_KINDS or role in _HEADING_KINDS
 
 
@@ -343,12 +415,18 @@ def build_document_structure_annotation(
                 }
             )
             continue
+        parser_heading = is_block and _is_parser_heading(value)
         deterministic = (
-            _deterministic_heading(value.get("text"))
-            if is_block and not _is_list_item(value)
+            _deterministic_heading(
+                value.get("text"),
+                source_heading_label=value.get("source_heading_label"),
+                source_heading_label_kind=value.get("source_heading_label_kind"),
+            )
+            if is_block
+            and not _is_list_item(value)
+            and (parser_heading or value.get("source_heading_label"))
             else None
         )
-        parser_heading = is_block and _is_parser_heading(value)
         heading = deterministic if deterministic is not None else ({} if parser_heading else None)
 
         if heading is not None:
@@ -561,6 +639,93 @@ def build_document_structure_annotation(
         if is_list:
             _touch(current_list, unit)
 
+    # Floating tables are related to sections by explicit references, never by
+    # their physical page position. Resolve them only after prose sections are
+    # complete so the association is deterministic and fail-closed.
+    annotation_by_unit = {
+        (str(item.get("unit_kind") or ""), str(item.get("unit_id") or "")): item
+        for item in unit_annotations
+    }
+    block_units = [unit for unit in units if unit.get("unit_kind") == "block"]
+    for table_unit in [unit for unit in units if unit.get("unit_kind") == "table"]:
+        table_value = table_unit.get("value") or {}
+        keys = {
+            key
+            for key in (
+                _table_reference_key(value)
+                for value in table_value.get("caption") or []
+            )
+            if key
+        }
+        owner_ids: set[str] = set()
+        for block_unit in block_units:
+            block_annotation = annotation_by_unit.get(
+                ("block", str(block_unit.get("unit_id") or ""))
+            )
+            if (
+                not block_annotation
+                or block_annotation.get("resolution_status") != "resolved"
+                or not block_annotation.get("section_node_id")
+            ):
+                continue
+            text_key = unicodedata.normalize(
+                "NFKC", _compact((block_unit.get("value") or {}).get("text"))
+            ).casefold()
+            text_key = re.sub(r"[—–‑−]", "-", text_key)
+            text_key = re.sub(r"\s+", "", text_key)
+            if any(key in text_key for key in keys):
+                owner_ids.add(str(block_annotation["section_node_id"]))
+        table_annotation = annotation_by_unit.get(
+            ("table", str(table_unit.get("unit_id") or ""))
+        )
+        if not table_annotation:
+            continue
+        physical_section_id = str(table_annotation.get("section_node_id") or "")
+        if len(owner_ids) == 1:
+            owner_id = next(iter(owner_ids))
+            owner = nodes_by_id.get(owner_id)
+            if owner is None or owner.get("eligibility") == ELIGIBILITY_UNRESOLVED:
+                owner_ids.clear()
+            else:
+                table_annotation.update(
+                    {
+                        "section_node_id": owner_id,
+                        "list_group_node_id": None,
+                        "semantic_group_node_id": None,
+                        "section_path_json": list(owner.get("path_json") or []),
+                        "structure_source_kind": "deterministic_table_reference/v1",
+                        "resolution_status": "resolved",
+                        "unresolved_reason": None,
+                        "reference_owner_section_id": owner_id,
+                    }
+                )
+                if physical_section_id and physical_section_id != owner_id:
+                    _mark_span_conflict(
+                        nodes_by_id.get(physical_section_id),
+                        "table_reference_reassigned:"
+                        + str(table_unit.get("unit_id") or ""),
+                    )
+                continue
+        table_annotation.update(
+            {
+                "section_node_id": None,
+                "list_group_node_id": None,
+                "semantic_group_node_id": None,
+                "section_path_json": [],
+                "structure_source_kind": "unresolved",
+                "resolution_status": "unresolved",
+                "unresolved_reason": (
+                    "table_reference_ambiguous" if len(owner_ids) > 1 else "table_reference_missing"
+                ),
+                "reference_owner_section_id": None,
+            }
+        )
+        if physical_section_id:
+            _mark_span_conflict(
+                nodes_by_id.get(physical_section_id),
+                "table_reference_unresolved:" + str(table_unit.get("unit_id") or ""),
+            )
+
     annotations_by_order = {
         int(item["unit_order"]): item
         for item in unit_annotations
@@ -610,8 +775,34 @@ def build_document_structure_annotation(
             "unresolved_unit_count": sum(
                 1 for item in unit_annotations if item["resolution_status"] == "unresolved"
             ),
+            "structure_bearing_denominator": sum(
+                1
+                for unit in units
+                if unit.get("unit_kind") == "table"
+                or _source_boundary_required(unit.get("value") or {})
+            ),
+            "structure_resolved_numerator": sum(
+                1
+                for unit in units
+                if (
+                    unit.get("unit_kind") == "table"
+                    or _source_boundary_required(unit.get("value") or {})
+                )
+                and (
+                    annotation_by_unit.get(
+                        (str(unit.get("unit_kind") or ""), str(unit.get("unit_id") or "")),
+                        {},
+                    ).get("resolution_status")
+                    == "resolved"
+                )
+            ),
         },
     }
+    denominator = int(annotation["metrics"]["structure_bearing_denominator"] or 0)
+    numerator = int(annotation["metrics"]["structure_resolved_numerator"] or 0)
+    annotation["metrics"]["structure_resolved_coverage"] = (
+        round(numerator / denominator, 6) if denominator else 1.0
+    )
     annotation["annotation_hash"] = canonical_hash(_annotation_hash_payload(annotation))
     return annotation
 

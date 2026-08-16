@@ -112,6 +112,12 @@ def build_document_ir(
     if not tables:
         table_candidates = _table_placeholders_from_blocks(manifest, blocks)
         tables.extend(table_candidates)
+    if structured is not None:
+        mineru_ir.assign_page_order_indices(
+            blocks=blocks,
+            tables=tables,
+            source_path=source_path,
+        )
     table_rows = _build_table_rows(tables, table_cells)
     for table in tables:
         apply_table_matrix_contract(table, table_cells)
@@ -142,6 +148,9 @@ def build_document_ir(
             or ""
         ),
         "parser_sources": list(getattr(parsed, "parse_sources", None) or []),
+        "source_alignment_contract_version": mineru_ir.PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+        "source_fragment_repair_version": mineru_ir.SOURCE_FRAGMENT_REPAIR_VERSION,
+        "page_order_contract_version": mineru_ir.PDF_READING_ORDER_VERSION,
         "blocks": blocks,
         "tables": tables,
         "table_rows": table_rows,
@@ -195,6 +204,7 @@ def build_document_ir(
                         "source_boundary_status",
                         "source_boundary_reason",
                         "source_boundary_receipt",
+                        "source_heading_label",
                         "block_hash",
                     )
                 }
@@ -253,6 +263,9 @@ def build_document_ir(
             "figures": figures,
             "figure_nodes": figure_nodes,
             "figure_edges": figure_edges,
+            "source_alignment_contract_version": ir["source_alignment_contract_version"],
+            "source_fragment_repair_version": ir["source_fragment_repair_version"],
+            "page_order_contract_version": ir["page_order_contract_version"],
         }
     )
     return ir

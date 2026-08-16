@@ -198,7 +198,7 @@ class DocumentStructureAnnotationBuilderTests(unittest.TestCase):
         self.assertEqual(nodes_by_heading["h11"]["eligibility"], "exhaustive_eligible")
         self.assertEqual(nodes_by_heading["hu"]["eligibility"], "parent_expandable")
         self.assertEqual(nodes_by_heading["hc"]["eligibility"], "unresolved")
-        self.assertEqual(nodes_by_heading["h3"]["eligibility"], "exhaustive_eligible")
+        self.assertEqual(nodes_by_heading["h3"]["eligibility"], "parent_expandable")
         self.assertIn("start_page_number", nodes_by_heading["h1"])
         self.assertIn("end_page_order", nodes_by_heading["h1"])
         self.assertTrue(nodes_by_heading["h1"]["source_provenance_json"])
@@ -302,6 +302,193 @@ class DocumentStructureAnnotationBuilderTests(unittest.TestCase):
             by_heading["h31"]["end_source_unit_id"],
             units["b31"]["source_unit_id"],
         )
+
+    def test_source_heading_decimal_spacing_preserves_numbered_parent(self):
+        self.assertEqual(
+            _deterministic_heading("4 . 2 胃食管反流病")["numbering"],
+            "4.2",
+        )
+
+        parent = _block(
+            "h42",
+            2,
+            "4.2 胃食管反流病",
+            kind="section_heading",
+            role="heading",
+        )
+        parent["source_heading_label"] = "4 . 2"
+        blocks = [
+            _block("h4", 1, "4 治疗原则", kind="section_heading", role="heading"),
+            parent,
+            _block("h421", 3, "4.2.1 治疗原则", kind="section_heading", role="heading"),
+            _block("b421", 4, "该节正文。"),
+            _block("h43", 5, "4.3 幽门螺杆菌根除", kind="section_heading", role="heading"),
+        ]
+        ir = {
+            "schema_version": "document_ir/v3",
+            "parse_run_id": "prun-1",
+            "source_title": "小数点空格指南",
+            "parser_backend": "fixture-parser",
+            "blocks": blocks,
+            "tables": [],
+            "table_rows": [],
+            "table_cells": [],
+            "figures": [],
+        }
+        ir["ir_hash"] = canonical_hash(
+            {"schema_version": ir["schema_version"], "blocks": blocks}
+        )
+
+        annotation = _annotation(ir)
+        nodes = {
+            node["heading_block_id"]: node
+            for node in annotation["structure_nodes"]
+            if node["node_kind"] == "section"
+        }
+        self.assertEqual(nodes["h42"]["numbering"], "4.2")
+        self.assertEqual(
+            nodes["h421"]["parent_node_id"],
+            nodes["h42"]["structure_node_id"],
+        )
+        self.assertEqual(
+            nodes["h43"]["parent_node_id"],
+            nodes["h4"]["structure_node_id"],
+        )
+        self.assertNotEqual(
+            nodes["h43"]["parent_node_id"],
+            nodes["h42"]["structure_node_id"],
+        )
+
+    def test_short_numbered_block_wins_over_visually_truncated_source_label(self):
+        text = (
+            "5.7 共识意见：LPRD 和 GERD 是两种独立的疾病，可独立存在也可同时存在。"
+            "LPRD 不是 GERD 的严重状态。[证据等级：高质量；推荐级别：弱推荐]"
+        )
+
+        heading = _deterministic_heading(
+            text,
+            source_heading_label="5.7 共识意见：LPRD 和",
+            source_heading_label_kind="first_visual_line",
+        )
+
+        self.assertIsNotNone(heading)
+        self.assertEqual(heading["numbering"], "5.7")
+        self.assertEqual(heading["label"], text)
+
+    def test_em_separator_heading_span_wins_over_short_body_block(self):
+        text = (
+            "1.2.1 儿童患者质子泵抑制剂的应用 儿童处于生长发育阶段，"
+            "肝脏、肾脏的发育尚不完全。"
+        )
+
+        heading = _deterministic_heading(
+            text,
+            source_heading_label="1.2.1 儿童患者质子泵抑制剂的应用",
+            source_heading_label_kind="em_separator",
+        )
+
+        self.assertIsNotNone(heading)
+        self.assertEqual(heading["numbering"], "1.2.1")
+        self.assertEqual(
+            heading["label"],
+            "1.2.1 儿童患者质子泵抑制剂的应用",
+        )
+
+    def test_source_heading_label_preserves_long_numbered_heading(self):
+        long_body = "正文" * 120
+        block = _block(
+            "h113",
+            1,
+            "1.1.3 特殊情况下的药物合理使用 " + long_body,
+            kind="text_segment",
+            role="body",
+        )
+        block["source_heading_label"] = "1.1.3 特殊情况下的药物合理使用"
+        ir = {
+            "schema_version": "document_ir/v3",
+            "parse_run_id": "prun-1",
+            "source_title": "长标题与正文同块",
+            "parser_backend": "fixture-parser",
+            "blocks": [
+                _block("h1", 0, "1 总则", kind="section_heading", role="heading"),
+                _block("h11", 1, "1.1 用药原则", kind="section_heading", role="heading"),
+                {**block, "page_order_index": 2, "order_index": 2},
+            ],
+            "tables": [],
+            "table_rows": [],
+            "table_cells": [],
+            "figures": [],
+        }
+        ir["ir_hash"] = canonical_hash(
+            {"schema_version": ir["schema_version"], "blocks": ir["blocks"]}
+        )
+
+        annotation = _annotation(ir)
+        node = next(
+            item
+            for item in annotation["structure_nodes"]
+            if item.get("heading_block_id") == "h113"
+        )
+        self.assertEqual(node["label"], "1.1.3 特殊情况下的药物合理使用")
+        self.assertEqual(node["eligibility"], "parent_expandable")
+        unit = next(
+            item for item in annotation["unit_annotations"] if item["unit_id"] == "h113"
+        )
+        self.assertEqual(unit["resolution_status"], "resolved")
+
+    def test_explicit_table_reference_owns_section_but_keeps_table_parent(self):
+        ir = _document_ir()
+        body = next(block for block in ir["blocks"] if block["block_id"] == "b2")
+        body["text"] += " 详见表1-1。"
+        body["text_hash"] = sha256_uri(body["text"])
+        body["block_hash"] = canonical_hash([body["block_id"], body["text"]])
+        ir["tables"][0]["caption"] = ["表1-1 适应症"]
+        ir["ir_hash"] = canonical_hash(
+            {
+                "schema_version": ir["schema_version"],
+                "blocks": ir["blocks"],
+                "tables": ir["tables"],
+                "rows": ir["table_rows"],
+                "cells": ir["table_cells"],
+            }
+        )
+
+        annotation = _annotation(ir)
+        units = {
+            (item["unit_kind"], item["unit_id"]): item
+            for item in annotation["unit_annotations"]
+        }
+        table_unit = units[("table", "t1")]
+        body_unit = units[("block", "b2")]
+        self.assertEqual(table_unit["resolution_status"], "resolved")
+        self.assertEqual(table_unit["section_node_id"], body_unit["section_node_id"])
+        self.assertEqual(
+            table_unit["structure_source_kind"],
+            "deterministic_table_reference/v1",
+        )
+
+        projection = _projection(ir, annotation)
+        table_chunks = [
+            chunk
+            for chunk in projection["chunks"]
+            if str((chunk.get("source_ref") or {}).get("table_id") or "") == "t1"
+        ]
+        self.assertTrue(table_chunks)
+        self.assertTrue(all(chunk["semantic_parent_id"] for chunk in table_chunks))
+        parent_ids = {chunk["semantic_parent_id"] for chunk in table_chunks}
+        self.assertTrue(
+            all(
+                parent["structure_kind"] == "table"
+                for parent in projection["semantic_parents"]
+                if parent["semantic_parent_id"] in parent_ids
+            )
+        )
+        body_chunk = next(
+            chunk
+            for chunk in projection["chunks"]
+            if str((chunk.get("source_ref") or {}).get("block_id") or "") == "b2"
+        )
+        self.assertNotIn(body_chunk["semantic_parent_id"], parent_ids)
 
     def test_multicolumn_order_conflict_and_unproven_tail_fail_closed(self):
         def mineru_block(

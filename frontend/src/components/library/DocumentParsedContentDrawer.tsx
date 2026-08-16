@@ -6,11 +6,13 @@ import { toast } from "sonner";
 
 import {
   getLibraryParsedContent,
+  getLibraryDocumentStructure,
   getLibraryParsedFigure,
   getLibraryParsedTable,
   fetchLibraryParsedFigureAsset,
   reviewLibraryParsedFigure,
   type LibraryFile,
+  type LibraryDocumentStructurePage,
   type LibraryParsedContentItem,
   type LibraryParsedContentPage,
   type LibraryParsedFigure,
@@ -38,14 +40,16 @@ export function DocumentParsedContentDrawer({ open, onOpenChange, file }: Props)
 }
 
 function DocumentParsedContentDrawerInner({ file }: { file: LibraryFile }) {
+  const [activeTab, setActiveTab] = useState<"structure" | "raw">("structure");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState<LibraryParsedContentPage | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [structure, setStructure] = useState<LibraryDocumentStructurePage | null>(null);
+  const [structureUnavailable, setStructureUnavailable] = useState<string | null>(null);
   const requestId = useRef(0);
 
-  const load = useCallback(async (nextCursor: string | null, append: boolean) => {
+  const loadRaw = useCallback(async (nextCursor: string | null, append: boolean) => {
     const token = ++requestId.current;
     setError(null);
     append ? setLoadingMore(true) : setLoading(true);
@@ -53,7 +57,6 @@ function DocumentParsedContentDrawerInner({ file }: { file: LibraryFile }) {
       const result = await getLibraryParsedContent(file.file_id, { cursor: nextCursor, limit: 50 });
       if (requestId.current !== token) return;
       setPage((previous) => append && previous ? { ...result, items: [...previous.items, ...result.items] } : result);
-      setCursor(result.next_cursor);
     } catch (err) {
       if (requestId.current !== token) return;
       setError(err instanceof Error ? err.message : "加载解析内容失败");
@@ -65,10 +68,45 @@ function DocumentParsedContentDrawerInner({ file }: { file: LibraryFile }) {
     }
   }, [file.file_id]);
 
+  const loadStructure = useCallback(async (nextCursor: string | null, append: boolean) => {
+    const token = ++requestId.current;
+    setError(null);
+    append ? setLoadingMore(true) : setLoading(true);
+    try {
+      const result = await getLibraryDocumentStructure(file.file_id, { cursor: nextCursor, limit: 50 });
+      if (requestId.current !== token) return;
+      setStructure((previous) => append && previous ? {
+        ...result,
+        nodes: [...previous.nodes, ...result.nodes],
+        units: [...previous.units, ...result.units],
+        unresolved: [...previous.unresolved, ...result.unresolved],
+      } : result);
+      setStructureUnavailable(null);
+    } catch (err) {
+      if (requestId.current !== token) return;
+      const message = err instanceof Error ? err.message : "结构视图暂不可用";
+      setStructureUnavailable(message);
+      setActiveTab("raw");
+      await loadRaw(null, false);
+    } finally {
+      if (requestId.current === token) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
+  }, [file.file_id, loadRaw]);
+
   useEffect(() => {
-    void load(null, false);
+    void loadStructure(null, false);
     return () => { requestId.current = -1; };
-  }, [load]);
+  }, [loadStructure]);
+
+  const changeTab = (value: string) => {
+    const next = value === "raw" ? "raw" : "structure";
+    setActiveTab(next);
+    if (next === "raw" && !page) void loadRaw(null, false);
+    if (next === "structure" && !structure && !structureUnavailable) void loadStructure(null, false);
+  };
 
   return (
     <div data-testid="document-parsed-content-drawer">
@@ -78,26 +116,73 @@ function DocumentParsedContentDrawerInner({ file }: { file: LibraryFile }) {
           <span className="truncate">查看解析内容 · {file.original_name}</span>
         </SheetTitle>
         <SheetDescription>
-          这里展示当前活动解析版本的正文、完整表格矩阵和图形结构状态；未验证结构不会被当作可问答事实。
+          默认展示实际参与检索的层级结构；“解析原文”仅用于核对解析器输出，不等同于检索切片。
         </SheetDescription>
       </SheetHeader>
 
       <div className="space-y-3 px-4 pb-8">
-        {page ? <CapabilitySummary page={page} /> : null}
-        {loading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : null}
-        {!loading && error ? (
-          <div className="space-y-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">
-            <div className="flex items-center gap-2 font-medium"><AlertTriangle className="h-3.5 w-3.5" />无法加载解析内容</div>
-            <p>{error}</p>
-            <Button variant="outline" size="sm" onClick={() => void load(cursor, Boolean(cursor))}>重试</Button>
-          </div>
-        ) : null}
-        {!loading && !error && page?.items.length === 0 ? <div className="py-12 text-center text-sm text-muted-foreground">当前解析版本没有可展示内容。</div> : null}
-        {page?.items.map((item) => <ParsedItem key={`${item.kind}:${item.id}`} fileId={file.file_id} item={item} />)}
-        {page?.next_cursor ? <Button variant="outline" className="w-full" disabled={loadingMore} onClick={() => void load(page.next_cursor, true)}>{loadingMore ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}加载更多</Button> : null}
+        <div className="grid w-full grid-cols-2 rounded-md bg-secondary p-1" role="tablist">
+          <Button role="tab" aria-selected={activeTab === "structure"} variant={activeTab === "structure" ? "secondary" : "ghost"} size="sm" onClick={() => changeTab("structure")}>检索结构</Button>
+          <Button role="tab" aria-selected={activeTab === "raw"} variant={activeTab === "raw" ? "secondary" : "ghost"} size="sm" onClick={() => changeTab("raw")}>解析原文</Button>
+        </div>
+        {activeTab === "structure" ? <div className="space-y-3" role="tabpanel">
+            {structure ? <StructureSummary page={structure} /> : null}
+            {loading ? <LoadingState /> : null}
+            {!loading && error ? <LoadError message={error} onRetry={() => void loadStructure(null, false)} /> : null}
+            {!loading && structure && structure.nodes.length === 0 && structure.units.length === 0 ? <EmptyState /> : null}
+            {structure?.nodes.map((node) => <StructureNode key={node.structure_node_id} node={node} />)}
+            {structure?.units.map((unit) => <StructureUnit key={unit.source_unit_id} unit={unit} />)}
+            {structure?.next_cursor ? <Button variant="outline" className="w-full" disabled={loadingMore} onClick={() => void loadStructure(structure.next_cursor, true)}>{loadingMore ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}加载更多结构</Button> : null}
+          </div> : null}
+        {activeTab === "raw" ? <div className="space-y-3" role="tabpanel">
+            <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+              这里是解析器产物，不是实际召回切片。页眉、页脚、污染或未验证边界会明确标注为“不进入检索”。
+            </div>
+            {structureUnavailable ? <p className="text-xs text-muted-foreground">结构视图暂不可用，已回退到解析原文：{structureUnavailable}</p> : null}
+            {page ? <CapabilitySummary page={page} /> : null}
+            {loading ? <LoadingState /> : null}
+            {!loading && error ? <LoadError message={error} onRetry={() => void loadRaw(null, false)} /> : null}
+            {!loading && !error && page?.items.length === 0 ? <EmptyState /> : null}
+            {page?.items.map((item) => <ParsedItem key={`${item.kind}:${item.id}`} fileId={file.file_id} item={item} />)}
+            {page?.next_cursor ? <Button variant="outline" className="w-full" disabled={loadingMore} onClick={() => void loadRaw(page.next_cursor, true)}>{loadingMore ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}加载更多原文</Button> : null}
+          </div> : null}
       </div>
     </div>
   );
+}
+
+function LoadingState() {
+  return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+}
+
+function EmptyState() {
+  return <div className="py-12 text-center text-sm text-muted-foreground">当前活动版本没有可展示内容。</div>;
+}
+
+function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return <div className="space-y-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg"><div className="flex items-center gap-2 font-medium"><AlertTriangle className="h-3.5 w-3.5" />加载失败</div><p>{message}</p><Button variant="outline" size="sm" onClick={onRetry}>重试</Button></div>;
+}
+
+function StructureSummary({ page }: { page: LibraryDocumentStructurePage }) {
+  const resolvedRatio = Number(
+    page.metrics.structure_resolved_coverage
+      ?? page.metrics.resolved_unit_ratio
+      ?? page.metrics.structure_coverage_ratio
+      ?? 0,
+  );
+  const unresolvedCount = Number(
+    page.metrics.unresolved_unit_count ?? page.unresolved.length,
+  );
+  return <div className="space-y-2 rounded-lg border border-faint bg-secondary/40 px-3 py-2 text-xs"><div className="flex flex-wrap gap-1.5"><Badge variant="outline">章节节点 {page.total_nodes}</Badge><Badge variant="outline">内容单元 {page.total_units}</Badge><Badge variant={resolvedRatio >= 0.9 ? "success" : "warning"}>结构覆盖 {Math.round(resolvedRatio * 100)}%</Badge><Badge variant={unresolvedCount ? "warning" : "success"}>未确认结构 {unresolvedCount}</Badge></div><p className="text-muted-foreground">规则 {page.schema_versions.ruleset || "未知"} · 当前活动投影 {page.projection_id}</p></div>;
+}
+
+function StructureNode({ node }: { node: LibraryDocumentStructurePage["nodes"][number] }) {
+  return <div className="rounded-lg border border-faint bg-card p-3" data-testid="document-structure-node"><div className="flex flex-wrap items-center gap-1.5"><Badge variant="secondary">{node.node_kind}</Badge><Badge variant={node.eligibility === "exhaustive_eligible" ? "success" : "outline"}>{node.eligibility || "未分级"}</Badge><span className="text-xs text-muted-foreground">子项 {node.child_count}</span></div><p className="mt-2 text-sm font-medium">{node.label || node.numbering || "未命名节点"}</p><p className="mt-1 text-xs text-muted-foreground">{node.path.join(" › ") || "根节点"} · 第 {node.start_page_no ?? "?"}–{node.end_page_no ?? "?"} 页</p>{node.span_conflicts.length ? <p className="mt-2 text-xs text-warning-fg">边界限制：{node.span_conflicts.join("、")}</p> : null}</div>;
+}
+
+function StructureUnit({ unit }: { unit: LibraryDocumentStructurePage["units"][number] }) {
+  const excluded = unit.resolution_status === "unresolved" || unit.source_boundary_status === "unresolved";
+  return <div className="rounded-lg border border-faint bg-card p-3" data-testid="document-structure-unit"><div className="flex flex-wrap items-center gap-1.5"><Badge variant="outline">第 {unit.page_no ?? "?"} 页</Badge><Badge variant="secondary">{unit.unit_kind}</Badge><Badge variant={excluded ? "warning" : "success"}>{excluded ? "不进入检索" : "可检索证据"}</Badge></div><p className="mt-2 text-xs text-muted-foreground">{unit.path.join(" › ") || "未归属章节"}</p>{unit.text_preview ? <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">{unit.text_preview}</p> : null}{unit.caption?.length ? <p className="mt-2 text-sm font-medium">{unit.caption.join("；")}</p> : null}{excluded ? <p className="mt-2 text-xs text-warning-fg">原因：{unit.unresolved_reason || unit.source_boundary_reason || "结构或来源边界未验证"}</p> : null}</div>;
 }
 
 function CapabilitySummary({ page }: { page: LibraryParsedContentPage }) {
@@ -134,6 +219,7 @@ function ParsedItem({ fileId, item }: { fileId: string; item: LibraryParsedConte
         <Badge variant="secondary">{item.kind === "text" ? "正文" : item.kind === "table" ? "表格" : "图形"}</Badge>
         {item.kind === "table" ? <Badge variant={item.matrix_status === "matrix_safe" ? "success" : "warning"}>{item.matrix_status}</Badge> : null}
         {item.kind === "figure" ? <Badge variant="warning">{item.graph_extraction_status} / {item.graph_review_status}</Badge> : null}
+        {item.kind === "text" && (["header", "footer"].includes(item.role_hint || "") || item.source_boundary_status === "unresolved") ? <Badge variant="warning">不进入检索</Badge> : null}
       </div>
       {item.kind === "text" ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{item.text}</p> : null}
       {item.kind === "table" ? <TableItem item={item} detail={detail as LibraryParsedTable | null} loading={loading} onLoad={loadDetail} /> : null}

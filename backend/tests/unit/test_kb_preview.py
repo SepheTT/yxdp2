@@ -429,5 +429,47 @@ class TestDownloadKbDocument(unittest.TestCase):
         self.assertIn("文档不存在", ctx.exception.detail)
 
 
+class TestRetrievalDiagnosticsRoutes(unittest.TestCase):
+    def _client(self, role: str):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.api.deps import get_current_user, get_db
+        from app.api.v1.kb import router
+        from app.schemas.auth import CurrentUser
+
+        app = FastAPI()
+        app.include_router(router, prefix="/api/v1")
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+            user_id=f"{role}-1",
+            role=role,
+            display_name=role,
+            auth_method="test",
+        )
+        return TestClient(app, raise_server_exceptions=False)
+
+    def test_member_cannot_open_admin_diagnostics(self):
+        with patch("app.api.v1.kb.get_retrieval_diagnostics") as diagnostics:
+            response = self._client("member").get(
+                "/api/v1/kb/documents/doc-1/retrieval-diagnostics"
+            )
+        self.assertEqual(403, response.status_code)
+        diagnostics.assert_not_called()
+
+    def test_admin_preview_delegates_to_gateway_service(self):
+        payload = {"query": "1.1是什么", "candidates": []}
+        with patch(
+            "app.api.v1.kb.preview_retrieval", return_value=payload
+        ) as preview:
+            response = self._client("admin").post(
+                "/api/v1/kb/documents/doc-1/retrieval-diagnostics/preview",
+                json={"query": "1.1是什么", "display_limit": 8},
+            )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(payload, response.json()["data"])
+        self.assertEqual("admin-1", preview.call_args.kwargs["actor_user_id"])
+        self.assertEqual(8, preview.call_args.kwargs["display_limit"])
+
+
 if __name__ == "__main__":
     unittest.main()
