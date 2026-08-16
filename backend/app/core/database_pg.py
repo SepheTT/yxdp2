@@ -1493,7 +1493,7 @@ document_structure_nodes = Table(
     Column("end_source_unit_id", String, nullable=False),
     Column("created_at", String, nullable=False),
     CheckConstraint(
-        "node_kind IN ('section','list_group')",
+        "node_kind IN ('section','semantic_group','list_group')",
         name="ck_document_structure_nodes_kind",
     ),
     CheckConstraint(
@@ -4971,6 +4971,29 @@ def init_pg_tables() -> None:
            END $$""",
         "CREATE INDEX IF NOT EXISTS idx_document_structure_annotations_document ON document_structure_annotations(source_document_id,parse_run_id,created_at)",
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_document_structure_annotations_verified_identity ON document_structure_annotations(parse_run_id,annotation_identity_hash) WHERE status='verified'",
+        # v2 annotations add non-exhaustive semantic groups nested within a
+        # numbered section. Existing databases retain the original check
+        # constraint, so replace it explicitly and idempotently.
+        """DO $$ BEGIN
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname='ck_document_structure_nodes_kind'
+                 AND conrelid='document_structure_nodes'::regclass
+                 AND pg_get_constraintdef(oid) LIKE '%semantic_group%'
+             ) THEN
+               IF EXISTS (
+                 SELECT 1 FROM pg_constraint
+                 WHERE conname='ck_document_structure_nodes_kind'
+                   AND conrelid='document_structure_nodes'::regclass
+               ) THEN
+                 ALTER TABLE document_structure_nodes
+                   DROP CONSTRAINT ck_document_structure_nodes_kind;
+               END IF;
+               ALTER TABLE document_structure_nodes
+                 ADD CONSTRAINT ck_document_structure_nodes_kind
+                 CHECK (node_kind IN ('section','semantic_group','list_group'));
+             END IF;
+           END $$""",
         # The first vNext draft compared page-local order indexes even when a
         # node crossed pages.  Existing databases can therefore retain an old
         # constraint that rejects a valid span such as page 1/order 2 through

@@ -186,15 +186,19 @@ class DocumentStructureAnnotationBuilderTests(unittest.TestCase):
         nodes_by_heading = {
             node.get("heading_block_id"): node
             for node in annotation["structure_nodes"]
-            if node["node_kind"] == "section"
+            if node.get("heading_block_id")
         }
         self.assertEqual(
             nodes_by_heading["h11"]["parent_node_id"],
             nodes_by_heading["h1"]["structure_node_id"],
         )
-        self.assertIsNone(nodes_by_heading["hu"]["parent_node_id"])
-        self.assertEqual(nodes_by_heading["hu"]["level"], 1)
-        self.assertEqual(nodes_by_heading["h1"]["eligibility"], "exhaustive_eligible")
+        self.assertEqual(nodes_by_heading["hu"]["node_kind"], "semantic_group")
+        self.assertEqual(
+            nodes_by_heading["hu"]["parent_node_id"],
+            nodes_by_heading["h11"]["structure_node_id"],
+        )
+        self.assertIsNone(nodes_by_heading["hu"]["level"])
+        self.assertEqual(nodes_by_heading["h1"]["eligibility"], "parent_expandable")
         self.assertEqual(nodes_by_heading["h11"]["eligibility"], "exhaustive_eligible")
         self.assertEqual(nodes_by_heading["hu"]["eligibility"], "parent_expandable")
         self.assertEqual(nodes_by_heading["hc"]["eligibility"], "unresolved")
@@ -204,9 +208,14 @@ class DocumentStructureAnnotationBuilderTests(unittest.TestCase):
         self.assertTrue(nodes_by_heading["h1"]["source_provenance_json"])
 
         units = {item["unit_id"]: item for item in annotation["unit_annotations"]}
+        self.assertEqual(nodes_by_heading["h1"]["end_source_unit_id"], units["bu"]["source_unit_id"])
         self.assertEqual(
-            nodes_by_heading["h1"]["end_source_unit_id"],
-            units["li2"]["source_unit_id"],
+            units["hu"]["semantic_group_node_id"],
+            nodes_by_heading["hu"]["structure_node_id"],
+        )
+        self.assertEqual(
+            units["bu"]["semantic_group_node_id"],
+            nodes_by_heading["hu"]["structure_node_id"],
         )
         self.assertEqual(units["bc"]["resolution_status"], "unresolved")
         self.assertEqual(
@@ -222,6 +231,191 @@ class DocumentStructureAnnotationBuilderTests(unittest.TestCase):
         annotation["unit_annotations"][0]["section_path_json"] = ["tampered"]
         with self.assertRaisesRegex(ValueError, "annotation_hash_mismatch"):
             validate_document_structure_annotation(annotation)
+
+    def test_semantic_group_preserves_numbered_stack_for_next_sibling(self):
+        ir = _document_ir()
+        conflict_heading = next(block for block in ir["blocks"] if block["block_id"] == "hc")
+        conflict_heading["text"] = "1.2 后续章节"
+        conflict_heading["text_hash"] = sha256_uri(conflict_heading["text"])
+        conflict_heading["block_hash"] = canonical_hash(
+            [conflict_heading["block_id"], conflict_heading["text"]]
+        )
+        ir["ir_hash"] = canonical_hash(
+            {
+                "schema_version": ir["schema_version"],
+                "blocks": ir["blocks"],
+                "tables": ir["tables"],
+                "rows": ir["table_rows"],
+                "cells": ir["table_cells"],
+            }
+        )
+        annotation = _annotation(ir)
+        nodes = {
+            node.get("heading_block_id"): node
+            for node in annotation["structure_nodes"]
+            if node.get("heading_block_id")
+        }
+        self.assertEqual(nodes["hu"]["node_kind"], "semantic_group")
+        self.assertEqual(
+            nodes["hc"]["parent_node_id"],
+            nodes["h1"]["structure_node_id"],
+        )
+        self.assertNotEqual(nodes["hc"]["eligibility"], "unresolved")
+        projection = _projection(ir, annotation)
+        group_chunk = next(
+            chunk for chunk in projection["chunks"] if chunk["source_ref"].get("block_id") == "bu"
+        )
+        parent = next(
+            item
+            for item in projection["semantic_parents"]
+            if item["semantic_parent_id"] == group_chunk["semantic_parent_id"]
+        )
+        self.assertEqual(parent["structure_kind"], "semantic_group")
+
+    def test_document_level_terminal_heading_is_flat_boundary(self):
+        ir = _document_ir()
+        ir["blocks"] = [
+            _block("h1", 1, "1 总则", kind="section_heading", role="heading"),
+            _block("h11", 2, "1.1 原则", kind="section_heading", role="heading"),
+            _block("b11", 3, "原则正文。"),
+            _block("hexpert", 4, "首席专家", kind="section_heading", role="heading"),
+            _block("bexpert", 5, "专家名单。"),
+            _block("hgroup", 6, "共识组(以姓氏拼音为序)", kind="section_heading", role="heading"),
+            _block("bgroup", 7, "共识成员。"),
+            _block("href", 8, "参考文献", kind="section_heading", role="heading"),
+            _block("bref", 9, "[1] 示例文献。"),
+        ]
+        ir["tables"] = []
+        ir["table_rows"] = []
+        ir["table_cells"] = []
+        ir["ir_hash"] = canonical_hash(
+            {"schema_version": ir["schema_version"], "blocks": ir["blocks"]}
+        )
+
+        annotation = _annotation(ir)
+        nodes = {
+            node.get("heading_block_id"): node
+            for node in annotation["structure_nodes"]
+            if node.get("heading_block_id")
+        }
+        for block_id, label in (
+            ("hexpert", "首席专家"),
+            ("hgroup", "共识组(以姓氏拼音为序)"),
+            ("href", "参考文献"),
+        ):
+            self.assertEqual(nodes[block_id]["node_kind"], "section")
+            self.assertIsNone(nodes[block_id]["parent_node_id"])
+            self.assertEqual(nodes[block_id]["path_json"], [label])
+            self.assertEqual(nodes[block_id]["level"], 1)
+        units = {item["unit_id"]: item for item in annotation["unit_annotations"]}
+        self.assertEqual(units["bref"]["section_path_json"], ["参考文献"])
+
+    def test_full_width_banner_is_detached_without_destroying_numbered_stack(self):
+        ir = _document_ir()
+        banner = _block(
+            "hbanner",
+            4,
+            "English consensus title",
+            kind="section_heading",
+            role="heading",
+        )
+        banner.update(
+            {
+                "bbox": [100.0, 300.0, 740.0, 335.0],
+                "bbox_space": "mineru_normalized_1000",
+                "region_ordinal": None,
+            }
+        )
+        ir["blocks"] = [
+            _block("h1", 1, "1 概念", kind="section_heading", role="heading"),
+            _block("h11", 2, "1.1 定义", kind="section_heading", role="heading"),
+            _block("b11", 3, "定义正文。"),
+            banner,
+            _block("bbanner", 5, "English abstract."),
+            _block("h12", 6, "1.2 诊断", kind="section_heading", role="heading"),
+            _block("b12", 7, "诊断正文。"),
+        ]
+        ir["tables"] = []
+        ir["table_rows"] = []
+        ir["table_cells"] = []
+        ir["ir_hash"] = canonical_hash(
+            {"schema_version": ir["schema_version"], "blocks": ir["blocks"]}
+        )
+
+        annotation = _annotation(ir)
+        nodes = {
+            node.get("heading_block_id"): node
+            for node in annotation["structure_nodes"]
+            if node.get("heading_block_id")
+        }
+        self.assertEqual(nodes["hbanner"]["node_kind"], "section")
+        self.assertIsNone(nodes["hbanner"]["parent_node_id"])
+        self.assertEqual(nodes["hbanner"]["path_json"], ["English consensus title"])
+        self.assertEqual(
+            nodes["h12"]["parent_node_id"],
+            nodes["h1"]["structure_node_id"],
+        )
+        self.assertNotEqual(nodes["h12"]["eligibility"], "unresolved")
+        units = {item["unit_id"]: item for item in annotation["unit_annotations"]}
+        self.assertEqual(
+            units["bbanner"]["section_path_json"], ["English consensus title"]
+        )
+
+    def test_unnumbered_banner_before_numbered_root_is_flat(self):
+        ir = _document_ir()
+        ir["blocks"] = [
+            _block("h3", 1, "三、旧部分", kind="section_heading", role="heading"),
+            _block("b3", 2, "旧部分正文。"),
+            _block("hbanner", 3, "新的部级标题", kind="section_heading", role="heading"),
+            _block("hnew", 4, "一、新部分", kind="section_heading", role="heading"),
+            _block("bnew", 5, "新部分正文。"),
+        ]
+        ir["tables"] = []
+        ir["table_rows"] = []
+        ir["table_cells"] = []
+        ir["ir_hash"] = canonical_hash(
+            {"schema_version": ir["schema_version"], "blocks": ir["blocks"]}
+        )
+
+        annotation = _annotation(ir)
+        nodes = {
+            node.get("heading_block_id"): node
+            for node in annotation["structure_nodes"]
+            if node.get("heading_block_id")
+        }
+        self.assertEqual(nodes["hbanner"]["node_kind"], "section")
+        self.assertIsNone(nodes["hbanner"]["parent_node_id"])
+        self.assertIsNone(nodes["hnew"]["parent_node_id"])
+        self.assertNotIn(
+            "新的部级标题", nodes["h3"].get("path_json") or []
+        )
+
+    def test_partial_source_fragment_revokes_exhaustive_eligibility(self):
+        ir = _document_ir()
+        body = next(block for block in ir["blocks"] if block["block_id"] == "b2")
+        body["source_fragment_coverage_status"] = "partial"
+        ir["ir_hash"] = canonical_hash(
+            {
+                "schema_version": ir["schema_version"],
+                "blocks": ir["blocks"],
+                "tables": ir["tables"],
+                "rows": ir["table_rows"],
+                "cells": ir["table_cells"],
+            }
+        )
+        annotation = _annotation(ir)
+        h11 = next(
+            node
+            for node in annotation["structure_nodes"]
+            if node.get("heading_block_id") == "h11"
+        )
+        self.assertEqual(h11["eligibility"], "parent_expandable")
+        self.assertIn("source_fragment_partial", h11["span_conflict_reasons"])
+        b2 = next(
+            item for item in annotation["unit_annotations"] if item["unit_id"] == "b2"
+        )
+        self.assertEqual(b2["resolution_status"], "resolved")
+        self.assertEqual(b2["source_fragment_coverage_status"], "partial")
 
     def test_heading_only_numbered_span_is_not_exhaustive(self):
         ir = _document_ir()
@@ -797,7 +991,7 @@ class DocumentVNextArtifactRepositoryTests(unittest.TestCase):
             self.assertEqual(annotation_saved["artifact_paths"], annotation_replayed["artifact_paths"])
             self.assertEqual(
                 annotation_saved["record"]["schema_version"],
-                "document_structure_annotation/v1",
+                "document_structure_annotation/v2",
             )
             self.assertEqual(
                 verify_structure_annotation_artifact(

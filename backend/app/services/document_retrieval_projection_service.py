@@ -997,7 +997,16 @@ def build_document_retrieval_projection_v3(
             group_kind = "table"
         elif resolved:
             group_key = str((annotation or {}).get("semantic_group_node_id") or "") or None
-            group_kind = "list_group" if (annotation or {}).get("list_group_node_id") else "section"
+            if (annotation or {}).get("list_group_node_id"):
+                group_kind = "list_group"
+            elif (
+                (annotation or {}).get("semantic_group_node_id")
+                and (annotation or {}).get("semantic_group_node_id")
+                != (annotation or {}).get("section_node_id")
+            ):
+                group_kind = "semantic_group"
+            else:
+                group_kind = "section"
         context = _search_context(section_path, *search_extra)
         for window in windows:
             evidence_text = str(window["text"])
@@ -1121,6 +1130,9 @@ def build_document_retrieval_projection_v3(
                 "page_order_index": _int_or_none(block.get("page_order_index")),
                 "locator": block.get("locator"),
                 "bbox": block.get("bbox"),
+                "source_fragment_coverage_status": block.get(
+                    "source_fragment_coverage_status"
+                ),
                 "source_boundary_receipt": block.get("source_boundary_receipt"),
             },
             annotation=annotation,

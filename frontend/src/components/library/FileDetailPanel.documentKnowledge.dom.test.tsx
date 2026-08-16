@@ -67,6 +67,7 @@ let currentRefs: Refs;
 let currentRole = "admin";
 let parsedTableDetailMode: "empty" | "known_cell" | "unknown_dimensions" = "empty";
 const parsedContentUrls: string[] = [];
+const askedFileIds: string[] = [];
 
 Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown) => {
@@ -78,8 +79,10 @@ Object.defineProperty(globalThis, "fetch", {
           schema_versions: { document_ir: "document_ir/v3", annotation: "document_structure_annotation/v3", ruleset: "document_structure_rules/v5", projection: "document_retrieval_projection/v3" },
           document_ir_hash: "ir-hash-1", annotation_hash: "ann-hash-1", projection_hash: "proj-hash-1",
           metrics: { structure_resolved_coverage: 0.95, unresolved_unit_count: 3 }, total_nodes: 1, total_units: 4,
+          evidence_state: "partial_with_limits",
+          projection_summary: { child_chunk_count: 12, semantic_parent_count: 3, returned_unit_count: 3, excluded_unit_count: 1, partial_source_unit_count: 1, chunk_policy: { child_max_tokens: 384 }, lexical_analyzer_version: "cjk_lexical_analyzer/v1" },
           nodes: [{ display_type: "node", structure_node_id: "node-1", node_kind: "section", label: "1.1 用药原则", path: ["1", "1.1 用药原则"], eligibility: "parent_expandable", child_count: 0, span_conflicts: [], start_page_no: 2, end_page_no: 2 }],
-          units: [{ display_type: "unit", source_unit_id: "block:b1", unit_kind: "block", unit_id: "b1", unit_order: 0, path: ["1", "1.1 用药原则"], resolution_status: "resolved", page_no: 2, source_boundary_status: "verified", text_preview: "检索证据正文" }],
+          units: [{ display_type: "unit", source_unit_id: "block:b1", unit_kind: "block", unit_id: "b1", unit_order: 0, path: ["1", "1.1 用药原则"], resolution_status: "resolved", page_no: 2, source_boundary_status: "verified", source_fragment_coverage_status: "partial", retrieval_status: "returned", retrieval_chunk_count: 2, text_preview: "检索证据正文" }],
           unresolved: [], next_cursor: null, generated_at: "2026-08-16T00:00:00Z",
         }
       : url.includes("/parsed-content/tables/t1")
@@ -212,6 +215,7 @@ async function run() {
         category={category}
         onClose={() => {}}
         onFileChanged={() => {}}
+        onAskDocument={(fileId) => askedFileIds.push(fileId)}
         documentKnowledgeProjection={projection as never}
       />,
     );
@@ -225,6 +229,7 @@ async function run() {
       makeFile({
         active_parse_run_id: "parse-1",
         document_knowledge_summary: { availability: "available", chat_status: "ready", document_id: "doc-1" },
+        document_source_qa_summary: { state: "available_with_limits", limitations: ["figure_structure_unavailable"], reason: "structure_limits_present" },
       }),
       READY_KNOWLEDGE,
       "my_files",
@@ -258,22 +263,35 @@ async function run() {
     assert.equal(view.queryByText("查看资料库索引切片"), null);
     assert.equal(view.queryByText("查看原文切片"), null);
     assert.equal(view.queryByText("查看文档知识"), null);
-    assert.match(view.getByTestId("file-detail-knowledge-badge").textContent || "", /原文问答：部分可用/);
+    assert.match(view.getByTestId("file-detail-source-qa-badge").textContent || "", /可问答，部分内容需核对/);
     assert.match(view.getByTestId("file-detail-organization-badge").textContent || "", /整理结果：未开始/);
-    assert.equal(view.getByTestId("document-knowledge-ask").textContent?.includes("问原文"), true);
+    assert.equal(view.getByTestId("library-document-ask-primary").textContent?.includes("问原文"), true);
     assert.ok(view.getByTestId("document-knowledge-new-target"));
+    fireEvent.click(view.getByTestId("library-document-ask-primary"));
+    assert.deepEqual(askedFileIds.splice(0), ["file-1"]);
 
     fireEvent.click(contentButton);
     await waitFor(() => assert.ok(view.getByTestId("document-parsed-content-drawer")));
-    await waitFor(() => assert.ok(view.getByText("1.1 用药原则")));
+    await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
+    assert.equal(view.getByRole("tab", { name: "文档结构" }).getAttribute("aria-selected"), "true");
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /文档结构概览/);
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /章节结构/);
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /左侧选择章节，右侧查看层级、页码和完整性状态/);
     assert.ok(view.getByText("检索证据正文"));
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /结构覆盖 95%/);
-    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /未确认结构 3/);
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /结构覆盖.*95%/);
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /3 处需核对/);
     assert.equal(parsedContentUrls.length, 0);
-    const rawTab = view.getByRole("tab", { name: "解析原文" });
+    assert.ok(view.getByTestId("parsed-content-ask-document"));
+    fireEvent.click(view.getByTestId("parsed-content-ask-document"));
+    assert.deepEqual(askedFileIds.splice(0), ["file-1"]);
+    const rawTab = view.getByRole("tab", { name: "原文内容" });
     fireEvent.pointerDown(rawTab, { button: 0, ctrlKey: false });
     fireEvent.click(rawTab);
     await waitFor(() => assert.ok(view.getByText("原文正文")));
+    assert.equal(rawTab.getAttribute("aria-selected"), "true");
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /原文内容/);
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /按页查看/);
+    assert.ok(view.getByRole("button", { name: "显示页眉页脚" }));
     assert.equal(parsedContentUrls.length, 1);
     assert.match(parsedContentUrls[0], /\/library\/files\/file-1\/parsed-content/);
     const tableCard = view.getByTestId("parsed-content-table");
@@ -298,8 +316,8 @@ async function run() {
     parsedContentUrls.length = 0;
     const view = await mount(makeFile({ active_parse_run_id: "parse-1" }), READY_KNOWLEDGE);
     fireEvent.click(view.getByTestId("document-parsed-content-action"));
-    await waitFor(() => assert.ok(view.getByText("1.1 用药原则")));
-    fireEvent.click(view.getByRole("tab", { name: "解析原文" }));
+    await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
+    fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));
     const tableCard = view.getByTestId("parsed-content-table");
     fireEvent.click(view.getByRole("button", { name: "查看矩阵状态" }));
@@ -316,8 +334,8 @@ async function run() {
     parsedContentUrls.length = 0;
     const view = await mount(makeFile({ active_parse_run_id: "parse-1" }), READY_KNOWLEDGE);
     fireEvent.click(view.getByTestId("document-parsed-content-action"));
-    await waitFor(() => assert.ok(view.getByText("1.1 用药原则")));
-    fireEvent.click(view.getByRole("tab", { name: "解析原文" }));
+    await waitFor(() => assert.ok(view.getAllByText("1.1 用药原则").length >= 2));
+    fireEvent.click(view.getByRole("tab", { name: "原文内容" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));
     const tableCard = view.getByTestId("parsed-content-table");
     fireEvent.click(view.getByRole("button", { name: "查看矩阵状态" }));
@@ -332,14 +350,36 @@ async function run() {
   {
     currentRole = "admin";
     const view = await mount(
-      makeFile({ source_channel: "library_upload", doc_id: "kb-1", index_status: "success", is_searchable: true }),
+      makeFile({ source_channel: "library_upload", doc_id: "kb-1", index_status: "success", is_searchable: true, document_source_qa_summary: { state: "available", limitations: [] } }),
       NO_KNOWLEDGE,
     );
     const contentButton = view.getByTestId("document-parsed-content-action");
     assert.ok(!contentButton.hasAttribute("disabled"));
     assert.ok(view.getByTestId("document-index-diagnostics-action"));
+    assert.ok(view.getByTestId("library-document-ask-primary"));
     assert.equal(view.queryByText("查看资料库索引切片"), null);
     assert.equal(view.queryByText("查看原文切片"), null);
+    cleanup();
+  }
+
+  // Canonical system-KB files can open source Q&A even though target
+  // organization remains limited to the administrator's personal files.
+  {
+    const view = await mount(
+      makeFile({
+        source_channel: "system_kb_upload",
+        visibility_scope: "system",
+        owner_user_id: "system",
+        doc_id: "system-doc-1",
+        document_source_qa_summary: { state: "available", limitations: [] },
+      }),
+      NO_KNOWLEDGE,
+      "system_knowledge_base",
+    );
+    assert.ok(view.getByTestId("library-document-ask-primary"));
+    assert.equal(view.queryByTestId("document-knowledge-section"), null);
+    fireEvent.click(view.getByTestId("library-document-ask-primary"));
+    assert.deepEqual(askedFileIds.splice(0), ["file-1"]);
     cleanup();
   }
 

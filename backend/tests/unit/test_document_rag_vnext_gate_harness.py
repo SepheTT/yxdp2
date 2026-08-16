@@ -158,10 +158,10 @@ class ManifestContractTests(unittest.TestCase):
         self.assertEqual(
             gate.FROZEN_CONFIG_VALUES,
             {
-                "parser_contract_version": "kb_parser/v2",
+            "parser_contract_version": "kb_parser/v10",
                 "document_ir_schema_version": "document_ir/v3",
-                "structure_annotation_schema_version": "document_structure_annotation/v1",
-                "structure_ruleset_version": "document_structure_rules/v4",
+                "structure_annotation_schema_version": "document_structure_annotation/v2",
+                "structure_ruleset_version": "document_structure_rules/v12",
                 "retrieval_projection_schema_version": "document_retrieval_projection/v3",
                 "tokenizer_version": "unicode_tokenizer/v1",
                 "lexical_analyzer_version": "cjk_lexical_analyzer/v1",
@@ -169,7 +169,7 @@ class ManifestContractTests(unittest.TestCase):
                 "token_overlap": 48,
                 "parent_max_tokens": 1800,
                 "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
-                "unnumbered_heading_policy": "flat_boundary_or_unresolved/v1",
+                "unnumbered_heading_policy": "semantic_group_or_flat_boundary/v5",
                 "candidate_budget": 36,
                 "model_evidence_budget": 12,
                 "max_expanded_parents": 4,

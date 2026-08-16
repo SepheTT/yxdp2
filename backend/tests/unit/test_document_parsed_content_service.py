@@ -35,6 +35,7 @@ class DocumentParsedContentServiceTests(unittest.TestCase):
                     "page_order_index": 3,
                     "role_hint": "heading",
                     "source_boundary_status": "verified",
+                    "source_fragment_coverage_status": "partial",
                 }],
                 "tables": [],
             },
@@ -69,6 +70,17 @@ class DocumentParsedContentServiceTests(unittest.TestCase):
             "projection": {
                 "schema_version": "document_retrieval_projection/v3",
                 "projection_hash": "sha256:proj",
+                "chunk_policy": {"child_max_tokens": 384},
+                "chunks": [{"chunk_id": "chunk-1"}],
+                "semantic_parents": [{"semantic_parent_id": "parent-1"}],
+                "unit_coverage": [{
+                    "unit_kind": "block",
+                    "unit_id": "block-1",
+                    "status": "returned",
+                    "reason": None,
+                    "chunk_ids": ["chunk-1"],
+                }],
+                "excluded_units": [],
             },
         }
         with patch(
@@ -83,6 +95,11 @@ class DocumentParsedContentServiceTests(unittest.TestCase):
         self.assertEqual("1.1 heading", result["nodes"][0]["label"])
         self.assertEqual("heading", result["units"][0]["role_hint"])
         self.assertEqual("verified", result["units"][0]["source_boundary_status"])
+        self.assertEqual("partial", result["units"][0]["source_fragment_coverage_status"])
+        self.assertEqual(1, result["units"][0]["retrieval_chunk_count"])
+        self.assertEqual("partial_with_limits", result["evidence_state"])
+        self.assertEqual(1, result["projection_summary"]["child_chunk_count"])
+        self.assertEqual(1, result["projection_summary"]["semantic_parent_count"])
         self.assertEqual("source_boundary_unresolved", result["unresolved"][0]["unresolved_reason"])
 
     def test_table_content_reuses_the_already_verified_ir_for_hydration(self) -> None:

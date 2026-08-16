@@ -1,10 +1,10 @@
-"""Pure Document IR v3 -> Structure Annotation v1 builder.
+"""Pure Document IR v3 -> Structure Annotation v2 builder.
 
 The annotation is a rebuildable derivative.  It never mutates Document IR and
-never re-opens the source file.  Numbered headings may establish hierarchy;
-an unnumbered parser heading only starts a new top-level sibling.  A parser /
-deterministic level conflict is isolated to the span that starts at the
-conflicting heading and is emitted as ``unresolved``.
+never re-opens the source file. Numbered headings establish hierarchy while
+unnumbered headings inside a numbered section form non-exhaustive semantic
+groups without destroying the numbered stack. Explicit document-level terminal
+headings remain flat boundaries. Conflicts remain fail-closed.
 """
 from __future__ import annotations
 
@@ -28,6 +28,20 @@ ELIGIBILITY_UNRESOLVED = "unresolved"
 _HEADING_KINDS = frozenset({"heading", "section_heading", "title"})
 _LIST_KINDS = frozenset({"list_item", "list"})
 _CHINESE_NUMBER = "一二三四五六七八九十百千零〇"
+_DOCUMENT_LEVEL_FLAT_BOUNDARY_HEADINGS = frozenset(
+    {
+        "参考文献",
+        "审定专家",
+        "执笔专家",
+        "首席专家",
+        "指导委员会",
+        "秘书组",
+        "证据评价组",
+        "外审组",
+        "利益冲突",
+        "利益冲突声明",
+    }
+)
 
 
 class StructureAnnotationError(ValueError):
@@ -92,6 +106,9 @@ def _ordered_ir_units(document_ir: dict[str, Any]) -> list[dict[str, Any]]:
                 ),
                 "source_boundary_reason": str(
                     block.get("source_boundary_reason") or ""
+                ),
+                "source_fragment_coverage_status": str(
+                    block.get("source_fragment_coverage_status") or ""
                 ),
                 "value": block,
             }
@@ -287,6 +304,58 @@ def _is_list_item(block: dict[str, Any]) -> bool:
     return kind in _LIST_KINDS or role in _LIST_KINDS
 
 
+def _is_document_level_flat_boundary_heading(value: Any) -> bool:
+    normalized = unicodedata.normalize("NFKC", _compact(value))
+    normalized = re.sub(r"^[【\[]|[】\]]$", "", normalized).strip()
+    normalized = re.sub(r"[：:]$", "", normalized).strip()
+    return (
+        normalized in _DOCUMENT_LEVEL_FLAT_BOUNDARY_HEADINGS
+        or bool(re.fullmatch(r"(?:共识|指南)(?:制定|修订|起草)?组(?:\s*\(.*\))?", normalized))
+    )
+
+
+def _is_full_width_heading_banner(block: dict[str, Any]) -> bool:
+    """Return whether a heading is a detached full-width page banner.
+
+    MinerU's normalized 1000-space is the only geometry contract used here.
+    A block that crosses the page gutter and was not assigned to either column
+    must not inherit whichever numbered column happened to precede it in page
+    order.  Other bbox spaces remain unclassified and therefore conservative.
+    """
+    if block.get("region_ordinal") is not None:
+        return False
+    if str(block.get("bbox_space") or "") != "mineru_normalized_1000":
+        return False
+    bbox = block.get("bbox")
+    if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+        return False
+    try:
+        x0, _y0, x1, _y1 = (float(value) for value in bbox)
+    except (TypeError, ValueError):
+        return False
+    return x0 <= 380.0 and x1 >= 620.0 and (x1 - x0) >= 350.0
+
+
+def _next_unit_starts_numbered_root(
+    units: list[dict[str, Any]], unit_index: int
+) -> bool:
+    """Detect an unnumbered banner immediately introducing a new root."""
+    if unit_index + 1 >= len(units):
+        return False
+    following = units[unit_index + 1]
+    if following.get("unit_kind") != "block":
+        return False
+    value = following.get("value")
+    if not isinstance(value, dict) or not _is_parser_heading(value):
+        return False
+    deterministic = _deterministic_heading(
+        value.get("text"),
+        source_heading_label=value.get("source_heading_label"),
+        source_heading_label_kind=value.get("source_heading_label_kind"),
+    )
+    return bool(deterministic and deterministic.get("level") == 1)
+
+
 def _source_boundary_required(block: dict[str, Any]) -> bool:
     """Whether a parser text block needs a verified PDF page/bbox receipt."""
     source_ref = block.get("source_ref") if isinstance(block.get("source_ref"), dict) else {}
@@ -349,6 +418,7 @@ def build_document_structure_annotation(
     unit_annotations: list[dict[str, Any]] = []
     numbered_stack: list[tuple[int, dict[str, Any]]] = []
     current_section: dict[str, Any] | None = None
+    current_semantic_group: dict[str, Any] | None = None
     current_list: dict[str, Any] | None = None
 
     def _eligible(source_kind: str, *, exhaustive: bool = False) -> str:
@@ -373,7 +443,7 @@ def build_document_structure_annotation(
             parent_id = cursor.get("parent_node_id")
             cursor = nodes_by_id.get(str(parent_id)) if parent_id else None
 
-    for unit in units:
+    for unit_index, unit in enumerate(units):
         value = unit["value"]
         is_block = unit["unit_kind"] == "block"
         if (
@@ -387,6 +457,7 @@ def build_document_structure_annotation(
             # mark the unit unresolved so every enclosing exhaustive claim is
             # revoked by the span validator below.
             current_list = None
+            current_semantic_group = None
             _mark_span_conflict(
                 current_section,
                 "source_boundary_unresolved:"
@@ -432,6 +503,16 @@ def build_document_structure_annotation(
         if heading is not None:
             current_list = None
             deterministic_level = deterministic.get("level") if deterministic else None
+            detached_flat_boundary = (
+                _is_full_width_heading_banner(value)
+                or _next_unit_starts_numbered_root(units, unit_index)
+            )
+            force_flat_boundary = (
+                detached_flat_boundary
+                or _is_document_level_flat_boundary_heading(value.get("text"))
+            )
+            node_kind = "section"
+            semantic_group_parent = False
             # IR v3 has no reliable parser heading level/range fact.  Therefore
             # a level-like parser hint cannot conflict with or override the
             # deterministic numbering.  Deterministic hierarchy gaps below
@@ -445,9 +526,37 @@ def build_document_structure_annotation(
                 eligibility = ELIGIBILITY_UNRESOLVED
                 numbered_stack = []
                 conflict_reason = "parser_deterministic_structure_conflict"
-            elif deterministic is None or deterministic_level is None:
-                # An unnumbered parser/bracket heading is only a sibling
-                # boundary.  Parser-provided levels are intentionally ignored.
+            elif (
+                not force_flat_boundary
+                and (deterministic is None or deterministic_level is None)
+            ) and (
+                current_section is not None
+                and current_section.get("eligibility") != ELIGIBILITY_UNRESOLVED
+                and numbered_stack
+            ):
+                # A parser-proven heading nested inside an active numbered
+                # section is a semantic group, not a new top-level section.
+                # It can organize retrieval context but can never authorize an
+                # exhaustive claim and must not clear the numbered stack.
+                source_kind = (
+                    str(deterministic.get("source_kind"))
+                    if deterministic is not None
+                    else f"parser_inferred:{parser_backend}"
+                )
+                node_kind = "semantic_group"
+                semantic_group_parent = True
+                level = None
+                parent = current_section
+                path = list(current_section.get("path_json") or [])
+                eligibility = _eligible(source_kind)
+                conflict_reason = None
+            elif (
+                force_flat_boundary
+                or deterministic is None
+                or deterministic_level is None
+            ):
+                # Without a numbered parent, retain the conservative flat
+                # top-level boundary behavior.
                 source_kind = (
                     str(deterministic.get("source_kind"))
                     if deterministic is not None
@@ -457,9 +566,12 @@ def build_document_structure_annotation(
                 parent = None
                 path = []
                 eligibility = _eligible(source_kind)
-                numbered_stack = []
+                if not detached_flat_boundary:
+                    numbered_stack = []
+                current_semantic_group = None
                 conflict_reason = None
             else:
+                current_semantic_group = None
                 source_kind = str(deterministic["source_kind"])
                 level = int(deterministic_level)
                 while numbered_stack and numbered_stack[-1][0] >= level:
@@ -510,9 +622,9 @@ def build_document_structure_annotation(
 
             label = _compact((deterministic or {}).get("label") or value.get("text"))
             node = {
-                "structure_node_id": _node_id(version_id, "section", unit["source_unit_id"]),
+                "structure_node_id": _node_id(version_id, node_kind, unit["source_unit_id"]),
                 "annotation_id": version_id,
-                "node_kind": "section",
+                "node_kind": node_kind,
                 "parent_node_id": parent.get("structure_node_id") if parent else None,
                 "label": label,
                 "numbering": (deterministic or {}).get("numbering"),
@@ -554,9 +666,13 @@ def build_document_structure_annotation(
             }
             nodes.append(node)
             nodes_by_id[node["structure_node_id"]] = node
-            current_section = node
-            if not conflict and deterministic is not None and deterministic_level is not None:
-                numbered_stack.append((int(deterministic_level), node))
+            if semantic_group_parent:
+                current_semantic_group = node
+            else:
+                current_section = node
+                current_semantic_group = None
+                if not conflict and deterministic is not None and deterministic_level is not None:
+                    numbered_stack.append((int(deterministic_level), node))
 
         is_list = is_block and _is_list_item(value) and heading is None
         if is_list and current_list is None:
@@ -572,12 +688,13 @@ def build_document_structure_annotation(
                 if section_resolved
                 else ELIGIBILITY_UNRESOLVED
             )
-            path = list(current_section.get("path_json") or []) if current_section else []
+            list_parent = current_semantic_group or current_section
+            path = list(list_parent.get("path_json") or []) if list_parent else []
             current_list = {
                 "structure_node_id": _node_id(version_id, "list_group", unit["source_unit_id"]),
                 "annotation_id": version_id,
                 "node_kind": "list_group",
-                "parent_node_id": current_section.get("structure_node_id") if section_resolved else None,
+                "parent_node_id": list_parent.get("structure_node_id") if section_resolved and list_parent else None,
                 "label": "list_group",
                 "level": None,
                 "path_json": path,
@@ -610,10 +727,12 @@ def build_document_structure_annotation(
             current_section
             and current_section.get("eligibility") != ELIGIBILITY_UNRESOLVED
         )
-        active_node = current_list if is_list else current_section
+        active_node = current_list if is_list else (current_semantic_group or current_section)
         resolved = bool(
             active_node and active_node.get("eligibility") != ELIGIBILITY_UNRESOLVED
         )
+        if unit.get("source_fragment_coverage_status") == "partial":
+            _mark_span_conflict(active_node, "source_fragment_partial")
         unit_annotations.append(
             {
                 "source_unit_id": unit["source_unit_id"],
@@ -623,15 +742,19 @@ def build_document_structure_annotation(
                 "section_node_id": current_section.get("structure_node_id") if section_resolved else None,
                 "list_group_node_id": current_list.get("structure_node_id") if is_list and resolved else None,
                 "semantic_group_node_id": active_node.get("structure_node_id") if resolved else None,
-                "section_path_json": list(current_section.get("path_json") or []) if section_resolved else [],
+                "section_path_json": list(active_node.get("path_json") or []) if resolved else [],
                 "structure_source_kind": active_node.get("source_kind") if active_node else "unresolved",
                 "resolution_status": "resolved" if resolved else "unresolved",
+                "source_fragment_coverage_status": unit.get(
+                    "source_fragment_coverage_status"
+                )
+                or None,
                 "unresolved_reason": None if resolved else (
                     active_node.get("conflict_reason") if active_node else "no_reliable_section"
                 ),
             }
         )
-        ancestor = current_section
+        ancestor = current_semantic_group or current_section
         while ancestor is not None:
             _touch(ancestor, unit)
             parent_id = ancestor.get("parent_node_id")
@@ -769,6 +892,9 @@ def build_document_structure_annotation(
             "source_unit_count": len(units),
             "section_count": sum(1 for node in nodes if node["node_kind"] == "section"),
             "list_group_count": sum(1 for node in nodes if node["node_kind"] == "list_group"),
+            "semantic_group_count": sum(
+                1 for node in nodes if node["node_kind"] == "semantic_group"
+            ),
             "resolved_unit_count": sum(
                 1 for item in unit_annotations if item["resolution_status"] == "resolved"
             ),
