@@ -34,14 +34,12 @@ from app.services.kb_service import (
     reparse_kb_document,
     update_binding,
 )
+from app.services.document_version_scope_service import active_version_predicate
 from app.services.upload_service import reject_structured_runtime_documents, save_uploaded_files
 
 # D14: chunk reads on this admin surface are pinned to the document's
 # active parse run; staged versions are only visible to verification APIs.
-_ACTIVE_CHUNK_VERSION = (
-    "kc.parse_run_id IS NOT DISTINCT FROM "
-    "(SELECT dv.active_parse_run_id FROM kb_documents dv WHERE dv.doc_id = kc.doc_id)"
-)
+_ACTIVE_CHUNK_VERSION = active_version_predicate(alias="kc")
 
 router = APIRouter(tags=["kb"])
 logger = logging.getLogger(__name__)

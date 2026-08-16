@@ -3380,9 +3380,19 @@ def lift_skill_publish_restriction(
 
 
 @router.get("/{skill_id}/kb-recommendations")
-def get_kb_recommendations(skill_id: str, conn=Depends(get_db)):
+def get_kb_recommendations(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _require_skill_authoring_access(conn, skill_id, current_user)
     try:
-        recommendations = recommend_kb_docs_for_skill(conn, skill_id)
+        recommendations = recommend_kb_docs_for_skill(
+            conn,
+            skill_id,
+            user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+        )
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(recommendations)

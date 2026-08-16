@@ -51,8 +51,11 @@ def _hit(**overrides) -> dict:
         "doc_id": "doc-1",
         "doc_title": _TITLE,
         "source_chunk_id": "chunk-1",
+        "parse_run_id": "parse-1",
+        "projection_id": "projection-1",
         "page_no": 7,
         "text": "围术期预防用药疗程一般不超过 24 小时。",
+        "evidence_text_hash": "e" * 64,
     }
     hit.update(overrides)
     return hit
@@ -125,6 +128,7 @@ class GenericKbMarkerGroundingTest(unittest.TestCase):
         self.assertEqual(source["chunk_id"], "chunk-1")
         self.assertEqual(source["page_no"], 7)
         self.assertEqual(source["runtime_owner"], "tool_runtime")
+        self.assertEqual(source["evidence_text_hash"], "e" * 64)
         self.assertEqual(trace["adopted_source_count"], 1)
         self.assertEqual(trace["rejected_citations"], [])
 

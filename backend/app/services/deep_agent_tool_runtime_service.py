@@ -2216,7 +2216,15 @@ def _build_default_agent_kb_receipt_minter(
         document_id = str(hit.get("doc_id") or "").strip()
         document_name = str(hit.get("doc_title") or "").strip()
         chunk_id = str(hit.get("source_chunk_id") or hit.get("chunk_id") or "").strip()
-        if not document_id or not document_name or not chunk_id:
+        parse_run_id = str(hit.get("parse_run_id") or hit.get("run_id") or "").strip()
+        projection_id = str(hit.get("projection_id") or "").strip()
+        if (
+            not document_id
+            or not document_name
+            or not chunk_id
+            or not parse_run_id
+            or not projection_id
+        ):
             return None
         try:
             registry.mint(
@@ -2227,7 +2235,10 @@ def _build_default_agent_kb_receipt_minter(
                 locator_kind=LOCATOR_KIND_CHUNK,
                 chunk_id=chunk_id,
                 page_no=hit.get("page_no"),
+                parse_run_id=parse_run_id,
+                projection_id=projection_id,
                 excerpt=hit.get("text") or hit.get("chunk_text"),
+                evidence_text_hash=hit.get("evidence_text_hash"),
                 origin_run_id=registry.run_id,
                 channel="search_skill_kb",
             )
@@ -2259,7 +2270,15 @@ def _build_generic_kb_receipt_minter(
         document_id = str(hit.get("doc_id") or "").strip()
         document_name = str(hit.get("doc_title") or "").strip()
         chunk_id = str(hit.get("source_chunk_id") or hit.get("chunk_id") or "").strip()
-        if not document_id or not document_name or not chunk_id:
+        parse_run_id = str(hit.get("parse_run_id") or hit.get("run_id") or "").strip()
+        projection_id = str(hit.get("projection_id") or "").strip()
+        if (
+            not document_id
+            or not document_name
+            or not chunk_id
+            or not parse_run_id
+            or not projection_id
+        ):
             return None
         try:
             receipt = registry.mint(
@@ -2270,7 +2289,10 @@ def _build_generic_kb_receipt_minter(
                 locator_kind=LOCATOR_KIND_CHUNK,
                 chunk_id=chunk_id,
                 page_no=hit.get("page_no"),
+                parse_run_id=parse_run_id,
+                projection_id=projection_id,
                 excerpt=hit.get("text") or hit.get("chunk_text"),
+                evidence_text_hash=hit.get("evidence_text_hash"),
                 origin_run_id=registry.run_id,
                 channel="search_skill_kb",
             )

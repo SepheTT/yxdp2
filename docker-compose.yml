@@ -298,7 +298,7 @@ services:
   scheduler:
     build:
       context: ./backend
-      dockerfile: Dockerfile.worker
+      dockerfile: Dockerfile
     command: ["python", "-m", "app.scheduler_main"]
     env_file:
       - ./backend/.env
@@ -318,7 +318,7 @@ services:
   worker:
     build:
       context: ./backend
-      dockerfile: Dockerfile.worker
+      dockerfile: Dockerfile
     command: ["python", "-m", "arq", "app.worker.WorkerSettings"]
     env_file:
       - ./backend/.env
@@ -361,7 +361,7 @@ services:
   external-worker:
     build:
       context: ./backend
-      dockerfile: Dockerfile.worker
+      dockerfile: Dockerfile
     command: ["python", "-m", "app.external.worker"]
     env_file:
       - ./backend/.env
@@ -399,7 +399,7 @@ services:
   kb-worker:
     build:
       context: ./backend
-      dockerfile: Dockerfile.worker
+      dockerfile: Dockerfile
     command: ["python", "-m", "arq", "app.kb_worker.KBWorkerSettings"]
     env_file:
       - ./backend/.env

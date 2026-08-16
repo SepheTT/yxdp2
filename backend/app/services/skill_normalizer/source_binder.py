@@ -4,6 +4,7 @@ from typing import Any, Dict, Optional
 
 from app.core.database import fetch_all, fetch_one
 from app.services.library_access_service import check_user_can_read_doc
+from app.services.document_version_scope_service import active_version_predicate
 
 from .models import BoundSource, BoundSourceDoc, SourceSpec
 
@@ -23,13 +24,12 @@ def _load_doc_row(conn, doc_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _load_reference_excerpt(conn, doc_id: str, inline_context: Optional[str], *, max_chars: int) -> str:
+    active = active_version_predicate(alias="kc")
     chunks = fetch_all(
         conn,
-        # D14: sample the active parse version only.
-        "SELECT kc.chunk_text FROM kb_chunks kc WHERE kc.doc_id = %s"
-        " AND kc.parse_run_id IS NOT DISTINCT FROM"
-        " (SELECT dv.active_parse_run_id FROM kb_documents dv WHERE dv.doc_id = kc.doc_id)"
-        " ORDER BY kc.chunk_order LIMIT 6",
+        # D14/D18: sample the active parse/projection pair only.
+        f"SELECT kc.chunk_text FROM kb_chunks kc WHERE kc.doc_id = %s"
+        f" AND {active} ORDER BY kc.chunk_order LIMIT 6",
         (doc_id,),
     )
     text = "\n\n".join(str(row.get("chunk_text") or "").strip() for row in chunks if str(row.get("chunk_text") or "").strip())

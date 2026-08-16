@@ -223,7 +223,8 @@ def _remint_child_grounding(
         doc = fetch_one(
             conn,
             f"""
-            SELECT d.doc_id, d.doc_title, f.original_name
+            SELECT d.doc_id, d.doc_title, f.original_name,
+                   d.active_parse_run_id, d.active_retrieval_projection_id
             FROM skill_kb_bindings skb
             JOIN kb_documents d ON d.doc_id = skb.doc_id
             JOIN files f ON f.file_id = d.source_file_id
@@ -237,25 +238,47 @@ def _remint_child_grounding(
         )
         if not doc:
             raise ValueError("workflow_child_grounding_mismatch")
+        source_parse_run_id = str(source.get("parse_run_id") or "").strip()
+        source_projection_id = str(source.get("projection_id") or "").strip()
+        if (
+            not source_parse_run_id
+            or not source_projection_id
+            or source_parse_run_id
+            != str(doc.get("active_parse_run_id") or "").strip()
+            or source_projection_id
+            != str(doc.get("active_retrieval_projection_id") or "").strip()
+        ):
+            raise ValueError("workflow_child_grounding_mismatch")
         chunk_id: str | None = None
         page_no: int | None = None
         excerpt: str | None = None
+        evidence_text_hash: str | None = None
         if locator_kind == LOCATOR_KIND_CHUNK:
             requested_chunk = str(source.get("chunk_id") or "")
+            from app.services.document_version_scope_service import active_version_predicate
+
             chunk = fetch_one(
                 conn,
-                """
-                SELECT kb_chunk_id, page_no, chunk_text
-                FROM kb_chunks
-                WHERE doc_id = %s AND kb_chunk_id = %s
+                f"""
+                SELECT kb_chunk_id, page_no, chunk_text, evidence_text_hash
+                FROM kb_chunks kc
+                WHERE kc.doc_id = %s AND kc.kb_chunk_id = %s
+                  AND kc.parse_run_id = %s AND kc.projection_id = %s
+                  AND {active_version_predicate(alias="kc")}
                 """,
-                (document_id, requested_chunk),
+                (
+                    document_id,
+                    requested_chunk,
+                    source_parse_run_id,
+                    source_projection_id,
+                ),
             )
             if not chunk:
                 raise ValueError("workflow_child_grounding_mismatch")
             chunk_id = str(chunk["kb_chunk_id"])
             page_no = chunk.get("page_no")
             excerpt = str(chunk.get("chunk_text") or "")
+            evidence_text_hash = str(chunk.get("evidence_text_hash") or "") or None
         elif locator_kind == LOCATOR_KIND_PAGE:
             page_no = source.get("page_no")
             if not isinstance(page_no, int) or page_no <= 0:
@@ -270,7 +293,10 @@ def _remint_child_grounding(
             locator_kind=locator_kind,
             chunk_id=chunk_id,
             page_no=page_no,
+            parse_run_id=source_parse_run_id,
+            projection_id=source_projection_id,
             excerpt=excerpt,
+            evidence_text_hash=evidence_text_hash,
             origin_run_id=child_run_id,
             channel="workflow_child",
         )

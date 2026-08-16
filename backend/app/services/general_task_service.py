@@ -885,6 +885,19 @@ def _create_general_task_internal(
 
     task_options = dict(payload.get("options") or {})
     task_options["_match_method"] = skill_match_method
+    from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
+
+    frozen_kb_doc_ids = _resolve_bound_doc_ids(
+        conn,
+        skill_id=skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+        kb_scope=explicit_kb_scope,
+    )
+    task_options["kb_scope"] = {
+        "doc_ids": list(dict.fromkeys(frozen_kb_doc_ids)),
+        "collection_ids": [],
+    }
 
     # Phase 2: snapshot user department for access control
     _dept_id = None
@@ -1440,6 +1453,25 @@ def run_skill_sync(
     input_files_json = None
     if runtime_file_ids:
         input_files_json = dumps_json(runtime_file_ids)
+
+    # Freeze the actual readable binding scope into the persisted run. On
+    # retries the previous doc_ids become the requested scope, so current ACL
+    # may only retain or narrow it; it can never expand to a newly bound doc.
+    from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
+
+    frozen_kb_doc_ids = _resolve_bound_doc_ids(
+        conn,
+        skill_id=skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+        kb_scope=explicit_kb_scope,
+    )
+    if options_override is None:
+        options_override = {}
+    options_override["kb_scope"] = {
+        "doc_ids": list(dict.fromkeys(frozen_kb_doc_ids)),
+        "collection_ids": [],
+    }
 
     # Extract carry-over artifact dir before serializing options
     prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
@@ -3200,7 +3232,16 @@ def _build_skill_runtime_tools(
             document_id = str(hit.get("doc_id") or "").strip()
             document_name = str(hit.get("doc_title") or "").strip()
             chunk_id = str(hit.get("source_chunk_id") or hit.get("chunk_id") or "").strip()
-            if not document_id or not document_name or not chunk_id:
+            # Forward only the exact typed identity the retrieval gateway already
+            # validated. Lifecycle evidence has no parse/projection pair, and the
+            # host must not invent one from unrelated hit columns.
+            exact_evidence_scope = hit.get("exact_evidence_scope")
+            if (
+                not document_id
+                or not document_name
+                or not chunk_id
+                or not isinstance(exact_evidence_scope, dict)
+            ):
                 # Without a full host identity the source could not be re-opened or
                 # audited later, so it stays uncitable rather than half-identified.
                 return None
@@ -3213,7 +3254,12 @@ def _build_skill_runtime_tools(
                     locator_kind=LOCATOR_KIND_CHUNK,
                     chunk_id=chunk_id,
                     page_no=hit.get("page_no"),
+                    exact_evidence_scope=exact_evidence_scope,
                     excerpt=hit.get("text") or hit.get("chunk_text"),
+                    evidence_text_hash=(
+                        hit.get("evidence_text_hash")
+                        or (hit.get("source_identity") or {}).get("evidence_text_hash")
+                    ),
                     channel="search_skill_kb",
                 )
             except ValueError:
@@ -3226,10 +3272,11 @@ def _build_skill_runtime_tools(
             bound_doc_ids=bound_doc_ids,
             linearrag_trace=_linearrag_trace,
             receipt_minter=_mint_kb_receipt if receipt_registry is not None else None,
+            actor_user_id=user_id,
         )
 
         def _exec_search_kb(args: dict, *, _run_id: str | None = None) -> str:
-            payload = search_executor(args)
+            payload = search_executor({**args, "_runtime_general_run_id": _run_id})
             if receipt_registry is not None:
                 if payload.get("error"):
                     status = ACCESS_STATUS_ERROR
@@ -3251,7 +3298,8 @@ def _build_skill_runtime_tools(
         conn,
         """
         SELECT f.file_id, f.original_name, f.stored_path, f.storage_backend, f.storage_key,
-               f.file_size_bytes, d.doc_id, f.folder_id
+               f.file_size_bytes, d.doc_id, f.folder_id,
+               d.active_parse_run_id, d.active_retrieval_projection_id
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
         JOIN files f ON f.file_id = d.source_file_id
@@ -3348,6 +3396,8 @@ def _build_skill_runtime_tools(
                         usage=USAGE_CITATION,
                         runtime_owner=receipt_runtime_owner,
                         locator_kind=LOCATOR_KIND_REFERENCE_FILE,
+                        parse_run_id=match.get("active_parse_run_id"),
+                        projection_id=match.get("active_retrieval_projection_id"),
                         channel="read_reference_file",
                     )
                 except ValueError:

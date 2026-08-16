@@ -776,7 +776,8 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
             parsed.metadata["raw_ocr_structured_payload_hash"] = sha256_uri(raw_structured_path.read_bytes())
             parsed.metadata["raw_ocr_structured_payload_path"] = str(raw_structured_path.relative_to(ROOT))
         table_packet: dict[str, Any] | None = None
-        source_suffix = require_local_path(_source_file_row(manifest)).suffix.lower()
+        ir_source_path = require_local_path(_source_file_row(manifest))
+        source_suffix = ir_source_path.suffix.lower()
         if source_suffix == ".pdf":
             table_packet = write_native_table_evidence_packet(run_dir, manifest)
             ingestion["native_table_evidence"] = {
@@ -792,6 +793,7 @@ def prepare_preflight(run_dir: Path) -> dict[str, Any]:
             source_packet=packet,
             parsed=parsed,
             native_table_packet=table_packet,
+            source_path=ir_source_path,
         )
         document_ir["parse_run_id"] = manifest["parse_run_id"]
         source_coverage = source_coverage_engine.build_source_coverage_ledger(document_ir)

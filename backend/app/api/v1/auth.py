@@ -76,7 +76,8 @@ def me(
     """GET /auth/me — current user profile."""
     user = get_user_by_id(conn, current_user.user_id)
     if not user:
-        # Legacy static-token or debug user not in DB → return synthetic profile
+        # Legacy static-token user not in DB → return synthetic profile.
+        # The fixed debug principal is always persisted by get_current_user.
         return ok(
             {
                 "user_id": current_user.user_id,
@@ -175,10 +176,17 @@ def create_token(
     conn=Depends(get_db),
 ):
     """POST /auth/api-tokens — create new API token, return plain text once."""
-    # Require a persisted user (debug synthetic users don't have a DB row)
+    # A debug actor is authenticated only by local configuration/header state.
+    # Never turn that temporary trust into a durable bearer credential, even
+    # though the fixed debug principal is now persisted for service-layer FK
+    # and actor validation.
+    if current_user.auth_method == "debug":
+        raise HTTPException(400, "cannot create API tokens for debug users — log in first")
+
+    # Legacy static-token identities still need a persisted user row.
     user = get_user_by_id(conn, current_user.user_id)
     if not user:
-        raise HTTPException(400, "cannot create API tokens for debug/synthetic users — log in first")
+        raise HTTPException(400, "cannot create API tokens for synthetic users — log in first")
     token_id, plain_token = create_api_token(
         conn, current_user.user_id, req.name
     )

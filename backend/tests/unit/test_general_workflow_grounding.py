@@ -12,6 +12,8 @@ def _grounding_source(*, locator_kind: str, chunk_id=None, page_no=None) -> dict
         "document_name": "制度文件",
         "chunk_id": chunk_id,
         "page_no": page_no,
+        "parse_run_id": "parse-1",
+        "projection_id": "projection-1",
         "locator_kind": locator_kind,
         "excerpt": "原始片段",
         "usage": "citation",
@@ -39,7 +41,13 @@ class TestGeneralWorkflowGrounding(unittest.TestCase):
         }
         fetch.side_effect = [
             {"status": "success", "parent_run_id": "parent-run", "skill_id": "child-1", "skill_version_id": "child-v1", "trace_json": "{}"},
-            {"doc_id": "doc-1", "doc_title": "制度文件", "original_name": "制度文件.pdf"},
+            {
+                "doc_id": "doc-1",
+                "doc_title": "制度文件",
+                "original_name": "制度文件.pdf",
+                "active_parse_run_id": "parse-1",
+                "active_retrieval_projection_id": "projection-1",
+            },
             {"kb_chunk_id": "chunk-1", "page_no": 3, "chunk_text": "可信片段"},
         ]
         registry = HostReceiptRegistry(request_id="parent-run", run_id="parent-run", scope=SCOPE_SKILL_KB)

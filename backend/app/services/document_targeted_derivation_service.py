@@ -12,7 +12,6 @@ from typing import Any
 from app.core.database import fetch_all, fetch_one, utc_now_iso
 from app.core.config import get_settings
 from app.core.forbidden_models import is_forbidden_model
-from app.retrieval.pg_qdrant_stack import search_document_source_hybrid, search_kb_hybrid
 from app.services import document_distillation_scope as scope_engine
 from app.services.document_distillation_lifecycle_service import (
     get_document,
@@ -33,6 +32,7 @@ from app.services.document_distillation_pipeline import (
     run_lock,
     write_state,
 )
+from app.services.document_structural_receipt_service import issue_structural_receipt
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -220,43 +220,104 @@ def _objective_queries(objective: str) -> list[str]:
     return bounded[:6]
 
 
-def preview_targeted_scope(conn: Any, *, document_id: str, objective_text: str) -> dict[str, Any]:
+def _active_structural_scope(
+    conn: Any,
+    *,
+    source_document_id: str,
+    parse_run_id: str,
+) -> dict[str, str] | None:
+    """Load the one immutable active v3 identity needed for replayable coverage."""
+    row = fetch_one(
+        conn,
+        """SELECT d.doc_id AS source_document_id,
+                  d.active_parse_run_id AS parse_run_id,
+                  d.active_retrieval_projection_id AS projection_id,
+                  p.document_ir_hash,
+                  p.structure_annotation_id,
+                  a.annotation_hash
+             FROM kb_documents d
+             JOIN document_retrieval_projections p
+               ON p.projection_id=d.active_retrieval_projection_id
+              AND p.source_document_id=d.doc_id
+              AND p.parse_run_id=d.active_parse_run_id
+             JOIN document_structure_annotations a
+               ON a.annotation_id=p.structure_annotation_id
+              AND a.source_document_id=d.doc_id
+              AND a.parse_run_id=d.active_parse_run_id
+            WHERE d.doc_id=%s
+              AND d.active_parse_run_id=%s""",
+        (source_document_id, parse_run_id),
+    )
+    if not row:
+        return None
+    scope = {
+        "source_document_id": str(row.get("source_document_id") or "").strip(),
+        "parse_run_id": str(row.get("parse_run_id") or "").strip(),
+        "document_ir_hash": str(row.get("document_ir_hash") or "").strip(),
+        "structure_annotation_id": str(
+            row.get("structure_annotation_id") or ""
+        ).strip(),
+        "annotation_hash": str(row.get("annotation_hash") or "").strip(),
+        "projection_id": str(row.get("projection_id") or "").strip(),
+    }
+    return scope if all(scope.values()) else None
+
+
+def preview_targeted_scope(
+    conn: Any,
+    *,
+    document_id: str,
+    objective_text: str,
+    actor_user_id: str,
+) -> dict[str, Any]:
     objective = str(objective_text or "").strip()
     if not objective:
         raise ValueError("targeted_objective_required")
+    actor = str(actor_user_id or "").strip()
+    if not actor:
+        raise ValueError("document_retrieval_authorization_required")
+    from app.services.document_retrieval_gateway import (
+        AuthorizationContext,
+        RequestedScope,
+        search as search_documents,
+    )
+
+    authorization_context = AuthorizationContext(
+        kind="user_chat",
+        actor_user_id=actor,
+    )
     source = resolve_current_source_run(conn, document_id)
     _source_dir, source_manifest, packet, structure = _source_artifacts(
         source["source_run_id"], conn=conn, parse_run_id=source.get("parse_run_id")
     )
+    exhaustive_requested = bool(
+        re.search(r"(?:全篇|全文|全部|所有章节|全量)", objective)
+    )
     hits_by_chunk: dict[str, dict[str, Any]] = {}
     retrieval_runs: list[dict[str, Any]] = []
-    for query in _objective_queries(objective):
-        if source.get("source_document_id"):
-            query_hits = search_kb_hybrid(
-                query=query,
-                doc_ids=[str(source["source_document_id"])],
-                doc_run_pairs=[
-                    (
-                        str(source["source_document_id"]),
-                        str(source["parse_run_id"]),
-                    )
-                ],
-                top_k=12,
-                conn=conn,
-            )
-            retrieval_meta = {
-                "retrieval_mode": "canonical_kb",
-                "semantic_ready": any(
-                    float(hit.get("_semantic_score") or 0.0) > 0 for hit in query_hits
-                ),
-            }
-        else:
-            query_hits, retrieval_meta = search_document_source_hybrid(
-                run_ids=[str(source["source_run_id"])],
-                query=query,
-                top_k=12,
-                conn=conn,
-            )
+    for query in ([] if exhaustive_requested else _objective_queries(objective)):
+        canonical_doc_id = str(source.get("source_document_id") or "").strip()
+        source_run_id = str(source.get("source_run_id") or "").strip()
+        bundle = search_documents(
+            conn,
+            query=query,
+            authorization_context=authorization_context,
+            requested_scope=RequestedScope(
+                requested_doc_ids=(canonical_doc_id,) if canonical_doc_id else (),
+                document_source_run_ids=(source_run_id,) if not canonical_doc_id and source_run_id else (),
+            ),
+            candidate_budget=12,
+            context_token_budget=0,
+        )
+        query_hits = list(bundle.candidates)
+        retrieval_meta = {
+            "retrieval_mode": "document_retrieval_gateway",
+            "retrieval_contract_version": bundle.trace.get("retrieval_contract_version"),
+            "authorization_scope_hash": bundle.trace.get("authorization_scope_hash"),
+            "semantic_ready": any(
+                float(hit.get("_semantic_score") or 0.0) > 0 for hit in query_hits
+            ),
+        }
         retrieval_runs.append({"query": query, **retrieval_meta})
         for hit in query_hits:
             key = str(hit.get("chunk_id") or hit.get("paragraph_id") or "")
@@ -265,6 +326,60 @@ def preview_targeted_scope(conn: Any, *, document_id: str, objective_text: str) 
             existing = hits_by_chunk.get(key)
             if existing is None or float(hit.get("score") or 0) > float(existing.get("score") or 0):
                 hits_by_chunk[key] = hit
+    structure_nodes = [
+        node for node in (structure.get("nodes") or []) if isinstance(node, dict)
+    ]
+    structural_coverage_receipt: dict[str, Any] | None = None
+    structural_limitations: list[str] = []
+    if exhaustive_requested:
+        enumerated_ids = [
+            str(node.get("structure_node_id") or "").strip()
+            for node in structure_nodes
+        ]
+        exact_scope = _active_structural_scope(
+            conn,
+            source_document_id=str(source.get("source_document_id") or ""),
+            parse_run_id=str(source.get("parse_run_id") or ""),
+        )
+        if exact_scope and enumerated_ids and all(enumerated_ids):
+            unit_hashes = {
+                str(node["structure_node_id"]): _hash(node)
+                for node in structure_nodes
+            }
+            structural_coverage_receipt = issue_structural_receipt(
+                kind="section",
+                exact_document_scope=exact_scope,
+                anchor_identity={
+                    "kind": "whole_document_structure_directory",
+                    "objective_hash": _hash(objective),
+                },
+                predicate={"mode": "all_structure_nodes"},
+                expected_unit_ids=enumerated_ids,
+                returned_unit_ids=enumerated_ids,
+                unit_hashes=unit_hashes,
+                traversal_ledger=[
+                    {
+                        "structure_node_id": node_id,
+                        "unit_hash": unit_hashes[node_id],
+                        "state": "enumerated",
+                    }
+                    for node_id in enumerated_ids
+                ],
+            )
+        else:
+            structural_limitations.append(
+                "structural_scope_identity_unavailable"
+                if exact_scope is None
+                else "structure_directory_unavailable"
+            )
+        retrieval_runs.append(
+            {
+                "query": objective,
+                "retrieval_mode": "document_ir_exact_structural_scan",
+                "coverage_receipt": structural_coverage_receipt,
+                "limitations": list(structural_limitations),
+            }
+        )
     hits = list(hits_by_chunk.values())
     hit_blocks: set[str] = set()
     hit_tables: set[str] = set()
@@ -314,14 +429,18 @@ def preview_targeted_scope(conn: Any, *, document_id: str, objective_text: str) 
             unit_count_by_node[node_id] = unit_count_by_node.get(node_id, 0) + 1
     suggestions: list[dict[str, Any]] = []
     full_directory: list[dict[str, Any]] = []
-    for node in structure.get("nodes") or []:
+    for node in structure_nodes:
         node_id = str(node.get("structure_node_id") or "")
         parent_ids = {
             str((block_by_id.get(str(block_id)) or {}).get("parent_page_block_id") or "")
             for block_id in node.get("structural_block_ids") or []
         }
         table_ids = node_tables.get(node_id) or set()
-        matched = bool(parent_ids.intersection(hit_blocks) or table_ids.intersection(hit_tables))
+        matched = bool(
+            exhaustive_requested
+            or parent_ids.intersection(hit_blocks)
+            or table_ids.intersection(hit_tables)
+        )
         untrusted = sorted(
             table_id for table_id in table_ids if statuses.get(table_id) not in TRUSTED_TABLE_STATUS
         )
@@ -369,6 +488,11 @@ def preview_targeted_scope(conn: Any, *, document_id: str, objective_text: str) 
         for row in suggestions
         if not row["blocked"]
     )
+    blocked_suggestions = [
+        row["structure_node_id"] for row in suggestions if row["blocked"]
+    ]
+    if exhaustive_requested and blocked_suggestions:
+        structural_limitations.append("targeted_scope_contains_blocked_nodes")
     return {
         **source,
         "objective_text": objective,
@@ -383,7 +507,20 @@ def preview_targeted_scope(conn: Any, *, document_id: str, objective_text: str) 
             "query_count": len(retrieval_runs),
             "queries": retrieval_runs,
             "unique_hit_count": len(hits),
+            "coverage_receipt": structural_coverage_receipt,
+            "limitations": list(dict.fromkeys(structural_limitations)),
+            "blocked_structure_node_ids": blocked_suggestions,
         },
+        "scope_resolution_status": (
+            "complete"
+            if exhaustive_requested
+            and structural_coverage_receipt
+            and structural_coverage_receipt.get("complete")
+            and not blocked_suggestions
+            else "partial"
+            if suggestions
+            else "needs_clarification"
+        ),
         "estimated_unit_count": suggested_unit_count,
         "maximum_model_calls": 2 * suggested_unit_count,
     }

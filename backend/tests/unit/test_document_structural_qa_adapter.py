@@ -10,7 +10,9 @@ from unittest.mock import patch
 from app.services.document_structural_qa_adapter import (
     fail_closed_if_prose_used_structure,
     resolve_structural_question,
+    resolve_structural_question_v3,
     validate_structural_source,
+    wrap_structural_answer_result,
 )
 from app.services.document_structure_contract import apply_table_matrix_contract, validate_figure_graph
 
@@ -212,6 +214,97 @@ def _loaded(ir: dict) -> dict:
 class DocumentStructuralQaAdapterTests(unittest.TestCase):
     context = {"source_document_id": "doc-1", "parse_run_id": "run-1", "document_id": "view-1"}
 
+    @staticmethod
+    def _receipt_scope(ir_hash: str = "sha256:ir") -> dict:
+        return {
+            "source_document_id": "doc-1",
+            "parse_run_id": "run-1",
+            "document_ir_hash": ir_hash,
+            "structure_annotation_id": "annotation-1",
+            "annotation_hash": "sha256:annotation",
+            "projection_id": "projection-1",
+        }
+
+    @patch("app.services.document_structural_qa_adapter.load_retrieval_projection")
+    @patch("app.services.document_structural_qa_adapter.load_structure_annotation")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    @patch("app.services.document_structural_qa_adapter.fetch_one")
+    def test_v3_section_entry_uses_exact_active_artifact_scope(
+        self,
+        fetch_active,
+        load_ir,
+        load_annotation,
+        load_projection,
+    ) -> None:
+        from backend.tests.unit.test_document_rag_vnext_builders import (
+            _annotation,
+            _document_ir,
+            _projection,
+        )
+
+        ir = _document_ir()
+        annotation = _annotation(ir)
+        projection = _projection(ir, annotation)
+        fetch_active.return_value = {
+            "source_document_id": "doc-1",
+            "parse_run_id": "prun-1",
+            "projection_id": projection["projection_id"],
+            "document_ir_hash": ir["ir_hash"],
+            "structure_annotation_id": annotation["annotation_id"],
+            "projection_hash": projection["projection_hash"],
+            "projection_artifact_path": "/verified/projection.json",
+            "annotation_hash": annotation["annotation_hash"],
+            "annotation_artifact_path": "/verified/annotation.json",
+        }
+        load_ir.return_value = {"source_document_id": "doc-1", "document_ir": ir}
+        load_annotation.return_value = annotation
+        load_projection.return_value = projection
+
+        answer = resolve_structural_question_v3(
+            object(),
+            {"source_document_id": "doc-1", "parse_run_id": "prun-1"},
+            "请列出适应症章节的全部内容",
+        )
+
+        self.assertEqual(answer["answer_status"], "answered")
+        self.assertTrue(answer["complete"])
+        self.assertEqual(
+            answer["structural_receipt"]["projection_id"],
+            projection["projection_id"],
+        )
+        self.assertEqual(answer["structural_receipt"]["receipt_mode"], "exhaustive")
+        self.assertIn("全部原文片段", answer["answer_text"])
+        list_answer = resolve_structural_question_v3(
+            object(),
+            {"source_document_id": "doc-1", "parse_run_id": "prun-1"},
+            "适应症有哪些条目？",
+        )
+        self.assertEqual(list_answer["answer_status"], "answered")
+        self.assertTrue(list_answer["complete"])
+        self.assertEqual(list_answer["structural_receipt"]["traversal_kind"], "list")
+        self.assertEqual(len(list_answer["raw_block_matches"]), 2)
+        sql = " ".join(str(fetch_active.call_args.args[1]).split())
+        self.assertIn("p.status='active'", sql)
+        self.assertIn("a.status='verified'", sql)
+        self.assertEqual(fetch_active.call_args.args[2], ("doc-1", "prun-1"))
+        source = answer["raw_block_matches"][0]
+        reopened = validate_structural_source(
+            object(),
+            source=source,
+            document_contexts=[
+                {"source_document_id": "doc-1", "parse_run_id": "prun-1"}
+            ],
+        )
+        self.assertEqual(reopened["source_text"], source["evidence_text"])
+        with self.assertRaisesRegex(ValueError, "document_source_identity_mismatch"):
+            validate_structural_source(
+                object(),
+                source={**source, "projection_id": "projection-tampered"},
+                document_contexts=[
+                    {"source_document_id": "doc-1", "parse_run_id": "prun-1"}
+                ],
+            )
+
     @patch("app.services.document_structural_qa_adapter.load_document_ir")
     def test_generic_next_step_question_without_matching_node_returns_to_prose(self, load_ir) -> None:
         load_ir.return_value = _loaded(_flow_ir())
@@ -299,6 +392,57 @@ class DocumentStructuralQaAdapterTests(unittest.TestCase):
         self.assertEqual(result["answer_status"], "answered")
         self.assertIn("奥美拉唑", result["answer_text"])
         self.assertNotIn("兰索拉唑", result["answer_text"])
+
+        wrapped = wrap_structural_answer_result(
+            result,
+            exact_document_scope=self._receipt_scope(),
+        )
+        self.assertEqual(wrapped["contract_version"], "document_structural_result/v1")
+        self.assertTrue(wrapped["complete"])
+        self.assertEqual(wrapped["receipt"]["receipt_mode"], "exhaustive")
+        self.assertEqual(len(wrapped["receipt"]["expected_unit_ids"]), 2)
+        self.assertEqual(len(wrapped["receipt"]["empty_observed_unit_ids"]), 1)
+        self.assertEqual(len(wrapped["records"]), 2)
+
+    @patch("app.services.document_structural_qa_adapter._load_active_structural_artifacts")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_v3_table_entry_publishes_unified_exhaustive_result(
+        self,
+        load_ir,
+        load_active,
+    ) -> None:
+        load_ir.return_value = _loaded(_table_ir())
+        load_active.return_value = (
+            {"exact_document_scope": self._receipt_scope()},
+            None,
+        )
+        answer = resolve_structural_question_v3(
+            object(),
+            self.context,
+            "表1-1中NSAIDs相关性溃疡列哪些药物有明确标示？",
+        )
+        self.assertEqual(answer["answer_status"], "answered")
+        self.assertEqual(
+            answer["structural_result"]["contract_version"],
+            "document_structural_result/v1",
+        )
+        self.assertTrue(answer["structural_result"]["complete"])
+        self.assertEqual(answer["structural_receipt"]["traversal_kind"], "table")
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_ordinary_table_lookup_receipt_is_replayable_but_not_complete(self, load_ir) -> None:
+        load_ir.return_value = _loaded(_table_ir())
+        answer = resolve_structural_question(
+            object(), self.context, "表1-1中奥美拉唑对GERD是什么？"
+        )
+        wrapped = wrap_structural_answer_result(
+            answer,
+            exact_document_scope=self._receipt_scope(),
+        )
+        self.assertFalse(wrapped["complete"])
+        self.assertEqual(wrapped["status"], "returned")
+        self.assertEqual(wrapped["receipt"]["receipt_mode"], "lookup")
+        self.assertFalse(wrapped["receipt"]["expected_set_enumerated"])
 
     @patch("app.services.document_structural_qa_adapter.load_document_ir")
     def test_top_left_axis_header_is_not_executed_as_a_data_column(self, load_ir) -> None:
@@ -450,6 +594,48 @@ class DocumentStructuralQaAdapterTests(unittest.TestCase):
         self.assertEqual(result["answer_status"], "answered")
         self.assertIn("阳性 → 客观检查", result["answer_text"])
         self.assertEqual(result["raw_block_matches"][0]["edge_id"], "e1")
+        wrapped = wrap_structural_answer_result(
+            result,
+            exact_document_scope=self._receipt_scope(),
+        )
+        self.assertTrue(wrapped["complete"])
+        self.assertEqual(wrapped["kind"], "flow")
+        self.assertEqual(
+            wrapped["receipt"]["predicate"]["operation"],
+            "accepted_graph_outgoing_edges",
+        )
+
+    @patch("app.services.document_structural_qa_adapter._load_active_structural_artifacts")
+    @patch("app.services.document_structural_qa_adapter.fetch_all")
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_v3_flow_entry_publishes_unified_accepted_graph_result(
+        self,
+        load_ir,
+        fetch_reviews,
+        load_active,
+    ) -> None:
+        ir = _flow_ir()
+        load_ir.return_value = _loaded(ir)
+        fetch_reviews.return_value = [{
+            "review_id": "review-1",
+            "figure_id": "fig-1",
+            "graph_hash": ir["figures"][0]["graph_hash"],
+            "decision": "accepted",
+            "reviewer_user_id": "admin-1",
+            "reviewed_at": "2026-08-14T00:00:00Z",
+        }]
+        load_active.return_value = (
+            {"exact_document_scope": self._receipt_scope()},
+            None,
+        )
+        answer = resolve_structural_question_v3(
+            object(),
+            self.context,
+            "流程图中量表评估下一步走哪个分支？",
+        )
+        self.assertEqual(answer["answer_status"], "answered")
+        self.assertTrue(answer["structural_result"]["complete"])
+        self.assertEqual(answer["structural_receipt"]["traversal_kind"], "flow")
 
     @patch("app.services.document_structural_qa_adapter.fetch_all")
     @patch("app.services.document_structural_qa_adapter.load_document_ir")

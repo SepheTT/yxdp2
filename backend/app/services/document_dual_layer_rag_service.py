@@ -15,9 +15,14 @@ from app.core.database import fetch_all
 from app.llm.embedding import embed_texts_with_status
 from app.llm.client import get_llm_client
 from app.llm.model_router import resolve_task_model
-from app.retrieval.pg_qdrant_stack import search_document_source_hybrid, search_kb_hybrid
 from app.retrieval.reranker import rerank
 from app.services.document_distillation_skill_projection_service import projection_asset_id
+from app.services.document_retrieval_gateway import (
+    AuthorizationContext,
+    RequestedScope,
+    RetrievedContextBundle,
+    search as search_documents,
+)
 from app.services.knowledge_item_service import (
     analyze_source_grounding_text,
     build_approved_source_grounding_candidates,
@@ -755,18 +760,63 @@ def _loads(value: Any, fallback: Any) -> Any:
 
 
 def _candidate_id(prefix: str, value: Any) -> str:
-    digest = hashlib.sha256(f"{prefix}:{value}".encode("utf-8")).hexdigest()[:32]
+    identity = (
+        value
+        if isinstance(value, str)
+        else json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        )
+    )
+    digest = hashlib.sha256(f"{prefix}:{identity}".encode("utf-8")).hexdigest()[:32]
     return f"rag_{prefix}_{digest}"
 
 
 def _normalize_hit(hit: dict[str, Any], *, tier: EvidenceTier) -> dict[str, Any]:
     chunk_id = str(hit.get("chunk_id") or hit.get("source_chunk_id") or "").strip()
     prefix = "approved" if tier == "approved_knowledge" else "source"
+    exact_evidence_scope = (
+        dict(hit.get("exact_evidence_scope") or {})
+        if isinstance(hit.get("exact_evidence_scope"), dict)
+        else {}
+    )
+    child_identity = (
+        dict(hit.get("child_identity") or {})
+        if isinstance(hit.get("child_identity"), dict)
+        else {}
+    )
+    source_identity = (
+        dict(hit.get("source_identity") or {})
+        if isinstance(hit.get("source_identity"), dict)
+        else {}
+    )
+    if isinstance(source_identity.get("exact_evidence_scope"), dict):
+        source_identity["exact_evidence_scope"] = dict(
+            source_identity["exact_evidence_scope"]
+        )
+    # A child id alone is not a retrieval identity: deterministic child ids can
+    # survive a projection replacement.  Keep the gateway's exact lifecycle
+    # scope in the model-facing candidate id so one support can only select the
+    # precise child that the authorized request retrieved.
+    candidate_identity: Any = chunk_id or json.dumps(hit, sort_keys=True, default=str)
+    if chunk_id and exact_evidence_scope:
+        candidate_identity = {
+            "child_id": chunk_id,
+            "exact_evidence_scope": exact_evidence_scope,
+        }
     return {
-        "candidate_id": _candidate_id(prefix, chunk_id or json.dumps(hit, sort_keys=True, default=str)),
+        "candidate_id": _candidate_id(prefix, candidate_identity),
         "evidence_tier": tier,
         "review_status": "approved" if tier == "approved_knowledge" else "source_only",
         "chunk_id": chunk_id,
+        "child_id": hit.get("child_id") or chunk_id,
+        "child_identity": child_identity,
+        "source_identity": source_identity,
+        "exact_evidence_scope": exact_evidence_scope,
+        "retrieval_tier": hit.get("retrieval_tier"),
         "source_scope": hit.get("source_scope"),
         "source_chunk_id": hit.get("source_chunk_id") or chunk_id,
         "ref_id": hit.get("ref_id"),
@@ -778,13 +828,22 @@ def _normalize_hit(hit: dict[str, Any], *, tier: EvidenceTier) -> dict[str, Any]
         "collection_id": hit.get("collection_id"),
         "item_id": hit.get("item_id"),
         "run_id": hit.get("run_id"),
+        "parse_run_id": hit.get("parse_run_id") or hit.get("run_id"),
+        "projection_id": hit.get("projection_id"),
+        "semantic_parent_id": hit.get("semantic_parent_id"),
+        "child_order_in_parent": hit.get("child_order_in_parent"),
+        "source_unit_id": hit.get("source_unit_id"),
+        "evidence_text_hash": hit.get("evidence_text_hash"),
         "file_id": hit.get("file_id"),
         "page_no": hit.get("page_no"),
         "paragraph_id": hit.get("paragraph_id"),
         "source_type": hit.get("source_type") or (
             "table" if str(hit.get("paragraph_id") or "").startswith("table:") else "paragraph"
         ),
-        "text": str(hit.get("text") or hit.get("chunk_text") or "").strip()[:1600],
+        # Candidate records are host-side evidence snapshots.  The model sees
+        # only bounded extractive spans below, so preserve the gateway text
+        # byte-for-byte here instead of breaking its evidence_text_hash.
+        "text": str(hit.get("text") or hit.get("chunk_text") or ""),
         "source_refs": list(hit.get("source_refs") or []),
         "retrieval_scores": {
             "lexical": float(hit.get("_lexical_score") or 0.0),
@@ -793,6 +852,8 @@ def _normalize_hit(hit: dict[str, Any], *, tier: EvidenceTier) -> dict[str, Any]
             "hybrid": float(hit.get("retrieval_score") or 0.0),
         },
         "retrieval_mode": hit.get("_retrieval_mode"),
+        "exact_clause_anchor": bool(hit.get("exact_clause_anchor")),
+        "matched_clause_reference": hit.get("matched_clause_reference"),
     }
 
 
@@ -894,6 +955,58 @@ def _dedupe_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]
     return output
 
 
+def _gateway_kb_candidates(
+    conn: Any,
+    *,
+    query: str,
+    scope: dict[str, Any],
+    authorization_context: AuthorizationContext | None,
+    candidate_budget: int,
+    context_token_budget: int = 3200,
+    deadline_monotonic: float | None = None,
+    query_vector: list[float] | None = None,
+    query_embedding_status: str | None = None,
+    semantic_enabled: bool = True,
+) -> tuple[list[dict[str, Any]], RetrievedContextBundle | None]:
+    doc_ids = list(
+        dict.fromkeys(
+            str(value)
+            for value in [
+                *(scope.get("ordinary_kb_doc_ids") or []),
+                *(scope.get("distilled_kb_doc_ids") or []),
+            ]
+            if str(value or "").strip()
+        )
+    )
+    source_run_ids = list(
+        dict.fromkeys(
+            str(value).strip()
+            for value in (scope.get("document_source_run_ids") or [])
+            if str(value or "").strip()
+        )
+    )
+    if not doc_ids and not source_run_ids:
+        return [], None
+    if authorization_context is None:
+        raise ValueError("document_retrieval_authorization_required")
+    bundle = search_documents(
+        conn,
+        query=query,
+        authorization_context=authorization_context,
+        requested_scope=RequestedScope(
+            requested_doc_ids=tuple(doc_ids),
+            document_source_run_ids=tuple(source_run_ids),
+        ),
+        candidate_budget=candidate_budget,
+        context_token_budget=context_token_budget,
+        deadline_monotonic=deadline_monotonic,
+        query_vector=query_vector,
+        query_embedding_status=query_embedding_status,
+        semantic_enabled=semantic_enabled,
+    )
+    return list(bundle.candidates), bundle
+
+
 def retrieve_dual_layer_candidates(
     conn: Any,
     *,
@@ -902,43 +1015,37 @@ def retrieve_dual_layer_candidates(
     collection_id: str = "",
     top_k: int = 12,
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
+    authorization_context: AuthorizationContext | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     ordinary_ids = list(scope.get("ordinary_kb_doc_ids") or [])
-    ordinary_pairs = [
-        (str(pair[0]), str(pair[1]))
-        for pair in scope.get("ordinary_kb_doc_pairs") or []
-        if isinstance(pair, (list, tuple)) and len(pair) == 2 and str(pair[0]) and str(pair[1])
-    ]
     distilled_ids = list(scope.get("distilled_kb_doc_ids") or [])
     source_run_ids = list(scope.get("document_source_run_ids") or [])
-    legacy_collection_ids = list(scope.get("legacy_collection_ids") or [])
     candidate_limit = max(top_k, 12)
 
-    ordinary_hits = search_kb_hybrid(
+    kb_hits, gateway_bundle = _gateway_kb_candidates(
+        conn,
         query=query,
-        doc_ids=ordinary_ids,
-        doc_run_pairs=ordinary_pairs or None,
-        top_k=candidate_limit,
-        conn=conn,
-    ) if ordinary_ids else []
-    approved_hits = search_kb_hybrid(
-        query=query,
-        doc_ids=distilled_ids,
-        top_k=candidate_limit,
-        conn=conn,
-    ) if distilled_ids else []
-    if not approved_hits and collection_id:
-        legacy_collection_ids.insert(0, collection_id)
-    for legacy_collection_id in dict.fromkeys(legacy_collection_ids):
-        approved_hits.extend(
-            _legacy_approved_candidates(conn, legacy_collection_id, query, candidate_limit)
-        )
-    source_hits, source_meta = search_document_source_hybrid(
-        run_ids=source_run_ids,
-        query=query,
-        top_k=candidate_limit,
-        conn=conn,
-    ) if source_run_ids else ([], {"retrieval_mode": "lexical_only", "semantic_ready": False})
+        scope=scope,
+        authorization_context=authorization_context,
+        candidate_budget=ANSWERABILITY_V2_SOURCE_CANDIDATE_POOL_LIMIT,
+    )
+    approved_hits = [
+        hit for hit in kb_hits
+        if str(hit.get("retrieval_tier") or "") in {"approved_derived", "seed"}
+    ]
+    source_hits = [
+        hit for hit in kb_hits
+        if str(hit.get("retrieval_tier") or "") == "document_source"
+    ]
+    ordinary_hits = [
+        hit for hit in kb_hits
+        if hit not in approved_hits and hit not in source_hits
+    ]
+    source_meta = (
+        ((gateway_bundle.trace.get("provider") or {}).get("document_source") or {})
+        if gateway_bundle
+        else {}
+    )
 
     candidates = [
         *(_normalize_hit(hit, tier="approved_knowledge") for hit in approved_hits),
@@ -977,6 +1084,30 @@ def retrieve_dual_layer_candidates(
         "retrieval_mode": retrieval_mode,
         "reranker_applied": reranker_applied,
         "source_embedding_status": source_meta.get("embedding_status"),
+        "retrieval_contract_version": (
+            gateway_bundle.trace.get("retrieval_contract_version") if gateway_bundle else None
+        ),
+        "authorization_scope_hash": (
+            gateway_bundle.trace.get("authorization_scope_hash") if gateway_bundle else None
+        ),
+        "retrieval_receipt": gateway_bundle.receipt if gateway_bundle else None,
+        "parent_context_count": (
+            len(gateway_bundle.parent_contexts) if gateway_bundle else 0
+        ),
+        "context_truncated": bool(
+            gateway_bundle.trace.get("context_truncated") if gateway_bundle else False
+        ),
+        "explicit_clause_references": (
+            list(gateway_bundle.trace.get("explicit_clause_references") or [])
+            if gateway_bundle
+            else []
+        ),
+        "explicit_clause_anchor_count": (
+            int(gateway_bundle.trace.get("explicit_clause_anchor_count") or 0)
+            if gateway_bundle
+            else 0
+        ),
+        "limitations": list(gateway_bundle.limitations) if gateway_bundle else [],
         "candidate_counts": {
             "approved": len(approved_hits),
             "ordinary_source": len(ordinary_hits),
@@ -1180,17 +1311,13 @@ def retrieve_dual_layer_candidates_v2(
     embedding_timeout_budget_seconds: float | None = None,
     retrieval_deadline_budget_seconds: float | None = None,
     semantic_enabled: bool = True,
+    context_token_budget: int = 3200,
+    authorization_context: AuthorizationContext | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
     retrieval_started = time.monotonic()
     ordinary_ids = list(scope.get("ordinary_kb_doc_ids") or [])
-    ordinary_pairs = [
-        (str(pair[0]), str(pair[1]))
-        for pair in scope.get("ordinary_kb_doc_pairs") or []
-        if isinstance(pair, (list, tuple)) and len(pair) == 2 and str(pair[0]) and str(pair[1])
-    ]
     distilled_ids = list(scope.get("distilled_kb_doc_ids") or [])
     source_run_ids = list(scope.get("document_source_run_ids") or [])
-    legacy_collection_ids = list(scope.get("legacy_collection_ids") or [])
     candidate_limit = ANSWERABILITY_V2_MODEL_CANDIDATE_LIMIT
     source_candidate_limit = ANSWERABILITY_V2_SOURCE_CANDIDATE_POOL_LIMIT
     settings = get_settings()
@@ -1203,9 +1330,12 @@ def retrieve_dual_layer_candidates_v2(
     )
     retrieval_deadline_seconds = min(
         configured_retrieval_deadline_seconds,
-        float(retrieval_deadline_budget_seconds),
-    ) if retrieval_deadline_budget_seconds is not None else (
-        configured_retrieval_deadline_seconds
+        ANSWERABILITY_V2_RETRIEVAL_DEADLINE_SECONDS,
+        *(
+            [float(retrieval_deadline_budget_seconds)]
+            if retrieval_deadline_budget_seconds is not None
+            else []
+        ),
     )
     configured_query_embedding_timeout_seconds = float(
         getattr(
@@ -1264,110 +1394,54 @@ def retrieve_dual_layer_candidates_v2(
 
     ordinary_started = time.monotonic()
     ordinary_timed_out = False
-    if ordinary_ids and not _deadline_exceeded():
-        ordinary_hits, ordinary_timed_out = _run_retrieval_adapter_with_deadline(
+    gateway_bundle: RetrievedContextBundle | None = None
+    if (ordinary_ids or distilled_ids or source_run_ids) and not _deadline_exceeded():
+        gateway_result, ordinary_timed_out = _run_retrieval_adapter_with_deadline(
             conn,
             deadline_monotonic=retrieval_deadline_monotonic,
-            call=lambda: search_kb_hybrid(
+            call=lambda: _gateway_kb_candidates(
+                conn,
                 query=query,
-                doc_ids=ordinary_ids,
-                doc_run_pairs=ordinary_pairs or None,
-                top_k=candidate_limit,
-                conn=conn,
-                candidate_postprocessor=_grounding_aware_hybrid_order,
-                candidate_pool_multiplier=10,
-                query_vector=shared_query_vector,
-                query_vector_is_authoritative=semantic_enabled,
-                query_embedding_status=shared_embedding_status,
+                scope=scope,
+                authorization_context=authorization_context,
+                candidate_budget=ANSWERABILITY_V2_SOURCE_CANDIDATE_POOL_LIMIT,
+                context_token_budget=context_token_budget,
                 deadline_monotonic=retrieval_deadline_monotonic,
+                query_vector=shared_query_vector,
+                query_embedding_status=shared_embedding_status,
                 semantic_enabled=semantic_enabled,
             ),
-            fallback=[],
+            fallback=([], None),
         )
+        kb_hits, gateway_bundle = gateway_result
+        approved_hits = [
+            hit for hit in kb_hits
+            if str(hit.get("retrieval_tier") or "") in {"approved_derived", "seed"}
+        ]
+        source_hits = [
+            hit for hit in kb_hits
+            if str(hit.get("retrieval_tier") or "") == "document_source"
+        ]
+        ordinary_hits = [
+            hit for hit in kb_hits
+            if hit not in approved_hits and hit not in source_hits
+        ]
     else:
         ordinary_hits = []
+        approved_hits = []
+        source_hits = []
     ordinary_ms = int((time.monotonic() - ordinary_started) * 1000)
     approved_started = time.monotonic()
-    approved_timed_out = False
-    if distilled_ids and not _deadline_exceeded():
-        approved_hits, approved_timed_out = _run_retrieval_adapter_with_deadline(
-            conn,
-            deadline_monotonic=retrieval_deadline_monotonic,
-            call=lambda: search_kb_hybrid(
-                query=query,
-                doc_ids=distilled_ids,
-                top_k=candidate_limit,
-                conn=conn,
-                candidate_postprocessor=_grounding_aware_hybrid_order,
-                candidate_pool_multiplier=10,
-                query_vector=shared_query_vector,
-                query_vector_is_authoritative=semantic_enabled,
-                query_embedding_status=shared_embedding_status,
-                deadline_monotonic=retrieval_deadline_monotonic,
-                semantic_enabled=semantic_enabled,
-            ),
-            fallback=[],
-        )
-    else:
-        approved_hits = []
-    if not approved_hits and collection_id and not _deadline_exceeded():
-        legacy_collection_ids.insert(0, collection_id)
-    for legacy_collection_id in dict.fromkeys(legacy_collection_ids):
-        if _deadline_exceeded():
-            break
-        legacy_hits, legacy_timed_out = _run_retrieval_adapter_with_deadline(
-            conn,
-            deadline_monotonic=retrieval_deadline_monotonic,
-            call=lambda legacy_collection_id=legacy_collection_id: (
-                _legacy_approved_candidates(
-                    conn,
-                    legacy_collection_id,
-                    query,
-                    candidate_limit,
-                )
-            ),
-            fallback=[],
-        )
-        approved_hits.extend(legacy_hits)
-        approved_timed_out = approved_timed_out or legacy_timed_out
+    approved_timed_out = ordinary_timed_out
     approved_hits = approved_hits[:candidate_limit]
     approved_ms = int((time.monotonic() - approved_started) * 1000)
-    source_started = time.monotonic()
-    source_timed_out = False
-    if source_run_ids and not _deadline_exceeded():
-        (
-            source_result,
-            source_timed_out,
-        ) = _run_retrieval_adapter_with_deadline(
-            conn,
-            deadline_monotonic=retrieval_deadline_monotonic,
-            call=lambda: search_document_source_hybrid(
-                run_ids=source_run_ids,
-                query=query,
-                top_k=source_candidate_limit,
-                conn=conn,
-                query_vector=shared_query_vector,
-                query_vector_is_authoritative=semantic_enabled,
-                query_embedding_status=shared_embedding_status,
-                deadline_monotonic=retrieval_deadline_monotonic,
-                semantic_enabled=semantic_enabled,
-            ),
-            fallback=(
-                [],
-                {
-                    "retrieval_mode": "lexical_only",
-                    "semantic_ready": False,
-                    "embedding_status": "retrieval_deadline_exceeded",
-                },
-            ),
-        )
-        source_hits, source_meta = source_result
-    else:
-        source_hits, source_meta = (
-            [],
-            {"retrieval_mode": "lexical_only", "semantic_ready": False},
-        )
-    source_ms = int((time.monotonic() - source_started) * 1000)
+    source_meta = (
+        ((gateway_bundle.trace.get("provider") or {}).get("document_source") or {})
+        if gateway_bundle
+        else {}
+    )
+    source_timed_out = ordinary_timed_out
+    source_ms = 0
     retrieval_deadline_exceeded = bool(
         _deadline_exceeded()
         or ordinary_timed_out
@@ -1449,6 +1523,38 @@ def retrieve_dual_layer_candidates_v2(
         "retrieval_deadline_exceeded": retrieval_deadline_exceeded,
         "semantic_degraded": semantic_degraded,
         "semantic_degradation_reason": semantic_degradation_reason,
+        "retrieval_contract_version": (
+            gateway_bundle.trace.get("retrieval_contract_version") if gateway_bundle else None
+        ),
+        "authorization_scope_hash": (
+            gateway_bundle.trace.get("authorization_scope_hash") if gateway_bundle else None
+        ),
+        "retrieval_receipt": gateway_bundle.receipt if gateway_bundle else None,
+        "parent_context_count": (
+            len(gateway_bundle.parent_contexts) if gateway_bundle else 0
+        ),
+        "context_truncated": bool(
+            gateway_bundle.trace.get("context_truncated") if gateway_bundle else False
+        ),
+        # Private orchestration input. ``run_dual_layer_rag_v2`` removes it
+        # before returning public retrieval metadata and passes it to the LLM
+        # only as context-only text; exact supports remain child candidates.
+        "_parent_contexts": (
+            [dict(item) for item in gateway_bundle.parent_contexts]
+            if gateway_bundle
+            else []
+        ),
+        "explicit_clause_references": (
+            list(gateway_bundle.trace.get("explicit_clause_references") or [])
+            if gateway_bundle
+            else []
+        ),
+        "explicit_clause_anchor_count": (
+            int(gateway_bundle.trace.get("explicit_clause_anchor_count") or 0)
+            if gateway_bundle
+            else 0
+        ),
+        "limitations": list(gateway_bundle.limitations) if gateway_bundle else [],
         "adapter_timings_ms": {
             "query_embedding": query_embedding_ms,
             "approved_knowledge": approved_ms,
@@ -2101,6 +2207,7 @@ def run_dual_layer_rag_v2(
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
     answerability_call: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_v2_call,
     general_run_id: str | None = None,
+    authorization_context: AuthorizationContext | None = None,
 ) -> dict[str, Any]:
     primary_query = str(question or "").strip() or str(retrieval_query or "").strip()
     supplemental_query = str(retrieval_query or "").strip()
@@ -2121,7 +2228,9 @@ def run_dual_layer_rag_v2(
         scope=scope,
         collection_id=collection_id,
         top_k=max(12, int(top_k)),
+        authorization_context=authorization_context,
     )
+    parent_contexts = list(retrieval_meta.pop("_parent_contexts", []) or [])
     primary_strong_candidates = _v2_strong_extractive_candidates(
         primary_query,
         fast_candidates,
@@ -2129,12 +2238,15 @@ def run_dual_layer_rag_v2(
     )
     supplemental_meta: dict[str, Any] = {}
     supplemental_used = False
-    total_retrieval_budget_seconds = float(
-        getattr(
-            get_settings(),
-            "default_agent_kb_retrieval_deadline_seconds",
-            ANSWERABILITY_V2_RETRIEVAL_DEADLINE_SECONDS,
-        )
+    total_retrieval_budget_seconds = min(
+        float(
+            getattr(
+                get_settings(),
+                "default_agent_kb_retrieval_deadline_seconds",
+                ANSWERABILITY_V2_RETRIEVAL_DEADLINE_SECONDS,
+            )
+        ),
+        ANSWERABILITY_V2_RETRIEVAL_DEADLINE_SECONDS,
     )
     remaining_retrieval_budget_seconds = max(
         0.0,
@@ -2160,6 +2272,8 @@ def run_dual_layer_rag_v2(
                 embedding_timeout_budget_seconds=remaining_retrieval_budget_seconds,
                 retrieval_deadline_budget_seconds=remaining_retrieval_budget_seconds,
                 semantic_enabled=False,
+                context_token_budget=0,
+                authorization_context=authorization_context,
             )
         )
         supplemental_strong_candidates = _v2_strong_extractive_candidates(
@@ -2240,6 +2354,7 @@ def run_dual_layer_rag_v2(
         question_units=question_unit_records,
         context_extra={
             "retrieval_path": "fast",
+            "parent_contexts": parent_contexts,
             **({"general_run_id": general_run_id} if general_run_id else {}),
         },
     )
@@ -2257,6 +2372,7 @@ def run_dual_layer_rag_v2(
     deep_question_units = question_unit_records
     deep_context_extra: dict[str, Any] = {
         "retrieval_path": "deep",
+        "parent_contexts": parent_contexts,
         **({"general_run_id": general_run_id} if general_run_id else {}),
     }
     if fast_answerability == "partial":
@@ -2411,6 +2527,7 @@ def run_dual_layer_rag(
     v2_answerability_call: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_v2_call,
     use_v2: bool | None = None,
     general_run_id: str | None = None,
+    authorization_context: AuthorizationContext | None = None,
 ) -> dict[str, Any]:
     if use_v2 is None:
         use_v2 = bool(
@@ -2427,6 +2544,7 @@ def run_dual_layer_rag(
             rerank_fn=rerank_fn,
             answerability_call=v2_answerability_call,
             general_run_id=general_run_id,
+            authorization_context=authorization_context,
         )
     candidates, retrieval_meta = retrieve_dual_layer_candidates(
         conn,
@@ -2435,6 +2553,7 @@ def run_dual_layer_rag(
         collection_id=collection_id,
         top_k=top_k,
         rerank_fn=rerank_fn,
+        authorization_context=authorization_context,
     )
     decision, model_meta = assess_answerability(
         question=question,

@@ -405,6 +405,26 @@ SEED_REFERENCE_DOC_ID = "seed-case-platform-reference-kb"
 SEED_REFERENCE_CHUNK_ID = "seed-case-platform-reference-kb::chunk-1"
 SEED_PPI_REFERENCE_DOC_ID = "seed-ppi-prescription-review-reference-kb"
 SEED_PPI_REFERENCE_CHUNK_ID = "seed-ppi-prescription-review-reference-kb::chunk-1"
+SEED_REFERENCE_LIFECYCLE_IDENTITY = "case-platform-reference/schema-v1"
+SEED_PPI_REFERENCE_LIFECYCLE_IDENTITY = "ppi-prescription-review-reference/schema-v1"
+SEED_REFERENCE_TEXT = (
+    "样板参考依据：用药分析需结合当前用药、适应证、禁忌证、剂量、疗程和检验结果综合判断；"
+    "用药教育需结合诊断、当前用药、不良反应和复诊监测要点生成可审阅材料；"
+    "病历质控需检查主诉、现病史、过敏史和关键文书完整性，并明确需人工复核项。"
+)
+SEED_PPI_REFERENCE_TEXT = (
+    "PPI 表格批量规则筛查参考依据：质子泵抑制剂 PPI 与 P-CAB 同属抑酸用药复核场景；"
+    "奥美拉唑、艾司奥美拉唑、埃索美拉唑、泮托拉唑、兰索拉唑、雷贝拉唑等药品名称用于重复用药维度匹配；"
+    "氯吡格雷、华法林、地高辛与 PPI 同用时进入相互作用维度复核；"
+    "剂量、频次、给药途径、疗程、适应证、胃食管反流、消化性溃疡、幽门螺杆菌、上消化道出血、应激性溃疡预防用于事实完整性复核；"
+    "高龄、儿童、妊娠、哺乳、肝功能不全、肾功能不全用于特殊人群和器官功能维度复核。"
+)
+SEED_REFERENCE_LIFECYCLE_HASH = "sha256:" + hashlib.sha256(
+    SEED_REFERENCE_TEXT.encode("utf-8")
+).hexdigest()
+SEED_PPI_REFERENCE_LIFECYCLE_HASH = "sha256:" + hashlib.sha256(
+    SEED_PPI_REFERENCE_TEXT.encode("utf-8")
+).hexdigest()
 PPI_RULE_KB_DOC_KEYS = {
     "ppi_guideline_general": SEED_PPI_REFERENCE_DOC_ID,
     "ppi_guideline_special_population": SEED_PPI_REFERENCE_DOC_ID,
@@ -1470,8 +1490,10 @@ def _ensure_seed_reference_kb(
               upload_status, parse_status, index_status,
               total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
               visibility_scope, owner_user_id, source_channel, is_searchable,
-              parse_strategy, status_updated_at, kb_tier, department_id
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s)
+              parse_strategy, status_updated_at, kb_tier, department_id,
+              retrieval_tier,lifecycle_identity,lifecycle_hash
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s,
+              'seed',%s,%s)
             """,
             (
                 SEED_REFERENCE_DOC_ID,
@@ -1493,6 +1515,8 @@ def _ensure_seed_reference_kb(
                 "seed",
                 "system",
                 None,
+                SEED_REFERENCE_LIFECYCLE_IDENTITY,
+                SEED_REFERENCE_LIFECYCLE_HASH,
             ),
         )
     else:
@@ -1514,10 +1538,19 @@ def _ensure_seed_reference_kb(
                 source_channel = 'seed',
                 is_searchable = TRUE,
                 parse_strategy = 'seed',
-                kb_tier = 'system'
+                kb_tier = 'system',
+                retrieval_tier = 'seed',
+                lifecycle_identity = %s,
+                lifecycle_hash = %s
             WHERE doc_id = %s
             """,
-            ("Case 平台样板参考依据", "guideline", SEED_REFERENCE_DOC_ID),
+            (
+                "Case 平台样板参考依据",
+                "guideline",
+                SEED_REFERENCE_LIFECYCLE_IDENTITY,
+                SEED_REFERENCE_LIFECYCLE_HASH,
+                SEED_REFERENCE_DOC_ID,
+            ),
         )
 
     for skill_id in skill_ids:
@@ -1564,10 +1597,29 @@ def _ensure_seed_reference_kb(
         return
 
     table_name = get_retrieval_chunks_table()
-    chunk_text = (
-        "样板参考依据：用药分析需结合当前用药、适应证、禁忌证、剂量、疗程和检验结果综合判断；"
-        "用药教育需结合诊断、当前用药、不良反应和复诊监测要点生成可审阅材料；"
-        "病历质控需检查主诉、现病史、过敏史和关键文书完整性，并明确需人工复核项。"
+    chunk_text = SEED_REFERENCE_TEXT
+    execute(
+        conn,
+        """INSERT INTO kb_chunks(
+               kb_chunk_id,doc_id,chunk_order,page_no,paragraph_id,chunk_text,created_at,
+               evidence_text,evidence_text_hash,retrieval_tier,lifecycle_identity,lifecycle_hash
+             ) VALUES(%s,%s,0,1,'seed-p1',%s,%s,%s,%s,'seed',%s,%s)
+             ON CONFLICT(kb_chunk_id) DO UPDATE SET
+               doc_id=EXCLUDED.doc_id,chunk_order=EXCLUDED.chunk_order,page_no=EXCLUDED.page_no,
+               paragraph_id=EXCLUDED.paragraph_id,chunk_text=EXCLUDED.chunk_text,
+               evidence_text=EXCLUDED.evidence_text,evidence_text_hash=EXCLUDED.evidence_text_hash,
+               retrieval_tier=EXCLUDED.retrieval_tier,lifecycle_identity=EXCLUDED.lifecycle_identity,
+               lifecycle_hash=EXCLUDED.lifecycle_hash""",
+        (
+            SEED_REFERENCE_CHUNK_ID,
+            SEED_REFERENCE_DOC_ID,
+            chunk_text,
+            now,
+            chunk_text,
+            SEED_REFERENCE_LIFECYCLE_HASH,
+            SEED_REFERENCE_LIFECYCLE_IDENTITY,
+            SEED_REFERENCE_LIFECYCLE_HASH,
+        ),
     )
     execute(
         conn,
@@ -1575,11 +1627,13 @@ def _ensure_seed_reference_kb(
         INSERT INTO {table_name}(
           chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
           page_no, paragraph_id, chunk_text, chunk_tsv, created_at, updated_at,
-          visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable
+          visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable,
+          evidence_text,evidence_text_hash,retrieval_tier,lifecycle_identity,lifecycle_hash
         ) VALUES (
           %s, %s, %s, %s, %s, %s, %s, %s,
           %s, %s, %s, to_tsvector('simple', %s), NOW(), NOW(),
-          %s, %s, %s, %s, %s, %s
+          %s, %s, %s, %s, %s, %s,
+          %s,%s,'seed',%s,%s
         )
         ON CONFLICT (chunk_id) DO UPDATE SET
           source_scope = EXCLUDED.source_scope,
@@ -1594,6 +1648,11 @@ def _ensure_seed_reference_kb(
           owner_user_id = EXCLUDED.owner_user_id,
           lifecycle_status = EXCLUDED.lifecycle_status,
           is_searchable = EXCLUDED.is_searchable,
+          evidence_text = EXCLUDED.evidence_text,
+          evidence_text_hash = EXCLUDED.evidence_text_hash,
+          retrieval_tier = EXCLUDED.retrieval_tier,
+          lifecycle_identity = EXCLUDED.lifecycle_identity,
+          lifecycle_hash = EXCLUDED.lifecycle_hash,
           updated_at = NOW()
         """,
         (
@@ -1615,7 +1674,33 @@ def _ensure_seed_reference_kb(
             None,
             "active",
             True,
+            chunk_text,
+            SEED_REFERENCE_LIFECYCLE_HASH,
+            SEED_REFERENCE_LIFECYCLE_IDENTITY,
+            SEED_REFERENCE_LIFECYCLE_HASH,
         ),
+    )
+    from app.retrieval.vector_qdrant import upsert_semantic_chunks
+
+    upsert_semantic_chunks(
+        [{
+            "chunk_id": SEED_REFERENCE_CHUNK_ID,
+            "source_scope": "kb",
+            "doc_id": SEED_REFERENCE_DOC_ID,
+            "doc_title": "Case 平台样板参考依据",
+            "doc_version": "v1",
+            "page_no": 1,
+            "paragraph_id": "seed-p1",
+            "text": chunk_text,
+            "evidence_text": chunk_text,
+            "evidence_text_hash": SEED_REFERENCE_LIFECYCLE_HASH,
+            "retrieval_tier": "seed",
+            "lifecycle_identity": SEED_REFERENCE_LIFECYCLE_IDENTITY,
+            "lifecycle_hash": SEED_REFERENCE_LIFECYCLE_HASH,
+            "lifecycle_status": "active",
+            "is_searchable": True,
+        }],
+        raise_on_error=False,
     )
 
 
@@ -1636,8 +1721,10 @@ def _ensure_seed_ppi_reference_kb(
               upload_status, parse_status, index_status,
               total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
               visibility_scope, owner_user_id, source_channel, is_searchable,
-              parse_strategy, status_updated_at, kb_tier, department_id
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s)
+              parse_strategy, status_updated_at, kb_tier, department_id,
+              retrieval_tier,lifecycle_identity,lifecycle_hash
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s,
+              'seed',%s,%s)
             """,
             (
                 SEED_PPI_REFERENCE_DOC_ID,
@@ -1659,6 +1746,8 @@ def _ensure_seed_ppi_reference_kb(
                 "seed",
                 "system",
                 None,
+                SEED_PPI_REFERENCE_LIFECYCLE_IDENTITY,
+                SEED_PPI_REFERENCE_LIFECYCLE_HASH,
             ),
         )
     else:
@@ -1680,10 +1769,19 @@ def _ensure_seed_ppi_reference_kb(
                 source_channel = 'seed',
                 is_searchable = TRUE,
                 parse_strategy = 'seed',
-                kb_tier = 'system'
+                kb_tier = 'system',
+                retrieval_tier = 'seed',
+                lifecycle_identity = %s,
+                lifecycle_hash = %s
             WHERE doc_id = %s
             """,
-            ("PPI 表格批量规则筛查参考依据", "guideline", SEED_PPI_REFERENCE_DOC_ID),
+            (
+                "PPI 表格批量规则筛查参考依据",
+                "guideline",
+                SEED_PPI_REFERENCE_LIFECYCLE_IDENTITY,
+                SEED_PPI_REFERENCE_LIFECYCLE_HASH,
+                SEED_PPI_REFERENCE_DOC_ID,
+            ),
         )
 
     for skill_id in skill_ids:
@@ -1730,12 +1828,29 @@ def _ensure_seed_ppi_reference_kb(
         return
 
     table_name = get_retrieval_chunks_table()
-    chunk_text = (
-        "PPI 表格批量规则筛查参考依据：质子泵抑制剂 PPI 与 P-CAB 同属抑酸用药复核场景；"
-        "奥美拉唑、艾司奥美拉唑、埃索美拉唑、泮托拉唑、兰索拉唑、雷贝拉唑等药品名称用于重复用药维度匹配；"
-        "氯吡格雷、华法林、地高辛与 PPI 同用时进入相互作用维度复核；"
-        "剂量、频次、给药途径、疗程、适应证、胃食管反流、消化性溃疡、幽门螺杆菌、上消化道出血、应激性溃疡预防用于事实完整性复核；"
-        "高龄、儿童、妊娠、哺乳、肝功能不全、肾功能不全用于特殊人群和器官功能维度复核。"
+    chunk_text = SEED_PPI_REFERENCE_TEXT
+    execute(
+        conn,
+        """INSERT INTO kb_chunks(
+               kb_chunk_id,doc_id,chunk_order,page_no,paragraph_id,chunk_text,created_at,
+               evidence_text,evidence_text_hash,retrieval_tier,lifecycle_identity,lifecycle_hash
+             ) VALUES(%s,%s,0,1,'ppi-seed-p1',%s,%s,%s,%s,'seed',%s,%s)
+             ON CONFLICT(kb_chunk_id) DO UPDATE SET
+               doc_id=EXCLUDED.doc_id,chunk_order=EXCLUDED.chunk_order,page_no=EXCLUDED.page_no,
+               paragraph_id=EXCLUDED.paragraph_id,chunk_text=EXCLUDED.chunk_text,
+               evidence_text=EXCLUDED.evidence_text,evidence_text_hash=EXCLUDED.evidence_text_hash,
+               retrieval_tier=EXCLUDED.retrieval_tier,lifecycle_identity=EXCLUDED.lifecycle_identity,
+               lifecycle_hash=EXCLUDED.lifecycle_hash""",
+        (
+            SEED_PPI_REFERENCE_CHUNK_ID,
+            SEED_PPI_REFERENCE_DOC_ID,
+            chunk_text,
+            now,
+            chunk_text,
+            SEED_PPI_REFERENCE_LIFECYCLE_HASH,
+            SEED_PPI_REFERENCE_LIFECYCLE_IDENTITY,
+            SEED_PPI_REFERENCE_LIFECYCLE_HASH,
+        ),
     )
     execute(
         conn,
@@ -1743,11 +1858,13 @@ def _ensure_seed_ppi_reference_kb(
         INSERT INTO {table_name}(
           chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
           page_no, paragraph_id, chunk_text, chunk_tsv, created_at, updated_at,
-          visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable
+          visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable,
+          evidence_text,evidence_text_hash,retrieval_tier,lifecycle_identity,lifecycle_hash
         ) VALUES (
           %s, %s, %s, %s, %s, %s, %s, %s,
           %s, %s, %s, to_tsvector('simple', %s), NOW(), NOW(),
-          %s, %s, %s, %s, %s, %s
+          %s, %s, %s, %s, %s, %s,
+          %s,%s,'seed',%s,%s
         )
         ON CONFLICT (chunk_id) DO UPDATE SET
           source_scope = EXCLUDED.source_scope,
@@ -1762,6 +1879,11 @@ def _ensure_seed_ppi_reference_kb(
           owner_user_id = EXCLUDED.owner_user_id,
           lifecycle_status = EXCLUDED.lifecycle_status,
           is_searchable = EXCLUDED.is_searchable,
+          evidence_text = EXCLUDED.evidence_text,
+          evidence_text_hash = EXCLUDED.evidence_text_hash,
+          retrieval_tier = EXCLUDED.retrieval_tier,
+          lifecycle_identity = EXCLUDED.lifecycle_identity,
+          lifecycle_hash = EXCLUDED.lifecycle_hash,
           updated_at = NOW()
         """,
         (
@@ -1783,7 +1905,33 @@ def _ensure_seed_ppi_reference_kb(
             None,
             "active",
             True,
+            chunk_text,
+            SEED_PPI_REFERENCE_LIFECYCLE_HASH,
+            SEED_PPI_REFERENCE_LIFECYCLE_IDENTITY,
+            SEED_PPI_REFERENCE_LIFECYCLE_HASH,
         ),
+    )
+    from app.retrieval.vector_qdrant import upsert_semantic_chunks
+
+    upsert_semantic_chunks(
+        [{
+            "chunk_id": SEED_PPI_REFERENCE_CHUNK_ID,
+            "source_scope": "kb",
+            "doc_id": SEED_PPI_REFERENCE_DOC_ID,
+            "doc_title": "PPI 表格批量规则筛查参考依据",
+            "doc_version": "v1",
+            "page_no": 1,
+            "paragraph_id": "ppi-seed-p1",
+            "text": chunk_text,
+            "evidence_text": chunk_text,
+            "evidence_text_hash": SEED_PPI_REFERENCE_LIFECYCLE_HASH,
+            "retrieval_tier": "seed",
+            "lifecycle_identity": SEED_PPI_REFERENCE_LIFECYCLE_IDENTITY,
+            "lifecycle_hash": SEED_PPI_REFERENCE_LIFECYCLE_HASH,
+            "lifecycle_status": "active",
+            "is_searchable": True,
+        }],
+        raise_on_error=False,
     )
 
 

@@ -7,6 +7,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from pydantic import ValidationError
 
@@ -15,6 +16,7 @@ from app.services.document_grounded_chat_service import (
     build_multi_document_grounded_answer,
     create_remediation_case,
     load_document_answer_source,
+    _require_direct_document_access,
     search_run_structural_blocks,
 )
 from app.skills_runtime.structured_asset_provenance import quote_hash
@@ -25,6 +27,28 @@ from app.services.knowledge_item_service import (
 )
 from app.api.v1 import chat as chat_api
 from app.api.v1 import document_distillation as document_distillation_api
+
+
+_TEST_ACTOR_USER_ID = "user-1"
+_TEST_SESSION_ID = "session-1"
+
+
+def _trusted_chat_conn():
+    """Connection stub whose persisted session belongs to the trusted actor."""
+
+    class _Cursor:
+        def fetchall(self):
+            return []
+
+        def fetchone(self):
+            return {"user_id": _TEST_ACTOR_USER_ID}
+
+    class _Conn:
+        def execute(self, query, params=None):
+            del query, params
+            return _Cursor()
+
+    return _Conn()
 
 
 def _no_canonical_conn():
@@ -40,7 +64,7 @@ def _no_canonical_conn():
             return []
 
         def fetchone(self):
-            return None
+            return {"user_id": _TEST_ACTOR_USER_ID}
 
     class _Conn:
         def execute(self, query, params=None):
@@ -52,6 +76,11 @@ def _no_canonical_conn():
 class DocumentGroundedChatServiceTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
+        self.direct_access_patcher = patch(
+            "app.services.document_grounded_chat_service._require_direct_document_access"
+        )
+        self.direct_access = self.direct_access_patcher.start()
+        self.addCleanup(self.direct_access_patcher.stop)
         self.run_dir = Path(self.tmp.name)
         (self.run_dir / "scope_contract.json").write_text(
             json.dumps({"selected_structure_node_ids": ["node-1"]}), encoding="utf-8"
@@ -279,7 +308,14 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
             return_value={"answer_status": "answered", "answerability": "direct", "answer_text": "妊娠期应监测血药浓度。", "evidence_tier": "approved_knowledge", "selected_candidates": [approved], "retrieval_mode": "hybrid", "reranker_applied": True},
         ), patch("app.services.document_grounded_chat_service.ensure_document_source_index", return_value={"retrieval_mode": "unavailable"}):
-            answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "妊娠期如何监测", self.run_dir)
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "妊娠期如何监测",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
         self.assertEqual(answer["answer_status"], "answered")
         self.assertEqual(answer["knowledge_citations"][0]["review_status"], "approved")
         self.assertIn("妊娠期应监测血药浓度", answer["answer_markdown"])
@@ -291,7 +327,14 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
             return_value={"answer_status": "possible_distillation_gap", "answerability": "direct", "answer_text": "妊娠期应监测血药浓度。", "evidence_tier": "source_document", "selected_candidates": [source], "retrieval_mode": "hybrid", "reranker_applied": True},
         ), patch("app.services.document_grounded_chat_service.ensure_document_source_index", return_value={"retrieval_mode": "hybrid"}):
-            answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "妊娠期血药浓度", self.run_dir)
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "妊娠期血药浓度",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
         self.assertEqual(answer["answer_status"], "possible_distillation_gap")
         self.assertFalse(answer["knowledge_citations"])
         self.assertEqual(answer["raw_block_matches"][0]["block_id"], "block-1")
@@ -328,7 +371,14 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
             return_value={"answer_status": "answered", "answerability": "direct", "answer_text": "妊娠期应监测血药浓度。", "evidence_tier": "approved_knowledge", "selected_candidates": [selected], "retrieval_mode": "hybrid", "reranker_applied": True},
         ), patch("app.services.document_grounded_chat_service.ensure_document_source_index", return_value={"retrieval_mode": "unavailable"}):
-            answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "妊娠期如何监测", self.run_dir)
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "妊娠期如何监测",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
         ref = answer["knowledge_citations"][0]["source_refs"][0]
         self.assertRegex(ref["source_key"], r"^approved_[0-9a-f]{32}$")
         legacy_answer = json.loads(json.dumps(answer, ensure_ascii=False))
@@ -366,7 +416,14 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
             return_value={"answer_status": "possible_distillation_gap", "answerability": "direct", "answer_text": block_text, "evidence_tier": "source_document", "selected_candidates": [source], "retrieval_mode": "hybrid", "reranker_applied": True},
         ), patch("app.services.document_grounded_chat_service.ensure_document_source_index", return_value={"retrieval_mode": "hybrid"}):
-            answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "妊娠期血药浓度", self.run_dir)
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "妊娠期血药浓度",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
         source_key = answer["raw_block_matches"][0]["source_key"]
         packet["blocks"][0]["text"] = block_text + "篡改"
         (self.run_dir / "structural_packet.json").write_text(json.dumps(packet, ensure_ascii=False), encoding="utf-8")
@@ -389,7 +446,14 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
             return_value={"answer_status": "not_found_in_document", "answerability": "none", "answer_text": "", "evidence_tier": "none", "selected_candidates": [], "retrieval_mode": "hybrid", "reranker_applied": True},
         ), patch("app.services.document_grounded_chat_service.ensure_document_source_index", return_value={"retrieval_mode": "unavailable"}):
-            answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "肿瘤化疗方案", self.run_dir)
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "肿瘤化疗方案",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
         self.assertEqual(answer["answer_status"], "not_found_in_document")
         self.assertIs(answer["absence_proven"], False)
         self.assertEqual(answer["answer_interpretation"], "selected_evidence_only")
@@ -410,10 +474,12 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             },
         ):
             answer = build_document_grounded_answer(
-                object(),
+                _trusted_chat_conn(),
                 {"collection_id": "c1"},
                 "颅内曲霉菌病相关的诊断内容",
                 self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
             )
 
         self.assertEqual(answer["answer_status"], "evidence_validation_failed")
@@ -454,6 +520,9 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service._workbench_run_dir",
             side_effect=[Path("/tmp/run-a"), Path("/tmp/run-b")],
         ), patch(
+            "app.services.document_retrieval_gateway.authorize_document_source_index_runs",
+            return_value=("run-a", "run-b"),
+        ), patch(
             "app.services.document_grounded_chat_service.ensure_document_source_index",
             return_value={"retrieval_mode": "hybrid"},
         ), patch(
@@ -468,7 +537,13 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 "reranker_applied": True,
             },
         ) as rag:
-            answer = build_multi_document_grounded_answer(_no_canonical_conn(), context, "同一问题")
+            answer = build_multi_document_grounded_answer(
+                _no_canonical_conn(),
+                context,
+                "同一问题",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
         self.assertEqual("answered", answer["answer_status"])
         self.assertEqual("两份文档共同支持该结论。", answer["answer_markdown"])
         self.assertEqual("item-a", answer["knowledge_citations"][0]["item_id"])
@@ -477,6 +552,65 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         scope = rag.call_args.kwargs["scope"]
         self.assertEqual(["kb-a", "kb-b"], scope["distilled_kb_doc_ids"])
         self.assertEqual(["run-a", "run-b"], scope["document_source_run_ids"])
+
+    def test_multi_document_revoked_legacy_acl_stops_before_all_index_side_effects(
+        self,
+    ) -> None:
+        context = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [
+                {
+                    "document_id": "doc-revoked",
+                    "run_id": "legacy-run-revoked",
+                    "kb_doc_id": "kb-revoked",
+                    "collection_id": "collection-revoked",
+                }
+            ],
+        }
+        with patch(
+            "app.services.document_retrieval_gateway.resolve_retrieval_scope",
+            return_value=SimpleNamespace(document_source_scopes=()),
+        ) as resolve_scope, patch(
+            "app.services.document_grounded_chat_service._workbench_run_dir",
+        ) as workbench, patch(
+            "app.services.document_grounded_chat_service.ensure_document_source_index",
+        ) as ensure, patch(
+            "pathlib.Path.read_text",
+        ) as artifact_reader, patch(
+            "app.services.document_distillation_ir_service.build_document_ir",
+        ) as ir_builder, patch(
+            "app.services.document_source_retrieval_service.replace_retrieval_chunks_by_run",
+        ) as pg_writer, patch(
+            "app.services.document_source_retrieval_service.delete_qdrant_by_run",
+        ) as qdrant_delete, patch(
+            "app.services.document_source_retrieval_service.upsert_document_source_semantic_chunks",
+        ) as qdrant_upsert, patch(
+            "app.retrieval.vector_qdrant.embed_texts_with_status",
+        ) as embedding, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+        ) as rag:
+            with self.assertRaisesRegex(
+                ValueError,
+                "document_source_index_authorization_required",
+            ):
+                build_multi_document_grounded_answer(
+                    _trusted_chat_conn(),
+                    context,
+                    "问题",
+                    actor_user_id=_TEST_ACTOR_USER_ID,
+                    session_id=_TEST_SESSION_ID,
+                )
+
+        resolve_scope.assert_called_once()
+        workbench.assert_not_called()
+        ensure.assert_not_called()
+        artifact_reader.assert_not_called()
+        ir_builder.assert_not_called()
+        embedding.assert_not_called()
+        pg_writer.assert_not_called()
+        qdrant_delete.assert_not_called()
+        qdrant_upsert.assert_not_called()
+        rag.assert_not_called()
 
     def test_single_document_structural_adapter_short_circuits_prose_rag(self) -> None:
         structural = {
@@ -488,11 +622,274 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         }
         context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
         with patch(
-            "app.services.document_grounded_chat_service.resolve_structural_question",
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
             return_value=structural,
         ), patch("app.services.document_grounded_chat_service.run_dual_layer_rag") as rag:
-            answer = build_document_grounded_answer(object(), context, "表格中该单元格是什么？")
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                context,
+                "表格中该单元格是什么？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
         self.assertIs(structural, answer)
+        self.direct_access.assert_called_once()
+        rag.assert_not_called()
+
+    def test_structural_direct_source_denial_stops_before_resolver(self) -> None:
+        self.direct_access.side_effect = ValueError(
+            "document_retrieval_authorization_required"
+        )
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3"
+        ) as resolver:
+            with self.assertRaisesRegex(
+                ValueError, "document_retrieval_authorization_required"
+            ):
+                build_document_grounded_answer(
+                    _trusted_chat_conn(),
+                    {"source_document_id": "doc-private", "parse_run_id": "parse-1"},
+                    "请列出【诊断】章节的全部内容",
+                    actor_user_id=_TEST_ACTOR_USER_ID,
+                    session_id=_TEST_SESSION_ID,
+                )
+        resolver.assert_not_called()
+
+    def test_nonstructural_visual_rescue_denial_stops_before_all_source_readers(self) -> None:
+        self.direct_access.side_effect = ValueError(
+            "document_retrieval_authorization_required"
+        )
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3"
+        ) as resolver, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag"
+        ) as rag, patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question"
+        ) as visual:
+            with self.assertRaisesRegex(
+                ValueError, "document_retrieval_authorization_required"
+            ):
+                build_document_grounded_answer(
+                    _trusted_chat_conn(),
+                    {"source_document_id": "doc-private", "parse_run_id": "parse-1"},
+                    "推荐强度分级方法是什么？",
+                    actor_user_id=_TEST_ACTOR_USER_ID,
+                    session_id=_TEST_SESSION_ID,
+                )
+
+        resolver.assert_not_called()
+        rag.assert_not_called()
+        visual.assert_not_called()
+
+    def test_direct_source_acl_requires_readable_active_pair(self) -> None:
+        authorization = SimpleNamespace(kind="user_chat")
+        resolved = SimpleNamespace(
+            canonical_scopes=(
+                SimpleNamespace(
+                    doc_id="doc-1",
+                    active_parse_run_id="parse-active",
+                    active_projection_id="projection-active",
+                ),
+            ),
+            approved_derived_scopes=(),
+            seed_scopes=(),
+            document_source_scopes=(),
+        )
+        with patch(
+            "app.services.document_retrieval_gateway.resolve_retrieval_scope",
+            return_value=resolved,
+        ):
+            _require_direct_document_access(
+                object(),
+                authorization_context=authorization,
+                requested_doc_ids=["doc-1"],
+                requested_source_run_ids=[],
+                pinned_doc_pairs=[("doc-1", "parse-active")],
+            )
+            with self.assertRaisesRegex(
+                ValueError, "document_retrieval_authorization_required"
+            ):
+                _require_direct_document_access(
+                    object(),
+                    authorization_context=authorization,
+                    requested_doc_ids=["doc-1"],
+                    requested_source_run_ids=[],
+                    pinned_doc_pairs=[("doc-1", "parse-superseded")],
+                )
+
+    def test_single_document_section_exhaustive_runs_real_v3_production_entry(self) -> None:
+        from app.services.document_structural_qa_guard import (
+            assert_structural_completeness_language as real_completeness_guard,
+        )
+        from app.services.document_structural_receipt_service import (
+            validate_structural_receipt,
+        )
+        from backend.tests.unit.test_document_rag_vnext_builders import (
+            _annotation,
+            _document_ir,
+            _projection,
+        )
+
+        ir = _document_ir()
+        annotation = _annotation(ir)
+        projection = _projection(ir, annotation)
+        exact_scope = {
+            "source_document_id": "doc-1",
+            "parse_run_id": "prun-1",
+            "document_ir_hash": ir["ir_hash"],
+            "structure_annotation_id": annotation["annotation_id"],
+            "annotation_hash": annotation["annotation_hash"],
+            "projection_id": projection["projection_id"],
+        }
+        active_artifacts = {
+            "document_ir": ir,
+            "structure_annotation": annotation,
+            "retrieval_projection": projection,
+            "exact_document_scope": exact_scope,
+        }
+        context = {"source_document_id": "doc-1", "parse_run_id": "prun-1"}
+        conn = _trusted_chat_conn()
+
+        with patch(
+            "app.services.document_structural_qa_adapter._load_active_structural_artifacts",
+            return_value=(active_artifacts, None),
+        ) as load_active, patch(
+            "app.services.document_structural_qa_adapter.assert_structural_completeness_language",
+            wraps=real_completeness_guard,
+        ) as resolver_guard, patch(
+            "app.services.document_grounded_chat_service.assert_structural_completeness_language",
+            wraps=real_completeness_guard,
+        ) as publication_guard, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag"
+        ) as rag:
+            answer = build_document_grounded_answer(
+                conn,
+                context,
+                "请列出适应症章节的全部内容",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        self.assertEqual(answer["answer_status"], "answered")
+        self.assertTrue(answer["complete"])
+        self.assertIn("全部原文片段", answer["answer_text"])
+        receipt = answer["structural_receipt"]
+        validate_structural_receipt(receipt)
+        self.assertEqual(receipt["exact_document_scope"], exact_scope)
+        self.assertEqual(receipt["receipt_mode"], "exhaustive")
+        self.assertEqual(receipt["traversal_kind"], "section")
+        self.assertEqual(
+            answer["structural_result"]["receipt"]["receipt_hash"],
+            receipt["receipt_hash"],
+        )
+        self.assertTrue(answer["raw_block_matches"])
+        for source in answer["raw_block_matches"]:
+            for key, value in exact_scope.items():
+                self.assertEqual(source[key], value)
+            self.assertEqual(source["quote_text"], source["evidence_text"])
+        load_active.assert_called_once_with(conn, context)
+        resolver_guard.assert_called_once()
+        publication_guard.assert_called_once()
+        rag.assert_not_called()
+
+        tampered_projection = {
+            **projection,
+            "chunks": [
+                {**projection["chunks"][0], "evidence_text": "tampered"},
+                *projection["chunks"][1:],
+            ],
+        }
+        with patch(
+            "app.services.document_structural_qa_adapter._load_active_structural_artifacts",
+            return_value=(
+                {**active_artifacts, "retrieval_projection": tampered_projection},
+                None,
+            ),
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag"
+        ) as tampered_rag:
+            blocked = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                context,
+                "请列出适应症章节的全部内容",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+        self.assertEqual(
+            blocked["missing_information"],
+            "structural_artifact_verification_failed",
+        )
+        self.assertFalse(blocked["structural_result"]["complete"])
+        tampered_rag.assert_not_called()
+
+    def test_single_document_complete_structural_answer_requires_and_accepts_receipt(self) -> None:
+        from app.services.document_structural_receipt_service import (
+            issue_structural_receipt,
+            structural_result,
+        )
+
+        receipt = issue_structural_receipt(
+            kind="section",
+            exact_document_scope={
+                "source_document_id": "doc-1",
+                "parse_run_id": "parse-1",
+                "document_ir_hash": "sha256:ir",
+                "structure_annotation_id": "annotation-1",
+                "annotation_hash": "sha256:annotation",
+                "projection_id": "projection-1",
+            },
+            anchor_identity={"structure_node_id": "section-1"},
+            expected_unit_ids=[],
+            returned_unit_ids=[],
+        )
+        result = structural_result(receipt=receipt, records=[])
+        structural = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "以上为全部内容。",
+            "answer_markdown": "以上为全部内容。",
+            "raw_block_matches": [],
+            "structural_result": result,
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
+            return_value=structural,
+        ), patch("app.services.document_grounded_chat_service.run_dual_layer_rag") as rag:
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                "请列出该章节的全部内容",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+        self.assertIs(answer, structural)
+        rag.assert_not_called()
+
+    def test_single_document_completeness_language_without_receipt_is_blocked(self) -> None:
+        structural = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "仅有这些。",
+            "answer_markdown": "仅有这些。",
+            "raw_block_matches": [],
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
+            return_value=structural,
+        ), patch("app.services.document_grounded_chat_service.run_dual_layer_rag") as rag:
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                "请列出该章节的全部内容",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+        self.assertEqual(
+            answer["missing_information"],
+            "structural_completeness_receipt_required",
+        )
         rag.assert_not_called()
 
     def test_flow_question_reads_original_page_before_graph_execution(self) -> None:
@@ -508,14 +905,16 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
             return_value=visual,
         ) as visual_call, patch(
-            "app.services.document_grounded_chat_service.resolve_structural_question"
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3"
         ) as structural, patch(
             "app.services.document_grounded_chat_service.run_dual_layer_rag"
         ) as rag:
             answer = build_document_grounded_answer(
-                object(),
+                _trusted_chat_conn(),
                 context,
                 "咽喉反流相关症状患者就诊后，诊疗流程的第一步是什么？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
             )
         self.assertIs(visual, answer)
         self.assertEqual("flow", visual_call.call_args.kwargs["kind"])
@@ -535,15 +934,17 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
             return_value=None,
         ) as visual_call, patch(
-            "app.services.document_grounded_chat_service.resolve_structural_question",
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
             return_value=structural,
         ) as structural_call, patch(
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
         ) as rag:
             answer = build_document_grounded_answer(
-                object(),
+                _trusted_chat_conn(),
                 context,
                 "诊疗流程的第一步是什么？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
         )
 
         self.assertIs(structural, answer)
@@ -567,7 +968,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         }
         context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
         with patch(
-            "app.services.document_grounded_chat_service.resolve_structural_question",
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
             return_value=structural,
         ), patch(
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
@@ -576,9 +977,11 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.run_dual_layer_rag"
         ) as rag:
             answer = build_document_grounded_answer(
-                object(),
+                _trusted_chat_conn(),
                 context,
                 "表2中奥美拉唑对应的适应证是什么？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
             )
         self.assertIs(visual, answer)
         self.assertEqual("table", visual_call.call_args.kwargs["kind"])
@@ -600,7 +1003,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         }
         context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
         with patch(
-            "app.services.document_grounded_chat_service.resolve_structural_question",
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
             return_value=structural,
         ), patch(
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
@@ -609,9 +1012,11 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service.run_dual_layer_rag"
         ) as rag:
             answer = build_document_grounded_answer(
-                object(),
+                _trusted_chat_conn(),
                 context,
                 "进一步进行24小时MII-pH监测后，结果正常和异常分别如何处理？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
             )
         self.assertIs(visual, answer)
         self.assertEqual("flow", visual_call.call_args.kwargs["kind"])
@@ -634,23 +1039,25 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         }
         context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
         with patch(
-            "app.services.document_grounded_chat_service.resolve_structural_question",
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
             return_value=structural,
         ), patch(
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
             return_value=visual,
         ) as visual_call:
             answer = build_document_grounded_answer(
-                object(),
+                _trusted_chat_conn(),
                 context,
                 "RSI 大于13分和/或 RFS 大于7分时，下一步是什么？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
             )
         self.assertIs(visual, answer)
         self.assertEqual("flow", visual_call.call_args.kwargs["kind"])
 
     def test_generic_next_step_does_not_force_an_unrelated_visual_page(self) -> None:
         with patch(
-            "app.services.document_grounded_chat_service.resolve_structural_question",
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
             return_value=None,
         ), patch(
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
@@ -667,9 +1074,11 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             },
         ):
             build_document_grounded_answer(
-                object(),
+                _trusted_chat_conn(),
                 {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
                 "这个患者下一步应该怎么处理？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
             )
         self.assertEqual(2, visual_call.call_count)
         self.assertEqual(
@@ -689,7 +1098,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "raw_block_matches": [{"source_key": "visual-1"}],
         }
         with patch(
-            "app.services.document_grounded_chat_service.resolve_structural_question",
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
             return_value=None,
         ), patch(
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
@@ -706,9 +1115,11 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             },
         ):
             answer = build_document_grounded_answer(
-                object(),
+                _trusted_chat_conn(),
                 {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
                 "当患者 RSI＞20分时，下一步应进行什么检查？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
             )
 
         self.assertIs(visual, answer)
@@ -717,7 +1128,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
 
     def test_rag_contract_failure_does_not_trigger_visual_fallback(self) -> None:
         with patch(
-            "app.services.document_grounded_chat_service.resolve_structural_question",
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
             return_value=None,
         ), patch(
             "app.services.document_grounded_chat_service.resolve_visual_page_question",
@@ -732,9 +1143,11 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             },
         ):
             answer = build_document_grounded_answer(
-                object(),
+                _trusted_chat_conn(),
                 {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
                 "当患者 RSI＞20分时，下一步应进行什么检查？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
             )
 
         visual_call.assert_not_called()
@@ -750,7 +1163,7 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "source_type": "table_row",
         }
         with patch(
-            "app.services.document_grounded_chat_service.resolve_structural_question",
+            "app.services.document_grounded_chat_service.resolve_structural_question_v3",
             return_value=None,
         ), patch(
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
@@ -760,7 +1173,13 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 "retrieval_mode": "hybrid", "reranker_applied": True,
             },
         ):
-            answer = build_document_grounded_answer(object(), {"collection_id": "c1"}, "奥美拉唑用于GERD吗？")
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"collection_id": "c1"},
+                "奥美拉唑用于GERD吗？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
         self.assertEqual("structural_prose_fallback_blocked", answer["missing_information"])
         self.assertEqual([], answer["raw_block_matches"])
 
@@ -781,10 +1200,44 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 "reranker_applied": False,
             },
         ) as rag:
-            answer = build_multi_document_grounded_answer(object(), context, "比较两份文档表格中的GERD列")
+            answer = build_multi_document_grounded_answer(
+                _trusted_chat_conn(),
+                context,
+                "比较两份文档表格中的GERD列",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
         self.assertEqual("none", answer["answerability"])
         rag.assert_called_once()
         self.assertTrue(rag.call_args.kwargs["scope"]["exclude_raw_structural_candidates"])
+
+    def test_multi_document_section_exhaustive_is_explicitly_unsupported(self) -> None:
+        context = {
+            "context_type": "distilled_document_set_qa",
+            "documents": [
+                {"document_id": "doc-a", "source_document_id": "source-a", "parse_run_id": "parse-a"},
+                {"document_id": "doc-b", "source_document_id": "source-b", "parse_run_id": "parse-b"},
+            ],
+        }
+        for question in (
+            "请列出【诊断】章节的全部内容",
+            "请列出两份文档表格中的所有项目",
+        ):
+            with self.subTest(question=question), patch(
+                "app.services.document_grounded_chat_service.run_dual_layer_rag"
+            ) as rag:
+                answer = build_multi_document_grounded_answer(
+                    _trusted_chat_conn(),
+                    context,
+                    question,
+                    actor_user_id=_TEST_ACTOR_USER_ID,
+                    session_id=_TEST_SESSION_ID,
+                )
+            self.assertEqual(
+                answer["missing_information"],
+                "multi_document_exhaustive_unsupported",
+            )
+            rag.assert_not_called()
 
     def test_rebuilt_document_answers_from_canonical_kb_not_document_source(self) -> None:
         """D10: once a document is rebuilt there is no second source index.
@@ -838,13 +1291,22 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
             "app.services.document_grounded_chat_service._workbench_run_dir",
             return_value=Path("/tmp/run-a"),
         ), patch(
+            "app.services.document_retrieval_gateway.authorize_document_source_index_runs",
+            return_value=("run-a",),
+        ), patch(
             "app.services.document_grounded_chat_service.ensure_document_source_index",
             return_value={"retrieval_mode": "lexical_only"},
         ), patch(
             "app.services.document_grounded_chat_service.run_dual_layer_rag",
             return_value={"answer_status": "not_found_in_document", "answerability": "none", "answer_text": "", "evidence_tier": "none", "selected_candidates": [], "retrieval_mode": "hybrid", "reranker_applied": True},
         ):
-            answer = build_multi_document_grounded_answer(_no_canonical_conn(), context, "未覆盖的问题")
+            answer = build_multi_document_grounded_answer(
+                _no_canonical_conn(),
+                context,
+                "未覆盖的问题",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
         self.assertEqual("not_found_in_selected_documents", answer["answer_status"])
         self.assertIs(answer["absence_proven"], False)
         self.assertEqual([], answer["knowledge_citations"])
@@ -944,6 +1406,7 @@ CANONICAL_CONTEXT = {
     "source_run_id": "distill-run-canonical",
     "parse_run_id": "parse-run-canonical",
     "source_document_id": "kbdoc-canonical",
+    "retrieval_projection_id": "projection-canonical",
 }
 APPROVED_CONTEXT = {
     "context_type": "distilled_document_validation",
@@ -985,18 +1448,55 @@ def _raw_candidate(**overrides: Any) -> dict[str, Any]:
 
 
 def _canonical_candidate(**overrides: Any) -> dict[str, Any]:
+    exact_scope = {
+        "doc_id": CANONICAL_CONTEXT["source_document_id"],
+        "active_parse_run_id": CANONICAL_CONTEXT["parse_run_id"],
+        "active_projection_id": CANONICAL_CONTEXT["retrieval_projection_id"],
+        "retrieval_tier": "canonical",
+    }
+    child_id = "kbchunk-1"
+    parent_id = "parent-1"
+    source_unit_id = "source-unit-1"
+    evidence_text_hash = (
+        "sha256:" + hashlib.sha256(RAW_TEXT.encode("utf-8")).hexdigest()
+    )
     candidate = {
         "candidate_id": "cand-canonical",
         "evidence_tier": "source_document",
         "source_bucket": "ordinary_kb",
+        "retrieval_tier": "canonical",
         "doc_id": CANONICAL_CONTEXT["source_document_id"],
-        "run_id": CANONICAL_CONTEXT["parse_run_id"],
-        "chunk_id": "kbchunk-1",
+        # Exact-clause gateway rows intentionally carry parse_run_id, not the
+        # legacy hit.run_id alias.  This mirrors the production candidate that
+        # exposed the document-view owner bug.
+        "run_id": None,
+        "parse_run_id": CANONICAL_CONTEXT["parse_run_id"],
+        "projection_id": CANONICAL_CONTEXT["retrieval_projection_id"],
+        "chunk_id": child_id,
+        "child_id": child_id,
+        "semantic_parent_id": parent_id,
+        "child_order_in_parent": 0,
+        "source_unit_id": source_unit_id,
+        "evidence_text_hash": evidence_text_hash,
         "doc_title": "已重建文档",
         "page_no": 2,
         "paragraph_id": "paragraph-1",
         "source_type": "paragraph",
         "text": RAW_TEXT,
+        "exact_evidence_scope": exact_scope,
+        "child_identity": {
+            "child_id": child_id,
+            "semantic_parent_id": parent_id,
+            "child_order_in_parent": 0,
+        },
+        "source_identity": {
+            "doc_id": CANONICAL_CONTEXT["source_document_id"],
+            "source_unit_id": source_unit_id,
+            "page_no": 2,
+            "paragraph_id": "paragraph-1",
+            "evidence_text_hash": evidence_text_hash,
+            "exact_evidence_scope": dict(exact_scope),
+        },
     }
     candidate.update(overrides)
     return candidate
@@ -1321,16 +1821,69 @@ class DocumentViewV2ProjectionTests(unittest.TestCase):
             canonical["raw_block_matches"][0]["document_id"],
             CANONICAL_CONTEXT["document_id"],
         )
-        self.assertEqual(canonical["raw_block_matches"][0]["source_bucket"], "ordinary_kb")
+        canonical_source = canonical["raw_block_matches"][0]
+        self.assertEqual(canonical_source["source_bucket"], "ordinary_kb")
+        self.assertEqual(
+            canonical_source["run_id"], CANONICAL_CONTEXT["parse_run_id"]
+        )
+        self.assertEqual(
+            canonical_source["projection_id"],
+            CANONICAL_CONTEXT["retrieval_projection_id"],
+        )
 
         drifted = self._project(
             _v2_result(
                 resolved=[_raw_claim(candidate_id="cand-canonical")],
-                candidates=[_canonical_candidate(run_id="superseded-parse-run")],
+                candidates=[
+                    _canonical_candidate(parse_run_id="superseded-parse-run")
+                ],
             ),
             [CANONICAL_CONTEXT],
         )
         self.assertEqual(drifted["answer_status"], "evidence_validation_failed")
+
+    def test_canonical_gateway_identity_tampering_is_rejected(self) -> None:
+        cases = {
+            "scope": _canonical_candidate(
+                exact_evidence_scope={
+                    **_canonical_candidate()["exact_evidence_scope"],
+                    "active_projection_id": "forged-projection",
+                }
+            ),
+            "nested_source_scope": _canonical_candidate(
+                source_identity={
+                    **_canonical_candidate()["source_identity"],
+                    "exact_evidence_scope": {
+                        **_canonical_candidate()["exact_evidence_scope"],
+                        "active_parse_run_id": "forged-parse",
+                    },
+                }
+            ),
+            "child": _canonical_candidate(
+                child_identity={
+                    **_canonical_candidate()["child_identity"],
+                    "child_id": "forged-child",
+                }
+            ),
+            "text": _canonical_candidate(text=RAW_TEXT + "篡改"),
+        }
+        for name, candidate in cases.items():
+            with self.subTest(name=name):
+                answer = self._project(
+                    _v2_result(
+                        resolved=[_raw_claim(candidate_id="cand-canonical")],
+                        candidates=[candidate],
+                    ),
+                    [CANONICAL_CONTEXT],
+                )
+                self.assertEqual(
+                    answer["answer_status"], "evidence_validation_failed"
+                )
+                self.assertEqual(
+                    answer["audit"]["validation_error_kind"],
+                    "document_view_source_owner_invalid",
+                )
+                self.assertEqual(answer["raw_block_matches"], [])
 
     def test_multi_document_groups_by_exact_owner_and_dedupes_sources(self) -> None:
         answer = self._project(
@@ -1514,7 +2067,12 @@ class DocumentViewV2SourceDetailTests(unittest.TestCase):
             self.canonical_answer,
             key,
             [CANONICAL_CONTEXT],
-            record={"text": RAW_TEXT, "page_no": 2, "paragraph_id": "paragraph-1"},
+            record={
+                "text": RAW_TEXT,
+                "page_no": 2,
+                "paragraph_id": "paragraph-1",
+                "projection_id": CANONICAL_CONTEXT["retrieval_projection_id"],
+            },
         )
         self.assertEqual(detail["source_text"], RAW_TEXT)
         with self.assertRaisesRegex(ValueError, "document_source_not_found"):
@@ -1760,9 +2318,9 @@ class _SchemaCheckedConnection:
         self._columns = columns
         self._stored_row = stored_row
         self.selected: list[list[str]] = []
+        self.selected_params: list[tuple[Any, ...]] = []
 
     def fetch_one(self, sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
-        del params
         select_list = re.search(r"SELECT\s+(.*?)\s+FROM", sql, re.DOTALL | re.IGNORECASE)
         if not select_list:
             raise AssertionError(f"unparsable SELECT: {sql}")
@@ -1771,11 +2329,13 @@ class _SchemaCheckedConnection:
         for item in select_list.group(1).split(","):
             item = item.strip()
             alias_match = re.match(r"^(\S+)\s+AS\s+(\S+)$", item, re.IGNORECASE)
-            column, output = (
+            qualified_column, qualified_output = (
                 (alias_match.group(1), alias_match.group(2))
                 if alias_match
                 else (item, item)
             )
+            column = qualified_column.rsplit(".", 1)[-1]
+            output = qualified_output.rsplit(".", 1)[-1]
             if column not in self._columns:
                 raise ValueError(
                     f'UndefinedColumn: column "{column}" does not exist'
@@ -1783,6 +2343,7 @@ class _SchemaCheckedConnection:
             chosen.append(column)
             row[output] = self._stored_row.get(column)
         self.selected.append(chosen)
+        self.selected_params.append(params)
         return row
 
 
@@ -1808,6 +2369,7 @@ class RetrievalChunkColumnContractTests(unittest.TestCase):
                 "chunk_id": "docsrc_1",
                 "doc_id": "kbdoc-canonical",
                 "run_id": "parse-run-canonical",
+                "projection_id": "projection-canonical",
                 "file_id": "file-source",
                 "page_no": 1,
                 "paragraph_id": "block:blk-1:window:0",
@@ -1849,6 +2411,7 @@ class RetrievalChunkColumnContractTests(unittest.TestCase):
                 object(),
                 doc_id="kbdoc-canonical",
                 run_id="parse-run-canonical",
+                projection_id="projection-canonical",
                 chunk_id="docsrc_1",
             )
 
@@ -1856,6 +2419,15 @@ class RetrievalChunkColumnContractTests(unittest.TestCase):
         self.assertEqual(record["text"], self.CHUNK_TEXT)
         self.assertIn("chunk_text", self.conn.selected[0])
         self.assertNotIn("text", self.conn.selected[0])
+        self.assertEqual(
+            self.conn.selected_params[0],
+            (
+                "kbdoc-canonical",
+                "parse-run-canonical",
+                "projection-canonical",
+                "docsrc_1",
+            ),
+        )
 
     def test_a_bare_text_projection_would_be_rejected_by_the_schema(self) -> None:
         # Pins the stub itself: it must reproduce the PostgreSQL failure that

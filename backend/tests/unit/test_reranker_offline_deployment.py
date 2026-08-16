@@ -31,18 +31,17 @@ class RerankerOfflineDeploymentTests(unittest.TestCase):
         self.assertIn('"FlagEmbedding==1.4.0"', pyproject)
         self.assertIn('"huggingface-hub>=0.23.0"', pyproject)
 
-    def test_backend_and_worker_images_prefetch_bge_model(self) -> None:
-        for dockerfile_path in ("backend/Dockerfile", "backend/Dockerfile.worker"):
-            dockerfile = _read(dockerfile_path)
-            with self.subTest(dockerfile=dockerfile_path):
-                self.assertIn("ARG RERANKER_MODEL_REPO=BAAI/bge-reranker-v2-m3", dockerfile)
-                self.assertIn('RERANKER_MODEL_REPO="$RERANKER_MODEL_REPO"', dockerfile)
-                self.assertIn('RERANKER_MODEL_LOCAL_PATH="$RERANKER_MODEL_LOCAL_PATH"', dockerfile)
-                self.assertIn("snapshot_download(repo_id=repo", dockerfile)
-                self.assertIn("COPY --from=deps /opt/medai /opt/medai", dockerfile)
-                self.assertIn("RERANKER_MODEL_NAME=/opt/medai/models/bge-reranker-v2-m3", dockerfile)
-                self.assertIn("RERANKER_USE_FP16=false", dockerfile)
-                self.assertIn("EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false", dockerfile)
+    def test_shared_backend_runtime_image_prefetches_bge_model(self) -> None:
+        dockerfile = _read("backend/Dockerfile")
+        self.assertIn("ARG RERANKER_MODEL_REPO=BAAI/bge-reranker-v2-m3", dockerfile)
+        self.assertIn('RERANKER_MODEL_REPO="$RERANKER_MODEL_REPO"', dockerfile)
+        self.assertIn('RERANKER_MODEL_LOCAL_PATH="$RERANKER_MODEL_LOCAL_PATH"', dockerfile)
+        self.assertIn("snapshot_download(repo_id=repo", dockerfile)
+        self.assertIn("COPY --from=deps /opt/medai /opt/medai", dockerfile)
+        self.assertIn("RERANKER_MODEL_NAME=/opt/medai/models/bge-reranker-v2-m3", dockerfile)
+        self.assertIn("RERANKER_USE_FP16=false", dockerfile)
+        self.assertIn("EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false", dockerfile)
+        self.assertFalse((REPO_ROOT / "backend/Dockerfile.worker").exists())
 
     def test_prod_compose_uses_baked_model_and_disables_llm_fallback(self) -> None:
         compose = _read("docker-compose.prod.yml")
@@ -72,7 +71,8 @@ class RerankerOfflineDeploymentTests(unittest.TestCase):
         build = _read("scripts/build.sh")
         self.assertIn("verify_reranker_image", build)
         self.assertIn("python -m app.cli.reranker_check --load-model", build)
-        self.assertIn('"medai-backend:$tag" "medai-worker:$tag"', build)
+        self.assertIn('docker run --rm "medai-backend:$tag"', build)
+        self.assertIn('docker tag "medai-backend:$tag" "medai-worker:$tag"', build)
         self.assertIn("prepare-reranker-offline-assets.sh install-reranker-offline-assets.sh", build)
 
         deploy = _read("scripts/deploy.sh")

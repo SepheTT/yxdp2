@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import difflib
 import hashlib
 import re
 import unicodedata
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any
 
 from app.services.document_distillation_scope import canonical_hash, canonical_json, sha256_uri
@@ -11,6 +13,10 @@ from app.services.document_structure_contract import CELL_PARSE_UNKNOWN, CELL_SO
 
 
 MINERU_STRUCTURED_SCHEMA_VERSION = "mineru_structured_content/v1"
+PDF_BBOX_TEXT_ALIGNMENT_VERSION = "pdf_bbox_text_alignment/v1"
+PDF_BBOX_TEXT_MIN_SIMILARITY = 1.0
+PDF_BBOX_TEXT_MIN_LENGTH_RATIO = 1.0
+PDF_BBOX_TEXT_MAX_LENGTH_RATIO = 1.0
 _HEADER_TYPES = {"header", "page_header"}
 _FOOTER_TYPES = {"footer", "page_footer", "page_number"}
 
@@ -26,6 +32,216 @@ def _normalize_text(value: Any) -> str:
 
 def _semantic_text_key(value: Any) -> str:
     return re.sub(r"\s+", "", _normalize_text(value)).casefold()
+
+
+def _alignment_text_key(value: Any) -> str:
+    """Retain source-bearing letters/numbers for PDF/OCR alignment."""
+    # MinerU serializes typographic wrappers such as ``\mathsf{pH}`` while
+    # the PDF text layer contains only ``pH``. The command name is markup, not
+    # source text; braces and citation punctuation disappear by category below.
+    without_latex_commands = re.sub(r"\\[A-Za-z]+", "", str(value or ""))
+    normalized = unicodedata.normalize("NFKC", without_latex_commands).casefold()
+    return "".join(
+        character
+        for character in normalized
+        if unicodedata.category(character)[:1] in {"L", "N"}
+    )
+
+
+def _unresolved_boundary_receipt(
+    *,
+    reason: str,
+    page_no: int | None,
+    bbox: Any,
+    parser_text: str,
+    source_file_sha256: str,
+) -> dict[str, Any]:
+    return {
+        "contract_version": PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+        "status": "unresolved",
+        "reason": str(reason),
+        "page_no": page_no,
+        "bbox": list(bbox) if isinstance(bbox, (list, tuple)) else None,
+        "bbox_space": "mineru_normalized_1000",
+        "source_file_sha256": str(source_file_sha256 or ""),
+        "parser_text_hash": sha256_uri(parser_text),
+        "source_page_text_hash": None,
+        "source_bbox_text_hash": None,
+        "normalized_similarity": None,
+        "normalized_length_ratio": None,
+        "verifier_engine": None,
+    }
+
+
+def _pdf_text_geometry(source_path: str | Path | None) -> dict[int, dict[str, Any]]:
+    """Load native PDF words in MinerU's normalized-1000 coordinate space.
+
+    No file path is persisted. Missing or unreadable text layers yield no
+    geometry, which the per-block verifier records as unresolved.
+    """
+    if source_path is None or Path(source_path).suffix.lower() != ".pdf":
+        return {}
+    try:
+        import fitz
+
+        geometry: dict[int, dict[str, Any]] = {}
+        with fitz.open(str(source_path)) as document:
+            for page_index, page in enumerate(document):
+                width = float(page.rect.width)
+                height = float(page.rect.height)
+                if width <= 0 or height <= 0:
+                    continue
+                words: list[dict[str, Any]] = []
+                for raw in page.get_text("words") or []:
+                    if len(raw) < 8 or not str(raw[4] or "").strip():
+                        continue
+                    words.append(
+                        {
+                            "bbox": [
+                                float(raw[0]) * 1000.0 / width,
+                                float(raw[1]) * 1000.0 / height,
+                                float(raw[2]) * 1000.0 / width,
+                                float(raw[3]) * 1000.0 / height,
+                            ],
+                            "text": str(raw[4]),
+                            "block_no": int(raw[5]),
+                            "line_no": int(raw[6]),
+                            "word_no": int(raw[7]),
+                        }
+                    )
+                page_text = " ".join(
+                    word["text"]
+                    for word in sorted(
+                        words,
+                        key=lambda word: (
+                            word["block_no"],
+                            word["line_no"],
+                            word["word_no"],
+                        ),
+                    )
+                )
+                geometry[page_index + 1] = {
+                    "words": words,
+                    "source_page_text_hash": sha256_uri(page_text),
+                    "verifier_engine": "pymupdf/"
+                    + str(getattr(fitz, "VersionBind", "unknown")),
+                }
+        return geometry
+    except Exception:  # noqa: BLE001 - typed unresolved state is safer than trusting OCR
+        return {}
+
+
+def pdf_bbox_text_alignment_receipt(
+    *,
+    parser_text: str,
+    page_no: int | None,
+    bbox: Any,
+    source_file_sha256: str,
+    page_geometry: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Prove that a MinerU text item belongs to its declared page and bbox.
+
+    PDF word centres must lie inside the normalized bbox. This avoids accepting
+    adjacent-column text while tolerating tiny renderer differences at glyph
+    edges. After removing only whitespace, typography and LaTeX command names,
+    verification requires exact letters/numbers equality. A one-character
+    unexplained tail therefore fails closed rather than passing a fuzzy score.
+    """
+    text = _normalize_text(parser_text)
+    safe_page_no = (
+        page_no
+        if isinstance(page_no, int)
+        and not isinstance(page_no, bool)
+        and page_no > 0
+        else None
+    )
+
+    def unresolved(reason: str) -> dict[str, Any]:
+        return _unresolved_boundary_receipt(
+            reason=reason,
+            page_no=safe_page_no,
+            bbox=bbox,
+            parser_text=text,
+            source_file_sha256=source_file_sha256,
+        )
+
+    if safe_page_no is None:
+        return unresolved("source_page_missing")
+    if (
+        not isinstance(bbox, (list, tuple))
+        or len(bbox) != 4
+        or any(
+            not isinstance(value, (int, float)) or isinstance(value, bool)
+            for value in bbox
+        )
+    ):
+        return unresolved("source_bbox_missing_or_invalid")
+    normalized_bbox = [float(value) for value in bbox]
+    if (
+        not all(0.0 <= value <= 1000.0 for value in normalized_bbox)
+        or normalized_bbox[0] >= normalized_bbox[2]
+        or normalized_bbox[1] >= normalized_bbox[3]
+    ):
+        return unresolved("source_bbox_missing_or_invalid")
+    if not isinstance(page_geometry, dict):
+        return unresolved("source_pdf_text_geometry_unavailable")
+
+    selected: list[dict[str, Any]] = []
+    for word in page_geometry.get("words") or []:
+        word_bbox = word.get("bbox") if isinstance(word, dict) else None
+        if not isinstance(word_bbox, list) or len(word_bbox) != 4:
+            continue
+        center_x = (float(word_bbox[0]) + float(word_bbox[2])) / 2.0
+        center_y = (float(word_bbox[1]) + float(word_bbox[3])) / 2.0
+        if (
+            normalized_bbox[0] <= center_x <= normalized_bbox[2]
+            and normalized_bbox[1] <= center_y <= normalized_bbox[3]
+        ):
+            selected.append(word)
+    selected.sort(
+        key=lambda word: (
+            int(word.get("block_no") or 0),
+            int(word.get("line_no") or 0),
+            int(word.get("word_no") or 0),
+        )
+    )
+    source_bbox_text = " ".join(
+        str(word.get("text") or "") for word in selected
+    ).strip()
+    parser_key = _alignment_text_key(text)
+    source_key = _alignment_text_key(source_bbox_text)
+    if not parser_key or not source_key:
+        return unresolved("source_pdf_bbox_text_unavailable")
+    similarity = difflib.SequenceMatcher(
+        None,
+        parser_key,
+        source_key,
+        autojunk=False,
+    ).ratio()
+    length_ratio = len(parser_key) / len(source_key)
+    status = (
+        "verified"
+        if similarity >= PDF_BBOX_TEXT_MIN_SIMILARITY
+        and PDF_BBOX_TEXT_MIN_LENGTH_RATIO
+        <= length_ratio
+        <= PDF_BBOX_TEXT_MAX_LENGTH_RATIO
+        else "unresolved"
+    )
+    return {
+        "contract_version": PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+        "status": status,
+        "reason": None if status == "verified" else "source_pdf_bbox_text_mismatch",
+        "page_no": safe_page_no,
+        "bbox": normalized_bbox,
+        "bbox_space": "mineru_normalized_1000",
+        "source_file_sha256": str(source_file_sha256 or ""),
+        "parser_text_hash": sha256_uri(text),
+        "source_page_text_hash": str(page_geometry.get("source_page_text_hash") or ""),
+        "source_bbox_text_hash": sha256_uri(source_bbox_text),
+        "normalized_similarity": round(float(similarity), 6),
+        "normalized_length_ratio": round(float(length_ratio), 6),
+        "verifier_engine": str(page_geometry.get("verifier_engine") or ""),
+    }
 
 
 def _positive_int(value: Any, *, default: int = 1) -> int:
@@ -255,6 +471,7 @@ def normalize_mineru_blocks(
     *,
     manifest: dict[str, Any],
     structured_content: dict[str, Any] | None,
+    source_path: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     if not isinstance(structured_content, dict):
         return []
@@ -265,6 +482,7 @@ def normalize_mineru_blocks(
     if not isinstance(pages, list):
         return []
     page_anchors = page_item_order_map(structured_content)
+    pdf_geometry = _pdf_text_geometry(source_path)
     table_context_by_page: dict[int, set[str]] = {}
     for table in structured_content.get("tables") or []:
         if not isinstance(table, dict) or not isinstance(table.get("page_idx"), int):
@@ -316,6 +534,34 @@ def normalize_mineru_blocks(
                 "bbox": bbox,
                 "bbox_space": "mineru_normalized_1000",
             }
+            boundary_receipt = (
+                {
+                    "contract_version": PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+                    "status": "not_applicable",
+                    "reason": "non_retrievable_parser_unit",
+                    "page_no": item_page_no,
+                    "bbox": list(bbox) if isinstance(bbox, (list, tuple)) else None,
+                    "bbox_space": "mineru_normalized_1000",
+                    "source_file_sha256": str(
+                        manifest.get("source_file_sha256") or ""
+                    ),
+                    "parser_text_hash": sha256_uri(text),
+                    "verifier_engine": None,
+                }
+                if is_figure
+                or item_type in _HEADER_TYPES
+                or item_type in _FOOTER_TYPES
+                else pdf_bbox_text_alignment_receipt(
+                    parser_text=text,
+                    page_no=item_page_no,
+                    bbox=bbox,
+                    source_file_sha256=str(
+                        manifest.get("source_file_sha256") or ""
+                    ),
+                    page_geometry=pdf_geometry.get(item_page_no),
+                )
+            )
+            source_ref["source_boundary_receipt"] = boundary_receipt
             page_order_index = page_anchors.get(
                 (int(effective_page_idx), item_id)
                 if isinstance(effective_page_idx, int) and item_id
@@ -349,6 +595,9 @@ def normalize_mineru_blocks(
                     "text_hash": sha256_uri(text),
                     "block_hash": canonical_hash({"source_ref": source_ref, "text_hash": sha256_uri(text)}),
                     "source_ref": source_ref,
+                    "source_boundary_status": boundary_receipt["status"],
+                    "source_boundary_reason": boundary_receipt.get("reason"),
+                    "source_boundary_receipt": boundary_receipt,
                     "figure_kind": item_type if is_figure else None,
                     "asset_ref": str(
                         item.get("asset_ref")

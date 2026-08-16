@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import bisect
+import hashlib
 import json
 import logging
 import re
@@ -23,7 +24,7 @@ from app.parsing.non_pdf_parser import parse_non_pdf_document
 from app.parsing.pdf_router import parse_pdf_routed
 from app.parsing.types import ParseResult
 from app.retrieval.pg_qdrant_stack import index_kb_chunks
-from app.retrieval.pg_fts import count_retrieval_chunks, search_retrieval_chunks_fts
+from app.retrieval.pg_fts import count_retrieval_chunks
 
 
 from app.core.parse_status_util import decompose_parse_status as _decompose_parse_status
@@ -333,6 +334,9 @@ def _replace_kb_chunk_rows(
     file_id: Optional[str] = None,
     folder_id: Optional[str] = None,
     skip_remote_index: bool = False,
+    retrieval_tier: Optional[str] = None,
+    lifecycle_identity: Optional[str] = None,
+    lifecycle_hash: Optional[str] = None,
 ) -> None:
     # D7/D14: this is the *legacy, unversioned* writer. It owns only the
     # `parse_run_id IS NULL` rows of a document. A canonical document is written
@@ -356,8 +360,9 @@ def _replace_kb_chunk_rows(
             conn,
             """
             INSERT INTO kb_chunks(
-              kb_chunk_id, doc_id, chunk_order, page_no, paragraph_id, chunk_text, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+              kb_chunk_id, doc_id, chunk_order, page_no, paragraph_id, chunk_text, created_at,
+              retrieval_tier, lifecycle_identity, lifecycle_hash, evidence_text, evidence_text_hash
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 chunk_id,
@@ -367,6 +372,11 @@ def _replace_kb_chunk_rows(
                 chunk.get("paragraph_id"),
                 text,
                 now,
+                retrieval_tier,
+                lifecycle_identity,
+                lifecycle_hash,
+                text,
+                "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(),
             ),
         )
 
@@ -387,6 +397,11 @@ def _replace_kb_chunk_rows(
                 "folder_id": folder_id,
                 "lifecycle_status": "active",
                 "is_searchable": True,
+                "retrieval_tier": retrieval_tier,
+                "lifecycle_identity": lifecycle_identity,
+                "lifecycle_hash": lifecycle_hash,
+                "evidence_text": text,
+                "evidence_text_hash": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(),
             }
         )
 
@@ -1573,83 +1588,37 @@ def list_retrieval_chunks_for_skills(
     query: str = "",
     limit: int = 120,
     include_all_bound: bool = False,
+    authorization_context: Any | None = None,
 ) -> list[dict]:
-    if limit <= 0:
+    """Compatibility wrapper over the authenticated document gateway.
+
+    This historical helper used to combine direct FTS with a recency scan over
+    ``kb_chunks``.  It has no production callers, but keeping a gateway-only
+    wrapper prevents a future caller from accidentally reviving that bypass.
+    """
+    if limit <= 0 or not str(query or "").strip():
         return []
+    if authorization_context is None:
+        raise ValueError("document_retrieval_authorization_required")
+    from app.services.document_retrieval_gateway import RequestedScope, search
 
-    where_sql, skill_params = _build_binding_scope_filter(
-        skill_ids=skill_ids,
-        include_all_bound=include_all_bound,
-    )
-
-    def _merge_unique(rows: list[dict], merged: dict[str, dict]) -> None:
-        for row in rows:
-            chunk_id = row.get("chunk_id")
-            if not chunk_id or chunk_id in merged:
-                continue
-            merged[chunk_id] = row
-
-    merged: dict[str, dict] = {}
-
-    lexical_limit = min(max(limit, 200), 2000)
-    recency_limit = min(max(limit * 2, 300), 4000)
-
-    # Lexical search via pg_fts on retrieval_chunks
-    if query and query.strip():
-        bound_doc_ids = [row.get("doc_id") for row in fetch_all(
-            conn,
-            f"""
-            SELECT DISTINCT skb.doc_id
-            FROM skill_kb_bindings skb
-            WHERE ({where_sql})
-            """,
-            tuple(skill_params),
-        ) if row.get("doc_id")]
-        if bound_doc_ids:
-            # D14: resolve each bound document's version first; never query the
-            # bound doc ids doc-only, which would mix staged/superseded rows in.
-            from app.services.document_version_scope_service import resolve_document_version_scope
-
-            scope = resolve_document_version_scope(conn, bound_doc_ids)
-            if not scope.is_empty():
-                lexical_rows = search_retrieval_chunks_fts(
-                    query,
-                    source_scope="kb",
-                    limit=lexical_limit,
-                    conn=conn,
-                    **scope.as_query_kwargs(),
-                )
-                _merge_unique(lexical_rows, merged)
-
-    from app.services.document_version_scope_service import active_kb_chunk_filter
-
-    recency_rows = fetch_all(
+    bound_doc_ids = list_bound_doc_ids_for_skills(
         conn,
-        f"""
-        SELECT DISTINCT
-          kc.kb_chunk_id AS chunk_id,
-          kc.page_no,
-          kc.paragraph_id,
-          kc.chunk_text AS text,
-          kc.parse_run_id,
-          d.doc_id,
-          d.doc_title,
-          COALESCE(d.version_label, 'uploaded') AS doc_version,
-          d.created_at,
-          kc.chunk_order
-        FROM kb_chunks kc
-        JOIN kb_documents d ON d.doc_id = kc.doc_id
-        JOIN skill_kb_bindings skb ON skb.doc_id = d.doc_id
-        WHERE ({where_sql})
-          AND {active_kb_chunk_filter(alias='kc', doc_alias='d')}
-        ORDER BY d.created_at DESC, kc.chunk_order ASC
-        LIMIT %s
-        """,
-        tuple([*skill_params, recency_limit]),
+        skill_ids,
+        include_all_bound=include_all_bound,
+        require_searchable=True,
     )
-    _merge_unique(recency_rows, merged)
-
-    return list(merged.values())[:limit]
+    if not bound_doc_ids:
+        return []
+    bundle = search(
+        conn,
+        query=str(query),
+        authorization_context=authorization_context,
+        requested_scope=RequestedScope(requested_doc_ids=tuple(bound_doc_ids)),
+        candidate_budget=min(max(1, int(limit)), 36),
+        context_token_budget=0,
+    )
+    return [dict(candidate) for candidate in bundle.candidates]
 
 
 def list_bound_doc_ids_for_skills(
@@ -1851,7 +1820,14 @@ def bind_docs_to_skill(conn, skill_id: str, document_ids: list[str], binding_sco
     return inserted
 
 
-def recommend_kb_docs_for_skill(conn, skill_id: str, *, limit: int = 10) -> list[dict]:
+def recommend_kb_docs_for_skill(
+    conn,
+    skill_id: str,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    limit: int = 10,
+) -> list[dict]:
     """Recommend KB documents for a skill based on clinical intent and rule keywords."""
     from app.services.skill_service import get_skill_detail, list_skill_versions
 
@@ -1883,8 +1859,26 @@ def recommend_kb_docs_for_skill(conn, skill_id: str, *, limit: int = 10) -> list
 
     query = " ".join(keywords)[:500]
 
-    # Search KB FTS for matching documents
-    hits = search_retrieval_chunks_fts(query, source_scope="kb", limit=200)
+    # Authentication and readable scope are resolved from the persisted user
+    # row inside the gateway. ``is_admin`` remains in this compatibility
+    # signature, but is deliberately not trusted as an authorization claim.
+    from app.services.document_retrieval_gateway import (
+        AuthorizationContext,
+        RequestedScope,
+        search as search_documents,
+    )
+    bundle = search_documents(
+        conn,
+        query=query,
+        authorization_context=AuthorizationContext(
+            kind="user_chat",
+            actor_user_id=str(user_id),
+        ),
+        requested_scope=RequestedScope(all_readable=True),
+        candidate_budget=36,
+        context_token_budget=0,
+    )
+    hits = list(bundle.candidates)
 
     # Aggregate by doc_id
     doc_scores: dict[str, float] = {}
@@ -1915,6 +1909,8 @@ def recommend_kb_docs_for_skill(conn, skill_id: str, *, limit: int = 10) -> list
         info = doc_info.get(doc_id, {})
         info["relevance_score"] = round(score, 2)
         info["already_bound"] = doc_id in bound_ids
+        info["retrieval_contract_version"] = bundle.trace.get("retrieval_contract_version")
+        info["authorization_scope_hash"] = bundle.trace.get("authorization_scope_hash")
         results.append(info)
 
     return results

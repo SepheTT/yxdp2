@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import tempfile
 import unittest
 from copy import deepcopy
+from pathlib import Path
 from types import SimpleNamespace
 
 from app.services import document_distillation_ir_service as ir_service
@@ -48,6 +51,97 @@ def _parsed(structured: dict) -> SimpleNamespace:
 
 
 class DocumentDistillationIrServiceTests(unittest.TestCase):
+    def test_pdf_bbox_alignment_rejects_cross_column_and_accepts_single_column(self):
+        import fitz
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pdf_path = Path(tmpdir) / "two-column.pdf"
+            document = fitz.open()
+            page = document.new_page(width=600, height=800)
+            page.insert_text((60, 100), "5.7 Consensus independent conditions")
+            page.insert_text((330, 100), "6 Treatment right column")
+            page.insert_text((60, 220), "Validated single column body")
+            page2 = document.new_page(width=600, height=800)
+            page2.insert_text((60, 100), "next page continuation tail")
+            document.save(pdf_path)
+            document.close()
+            file_sha = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+            structured = {
+                "schema_version": "mineru_structured_content/v1",
+                "pages": [
+                    {
+                        "page_idx": 0,
+                        "items": [
+                            {
+                                "item_id": "left-polluted",
+                                "page_idx": 0,
+                                "order_index": 1,
+                                "type": "paragraph",
+                                "bbox": [80, 90, 480, 150],
+                                "content": {
+                                    "text": (
+                                        "5.7 Consensus independent conditions "
+                                        "6 Treatment right column "
+                                        "next page continuation tail"
+                                    )
+                                },
+                            },
+                            {
+                                "item_id": "single-valid",
+                                "page_idx": 0,
+                                "order_index": 2,
+                                "type": "paragraph",
+                                "bbox": [80, 235, 480, 275],
+                                "content": {
+                                    "text": "Validated single column body"
+                                },
+                            },
+                        ],
+                    },
+                    {"page_idx": 1, "items": []},
+                ],
+                "tables": [],
+            }
+            ir = ir_service.build_document_ir(
+                manifest={**_manifest(), "source_file_sha256": file_sha},
+                source_packet={"blocks": []},
+                parsed=_parsed(structured),
+                source_path=pdf_path,
+            )
+
+        blocks = {block["source_item_id"]: block for block in ir["blocks"]}
+        polluted = blocks["left-polluted"]
+        valid = blocks["single-valid"]
+        self.assertEqual(polluted["source_boundary_status"], "unresolved")
+        self.assertEqual(
+            polluted["source_boundary_reason"],
+            "source_pdf_bbox_text_mismatch",
+        )
+        self.assertLess(
+            polluted["source_boundary_receipt"]["normalized_similarity"],
+            mineru_ir.PDF_BBOX_TEXT_MIN_SIMILARITY,
+        )
+        self.assertEqual(valid["source_boundary_status"], "verified")
+        self.assertEqual(valid["source_boundary_receipt"]["page_no"], 1)
+        self.assertEqual(
+            valid["source_boundary_receipt"]["source_file_sha256"],
+            file_sha,
+        )
+
+    def test_pdf_without_native_text_fails_closed(self):
+        receipt = mineru_ir.pdf_bbox_text_alignment_receipt(
+            parser_text="OCR-only body",
+            page_no=1,
+            bbox=[100, 100, 400, 200],
+            source_file_sha256="source-sha",
+            page_geometry=None,
+        )
+        self.assertEqual(receipt["status"], "unresolved")
+        self.assertEqual(
+            receipt["reason"],
+            "source_pdf_text_geometry_unavailable",
+        )
+
     def test_new_mineru_figure_persists_deterministic_padded_crop(self):
         transform = ir_service._padded_figure_crop_transform([366, 520, 895, 872])
         self.assertEqual(

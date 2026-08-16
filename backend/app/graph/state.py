@@ -46,6 +46,7 @@ class GraphState(TypedDict, total=False):
     gated_rules: list[dict[str, Any]]
     gating_missing_info: list[str]
     per_rule_evidence: dict[str, list[dict[str, Any]]]
+    per_rule_parent_contexts: dict[str, list[dict[str, Any]]]
 
     skill_versions_used: list[str]
     skill_version_bundle: list[dict[str, Any]]

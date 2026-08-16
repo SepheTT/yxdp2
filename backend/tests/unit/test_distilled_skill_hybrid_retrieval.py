@@ -19,6 +19,7 @@ def _settings(*, revision: str = "weights-sha256", dimension: int = 3) -> Simple
         qdrant_collection="retrieval_chunks",
         qdrant_api_key="",
         qdrant_timeout_seconds=1.0,
+        pg_schema="public",
     )
 
 
@@ -277,12 +278,10 @@ class DistilledHybridRoutingTest(unittest.TestCase):
 
     def test_linearrag_graph_hits_pass_through_shared_strict_filter(self) -> None:
         from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
+        from app.services.document_version_scope_service import DocumentVersionScope
 
         fallback = [{"chunk_id": "current", "doc_id": "current-doc", "text": "current evidence"}]
         with patch(
-            "app.retrieval.linearrag.medical_ner.extract_entities",
-            return_value=[{"text": "monitoring", "type": "concept"}],
-        ), patch(
             "app.retrieval.linearrag.query_router.should_use_linearrag",
             return_value=SimpleNamespace(use_linearrag=True, reason="medical_entities"),
         ), patch(
@@ -302,6 +301,9 @@ class DistilledHybridRoutingTest(unittest.TestCase):
                 query="cardiac monitoring",
                 doc_ids=["superseded-doc", "current-doc"],
                 conn=object(),
+                resolved_scope=DocumentVersionScope(
+                    legacy_doc_ids=("superseded-doc", "current-doc")
+                ),
             )
 
         self.assertEqual(fallback, hits)
