@@ -152,6 +152,9 @@ def _canonical_items(document_ir: dict[str, Any], conn: Any = None) -> list[dict
                 "role_hint": block.get("role_hint"),
                 "source_boundary_status": block.get("source_boundary_status"),
                 "source_boundary_reason": block.get("source_boundary_reason"),
+                "source_fragment_coverage_status": block.get(
+                    "source_fragment_coverage_status"
+                ),
             }
         )
     for table in document_ir.get("tables") or []:
@@ -416,6 +419,11 @@ def get_document_structure(
     document_ir = snapshot["document_ir"]
     annotation = snapshot["annotation"]
     projection = snapshot["projection"]
+    projection_coverage = {
+        (str(item.get("unit_kind") or ""), str(item.get("unit_id") or "")): item
+        for item in projection.get("unit_coverage") or []
+        if isinstance(item, dict)
+    }
     identity = ":".join(
         str(active.get(field) or "")
         for field in (
@@ -489,6 +497,7 @@ def get_document_structure(
         source = blocks.get(unit_id) if unit_kind == "block" else tables.get(unit_id)
         source = source or {}
         text = str(source.get("text") or "")
+        coverage = projection_coverage.get((unit_kind, unit_id), {})
         units.append(
             {
                 "display_type": "unit",
@@ -511,6 +520,13 @@ def get_document_structure(
                 "role_hint": source.get("role_hint"),
                 "source_boundary_status": source.get("source_boundary_status"),
                 "source_boundary_reason": source.get("source_boundary_reason"),
+                "source_fragment_coverage_status": source.get(
+                    "source_fragment_coverage_status"
+                )
+                or item.get("source_fragment_coverage_status"),
+                "retrieval_status": coverage.get("status"),
+                "retrieval_reason": coverage.get("reason"),
+                "retrieval_chunk_count": len(coverage.get("chunk_ids") or []),
                 "text_preview": text[:500] if text else None,
                 "caption": list(source.get("caption") or []),
                 "matrix_status": source.get("matrix_status"),
@@ -530,6 +546,14 @@ def get_document_structure(
         )
     page_nodes = [item for item in page_entries if item["display_type"] == "node"]
     page_units = [item for item in page_entries if item["display_type"] == "unit"]
+    partial_source_unit_count = sum(
+        1
+        for item in units
+        if item.get("source_fragment_coverage_status") == "partial"
+    )
+    unresolved_unit_count = sum(
+        1 for item in units if item.get("resolution_status") == "unresolved"
+    )
     return {
         "source_document_id": doc_id,
         "parse_run_id": active.get("parse_run_id"),
@@ -545,6 +569,24 @@ def get_document_structure(
         "annotation_hash": annotation.get("annotation_hash"),
         "projection_hash": projection.get("projection_hash"),
         "metrics": dict(annotation.get("metrics") or {}),
+        "evidence_state": (
+            "partial_with_limits"
+            if partial_source_unit_count or unresolved_unit_count
+            else "ready"
+        ),
+        "projection_summary": {
+            "child_chunk_count": len(projection.get("chunks") or []),
+            "semantic_parent_count": len(projection.get("semantic_parents") or []),
+            "returned_unit_count": sum(
+                1
+                for item in projection_coverage.values()
+                if item.get("status") == "returned"
+            ),
+            "excluded_unit_count": len(projection.get("excluded_units") or []),
+            "partial_source_unit_count": partial_source_unit_count,
+            "chunk_policy": dict(projection.get("chunk_policy") or {}),
+            "lexical_analyzer_version": projection.get("lexical_analyzer_version"),
+        },
         "total_nodes": len(nodes),
         "total_units": len(units),
         "nodes": page_nodes,

@@ -92,8 +92,8 @@ type FileDetailPanelProps = {
   documentKnowledgeRecoveryBusy?: boolean;
   /** That recovery's failure, kept on the file it was submitted for. */
   documentKnowledgeRecoveryError?: string | null;
-  /** 问答 on this document's 原文. Only offered while the knowledge can answer. */
-  onAskDocument?: (documentId: string) => void;
+  /** Open canonical original-document Q&A for this library file. */
+  onAskDocument?: (fileId: string) => void;
   /** 按目标整理: the single-document workbench with a one-shot new-target intent. */
   onOrganizeByTarget?: (documentId: string) => void;
   askDocumentBusy?: boolean;
@@ -105,20 +105,19 @@ type FileDetailPanelProps = {
 /** Source formats the document pipeline can parse. */
 const SOURCE_EXTENSIONS = [".pdf", ".docx", ".md", ".txt"];
 
-/** 文档知识 availability, as one badge. Mirrors the file table's first line. */
-const KNOWLEDGE_BADGE_LABEL: Record<string, string> = {
-  none: "未建立",
-  building: "构建中",
-  available: "可用",
-  available_with_limits: "部分可用",
-  failed: "需要处理",
+const SOURCE_QA_LABEL: Record<string, string> = {
+  none: "暂不可用",
+  processing: "正在准备问答",
+  available: "已可用于问答",
+  available_with_limits: "可问答，部分内容需核对",
+  failed: "暂不可用",
 };
 
-const KNOWLEDGE_BADGE_VARIANT: Record<string, "secondary" | "info" | "success" | "warning"> = {
+const SOURCE_QA_VARIANT: Record<string, "secondary" | "info" | "success" | "warning"> = {
   none: "secondary",
-  building: "info",
+  processing: "info",
   available: "success",
-  available_with_limits: "success",
+  available_with_limits: "warning",
   failed: "warning",
 };
 
@@ -538,6 +537,13 @@ export default function FileDetailPanel({
     && file.owner_user_id === getUserId()
     && file.lifecycle_status === "active"
     && documentKnowledgeSupported;
+  const sourceQaState = file.document_source_qa_summary?.state ?? "none";
+  const sourceQaReady = ["available", "available_with_limits"].includes(sourceQaState);
+  const showSourceQa =
+    user?.role === "admin"
+    && file.lifecycle_status === "active"
+    && documentKnowledgeSupported;
+  const sourceQaLimitCount = file.document_source_qa_summary?.limitations?.length ?? 0;
   const knowledgeStatus = refs?.document_knowledge_relationship_status ?? null;
   const knowledgeAction = knowledgeStatus
     ? getDocumentKnowledgeFileAction({
@@ -606,13 +612,13 @@ export default function FileDetailPanel({
           <Badge variant={fileAvailability.tone} className="text-badge px-1.5 py-0 h-5" data-testid="file-availability-badge">
             {fileAvailability.label}
           </Badge>
-          {showDocumentKnowledge ? (
+          {showSourceQa ? (
             <Badge
-              variant={KNOWLEDGE_BADGE_VARIANT[knowledgeAvailability] ?? "secondary"}
+              variant={SOURCE_QA_VARIANT[sourceQaState] ?? "secondary"}
               className="text-badge px-1.5 py-0 h-5"
-              data-testid="file-detail-knowledge-badge"
+              data-testid="file-detail-source-qa-badge"
             >
-              原文问答：{KNOWLEDGE_BADGE_LABEL[knowledgeAvailability] ?? "未建立"}
+              {SOURCE_QA_LABEL[sourceQaState] ?? "暂不可用"}
             </Badge>
           ) : null}
           {showDocumentKnowledge ? (
@@ -630,64 +636,24 @@ export default function FileDetailPanel({
             </Badge>
           ) : null}
         </div>
-        <p className="text-xs leading-5 text-muted-foreground">{fileAvailability.detail}</p>
-        {showDocumentKnowledge ? (
-          <div className="flex flex-col gap-2" data-testid="document-knowledge-section">
-            {loadingRefs || !knowledgeAction ? (
-              <span className="text-muted-foreground text-caption-light">正在确认关联…</span>
-            ) : knowledgeReady ? (
-              knowledgeHint ? (
-                <div className="text-xs leading-5 text-muted-foreground">{knowledgeHint}</div>
-              ) : null
-            ) : (
-              <>
-                {/* building / failed / none: only the action that can actually
-                    succeed. 问答 and 按目标整理 are deliberately absent — both
-                    error on click for a document that cannot answer. */}
-                <Button
-                  variant={knowledgeAction.kind === "create" ? "default" : "outline"}
-                  size="sm"
-                  className="w-full"
-                  disabled={knowledgeAction.disabled || documentKnowledgeActionBusy}
-                  data-testid="document-knowledge-action"
-                  data-action-kind={knowledgeAction.kind}
-                  onClick={() => handleDocumentKnowledgeAction(knowledgeAction)}
-                >
-                  {actionLoading === "document-source-run-retry" || documentKnowledgeRecoveryBusy ? (
-                    <Loader2 className="mr-2 h-3 w-3 animate-spin" />
-                  ) : null}
-                  {knowledgeAction.label}
-                </Button>
-                {knowledgeHint ? (
-                  <div className="text-xs leading-5 text-muted-foreground">{knowledgeHint}</div>
-                ) : null}
-              </>
-            )}
-            {sourceRunPending ? (
-              <div
-                className="text-xs leading-5 text-muted-foreground"
-                data-testid="document-source-run-pending"
-              >
-                正在等待原文处理完成，页面会自动刷新状态。
-              </div>
-            ) : null}
-            {sourceRunNotice ? (
-              <div
-                className="text-xs leading-5 text-muted-foreground"
-                data-testid="document-source-run-notice"
-              >
-                {sourceRunNotice}
-              </div>
-            ) : null}
-            {documentKnowledgeRecoveryError ? (
-              <div
-                className="text-xs leading-5 text-danger-fg"
-                data-testid="document-source-recovery-error"
-              >
-                {documentKnowledgeRecoveryError}
-              </div>
-            ) : null}
-          </div>
+        <p className="text-xs leading-5 text-muted-foreground">
+          {sourceQaReady
+            ? sourceQaState === "available_with_limits"
+              ? `已验证的内容可直接问答，${sourceQaLimitCount || "少量"} 处结构或来源边界会保守回答。`
+              : "文档已完成解析和索引，可直接对原文提问。"
+            : fileAvailability.detail}
+        </p>
+        {showSourceQa && sourceQaReady ? (
+          <Button
+            className="w-full"
+            size="sm"
+            disabled={askDocumentBusy}
+            data-testid="library-document-ask-primary"
+            onClick={() => onAskDocument?.(file.file_id)}
+          >
+            {askDocumentBusy ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}
+            问原文
+          </Button>
         ) : null}
       </div>
 
@@ -763,22 +729,44 @@ export default function FileDetailPanel({
       </div>
 
       {/* ── 3. 文档知识 ─────────────────────────────────────────────── */}
-      {showDocumentKnowledge && knowledgeReady ? (
-        <div className="file-detail-section" data-testid="document-knowledge-actions">
-          <div className="file-detail-section-title">文档知识</div>
-          <div className="flex flex-col gap-2">
+      {showDocumentKnowledge ? (
+        <div className="file-detail-section" data-testid="document-knowledge-section">
+          <div className="file-detail-section-title">按目标整理（可选）</div>
+          <p className="mb-2 text-xs leading-5 text-muted-foreground">
+            用于按专项目标提取规则或方法，不影响上方的原文问答。
+          </p>
+          {loadingRefs || !knowledgeAction ? (
+            <span className="text-muted-foreground text-caption-light">正在确认整理状态…</span>
+          ) : knowledgeReady ? (
             <Button
               variant="outline"
               size="sm"
               className="w-full"
-              disabled={askDocumentBusy}
-              data-testid="document-knowledge-ask"
-              onClick={() => onAskDocument?.(knowledgeDocumentId as string)}
+              data-testid="document-knowledge-new-target"
+              onClick={() => onOrganizeByTarget?.(knowledgeDocumentId as string)}
             >
-              {askDocumentBusy ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}
-              问原文
+              按目标整理
             </Button>
-          </div>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full"
+              disabled={knowledgeAction.disabled || documentKnowledgeActionBusy}
+              data-testid="document-knowledge-action"
+              data-action-kind={knowledgeAction.kind}
+              onClick={() => handleDocumentKnowledgeAction(knowledgeAction)}
+            >
+              {actionLoading === "document-source-run-retry" || documentKnowledgeRecoveryBusy ? (
+                <Loader2 className="mr-2 h-3 w-3 animate-spin" />
+              ) : null}
+              {knowledgeAction.label}
+            </Button>
+          )}
+          {knowledgeHint ? <div className="mt-2 text-xs leading-5 text-muted-foreground">{knowledgeHint}</div> : null}
+          {sourceRunPending ? <div className="mt-2 text-xs leading-5 text-muted-foreground" data-testid="document-source-run-pending">正在等待原文处理完成，页面会自动刷新状态。</div> : null}
+          {sourceRunNotice ? <div className="mt-2 text-xs leading-5 text-muted-foreground" data-testid="document-source-run-notice">{sourceRunNotice}</div> : null}
+          {documentKnowledgeRecoveryError ? <div className="mt-2 text-xs leading-5 text-danger-fg" data-testid="document-source-recovery-error">{documentKnowledgeRecoveryError}</div> : null}
         </div>
       ) : null}
 
@@ -938,23 +926,10 @@ export default function FileDetailPanel({
       ) : null}
 
       {/* ── 5. 底部主动作 ───────────────────────────────────────────── */}
-      {showDocumentKnowledge && knowledgeReady ? (
-        <div className="file-detail-primary-action">
-          <Button
-            variant="ghost"
-            className="w-full"
-            data-testid="document-knowledge-new-target"
-            onClick={() => onOrganizeByTarget?.(knowledgeDocumentId as string)}
-          >
-            按目标整理
-          </Button>
-        </div>
-      ) : null}
-
       {file.document_structure_summary ? (
-        <div className="file-detail-section" data-testid="document-structure-summary">
-          <div className="file-detail-section-title">文件解析</div>
-          <div className="space-y-1.5 text-xs text-muted-foreground">
+        <details className="file-detail-metadata" data-testid="document-structure-summary">
+          <summary className="file-detail-metadata-summary">解析检查</summary>
+          <div className="file-detail-metadata-body space-y-1.5 text-xs text-muted-foreground">
             <div className="flex items-center justify-between gap-3">
               <span>结构保真</span>
               <Badge variant={file.document_structure_summary.status === "ready" ? "success" : "warning"}>
@@ -970,7 +945,7 @@ export default function FileDetailPanel({
               {file.document_structure_summary.warning_count > 0 ? <div>另有 {file.document_structure_summary.warning_count} 条处理提醒</div> : null}
             </> : <div>当前解析产物未通过完整性校验，未展示结构统计。</div>}
           </div>
-        </div>
+        </details>
       ) : null}
 
       {/* ── 6. 更多元数据 ───────────────────────────────────────────── */}
@@ -1225,6 +1200,8 @@ export default function FileDetailPanel({
         open={parsedContentOpen}
         onOpenChange={setParsedContentOpen}
         file={file}
+        onAskDocument={showSourceQa && sourceQaReady ? () => onAskDocument?.(file.file_id) : undefined}
+        askDocumentBusy={askDocumentBusy}
       />
     </div>
   );

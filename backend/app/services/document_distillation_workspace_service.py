@@ -482,6 +482,26 @@ def _batch_structure_limitations(conn: Any, parse_run_ids: list[str]) -> dict[st
     return {run_id: sorted(values) for run_id, values in limitations.items()}
 
 
+def batch_structure_limitations(conn: Any, parse_run_ids: list[str]) -> dict[str, list[str]]:
+    """Resolve structure limits once for a whole library/workspace request."""
+
+    return _batch_structure_limitations(conn, parse_run_ids)
+
+
+def source_qa_state_for_availability(
+    availability_state: str,
+    structural_limitations: list[str],
+) -> str:
+    """Map served-source lifecycle to the shared source-QA state vocabulary."""
+
+    state = str(availability_state or "failed")
+    if state == "available":
+        return "available_with_limits" if structural_limitations else "available"
+    if state == "building":
+        return "processing"
+    return "failed"
+
+
 QUEUE_TAB_RUNNING = "running"
 QUEUE_TAB_REVIEW = "review"
 QUEUE_TAB_ATTENTION = "attention"
@@ -750,14 +770,9 @@ def _workspace_snapshot(
                 else ["structure_capabilities_unknown"]
             )
             availability_state = str(snapshot.get("availability_state") or "failed")
-            source_state = (
-                "available_with_limits"
-                if availability_state == "available" and structural_limitations
-                else "available"
-                if availability_state == "available"
-                else "processing"
-                if availability_state == "building"
-                else "failed"
+            source_state = source_qa_state_for_availability(
+                availability_state,
+                structural_limitations,
             )
             projections[document_id] = {
                 "target_summary": target_summary,

@@ -8414,6 +8414,8 @@ export type LibraryFile = {
   lifecycle_status: "active" | "archived" | "deleted";
   /** Server-resolved; the row must not infer 文档知识 state from other fields. */
   document_knowledge_summary?: DocumentKnowledgeSummary;
+  /** Server-resolved canonical original-QA state, independent from 整理结果. */
+  document_source_qa_summary?: DocumentSourceQaSummary;
   created_at: string;
   doc_id: string | null;
   doc_type: string | null;
@@ -8477,6 +8479,7 @@ export type LibraryParsedContentItem = {
   role_hint?: string | null;
   source_boundary_status?: string | null;
   source_boundary_reason?: string | null;
+  source_fragment_coverage_status?: "complete" | "partial" | "discarded" | string | null;
   caption?: string[];
   footnote?: string[];
   structure_status?: string | null;
@@ -8522,6 +8525,9 @@ export type LibraryDocumentStructureUnit = {
   unit_kind: string;
   unit_id: string;
   unit_order: number;
+  section_node_id?: string | null;
+  list_group_node_id?: string | null;
+  semantic_group_node_id?: string | null;
   path: string[];
   resolution_status: string;
   unresolved_reason?: string | null;
@@ -8529,6 +8535,10 @@ export type LibraryDocumentStructureUnit = {
   role_hint?: string | null;
   source_boundary_status?: string | null;
   source_boundary_reason?: string | null;
+  source_fragment_coverage_status?: "complete" | "partial" | "discarded" | string | null;
+  retrieval_status?: string | null;
+  retrieval_reason?: string | null;
+  retrieval_chunk_count?: number;
   text_preview?: string | null;
   caption?: string[];
   matrix_status?: string | null;
@@ -8544,6 +8554,16 @@ export type LibraryDocumentStructurePage = {
   annotation_hash: string;
   projection_hash: string;
   metrics: Record<string, unknown>;
+  evidence_state: "ready" | "partial_with_limits" | string;
+  projection_summary: {
+    child_chunk_count: number;
+    semantic_parent_count: number;
+    returned_unit_count: number;
+    excluded_unit_count: number;
+    partial_source_unit_count: number;
+    chunk_policy: Record<string, unknown>;
+    lexical_analyzer_version?: string | null;
+  };
   total_nodes: number;
   total_units: number;
   nodes: LibraryDocumentStructureNode[];
@@ -8652,6 +8672,19 @@ export type LibraryFileQuery = {
 export type DocumentKnowledgeFilter = "all" | "available" | "none";
 
 export type DocumentKnowledgeAvailability = "none" | "building" | "available" | "failed";
+
+export type DocumentSourceQaState =
+  | "none"
+  | "processing"
+  | "available"
+  | "available_with_limits"
+  | "failed";
+
+export type DocumentSourceQaSummary = {
+  state: DocumentSourceQaState;
+  limitations: string[];
+  reason?: string | null;
+};
 
 /** Payload-free per-file knowledge state. Never carries `result_items_json`. */
 export type DocumentKnowledgeSummary = {
@@ -8896,6 +8929,13 @@ export async function getFileReferences(fileId: string): Promise<FileReferences>
   return requestJson<FileReferences>(`/library/files/${fileId}/references`, {
     headers: libraryHeaders(),
   });
+}
+
+export async function createLibraryDocumentChatSession(fileId: string): Promise<ChatSession> {
+  return requestJson<ChatSession>(
+    `/library/files/${encodeURIComponent(fileId)}/chat-session`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
 }
 
 export async function getLibraryParsedContent(

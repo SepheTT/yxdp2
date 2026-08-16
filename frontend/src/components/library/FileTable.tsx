@@ -443,6 +443,7 @@ export default function FileTable({
                   const documentId = file.document_knowledge_summary?.document_id || "";
                   const cell = resolveLibraryDocumentKnowledgeCell({
                     availability: file.document_knowledge_summary?.availability,
+                    sourceQaState: file.document_source_qa_summary?.state,
                     projection: documentId ? projections[documentId] : null,
                     projectionEnabled: enableDocumentKnowledgeProjection,
                     projectionLoading,
