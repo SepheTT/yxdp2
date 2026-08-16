@@ -1,3 +1,5 @@
+import { lstatSync, readFileSync, statSync, type Stats } from "node:fs";
+
 const forbiddenEnvironmentKeys = [
   ["MINI", "MAX_API_KEY"].join(""),
   ["MINI", "MAX_CN_API_KEY"].join(""),
@@ -14,11 +16,15 @@ const allowedEnvironmentKeys = new Set([
   "AGENT_RUNTIME_PYTHON_GATEWAY_URL",
   "AGENT_RUNTIME_PYTHON_SERVICE_TOKEN",
   "AGENT_RUNTIME_PG_DSN",
+  "AGENT_RUNTIME_PG_DSN_FILE",
   "AGENT_RUNTIME_PG_SCHEMA",
   "AGENT_RUNTIME_PG_POOL_MAX",
   "AGENT_RUNTIME_LEASE_TTL_MS",
   "AGENT_RUNTIME_LEASE_HEARTBEAT_MS",
   "AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_ENABLED",
+  "HOSTNAME",
+  "NODE_VERSION",
+  "YARN_VERSION",
 ]);
 
 export interface RuntimeConfig {
@@ -29,11 +35,52 @@ export interface RuntimeConfig {
   pythonGatewayUrl: string | undefined;
   pythonServiceToken: string | undefined;
   pgDsn: string | undefined;
+  pgDsnSource: "environment" | "file" | undefined;
   pgSchema: string;
   pgPoolMax: number;
   leaseTtlMs: number;
   leaseHeartbeatMs: number;
   testOnlyEffectProbeEnabled: boolean;
+}
+
+export interface RuntimeConfigIo {
+  lstat: (path: string) => Stats;
+  stat: (path: string) => Stats;
+  readFile: (path: string) => string;
+}
+
+const defaultIo: RuntimeConfigIo = {
+  lstat: lstatSync,
+  stat: statSync,
+  readFile: (path) => readFileSync(path, "utf8"),
+};
+
+function readProductionDsnFile(path: string, io: RuntimeConfigIo): string {
+  if (path !== "/run/secrets/agent_runtime_pg_dsn") {
+    throw new Error("agent_runtime_pg_dsn_file_path_invalid");
+  }
+  const link = io.lstat(path);
+  if (link.isSymbolicLink() || !link.isFile()) throw new Error("agent_runtime_pg_dsn_file_type_invalid");
+  const file = io.stat(path);
+  if (!file.isFile() || file.uid !== 0 || file.gid !== 10001 || (file.mode & 0o777) !== 0o440) {
+    throw new Error("agent_runtime_pg_dsn_file_permissions_invalid");
+  }
+  if (file.size < 1 || file.size > 4096) throw new Error("agent_runtime_pg_dsn_file_size_invalid");
+  const value = io.readFile(path).trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("agent_runtime_pg_dsn_file_content_invalid");
+  }
+  if (
+    !["postgresql:", "postgres:"].includes(parsed.protocol) ||
+    parsed.username !== "agent_runtime_app" ||
+    parsed.pathname !== "/pharmacy_review" ||
+    parsed.password.length === 0 ||
+    parsed.hash.length > 0
+  ) throw new Error("agent_runtime_pg_dsn_file_content_invalid");
+  return value;
 }
 
 function readBoolean(name: string, raw: string | undefined, defaultValue: boolean): boolean {
@@ -62,7 +109,10 @@ export function assertForbiddenRuntimeConfiguration(environment: NodeJS.ProcessE
   }
 }
 
-export function loadRuntimeConfig(environment: NodeJS.ProcessEnv = process.env): RuntimeConfig {
+export function loadRuntimeConfig(
+  environment: NodeJS.ProcessEnv = process.env,
+  io: RuntimeConfigIo = defaultIo,
+): RuntimeConfig {
   assertForbiddenRuntimeConfiguration(environment);
   const enabled = readBoolean("AGENT_RUNTIME_ENABLED", environment.AGENT_RUNTIME_ENABLED, false);
   const host = environment.AGENT_RUNTIME_HOST ?? "127.0.0.1";
@@ -79,7 +129,18 @@ export function loadRuntimeConfig(environment: NodeJS.ProcessEnv = process.env):
   }
   const pythonGatewayUrl = environment.AGENT_RUNTIME_PYTHON_GATEWAY_URL;
   const pythonServiceToken = environment.AGENT_RUNTIME_PYTHON_SERVICE_TOKEN;
-  const pgDsn = environment.AGENT_RUNTIME_PG_DSN;
+  const pgDsnFile = environment.AGENT_RUNTIME_PG_DSN_FILE;
+  const directPgDsn = environment.AGENT_RUNTIME_PG_DSN;
+  if (pgDsnFile !== undefined && directPgDsn !== undefined) {
+    throw new Error("agent_runtime_pg_dsn_sources_conflict");
+  }
+  if (environment.NODE_ENV === "production" && directPgDsn !== undefined) {
+    throw new Error("agent_runtime_pg_dsn_environment_forbidden_in_production");
+  }
+  const pgDsn = pgDsnFile === undefined ? directPgDsn : readProductionDsnFile(pgDsnFile, io);
+  const pgDsnSource = pgDsnFile === undefined
+    ? (directPgDsn === undefined ? undefined : "environment")
+    : "file";
   const pgSchema = environment.AGENT_RUNTIME_PG_SCHEMA ?? "agent_runtime";
   if (!/^[a-z_][a-z0-9_]*$/.test(pgSchema)) throw new Error("agent_runtime_pg_schema_invalid");
   const pgPoolMax = Number(environment.AGENT_RUNTIME_PG_POOL_MAX ?? "10");
@@ -88,7 +149,12 @@ export function loadRuntimeConfig(environment: NodeJS.ProcessEnv = process.env):
   }
   if (enabled) {
     if (pythonGatewayUrl === undefined) throw new Error("agent_runtime_python_gateway_url_required");
-    const gateway = new URL(pythonGatewayUrl);
+    let gateway: URL;
+    try {
+      gateway = new URL(pythonGatewayUrl);
+    } catch {
+      throw new Error("agent_runtime_python_gateway_must_be_loopback_http");
+    }
     if (gateway.protocol !== "http:" || !["127.0.0.1", "[::1]", "localhost"].includes(gateway.hostname)) {
       throw new Error("agent_runtime_python_gateway_must_be_loopback_http");
     }
@@ -119,6 +185,7 @@ export function loadRuntimeConfig(environment: NodeJS.ProcessEnv = process.env):
     pythonGatewayUrl,
     pythonServiceToken,
     pgDsn,
+    pgDsnSource,
     pgSchema,
     pgPoolMax,
     leaseTtlMs,

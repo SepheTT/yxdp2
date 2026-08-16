@@ -13,7 +13,7 @@
     "verification_id": { "type": "string", "minLength": 1, "maxLength": 128 },
     "request_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
-    "completion_kind": { "enum": ["effect_probe_v1", "authoring_revision_v1"] },
+    "completion_kind": { "enum": ["effect_probe_v1", "authoring_revision_v1", "default_agent_turn_v1"] },
     "tool_receipt_refs": { "$ref": "#/$defs/refs" },
     "model_receipt_refs": { "$ref": "#/$defs/refs" },
     "business_refs": { "$ref": "#/$defs/refs" }

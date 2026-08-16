@@ -11,23 +11,32 @@ from typing import Any, AsyncGenerator
 from app.core.config import get_settings
 from app.core.database import execute, fetch_one, get_conn
 from app.llm.chat_stream import StreamEvent, stream_chat_completion_to_target
-from app.llm.registry_runtime import resolve_exact_chat_completion_target
+from app.llm.registry_runtime import ChatCompletionTarget
 from app.services.agent_capability_grant_service import verify_model_grant
-from app.services.agent_runtime_contracts import canonical_domain_hash, validate_contract
+from app.services.agent_runtime_contracts import (
+    canonical_domain_hash,
+    synthetic_model_id_for_runtime_profile,
+    validate_contract,
+)
 from app.services.authoring_model_governance import (
     route_change_descriptor,
     route_identity,
     route_is_qualified,
+)
+from app.services.default_agent_model_governance import (
+    DEFAULT_AGENT_TASK,
+    route_change_descriptor as default_agent_route_change_descriptor,
+    route_is_qualified as default_agent_route_is_qualified,
 )
 from app.services.llm_registry_service import (
     GENERAL_CAPABILITY_AUTHORING_ROUTE,
     ProviderNotConfigured,
     assert_exact_resolved_provider,
     resolve_provider_for_exact_task_route,
+    resolve_provider_for_model_name,
 )
 
 SYNTHETIC_PROVIDER = "yxdp-python-gateway"
-SYNTHETIC_MODEL = GENERAL_CAPABILITY_AUTHORING_ROUTE
 SYNTHETIC_API = "yxdp-python-gateway-v1"
 
 
@@ -55,35 +64,72 @@ def _binding_payload(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _resolve_current(conn) -> tuple[Any, dict[str, Any], bool]:
-    resolved = resolve_provider_for_exact_task_route(
+def _session_task_name(conn, *, session_id: str, for_update: bool = False) -> str:
+    row = fetch_one(
         conn,
-        task_name=SYNTHETIC_MODEL,
-        capability="chat",
+        """
+        SELECT session_id, runtime_profile
+        FROM agent_session_bindings
+        WHERE session_id = %s AND state = 'active'
+        """ + (" FOR UPDATE" if for_update else ""),
+        (session_id,),
     )
-    assert_exact_resolved_provider(SYNTHETIC_MODEL, resolved)
-    return resolved, route_identity(conn, resolved), route_is_qualified(conn, resolved)
+    if row is None:
+        raise AgentModelGatewayError("agent_session_binding_inactive", status_code=403)
+    return synthetic_model_id_for_runtime_profile(str(row.get("runtime_profile") or ""))
+
+
+def _route_is_qualified(conn, resolved: Any, task_name: str) -> bool:
+    if task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
+        return route_is_qualified(conn, resolved)
+    if task_name == DEFAULT_AGENT_TASK:
+        return default_agent_route_is_qualified(conn, resolved)
+    raise AgentModelGatewayError("agent_model_task_invalid", status_code=403)
+
+
+def _route_change_descriptor(conn, resolved: Any, task_name: str) -> dict[str, Any]:
+    if task_name == DEFAULT_AGENT_TASK:
+        return default_agent_route_change_descriptor(conn, resolved)
+    return route_change_descriptor(conn, resolved)
+
+
+def _resolve_current(conn, task_name: str, *, session_id: str | None = None) -> tuple[Any, dict[str, Any], bool]:
+    selected = None
+    if session_id and task_name == DEFAULT_AGENT_TASK:
+        row = fetch_one(
+            conn,
+            """SELECT chat.model_name FROM agent_session_bindings binding
+                 JOIN chat_sessions chat ON chat.session_id=binding.resource_id
+                WHERE binding.session_id=%s AND binding.resource_kind='chat_session'""",
+            (session_id,),
+        )
+        selected = str((row or {}).get("model_name") or "").strip() or None
+    resolved = (
+        resolve_provider_for_model_name(
+            conn, model_name=selected, task_name=task_name, capability="chat",
+        )
+        if selected
+        else resolve_provider_for_exact_task_route(
+            conn, task_name=task_name, capability="chat",
+        )
+    )
+    assert_exact_resolved_provider(task_name, resolved)
+    return resolved, route_identity(conn, resolved), _route_is_qualified(conn, resolved, task_name)
 
 
 def ensure_route_binding(conn, *, session_id: str) -> tuple[dict[str, Any], Any] | tuple[None, dict[str, Any]]:
     """Return the active binding+route or a credential-free deferred descriptor."""
 
-    session = fetch_one(
-        conn,
-        "SELECT session_id FROM agent_session_bindings WHERE session_id = %s AND state = 'active' FOR UPDATE",
-        (session_id,),
-    )
-    if session is None:
-        raise AgentModelGatewayError("agent_session_binding_inactive", status_code=403)
-    resolved, identity, qualified = _resolve_current(conn)
+    task_name = _session_task_name(conn, session_id=session_id, for_update=True)
+    resolved, identity, qualified = _resolve_current(conn, task_name, session_id=session_id)
     active = fetch_one(
         conn,
         "SELECT * FROM agent_model_route_bindings WHERE session_id = %s AND task_name = %s AND state = 'active'",
-        (session_id, SYNTHETIC_MODEL),
+        (session_id, task_name),
     )
     if active is None:
         if not qualified:
-            raise ProviderNotConfigured("authoring_model_unqualified")
+            raise ProviderNotConfigured("agent_runtime_model_unqualified")
         active = fetch_one(
             conn,
             """
@@ -97,7 +143,7 @@ def ensure_route_binding(conn, *, session_id: str) -> tuple[dict[str, Any], Any]
             (
                 f"route_{uuid.uuid4().hex}",
                 session_id,
-                SYNTHETIC_MODEL,
+                task_name,
                 identity["provider_id"],
                 identity["model_id"],
                 identity["model_name"],
@@ -111,7 +157,7 @@ def ensure_route_binding(conn, *, session_id: str) -> tuple[dict[str, Any], Any]
             raise AgentModelGatewayError("agent_model_route_binding_insert_failed")
         return active, resolved
     if not qualified or str(active["route_fingerprint"]) != identity["route_fingerprint"]:
-        return None, route_change_descriptor(conn, resolved)
+        return None, _route_change_descriptor(conn, resolved, task_name)
     return active, resolved
 
 
@@ -121,22 +167,16 @@ def rebind_route(
     session_id: str,
     expected_new_route_fingerprint: str,
 ) -> dict[str, Any]:
-    session = fetch_one(
-        conn,
-        "SELECT session_id FROM agent_session_bindings WHERE session_id = %s AND state = 'active' FOR UPDATE",
-        (session_id,),
-    )
-    if session is None:
-        raise AgentModelGatewayError("agent_session_binding_inactive", status_code=403)
-    resolved, identity, qualified = _resolve_current(conn)
+    task_name = _session_task_name(conn, session_id=session_id, for_update=True)
+    resolved, identity, qualified = _resolve_current(conn, task_name, session_id=session_id)
     if not qualified:
-        raise AgentModelGatewayError("authoring_model_unqualified")
+        raise AgentModelGatewayError("agent_runtime_model_unqualified")
     if identity["route_fingerprint"] != expected_new_route_fingerprint:
         raise AgentModelGatewayError("agent_route_rebind_fingerprint_mismatch")
     active = fetch_one(
         conn,
         "SELECT * FROM agent_model_route_bindings WHERE session_id = %s AND task_name = %s AND state = 'active' FOR UPDATE",
-        (session_id, SYNTHETIC_MODEL),
+        (session_id, task_name),
     )
     if active is not None and str(active["route_fingerprint"]) == expected_new_route_fingerprint:
         return active
@@ -160,7 +200,7 @@ def rebind_route(
         (
             f"route_{uuid.uuid4().hex}",
             session_id,
-            SYNTHETIC_MODEL,
+            task_name,
             next_epoch,
             identity["provider_id"],
             identity["model_id"],
@@ -234,7 +274,11 @@ def _deferred_event(request: dict[str, Any], descriptor: dict[str, Any]) -> dict
         "event": "model.deferred",
         "logical_call_id": request["logical_call_id"],
         "handle": {
-            "kind": "authoring_route_rebind",
+            "kind": (
+                "default_agent_route_rebind"
+                if request["task_name"] == DEFAULT_AGENT_TASK
+                else "authoring_route_rebind"
+            ),
             "handle_id": _handle_id(request),
             "run_id": request["run_id"],
             "route_change_descriptor": descriptor,
@@ -272,18 +316,34 @@ async def stream_model(
     if binding is None:
         yield _deferred_event(request, value)
         return
-    target = resolve_exact_chat_completion_target(
-        task_name=SYNTHETIC_MODEL,
-        source_context={
-            "source_kind": "agent_runtime_run",
-            "source_id": request["run_id"],
-            "run_id": request["run_id"],
-        },
-    )
-    if target.resolved is None:
-        raise AgentModelGatewayError("agent_model_route_changed_before_dispatch")
+    source_context = {
+        "source_kind": "agent_runtime_run",
+        "source_id": request["run_id"],
+        "run_id": request["run_id"],
+    }
     with get_conn() as conn:
-        dispatch_identity = route_identity(conn, target.resolved)
+        resolved, dispatch_identity, qualified = _resolve_current(
+            conn, str(request["task_name"]), session_id=str(request["session_id"]),
+        )
+        if not qualified:
+            raise AgentModelGatewayError("agent_runtime_model_unqualified")
+        from app.services.system_settings_service import get_effective_qwen36_thinking_mode
+
+        thinking_mode, thinking_source = get_effective_qwen36_thinking_mode(conn)
+    settings = get_settings()
+    target = ChatCompletionTarget(
+        settings=settings,
+        task_name=str(request["task_name"]),
+        source_context=source_context,
+        model_name=str(resolved.model_name),
+        api_base=str(resolved.api_base),
+        api_key=str(resolved.api_key),
+        registry_mode="true",
+        qwen36_thinking_mode=thinking_mode,
+        qwen36_thinking_source=thinking_source,
+        resolved=resolved,
+        exact_route=True,
+    )
     if dispatch_identity["route_fingerprint"] != str(binding["route_fingerprint"]):
         # The exact route changed after preflight but before dispatch. Do not
         # make an external provider call under a route the user did not bind.
@@ -328,7 +388,7 @@ async def stream_model(
                 "model_id": str(target.resolved.model_id),
                 "model_name": target.model_name,
                 "config_version": int(target.resolved.config_version),
-                "task_name": SYNTHETIC_MODEL,
+                "task_name": request["task_name"],
                 **_binding_payload(binding),
                 "retry_index": 0,
                 "status": "cancelled" if data["stop_reason"] == "aborted" else ("failed" if data["stop_reason"] == "error" else "succeeded"),
@@ -365,6 +425,12 @@ def preflight_model_request(
         raise AgentModelGatewayError("agent_model_deferred_handle_mismatch")
     request_hash = canonical_domain_hash("model_request_hash", request)
     with get_conn() as conn:
+        expected_task_name = _session_task_name(conn, session_id=request["session_id"])
+        if (
+            request.get("task_name") != expected_task_name
+            or (request.get("model") or {}).get("id") != expected_task_name
+        ):
+            raise AgentModelGatewayError("agent_runtime_model_identity_mismatch", status_code=403)
         verify_model_grant(
             conn,
             run_id=request["run_id"],

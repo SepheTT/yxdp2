@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -225,12 +226,15 @@ class Settings:
     agent_runtime_node_service_token: str
     agent_runtime_python_service_token: str
     agent_runtime_grant_derivation_key: str
+    agent_runtime_pg_schema: str
     agent_runtime_provisioning_timeout_ms: int
     agent_runtime_provisioning_max_prepare_attempts: int
     agent_runtime_start_timeout_ms: int
     agent_runtime_reconcile_interval_ms: int
     agent_runtime_test_only_effect_probe_enabled: bool
     agent_runtime_experimental_authoring_enabled: bool
+    default_agent_runtime_for_new_sessions: str
+    default_agent_pi_v1_user_allowlist: str
     # Deep Agents
     deep_agent_planning: bool  # enable <<<PLAN>>> sentinel + multi-step execution
     deep_agent_context_compression: bool  # stdout offload + sliding window trim
@@ -767,6 +771,7 @@ def _get_settings_cached() -> Settings:
         agent_runtime_node_service_token=os.getenv("AGENT_RUNTIME_NODE_SERVICE_TOKEN", "").strip(),
         agent_runtime_python_service_token=os.getenv("AGENT_RUNTIME_PYTHON_SERVICE_TOKEN", "").strip(),
         agent_runtime_grant_derivation_key=os.getenv("AGENT_RUNTIME_GRANT_DERIVATION_KEY", "").strip(),
+        agent_runtime_pg_schema=os.getenv("AGENT_RUNTIME_PG_SCHEMA", "agent_runtime").strip(),
         agent_runtime_provisioning_timeout_ms=int(os.getenv("AGENT_RUNTIME_PROVISIONING_TIMEOUT_MS", "30000")),
         agent_runtime_provisioning_max_prepare_attempts=int(
             os.getenv("AGENT_RUNTIME_PROVISIONING_MAX_PREPARE_ATTEMPTS", "3")
@@ -781,6 +786,12 @@ def _get_settings_cached() -> Settings:
             "AGENT_RUNTIME_EXPERIMENTAL_AUTHORING_ENABLED",
             False,
         ),
+        default_agent_runtime_for_new_sessions=os.getenv(
+            "DEFAULT_AGENT_RUNTIME_FOR_NEW_SESSIONS", "legacy"
+        ).strip().lower(),
+        default_agent_pi_v1_user_allowlist=os.getenv(
+            "DEFAULT_AGENT_PI_V1_USER_ALLOWLIST", ""
+        ).strip(),
         deep_agent_planning=os.getenv("DEEP_AGENT_PLANNING", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_context_compression=os.getenv("DEEP_AGENT_CONTEXT_COMPRESSION", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_tool_runtime_enabled=os.getenv("DEEP_AGENT_TOOL_RUNTIME_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
@@ -868,7 +879,14 @@ def _get_settings_cached() -> Settings:
             f"Must be 'docker' or 'nsjail'."
         )
 
+    if s.default_agent_runtime_for_new_sessions not in {"legacy", "pi_v1"}:
+        raise RuntimeError(
+            "DEFAULT_AGENT_RUNTIME_FOR_NEW_SESSIONS must be 'legacy' or 'pi_v1'"
+        )
+
     if s.agent_runtime_enabled:
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", s.agent_runtime_pg_schema):
+            raise RuntimeError("AGENT_RUNTIME_PG_SCHEMA must be a safe PostgreSQL identifier")
         from urllib.parse import urlsplit
 
         parsed_runtime_url = urlsplit(s.agent_runtime_node_url)

@@ -57,6 +57,7 @@ export interface PostgresTableNames {
   leases: string;
   operations: string;
   events: string;
+  deletionRequests: string;
 }
 
 export function postgresTableNames(schemaName: string): PostgresTableNames {
@@ -70,6 +71,7 @@ export function postgresTableNames(schemaName: string): PostgresTableNames {
     leases: `${schema}.agent_writer_leases`,
     operations: `${schema}.agent_operation_index`,
     events: `${schema}.agent_events`,
+    deletionRequests: `${schema}.session_deletion_requests`,
   };
 }
 

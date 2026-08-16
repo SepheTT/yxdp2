@@ -805,7 +805,10 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
             limit = _limit(args.get("limit"))
             if dispatch_ctx.capability_decision_state.enabled:
                 limit = min(limit, CAPABILITY_DISCOVERY_MAX_CANDIDATES)
-            allowed, blocked_payload = dispatch_ctx.orchestration_state.reserve_list_skills(keyword)
+            if LIST_SKILLS_TOOL_NAME in dispatch_ctx.pre_reserved_tools:
+                allowed, blocked_payload = True, None
+            else:
+                allowed, blocked_payload = dispatch_ctx.orchestration_state.reserve_list_skills(keyword)
             if not allowed:
                 return ToolDispatchResult(
                     blocked_payload
@@ -1348,7 +1351,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         )
 
                 try:
-                    ordinal = dispatch_ctx.orchestration_state.reserve_child_run()
+                    ordinal = (
+                        dispatch_ctx.orchestration_state.child_runs_started
+                        if RUN_SKILL_TOOL_NAME in dispatch_ctx.pre_reserved_tools
+                        else dispatch_ctx.orchestration_state.reserve_child_run()
+                    )
                 except ValueError as exc:
                     budget_payload = _error_payload(str(exc), code="child_run_budget_exceeded")
                     if decision.capability_executed:
@@ -1384,6 +1391,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                     "parent_agent_source": _source_from_audit_context(run_ctx),
                     "child_run_ordinal": ordinal,
                 }
+                parent_agent_invocation_id = str(
+                    (run_ctx.audit_source_context or {}).get("parent_agent_invocation_id") or ""
+                ).strip()
+                if parent_agent_invocation_id:
+                    options_override["parent_agent_invocation_id"] = parent_agent_invocation_id
                 if chat_session_id:
                     options_override["chat_session_id"] = chat_session_id
 
@@ -1405,7 +1417,11 @@ def build_orchestration_tool_catalog() -> dict[str, ToolBuilder]:
                         lifecycle_enforcement="active_published",
                         run_purpose="agent_child_skill",
                         options_override=options_override,
-                        parent_run_id=run_ctx.run_id,
+                        parent_run_id=(
+                            None
+                            if _source_from_audit_context(run_ctx) == "pi_default_agent_v1"
+                            else run_ctx.run_id
+                        ),
                         model_override=run_ctx.model_override,
                     )
                     status_row = fetch_one(

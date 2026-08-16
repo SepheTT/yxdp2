@@ -152,5 +152,20 @@ export async function applyPostgresSessionMigrations(database, options = {}) {
       UNIQUE (session_id, event_id)
     )
   `);
+    await database.query(`
+    CREATE TABLE IF NOT EXISTS ${schema}.session_deletion_requests (
+      request_id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      expected_cursor_epoch BIGINT NOT NULL CHECK (expected_cursor_epoch > 0),
+      result_json JSONB NOT NULL,
+      deleted_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+      retain_until TIMESTAMPTZ NOT NULL,
+      CHECK (retain_until > deleted_at)
+    )
+  `);
+    await database.query(`
+    CREATE INDEX IF NOT EXISTS session_deletion_requests_retention_idx
+    ON ${schema}.session_deletion_requests (retain_until, request_id)
+  `);
 }
 //# sourceMappingURL=migrations.js.map

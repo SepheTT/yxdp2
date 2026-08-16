@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/tool-acceptance.schema.json",
+  "title": "ToolAcceptanceV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "invocation_id", "status", "status_url", "poll_after_ms", "deadline_at"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "invocation_id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    "status": { "const": "accepted" },
+    "status_url": { "type": "string", "pattern": "^/internal/agent-runtime/v1/tool-invocations/[0-9a-f-]+$", "maxLength": 256 },
+    "poll_after_ms": { "type": "integer", "minimum": 100, "maximum": 30000 },
+    "deadline_at": { "$ref": "#/$defs/timestamp" }
+  },
+  "$defs": {
+    "timestamp": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" }
+  }
+}

@@ -42,6 +42,7 @@ export default function ChatSessionPage() {
   const [initialRunProgressByToolCall, setInitialRunProgressByToolCall] = useState<Record<string, RunProgressState>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [models, setModels] = useState<ChatModel[]>([]);
+  const [modelSelectionLocked, setModelSelectionLocked] = useState(false);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
   const [documents, setDocuments] = useState<DistilledDocument[]>([]);
@@ -62,16 +63,17 @@ export default function ChatSessionPage() {
 
     Promise.all([
       getChatSession(sessionId),
-      listChatModels(),
+      listChatModels({ sessionId }),
       listSkills({ active_published: true }).catch(() => [] as SkillItem[]),
       listDistilledDocuments(true).catch(() => ({ documents: [] as DistilledDocument[] })),
     ])
-      .then(([data, modelList, skillList, documentList]) => {
+      .then(([data, modelCatalog, skillList, documentList]) => {
         if (cancelled) return;
         setSession(data);
         setInitialMessages(toInitialMessages(data.messages));
         setInitialRunProgressByToolCall(data.runProgressByToolCall ?? {});
-        setModels(modelList);
+        setModels(modelCatalog.models);
+        setModelSelectionLocked(modelCatalog.selection_locked);
         const seen = new Set<string>();
         const uniqueSkills = filterActivePublishedSkills(skillList).filter((s) => {
           if (seen.has(s.skill_name)) return false;
@@ -216,6 +218,7 @@ export default function ChatSessionPage() {
             initialMessages={initialMessages}
             initialRunProgressByToolCall={initialRunProgressByToolCall}
             models={models}
+            modelSelectionLocked={modelSelectionLocked}
             skills={skills}
             onSessionUpdate={handleSessionUpdate}
             onRunHistoryOpen={handleOpenRunHistory}

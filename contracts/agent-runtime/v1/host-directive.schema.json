@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/host-directive.schema.json",
+  "title": "HostDirectiveV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "directive_id", "run_id", "attempt_id", "kind", "tool_name",
+    "args", "args_hash", "grant_id", "created_at"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "directive_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "attempt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "kind": { "const": "forced_tool_invocation" },
+    "tool_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "args": { "type": "object" },
+    "args_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "grant_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "created_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" }
+  }
+}

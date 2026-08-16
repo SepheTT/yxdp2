@@ -89,6 +89,7 @@ test("service drives prepare/start through the Python gateway and finalizes with
     pythonGatewayUrl: `http://127.0.0.1:${address.port}`,
     pythonServiceToken: "python-service-token-at-least-32-characters",
     pgDsn: PG_DSN,
+    pgDsnSource: "environment",
     pgSchema: schema,
     pgPoolMax: 4,
     leaseTtlMs: 30_000,

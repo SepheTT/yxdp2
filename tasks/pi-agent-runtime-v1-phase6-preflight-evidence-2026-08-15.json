@@ -1,0 +1,343 @@
+{
+  "schema_version": "pi-agent-runtime-phase6-preflight.v1",
+  "generated_at": "2026-08-16T02:28:00+08:00",
+  "scope": "read-only Phase 6 preflight evidence; no Phase 6 production code, database, runtime, push, merge, release, or deployment mutation",
+  "git": {
+    "phase5_commit": "a964c182a050c0dff80db67c32f6789db01f5597",
+    "phase5_subject": "feat: add phase 5 authoring revision runtime",
+    "phase5_branch": "codex/pi-agent-runtime-v1-phase5",
+    "phase6_plan_branch": "codex/pi-agent-runtime-v1-phase6-plan",
+    "phase6_plan_base": "a964c182a050c0dff80db67c32f6789db01f5597",
+    "pushed": false
+  },
+  "canonical_constraints": [
+    {
+      "fact": "Pi/Node may own generic agent control flow, durable Harness session state, abort/resume, and event projection.",
+      "source": "00_READ_FIRST_FOR_CODER_CLAUDE.md:28-41"
+    },
+    {
+      "fact": "Python retains model routing/audit, capability authorization, domain writes, evidence validation, completion qualification, identity/resource binding, and clinical LangGraph jobs.",
+      "source": "METHOD_DISTILLATION_AND_EVIDENCE_RUNTIME.md:111-137"
+    },
+    {
+      "fact": "Pi JSONL/SQLite, Pi Server, and Pi Protocol are not product runtime truth.",
+      "source": "00_READ_FIRST_FOR_CODER_CLAUDE.md:43-47"
+    }
+  ],
+  "current_product_path": {
+    "chat_runtime_binding_columns": 0,
+    "live_chat_session_column_count": 16,
+    "live_chat_session_columns": [
+      "session_id",
+      "title",
+      "user_id",
+      "model_name",
+      "status",
+      "message_count",
+      "last_message_at",
+      "created_at",
+      "updated_at",
+      "metrics_json",
+      "session_type",
+      "pinned_skill_id",
+      "pinned_inputs_json",
+      "default_skill_id",
+      "model_id",
+      "document_context_json"
+    ],
+    "live_sessions_with_default_skill": 6,
+    "client_message_id_declared_but_consumed": false,
+    "frontend_partial_context_clear_callers": 0,
+    "frontend_full_context_clear_callers": 1,
+    "default_agent_control_owner": "Python _handle_default_agent_turn -> run_skill_sync in a background thread",
+    "disconnect_behavior": "future.cancel() is requested, but this does not prove the running Python thread stopped",
+    "current_runtime_switch": "FEATURE_DEFAULT_AGENT_CHAT plus optional preflight per turn; no immutable per-session legacy|pi_v1 assignment",
+    "model_selection": "chat_sessions.model_name can currently be changed throughout the session",
+    "sources": [
+      "backend/app/core/database_pg.py:3216-3232",
+      "backend/app/core/database_pg.py:3332-3351",
+      "backend/app/schemas/chat.py:37-41",
+      "backend/app/api/v1/chat.py:3193-3429",
+      "backend/app/api/v1/chat.py:4479-4560",
+      "backend/app/services/chat_service.py:361-382",
+      "frontend/src/components/chat/ChatView.tsx:1065-1094",
+      "frontend/src/lib/api.ts:8170-8189"
+    ]
+  },
+  "current_default_agent_capabilities": {
+    "policy": [
+      "run-local task tools",
+      "skill discovery, selection, and child skill execution",
+      "web lookup through governed adapters",
+      "sandboxed file read/write/list and command execution",
+      "artifact and live document draft production",
+      "formal KB search with evidence controls"
+    ],
+    "managed_external_tools_in_default_agent": false,
+    "authority": "Python Tool Runtime and domain services",
+    "sources": [
+      "backend/app/services/default_agent_chat_service.py:20-46",
+      "backend/app/services/default_agent_chat_service.py:266-297",
+      "backend/app/services/deep_agent_tool_runtime_service.py"
+    ]
+  },
+  "node_runtime_surface": {
+    "supported_runtime_profiles": [
+      "effect_probe_v1",
+      "authoring_revision_v1"
+    ],
+    "default_agent_profile_present": false,
+    "routes_present": [
+      "GET /healthz",
+      "GET /readyz",
+      "POST /internal/v1/sessions",
+      "GET /internal/v1/sessions/{session_id}",
+      "POST /internal/v1/sessions/{session_id}/runs/prepare",
+      "GET /internal/v1/runs/{run_id}",
+      "POST /internal/v1/runs/{run_id}/start",
+      "POST /internal/v1/runs/{run_id}/resume",
+      "POST /internal/v1/runs/{run_id}/cancel",
+      "GET /internal/v1/runs/{run_id}/events",
+      "POST /internal/v1/sessions/{session_id}/projections/rebuild"
+    ],
+    "required_product_routes_missing": [
+      "idempotent session delete",
+      "durable committed-message projection read",
+      "live run observer stream"
+    ],
+    "event_contract_contains_message_body": false,
+    "event_contract_message_reference_only": true,
+    "metrics_endpoint_present": false,
+    "trace_context_propagation_found": false,
+    "sources": [
+      "agent-runtime/src/server.ts:75-153",
+      "agent-runtime/src/runtime/runtime-profile.ts",
+      "agent-runtime/src/postgres/session-repo.ts:181-187",
+      "contracts/agent-runtime/v1/agent-event.schema.json:5-77"
+    ]
+  },
+  "lifecycle_and_retention": {
+    "chat_retention": "user-driven; no automatic chat TTL was found",
+    "chat_delete": "physical deletion of chat messages and chat session",
+    "context_clear": "physical deletion of all messages; optional suffix deletion exists in the API but has no frontend caller",
+    "agent_runtime_llm_audit_retention": "6 months",
+    "chat_and_general_llm_audit_retention": "18 months",
+    "domain_outbox_reusable_for_session_lifecycle": false,
+    "domain_outbox_reason": "every row requires a unique domain_tool_invocations.invocation_id and represents a governed tool effect, not a chat lifecycle command",
+    "sources": [
+      "backend/app/services/chat_service.py:379-398",
+      "backend/app/api/v1/chat.py:1993-2017",
+      "backend/app/services/llm_registry_service.py:1357-1385",
+      "backend/app/core/database_pg.py:2087-2107"
+    ]
+  },
+  "production_wiring": {
+    "agent_runtime_service_in_docker_compose_prod": false,
+    "agent_runtime_production_dockerfile_found": false,
+    "agent_runtime_in_deploy_scripts": false,
+    "agent_runtime_in_restore_script": false,
+    "agent_runtime_in_production_healthcheck": false,
+    "production_resource_budget_proven": false,
+    "offline_package_strategy_frozen": true,
+    "offline_package_strategy": "three immutable @earendil-works Pi fork tarballs plus a release-generated content-addressable npm cache; no public publish and no permanent registry service",
+    "sources": [
+      "docker-compose.prod.yml:173-512",
+      "scripts/deploy.sh",
+      "scripts/deploy-main-fast.sh",
+      "scripts/restore.sh",
+      "scripts/healthcheck.sh",
+      "contracts/agent-runtime/v1/PI_PACKAGE_DISTRIBUTION.md:3-50"
+    ]
+  },
+  "claude_round1_independent_review": {
+    "reviewer": "Claude Code Opus xhigh fresh read-only context",
+    "verdict": "CHANGES_REQUIRED",
+    "confirmed_p0": [
+      {
+        "issue": "independent compose service conflicts with three loopback-only fail-closed validators",
+        "sources": [
+          "backend/app/core/config.py:874-880",
+          "agent-runtime/src/config.ts:68-70",
+          "agent-runtime/src/config.ts:91-94"
+        ],
+        "codex_plan_resolution": "keep validators unchanged; use agent-runtime container with network_mode service:backend and loopback-only traffic"
+      },
+      {
+        "issue": "synchronous terminal tool contract and Node fixed 30 second deadline cannot host long Default Agent tools",
+        "sources": [
+          "backend/app/services/agent_tool_gateway_service.py:208-230",
+          "agent-runtime/src/providers/yxdp-python-tool-gateway.ts:292",
+          "contracts/agent-runtime/v1/tool-receipt.schema.json"
+        ],
+        "codex_plan_resolution": "additive ToolAcceptance/ToolInvocationStatus/domain_tool_jobs contract; preserve existing terminal ToolReceipt"
+      },
+      {
+        "issue": "capability decision, sandbox, evidence ledger, host receipts, and citation finalizer are Python run-scoped state with no owner in the first plan",
+        "sources": [
+          "backend/app/services/tool_runtime/capability_decision_state.py:9-47",
+          "backend/app/services/tool_runtime/registry.py:236-259",
+          "backend/app/services/deep_agent_tool_runtime_service.py"
+        ],
+        "codex_plan_resolution": "durable Python Host Policy Session, round directives, recoverable sandbox/evidence tokens, and pre-commit assistant finalizer"
+      }
+    ],
+    "review_artifact": "tasks/pi-agent-runtime-v1-phase6-claude-plan-review-round1-2026-08-16.md",
+    "round2_required": true
+  },
+  "codex_round1_closure_hardening": {
+    "shared_network_namespace": "backend replacement must recreate agent-runtime; health proves shared netns inode plus bidirectional loopback readiness",
+    "turn_concurrency": "nullable pre-dispatch runtime ids, state checks, partial uniqueness, and state_version",
+    "host_round_concurrency": "agent_host_runs row lock and state_version plus durable agent_host_rounds idempotency records",
+    "node_delete_idempotency": "session_deletion_requests survives session cascade for 30-day retry semantics",
+    "async_job_truth": "terminal ToolReceipt is authoritative and reconciles stale job state without replaying effects",
+    "evidence_data_policy": "canonical payload stays in PostgreSQL, logs and metrics contain only ids and hashes, receipt retention applies",
+    "model_list_contract": "authenticated GET /api/v1/chat/models derives new-session eligibility or existing immutable session runtime and create revalidates",
+    "plan_validation": "JSON parse, Markdown whitespace scan, and git diff check passed before Claude round 2"
+  },
+  "claude_round2_independent_review": {
+    "reviewer": "Claude Code Opus 5 xhigh fresh read-only context",
+    "session_id": "3aaaed6d-9df8-4663-9f22-d8349d8b9093",
+    "verdict": "CHANGES_REQUIRED",
+    "confirmed_p0": [
+      "agent_host_runs omitted authorization-bearing child-run, list-skills, and capability guard state",
+      "the Node whole-process environment allowlist rejects standard container keys such as HOSTNAME and NODE_VERSION"
+    ],
+    "confirmed_p1": [
+      "default_agent_turn_v1 qualification suite and writer were undefined",
+      "the existing unauthenticated bare-array chat models route contradicted the proposed object contract",
+      "global request_id uniqueness conflicted with bulk lifecycle operations and the public route lacked an idempotency input",
+      "default_agent_kb_v2 terminal answers bypass generic citation audit and were absent from the finalizer",
+      "product projection omitted artifact_json and the synthetic default_agent parent progress row",
+      "the independent Node PostgreSQL role had no bootstrap or fresh-restore owner"
+    ],
+    "review_artifact": "tasks/pi-agent-runtime-v1-phase6-claude-plan-review-round2-2026-08-16.md",
+    "round3_closure_review_required": true
+  },
+  "codex_round2_closure_hardening": {
+    "durable_host_state": "versioned exhaustive CapabilityDecisionState and OrchestrationState payloads; budget reserve and invocation insert share one locked transaction",
+    "container_environment": "retain exact allowlist; add AGENT_RUNTIME_PG_DSN_FILE plus HOSTNAME, NODE_VERSION, and YARN_VERSION with image-level proc environment verification",
+    "model_governance": "task-specific default_agent_turn_v1 manual suite, script writer, and server-side runtime-profile task mapping",
+    "models_api": "explicit authenticated object response and simultaneous migration of every known frontend caller and E2E fixture",
+    "bulk_lifecycle": "Idempotency-Key header, composite per-session operation key, and durable bulk response tombstone",
+    "kb_v2_finalizer": "host terminal projection is final text and is not rewritten by generic citation audit",
+    "product_projection": "one synthetic default_agent parent row per turn and final artifact_json from the Python finalizer; detailed Pi tool rows stay out of chat_messages",
+    "database_role": "agent_runtime_app bootstrap from host secret before deploy and fresh restore with negative public-table privilege checks",
+    "p2_closure": "runtime contracts in image, purge owners, feature-flag semantics, worker timeout and capacity stop, Node async polling owner, and compose network-mode exclusions"
+  },
+  "claude_round3_closure_review": {
+    "reviewer": "Claude Code Opus 5 xhigh fresh closure-only context",
+    "session_id": "24de6b43-e7ba-409c-b006-1e947a105dc0",
+    "verdict": "CHANGES_REQUIRED",
+    "closed": [
+      "durable host policy state and atomic budget reserve",
+      "container environment allowlist and DSN file direction",
+      "authenticated chat model catalog",
+      "bulk lifecycle idempotency",
+      "default_agent_kb_v2 finalizer semantics",
+      "Node PostgreSQL role bootstrap and restore owner",
+      "all seven Round 2 P2 notes"
+    ],
+    "remaining_p1": [
+      "existing v1 model, grant, runtime, and completion wire identities still reject default_agent_v1/default_agent_turn_v1/chat_session",
+      "artifact_projection_json omitted document_grounded_answer rebuilt from durable child-run grounded_fact_sets"
+    ],
+    "review_artifact": "tasks/pi-agent-runtime-v1-phase6-claude-plan-review-round3-2026-08-16.md",
+    "round4_closure_review_required": true
+  },
+  "codex_round3_closure_hardening": {
+    "contract_identity_batch": "matched model task/id pairs, runtime-profile constant map, per-profile Node/Python gateway, chat_session grant scope, runtime/completion hardcodes, Default Agent completion mode, and old-schema golden/hash updates",
+    "document_grounded_answer": "third artifact_json member rebuilt only by Python from durable child-run grounded_fact_sets and covered by reconnect parity",
+    "implementation_ambiguities_closed": "durable ToolRuntimeCounters, secret UID/GID/mode, immutable lifecycle key, parent tool-result and progress event mapping, KB-v2 empty candidate hash, bulk frontend caller, artifact_ids_json, and exact restore ordering"
+  },
+  "claude_round4_closure_review": {
+    "reviewer": "Claude Code Opus 5 xhigh fresh closure-only context",
+    "session_id": "0a8630ef-6d8e-4aa6-a730-ab20682ad7a1",
+    "verdict": "CHANGES_REQUIRED",
+    "closed": [
+      "all default_agent_v1/default_agent_turn_v1/chat_session wire contract identities",
+      "three-member artifact_json shape and synthetic parent projection decision"
+    ],
+    "remaining_p1": "child general_runs rows do not durably persist grounded_fact_sets, so they cannot be the document_grounded_answer recovery truth",
+    "review_artifact": "tasks/pi-agent-runtime-v1-phase6-claude-plan-review-round4-2026-08-16.md",
+    "round5_final_closure_required": true
+  },
+  "codex_round4_closure_hardening": {
+    "grounded_fact_truth": "immutable successful run_skill terminal ToolReceipt result, never child general_runs",
+    "tool_specific_contract": "run-skill-result schema requires child_run_id, status, complete possibly-empty grounded_fact_sets array, and canonical hash",
+    "finalizer_recovery": "validate receipt run, attempt, child id, hash, and evidence refs; unpack in invocation order and use the existing Python grounded-fact projector",
+    "tests": "Node and backend restart plus reconnect rebuild, missing-field rejection, and hash-mismatch rejection"
+  },
+  "claude_round5_closure_review": {
+    "reviewer": "Claude Code Opus 5 xhigh fresh closure-only context",
+    "session_id": "b58bc0b8-8c72-43ea-97ae-7e3530590c7a",
+    "verdict": "CHANGES_REQUIRED",
+    "closed": [
+      "run_skill terminal ToolReceipt is the durable document_grounded_answer truth",
+      "receipt read-side identity, complete-empty, canonical hash, existing projector, restart/reconnect, and fail-closed rules",
+      "generic ToolReceipt backward compatibility and authoring/effect non-regression"
+    ],
+    "remaining_p1": "child terminal state may commit before the success Receipt; child durable rows cannot reconstruct grounded_fact_sets, so re-entry must never synthesize a complete empty result",
+    "review_artifact": "tasks/pi-agent-runtime-v1-phase6-claude-plan-review-round5-2026-08-16.md",
+    "round6_final_closure_required": true
+  },
+  "codex_round5_closure_hardening": {
+    "complete_semantics": "grounded_fact_sets_complete is a required boolean; only true is projectable and false fails closed",
+    "receipt_writer": "only the executor directly observing the complete child terminal result may sign a run_skill success Receipt",
+    "crash_reentry": "terminal child plus missing success Receipt transitions the invocation/job to suspended_manual; never synthesize from general_runs and never restart the child",
+    "projection_authority": "DB-enumerated Receipt set is authoritative; merge, canonical-deduplicate, then project once",
+    "tests": "child terminal committed and Receipt absent at worker crash must remain suspended_manual and must not emit a false empty document_grounded_answer"
+  },
+  "claude_round6_final_closure_review": {
+    "reviewer": "Claude Code Opus 5 xhigh fresh closure-only context",
+    "session_id": "b2ff7c65-c8aa-4b1c-856a-6a1aaa592f5e",
+    "verdict": "READY",
+    "closed": [
+      "run_skill success Receipt direct-observer-only writer rule",
+      "terminal child plus missing Receipt crash re-entry to suspended_manual without child restart or Receipt synthesis",
+      "required boolean complete semantics and valid complete-empty distinction",
+      "exact crash-boundary fixture and read-side non-regression"
+    ],
+    "direct_p0_p1": [],
+    "review_artifact": "tasks/pi-agent-runtime-v1-phase6-claude-plan-review-round6-2026-08-16.md",
+    "phase_readiness": {
+      "6A": "READY",
+      "6B": "READY",
+      "6C": "READY"
+    }
+  },
+  "local_database_read_only_snapshot": {
+    "transaction_mode": "READ ONLY",
+    "chat_sessions_by_status": {
+      "active": 98,
+      "idle": 305
+    },
+    "chat_sessions_by_type": {
+      "chat": 390,
+      "pinned_skill": 13
+    },
+    "agent_session_binding_rows": 0,
+    "chat_runtime_binding_columns": 0,
+    "agent_runtime_schema_exists": false,
+    "agent_runtime_agent_sessions_table_exists": false,
+    "oldest_chat_created_at": "2026-03-29T08:46:49.621295+00:00",
+    "newest_chat_created_at": "2026-08-15T12:59:54.822372+00:00",
+    "postgres_max_connections": 100,
+    "postgres_current_connections_at_snapshot": 21,
+    "interpretation": "the local product database has no Pi product assignment or installed Node schema; these counts are a capacity input, not proof of production readiness"
+  },
+  "blocking_gaps_before_product_cutover": [
+    "immutable new-session runtime assignment and stable turn idempotency",
+    "Default Agent runtime profile and capability-parity ToolSpecs",
+    "product message projection plus live-stream adapter",
+    "session reset/delete state machine with effect-safe reconciliation",
+    "non-root production image and production compose/deploy/backup/restore/health wiring",
+    "metrics, structured correlation IDs, capacity baseline, and rollback drill"
+  ],
+  "verdict": {
+    "phase5_local_commit": "COMPLETE",
+    "phase6_preflight": "CLAUDE_ROUND6_READY_FOR_AUTHORIZED_6A_6C_DEVELOPMENT",
+    "phase6_product_cutover_now": "NOT_READY",
+    "authorized_development_after_plan_ready": "Phase 6A through 6C with selector default legacy; no commit, push, deploy, canary activation, Phase 6D, or legacy loop deletion",
+    "next_action": "Codex implement 6A then Claude review; continue 6B and 6C with selector default legacy"
+  }
+}

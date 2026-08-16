@@ -143,6 +143,7 @@ def _write_receipt(
     error_message_safe: str | None = None,
     business_refs: list[str] | None = None,
     evidence_refs: list[str] | None = None,
+    artifact_refs: list[str] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     row = fetch_one(
@@ -154,7 +155,7 @@ def _write_receipt(
           error_message_safe, business_refs, evidence_refs, artifact_refs, created_at
         ) VALUES (
           %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s,
-          %s::jsonb, %s::jsonb, '[]'::jsonb, %s
+          %s::jsonb, %s::jsonb, %s::jsonb, %s
         )
         ON CONFLICT (invocation_id) DO NOTHING
         RETURNING *
@@ -173,6 +174,7 @@ def _write_receipt(
             (error_message_safe or "")[:2048] or None,
             json.dumps(sorted(set(business_refs or []))),
             json.dumps(sorted(set(evidence_refs or []))),
+            json.dumps(sorted(set(artifact_refs or []))),
             _utc(now),
         ),
     )
@@ -185,6 +187,12 @@ def _write_receipt(
     if row is None:
         raise AgentToolGatewayError("agent_tool_receipt_insert_failed", status_code=503)
     return _receipt_payload(row)
+
+
+def write_tool_receipt(conn, **kwargs: Any) -> dict[str, Any]:
+    """Shared immutable Receipt writer for immediate and async executors."""
+
+    return _write_receipt(conn, **kwargs)
 
 
 def _same_invocation(existing: dict[str, Any], body: dict[str, Any]) -> bool:
@@ -515,6 +523,7 @@ def get_tool_receipt(
     attempt_id: str,
     allow_test_only: bool | None = None,
     allow_authoring: bool | None = None,
+    allow_default_agent: bool | None = None,
 ) -> dict[str, Any] | None:
     """Reconcile an existing fact using service auth, never a new effect."""
 
@@ -540,6 +549,10 @@ def get_tool_receipt(
         _require_test_only(allow_test_only)
     elif pair == ("authoring_draft", "authoring_revision_v1"):
         _require_authoring(allow_authoring)
+    elif pair == ("chat_session", "default_agent_v1"):
+        enabled = get_settings().agent_runtime_enabled if allow_default_agent is None else allow_default_agent
+        if not enabled:
+            raise AgentToolGatewayError("agent_default_runtime_disabled", status_code=403)
     else:
         raise AgentToolGatewayError("agent_tool_receipt_profile_mismatch", status_code=403)
     return _receipt_payload(row)

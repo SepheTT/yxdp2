@@ -59,6 +59,7 @@ import {
   getAuthToken,
   updateChatSession,
   clearChatMessages,
+  getChatLifecycleOperation,
   uploadChatFiles,
   getChatFileParseStatus,
   cancelChatRun,
@@ -212,6 +213,7 @@ interface ChatViewProps {
   initialMessages: ReturnType<typeof toInitialMessages>;
   initialRunProgressByToolCall: Record<string, RunProgressState>;
   models: ChatModel[];
+  modelSelectionLocked?: boolean;
   skills: SkillItem[];
   onSessionUpdate: (s: ChatSession) => void;
   pinnedInputs?: Record<string, string>;
@@ -237,6 +239,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   initialMessages,
   initialRunProgressByToolCall,
   models,
+  modelSelectionLocked = false,
   skills,
   onSessionUpdate,
   pinnedInputs,
@@ -307,6 +310,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
+  const [modelLocked, setModelLocked] = useState(modelSelectionLocked);
+
+  useEffect(() => setModelLocked(modelSelectionLocked), [modelSelectionLocked]);
   const effectiveArtifactData = useMemo(() => {
     if (!artifactData?.livePreviewId) return artifactData;
     const preview = liveArtifactPreviews[artifactData.livePreviewId];
@@ -440,9 +447,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       if (pendingFirstTurn && !initialSubmissionAcceptedRef.current) {
         return pendingFirstTurnRequestBody(pendingFirstTurn);
       }
-      const lastMsg = msgs[msgs.length - 1];
+      const lastMsg = [...msgs].reverse().find((message) => message.role === "user");
       const body: Record<string, unknown> = {
         content: lastMsg?.content ?? "",
+        client_message_id: lastMsg?.id,
       };
       // Attach uploaded file_ids (new uploads)
       const uploadedIds = attachedFiles
@@ -693,7 +701,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     () => new Set(referencedFiles.map((f) => f.file_id)),
     [referencedFiles]
   );
-  const canSubmit = !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
+  const canSubmit = !lifecycleBusy && !submitBlockedReason && !!(input.trim() || attachedFiles.some((f) => f.fileId) || referencedFiles.length > 0);
   const hasUploadingFiles = attachedFiles.some((f) => f.uploading);
   // Block send while any file is still being parsed by KB worker
   const hasParsingFiles = attachedFiles.some((f) => f.fileId && !f.parseReady && !f.error);
@@ -1064,7 +1072,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
   const handleModelChange = useCallback(
     async (modelId: string) => {
-      if (modelId === currentModel) return;
+      if (modelLocked || modelId === currentModel) return;
       try {
         const updated = await updateChatSession(sessionId, {
           model_name: modelId,
@@ -1074,13 +1082,26 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         // silently ignore
       }
     },
-    [sessionId, currentModel, onSessionUpdate]
+    [sessionId, currentModel, modelLocked, onSessionUpdate]
   );
 
   const handleClearContext = useCallback(async () => {
     try {
-      await clearChatMessages(sessionId);
+      setLifecycleBusy(true);
+      const operation = await clearChatMessages(sessionId);
+      if (operation) {
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+          const current = await getChatLifecycleOperation(sessionId, operation.operation_id);
+          if (current.state === "succeeded") break;
+          if (current.state === "lifecycle_failed") {
+            throw new Error(current.error_code || "清空上下文失败，请联系管理员");
+          }
+          await new Promise((resolve) => window.setTimeout(resolve, 500));
+          if (attempt === 119) throw new Error("清空仍在进行，请稍后刷新");
+        }
+      }
       setMessages([]);
+      if (session.runtime_kind === "pi_v1") setModelLocked(false);
       shouldFollowScrollRef.current = true;
       primaryArtifactAutoOpenBlockedRef.current = false;
       blockedLivePreviewIdsRef.current.clear();
@@ -1088,10 +1109,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       liveArtifactPreviewsRef.current = {};
       setLiveArtifactPreviews({});
       closeArtifact();
-    } catch {
-      // silently ignore
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "清空上下文失败");
+    } finally {
+      setLifecycleBusy(false);
     }
-  }, [sessionId, setMessages, closeArtifact]);
+  }, [sessionId, session.runtime_kind, setMessages, closeArtifact]);
 
   const handleSkillSelect = useCallback(
     (prompt: string, _skillId: string) => {
@@ -1356,6 +1379,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               }}
               status={status}
               models={models}
+              modelSelectionLocked={modelLocked}
               currentModel={currentModel}
               onModelChange={handleModelChange}
               skills={skills}

@@ -120,6 +120,57 @@ test("manual-drive adapter persists run/grant carriers before any synthetic mode
   }
 });
 
+test("critical finalizer failure never commits the raw assistant candidate", async () => {
+  const repository = new MemorySessionRepo();
+  const session = await repository.create({ id: "session-phase6-finalizer-failure" });
+  const faux = fauxProvider();
+  faux.setResponses([fauxAssistantMessage("raw candidate must not commit")]);
+  const models = createModels();
+  models.setProvider(faux.provider);
+  const finalizerFailure = new Error("assistant finalizer unavailable");
+  const adapter = await Phase2ManualDriveAdapter.create({
+    session,
+    models,
+    model: faux.getModel(),
+    hostFinalizer: {
+      beforeModelRequest: async () => undefined,
+      finalizeAssistant: async () => {
+        throw finalizerFailure;
+      },
+      persistedFinalization: async () => undefined,
+      verifyCompletion: async () => {
+        throw new Error("completion verification must not run");
+      },
+      terminalMessage: () => {
+        throw new Error("terminal projection must not run");
+      },
+    },
+  });
+  try {
+    const prepared = await adapter.prepare({
+      body: {
+        run_id: "run-phase6-finalizer-failure",
+        session_id: session.metadata.id,
+        initial_messages: [{ role: "user", content: "finalize safely", timestamp: 1 }],
+        initial_grant_id: "grant-phase6-finalizer-failure",
+        prepare_request_id: "prepare-phase6-finalizer-failure",
+      },
+      grantExpiresAt: GRANT_EXPIRES_AT,
+    });
+    await assert.rejects(
+      adapter.drivePrepared(prepared.operation_id),
+      /AgentHarness storage or invariant fault/,
+    );
+    const messages = await session.findEntries({ type: "message", order: "asc" });
+    const assistants = messages.filter((entry) => entry.type === "message" && entry.message.role === "assistant");
+    assert.equal(assistants.length, 0);
+    assert.equal(JSON.stringify(messages).includes("raw candidate must not commit"), false);
+  } finally {
+    await adapter.close();
+    await repository.close();
+  }
+});
+
 test("manual-drive adapter rejects an empty prepare before parking a Harness operation", async () => {
   const repository = new MemorySessionRepo();
   const session = await repository.create({ id: "session-phase2-invalid" });

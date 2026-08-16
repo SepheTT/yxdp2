@@ -10,6 +10,7 @@ export interface PostgresTableNames {
     leases: string;
     operations: string;
     events: string;
+    deletionRequests: string;
 }
 export declare function postgresTableNames(schemaName: string): PostgresTableNames;
 export interface WriterLeaseClaim {

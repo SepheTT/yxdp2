@@ -69,7 +69,9 @@ def _normalize_scope(
     )
     if not subject_user_id or not department_id or not tools or not resource_ids:
         raise AgentGrantError("agent_grant_scope_invalid")
-    if resource_kind not in {"authoring_draft", "effect_probe"} or max_effect not in _EFFECT_ORDER:
+    if resource_kind not in {"authoring_draft", "effect_probe", "chat_session"} or max_effect not in _EFFECT_ORDER:
+        raise AgentGrantError("agent_grant_scope_invalid")
+    if resource_kind == "chat_session" and len(resource_ids) != 1:
         raise AgentGrantError("agent_grant_scope_invalid")
     return {
         "subject_user_id": subject_user_id,

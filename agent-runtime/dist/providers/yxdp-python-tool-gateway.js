@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import { Type } from "typebox";
-import { canonicalDomainHash, validateContract } from "../contracts.js";
+import { canonicalDomainHash, canonicalSha256, validateContract } from "../contracts.js";
 export const TOOL_RECEIPT_FACT_PREFIX = "yxdp.tool-receipt/";
 export const COMPLETION_RECEIPT_FACT_PREFIX = "yxdp.completion/";
+export const TOOL_ACCEPTANCE_FACT_PREFIX = "yxdp.tool-acceptance/";
+export const ASSISTANT_FINALIZATION_FACT_PREFIX = "yxdp.finalization/";
 const PARAMETERS = {
     "effect_probe.increment": Type.Object({
         probe_id: Type.String({ description: "Exact UUID of the pre-authorized test probe." }),
@@ -31,6 +34,11 @@ function record(value, code) {
 }
 function requireString(value, code) {
     if (typeof value !== "string" || value.length === 0)
+        throw new Error(code);
+    return value;
+}
+function requireText(value, code) {
+    if (typeof value !== "string")
         throw new Error(code);
     return value;
 }
@@ -73,7 +81,9 @@ function parseCompletionReceipt(value) {
     if (!validation.valid)
         throw new Error(`agent_completion_receipt_invalid:${validation.errors.join("|")}`);
     const item = record(value, "agent_completion_receipt_invalid");
-    if (item.completion_kind !== "effect_probe_v1" && item.completion_kind !== "authoring_revision_v1") {
+    if (item.completion_kind !== "effect_probe_v1" &&
+        item.completion_kind !== "authoring_revision_v1" &&
+        item.completion_kind !== "default_agent_turn_v1") {
         throw new Error("agent_completion_kind_invalid");
     }
     return {
@@ -91,6 +101,77 @@ function parseCompletionReceipt(value) {
         validation_refs: stringArray(item.validation_refs, "agent_completion_validation_refs_invalid"),
         failure_codes: stringArray(item.failure_codes, "agent_completion_failure_codes_invalid"),
         created_at: requireString(item.created_at, "agent_completion_created_at_invalid"),
+    };
+}
+function parseAssistantFinalizationReceipt(value) {
+    const validation = validateContract("assistant-finalization-receipt.schema.json", value);
+    if (!validation.valid)
+        throw new Error(`agent_finalization_receipt_invalid:${validation.errors.join("|")}`);
+    const item = record(value, "agent_finalization_receipt_invalid");
+    if (item.finalization_kind !== "generic_citation_audit" && item.finalization_kind !== "default_agent_kb_v2") {
+        throw new Error("agent_finalization_kind_invalid");
+    }
+    return {
+        ...item,
+        schema_version: "agent-runtime.v1",
+        receipt_id: requireString(item.receipt_id, "agent_finalization_receipt_id_invalid"),
+        request_id: requireString(item.request_id, "agent_finalization_request_id_invalid"),
+        request_hash: requireString(item.request_hash, "agent_finalization_request_hash_invalid"),
+        run_id: requireString(item.run_id, "agent_finalization_run_invalid"),
+        attempt_id: requireString(item.attempt_id, "agent_finalization_attempt_invalid"),
+        finalization_kind: item.finalization_kind,
+        final_text: requireText(item.final_text, "agent_finalization_text_invalid"),
+        final_text_hash: requireString(item.final_text_hash, "agent_finalization_text_hash_invalid"),
+        artifact_projection_json: record(item.artifact_projection_json, "agent_finalization_artifact_projection_invalid"),
+        evidence_refs: stringArray(item.evidence_refs, "agent_finalization_evidence_refs_invalid"),
+        tool_receipt_refs: stringArray(item.tool_receipt_refs, "agent_finalization_tool_refs_invalid"),
+        model_receipt_refs: stringArray(item.model_receipt_refs, "agent_finalization_model_refs_invalid"),
+        created_at: requireString(item.created_at, "agent_finalization_created_at_invalid"),
+    };
+}
+function parseFinalizationContext(value) {
+    const item = record(value, "agent_finalization_context_invalid");
+    if (item.schema_version !== "agent-runtime.v1" ||
+        (item.host_state !== "active" && item.host_state !== "finalizing") ||
+        !Number.isSafeInteger(item.current_round) || Number(item.current_round) < 0 ||
+        typeof item.tools_terminal !== "boolean" || typeof item.models_healthy !== "boolean")
+        throw new Error("agent_finalization_context_invalid");
+    const finalizationReceipt = item.finalization_receipt === null
+        ? null
+        : parseAssistantFinalizationReceipt(item.finalization_receipt);
+    return {
+        ...item,
+        schema_version: "agent-runtime.v1",
+        run_id: requireString(item.run_id, "agent_finalization_context_run_invalid"),
+        attempt_id: requireString(item.attempt_id, "agent_finalization_context_attempt_invalid"),
+        host_state: item.host_state,
+        current_round: Number(item.current_round),
+        tool_receipt_refs: stringArray(item.tool_receipt_refs, "agent_finalization_context_tool_refs_invalid"),
+        tools_terminal: item.tools_terminal,
+        model_receipt_refs: stringArray(item.model_receipt_refs, "agent_finalization_context_model_refs_invalid"),
+        models_healthy: item.models_healthy,
+        finalization_receipt: finalizationReceipt,
+    };
+}
+function sha256Text(value) {
+    return createHash("sha256").update(value, "utf8").digest("hex");
+}
+function parseToolAcceptance(value) {
+    const validation = validateContract("tool-acceptance.schema.json", value);
+    if (!validation.valid)
+        throw new Error(`agent_tool_acceptance_invalid:${validation.errors.join("|")}`);
+    const item = record(value, "agent_tool_acceptance_invalid");
+    if (item.status !== "accepted" || typeof item.poll_after_ms !== "number" ||
+        !Number.isSafeInteger(item.poll_after_ms) || item.poll_after_ms < 100 || item.poll_after_ms > 30_000)
+        throw new Error("agent_tool_acceptance_invalid");
+    return {
+        ...item,
+        schema_version: "agent-runtime.v1",
+        invocation_id: requireString(item.invocation_id, "agent_tool_acceptance_invocation_invalid"),
+        status: "accepted",
+        status_url: requireString(item.status_url, "agent_tool_acceptance_url_invalid"),
+        poll_after_ms: item.poll_after_ms,
+        deadline_at: requireString(item.deadline_at, "agent_tool_acceptance_deadline_invalid"),
     };
 }
 async function responseJson(response) {
@@ -114,26 +195,165 @@ export class YxdpPythonToolGateway {
     tools;
     now;
     testBoundaryHook;
+    specs = new Map();
     constructor(options) {
         this.options = options;
         if (options.baseUrl.length === 0 || options.serviceToken.length < 32) {
             throw new Error("agent_python_tool_gateway_config_invalid");
         }
         this.now = options.now ?? Date.now;
-        this.tools = options.policy.toolNames.map((name) => this.tool(name));
+        for (const spec of options.toolSpecs ?? []) {
+            if (this.specs.has(spec.name))
+                throw new Error("agent_runtime_tool_specs_duplicate");
+            this.specs.set(spec.name, spec);
+        }
+        this.tools = options.policy.runtimeProfile === "default_agent_v1"
+            ? [...this.specs.values()].filter((spec) => spec.owner === "python").map((spec) => this.tool(spec.name, spec))
+            : options.policy.toolNames.map((name) => this.tool(name));
     }
     installTestBoundaryHook(hook) {
         this.testBoundaryHook = hook;
     }
+    async prepareDefaultAgentModelRound(identity) {
+        this.requireDefaultAgentProfile();
+        const hostResponse = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}/host/start`, {
+            method: "POST",
+            headers: this.serviceHeaders(),
+            body: JSON.stringify({ attempt_id: identity.attempt_id }),
+        });
+        await responseJson(hostResponse);
+        const context = await this.finalizationContext(identity);
+        if (context.host_state !== "active")
+            throw new Error("agent_host_round_state_invalid");
+        const modelCount = context.model_receipt_refs.length;
+        if (context.current_round < modelCount || context.current_round > modelCount + 1) {
+            throw new Error("agent_host_round_model_receipt_drift");
+        }
+        const round = modelCount + 1;
+        const roundRequest = { run_id: identity.run_id, attempt_id: identity.attempt_id, round };
+        const response = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}/host/rounds/${round}/start`, {
+            method: "POST",
+            headers: this.serviceHeaders(),
+            body: JSON.stringify({
+                attempt_id: identity.attempt_id,
+                request_hash: canonicalSha256(roundRequest),
+            }),
+        });
+        const value = record(await responseJson(response), "agent_host_round_response_invalid");
+        if (value.run_id !== identity.run_id || value.attempt_id !== identity.attempt_id || value.round !== round) {
+            throw new Error("agent_host_round_response_identity_mismatch");
+        }
+    }
+    async finalizeDefaultAgentAssistant(identity, candidateText) {
+        this.requireDefaultAgentProfile();
+        const context = await this.finalizationContext(identity);
+        if (context.finalization_receipt !== null)
+            return context.finalization_receipt;
+        if (!context.tools_terminal)
+            throw new Error("agent_finalizer_tools_pending");
+        const request = {
+            schema_version: "agent-runtime.v1",
+            request_id: `finalization:${sha256Text(`${identity.run_id}\0${identity.attempt_id}`).slice(0, 48)}`,
+            request_hash: "",
+            attempt_id: identity.attempt_id,
+            candidate_text: candidateText,
+            candidate_text_hash: sha256Text(candidateText),
+            tool_receipt_refs: context.tool_receipt_refs,
+            model_receipt_refs: context.model_receipt_refs,
+        };
+        request.request_hash = canonicalDomainHash("assistant_finalization_request_hash", request);
+        const validation = validateContract("assistant-finalization-request.schema.json", request);
+        if (!validation.valid)
+            throw new Error(`agent_finalization_request_invalid:${validation.errors.join("|")}`);
+        const response = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}/finalize-assistant`, { method: "POST", headers: this.serviceHeaders(), body: JSON.stringify(request) });
+        const receipt = parseAssistantFinalizationReceipt(await responseJson(response));
+        if (receipt.run_id !== identity.run_id || receipt.attempt_id !== identity.attempt_id ||
+            receipt.request_id !== request.request_id || receipt.request_hash !== request.request_hash)
+            throw new Error("agent_finalization_receipt_identity_mismatch");
+        await this.options.session.setCustomFact(`${ASSISTANT_FINALIZATION_FACT_PREFIX}${identity.run_id}`, receipt);
+        return receipt;
+    }
+    async getPersistedDefaultAgentFinalization(identity) {
+        this.requireDefaultAgentProfile();
+        const register = await this.options.session.getRegister("fact.custom", `${ASSISTANT_FINALIZATION_FACT_PREFIX}${identity.run_id}`);
+        if (register !== undefined) {
+            const receipt = parseAssistantFinalizationReceipt(register.value);
+            if (receipt.run_id !== identity.run_id || receipt.attempt_id !== identity.attempt_id) {
+                throw new Error("agent_finalization_fact_identity_mismatch");
+            }
+            return receipt;
+        }
+        const context = await this.finalizationContext(identity);
+        if (context.finalization_receipt !== null) {
+            await this.options.session.setCustomFact(`${ASSISTANT_FINALIZATION_FACT_PREFIX}${identity.run_id}`, context.finalization_receipt);
+            return context.finalization_receipt;
+        }
+        return undefined;
+    }
+    async verifyDefaultAgentCompletion(identity, finalization, finalAssistantEntryId) {
+        this.requireDefaultAgentProfile();
+        if (finalization.run_id !== identity.run_id || finalization.attempt_id !== identity.attempt_id) {
+            throw new Error("agent_finalization_receipt_identity_mismatch");
+        }
+        const request = {
+            schema_version: "agent-runtime.v1",
+            verification_id: `completion:${sha256Text(`${identity.run_id}\0${identity.attempt_id}`).slice(0, 48)}`,
+            request_hash: "",
+            run_id: identity.run_id,
+            completion_kind: "default_agent_turn_v1",
+            tool_receipt_refs: finalization.tool_receipt_refs,
+            model_receipt_refs: finalization.model_receipt_refs,
+            business_refs: [
+                `assistant_finalization:${finalization.receipt_id}`,
+                `entry:${finalAssistantEntryId}`,
+            ],
+        };
+        request.request_hash = canonicalDomainHash("completion_request_hash", request);
+        const validation = validateContract("completion-request.schema.json", request);
+        if (!validation.valid)
+            throw new Error(`agent_completion_request_invalid:${validation.errors.join("|")}`);
+        const response = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/completions/verify`, {
+            method: "POST", headers: this.serviceHeaders(), body: JSON.stringify(request),
+        });
+        const receipt = parseCompletionReceipt(await responseJson(response));
+        if (receipt.run_id !== identity.run_id || receipt.completion_kind !== "default_agent_turn_v1" ||
+            receipt.verification_id !== request.verification_id || receipt.request_hash !== request.request_hash)
+            throw new Error("agent_completion_receipt_identity_mismatch");
+        return receipt;
+    }
+    async finalizationContext(identity) {
+        const response = await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/runs/${encodeURIComponent(identity.run_id)}` +
+            `/finalization-context?attempt_id=${encodeURIComponent(identity.attempt_id)}`, { headers: { authorization: `Bearer ${this.options.serviceToken}` } });
+        const context = parseFinalizationContext(await responseJson(response));
+        if (context.run_id !== identity.run_id || context.attempt_id !== identity.attempt_id) {
+            throw new Error("agent_finalization_context_identity_mismatch");
+        }
+        return context;
+    }
+    serviceHeaders() {
+        return {
+            authorization: `Bearer ${this.options.serviceToken}`,
+            "content-type": "application/json",
+        };
+    }
+    requireDefaultAgentProfile() {
+        if (this.options.policy.runtimeProfile !== "default_agent_v1") {
+            throw new Error("agent_runtime_profile_mismatch");
+        }
+    }
     async reconcileInvocation(invocationId, identity) {
         const toolReceipt = await this.lookupReceipt(invocationId, identity);
-        if (toolReceipt === undefined)
+        const recovered = toolReceipt ?? (this.specs.get((await this.invocationToolName(invocationId)) ?? "")?.execution_mode === "async_job"
+            ? await this.pollAsync(invocationId, identity, undefined, undefined)
+            : undefined);
+        if (recovered === undefined)
             return undefined;
-        await this.persistToolReceiptFact(toolReceipt, identity);
-        if (toolReceipt.status !== "succeeded" || !toolReceipt.effect_committed ||
-            !toolReceipt.termination_eligible || toolReceipt.tool_name !== this.options.policy.terminalToolName)
-            return { toolReceipt };
-        return { toolReceipt, completionReceipt: await this.verifyCompletion(toolReceipt, identity.run_id) };
+        await this.persistToolReceiptFact(recovered, identity);
+        if (this.options.policy.completionMode !== "single_terminal_tool" ||
+            recovered.status !== "succeeded" || !recovered.effect_committed ||
+            !recovered.termination_eligible || recovered.tool_name !== this.options.policy.terminalToolName)
+            return { toolReceipt: recovered };
+        return { toolReceipt: recovered, completionReceipt: await this.verifyCompletion(recovered, identity.run_id) };
     }
     async reconcileEffectProbe(invocationId, identity) {
         if (this.options.policy.runtimeProfile !== "effect_probe_v1")
@@ -142,15 +362,22 @@ export class YxdpPythonToolGateway {
     }
     toolResult(invocationId, settlement) {
         const { toolReceipt, completionReceipt } = settlement;
-        const qualified = toolReceipt.tool_name === this.options.policy.terminalToolName &&
+        const qualified = this.options.policy.completionMode === "single_terminal_tool" &&
+            toolReceipt.tool_name === this.options.policy.terminalToolName &&
             toolReceipt.status === "succeeded" && toolReceipt.effect_committed &&
             toolReceipt.termination_eligible && completionReceipt?.qualified === true;
+        const hostControl = typeof toolReceipt.result.control === "string" ? toolReceipt.result.control : "continue";
+        const hostTerminated = this.options.policy.completionMode === "host_finalizer" &&
+            (hostControl === "terminate" || hostControl === "request_user_selection");
+        const modelResult = Object.fromEntries(Object.entries(toolReceipt.result).filter(([key]) => !key.startsWith("_host_")));
         return {
             content: [{
                     type: "text",
-                    text: qualified
-                        ? "The authorized host effect was committed and completion was qualified."
-                        : `The host returned ${toolReceipt.status} for ${toolReceipt.tool_name}; continue only if the goal is not complete.`,
+                    text: this.options.policy.completionMode === "host_finalizer"
+                        ? JSON.stringify(modelResult)
+                        : qualified
+                            ? "The authorized host effect was committed and completion was qualified."
+                            : `The host returned ${toolReceipt.status} for ${toolReceipt.tool_name}; continue only if the goal is not complete.`,
                 }],
             details: {
                 schema_version: "agent-runtime.v1",
@@ -159,12 +386,13 @@ export class YxdpPythonToolGateway {
                 completion_receipt_ref: completionReceipt?.completion_receipt_id ?? null,
                 business_refs: toolReceipt.business_refs,
                 termination_qualified: qualified,
+                host_control: hostControl,
             },
-            terminate: qualified,
+            terminate: qualified || hostTerminated,
         };
     }
-    tool(name) {
-        if (!(name in PARAMETERS))
+    tool(name, spec) {
+        if (spec === undefined && !(name in PARAMETERS))
             throw new Error("agent_runtime_profile_tool_invalid");
         const descriptions = {
             "effect_probe.increment": {
@@ -180,14 +408,16 @@ export class YxdpPythonToolGateway {
                 description: "Commit one identity-only immutable revision. Never Apply or publish.",
             },
         };
-        const definition = descriptions[name];
+        const definition = spec ?? descriptions[name];
         return {
             name,
             label: definition.label,
             description: definition.description,
-            parameters: PARAMETERS[name],
+            parameters: spec === undefined
+                ? PARAMETERS[name]
+                : Type.Unsafe(spec.parameters),
             executionMode: "sequential",
-            replay: "safe",
+            replay: spec?.replay_policy ?? "safe",
             execute: async (_toolCallId, rawArgs, signal, _onUpdate, _context, invocation) => {
                 const args = rawArgs;
                 const authorization = this.options.authorization();
@@ -207,6 +437,12 @@ export class YxdpPythonToolGateway {
                         throw new Error("agent_tool_reconciliation_identity_mismatch");
                     return this.toolResult(invocation.invocationId, recovered);
                 }
+                const timeoutMs = spec?.timeout_ms ?? 30_000;
+                const grantExpiry = spec === undefined || authorization.grantExpiresAt === undefined
+                    ? Number.POSITIVE_INFINITY : Date.parse(authorization.grantExpiresAt);
+                const deadlineMs = Math.min(this.now() + timeoutMs, grantExpiry);
+                if (!Number.isFinite(deadlineMs) || deadlineMs <= this.now())
+                    throw new Error("agent_tool_deadline_expired");
                 const request = {
                     schema_version: "agent-runtime.v1",
                     invocation_id: invocation.invocationId,
@@ -220,9 +456,9 @@ export class YxdpPythonToolGateway {
                     args_hash: argsHash,
                     grant_id: authorization.grantId,
                     grant_token: authorization.grantToken,
-                    deadline_at: isoWithMicroseconds(this.now() + 30_000),
+                    deadline_at: isoWithMicroseconds(deadlineMs),
                     cancellation_id: `cancel:${invocation.invocationId}`,
-                    replay_policy: "safe",
+                    replay_policy: spec?.replay_policy ?? "safe",
                 };
                 const validation = validateContract("tool-invocation.schema.json", request);
                 if (!validation.valid)
@@ -239,15 +475,32 @@ export class YxdpPythonToolGateway {
                         body: JSON.stringify(request),
                         ...(signal === undefined ? {} : { signal }),
                     });
-                    toolReceipt = parseToolReceipt(await responseJson(response));
+                    const value = await responseJson(response);
+                    if (response.status === 202) {
+                        const acceptance = parseToolAcceptance(value);
+                        if (acceptance.invocation_id !== invocation.invocationId) {
+                            throw new Error("agent_tool_acceptance_identity_mismatch");
+                        }
+                        await this.persistToolAcceptance(acceptance, request.args_hash, name, {
+                            run_id: authorization.runId, attempt_id: authorization.attemptId,
+                        });
+                        toolReceipt = await this.pollAsync(invocation.invocationId, { run_id: authorization.runId, attempt_id: authorization.attemptId }, acceptance, signal);
+                    }
+                    else {
+                        toolReceipt = parseToolReceipt(value);
+                    }
                 }
                 catch (error) {
                     const reconciled = await this.lookupReceipt(invocation.invocationId, {
                         run_id: authorization.runId, attempt_id: authorization.attemptId,
                     });
-                    if (reconciled === undefined)
+                    if (reconciled !== undefined)
+                        toolReceipt = reconciled;
+                    else if (spec?.execution_mode === "async_job") {
+                        toolReceipt = await this.pollAsync(invocation.invocationId, { run_id: authorization.runId, attempt_id: authorization.attemptId }, undefined, signal);
+                    }
+                    else
                         throw error;
-                    toolReceipt = reconciled;
                 }
                 if (toolReceipt.invocation_id !== invocation.invocationId || toolReceipt.args_hash !== request.args_hash) {
                     throw new Error("agent_tool_receipt_identity_mismatch");
@@ -256,7 +509,8 @@ export class YxdpPythonToolGateway {
                 await this.persistToolReceiptFact(toolReceipt, {
                     run_id: authorization.runId, attempt_id: authorization.attemptId,
                 });
-                const completionReceipt = toolReceipt.tool_name === this.options.policy.terminalToolName &&
+                const completionReceipt = this.options.policy.completionMode === "single_terminal_tool" &&
+                    toolReceipt.tool_name === this.options.policy.terminalToolName &&
                     toolReceipt.status === "succeeded" && toolReceipt.effect_committed && toolReceipt.termination_eligible
                     ? await this.verifyCompletion(toolReceipt, authorization.runId) : undefined;
                 return this.toolResult(invocation.invocationId, {
@@ -294,6 +548,80 @@ export class YxdpPythonToolGateway {
         if (response.status === 404)
             return undefined;
         return parseToolReceipt(await responseJson(response));
+    }
+    async invocationToolName(invocationId) {
+        const register = await this.options.session.getRegister("fact.custom", `${TOOL_ACCEPTANCE_FACT_PREFIX}${invocationId}`);
+        const value = register?.value;
+        return typeof value === "object" && value !== null && !Array.isArray(value) && typeof value.tool_name === "string"
+            ? value.tool_name : undefined;
+    }
+    async persistToolAcceptance(acceptance, argsHash, toolName, identity) {
+        if (!acceptance.status_url.startsWith("/internal/agent-runtime/v1/tool-invocations/")) {
+            throw new Error("agent_tool_acceptance_url_invalid");
+        }
+        const key = `${TOOL_ACCEPTANCE_FACT_PREFIX}${acceptance.invocation_id}`;
+        const current = await this.options.session.getRegister("fact.custom", key);
+        const fact = {
+            run_id: identity.run_id, attempt_id: identity.attempt_id,
+            invocation_id: acceptance.invocation_id, tool_name: toolName, args_hash: argsHash,
+            status_url: acceptance.status_url, poll_after_ms: acceptance.poll_after_ms,
+            deadline_at: acceptance.deadline_at,
+        };
+        if (current === undefined) {
+            await this.options.session.appendCustomEntry("yxdp.tool-accepted.v1", {
+                schema_version: "agent-runtime.v1", custom_type: "yxdp.tool-accepted.v1", ...fact,
+            });
+        }
+        await this.options.session.setCustomFact(key, fact);
+    }
+    async pollAsync(invocationId, identity, initial, signal) {
+        const stored = await this.options.session.getRegister("fact.custom", `${TOOL_ACCEPTANCE_FACT_PREFIX}${invocationId}`);
+        const value = stored?.value;
+        const persisted = typeof value === "object" && value !== null && !Array.isArray(value) ? value : undefined;
+        let pollAfterMs = initial?.poll_after_ms ?? Number(persisted?.poll_after_ms ?? 1000);
+        const deadlineAt = initial?.deadline_at ?? (typeof persisted?.deadline_at === "string" ? persisted.deadline_at : undefined);
+        if (deadlineAt === undefined)
+            throw new Error("agent_tool_acceptance_missing_for_reconciliation");
+        const statusPath = initial?.status_url ?? (typeof persisted?.status_url === "string" ? persisted.status_url :
+            `/internal/agent-runtime/v1/tool-invocations/${encodeURIComponent(invocationId)}`);
+        while (this.now() <= Date.parse(deadlineAt)) {
+            if (signal?.aborted === true) {
+                await this.requestCancel(invocationId);
+                throw new DOMException("Agent tool request aborted", "AbortError");
+            }
+            const response = await fetch(`${this.options.baseUrl}${statusPath}`, {
+                headers: { authorization: `Bearer ${this.options.serviceToken}` },
+                ...(signal === undefined ? {} : { signal }),
+            });
+            const payload = await responseJson(response);
+            if (response.status === 200 && typeof payload === "object" && payload !== null && "receipt_id" in payload) {
+                const receipt = parseToolReceipt(payload);
+                if (receipt.invocation_id !== invocationId)
+                    throw new Error("agent_tool_receipt_identity_mismatch");
+                await this.options.session.setCustomFact(`${TOOL_ACCEPTANCE_FACT_PREFIX}${invocationId}`, undefined);
+                return receipt;
+            }
+            const validation = validateContract("tool-invocation-status.schema.json", payload);
+            if (!validation.valid)
+                throw new Error(`agent_tool_status_invalid:${validation.errors.join("|")}`);
+            const status = record(payload, "agent_tool_status_invalid");
+            if (status.invocation_id !== invocationId)
+                throw new Error("agent_tool_status_identity_mismatch");
+            if (status.status === "suspended_manual")
+                throw new Error("agent_tool_suspended_manual");
+            pollAfterMs = Math.max(100, Math.min(30_000, pollAfterMs));
+            await new Promise((resolve, reject) => {
+                const timer = setTimeout(resolve, pollAfterMs);
+                signal?.addEventListener("abort", () => {
+                    clearTimeout(timer);
+                    reject(new DOMException("Agent tool request aborted", "AbortError"));
+                }, { once: true });
+            });
+        }
+        throw new Error("agent_tool_poll_deadline_exceeded");
+    }
+    async requestCancel(invocationId) {
+        await fetch(`${this.options.baseUrl}/internal/agent-runtime/v1/tool-invocations/${encodeURIComponent(invocationId)}/cancel`, { method: "POST", headers: { authorization: `Bearer ${this.options.serviceToken}` } }).catch(() => undefined);
     }
     async verifyCompletion(toolReceipt, runId) {
         const withoutHash = {

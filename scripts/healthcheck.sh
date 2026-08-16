@@ -34,6 +34,8 @@ header() { echo -e "\n${BOLD}── $1 ──${NC}"; }
 
 # shellcheck source=lib/ocr-backend-env.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/ocr-backend-env.sh"
+# shellcheck source=lib/agent-runtime-production.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/agent-runtime-production.sh"
 
 usage() {
   sed -n '2,/^# =============/p' "$0" | sed 's/^# \?//'
@@ -77,6 +79,7 @@ if [[ -n "$ENV_FILE" && -f "$ENV_FILE" ]]; then
 else
   warn "未找到环境文件，使用当前 shell 环境变量"
 fi
+configure_agent_runtime_compose_profile
 
 compose() {
   (
@@ -172,6 +175,9 @@ check_outside_worktree() {
 
 expected_services() {
   local services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)
+  if agent_runtime_enabled; then
+    services+=(agent-runtime)
+  fi
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -200,7 +206,7 @@ assert_service_ready() {
   local state
   state="$(service_state "$service")"
   case "$service" in
-    postgres|redis|qdrant|ocr-adapter|backend|hmac-proxy)
+    postgres|redis|qdrant|ocr-adapter|backend|agent-runtime|hmac-proxy)
       if [[ "$state" == "healthy" ]]; then
         pass "$service => $state"
       else
@@ -294,6 +300,14 @@ case "${MODEL_REGISTRY_ENABLED:-false}" in
   *) fail "MODEL_REGISTRY_ENABLED 只能是 false / shadow / true" ;;
 esac
 
+agent_runtime_env_status=0
+validate_agent_runtime_production_env || agent_runtime_env_status=$?
+if [[ "$agent_runtime_env_status" == "0" ]]; then
+  pass "Agent Runtime selector/token/secret 前置契约通过"
+else
+  fail "Agent Runtime 生产配置校验失败（code=$agent_runtime_env_status）"
+fi
+
 if env_true "${FEATURE_SKILL_STUDIO:-false}" || env_true "${FEATURE_MCP:-false}"; then
   [[ -n "${MCP_HMAC_SECRET:-}" ]] && pass "MCP_HMAC_SECRET 已设置" || fail "启用 Skill Studio/MCP 时 MCP_HMAC_SECRET 必填"
 fi
@@ -333,6 +347,19 @@ while IFS= read -r service; do
   [[ -n "$service" ]] || continue
   assert_service_ready "$service"
 done < <(expected_services)
+
+if agent_runtime_enabled; then
+  if verify_agent_runtime_container_contract; then
+    pass "Agent Runtime 容器 env allowlist 与 secret metadata 通过"
+  else
+    fail "Agent Runtime 容器 env allowlist 或 secret metadata 不合规"
+  fi
+  if verify_agent_runtime_topology; then
+    pass "Agent Runtime shared netns、双向 loopback 与 product readiness 通过"
+  else
+    fail "Agent Runtime shared netns、双向 loopback 或 product readiness 失败"
+  fi
+fi
 
 header "5. 容器内基础服务连通性"
 if compose_exec_ok postgres pg_isready -U postgres -d pharmacy_review; then

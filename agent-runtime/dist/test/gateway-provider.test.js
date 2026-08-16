@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createYxdpPythonGateway, YXDP_GATEWAY_API, YXDP_GATEWAY_MODEL_ID, YXDP_GATEWAY_PROVIDER, } from "../providers/yxdp-python-gateway.js";
+import { createYxdpPythonGateway, YXDP_GATEWAY_API, YXDP_GATEWAY_PROVIDER, } from "../providers/yxdp-python-gateway.js";
+const modelId = "general_capability_authoring_v1";
 const authorization = {
     runId: "run-gateway-test",
     sessionId: "session-gateway-test",
@@ -19,7 +20,7 @@ function receipt(logicalCallId) {
         model_id: "model-qualified",
         model_name: "qualified-model",
         config_version: 7,
-        task_name: YXDP_GATEWAY_MODEL_ID,
+        task_name: modelId,
         route_binding_id: "route-gateway-test",
         route_binding_epoch: 1,
         retry_index: 0,
@@ -44,6 +45,7 @@ test("custom provider exposes one synthetic identity and maps audit receipt to r
     const gateway = createYxdpPythonGateway({
         baseUrl: "http://127.0.0.1:8000",
         serviceToken,
+        modelId,
         authorization: () => authorization,
         fetch: async (_input, init) => {
             capturedBody = JSON.parse(String(init?.body));
@@ -64,7 +66,7 @@ test("custom provider exposes one synthetic identity and maps audit receipt to r
     });
     assert.deepEqual(gateway.models.getProviders().map((provider) => provider.id), [YXDP_GATEWAY_PROVIDER]);
     assert.deepEqual(gateway.models.getModels().map((model) => [model.provider, model.id, model.api]), [
-        [YXDP_GATEWAY_PROVIDER, YXDP_GATEWAY_MODEL_ID, YXDP_GATEWAY_API],
+        [YXDP_GATEWAY_PROVIDER, modelId, YXDP_GATEWAY_API],
     ]);
     const message = await gateway.models.completeSimple(gateway.model, requestContext());
     assert.equal(message.responseId, "audit-gateway-test");
@@ -87,6 +89,7 @@ test("deferred handle remains stable until one fetch and cancel use the same req
     const gateway = createYxdpPythonGateway({
         baseUrl: "http://127.0.0.1:8000",
         serviceToken,
+        modelId,
         authorization: () => authorization,
         fetch: async (input, init) => {
             const url = String(input);
@@ -145,6 +148,7 @@ test("malformed or unknown Python SSE fails closed without a fabricated audit re
     const gateway = createYxdpPythonGateway({
         baseUrl: "http://127.0.0.1:8000",
         serviceToken,
+        modelId,
         authorization: () => authorization,
         fetch: async () => streamResponse([{
                 schema_version: "agent-runtime.v1",

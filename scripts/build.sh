@@ -26,6 +26,7 @@ SHA_SHORT=""
 BRANCH=""
 TIMESTAMP=""
 TMPDIR_BUILD=""
+AGENT_RUNTIME_VALIDATION_DIR=""
 RERANKER_MODEL_REPO="${RERANKER_MODEL_REPO:-BAAI/bge-reranker-v2-m3}"
 RERANKER_MODEL_LOCAL_PATH="${RERANKER_MODEL_LOCAL_PATH:-/opt/medai/models/bge-reranker-v2-m3}"
 PREFETCH_RERANKER_MODEL="${PREFETCH_RERANKER_MODEL:-1}"
@@ -57,6 +58,9 @@ cleanup() {
   if [[ -n "${TMPDIR_BUILD:-}" && -d "$TMPDIR_BUILD" ]]; then
     rm -rf "$TMPDIR_BUILD"
   fi
+  if [[ -n "${AGENT_RUNTIME_VALIDATION_DIR:-}" && -d "$AGENT_RUNTIME_VALIDATION_DIR" ]]; then
+    rm -rf "$AGENT_RUNTIME_VALIDATION_DIR"
+  fi
 }
 
 trap cleanup EXIT
@@ -66,13 +70,25 @@ trap cleanup EXIT
 # ---------------------------------------------------------------------------
 check_prereqs() {
   local cmd
-  for cmd in docker git python3 tar gzip; do
+  for cmd in docker git python3 tar gzip npm rg; do
     command -v "$cmd" >/dev/null 2>&1 || die "缺少必需命令: $cmd"
   done
   docker compose version >/dev/null 2>&1 || die "需要 Docker Compose V2"
   python3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" \
     || die "需要 Python 3.10+"
   log "前置检查通过"
+}
+
+prepare_agent_runtime_base() {
+  local context
+  context="$(mktemp -d)"
+  log "物化锁定 Agent Runtime Node base ($OFFLINE_IMAGE_PLATFORM)"
+  docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" \
+    -t node:22.19.0-bookworm-slim -f - "$context" <<'EOF'
+ARG TARGETPLATFORM
+FROM --platform=$TARGETPLATFORM node:22.19.0-bookworm-slim
+EOF
+  rm -rf "$context"
 }
 
 # ---------------------------------------------------------------------------
@@ -166,6 +182,15 @@ build_images() {
     die "ocr-adapter/Dockerfile 不存在；OCR Adapter 构建上下文不完整，先 git pull 再重试"
   fi
 
+  AGENT_RUNTIME_VALIDATION_DIR="$(mktemp -d)"
+  log "构建并执行 Agent Runtime 断网交付验证..."
+  NPM_CACHE_DIR="${NPM_CACHE_DIR:-$HOME/.npm}" \
+    AGENT_RUNTIME_VALIDATION_REPORT_DIR="$AGENT_RUNTIME_VALIDATION_DIR" \
+    "$ROOT_DIR/scripts/validate_agent_runtime_offline_delivery.sh" \
+      --prime-cache \
+      --platform "$OFFLINE_IMAGE_PLATFORM" \
+      --image-tag "medai-agent-runtime:$tag"
+
   # --- retag: 同镜像复用的服务别名 ---
   # external-worker 是无 HTTP 入口的常驻 worker（python -m app.external.worker），
   # 与 worker/kb-worker/scheduler 一类，所以从 medai-worker retag。
@@ -180,7 +205,7 @@ build_images() {
   local img
   for img in \
     medai-backend medai-worker medai-frontend \
-    medai-ocr-adapter \
+    medai-ocr-adapter medai-agent-runtime \
     medai-kb-worker medai-scheduler medai-external-worker medai-scheduled-worker medai-sandbox-build-worker; do
     docker tag "$img:$tag" "$img:latest"
   done
@@ -301,6 +326,7 @@ reranker_model_repo = sys.argv[8]
 reranker_model_path = sys.argv[9]
 
 built = ["medai-backend", "medai-worker", "medai-frontend", "medai-ocr-adapter"]
+built.append("medai-agent-runtime")
 if has_hmac:
     built.append("medai-hmac-proxy")
 if has_nanobot:
@@ -381,11 +407,15 @@ assemble_package() {
     mkdir -p "$pkg_dir/scripts/lib"
     cp "$ROOT_DIR/scripts/lib/"*.sh "$pkg_dir/scripts/lib/"
   fi
-  for script in deploy.sh deploy-main-fast.sh backup.sh restore.sh healthcheck.sh post-deploy-check.sh smoke-test.sh validate-bundles.sh sync-bundles.sh prepare-reranker-offline-assets.sh install-reranker-offline-assets.sh; do
+  for script in deploy.sh deploy-main-fast.sh backup.sh restore.sh healthcheck.sh post-deploy-check.sh smoke-test.sh validate-bundles.sh sync-bundles.sh prepare-reranker-offline-assets.sh install-reranker-offline-assets.sh bootstrap-agent-runtime-db-role.sh validate_agent_runtime_offline_delivery.sh; do
     if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
     fi
   done
+  if [[ -n "$AGENT_RUNTIME_VALIDATION_DIR" && -d "$AGENT_RUNTIME_VALIDATION_DIR" ]]; then
+    mkdir -p "$pkg_dir/validation-artifacts/agent-runtime-phase6"
+    cp -r "$AGENT_RUNTIME_VALIDATION_DIR/." "$pkg_dir/validation-artifacts/agent-runtime-phase6/"
+  fi
   # NOTE: import-seed.sh and verify.sh docker-cp scripts from
   # $DEPLOY_DIR/scripts into the backend container and run them there (audit
   # scripts, PR4 config-summary/index-integrity scripts), so every
@@ -459,6 +489,7 @@ main() {
   resolve_git_ref "$git_ref"
 
   build_skill_runtime
+  prepare_agent_runtime_base
   build_images
   verify_reranker_image
   pull_infra_images

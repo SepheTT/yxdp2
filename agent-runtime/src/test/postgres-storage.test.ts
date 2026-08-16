@@ -96,7 +96,7 @@ test("migrations are idempotent and create exactly the frozen Node-owned tables"
     const result = await database.pool.query<{ table_name: string }>(`
       SELECT table_name
       FROM information_schema.tables
-      WHERE table_schema = $1 AND table_name LIKE 'agent_%'
+      WHERE table_schema = $1
       ORDER BY table_name
     `, [database.schema]);
     assert.deepEqual(result.rows.map((row) => row.table_name), [
@@ -108,6 +108,7 @@ test("migrations are idempotent and create exactly the frozen Node-owned tables"
       "agent_sessions",
       "agent_usage_ledger",
       "agent_writer_leases",
+      "session_deletion_requests",
     ]);
     const indexes = await database.pool.query<{ indexname: string }>(`
       SELECT indexname
@@ -116,6 +117,37 @@ test("migrations are idempotent and create exactly the frozen Node-owned tables"
       ORDER BY indexname
     `, [database.schema]);
     assert.ok(indexes.rows.some((row) => row.indexname === "agent_entries_parent_idx"));
+  } finally {
+    await database.cleanup();
+  }
+});
+
+test("session deletion is cursor-fenced, idempotent, and survives session cascade", async () => {
+  const database = await createPostgresTestDatabase();
+  try {
+    const session = await database.repository.create({ id: "delete-idempotent" });
+    await session.close();
+    const first = await database.repository.deleteIdempotent("delete-idempotent", "delete-request-1", 1);
+    assert.deepEqual(first, {
+      session_id: "delete-idempotent",
+      deleted: true,
+      already_absent: false,
+      request_id: "delete-request-1",
+    });
+    assert.deepEqual(
+      await database.repository.deleteIdempotent("delete-idempotent", "delete-request-1", 1),
+      first,
+    );
+    await assert.rejects(
+      database.repository.deleteIdempotent("different-session", "delete-request-1", 1),
+      /deletion request conflict/,
+    );
+    const tombstone = await database.pool.query(`
+      SELECT session_id, result_json FROM "${database.schema}".session_deletion_requests
+      WHERE request_id = 'delete-request-1'
+    `);
+    assert.equal(tombstone.rows[0]?.session_id, "delete-idempotent");
+    assert.equal(tombstone.rows[0]?.result_json.request_id, "delete-request-1");
   } finally {
     await database.cleanup();
   }

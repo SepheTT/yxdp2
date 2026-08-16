@@ -21,6 +21,7 @@ type MockOptions = {
   baseUrl: string;
   role?: ChatAccessRole;
   accessProfile?: "standard" | "chat_first";
+  runtimeKind?: "legacy" | "pi_v1";
 };
 
 const scenarioTitles: Record<ChatConversationScenario, string> = {
@@ -405,6 +406,9 @@ export async function mockChatConversation(
   const data = scenarioData(scenario);
   const currentSession = {
     ...sessionItem(currentId, scenarioTitles[scenario]),
+    runtime_kind: options.runtimeKind ?? "legacy",
+    runtime_lifecycle_state: "open",
+    runtime_assigned_at: options.runtimeKind === "pi_v1" ? "2026-07-24T09:00:00Z" : null,
     messages: data.messages,
     runProgressByToolCall: data.progress,
     server_now: "2026-07-24T09:00:20Z",
@@ -455,10 +459,39 @@ export async function mockChatConversation(
       return;
     }
     if (path === "/chat/models") {
-      await json(route, [
-        { id: "model-default", name: "默认模型", default: true },
-        { id: "model-fast", name: "快速模型", default: false },
-      ], options.baseUrl);
+      await json(route, {
+        runtime_kind: options.runtimeKind ?? "legacy",
+        selection_locked: options.runtimeKind === "pi_v1",
+        models: [
+          { id: "model-default", name: "默认模型", default: true },
+          { id: "model-fast", name: "快速模型", default: false },
+        ],
+      }, options.baseUrl);
+      return;
+    }
+    if (path === `/chat/sessions/${currentId}/messages` && request.method() === "DELETE") {
+      if (request.headers()["idempotency-key"] === undefined) {
+        await json(route, { detail: "idempotency_key_required" }, options.baseUrl, 422);
+        return;
+      }
+      await json(route, {
+        operation_id: "e2e-reset-operation",
+        action: "reset",
+        state: "accepted",
+        status_url: `/api/v1/chat/sessions/${currentId}/lifecycle-operations/e2e-reset-operation`,
+      }, options.baseUrl, 202);
+      return;
+    }
+    if (
+      path === `/chat/sessions/${currentId}/lifecycle-operations/e2e-reset-operation`
+      && request.method() === "GET"
+    ) {
+      await json(route, {
+        operation_id: "e2e-reset-operation",
+        action: "reset",
+        state: "succeeded",
+        error_code: null,
+      }, options.baseUrl);
       return;
     }
     if (path === "/skills") {

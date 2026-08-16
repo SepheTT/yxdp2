@@ -2,6 +2,264 @@
   "schema_version": "agent-runtime.v1",
   "schema_cases": [
     {
+      "name": "committed_messages_valid",
+      "schema": "committed-messages.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "session_id": "session-default-agent",
+        "cursor_epoch": 1,
+        "items": [{
+          "entry_id": "entry-1",
+          "ref_id": "entry:entry-1",
+          "seq": 1,
+          "parent_id": null,
+          "timestamp_ms": 1723597444123,
+          "kind": "user",
+          "message": {"role": "user", "content": "hello", "timestamp": 1723597444123},
+          "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tool_call_ids": []
+        }],
+        "next_after_seq": 1,
+        "has_more": false
+      }
+    },
+    {
+      "name": "live_reset_valid",
+      "schema": "live-event.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "run_id": "run-default-agent",
+        "after_live_seq": 5,
+        "kind": "live.reset",
+        "reason": "durable_rebuild_required"
+      }
+    },
+    {
+      "name": "default_agent_model_gateway_request_valid",
+      "schema": "model-gateway-request.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-default-agent",
+        "run_id": "run-default-agent",
+        "session_id": "session-default-agent",
+        "attempt_id": "attempt-default-agent",
+        "task_name": "default_agent_turn_v1",
+        "model": {
+          "provider": "yxdp-python-gateway",
+          "id": "default_agent_turn_v1",
+          "api": "yxdp-python-gateway-v1"
+        },
+        "context": {"messages": []},
+        "options": {},
+        "grant_id": "grant-default-agent"
+      }
+    },
+    {
+      "name": "default_agent_model_gateway_rejects_cross_pair",
+      "schema": "model-gateway-request.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-default-agent",
+        "run_id": "run-default-agent",
+        "session_id": "session-default-agent",
+        "attempt_id": "attempt-default-agent",
+        "task_name": "default_agent_turn_v1",
+        "model": {
+          "provider": "yxdp-python-gateway",
+          "id": "general_capability_authoring_v1",
+          "api": "yxdp-python-gateway-v1"
+        },
+        "context": {"messages": []},
+        "options": {},
+        "grant_id": "grant-default-agent"
+      }
+    },
+    {
+      "name": "default_agent_chat_grant_valid",
+      "schema": "capability-grant.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "grant_id": "grant-default-agent",
+        "grant_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "parent_grant_id": null,
+        "resume_request_id": null,
+        "token_nonce": "nonce-default-agent",
+        "scope_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "derivation_key_fingerprint": "bbbbbbbbbbbbbbbb",
+        "subject_user_id": "user-default-agent",
+        "department_id": "department-default-agent",
+        "allowed_tools": ["list_skills", "run_skill"],
+        "resource_scope": {"resource_kind": "chat_session", "resource_ids": ["chat-default-agent"]},
+        "max_effect": "artifact_write",
+        "issued_at": "2026-08-16T01:02:03.123456Z",
+        "expires_at": "2026-08-16T01:17:03.123456Z",
+        "revoked_at": null,
+        "superseded_at": null
+      }
+    },
+    {
+      "name": "default_agent_chat_grant_rejects_multiple_sessions",
+      "schema": "capability-grant.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "grant_id": "grant-default-agent",
+        "grant_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "parent_grant_id": null,
+        "resume_request_id": null,
+        "token_nonce": "nonce-default-agent",
+        "scope_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "derivation_key_fingerprint": "bbbbbbbbbbbbbbbb",
+        "subject_user_id": "user-default-agent",
+        "department_id": "department-default-agent",
+        "allowed_tools": ["run_skill"],
+        "resource_scope": {"resource_kind": "chat_session", "resource_ids": ["chat-a", "chat-b"]},
+        "max_effect": "artifact_write",
+        "issued_at": "2026-08-16T01:02:03.123456Z",
+        "expires_at": "2026-08-16T01:17:03.123456Z",
+        "revoked_at": null,
+        "superseded_at": null
+      }
+    },
+    {
+      "name": "tool_acceptance_valid",
+      "schema": "tool-acceptance.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "status": "accepted",
+        "status_url": "/internal/agent-runtime/v1/tool-invocations/018f3d2e-8f00-7abc-8def-0123456789ab",
+        "poll_after_ms": 500,
+        "deadline_at": "2026-08-16T01:32:03.123456Z"
+      }
+    },
+    {
+      "name": "tool_invocation_status_suspended_valid",
+      "schema": "tool-invocation-status.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "status": "suspended_manual",
+        "tool_receipt_ref": null,
+        "error_code": "run_skill_receipt_unrecoverable",
+        "updated_at": "2026-08-16T01:04:03.123456Z"
+      }
+    },
+    {
+      "name": "host_directive_valid",
+      "schema": "host-directive.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "directive_id": "directive-default-agent",
+        "run_id": "run-default-agent",
+        "attempt_id": "attempt-default-agent",
+        "kind": "forced_tool_invocation",
+        "tool_name": "run_skill",
+        "args": {"skill_id": "skill-published"},
+        "args_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "grant_id": "grant-default-agent",
+        "created_at": "2026-08-16T01:02:03.123456Z"
+      }
+    },
+    {
+      "name": "run_skill_result_complete_valid",
+      "schema": "run-skill-result.schema.json",
+      "valid": true,
+      "instance": {
+        "child_run_id": "child-run-default-agent",
+        "status": "success",
+        "grounded_fact_sets": [],
+        "grounded_fact_sets_complete": true,
+        "grounded_fact_sets_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "run_skill_result_rejects_missing_complete",
+      "schema": "run-skill-result.schema.json",
+      "valid": false,
+      "instance": {
+        "child_run_id": "child-run-default-agent",
+        "status": "success",
+        "grounded_fact_sets": [],
+        "grounded_fact_sets_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "assistant_finalization_request_valid",
+      "schema": "assistant-finalization-request.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "request_id": "finalize-default-agent",
+        "request_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attempt_id": "attempt-default-agent",
+        "candidate_text": "完成。",
+        "candidate_text_hash": "1fd91b1324f8787c50fab64db2cdd19a9fd7ebadd24f7298de6dead0780e4796",
+        "tool_receipt_refs": [],
+        "model_receipt_refs": ["model-receipt-default-agent"]
+      }
+    },
+    {
+      "name": "assistant_finalization_request_rejects_unknown_fields",
+      "schema": "assistant-finalization-request.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "request_id": "finalize-default-agent",
+        "request_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attempt_id": "attempt-default-agent",
+        "candidate_text": "完成。",
+        "candidate_text_hash": "1fd91b1324f8787c50fab64db2cdd19a9fd7ebadd24f7298de6dead0780e4796",
+        "tool_receipt_refs": [],
+        "model_receipt_refs": ["model-receipt-default-agent"],
+        "provider_secret": "must-not-be-accepted"
+      }
+    },
+    {
+      "name": "assistant_finalization_receipt_valid",
+      "schema": "assistant-finalization-receipt.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "receipt_id": "assistant-finalization-default-agent",
+        "request_id": "finalize-default-agent",
+        "request_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "run_id": "run-default-agent",
+        "attempt_id": "attempt-default-agent",
+        "finalization_kind": "generic_citation_audit",
+        "final_text": "完成。",
+        "final_text_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "artifact_projection_json": {},
+        "evidence_refs": [],
+        "tool_receipt_refs": [],
+        "model_receipt_refs": ["model-receipt-default-agent"],
+        "created_at": "2026-08-16T01:02:03.123456Z"
+      }
+    },
+    {
+      "name": "default_agent_completion_request_valid",
+      "schema": "completion-request.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "verification_id": "verify-default-agent",
+        "request_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "run_id": "run-default-agent",
+        "completion_kind": "default_agent_turn_v1",
+        "tool_receipt_refs": [],
+        "model_receipt_refs": ["model-receipt-default-agent"],
+        "business_refs": ["assistant_finalization:assistant-finalization-default-agent"]
+      }
+    },
+    {
       "name": "authoring_candidate_snapshot_valid",
       "schema": "authoring-candidate-snapshot.schema.json",
       "valid": true,
@@ -698,6 +956,31 @@
     }
   ],
   "hash_cases": [
+    {
+      "name": "assistant_finalization_request_hash_omits_self",
+      "domain": "assistant_finalization_request_hash",
+      "input": {
+        "schema_version": "agent-runtime.v1",
+        "request_id": "finalize-golden",
+        "request_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "attempt_id": "attempt-golden",
+        "candidate_text": "完成。",
+        "candidate_text_hash": "1fd91b1324f8787c50fab64db2cdd19a9fd7ebadd24f7298de6dead0780e4796",
+        "tool_receipt_refs": ["tool-receipt-golden"],
+        "model_receipt_refs": ["model-receipt-golden"]
+      },
+      "expected_preimage": {
+        "schema_version": "agent-runtime.v1",
+        "request_id": "finalize-golden",
+        "attempt_id": "attempt-golden",
+        "candidate_text": "完成。",
+        "candidate_text_hash": "1fd91b1324f8787c50fab64db2cdd19a9fd7ebadd24f7298de6dead0780e4796",
+        "tool_receipt_refs": ["tool-receipt-golden"],
+        "model_receipt_refs": ["model-receipt-golden"]
+      },
+      "expected_utf8": "{\"attempt_id\":\"attempt-golden\",\"candidate_text\":\"完成。\",\"candidate_text_hash\":\"1fd91b1324f8787c50fab64db2cdd19a9fd7ebadd24f7298de6dead0780e4796\",\"model_receipt_refs\":[\"model-receipt-golden\"],\"request_id\":\"finalize-golden\",\"schema_version\":\"agent-runtime.v1\",\"tool_receipt_refs\":[\"tool-receipt-golden\"]}",
+      "expected_sha256": "f8256649dac2e1863d58f7648fd172c48be780dbfacbdb5e2bff0c006d115337"
+    },
     {
       "name": "tool_args_hash_authoring_revision",
       "domain": "tool_args_hash",

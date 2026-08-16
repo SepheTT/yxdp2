@@ -1,6 +1,6 @@
 import { type AgentHarnessTool, type AgentMessage, type DriveResult, type Session } from "@earendil-works/pi-agent-core";
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
-import { type ToolSettlement } from "../providers/yxdp-python-tool-gateway.js";
+import { type AssistantFinalizationReceiptV1, type CompletionReceiptV1, type ToolSettlement } from "../providers/yxdp-python-tool-gateway.js";
 export interface Phase2RunPrepareBody {
     run_id: string;
     session_id: string;
@@ -39,6 +39,26 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
         run_id: string;
         attempt_id: string;
     }) => Promise<ToolSettlement | undefined>;
+    hostFinalizer?: {
+        beforeModelRequest: (identity: {
+            run_id: string;
+            attempt_id: string;
+        }) => Promise<void>;
+        finalizeAssistant: (identity: {
+            run_id: string;
+            attempt_id: string;
+        }, candidateText: string) => Promise<AssistantFinalizationReceiptV1>;
+        persistedFinalization: (identity: {
+            run_id: string;
+            attempt_id: string;
+        }) => Promise<AssistantFinalizationReceiptV1 | undefined>;
+        verifyCompletion: (identity: {
+            run_id: string;
+            attempt_id: string;
+        }, finalization: AssistantFinalizationReceiptV1, finalAssistantEntryId: string) => Promise<CompletionReceiptV1>;
+        terminalMessage: (finalization: AssistantFinalizationReceiptV1) => AgentMessage;
+    };
+    runtimeObserver?: (runId: string, event: Record<string, unknown>) => void | Promise<void>;
 }
 export type Phase4ReconciliationDisposition = {
     kind: "receipt_only";
@@ -63,6 +83,9 @@ export declare class Phase2ManualDriveAdapter<TContext extends object | undefine
     private readonly harness;
     private readonly session;
     private readonly receiptReconciler;
+    private readonly hostFinalizer;
+    private readonly runtimeObserver;
+    private readonly pendingCommittedEntries;
     private constructor();
     static create<TContext extends object | undefined = object | undefined>(options: Phase2ManualDriveAdapterOptions<TContext>): Promise<Phase2ManualDriveAdapter<TContext>>;
     prepare(options: Phase2PrepareOptions): Promise<Phase2PreparedRun>;
@@ -77,6 +100,8 @@ export declare class Phase2ManualDriveAdapter<TContext extends object | undefine
     abort(): Promise<import("@earendil-works/pi-agent-core").AbortResult>;
     close(): Promise<void>;
     private finalizeRun;
+    private identityForOperation;
+    private ensureHostFinalAssistant;
     private waitForAction;
     private actionOperationId;
 }

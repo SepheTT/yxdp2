@@ -171,7 +171,7 @@ test("Phase 5 authoring profile reads then commits one host-qualified immutable 
         enabled: true, host: "127.0.0.1", port: 8091,
         serviceToken: "node-service-token-at-least-32-characters",
         pythonGatewayUrl: `http://127.0.0.1:${address.port}`,
-        pythonServiceToken: serviceToken, pgDsn: PG_DSN, pgSchema: schema, pgPoolMax: 4,
+        pythonServiceToken: serviceToken, pgDsn: PG_DSN, pgDsnSource: "environment", pgSchema: schema, pgPoolMax: 4,
         leaseTtlMs: 30_000, leaseHeartbeatMs: 10_000, testOnlyEffectProbeEnabled: false,
     };
     const service = new AgentRuntimeService(config);

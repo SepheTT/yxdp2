@@ -20,6 +20,15 @@
       },
       "rule": "Hash the complete schema-validated CompletionRequestV1 object after removing request_hash itself. No other field is omitted."
     },
+    "assistant_finalization_request_hash": {
+      "output_field": "request_hash",
+      "source_contract": "AssistantFinalizationRequestV1",
+      "projection": {
+        "kind": "omit_keys",
+        "keys": ["request_hash"]
+      },
+      "rule": "Hash the complete schema-validated AssistantFinalizationRequestV1 object after removing request_hash itself."
+    },
     "prepare_request_hash": {
       "output_field": "prepare_request_hash",
       "source_contract": "RunPrepareBodyV1",

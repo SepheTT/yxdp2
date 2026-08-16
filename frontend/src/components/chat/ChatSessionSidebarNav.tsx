@@ -19,6 +19,7 @@ import {
 import {
   clearChatSessions,
   deleteChatSession,
+  getChatLifecycleOperation,
   getFeatureFlagsResult,
   listChatSessions,
   peekFeatureFlagsResult,
@@ -573,7 +574,24 @@ export function ChatSessionSidebarNav({
       event.stopPropagation();
       if (!window.confirm("确定要删除这个会话吗？")) return;
       try {
-        await deleteChatSession(sessionId);
+        const operation = await deleteChatSession(sessionId);
+        if (operation) {
+          setLoadedSessions((current) => current.filter((session) => session.session_id !== sessionId));
+          void (async () => {
+            for (let attempt = 0; attempt < 120; attempt += 1) {
+              const current = await getChatLifecycleOperation(sessionId, operation.operation_id);
+              if (current.state === "succeeded") return;
+              if (current.state === "lifecycle_failed") {
+                await loadSessions();
+                toast.error(current.error_code || "删除会话失败");
+                return;
+              }
+              await new Promise((resolve) => window.setTimeout(resolve, 500));
+            }
+            await loadSessions();
+            toast.error("删除仍在进行，请稍后重试");
+          })();
+        }
         await loadSessions();
         if (activeSessionId === sessionId || pathname.includes(sessionId)) {
           router.push(activeSessionFallbackHref);
@@ -653,10 +671,24 @@ export function ChatSessionSidebarNav({
       setClearDialogOpen(false);
       setMobileOpen(false);
       toast.success(
-        result.deleted_count > 0
-          ? `已清空 ${result.deleted_count} 个最近任务`
+        result.accepted_count > 0
+          ? `已接受 ${result.accepted_count} 个清理任务`
           : "最近任务已清空",
       );
+      for (const operation of result.operations) {
+        void (async () => {
+          for (let attempt = 0; attempt < 120; attempt += 1) {
+            const current = await getChatLifecycleOperation(operation.session_id, operation.operation_id);
+            if (current.state === "succeeded") return;
+            if (current.state === "lifecycle_failed") {
+              await loadSessions();
+              toast.error(current.error_code || "部分会话删除失败，已恢复显示");
+              return;
+            }
+            await new Promise((resolve) => window.setTimeout(resolve, 500));
+          }
+        })();
+      }
       if (activeSessionId || /^\/chat\/[^/]+/.test(pathname)) {
         router.push(activeSessionFallbackHref);
       }

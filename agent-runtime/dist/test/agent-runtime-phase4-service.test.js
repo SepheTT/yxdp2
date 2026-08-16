@@ -179,6 +179,7 @@ test("Phase 4 service reaches product success only through tool and qualified co
         pythonGatewayUrl: `http://127.0.0.1:${address.port}`,
         pythonServiceToken: serviceToken,
         pgDsn: PG_DSN,
+        pgDsnSource: "environment",
         pgSchema: schema,
         pgPoolMax: 4,
         leaseTtlMs: 30_000,

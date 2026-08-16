@@ -15,7 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, AsyncGenerator, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import get_current_user, get_db, get_user_id
@@ -1532,9 +1532,28 @@ def _validate_default_skill(conn, skill_id: str, user_id: str) -> None:
 
 
 @router.post("/sessions", response_model=ChatSessionResponse)
-def api_create_session(req: CreateSessionRequest, user_id: str = Depends(get_user_id)):
-    _validate_model_name(req.model_name)
+def api_create_session(req: CreateSessionRequest, current_user: CurrentUser = Depends(get_current_user)):
+    from app.services.agent_runtime_chat_adapter import (
+        AgentChatAdapterError,
+        ensure_runtime_session_binding,
+        runtime_kind_for_new_session,
+        validate_pi_model,
+    )
+    from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+
+    user_id = current_user.user_id
+    try:
+        runtime_kind = runtime_kind_for_new_session(user_id)
+    except AgentChatAdapterError as exc:
+        raise HTTPException(exc.status_code, exc.code) from exc
+    if runtime_kind == "legacy":
+        _validate_model_name(req.model_name)
     with get_conn() as conn:
+        if runtime_kind == "pi_v1":
+            try:
+                validate_pi_model(conn, req.model_name)
+            except AgentChatAdapterError as exc:
+                raise HTTPException(exc.status_code, exc.code) from exc
         if req.default_skill_id:
             _validate_default_skill(conn, req.default_skill_id, user_id)
         session = create_session(
@@ -1543,10 +1562,33 @@ def api_create_session(req: CreateSessionRequest, user_id: str = Depends(get_use
             title=req.title,
             model_name=req.model_name,
             default_skill_id=req.default_skill_id,
+            runtime_kind=runtime_kind,
         )
         # Refetch so default_skill_name comes from the JOIN in get_session()
         if req.default_skill_id:
             session = get_session(conn, session["session_id"])
+    if runtime_kind == "pi_v1":
+        node = AgentRuntimeNodeClient()
+        try:
+            ensure_runtime_session_binding(
+                chat_session_id=str(session["session_id"]),
+                subject_user_id=user_id,
+                department_id=current_user.department,
+                node=node,
+            )
+        except Exception as exc:
+            with get_conn() as conn:
+                execute(
+                    conn,
+                    "UPDATE chat_sessions SET runtime_lifecycle_state='lifecycle_failed',updated_at=%s WHERE session_id=%s",
+                    (utc_now_iso(), session["session_id"]),
+                )
+                conn.commit()
+            code = exc.code if isinstance(exc, AgentChatAdapterError) else "agent_default_session_provision_failed"
+            status_code = exc.status_code if isinstance(exc, AgentChatAdapterError) else 503
+            raise HTTPException(status_code, code) from exc
+        finally:
+            node.close()
     return session
 
 
@@ -1840,16 +1882,49 @@ def api_list_sessions(limit: int = 50, offset: int = 0, user_id: str = Depends(g
 
 
 @router.delete("/sessions")
-def api_delete_sessions(user_id: str = Depends(get_user_id)):
-    with get_conn() as conn:
-        deleted_count = delete_visible_sessions(conn, user_id=user_id)
-    return {"deleted_count": deleted_count}
+def api_delete_sessions(
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    from app.services.agent_session_lifecycle_service import (
+        AgentSessionLifecycleError,
+        create_bulk_delete_request,
+    )
+
+    if not idempotency_key or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", idempotency_key):
+        raise HTTPException(422, "idempotency_key_required")
+    try:
+        with get_conn() as conn:
+            result = create_bulk_delete_request(
+                conn,
+                subject_user_id=current_user.user_id,
+                department_id=current_user.department,
+                request_id=idempotency_key,
+            )
+            conn.commit()
+        return result
+    except AgentSessionLifecycleError as exc:
+        raise HTTPException(exc.status_code, exc.code) from exc
 
 
 @router.get("/sessions/{session_id}")
 def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_current_user)):
     s = get_settings()
     artifacts_on = s.feature_chat_artifacts
+    with get_conn() as conn:
+        initial = _require_session_access(
+            conn,
+            session_id,
+            user_id=current_user.user_id,
+            is_admin=(current_user.role or "").lower() == "admin",
+        )
+    if initial.get("runtime_kind") == "pi_v1":
+        try:
+            from app.services.agent_runtime_chat_adapter import reconcile_session
+
+            reconcile_session(chat_session_id=session_id)
+        except Exception:
+            logger.exception("pi chat projection reconciliation failed session=%s", session_id)
     with get_conn() as conn:
         session = _require_session_access(
             conn,
@@ -1866,7 +1941,16 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
             artifacts_enabled=artifacts_on,
             document_feedback_user_id=current_user.user_id if _document_context(session) else None,
         )
-        run_progress = _build_session_run_progress_by_tool_call(conn, session)
+        if session.get("runtime_kind") == "pi_v1":
+            from app.services.agent_runtime_chat_adapter import session_progress
+
+            try:
+                run_progress = session_progress(conn, chat_session_id=session_id)
+            except Exception:
+                logger.exception("pi chat progress rebuild failed session=%s", session_id)
+                run_progress = {}
+        else:
+            run_progress = _build_session_run_progress_by_tool_call(conn, session)
     session_payload = dict(session)
     metrics_raw = session_payload.pop("metrics_json", None)
     # server_now lets the frontend compute heartbeat age without trusting
@@ -1893,9 +1977,23 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
 
 @router.patch("/sessions/{session_id}", response_model=ChatSessionResponse)
 def api_update_session(session_id: str, req: UpdateSessionRequest, user_id: str = Depends(get_user_id)):
-    _validate_model_name(req.model_name)
     with get_conn() as conn:
-        _require_session_owner(conn, session_id, user_id)
+        session = _require_session_owner(conn, session_id, user_id)
+        if session.get("runtime_kind") == "pi_v1" and req.model_name is not None:
+            from app.services.agent_runtime_chat_adapter import (
+                AgentChatAdapterError,
+                pi_model_selection_locked,
+                validate_pi_model,
+            )
+
+            if pi_model_selection_locked(conn, chat_session_id=session_id):
+                raise HTTPException(409, "agent_default_model_selection_locked")
+            try:
+                validate_pi_model(conn, req.model_name)
+            except AgentChatAdapterError as exc:
+                raise HTTPException(exc.status_code, exc.code) from exc
+        else:
+            _validate_model_name(req.model_name)
         updated = update_session(
             conn, session_id,
             title=req.title, status=req.status, model_name=req.model_name,
@@ -1903,12 +2001,56 @@ def api_update_session(session_id: str, req: UpdateSessionRequest, user_id: str 
     return updated
 
 
-@router.delete("/sessions/{session_id}", status_code=204)
-def api_delete_session(session_id: str, user_id: str = Depends(get_user_id)):
-    with get_conn() as conn:
-        _require_session_owner(conn, session_id, user_id)
-        delete_session(conn, session_id)
-    return None
+@router.delete("/sessions/{session_id}")
+def api_delete_session(
+    session_id: str,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    from app.services.agent_session_lifecycle_service import (
+        AgentSessionLifecycleError,
+        create_lifecycle_operation,
+    )
+
+    if not idempotency_key or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", idempotency_key):
+        raise HTTPException(422, "idempotency_key_required")
+    try:
+        with get_conn() as conn:
+            prior = fetch_one(
+                conn,
+                """SELECT * FROM agent_session_lifecycle_operations
+                     WHERE resource_session_id=%s AND request_id=%s AND action='delete'
+                       AND subject_user_id=%s""",
+                (session_id, idempotency_key, current_user.user_id),
+            )
+            if prior is not None and prior.get("state") == "succeeded" and prior.get("expected_runtime_session_id") is None:
+                response.status_code = 204
+                return None
+            session = _require_session_owner(conn, session_id, current_user.user_id)
+            operation = create_lifecycle_operation(
+                conn,
+                chat_session_id=session_id,
+                request_id=idempotency_key,
+                action="delete",
+                subject_user_id=current_user.user_id,
+                department_id=current_user.department,
+                allow_legacy=True,
+            )
+            if session.get("runtime_kind") == "legacy":
+                delete_session(conn, session_id)
+                response.status_code = 204
+                return None
+            conn.commit()
+        response.status_code = 202
+        return {
+            "operation_id": operation["operation_id"],
+            "action": "delete",
+            "state": operation["state"],
+            "status_url": f"/api/v1/chat/sessions/{session_id}/lifecycle-operations/{operation['operation_id']}",
+        }
+    except AgentSessionLifecycleError as exc:
+        raise HTTPException(exc.status_code, exc.code) from exc
 
 
 # ─── Pinned skill sessions ──────────────────────────────────────────
@@ -1989,29 +2131,93 @@ def api_new_pinned_session(
 
 # ─── Messages ──────────────────────────────────────────────────────
 
-@router.delete("/sessions/{session_id}/messages", status_code=204)
-def api_clear_messages(session_id: str, after_seq: Optional[int] = None, user_id: str = Depends(get_user_id)):
+@router.delete("/sessions/{session_id}/messages")
+def api_clear_messages(
+    session_id: str,
+    response: Response,
+    after_seq: Optional[int] = None,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    current_user: CurrentUser = Depends(get_current_user),
+):
     """Clear messages. If after_seq given, only delete seq > after_seq."""
     from app.core.database import execute, fetch_one, utc_now_iso
+    from app.services.agent_session_lifecycle_service import (
+        AgentSessionLifecycleError,
+        create_lifecycle_operation,
+    )
 
+    if not idempotency_key or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}", idempotency_key):
+        raise HTTPException(422, "idempotency_key_required")
+
+    try:
+        with get_conn() as conn:
+            session = _require_session_owner(conn, session_id, current_user.user_id)
+            if session.get("runtime_kind") == "pi_v1":
+                if after_seq is not None:
+                    raise HTTPException(409, "pi_partial_context_reset_unsupported")
+                operation = create_lifecycle_operation(
+                    conn,
+                    chat_session_id=session_id,
+                    request_id=idempotency_key,
+                    action="reset",
+                    subject_user_id=current_user.user_id,
+                    department_id=current_user.department,
+                )
+                conn.commit()
+                response.status_code = 202
+                return {
+                    "operation_id": operation["operation_id"],
+                    "action": "reset",
+                    "state": operation["state"],
+                    "status_url": f"/api/v1/chat/sessions/{session_id}/lifecycle-operations/{operation['operation_id']}",
+                }
+            create_lifecycle_operation(
+                conn,
+                chat_session_id=session_id,
+                request_id=idempotency_key,
+                action="reset",
+                subject_user_id=current_user.user_id,
+                department_id=current_user.department,
+                allow_legacy=True,
+            )
+
+            if after_seq is not None:
+                execute(conn, "DELETE FROM chat_messages WHERE session_id = %s AND seq > %s", (session_id, after_seq))
+            else:
+                execute(conn, "DELETE FROM chat_messages WHERE session_id = %s", (session_id,))
+
+            count_row = fetch_one(conn, "SELECT COUNT(*) AS cnt FROM chat_messages WHERE session_id = %s", (session_id,))
+            last_row = fetch_one(conn, "SELECT MAX(created_at) AS last_at FROM chat_messages WHERE session_id = %s", (session_id,))
+            now = utc_now_iso()
+            execute(
+                conn,
+                "UPDATE chat_sessions SET message_count = %s, last_message_at = %s, updated_at = %s WHERE session_id = %s",
+                ((count_row or {}).get("cnt", 0), (last_row or {}).get("last_at"), now, session_id),
+            )
+            conn.commit()
+        response.status_code = 204
+        return None
+    except AgentSessionLifecycleError as exc:
+        raise HTTPException(exc.status_code, exc.code) from exc
+
+
+@router.get("/sessions/{session_id}/lifecycle-operations/{operation_id}")
+def api_get_session_lifecycle_operation(
+    session_id: str,
+    operation_id: str,
+    current_user: CurrentUser = Depends(get_current_user),
+):
     with get_conn() as conn:
-        _require_session_owner(conn, session_id, user_id)
-
-        if after_seq is not None:
-            execute(conn, "DELETE FROM chat_messages WHERE session_id = %s AND seq > %s", (session_id, after_seq))
-        else:
-            execute(conn, "DELETE FROM chat_messages WHERE session_id = %s", (session_id,))
-
-        count_row = fetch_one(conn, "SELECT COUNT(*) AS cnt FROM chat_messages WHERE session_id = %s", (session_id,))
-        last_row = fetch_one(conn, "SELECT MAX(created_at) AS last_at FROM chat_messages WHERE session_id = %s", (session_id,))
-        now = utc_now_iso()
-        execute(
+        row = fetch_one(
             conn,
-            "UPDATE chat_sessions SET message_count = %s, last_message_at = %s, updated_at = %s WHERE session_id = %s",
-            ((count_row or {}).get("cnt", 0), (last_row or {}).get("last_at"), now, session_id),
+            """SELECT operation_id,action,state,error_code,updated_at,completed_at
+                 FROM agent_session_lifecycle_operations
+                WHERE operation_id=%s AND resource_session_id=%s AND subject_user_id=%s""",
+            (operation_id, session_id, current_user.user_id),
         )
-        conn.commit()
-    return None
+    if row is None:
+        raise HTTPException(404, "lifecycle_operation_not_found")
+    return row
 
 
 async def _handle_pinned_skill_turn(
@@ -4309,12 +4515,138 @@ def _chat_knowledge_source_disposition(original_name: str) -> str:
     return f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded}"
 
 
+async def _handle_pi_default_agent_turn(
+    *,
+    turn_id: str,
+    client_message_id: str,
+    request: Request,
+) -> AsyncGenerator[str, None]:
+    """Drive/rejoin one durable Pi turn and expose only host-finalized text."""
+
+    from app.services.agent_runtime_chat_adapter import (
+        dispatch_turn,
+        finalized_live_text,
+        progress_events,
+        project_terminal_turn,
+    )
+    from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+
+    tool_call_id = f"default-agent:{client_message_id}"
+    node = AgentRuntimeNodeClient()
+    last_event_seq = 0
+    last_live_seq = 0
+    final_live_text = ""
+    try:
+        yield format_tool_call(
+            tool_call_id,
+            "default_agent",
+            {"mode": "default_agent_chat", "client_message_id": client_message_id},
+        )
+        dispatched = await asyncio.to_thread(dispatch_turn, turn_id=turn_id, node=node)
+        lookup = dict(dispatched.get("node") or {})
+        run_id = str((dispatched.get("binding") or {}).get("runtime_run_id") or lookup.get("run_id") or "")
+        if not run_id:
+            with get_conn() as conn:
+                row = fetch_one(conn, "SELECT runtime_run_id FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
+            run_id = str((row or {}).get("runtime_run_id") or "")
+        if not run_id:
+            raise RuntimeError("agent_chat_runtime_run_id_missing")
+        yield format_run_progress(
+            tool_call_id,
+            run_id,
+            [{"seq": 0, "event_type": "announce", "status": "running", "label": "已发起"}],
+        )
+        while True:
+            if await request.is_disconnected():
+                logger.info("pi chat observer disconnected turn=%s run=%s", turn_id, run_id)
+                return
+            event_page = await asyncio.to_thread(node.events, run_id, after_seq=last_event_seq)
+            raw_events = [item for item in event_page.get("events") or [] if isinstance(item, dict)]
+            if raw_events:
+                last_event_seq = max(last_event_seq, max(int(item.get("seq") or 0) for item in raw_events))
+                mapped = progress_events({"events": raw_events})
+                if mapped:
+                    yield format_run_progress(tool_call_id, run_id, mapped)
+            live_events = await asyncio.to_thread(node.live_events, run_id, after_live_seq=last_live_seq)
+            for live in live_events:
+                if live.get("kind") == "live.reset":
+                    last_live_seq = 0
+                    continue
+                last_live_seq = max(last_live_seq, int(live.get("live_seq") or 0))
+                # Only a post-commit, host-finalized entry may become AI SDK
+                # text. Raw provider deltas remain transient Node observations.
+                safe_text = finalized_live_text(live)
+                if safe_text:
+                    final_live_text = safe_text
+                    yield format_text_delta(final_live_text)
+            lookup = await asyncio.to_thread(node.lookup_run, run_id)
+            if lookup.get("engine_state") == "terminal":
+                projected = await asyncio.to_thread(
+                    project_terminal_turn,
+                    turn_id=turn_id,
+                    lookup=lookup,
+                    node=node,
+                )
+                final_text = str(projected.get("final_text") or "")
+                if final_text and final_text != final_live_text:
+                    yield format_text_delta(final_text)
+                safe_result = projected.get("safe_result") or {
+                    "run_id": run_id,
+                    "status": projected.get("status") or "failed",
+                }
+                yield format_tool_result(
+                    tool_call_id,
+                    json.dumps(safe_result, ensure_ascii=False, separators=(",", ":")),
+                )
+                yield format_finish("stop" if projected.get("status") == "success" else "error")
+                return
+            yield format_keepalive()
+            await asyncio.sleep(0.5)
+    except Exception:
+        logger.exception("pi chat turn failed turn=%s", turn_id)
+        yield format_text_delta("Agent 执行暂未完成；刷新后系统会从持久状态继续恢复。")
+        yield format_finish("error")
+    finally:
+        node.close()
+
+
+def _accept_legacy_user_message(
+    conn,
+    *,
+    session_id: str,
+    content: str,
+    client_message_id: str | None,
+    message_meta: dict[str, Any],
+) -> dict[str, Any]:
+    """Accept or replay one legacy user message without duplicating its row."""
+
+    try:
+        return append_message(
+            conn,
+            session_id,
+            "user",
+            content,
+            client_message_id=client_message_id,
+            **message_meta,
+        )
+    except ValueError as exc:
+        if str(exc) == "client_message_id_conflict":
+            raise HTTPException(409, "client_message_id_conflict") from exc
+        raise
+
+
 @router.post("/sessions/{session_id}/messages")
-async def api_send_message(session_id: str, req: SendMessageRequest, request: Request, user_id: str = Depends(get_user_id)):
+async def api_send_message(
+    session_id: str,
+    req: SendMessageRequest,
+    request: Request,
+    current_user: CurrentUser = Depends(get_current_user),
+):
     settings = get_settings()
+    user_id = current_user.user_id
 
     # Resolve user role early (needed for file visibility + tool gate)
-    _user_role = "member"
+    _user_role = str(current_user.role or "member")
     try:
         from app.services.auth_service import get_user_by_id as _gubi
         with get_conn() as _role_conn:
@@ -4396,24 +4728,119 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
     # All snapshots for storage (preserves origin tags)
     all_snapshots = upload_snapshots + ref_snapshots
 
-    # Save user message — store upload and reference ids separately
+    # Freeze ownership/runtime before ingress. Pi never falls back to legacy.
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
-        meta_kwargs = {}
-        if upload_snapshots:
-            meta_kwargs["attachment_ids_json"] = json.dumps(
-                [s["file_id"] for s in upload_snapshots], ensure_ascii=False
+    meta_kwargs = {}
+    if upload_snapshots:
+        meta_kwargs["attachment_ids_json"] = json.dumps(
+            [s["file_id"] for s in upload_snapshots], ensure_ascii=False
+        )
+    if ref_snapshots:
+        meta_kwargs["referenced_ids_json"] = json.dumps(
+            [s["file_id"] for s in ref_snapshots], ensure_ascii=False
+        )
+    if all_snapshots:
+        meta_kwargs["attachment_snapshot_json"] = json.dumps(
+            all_snapshots, ensure_ascii=False
+        )
+
+    if session.get("runtime_kind") == "pi_v1":
+        from app.services.agent_runtime_chat_adapter import (
+            AgentChatAdapterError,
+            accept_turn,
+            ensure_runtime_session_binding,
+        )
+        from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+
+        if not req.client_message_id:
+            raise HTTPException(422, "client_message_id_required")
+        node = AgentRuntimeNodeClient()
+        try:
+            binding = await asyncio.to_thread(
+                ensure_runtime_session_binding,
+                chat_session_id=session_id,
+                subject_user_id=user_id,
+                department_id=current_user.department,
+                node=node,
             )
-        if ref_snapshots:
-            meta_kwargs["referenced_ids_json"] = json.dumps(
-                [s["file_id"] for s in ref_snapshots], ensure_ascii=False
-            )
-        if all_snapshots:
-            meta_kwargs["attachment_snapshot_json"] = json.dumps(
-                all_snapshots, ensure_ascii=False
-            )
-        append_message(conn, session_id, "user", req.content, **meta_kwargs)
-        # Mark session active while processing
+        except AgentChatAdapterError as exc:
+            node.close()
+            raise HTTPException(exc.status_code, exc.code) from exc
+        except Exception as exc:
+            node.close()
+            raise HTTPException(503, "agent_default_session_provision_failed") from exc
+        runtime_session_id = str(binding["session_id"])
+        try:
+            with get_conn() as conn:
+                structured_target = None
+                requested_target_id = str(req.requested_skill_id or "").strip()
+                default_target_id = str(session.get("default_skill_id") or "").strip()
+                if requested_target_id:
+                    structured_target = _freeze_default_agent_target(
+                        conn,
+                        skill_id=requested_target_id,
+                        user_id=user_id,
+                        user_role=_user_role,
+                        source="requested",
+                        version_id=str(req.requested_skill_version_id or "").strip() or None,
+                    )
+                elif default_target_id:
+                    structured_target = _freeze_default_agent_target(
+                        conn,
+                        skill_id=default_target_id,
+                        user_id=user_id,
+                        user_role=_user_role,
+                        source="default",
+                    )
+                dispatch_context = {
+                    "caller_role": _user_role,
+                    "runtime_file_ids": list(runtime_upload_ids) + list(runtime_ref_ids),
+                    "kb_scope": ({"doc_ids": list(referenced_doc_ids)} if referenced_doc_ids else {}),
+                    **({"structured_skill_target": structured_target} if structured_target else {}),
+                }
+                turn = accept_turn(
+                    conn,
+                    chat_session_id=session_id,
+                    runtime_session_id=runtime_session_id,
+                    client_message_id=req.client_message_id,
+                    content=req.content,
+                    dispatch_context=dispatch_context,
+                    message_meta=meta_kwargs,
+                )
+                conn.commit()
+        except AgentChatAdapterError as exc:
+            node.close()
+            raise HTTPException(exc.status_code, exc.code) from exc
+        except ValueError as exc:
+            node.close()
+            raise HTTPException(422, str(exc)) from exc
+        finally:
+            node.close()
+        if session.get("message_count", 0) == 0 and req.content.strip():
+            from app.services.chat_service import auto_generate_title
+
+            asyncio.get_running_loop().run_in_executor(None, auto_generate_title, session_id, req.content)
+        return StreamingResponse(
+            _handle_pi_default_agent_turn(
+                turn_id=str(turn["turn_id"]),
+                client_message_id=req.client_message_id,
+                request=request,
+            ),
+            headers=data_stream_headers(),
+        )
+
+    # Legacy ingress still consumes the stable id. A retry cannot start a
+    # second user row after an already accepted message, but it must preserve
+    # the legacy behavior of re-driving a stream that failed mid-turn.
+    with get_conn() as conn:
+        _accept_legacy_user_message(
+            conn,
+            session_id=session_id,
+            content=req.content,
+            client_message_id=req.client_message_id,
+            message_meta=meta_kwargs,
+        )
         if session.get("status") != "active":
             update_session(conn, session_id, status="active")
 
@@ -5199,13 +5626,17 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
 # ─── Models ────────────────────────────────────────────────────────
 
 @router.get("/models")
-def api_list_models():
-    from app.services.system_settings_service import get_available_llm_models, get_effective_llm_model
+def api_list_models(
+    session_id: str | None = Query(default=None),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    from app.services.agent_runtime_chat_adapter import AgentChatAdapterError, model_catalog
 
-    with get_conn() as conn:
-        models = get_available_llm_models(conn)
-        default_model = get_effective_llm_model(conn)
-    return [{"id": m, "name": m, "default": m == default_model} for m in models]
+    try:
+        with get_conn() as conn:
+            return model_catalog(conn, user_id=current_user.user_id, session_id=session_id)
+    except AgentChatAdapterError as exc:
+        raise HTTPException(exc.status_code, exc.code) from exc
 
 
 @router.get("/artifacts/{run_id}/{filename:path}")
@@ -5379,6 +5810,25 @@ def api_cancel_chat_run(
     a terminal entry; tool_results that arrive after Stop are tagged as
     "post-cancel remnants" in the UI.
     """
+    pi_turn = fetch_one(
+        conn,
+        """SELECT turn.runtime_run_id FROM chat_agent_turns turn
+             JOIN chat_sessions session ON session.session_id=turn.chat_session_id
+            WHERE turn.runtime_run_id=%s AND session.user_id=%s""",
+        (run_id, user_id),
+    )
+    if pi_turn is not None:
+        from app.services.agent_runtime_chat_adapter import AgentChatAdapterError, cancel_turn
+        from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+
+        node = AgentRuntimeNodeClient()
+        try:
+            return cancel_turn(runtime_run_id=run_id, subject_user_id=user_id, node=node)
+        except AgentChatAdapterError as exc:
+            raise HTTPException(exc.status_code, exc.code) from exc
+        finally:
+            node.close()
+
     run = fetch_one(
         conn,
         "SELECT run_id, user_id, status, options_json FROM general_runs WHERE run_id = %s",

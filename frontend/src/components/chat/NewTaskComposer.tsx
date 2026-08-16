@@ -87,8 +87,9 @@ export function NewTaskComposer() {
     void Promise.all([
       listChatModels(),
       listSkills({ active_published: true }).catch(() => [] as SkillItem[]),
-    ]).then(([modelList, skillList]) => {
+    ]).then(([modelCatalog, skillList]) => {
       if (cancelled) return;
+      const modelList = modelCatalog.models;
       setModels(modelList);
       setSelectedModelId(
         modelList.find((model) => model.default)?.id || modelList[0]?.id || "",

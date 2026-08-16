@@ -67,8 +67,8 @@
   },
   "pi_fork_packages": {
     "upstream_commit": "9d2ec7ffabe927bfad2214c1cee25b6632a78dcf",
-    "source_commit": "c68b0a28b929fe73425f2aa771b72f8b0b27bb95",
-    "working_tree_state": "the Phase 2 R2-R7 fork implementation is committed locally and the artifacts were rebuilt from that clean commit",
+    "source_commit": "a45490c8cf425d3af1ef1435dd3a5907f1dc92c2",
+    "working_tree_state": "the Phase 6 critical-hook fork implementation is committed locally and the artifacts were rebuilt from that clean tracked source commit",
     "package_namespace": "retain @earendil-works package identities with exact 0.84.1-yxdp.N fork versions; public publishing is forbidden",
     "offline_repository": "versioned tarballs under third_party/pi plus a release-generated content-addressable npm cache; no permanent registry service",
     "delivery_lock_policy": "only manifest-listed repository-relative file dependencies under third_party/pi are allowed for fork packages; all other Node dependencies remain exact package-lock entries and must install from the validated offline cache",
@@ -98,24 +98,24 @@
     "artifacts": [
       {
         "name": "@earendil-works/pi-agent-core",
-        "version": "0.84.1-yxdp.4",
-        "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.4.tgz",
-        "relative_path": "third_party/pi/0.84.1-yxdp.4/earendil-works-pi-agent-core-0.84.1-yxdp.4.tgz",
-        "sha256": "b4809e8faf399931aec852755aadf8b0d5148eee8cd582f7a0cc61787b7ba2a9"
+        "version": "0.84.1-yxdp.5",
+        "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.5.tgz",
+        "relative_path": "third_party/pi/0.84.1-yxdp.5/earendil-works-pi-agent-core-0.84.1-yxdp.5.tgz",
+        "sha256": "2154d1e920f5cdb73ae36b4d5f5e7ab16b8ae62576033fa554e33910ed2c220f"
       },
       {
         "name": "@earendil-works/pi-ai",
-        "version": "0.84.1-yxdp.4",
-        "filename": "earendil-works-pi-ai-0.84.1-yxdp.4.tgz",
-        "relative_path": "third_party/pi/0.84.1-yxdp.4/earendil-works-pi-ai-0.84.1-yxdp.4.tgz",
-        "sha256": "3654a1f650dc1eb5bc7dec9a70cbc32d2852a7c19f90733efd4764dd831a8e3c"
+        "version": "0.84.1-yxdp.5",
+        "filename": "earendil-works-pi-ai-0.84.1-yxdp.5.tgz",
+        "relative_path": "third_party/pi/0.84.1-yxdp.5/earendil-works-pi-ai-0.84.1-yxdp.5.tgz",
+        "sha256": "7452ecd9989cb98de8cf515f5de1180b8f658426aed24364575533b0a6b30689"
       },
       {
         "name": "@earendil-works/pi-telemetry",
-        "version": "0.84.1-yxdp.4",
-        "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.4.tgz",
-        "relative_path": "third_party/pi/0.84.1-yxdp.4/earendil-works-pi-telemetry-0.84.1-yxdp.4.tgz",
-        "sha256": "8fff6f1bbb15dc6640e092a8a147dd17b65855503cfd2a093a1a165a5fea6d45"
+        "version": "0.84.1-yxdp.5",
+        "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.5.tgz",
+        "relative_path": "third_party/pi/0.84.1-yxdp.5/earendil-works-pi-telemetry-0.84.1-yxdp.5.tgz",
+        "sha256": "9cd07c822420e2207307a20db80ac081c61de797c8581680baa31558c95db35a"
       }
     ]
   }

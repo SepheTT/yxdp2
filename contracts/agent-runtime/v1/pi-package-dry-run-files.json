@@ -1,16 +1,16 @@
 {
-  "generated_at": "2026-08-15",
+  "generated_at": "2026-08-16",
   "node": "22.19.0",
   "packages": {
     "pi-agent-core": {
-      "id": "@earendil-works/pi-agent-core@0.84.1-yxdp.4",
+      "id": "@earendil-works/pi-agent-core@0.84.1-yxdp.5",
       "name": "@earendil-works/pi-agent-core",
-      "version": "0.84.1-yxdp.4",
-      "size": 483779,
-      "unpackedSize": 2715511,
-      "shasum": "36ebfd024151103a556eb757da892075ad3480e2",
-      "integrity": "sha512-fZ+c5LNgXLusj4Huo5GWy0f9ClT82e1TCO9uIM/UwiVuA0vWPhjceVuKUIk94NnErba2IGzadCorhGp8cCVVMg==",
-      "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.4.tgz",
+      "version": "0.84.1-yxdp.5",
+      "size": 484075,
+      "unpackedSize": 2716985,
+      "shasum": "a98c8c3f58500e9ceb562ed66c5958f0b1064eef",
+      "integrity": "sha512-xDQ9+5jSF7TGXsclueivex5ZfBTJAtTUzDD4krTbTjw0V8gi1xznexq7MmtPg0I6dsCxICkfrQTe7AsVerWvTg==",
+      "filename": "earendil-works-pi-agent-core-0.84.1-yxdp.5.tgz",
       "files": [
         {
           "path": "README.md",
@@ -219,12 +219,12 @@
         },
         {
           "path": "dist/harness/agent-harness.d.ts",
-          "size": 27386,
+          "size": 27432,
           "mode": 420
         },
         {
           "path": "dist/harness/agent-harness.d.ts.map",
-          "size": 52326,
+          "size": 52431,
           "mode": 420
         },
         {
@@ -234,7 +234,7 @@
         },
         {
           "path": "dist/harness/agent-harness.js.map",
-          "size": 27088,
+          "size": 27151,
           "mode": 420
         },
         {
@@ -339,22 +339,22 @@
         },
         {
           "path": "dist/harness/hooks.d.ts",
-          "size": 2307,
+          "size": 2353,
           "mode": 420
         },
         {
           "path": "dist/harness/hooks.d.ts.map",
-          "size": 19743,
+          "size": 20086,
           "mode": 420
         },
         {
           "path": "dist/harness/hooks.js",
-          "size": 15911,
+          "size": 16263,
           "mode": 420
         },
         {
           "path": "dist/harness/hooks.js.map",
-          "size": 33425,
+          "size": 33944,
           "mode": 420
         },
         {
@@ -1123,17 +1123,19 @@
           "mode": 420
         }
       ],
+      "entryCount": 222,
+      "bundled": [],
       "fileCount": 222
     },
     "pi-ai": {
-      "id": "@earendil-works/pi-ai@0.84.1-yxdp.4",
+      "id": "@earendil-works/pi-ai@0.84.1-yxdp.5",
       "name": "@earendil-works/pi-ai",
-      "version": "0.84.1-yxdp.4",
-      "size": 753334,
+      "version": "0.84.1-yxdp.5",
+      "size": 753337,
       "unpackedSize": 4010573,
-      "shasum": "e3456634204b1c8649ffe69eec5e946ea89f5d87",
-      "integrity": "sha512-h3itFm8DWAKbYDwGXF0dl5x/4ps6+fBSUqTAObM7ypI/JFWspQR3uYIrWuJ8zlfrGhOZ9XqMU9PlKnxgqFmnLQ==",
-      "filename": "earendil-works-pi-ai-0.84.1-yxdp.4.tgz",
+      "shasum": "2f0434e958d55ec7d92edfaf8e4303d8dcdca478",
+      "integrity": "sha512-a1DLZR9eBt8QjdoTb2GANAmAEBIXi/xanzgpkM67nqJsKR+B+Gc169vqX9TLgHe3lyEUutZ4xNt6IU9x9OWwyA==",
+      "filename": "earendil-works-pi-ai-0.84.1-yxdp.5.tgz",
       "files": [
         {
           "path": "README.md",
@@ -4756,17 +4758,19 @@
           "mode": 420
         }
       ],
+      "entryCount": 724,
+      "bundled": [],
       "fileCount": 724
     },
     "pi-telemetry": {
-      "id": "@earendil-works/pi-telemetry@0.84.1-yxdp.4",
+      "id": "@earendil-works/pi-telemetry@0.84.1-yxdp.5",
       "name": "@earendil-works/pi-telemetry",
-      "version": "0.84.1-yxdp.4",
-      "size": 27335,
+      "version": "0.84.1-yxdp.5",
+      "size": 27336,
       "unpackedSize": 157999,
-      "shasum": "9452713874c93ba4a12f497d339ebd7b05eb0f79",
-      "integrity": "sha512-e5xKsdwQQLxjvzC2SnzMtb15SusdJvet4teIKRUyCLmd96tIeQ/FoUM/teS4JPZ2+b24OuHzdzyveE3+dondLg==",
-      "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.4.tgz",
+      "shasum": "9cdedf3b5445b515824a29905a9853a3580824a4",
+      "integrity": "sha512-qOxnD0fI7GLUcgm6bUdybAkwILM6blPyCDKRow9Q44DRtHsgDVC90MgA90iXIDCFsV/Et6X3B7gqu2iyVQTYew==",
+      "filename": "earendil-works-pi-telemetry-0.84.1-yxdp.5.tgz",
       "files": [
         {
           "path": "README.md",
@@ -4899,6 +4903,8 @@
           "mode": 420
         }
       ],
+      "entryCount": 26,
+      "bundled": [],
       "fileCount": 26
     }
   }

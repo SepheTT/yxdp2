@@ -1,0 +1,666 @@
+"""Product adapter between ordinary Chat sessions and ``default_agent_v1``.
+
+Python owns assignment, ingress idempotency, dispatch and the durable Chat
+projection.  Node/Pi owns the agent loop and its committed session entries.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import re
+import time
+import uuid
+from typing import Any
+
+from app.core.config import get_settings
+from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
+from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+from app.services.agent_runtime_readiness_service import agent_runtime_readiness
+from app.services.agent_session_binding_service import provision_run, provision_session
+from app.services.default_agent_model_governance import (
+    list_qualified_models,
+    resolve_qualified_model,
+)
+
+
+class AgentChatAdapterError(ValueError):
+    def __init__(self, code: str, *, status_code: int = 409) -> None:
+        super().__init__(code)
+        self.code = code
+        self.status_code = status_code
+
+
+_CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_EFFECT_RANK = {"read": 0, "draft_write": 1, "artifact_write": 2}
+
+
+def _utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _canonical_hash(value: Any) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _allowlisted(user_id: str) -> bool:
+    raw = str(get_settings().default_agent_pi_v1_user_allowlist or "")
+    values = {item.strip() for item in raw.split(",") if item.strip()}
+    if "*" in values:
+        # Global activation is a Phase 6D action, not a Phase 6C canary.
+        raise AgentChatAdapterError("agent_default_global_selector_not_authorized", status_code=503)
+    return user_id in values
+
+
+def runtime_kind_for_new_session(user_id: str, *, require_ready: bool = True) -> str:
+    settings = get_settings()
+    if settings.default_agent_runtime_for_new_sessions == "legacy":
+        return "legacy"
+    if not _allowlisted(user_id):
+        return "legacy"
+    if not settings.feature_default_agent_chat:
+        raise AgentChatAdapterError("agent_default_chat_disabled", status_code=503)
+    if require_ready:
+        readiness = agent_runtime_readiness("default_agent_v1")
+        if readiness.get("ready") is not True:
+            raise AgentChatAdapterError("agent_default_runtime_not_ready", status_code=503)
+    return "pi_v1"
+
+
+def model_catalog(conn, *, user_id: str, session_id: str | None = None) -> dict[str, Any]:
+    if session_id:
+        session = fetch_one(
+            conn,
+            "SELECT * FROM chat_sessions WHERE session_id=%s AND user_id=%s",
+            (session_id, user_id),
+        )
+        if session is None:
+            raise AgentChatAdapterError("chat_session_not_found", status_code=404)
+        runtime_kind = str(session.get("runtime_kind") or "legacy")
+    else:
+        runtime_kind = runtime_kind_for_new_session(user_id, require_ready=False)
+        session = None
+
+    if runtime_kind == "legacy":
+        from app.services.system_settings_service import get_available_llm_models, get_effective_llm_model
+
+        values = get_available_llm_models(conn)
+        default_model = get_effective_llm_model(conn)
+        models = [{"id": item, "name": item, "default": item == default_model} for item in values]
+        return {"runtime_kind": "legacy", "selection_locked": False, "models": models}
+
+    models = [
+        {key: item[key] for key in ("id", "name", "default")}
+        for item in list_qualified_models(conn)
+    ]
+    active_binding = None
+    if session is not None:
+        active_binding = fetch_one(
+            conn,
+            """SELECT session_id FROM agent_session_bindings
+                 WHERE resource_kind='chat_session' AND resource_id=%s
+                   AND runtime_profile='default_agent_v1' AND state IN ('provisioning','active')
+                 LIMIT 1""",
+            (session_id,),
+        )
+    selection_locked = bool(active_binding) or bool(session and int(session.get("message_count") or 0) > 0)
+    return {"runtime_kind": "pi_v1", "selection_locked": selection_locked, "models": models}
+
+
+def validate_pi_model(conn, model_name: str | None) -> None:
+    if model_name is None or not str(model_name).strip():
+        return
+    try:
+        resolve_qualified_model(conn, str(model_name))
+    except Exception as exc:
+        raise AgentChatAdapterError("agent_default_model_unqualified", status_code=422) from exc
+
+
+def pi_model_selection_locked(conn, *, chat_session_id: str) -> bool:
+    row = fetch_one(
+        conn,
+        """SELECT message_count,EXISTS(
+                 SELECT 1 FROM agent_session_bindings binding
+                  WHERE binding.resource_kind='chat_session'
+                    AND binding.resource_id=chat_sessions.session_id
+                    AND binding.runtime_profile='default_agent_v1'
+                    AND binding.state IN ('provisioning','active')
+               ) AS has_binding
+             FROM chat_sessions WHERE session_id=%s""",
+        (chat_session_id,),
+    )
+    return bool(row and (row.get("has_binding") or int(row.get("message_count") or 0) > 0))
+
+
+def ensure_runtime_session_binding(
+    *,
+    chat_session_id: str,
+    subject_user_id: str,
+    department_id: str | None,
+    node: AgentRuntimeNodeClient,
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        session = fetch_one(
+            conn,
+            "SELECT * FROM chat_sessions WHERE session_id=%s AND user_id=%s FOR UPDATE",
+            (chat_session_id, subject_user_id),
+        )
+        if session is None:
+            raise AgentChatAdapterError("chat_session_not_found", status_code=404)
+        if session.get("runtime_kind") != "pi_v1" or session.get("runtime_lifecycle_state") != "open":
+            raise AgentChatAdapterError("agent_chat_session_not_open")
+        active = fetch_one(
+            conn,
+            """SELECT * FROM agent_session_bindings
+                 WHERE resource_kind='chat_session' AND resource_id=%s
+                   AND runtime_profile='default_agent_v1' AND state IN ('provisioning','active')
+                 ORDER BY created_at DESC LIMIT 1""",
+            (chat_session_id,),
+        )
+        if active is not None:
+            conn.commit()
+            return active
+        generation = int((fetch_one(
+            conn,
+            """SELECT COUNT(*) AS count FROM agent_session_bindings
+                 WHERE resource_kind='chat_session' AND resource_id=%s
+                   AND runtime_profile='default_agent_v1'""",
+            (chat_session_id,),
+        ) or {}).get("count") or 0) + 1
+        conn.commit()
+
+    seed = f"{chat_session_id}:default_agent_v1:{generation}"
+    runtime_session_id = f"agent_chat_{uuid.uuid5(uuid.NAMESPACE_URL, seed).hex}"
+    return provision_session(
+        request_id=f"chat-session:{chat_session_id}:generation:{generation}",
+        session_id=runtime_session_id,
+        subject_user_id=subject_user_id,
+        department_id=str(department_id or "unassigned"),
+        resource_kind="chat_session",
+        resource_id=chat_session_id,
+        runtime_profile="default_agent_v1",
+        node=node,
+        allow_default_agent=True,
+    )
+
+
+def _next_seq(conn, session_id: str) -> int:
+    row = fetch_one(
+        conn,
+        "SELECT COALESCE(MAX(seq),0)+1 AS next_seq FROM chat_messages WHERE session_id=%s",
+        (session_id,),
+    )
+    return int((row or {}).get("next_seq") or 1)
+
+
+def _insert_message(
+    conn,
+    *,
+    message_id: str,
+    session_id: str,
+    role: str,
+    content: str,
+    message_type: str = "text",
+    **meta: Any,
+) -> dict[str, Any]:
+    now = utc_now_iso()
+    seq = _next_seq(conn, session_id)
+    execute(
+        conn,
+        """INSERT INTO chat_messages(
+               message_id,session_id,seq,role,message_type,content,
+               tool_call_id,tool_name,tool_args_json,tool_result_json,
+               attachment_ids_json,attachment_snapshot_json,referenced_ids_json,
+               token_count,duration_ms,model_name,client_message_id,
+               runtime_session_id,runtime_ref_id,runtime_cursor_epoch,runtime_event_seq,
+               created_at,artifact_json
+             ) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        (
+            message_id, session_id, seq, role, message_type, content,
+            meta.get("tool_call_id"), meta.get("tool_name"), meta.get("tool_args_json"),
+            meta.get("tool_result_json"), meta.get("attachment_ids_json"),
+            meta.get("attachment_snapshot_json"), meta.get("referenced_ids_json"),
+            meta.get("token_count"), meta.get("duration_ms"), meta.get("model_name"),
+            meta.get("client_message_id"), meta.get("runtime_session_id"),
+            meta.get("runtime_ref_id"), meta.get("runtime_cursor_epoch"),
+            meta.get("runtime_event_seq"), now, meta.get("artifact_json"),
+        ),
+    )
+    execute(
+        conn,
+        """UPDATE chat_sessions SET message_count=message_count+1,last_message_at=%s,updated_at=%s
+             WHERE session_id=%s""",
+        (now, now, session_id),
+    )
+    return {"message_id": message_id, "seq": seq, "created_at": now}
+
+
+def accept_turn(
+    conn,
+    *,
+    chat_session_id: str,
+    runtime_session_id: str,
+    client_message_id: str,
+    content: str,
+    dispatch_context: dict[str, Any],
+    message_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if not _CLIENT_ID_RE.fullmatch(str(client_message_id or "")):
+        raise AgentChatAdapterError("client_message_id_invalid", status_code=422)
+    context = dict(dispatch_context)
+    turn_hash = _canonical_hash({"content": content, "context": context})
+    session = fetch_one(
+        conn,
+        "SELECT * FROM chat_sessions WHERE session_id=%s FOR UPDATE",
+        (chat_session_id,),
+    )
+    if session is None:
+        raise AgentChatAdapterError("chat_session_not_found", status_code=404)
+    if session.get("runtime_kind") != "pi_v1" or session.get("runtime_lifecycle_state") != "open":
+        raise AgentChatAdapterError("agent_chat_session_not_open")
+    existing = fetch_one(
+        conn,
+        "SELECT * FROM chat_agent_turns WHERE chat_session_id=%s AND client_message_id=%s",
+        (chat_session_id, client_message_id),
+    )
+    if existing is not None:
+        if str(existing.get("message_hash") or "") != turn_hash:
+            raise AgentChatAdapterError("client_message_id_conflict")
+        return {**existing, "deduplicated": True}
+
+    run_seed = f"{chat_session_id}\0{client_message_id}"
+    runtime_run_id = "agent_run_" + hashlib.sha256(run_seed.encode("utf-8")).hexdigest()[:48]
+    context["runtime_run_id"] = runtime_run_id
+    user_message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-user:{run_seed}"))
+    parent_message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-parent:{run_seed}"))
+    meta = dict(message_meta or {})
+    user = _insert_message(
+        conn,
+        message_id=user_message_id,
+        session_id=chat_session_id,
+        role="user",
+        content=content,
+        client_message_id=client_message_id,
+        runtime_session_id=runtime_session_id,
+        **meta,
+    )
+    turn_id = "chat_turn_" + hashlib.sha256(run_seed.encode("utf-8")).hexdigest()[:48]
+    row = fetch_one(
+        conn,
+        """INSERT INTO chat_agent_turns(
+               turn_id,chat_session_id,client_message_id,message_hash,dispatch_context_json,
+               runtime_session_id,user_message_id,state,state_version,created_at,updated_at
+             ) VALUES (%s,%s,%s,%s,%s::jsonb,%s,%s,'accepted',0,%s,%s) RETURNING *""",
+        (
+            turn_id, chat_session_id, client_message_id, turn_hash,
+            json.dumps(context, ensure_ascii=False, separators=(",", ":")),
+            runtime_session_id, user_message_id, _utc(), _utc(),
+        ),
+    )
+    if row is None:
+        raise AgentChatAdapterError("agent_chat_turn_insert_failed", status_code=503)
+    _insert_message(
+        conn,
+        message_id=parent_message_id,
+        session_id=chat_session_id,
+        role="assistant",
+        content="",
+        message_type="tool_call",
+        tool_call_id=f"default-agent:{client_message_id}",
+        tool_name="default_agent",
+        tool_args_json=json.dumps(
+            {"mode": "default_agent_chat", "client_message_id": client_message_id},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ),
+        runtime_session_id=runtime_session_id,
+        runtime_ref_id=f"turn:{turn_id}:parent",
+    )
+    return {**row, "runtime_run_id_planned": runtime_run_id, "user_seq": user["seq"], "deduplicated": False}
+
+
+def _turn_context(turn: dict[str, Any]) -> dict[str, Any]:
+    value = turn.get("dispatch_context_json")
+    if isinstance(value, str):
+        value = json.loads(value)
+    if not isinstance(value, dict):
+        raise AgentChatAdapterError("agent_chat_dispatch_context_invalid")
+    return dict(value)
+
+
+def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, Any]:
+    with get_conn() as conn:
+        turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
+        if turn is None:
+            raise AgentChatAdapterError("agent_chat_turn_not_found", status_code=404)
+        context = _turn_context(turn)
+        runtime_run_id = str(context.get("runtime_run_id") or "")
+        if not runtime_run_id:
+            raise AgentChatAdapterError("agent_chat_runtime_run_id_missing")
+        if turn.get("runtime_run_id"):
+            return {"binding": turn, "node": node.lookup_run(str(turn["runtime_run_id"]))}
+        user = fetch_one(conn, "SELECT content,created_at FROM chat_messages WHERE message_id=%s", (turn["user_message_id"],))
+        if user is None:
+            raise AgentChatAdapterError("agent_chat_user_message_missing")
+        execute(
+            conn,
+            "UPDATE chat_agent_turns SET state='provisioning',state_version=state_version+1,updated_at=%s WHERE turn_id=%s",
+            (_utc(), turn_id),
+        )
+        conn.commit()
+
+    specs = get_default_agent_tool_specs()
+    effects = [str(item.get("max_effect") or "read") for item in specs]
+    max_effect = max(effects, key=lambda item: _EFFECT_RANK.get(item, -1))
+    timestamp = int(time.time() * 1000)
+    result = provision_run(
+        body={
+            "run_id": runtime_run_id,
+            "session_id": str(turn["runtime_session_id"]),
+            "initial_messages": [{"role": "user", "content": str(user.get("content") or ""), "timestamp": timestamp}],
+            "prepare_request_id": f"chat-turn:{turn['chat_session_id']}:{turn['client_message_id']}",
+        },
+        allowed_tools=[str(item["name"]) for item in specs],
+        max_effect=max_effect,
+        grant_expires_at=_utc() + timedelta(hours=2),
+        node=node,
+    )
+    binding = dict(result.get("binding") or {})
+    lookup = dict(result.get("node") or {})
+    with get_conn() as conn:
+        updated = fetch_one(
+            conn,
+            """UPDATE chat_agent_turns
+                  SET runtime_run_id=%s,state=%s,state_version=state_version+1,
+                      last_heartbeat_at=%s,updated_at=%s,error_code=NULL
+                WHERE turn_id=%s AND runtime_run_id IS NULL RETURNING *""",
+            (
+                runtime_run_id,
+                "waiting" if lookup.get("engine_state") in {"waiting_authorization", "suspended_manual"} else "running",
+                _utc(), _utc(), turn_id,
+            ),
+        )
+        conn.commit()
+    return {"binding": updated or binding, "node": lookup}
+
+
+_PROGRESS_MAP = {
+    "run.accepted": ("announce", "running", "已发起"),
+    "run.started": ("started", "running", "开始执行"),
+    "model.started": ("llm_wait", "running", "正在思考…"),
+    "model.completed": ("llm_done", "running", "思考完成"),
+    "tool.started": ("tool_call_started", "running", "执行工具"),
+    "tool.completed": ("tool_call_finished", "done", "工具完成"),
+    "run.waiting": ("waiting", "running", "等待后台任务"),
+    "run.reconciling": ("reconciling", "running", "正在恢复"),
+    "run.suspended": ("suspended", "failed", "需要人工处理"),
+    "run.failed": ("failed", "failed", "执行失败"),
+    "run.cancelled": ("cancelled", "cancelled", "已取消"),
+    "run.completed": ("completed", "done", "执行完成"),
+}
+
+
+def progress_events(node_payload: dict[str, Any]) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    for raw in node_payload.get("events") or []:
+        if not isinstance(raw, dict):
+            continue
+        event_type = str(raw.get("event_type") or "")
+        mapped = _PROGRESS_MAP.get(event_type)
+        if mapped is None or event_type == "message.committed":
+            continue
+        payload = raw.get("payload") if isinstance(raw.get("payload"), dict) else {}
+        label = str(payload.get("tool_label") or mapped[2])[:200]
+        status = mapped[1]
+        if event_type == "tool.completed" and payload.get("succeeded") is False:
+            status, label = "error", str(payload.get("tool_label") or "工具失败")[:200]
+            mapped = ("tool_call_failed", status, label)
+        result.append({
+            "seq": int(raw.get("seq") or 0),
+            "event_type": mapped[0],
+            "status": status,
+            "label": label,
+            **({"detail": str(payload.get("error_code"))[:120]} if payload.get("error_code") else {}),
+        })
+    return result
+
+
+def finalized_live_text(event: dict[str, Any]) -> str | None:
+    """Return only a post-commit host-finalized assistant observation."""
+
+    if event.get("kind") != "model_delta":
+        return None
+    payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+    if payload.get("final") is not True:
+        return None
+    text = str(payload.get("text") or "")
+    return text or None
+
+
+def _all_committed_messages(node: AgentRuntimeNodeClient, runtime_session_id: str) -> tuple[int, list[dict[str, Any]]]:
+    after = 0
+    epoch = 1
+    items: list[dict[str, Any]] = []
+    for _ in range(100):
+        page = node.committed_messages(session_id=runtime_session_id, after_seq=after, limit=200)
+        epoch = int(page.get("cursor_epoch") or epoch)
+        batch = [dict(item) for item in page.get("items") or [] if isinstance(item, dict)]
+        items.extend(batch)
+        after = int(page.get("next_after_seq") or after)
+        if not page.get("has_more"):
+            return epoch, items
+    raise AgentChatAdapterError("agent_chat_committed_messages_unbounded")
+
+
+def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRuntimeNodeClient) -> dict[str, Any]:
+    with get_conn() as conn:
+        turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
+    if turn is None:
+        raise AgentChatAdapterError("agent_chat_turn_not_found", status_code=404)
+    outcome = str(lookup.get("terminal_outcome") or "failed")
+    runtime_run_id = str(turn.get("runtime_run_id") or "")
+    runtime_session_id = str(turn.get("runtime_session_id") or "")
+    epoch, committed = _all_committed_messages(node, runtime_session_id)
+    receipt = None
+    if outcome == "succeeded":
+        with get_conn() as conn:
+            receipt = fetch_one(
+                conn,
+                "SELECT * FROM assistant_finalization_receipts WHERE run_id=%s ORDER BY created_at DESC LIMIT 1",
+                (runtime_run_id,),
+            )
+        if receipt is None:
+            raise AgentChatAdapterError("agent_chat_finalization_receipt_missing")
+    final_text = str((receipt or {}).get("final_text") or "")
+    final_item = None
+    if receipt is not None:
+        for item in committed:
+            if item.get("kind") != "assistant":
+                continue
+            message = item.get("message") if isinstance(item.get("message"), dict) else {}
+            content = message.get("content")
+            text = "".join(
+                str(part.get("text") or "")
+                for part in content or []
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+            if text == final_text:
+                final_item = item
+        if final_item is None:
+            raise AgentChatAdapterError("agent_chat_final_message_not_committed")
+
+    terminal_status = "success" if outcome == "succeeded" else ("cancelled" if outcome in {"cancelled", "aborted"} else "failed")
+    safe_result = {
+        "run_id": runtime_run_id,
+        "status": terminal_status,
+        "final_message_ref": final_item.get("ref_id") if final_item else None,
+        "finalization_receipt_id": (receipt or {}).get("receipt_id"),
+        "error_code": None if terminal_status == "success" else f"agent_run_{terminal_status}",
+    }
+    with get_conn() as conn:
+        locked = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s FOR UPDATE", (turn_id,))
+        if locked is None:
+            raise AgentChatAdapterError("agent_chat_turn_not_found", status_code=404)
+        if locked.get("state") == "terminal":
+            existing = fetch_one(
+                conn,
+                """SELECT content FROM chat_messages WHERE session_id=%s AND runtime_ref_id=%s""",
+                (locked["chat_session_id"], f"run:{runtime_run_id}:final"),
+            )
+            conn.commit()
+            return {"status": terminal_status, "final_text": str((existing or {}).get("content") or final_text), "deduplicated": True}
+        if final_item is not None and receipt is not None:
+            artifact = receipt.get("artifact_projection_json") or {}
+            _insert_message(
+                conn,
+                message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-final:{runtime_run_id}")),
+                session_id=str(locked["chat_session_id"]),
+                role="assistant",
+                content=final_text,
+                runtime_session_id=runtime_session_id,
+                runtime_ref_id=f"run:{runtime_run_id}:final",
+                runtime_cursor_epoch=epoch,
+                runtime_event_seq=int(final_item.get("seq") or 0),
+                artifact_json=json.dumps(artifact, ensure_ascii=False, separators=(",", ":")),
+            )
+        result_json = json.dumps(safe_result, ensure_ascii=False, separators=(",", ":"))
+        _insert_message(
+            conn,
+            message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-terminal:{runtime_run_id}")),
+            session_id=str(locked["chat_session_id"]),
+            role="assistant",
+            content=result_json,
+            message_type="tool_result",
+            tool_call_id=f"default-agent:{locked['client_message_id']}",
+            tool_name="default_agent",
+            tool_result_json=result_json,
+            runtime_session_id=runtime_session_id,
+            runtime_ref_id=f"run:{runtime_run_id}:terminal",
+            runtime_cursor_epoch=epoch,
+        )
+        execute(
+            conn,
+            """UPDATE chat_agent_turns SET state='terminal',state_version=state_version+1,
+                      last_cursor_epoch=%s,last_heartbeat_at=%s,error_code=%s,
+                      terminal_at=%s,updated_at=%s WHERE turn_id=%s""",
+            (
+                epoch, _utc(), safe_result["error_code"], _utc(), _utc(), turn_id,
+            ),
+        )
+        conn.commit()
+    return {"status": terminal_status, "final_text": final_text, "safe_result": safe_result, "deduplicated": False}
+
+
+def reconcile_session(*, chat_session_id: str, node: AgentRuntimeNodeClient | None = None) -> dict[str, int]:
+    owned = node is None
+    client = node or AgentRuntimeNodeClient()
+    counts = {"dispatched": 0, "projected": 0, "running": 0, "failed": 0}
+    try:
+        with get_conn() as conn:
+            turns = fetch_all(
+                conn,
+                """SELECT * FROM chat_agent_turns WHERE chat_session_id=%s AND state<>'terminal'
+                     ORDER BY created_at,turn_id""",
+                (chat_session_id,),
+            )
+        for turn in turns:
+            try:
+                if not turn.get("runtime_run_id"):
+                    dispatched = dispatch_turn(turn_id=str(turn["turn_id"]), node=client)
+                    lookup = dict(dispatched.get("node") or {})
+                    counts["dispatched"] += 1
+                else:
+                    lookup = client.lookup_run(str(turn["runtime_run_id"]))
+                if lookup.get("engine_state") == "terminal":
+                    project_terminal_turn(turn_id=str(turn["turn_id"]), lookup=lookup, node=client)
+                    counts["projected"] += 1
+                else:
+                    with get_conn() as conn:
+                        execute(
+                            conn,
+                            """UPDATE chat_agent_turns SET state=%s,last_heartbeat_at=%s,updated_at=%s
+                                 WHERE turn_id=%s AND state<>'terminal'""",
+                            (
+                                "waiting" if lookup.get("engine_state") in {"waiting_authorization", "suspended_manual"} else "running",
+                                _utc(), _utc(), turn["turn_id"],
+                            ),
+                        )
+                        conn.commit()
+                    counts["running"] += 1
+            except Exception:
+                counts["failed"] += 1
+                with get_conn() as conn:
+                    execute(
+                        conn,
+                        """UPDATE chat_agent_turns SET state='projection_failed',error_code='agent_chat_reconcile_failed',
+                                  updated_at=%s WHERE turn_id=%s AND state<>'terminal'""",
+                        (_utc(), turn["turn_id"]),
+                    )
+                    conn.commit()
+        return counts
+    finally:
+        if owned:
+            client.close()
+
+
+def session_progress(conn, *, chat_session_id: str, node: AgentRuntimeNodeClient | None = None) -> dict[str, dict[str, Any]]:
+    owned = node is None
+    client = node or AgentRuntimeNodeClient()
+    try:
+        turns = fetch_all(
+            conn,
+            "SELECT * FROM chat_agent_turns WHERE chat_session_id=%s ORDER BY created_at,turn_id",
+            (chat_session_id,),
+        )
+        result: dict[str, dict[str, Any]] = {}
+        for turn in turns:
+            run_id = str(turn.get("runtime_run_id") or _turn_context(turn).get("runtime_run_id") or "")
+            if not run_id:
+                continue
+            try:
+                events = client.events(run_id, after_seq=0)
+                lookup = client.lookup_run(run_id)
+                status = (
+                    "success" if lookup.get("terminal_outcome") == "succeeded"
+                    else "cancelled" if lookup.get("terminal_outcome") in {"cancelled", "aborted"}
+                    else "failed" if lookup.get("engine_state") == "terminal"
+                    else "running"
+                )
+                mapped = progress_events(events)
+            except Exception:
+                status, mapped = str(turn.get("state") or "running"), []
+            result[f"default-agent:{turn['client_message_id']}"] = {
+                "runId": run_id,
+                "status": status,
+                "events": mapped,
+                "last_heartbeat_at": (
+                    turn["last_heartbeat_at"].isoformat()
+                    if hasattr(turn.get("last_heartbeat_at"), "isoformat")
+                    else turn.get("last_heartbeat_at")
+                ),
+            }
+        return result
+    finally:
+        if owned:
+            client.close()
+
+
+def cancel_turn(*, runtime_run_id: str, subject_user_id: str, node: AgentRuntimeNodeClient) -> dict[str, Any]:
+    with get_conn() as conn:
+        turn = fetch_one(
+            conn,
+            """SELECT turn.* FROM chat_agent_turns turn
+                 JOIN chat_sessions session ON session.session_id=turn.chat_session_id
+                WHERE turn.runtime_run_id=%s AND session.user_id=%s""",
+            (runtime_run_id, subject_user_id),
+        )
+    if turn is None:
+        raise AgentChatAdapterError("agent_chat_turn_not_found", status_code=404)
+    response = node.cancel_run(runtime_run_id)
+    lookup = node.lookup_run(runtime_run_id)
+    if lookup.get("engine_state") == "terminal":
+        project_terminal_turn(turn_id=str(turn["turn_id"]), lookup=lookup, node=node)
+    return {"ok": True, "run_id": runtime_run_id, **response, "engine_state": lookup.get("engine_state")}

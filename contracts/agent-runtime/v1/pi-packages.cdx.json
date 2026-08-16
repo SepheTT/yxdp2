@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:346dd9d0-c5a0-4a1b-be4b-9d2fb8f297a2",
+  "serialNumber": "urn:uuid:b05e98f8-8a13-4d5c-b70c-36bd5473516c",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-08-14T19:39:57.450Z",
+    "timestamp": "2026-08-16T01:49:04.000Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -19,12 +19,12 @@
       }
     ],
     "component": {
-      "bom-ref": "@yxdp2/agent-runtime@0.0.0-phase2",
+      "bom-ref": "@yxdp2/agent-runtime@0.0.0-phase6",
       "type": "library",
       "name": "agent-runtime",
-      "version": "0.0.0-phase2",
+      "version": "0.0.0-phase6",
       "scope": "required",
-      "purl": "pkg:npm/%40yxdp2/agent-runtime@0.0.0-phase2",
+      "purl": "pkg:npm/%40yxdp2/agent-runtime@0.0.0-phase6",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -997,12 +997,12 @@
       ]
     },
     {
-      "bom-ref": "@earendil-works/pi-agent-core@0.84.1-yxdp.4",
+      "bom-ref": "@earendil-works/pi-agent-core@0.84.1-yxdp.5",
       "type": "library",
       "name": "@earendil-works/pi-agent-core",
-      "version": "0.84.1-yxdp.4",
+      "version": "0.84.1-yxdp.5",
       "scope": "required",
-      "purl": "pkg:npm/%40earendil-works/pi-agent-core@0.84.1-yxdp.4",
+      "purl": "pkg:npm/%40earendil-works/pi-agent-core@0.84.1-yxdp.5",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -1012,13 +1012,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "urn:yxdp2:artifact:earendil-works-pi-agent-core-0.84.1-yxdp.4.tgz"
+          "url": "urn:yxdp2:artifact:earendil-works-pi-agent-core-0.84.1-yxdp.5.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "7d9f9ce4b3605cbbac8f81eea39196cb47fd0a54fcd9ed5308ef6e20cfd4c2256e034bd63e18dc795b8a50893de0d9c4adb6b6206cda742a2b846a7c70255532"
+          "content": "c4343dfb98d217b4c65ec725b9e8af7b1e597c14c902d4d4cc30f892b4db4e3c3457c822d71ce77b1abb326b4f83423a76c0b120291fad04deec0b157ab5af4e"
         }
       ],
       "licenses": [
@@ -1030,12 +1030,12 @@
       ]
     },
     {
-      "bom-ref": "@earendil-works/pi-ai@0.84.1-yxdp.4",
+      "bom-ref": "@earendil-works/pi-ai@0.84.1-yxdp.5",
       "type": "library",
       "name": "@earendil-works/pi-ai",
-      "version": "0.84.1-yxdp.4",
+      "version": "0.84.1-yxdp.5",
       "scope": "required",
-      "purl": "pkg:npm/%40earendil-works/pi-ai@0.84.1-yxdp.4",
+      "purl": "pkg:npm/%40earendil-works/pi-ai@0.84.1-yxdp.5",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -1045,13 +1045,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "urn:yxdp2:artifact:earendil-works-pi-ai-0.84.1-yxdp.4.tgz"
+          "url": "urn:yxdp2:artifact:earendil-works-pi-ai-0.84.1-yxdp.5.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "8778ad166f0358029b603c065c5d1d979c7fe29b3af9f05252a4c039b33bca923f2455aca50477b9822b5ae27cce57eb1a1399f57a8c53d3e52a7c60a859a72d"
+          "content": "6b50cb651f5e06df108dda136f61803409801012178bfc5a9f382990cebb9ea26c291f81f86735ebdbea5fd4cb8077b7972114bad678c4db7a214f71f4e5b0c8"
         }
       ],
       "licenses": [
@@ -1063,12 +1063,12 @@
       ]
     },
     {
-      "bom-ref": "@earendil-works/pi-telemetry@0.84.1-yxdp.4",
+      "bom-ref": "@earendil-works/pi-telemetry@0.84.1-yxdp.5",
       "type": "library",
       "name": "@earendil-works/pi-telemetry",
-      "version": "0.84.1-yxdp.4",
+      "version": "0.84.1-yxdp.5",
       "scope": "required",
-      "purl": "pkg:npm/%40earendil-works/pi-telemetry@0.84.1-yxdp.4",
+      "purl": "pkg:npm/%40earendil-works/pi-telemetry@0.84.1-yxdp.5",
       "properties": [
         {
           "name": "cdx:npm:package:path",
@@ -1078,13 +1078,13 @@
       "externalReferences": [
         {
           "type": "distribution",
-          "url": "urn:yxdp2:artifact:earendil-works-pi-telemetry-0.84.1-yxdp.4.tgz"
+          "url": "urn:yxdp2:artifact:earendil-works-pi-telemetry-0.84.1-yxdp.5.tgz"
         }
       ],
       "hashes": [
         {
           "alg": "SHA-512",
-          "content": "7b9c4ab1dc1040bc63bf30b64a7cccb5bd794aeb1d26f7ade2d78829153208b99df7ab48790fc5a1433fb5e4b824f676f9bdb83ae1f3773caf784dfe7689dd2e"
+          "content": "a8ec670f47c8ec62d47209ba6d47726c093020b33a6e53f2083291a30f50e380d1b47b200d50bdd0c800f74897203085b15fc4b7a5f707b82abb68b25504d87b"
         }
       ],
       "licenses": [
@@ -3911,11 +3911,11 @@
   ],
   "dependencies": [
     {
-      "ref": "@yxdp2/agent-runtime@0.0.0-phase2",
+      "ref": "@yxdp2/agent-runtime@0.0.0-phase6",
       "dependsOn": [
-        "@earendil-works/pi-agent-core@0.84.1-yxdp.4",
-        "@earendil-works/pi-ai@0.84.1-yxdp.4",
-        "@earendil-works/pi-telemetry@0.84.1-yxdp.4",
+        "@earendil-works/pi-agent-core@0.84.1-yxdp.5",
+        "@earendil-works/pi-ai@0.84.1-yxdp.5",
+        "@earendil-works/pi-telemetry@0.84.1-yxdp.5",
         "ajv@8.20.0",
         "ajv-formats@3.0.1",
         "canonicalize@4.0.0",
@@ -4216,10 +4216,10 @@
       "dependsOn": []
     },
     {
-      "ref": "@earendil-works/pi-agent-core@0.84.1-yxdp.4",
+      "ref": "@earendil-works/pi-agent-core@0.84.1-yxdp.5",
       "dependsOn": [
-        "@earendil-works/pi-ai@0.84.1-yxdp.4",
-        "@earendil-works/pi-telemetry@0.84.1-yxdp.4",
+        "@earendil-works/pi-ai@0.84.1-yxdp.5",
+        "@earendil-works/pi-telemetry@0.84.1-yxdp.5",
         "diff@8.0.4",
         "ignore@7.0.5",
         "typebox@1.3.7",
@@ -4227,11 +4227,11 @@
       ]
     },
     {
-      "ref": "@earendil-works/pi-ai@0.84.1-yxdp.4",
+      "ref": "@earendil-works/pi-ai@0.84.1-yxdp.5",
       "dependsOn": [
         "@anthropic-ai/sdk@0.91.1",
         "@aws-sdk/client-bedrock-runtime@3.1048.0",
-        "@earendil-works/pi-telemetry@0.84.1-yxdp.4",
+        "@earendil-works/pi-telemetry@0.84.1-yxdp.5",
         "@google/genai@1.52.0",
         "@opentelemetry/api@1.9.0",
         "@smithy/node-http-handler@4.7.3",
@@ -4243,7 +4243,7 @@
       ]
     },
     {
-      "ref": "@earendil-works/pi-telemetry@0.84.1-yxdp.4",
+      "ref": "@earendil-works/pi-telemetry@0.84.1-yxdp.5",
       "dependsOn": []
     },
     {

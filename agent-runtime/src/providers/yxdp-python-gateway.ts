@@ -22,10 +22,10 @@ import {
 } from "@earendil-works/pi-ai";
 
 import { validateContract } from "../contracts.js";
+import type { SyntheticModelId } from "../runtime/runtime-profile.js";
 
 export const YXDP_GATEWAY_API = "yxdp-python-gateway-v1";
 export const YXDP_GATEWAY_PROVIDER = "yxdp-python-gateway";
-export const YXDP_GATEWAY_MODEL_ID = "general_capability_authoring_v1";
 
 export interface GatewayAuthorization {
   runId: string;
@@ -33,11 +33,13 @@ export interface GatewayAuthorization {
   attemptId: string;
   grantId: string;
   grantToken: string;
+  grantExpiresAt?: string;
 }
 
 export interface GatewayProviderOptions {
   baseUrl: string;
   serviceToken: string;
+  modelId: SyntheticModelId;
   authorization: () => GatewayAuthorization | undefined;
   fetch?: typeof globalThis.fetch;
 }
@@ -48,10 +50,10 @@ interface ModelGatewayRequest {
   run_id: string;
   session_id: string;
   attempt_id: string;
-  task_name: typeof YXDP_GATEWAY_MODEL_ID;
+  task_name: SyntheticModelId;
   model: {
     provider: typeof YXDP_GATEWAY_PROVIDER;
-    id: typeof YXDP_GATEWAY_MODEL_ID;
+    id: SyntheticModelId;
     api: typeof YXDP_GATEWAY_API;
   };
   context: JsonValue;
@@ -164,11 +166,12 @@ function buildRequest(
   context: Context,
   options: StreamOptions | SimpleStreamOptions | undefined,
   authorization: GatewayAuthorization,
+  expectedModelId: SyntheticModelId,
   logicalCallId = randomUUID(),
 ): ModelGatewayRequest {
   if (
     model.provider !== YXDP_GATEWAY_PROVIDER ||
-    model.id !== YXDP_GATEWAY_MODEL_ID ||
+    model.id !== expectedModelId ||
     model.api !== YXDP_GATEWAY_API
   ) {
     throw new Error("agent_runtime_synthetic_model_identity_mismatch");
@@ -179,10 +182,10 @@ function buildRequest(
     run_id: authorization.runId,
     session_id: authorization.sessionId,
     attempt_id: authorization.attemptId,
-    task_name: YXDP_GATEWAY_MODEL_ID,
+    task_name: expectedModelId,
     model: {
       provider: YXDP_GATEWAY_PROVIDER,
-      id: YXDP_GATEWAY_MODEL_ID,
+      id: expectedModelId,
       api: YXDP_GATEWAY_API,
     },
     context: gatewayContext(context),
@@ -328,7 +331,7 @@ function consumeGatewayStream(
             if (typeof source.handle_id !== "string") throw new Error("agent_runtime_gateway_handle_id_invalid");
             const deferred: DeferredHandle = {
               provider: YXDP_GATEWAY_PROVIDER,
-              modelId: YXDP_GATEWAY_MODEL_ID,
+              modelId: request.task_name,
               api: YXDP_GATEWAY_API,
               id: source.handle_id,
               data: cloneJson({ request, routeChangeDescriptor: source.route_change_descriptor }),
@@ -415,8 +418,8 @@ export function createYxdpPythonGateway(options: GatewayProviderOptions): {
 } {
   if (options.serviceToken.length < 32) throw new Error("agent_runtime_python_service_token_invalid");
   const model: Model<typeof YXDP_GATEWAY_API> = {
-    id: YXDP_GATEWAY_MODEL_ID,
-    name: "YXDP General Capability Authoring",
+    id: options.modelId,
+    name: options.modelId === "default_agent_turn_v1" ? "YXDP Default Agent" : "YXDP General Capability Authoring",
     api: YXDP_GATEWAY_API,
     provider: YXDP_GATEWAY_PROVIDER,
     baseUrl: "internal://python-model-gateway",
@@ -429,7 +432,7 @@ export function createYxdpPythonGateway(options: GatewayProviderOptions): {
   const streams = {
     stream(requestModel: Model<Api>, context: Context, streamOptions?: StreamOptions): AssistantMessageEventStream {
       const authorization = requireAuthorization(options);
-      const request = buildRequest(requestModel, context, streamOptions, authorization);
+      const request = buildRequest(requestModel, context, streamOptions, authorization, options.modelId);
       const pending = createAssistantMessageEventStream();
       void post(options, "/internal/agent-runtime/v1/model/stream", request, streamOptions?.signal)
         .then((response) => consumeGatewayStream(requestModel, response, request, streamOptions?.signal))
@@ -452,6 +455,10 @@ export function createYxdpPythonGateway(options: GatewayProviderOptions): {
     ): AssistantMessageEventStream {
       const authorization = requireAuthorization(options);
       const data = parseDeferredData(handle);
+      if (
+        requestModel.id !== options.modelId || handle.modelId !== options.modelId ||
+        data.request.task_name !== options.modelId || data.request.model.id !== options.modelId
+      ) throw new Error("agent_runtime_deferred_model_identity_mismatch");
       const request = {
         ...data.request,
         attempt_id: authorization.attemptId,
@@ -478,6 +485,10 @@ export function createYxdpPythonGateway(options: GatewayProviderOptions): {
     ): Promise<void> {
       const authorization = requireAuthorization(options);
       const data = parseDeferredData(handle);
+      if (
+        handle.modelId !== options.modelId || data.request.task_name !== options.modelId ||
+        data.request.model.id !== options.modelId
+      ) throw new Error("agent_runtime_deferred_model_identity_mismatch");
       const request = { ...data.request, attempt_id: authorization.attemptId, grant_id: authorization.grantId };
       const response = await post(
         options,
@@ -502,7 +513,7 @@ export function createYxdpPythonGateway(options: GatewayProviderOptions): {
   if (
     mutableModels.getProviders().length !== 1 ||
     mutableModels.getModels().length !== 1 ||
-    mutableModels.getModels()[0]?.id !== YXDP_GATEWAY_MODEL_ID
+    mutableModels.getModels()[0]?.id !== options.modelId
   ) {
     throw new Error("agent_runtime_synthetic_models_invariant_failed");
   }

@@ -58,6 +58,7 @@ const config: RuntimeConfig = {
   pythonGatewayUrl: required("PHASE4_GATEWAY_URL"),
   pythonServiceToken: required("PHASE4_PYTHON_SERVICE_TOKEN"),
   pgDsn: required("PHASE4_PG_DSN"),
+  pgDsnSource: "environment",
   pgSchema: required("PHASE4_PG_SCHEMA"),
   pgPoolMax: 4,
   leaseTtlMs: 5_000,

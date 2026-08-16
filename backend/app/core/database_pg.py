@@ -1914,8 +1914,8 @@ agent_session_bindings = Table(
     Column("activated_at", DateTime(timezone=True)),
     Column("failed_at", DateTime(timezone=True)),
     Column("revoked_at", DateTime(timezone=True)),
-    CheckConstraint("resource_kind IN ('authoring_draft','effect_probe')", name="ck_agent_session_binding_resource_kind"),
-    CheckConstraint("runtime_profile IN ('authoring_revision_v1','effect_probe_v1')", name="ck_agent_session_binding_profile"),
+    CheckConstraint("resource_kind IN ('authoring_draft','effect_probe','chat_session')", name="ck_agent_session_binding_resource_kind"),
+    CheckConstraint("runtime_profile IN ('authoring_revision_v1','effect_probe_v1','default_agent_v1')", name="ck_agent_session_binding_profile"),
     CheckConstraint("state IN ('provisioning','active','failed','revoked')", name="ck_agent_session_binding_state"),
     Index("idx_agent_session_bindings_state_lease", "state", "provisioning_lease_expires_at"),
     Index("idx_agent_session_bindings_subject", "subject_user_id", "department_id", "resource_kind", "resource_id"),
@@ -1991,6 +1991,71 @@ agent_run_prepare_envelopes = Table(
     Index("idx_agent_run_prepare_envelopes_request", "request_id"),
 )
 
+agent_host_runs = Table(
+    "agent_host_runs",
+    metadata,
+    Column(
+        "runtime_run_id",
+        String,
+        ForeignKey("agent_run_bindings.run_id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+    Column("runtime_session_id", String, nullable=False),
+    Column("attempt_id", String, nullable=False),
+    Column("state", String, nullable=False, server_default="active"),
+    Column("state_version", BigInteger, nullable=False, server_default="0"),
+    Column("current_round", BigInteger, nullable=False, server_default="0"),
+    Column("capability_state_json", JSONB, nullable=False),
+    Column("capability_state_hash", String, nullable=False),
+    Column("orchestration_state_json", JSONB, nullable=False),
+    Column("orchestration_state_hash", String, nullable=False),
+    Column("runtime_counters_json", JSONB, nullable=False),
+    Column("runtime_counters_hash", String, nullable=False),
+    Column("frozen_target_json", JSONB, nullable=False),
+    Column("frozen_target_hash", String, nullable=False),
+    Column("sandbox_workspace_ref", String),
+    Column("sandbox_generation", BigInteger, nullable=False, server_default="0"),
+    Column("last_heartbeat_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("terminal_at", DateTime(timezone=True)),
+    CheckConstraint(
+        "state IN ('active','finalizing','terminal','lifecycle_blocked')",
+        name="ck_agent_host_run_state",
+    ),
+    CheckConstraint("state_version >= 0 AND current_round >= 0", name="ck_agent_host_run_versions"),
+    CheckConstraint("sandbox_generation >= 0", name="ck_agent_host_run_sandbox_generation"),
+    CheckConstraint("length(capability_state_hash) = 64", name="ck_agent_host_run_capability_hash"),
+    CheckConstraint("length(orchestration_state_hash) = 64", name="ck_agent_host_run_orchestration_hash"),
+    CheckConstraint("length(runtime_counters_hash) = 64", name="ck_agent_host_run_counters_hash"),
+    CheckConstraint("length(frozen_target_hash) = 64", name="ck_agent_host_run_target_hash"),
+    CheckConstraint(
+        "current_round = ((capability_state_json ->> 'current_round')::BIGINT)",
+        name="ck_agent_host_run_current_round",
+    ),
+    CheckConstraint("state <> 'terminal' OR terminal_at IS NOT NULL", name="ck_agent_host_run_terminal_at"),
+    Index("idx_agent_host_runs_state_heartbeat", "state", "last_heartbeat_at"),
+)
+
+agent_host_rounds = Table(
+    "agent_host_rounds",
+    metadata,
+    Column(
+        "runtime_run_id",
+        String,
+        ForeignKey("agent_host_runs.runtime_run_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("attempt_id", String, primary_key=True),
+    Column("round", BigInteger, primary_key=True),
+    Column("request_hash", String, nullable=False),
+    Column("response_json", JSONB, nullable=False),
+    Column("state_version", BigInteger, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("round > 0 AND state_version > 0", name="ck_agent_host_round_positive"),
+    CheckConstraint("length(request_hash) = 64", name="ck_agent_host_round_request_hash"),
+)
+
 agent_model_route_bindings = Table(
     "agent_model_route_bindings",
     metadata,
@@ -2046,6 +2111,61 @@ domain_tool_invocations = Table(
     CheckConstraint("length(args_hash) = 64", name="ck_domain_tool_invocation_args_hash"),
     Index("idx_domain_tool_invocations_run", "run_id", "created_at"),
     Index("idx_domain_tool_invocations_batch", "run_id", "tool_batch_id", "tool_batch_index"),
+)
+
+domain_tool_jobs = Table(
+    "domain_tool_jobs",
+    metadata,
+    Column(
+        "invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+    Column("state", String, nullable=False, server_default="accepted"),
+    Column("worker_job_id", String),
+    Column("lease_owner_id", String),
+    Column("lease_expires_at", DateTime(timezone=True)),
+    Column("cancel_requested_at", DateTime(timezone=True)),
+    Column("started_at", DateTime(timezone=True)),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("terminal_at", DateTime(timezone=True)),
+    Column("error_code", String),
+    CheckConstraint(
+        "state IN ('accepted','running','terminal','suspended_manual')",
+        name="ck_domain_tool_job_state",
+    ),
+    CheckConstraint(
+        "state NOT IN ('terminal','suspended_manual') OR terminal_at IS NOT NULL",
+        name="ck_domain_tool_job_terminal_at",
+    ),
+    Index("idx_domain_tool_jobs_reconcile", "state", "lease_expires_at", "updated_at"),
+)
+
+agent_host_evidence_tokens = Table(
+    "agent_host_evidence_tokens",
+    metadata,
+    Column("token_id", String, primary_key=True),
+    Column(
+        "runtime_run_id",
+        String,
+        ForeignKey("agent_host_runs.runtime_run_id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    Column(
+        "source_invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    Column("sequence", BigInteger, nullable=False),
+    Column("canonical_payload_json", JSONB, nullable=False),
+    Column("canonical_payload_hash", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("sequence > 0", name="ck_agent_host_evidence_sequence"),
+    CheckConstraint("length(canonical_payload_hash) = 64", name="ck_agent_host_evidence_hash"),
+    UniqueConstraint("runtime_run_id", "sequence", name="uq_agent_host_evidence_run_sequence"),
+    Index("idx_agent_host_evidence_invocation", "source_invocation_id"),
 )
 
 domain_tool_receipts = Table(
@@ -2201,7 +2321,7 @@ completion_receipts = Table(
     Column("failure_codes", JSONB, nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     CheckConstraint(
-        "completion_kind IN ('effect_probe_v1','authoring_revision_v1')",
+        "completion_kind IN ('effect_probe_v1','authoring_revision_v1','default_agent_turn_v1')",
         name="ck_completion_receipt_kind",
     ),
     CheckConstraint("length(request_hash) = 64", name="ck_completion_receipt_request_hash"),
@@ -2219,6 +2339,33 @@ completion_receipts = Table(
         postgresql_where=text("qualified = TRUE"),
     ),
     Index("idx_completion_receipts_run", "run_id", "created_at"),
+)
+
+assistant_finalization_receipts = Table(
+    "assistant_finalization_receipts",
+    metadata,
+    Column("receipt_id", String, primary_key=True),
+    Column("request_id", String, nullable=False),
+    Column("request_hash", String, nullable=False),
+    Column("run_id", String, ForeignKey("agent_run_bindings.run_id", ondelete="RESTRICT"), nullable=False),
+    Column("attempt_id", String, nullable=False),
+    Column("finalization_kind", String, nullable=False),
+    Column("final_text", Text, nullable=False),
+    Column("final_text_hash", String, nullable=False),
+    Column("artifact_projection_json", JSONB, nullable=False),
+    Column("evidence_refs", JSONB, nullable=False),
+    Column("tool_receipt_refs", JSONB, nullable=False),
+    Column("model_receipt_refs", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint(
+        "finalization_kind IN ('generic_citation_audit','default_agent_kb_v2')",
+        name="ck_assistant_finalization_kind",
+    ),
+    CheckConstraint("length(request_hash) = 64", name="ck_assistant_finalization_request_hash"),
+    CheckConstraint("length(final_text_hash) = 64", name="ck_assistant_finalization_text_hash"),
+    UniqueConstraint("run_id", "attempt_id", name="uq_assistant_finalization_attempt"),
+    UniqueConstraint("run_id", "attempt_id", "request_id", name="uq_assistant_finalization_request"),
+    Index("idx_assistant_finalization_run", "run_id", "attempt_id", "created_at"),
 )
 
 llm_shadow_diff = Table(
@@ -3225,8 +3372,16 @@ chat_sessions = Table(
     Column("last_message_at", String),
     Column("metrics_json", Text),
     Column("document_context_json", Text),
+    Column("runtime_kind", String, nullable=False, server_default="legacy"),
+    Column("runtime_lifecycle_state", String, nullable=False, server_default="open"),
+    Column("runtime_assigned_at", DateTime(timezone=True)),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
+    CheckConstraint("runtime_kind IN ('legacy','pi_v1')", name="ck_chat_session_runtime_kind"),
+    CheckConstraint(
+        "runtime_lifecycle_state IN ('open','resetting','deleting','legacy_readonly','lifecycle_failed')",
+        name="ck_chat_session_runtime_lifecycle_state",
+    ),
     Index("idx_chat_sessions_user", "user_id"),
     Index("idx_chat_sessions_updated", "updated_at"),
 )
@@ -3345,9 +3500,159 @@ chat_messages = Table(
     Column("token_count", Integer),
     Column("duration_ms", Integer),
     Column("model_name", String),
+    Column("client_message_id", String),
+    Column("runtime_session_id", String),
+    Column("runtime_ref_id", String),
+    Column("runtime_cursor_epoch", BigInteger),
+    Column("runtime_event_seq", BigInteger),
     Column("created_at", String, nullable=False),
     Index("idx_chat_messages_session", "session_id"),
     Index("idx_chat_messages_order", "session_id", "seq", unique=True),
+    Index(
+        "uq_chat_messages_client_message",
+        "session_id",
+        "client_message_id",
+        unique=True,
+        postgresql_where=text("client_message_id IS NOT NULL"),
+    ),
+    Index(
+        "uq_chat_messages_runtime_ref",
+        "runtime_session_id",
+        "runtime_ref_id",
+        unique=True,
+        postgresql_where=text("runtime_session_id IS NOT NULL AND runtime_ref_id IS NOT NULL"),
+    ),
+    Index(
+        "uq_chat_messages_runtime_event",
+        "runtime_session_id",
+        "runtime_cursor_epoch",
+        "runtime_event_seq",
+        unique=True,
+        postgresql_where=text(
+            "runtime_session_id IS NOT NULL AND runtime_cursor_epoch IS NOT NULL AND runtime_event_seq IS NOT NULL"
+        ),
+    ),
+)
+
+chat_agent_turns = Table(
+    "chat_agent_turns",
+    metadata,
+    Column("turn_id", String, primary_key=True),
+    Column(
+        "chat_session_id",
+        String,
+        ForeignKey("chat_sessions.session_id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("client_message_id", String, nullable=False),
+    Column("message_hash", String, nullable=False),
+    Column("dispatch_context_json", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column(
+        "runtime_session_id",
+        String,
+        ForeignKey("agent_session_bindings.session_id", ondelete="RESTRICT"),
+    ),
+    Column(
+        "runtime_run_id",
+        String,
+        ForeignKey("agent_run_bindings.run_id", ondelete="RESTRICT"),
+    ),
+    Column(
+        "user_message_id",
+        String,
+        ForeignKey("chat_messages.message_id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("state", String, nullable=False, server_default="accepted"),
+    Column("state_version", BigInteger, nullable=False, server_default="0"),
+    Column("last_cursor_epoch", BigInteger),
+    Column("last_event_seq", BigInteger),
+    Column("last_heartbeat_at", DateTime(timezone=True)),
+    Column("error_code", String),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("terminal_at", DateTime(timezone=True)),
+    CheckConstraint("length(message_hash) = 64", name="ck_chat_agent_turn_message_hash"),
+    CheckConstraint("state_version >= 0", name="ck_chat_agent_turn_state_version"),
+    CheckConstraint(
+        "state IN ('accepted','provisioning','running','waiting','terminal','projection_failed','lifecycle_blocked')",
+        name="ck_chat_agent_turn_state",
+    ),
+    CheckConstraint(
+        "state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL)",
+        name="ck_chat_agent_turn_runtime_identity",
+    ),
+    CheckConstraint("state <> 'terminal' OR terminal_at IS NOT NULL", name="ck_chat_agent_turn_terminal_at"),
+    UniqueConstraint("chat_session_id", "client_message_id", name="uq_chat_agent_turn_client_message"),
+    Index(
+        "uq_chat_agent_turn_runtime_run",
+        "runtime_run_id",
+        unique=True,
+        postgresql_where=text("runtime_run_id IS NOT NULL"),
+    ),
+    Index("idx_chat_agent_turn_reconcile", "state", "last_heartbeat_at", "updated_at"),
+)
+
+agent_session_lifecycle_operations = Table(
+    "agent_session_lifecycle_operations",
+    metadata,
+    Column("operation_id", String, primary_key=True),
+    Column("request_id", String, nullable=False),
+    Column("resource_session_id", String, nullable=False),
+    Column(
+        "chat_session_id",
+        String,
+        ForeignKey("chat_sessions.session_id", ondelete="SET NULL"),
+    ),
+    Column("subject_user_id", String, nullable=False),
+    Column("department_id", String),
+    Column("action", String, nullable=False),
+    Column("expected_runtime_session_id", String),
+    Column("state", String, nullable=False, server_default="accepted"),
+    Column("attempt_count", Integer, nullable=False, server_default="0"),
+    Column("lease_owner_id", String),
+    Column("lease_expires_at", DateTime(timezone=True)),
+    Column("error_code", String),
+    Column("incident_json", JSONB),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("completed_at", DateTime(timezone=True)),
+    Column("retain_until", DateTime(timezone=True), nullable=False),
+    CheckConstraint("action IN ('reset','delete')", name="ck_agent_session_lifecycle_action"),
+    CheckConstraint(
+        "state IN ('accepted','cancelling','reconciling','deleting_runtime','clearing_projection','succeeded','lifecycle_failed')",
+        name="ck_agent_session_lifecycle_state",
+    ),
+    CheckConstraint("attempt_count >= 0", name="ck_agent_session_lifecycle_attempt_count"),
+    CheckConstraint(
+        "state NOT IN ('succeeded','lifecycle_failed') OR completed_at IS NOT NULL",
+        name="ck_agent_session_lifecycle_completed_at",
+    ),
+    UniqueConstraint(
+        "resource_session_id", "request_id", "action",
+        name="uq_agent_session_lifecycle_request",
+    ),
+    Index("idx_agent_session_lifecycle_reconcile", "state", "lease_expires_at", "updated_at"),
+    Index("idx_agent_session_lifecycle_retention", "retain_until"),
+)
+
+chat_session_bulk_lifecycle_requests = Table(
+    "chat_session_bulk_lifecycle_requests",
+    metadata,
+    Column("subject_user_id", String, primary_key=True),
+    Column("request_id", String, primary_key=True),
+    Column("action", String, primary_key=True),
+    Column("filter_hash", String, nullable=False),
+    Column("state", String, nullable=False, server_default="accepted"),
+    Column("result_json", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("completed_at", DateTime(timezone=True)),
+    Column("retain_until", DateTime(timezone=True), nullable=False),
+    CheckConstraint("action = 'delete'", name="ck_chat_session_bulk_lifecycle_action"),
+    CheckConstraint("state IN ('accepted','completed','lifecycle_failed')", name="ck_chat_session_bulk_lifecycle_state"),
+    CheckConstraint("length(filter_hash) = 64", name="ck_chat_session_bulk_lifecycle_filter_hash"),
+    Index("idx_chat_session_bulk_lifecycle_retention", "retain_until"),
 )
 
 
@@ -3523,6 +3828,103 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_assistant_finalization_attempt ON assistant_finalization_receipts(run_id,attempt_id)",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_kind TEXT NOT NULL DEFAULT 'legacy'",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_lifecycle_state TEXT NOT NULL DEFAULT 'open'",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_assigned_at TIMESTAMPTZ",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS client_message_id TEXT",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_session_id TEXT",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_ref_id TEXT",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_cursor_epoch BIGINT",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_event_seq BIGINT",
+        "ALTER TABLE chat_agent_turns ADD COLUMN IF NOT EXISTS dispatch_context_json JSONB NOT NULL DEFAULT '{}'::jsonb",
+        """DO $$ BEGIN
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_chat_session_runtime_kind'
+                 AND conrelid = 'chat_sessions'::regclass
+             ) THEN
+               ALTER TABLE chat_sessions ADD CONSTRAINT ck_chat_session_runtime_kind
+                 CHECK (runtime_kind IN ('legacy','pi_v1'));
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_chat_session_runtime_lifecycle_state'
+                 AND conrelid = 'chat_sessions'::regclass
+             ) THEN
+               ALTER TABLE chat_sessions ADD CONSTRAINT ck_chat_session_runtime_lifecycle_state
+                 CHECK (runtime_lifecycle_state IN ('open','resetting','deleting','legacy_readonly','lifecycle_failed'));
+             END IF;
+           END $$""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_messages_client_message
+           ON chat_messages(session_id,client_message_id)
+           WHERE client_message_id IS NOT NULL""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_messages_runtime_ref
+           ON chat_messages(runtime_session_id,runtime_ref_id)
+           WHERE runtime_session_id IS NOT NULL AND runtime_ref_id IS NOT NULL""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_messages_runtime_event
+           ON chat_messages(runtime_session_id,runtime_cursor_epoch,runtime_event_seq)
+           WHERE runtime_session_id IS NOT NULL
+             AND runtime_cursor_epoch IS NOT NULL AND runtime_event_seq IS NOT NULL""",
+        """DO $$ BEGIN
+             IF EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_agent_session_binding_resource_kind'
+                 AND conrelid = 'agent_session_bindings'::regclass
+                 AND pg_get_constraintdef(oid) NOT LIKE '%chat_session%'
+             ) THEN
+               ALTER TABLE agent_session_bindings DROP CONSTRAINT ck_agent_session_binding_resource_kind;
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_agent_session_binding_resource_kind'
+                 AND conrelid = 'agent_session_bindings'::regclass
+             ) THEN
+               ALTER TABLE agent_session_bindings ADD CONSTRAINT ck_agent_session_binding_resource_kind
+                 CHECK (resource_kind IN ('authoring_draft','effect_probe','chat_session'));
+             END IF;
+           END $$""",
+        """DO $$ BEGIN
+             IF EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_agent_session_binding_profile'
+                 AND conrelid = 'agent_session_bindings'::regclass
+                 AND pg_get_constraintdef(oid) NOT LIKE '%default_agent_v1%'
+             ) THEN
+               ALTER TABLE agent_session_bindings DROP CONSTRAINT ck_agent_session_binding_profile;
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_agent_session_binding_profile'
+                 AND conrelid = 'agent_session_bindings'::regclass
+             ) THEN
+               ALTER TABLE agent_session_bindings ADD CONSTRAINT ck_agent_session_binding_profile
+                 CHECK (runtime_profile IN ('authoring_revision_v1','effect_probe_v1','default_agent_v1'));
+             END IF;
+           END $$""",
+        """DO $$ BEGIN
+             IF EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_completion_receipt_kind'
+                 AND conrelid = 'completion_receipts'::regclass
+                 AND pg_get_constraintdef(oid) NOT LIKE '%default_agent_turn_v1%'
+             ) THEN
+               ALTER TABLE completion_receipts DROP CONSTRAINT ck_completion_receipt_kind;
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_completion_receipt_kind'
+                 AND conrelid = 'completion_receipts'::regclass
+             ) THEN
+               ALTER TABLE completion_receipts ADD CONSTRAINT ck_completion_receipt_kind
+                 CHECK (completion_kind IN ('effect_probe_v1','authoring_revision_v1','default_agent_turn_v1'));
+             END IF;
+           END $$""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_default_chat_active_session
+           ON agent_session_bindings(resource_kind,resource_id,runtime_profile)
+           WHERE resource_kind = 'chat_session'
+             AND runtime_profile = 'default_agent_v1'
+             AND state IN ('provisioning','active')""",
         """CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_authoring_active_session_per_draft
            ON agent_session_bindings(resource_kind, resource_id, runtime_profile)
            WHERE resource_kind = 'authoring_draft'

@@ -110,3 +110,24 @@ def resume_namespace() -> uuid.UUID:
 
 def resume_request_id(run_id: str, attempt_id: str, parent_grant_id: str) -> str:
     return str(uuid.uuid5(resume_namespace(), f"{run_id}:{attempt_id}:{parent_grant_id}"))
+
+
+@lru_cache(maxsize=1)
+def synthetic_model_ids_by_runtime_profile() -> dict[str, str]:
+    constants = _read_json(CONTRACT_ROOT / "runtime-constants.json")
+    values = constants.get("AGENT_RUNTIME_SYNTHETIC_MODEL_IDS_BY_RUNTIME_PROFILE")
+    expected = {
+        "effect_probe_v1": "general_capability_authoring_v1",
+        "authoring_revision_v1": "general_capability_authoring_v1",
+        "default_agent_v1": "default_agent_turn_v1",
+    }
+    if values != expected:
+        raise AgentRuntimeContractError("agent_runtime_synthetic_model_map_invalid")
+    return dict(expected)
+
+
+def synthetic_model_id_for_runtime_profile(runtime_profile: str) -> str:
+    try:
+        return synthetic_model_ids_by_runtime_profile()[runtime_profile]
+    except KeyError as exc:
+        raise AgentRuntimeContractError("agent_runtime_profile_invalid") from exc

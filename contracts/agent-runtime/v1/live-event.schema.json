@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/live-event.schema.json",
+  "title": "LiveEventV1",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "run_id", "live_seq", "kind", "payload"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "live_seq": { "type": "integer", "minimum": 1 },
+        "kind": { "enum": ["model_delta", "tool_progress", "artifact_preview"] },
+        "payload": { "type": "object" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "run_id", "after_live_seq", "kind", "reason"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "after_live_seq": { "type": "integer", "minimum": 0 },
+        "kind": { "const": "live.reset" },
+        "reason": { "const": "durable_rebuild_required" }
+      }
+    }
+  ]
+}

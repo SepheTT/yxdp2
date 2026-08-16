@@ -877,6 +877,19 @@ async def purge_llm_call_audit_retention_job(ctx: dict[str, Any]) -> dict[str, i
         return result
 
 
+async def run_agent_runtime_tool_job(ctx: dict[str, Any], invocation_id: str) -> dict[str, Any]:
+    """Execute an already-authorized Postgres-owned Agent tool job.
+
+    Registration is unconditional: worker-local ``AGENT_RUNTIME_ENABLED=false``
+    disables product routing, not a job that the enabled backend already
+    accepted and persisted.
+    """
+
+    from app.services.agent_default_tool_executor_service import execute_agent_runtime_tool_job
+
+    return await execute_agent_runtime_tool_job(ctx, invocation_id)
+
+
 class WorkerSettings:
     """ARQ worker configuration — review workflow + legacy KB drain.
 
@@ -892,6 +905,7 @@ class WorkerSettings:
         run_llm_capability_health,
         purge_llm_call_audit_retention_job,
         reconcile_content_deployment_job,
+        run_agent_runtime_tool_job,
     ]
     cron_jobs = [
         cron(run_llm_capability_health, hour=2, minute=15),

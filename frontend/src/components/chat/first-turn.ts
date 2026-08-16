@@ -68,7 +68,7 @@ export function parsePendingFirstTurn(value: string | null): PendingFirstTurn | 
       submissionId: parsed.submissionId,
       content: parsed.content,
       requestedSkillId,
-      requestedSkillVersionId,
+      ...(requestedSkillVersionId ? { requestedSkillVersionId } : {}),
       files: parsed.files,
       referencedFiles: parsed.referencedFiles,
     };
@@ -122,7 +122,10 @@ export function removePendingFirstTurn(
 }
 
 export function pendingFirstTurnRequestBody(pending: PendingFirstTurn): SendChatMessageBody {
-  const body: SendChatMessageBody = { content: pending.content };
+  const body: SendChatMessageBody = {
+    content: pending.content,
+    client_message_id: pending.submissionId,
+  };
   const fileIds = pending.files.map((file) => file.fileId);
   const uploaded = new Set(fileIds);
   const referencedFileIds = pending.referencedFiles

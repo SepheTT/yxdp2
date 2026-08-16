@@ -4,6 +4,32 @@
   "title": "ModelGatewayRequestV1",
   "type": "object",
   "additionalProperties": false,
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "task_name": { "const": "general_capability_authoring_v1" },
+            "model": {
+              "type": "object",
+              "properties": { "id": { "const": "general_capability_authoring_v1" } }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "task_name": { "const": "default_agent_turn_v1" },
+            "model": {
+              "type": "object",
+              "properties": { "id": { "const": "default_agent_turn_v1" } }
+            }
+          }
+        }
+      ]
+    }
+  ],
   "required": [
     "schema_version", "logical_call_id", "run_id", "session_id", "attempt_id",
     "task_name", "model", "context", "options", "grant_id"
@@ -14,14 +40,14 @@
     "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
     "session_id": { "type": "string", "minLength": 1, "maxLength": 128 },
     "attempt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
-    "task_name": { "const": "general_capability_authoring_v1" },
+    "task_name": { "enum": ["general_capability_authoring_v1", "default_agent_turn_v1"] },
     "model": {
       "type": "object",
       "additionalProperties": false,
       "required": ["provider", "id", "api"],
       "properties": {
         "provider": { "const": "yxdp-python-gateway" },
-        "id": { "const": "general_capability_authoring_v1" },
+        "id": { "enum": ["general_capability_authoring_v1", "default_agent_turn_v1"] },
         "api": { "const": "yxdp-python-gateway-v1" }
       }
     },

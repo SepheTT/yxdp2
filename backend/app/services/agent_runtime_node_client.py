@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
+from urllib.parse import quote, urlencode
 
 import httpx
 
@@ -59,7 +61,7 @@ class AgentRuntimeNodeClient:
                 payload = response.json()
             except ValueError:
                 payload = {}
-            code = str(payload.get("error") or payload.get("code") or "agent_runtime_node_request_rejected")
+            code = str(payload.get("error_code") or payload.get("error") or payload.get("code") or "agent_runtime_node_request_rejected")
             raise AgentRuntimeNodeError(code, status_code=response.status_code, reachable=True)
         try:
             payload = response.json()
@@ -85,6 +87,64 @@ class AgentRuntimeNodeClient:
 
     def lookup_run(self, run_id: str) -> dict[str, Any]:
         return self._request("GET", f"/internal/v1/runs/{run_id}")
+
+    def events(self, run_id: str, *, after_seq: int = 0) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            f"/internal/v1/runs/{quote(run_id, safe='')}/events?{urlencode({'after_seq': after_seq})}",
+        )
+
+    def live_events(self, run_id: str, *, after_live_seq: int = 0) -> list[dict[str, Any]]:
+        path = f"/internal/v1/runs/{quote(run_id, safe='')}/live?{urlencode({'after_live_seq': after_live_seq})}"
+        try:
+            with self._client.stream(
+                "GET",
+                f"{self.base_url}{path}",
+                headers={"Authorization": f"Bearer {self.service_token}"},
+            ) as response:
+                if response.status_code >= 400:
+                    raise AgentRuntimeNodeError(
+                        "agent_runtime_node_request_rejected",
+                        status_code=response.status_code,
+                        reachable=True,
+                    )
+                result: list[dict[str, Any]] = []
+                for line in response.iter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    try:
+                        payload = json.loads(line[6:])
+                    except ValueError as exc:
+                        raise AgentRuntimeNodeError("agent_runtime_node_invalid_response", reachable=True) from exc
+                    if not isinstance(payload, dict):
+                        raise AgentRuntimeNodeError("agent_runtime_node_invalid_response", reachable=True)
+                    result.append(payload)
+                return result
+        except AgentRuntimeNodeError:
+            raise
+        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+            raise AgentRuntimeNodeError("agent_runtime_node_unreachable") from exc
+
+    def delete_session(
+        self,
+        *,
+        session_id: str,
+        request_id: str,
+        expected_cursor_epoch: int,
+    ) -> dict[str, Any]:
+        return self._request(
+            "DELETE",
+            f"/internal/v1/sessions/{quote(session_id, safe='')}?{urlencode({'request_id': request_id, 'expected_cursor_epoch': expected_cursor_epoch})}",
+        )
+
+    def committed_messages(self, *, session_id: str, after_seq: int = 0, limit: int = 100) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            f"/internal/v1/sessions/{quote(session_id, safe='')}/messages?{urlencode({'after_seq': after_seq, 'limit': limit})}",
+        )
+
+    def cancel_run(self, run_id: str) -> dict[str, Any]:
+        return self._request("POST", f"/internal/v1/runs/{quote(run_id, safe='')}/cancel", json_body={})
 
     def start_run(
         self,

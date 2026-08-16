@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
+import hashlib
 import json
 import uuid
 from typing import Any
 
 from app.core.config import get_settings
-from app.core.database import fetch_one
+from app.core.database import fetch_all, fetch_one
 from app.services.agent_authoring_revision_service import (
     AUTHORING_COMPLETION_KIND,
     AUTHORING_REVISE_TOOL,
@@ -172,6 +174,202 @@ def _verify_authoring_fact(
         failure_codes.append("completion_authoring_fact_mismatch")
 
 
+def _assistant_text(message: Any) -> str | None:
+    if not isinstance(message, dict) or message.get("role") != "assistant":
+        return None
+    content = message.get("content")
+    if not isinstance(content, list):
+        return None
+    parts = [str(item.get("text") or "") for item in content if isinstance(item, dict) and item.get("type") == "text"]
+    return "".join(parts)
+
+
+def _verify_default_agent_completion(
+    conn,
+    *,
+    body: dict[str, Any],
+    now: datetime | None,
+    allow_default_agent: bool | None,
+) -> dict[str, Any]:
+    enabled = get_settings().agent_runtime_enabled if allow_default_agent is None else allow_default_agent
+    if not enabled:
+        raise AgentCompletionError("agent_default_completion_forbidden", status_code=403)
+    fetch_one(
+        conn,
+        "SELECT pg_advisory_xact_lock(hashtextextended(%s,73025)) AS locked",
+        (f"agent-runtime-v1:completion:{body['run_id']}:default_agent_turn_v1",),
+    )
+    existing = fetch_one(
+        conn,
+        """SELECT * FROM completion_receipts
+            WHERE run_id=%s AND completion_kind='default_agent_turn_v1' AND verification_id=%s
+            FOR UPDATE""",
+        (body["run_id"], body["verification_id"]),
+    )
+    if existing is not None:
+        if str(existing.get("request_hash") or "") != str(body["request_hash"]):
+            raise AgentCompletionError("verification_conflict", status_code=409)
+        return _payload(existing)
+    qualified_existing = fetch_one(
+        conn,
+        """SELECT * FROM completion_receipts
+            WHERE run_id=%s AND completion_kind='default_agent_turn_v1' AND qualified=TRUE
+            FOR UPDATE""",
+        (body["run_id"],),
+    )
+    if qualified_existing is not None:
+        if (
+            list(qualified_existing.get("tool_receipt_refs") or []) != list(body.get("tool_receipt_refs") or [])
+            or list(qualified_existing.get("model_receipt_refs") or []) != list(body.get("model_receipt_refs") or [])
+            or list(qualified_existing.get("business_refs") or []) != list(body.get("business_refs") or [])
+        ):
+            raise AgentCompletionError("verification_conflict", status_code=409)
+        return _payload(qualified_existing)
+
+    failures: list[str] = []
+    validation_refs: list[str] = []
+    host = fetch_one(
+        conn,
+        """SELECT host.*,run.state AS run_state,session.state AS session_state,
+                  session.runtime_profile,session.resource_kind
+             FROM agent_host_runs host
+             JOIN agent_run_bindings run ON run.run_id=host.runtime_run_id
+             JOIN agent_session_bindings session ON session.session_id=run.session_id
+            WHERE host.runtime_run_id=%s FOR UPDATE OF host""",
+        (body["run_id"],),
+    )
+    if host is None:
+        failures.append("completion_default_host_missing")
+    elif (
+        host.get("runtime_profile") != "default_agent_v1"
+        or host.get("resource_kind") != "chat_session"
+        or host.get("run_state") != "active"
+        or host.get("session_state") != "active"
+        or host.get("state") != "finalizing"
+    ):
+        failures.append("completion_default_host_not_finalizing")
+
+    finalizers = fetch_all(
+        conn,
+        """SELECT * FROM assistant_finalization_receipts
+            WHERE run_id=%s AND attempt_id=(SELECT attempt_id FROM agent_run_bindings WHERE run_id=%s)
+            ORDER BY created_at""",
+        (body["run_id"], body["run_id"]),
+    )
+    finalizer = finalizers[0] if len(finalizers) == 1 else None
+    if finalizer is None:
+        failures.append("completion_default_finalization_receipt_required")
+    else:
+        validation_refs.append(f"assistant_finalization:{finalizer['receipt_id']}")
+        if hashlib.sha256(str(finalizer.get("final_text") or "").encode("utf-8")).hexdigest() != str(
+            finalizer.get("final_text_hash") or ""
+        ):
+            failures.append("completion_default_finalization_hash_mismatch")
+        if list(finalizer.get("tool_receipt_refs") or []) != list(body.get("tool_receipt_refs") or []):
+            failures.append("completion_default_tool_receipts_mismatch")
+        if list(finalizer.get("model_receipt_refs") or []) != list(body.get("model_receipt_refs") or []):
+            failures.append("completion_default_model_receipts_mismatch")
+
+    authoritative_tools = fetch_all(
+        conn,
+        """SELECT invocation.invocation_id,job.state AS job_state,receipt.receipt_id
+             FROM domain_tool_invocations invocation
+        LEFT JOIN domain_tool_jobs job ON job.invocation_id=invocation.invocation_id
+        LEFT JOIN domain_tool_receipts receipt ON receipt.invocation_id=invocation.invocation_id
+            WHERE invocation.run_id=%s
+              AND invocation.attempt_id=(SELECT attempt_id FROM agent_run_bindings WHERE run_id=%s)
+            ORDER BY invocation.created_at,invocation.tool_batch_id,invocation.tool_batch_index,
+                     invocation.invocation_id""",
+        (body["run_id"], body["run_id"]),
+    )
+    authoritative_tool_refs = [
+        str(item["receipt_id"]) for item in authoritative_tools if item.get("receipt_id") is not None
+    ]
+    if any(item.get("receipt_id") is None or item.get("job_state") != "terminal" for item in authoritative_tools):
+        failures.append("completion_default_tools_not_terminal")
+    if finalizer is not None and (
+        authoritative_tool_refs != list(finalizer.get("tool_receipt_refs") or [])
+        or authoritative_tool_refs != list(body.get("tool_receipt_refs") or [])
+    ):
+        failures.append("completion_default_authoritative_tool_receipts_mismatch")
+
+    business_refs = [str(item) for item in body.get("business_refs") or []]
+    finalizer_ref = (
+        f"assistant_finalization:{finalizer['receipt_id']}" if finalizer is not None else ""
+    )
+    entry_refs = [ref for ref in business_refs if ref.startswith("entry:")]
+    if (
+        len(business_refs) != 2
+        or len(entry_refs) != 1
+        or business_refs != [finalizer_ref, entry_refs[0]]
+    ):
+        failures.append("completion_default_business_refs_invalid")
+    elif host is not None and finalizer is not None:
+        schema = get_settings().agent_runtime_pg_schema
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", schema):
+            raise AgentCompletionError("agent_runtime_pg_schema_invalid", status_code=503)
+        entry_id = entry_refs[0][len("entry:"):]
+        entry = fetch_one(
+            conn,
+            f"""SELECT payload->'message' AS message FROM \"{schema}\".agent_entries
+                 WHERE session_id=%s AND id=%s AND entry_type='message'""",
+            (host["runtime_session_id"], entry_id),
+        )
+        if entry is None or _assistant_text(entry.get("message")) != str(finalizer["final_text"]):
+            failures.append("completion_default_committed_message_mismatch")
+        else:
+            validation_refs.append(entry_refs[0])
+        task_state = fetch_one(
+            conn,
+            f"""SELECT value FROM \"{schema}\".agent_registers
+                 WHERE session_id=%s AND namespace='fact.custom' AND register_key=%s""",
+            (host["runtime_session_id"], f"yxdp.tasks/{body['run_id']}"),
+        )
+        tasks = ((task_state or {}).get("value") or {}).get("tasks") if task_state else []
+        if not isinstance(tasks, list) or any(
+            not isinstance(task, dict) or task.get("status") != "completed" for task in tasks
+        ):
+            failures.append("completion_default_tasks_open")
+
+    qualified = not failures
+    row = fetch_one(
+        conn,
+        """INSERT INTO completion_receipts (
+               completion_receipt_id,verification_id,request_hash,run_id,completion_kind,
+               qualified,tool_receipt_refs,model_receipt_refs,business_refs,
+               validation_refs,failure_codes,created_at
+             ) VALUES (%s,%s,%s,%s,'default_agent_turn_v1',%s,%s::jsonb,%s::jsonb,
+                       %s::jsonb,%s::jsonb,%s::jsonb,%s) RETURNING *""",
+        (
+            f"completion_receipt_{uuid.uuid4().hex}", body["verification_id"], body["request_hash"],
+            body["run_id"], qualified, json.dumps(body.get("tool_receipt_refs") or []),
+            json.dumps(body.get("model_receipt_refs") or []), json.dumps(business_refs),
+            json.dumps(sorted(set(validation_refs))), json.dumps(sorted(set(failures))), _utc(now),
+        ),
+    )
+    if row is None:
+        raise AgentCompletionError("completion_receipt_insert_failed", status_code=503)
+    if qualified:
+        terminal = fetch_one(
+            conn,
+            """UPDATE agent_host_runs SET state='terminal',state_version=state_version+1,
+                      terminal_at=%s,updated_at=%s,last_heartbeat_at=%s
+                 WHERE runtime_run_id=%s AND state='finalizing' RETURNING runtime_run_id""",
+            (_utc(now), _utc(now), _utc(now), body["run_id"]),
+        )
+        if terminal is None:
+            raise AgentCompletionError("completion_default_host_terminal_transition_failed", status_code=409)
+    elif host is not None:
+        fetch_one(
+            conn,
+            """UPDATE agent_host_runs SET state='lifecycle_blocked',state_version=state_version+1,
+                      updated_at=%s,last_heartbeat_at=%s
+                 WHERE runtime_run_id=%s AND state='finalizing' RETURNING runtime_run_id""",
+            (_utc(now), _utc(now), body["run_id"]),
+        )
+    return _payload(row)
+
+
 def verify_completion(
     conn,
     *,
@@ -179,11 +377,16 @@ def verify_completion(
     now: datetime | None = None,
     allow_test_only: bool | None = None,
     allow_authoring: bool | None = None,
+    allow_default_agent: bool | None = None,
 ) -> dict[str, Any]:
     validate_contract("completion-request.schema.json", body)
     if canonical_domain_hash("completion_request_hash", body) != str(body["request_hash"]):
         raise AgentCompletionError("completion_request_hash_mismatch")
     completion_kind = str(body["completion_kind"])
+    if completion_kind == "default_agent_turn_v1":
+        return _verify_default_agent_completion(
+            conn, body=body, now=now, allow_default_agent=allow_default_agent,
+        )
     expected_resource_kind, expected_profile, expected_tool = _require_kind_enabled(
         completion_kind,
         allow_test_only=allow_test_only,

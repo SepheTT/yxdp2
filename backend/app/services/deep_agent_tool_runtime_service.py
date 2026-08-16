@@ -423,6 +423,14 @@ def _project_default_agent_kb_v2_terminal(
     }
 
 
+def project_default_agent_kb_v2_terminal(
+    payload: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Public host-finalizer boundary for the existing KB-v2 terminal contract."""
+
+    return _project_default_agent_kb_v2_terminal(payload)
+
+
 _CHILD_RUN_ARTIFACT_KEYS = ("name", "path", "size_bytes")
 _CHILD_RUN_ARTIFACT_META_KEYS = ("artifact_id", "title", "source_type")
 
@@ -2094,6 +2102,17 @@ def _build_sandbox_tool_catalog() -> dict[str, ToolBuilder]:
     }
 
 
+def build_sandbox_tool_catalog() -> dict[str, ToolBuilder]:
+    """Public catalog owner shared by the legacy and Pi Default Agent loops.
+
+    This does not execute or authorize a tool.  It exposes the existing schema
+    and executor builders so a second controller does not copy the sandbox
+    argument contract.
+    """
+
+    return _build_sandbox_tool_catalog()
+
+
 def _task_tools_exclusion_reason(
     *,
     version_meta: dict[str, Any],
@@ -2509,6 +2528,12 @@ def _build_tool_runtime_tool_set(
     )
 
 
+def build_tool_runtime_tool_set(**kwargs: Any) -> RuntimeToolSet:
+    """Shared governed ToolSet builder for legacy and Pi host sessions."""
+
+    return _build_tool_runtime_tool_set(**kwargs)
+
+
 def _ensure_evidence_contract_not_combined_with_ecl(
     *,
     dispatch_ctx: SandboxDispatchContext,
@@ -2538,6 +2563,7 @@ class LazySandboxSessionManager:
         network_disabled: bool,
         emit: Callable[..., None],
         run_id: str | None = None,
+        workspace_dir: str | None = None,
     ) -> None:
         self.image = image
         self.input_dir = input_dir
@@ -2546,6 +2572,7 @@ class LazySandboxSessionManager:
         self.network_disabled = network_disabled
         self.emit = emit
         self.run_id = str(run_id or "").strip() or None
+        self.workspace_dir = str(workspace_dir or "").strip() or None
         self.session_id: str | None = None
         self.session: Any | None = None
         self._context_manager: Any | None = None
@@ -2575,6 +2602,7 @@ class LazySandboxSessionManager:
             network_disabled=self.network_disabled,
             run_id=self.run_id,
             sandbox_session_id=self.session_id,
+            workspace_dir=self.workspace_dir,
         )
         self.session = self._context_manager.__enter__()
         self.started = True

@@ -1,13 +1,46 @@
 import { createServer } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { loadRuntimeConfig } from "./config.js";
+import { runtimeHttpErrorStatus } from "./http-error.js";
 import { AgentRuntimeService } from "./runtime/agent-runtime.js";
-const config = loadRuntimeConfig();
+function loadConfigOrExit() {
+    try {
+        return loadRuntimeConfig();
+    }
+    catch (error) {
+        const errorCode = error instanceof Error && /^agent_runtime_[a-z0-9_:]+$/.test(error.message)
+            ? error.message
+            : "agent_runtime_config_invalid";
+        process.stderr.write(`${JSON.stringify({ event: "agent_runtime_startup_failed", error_code: errorCode })}\n`);
+        process.exitCode = 78;
+        throw new Error(errorCode);
+    }
+}
+const config = loadConfigOrExit();
 let runtime;
 let startupError;
+const requestIds = new WeakMap();
 function json(response, status, body) {
     response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
     response.end(JSON.stringify(body));
+}
+function requestId(request) {
+    const existing = requestIds.get(request);
+    if (existing !== undefined)
+        return existing;
+    const supplied = request.headers["x-request-id"];
+    const value = typeof supplied === "string" && supplied.length > 0 && supplied.length <= 128
+        ? supplied
+        : `node-${Date.now().toString(36)}`;
+    requestIds.set(request, value);
+    return value;
+}
+function errorJson(request, response, status, code) {
+    json(response, status, {
+        error_code: code.slice(0, 160),
+        request_id: requestId(request),
+        retryable: status >= 500,
+    });
 }
 function serviceAuthorized(request) {
     const expected = config.serviceToken ?? "";
@@ -55,38 +88,51 @@ function requireExactKeys(value, expected, code) {
         throw new Error(code);
     }
 }
-function errorStatus(error) {
-    const code = error instanceof Error ? error.message : String(error);
-    if (code.includes("not_found"))
-        return 404;
-    if (code.includes("auth") || code.includes("grant") || code.includes("attempt_mismatch"))
-        return 403;
-    if (code.includes("conflict") || code.includes("mismatch") || code.includes("busy"))
-        return 409;
-    if (code.includes("invalid") || code.includes("required") || code.includes("too_large"))
-        return 422;
-    return 503;
-}
 async function handle(request, response) {
     const url = new URL(request.url ?? "/", `http://${config.host}:${config.port}`);
+    const currentRequestId = requestId(request);
+    const startedAt = performance.now();
+    response.setHeader("x-request-id", currentRequestId);
+    response.once("finish", () => {
+        const sessionId = /^\/internal\/v1\/sessions\/([^/]+)/.exec(url.pathname)?.[1];
+        const runId = /^\/internal\/v1\/runs\/([^/]+)/.exec(url.pathname)?.[1];
+        process.stdout.write(`${JSON.stringify({
+            event: "agent_runtime_http",
+            request_id: currentRequestId,
+            session_id: sessionId === undefined ? undefined : decodeURIComponent(sessionId),
+            run_id: runId === undefined ? undefined : decodeURIComponent(runId),
+            method: request.method,
+            route: url.pathname.replaceAll(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ":id"),
+            status: response.statusCode,
+            duration_ms: Math.round(performance.now() - startedAt),
+        })}\n`);
+    });
     if (request.method === "GET" && url.pathname === "/healthz") {
-        json(response, 200, { status: "ok", phase: "phase5-authoring" });
+        json(response, 200, { status: "ok", phase: "phase6a-foundation" });
         return;
     }
     if (request.method === "GET" && url.pathname === "/readyz") {
         const ready = config.enabled && runtime !== undefined && startupError === undefined;
-        json(response, ready ? 200 : 503, { ready, phase: "phase5-authoring", error: startupError });
+        json(response, ready ? 200 : 503, { ready, phase: "phase6a-foundation", error: startupError });
         return;
     }
     if (!serviceAuthorized(request)) {
-        json(response, 401, { error: "agent_runtime_service_auth_required" });
+        errorJson(request, response, 401, "agent_runtime_service_auth_required");
         return;
     }
     if (runtime === undefined) {
-        json(response, 503, { error: startupError ?? "agent_runtime_disabled" });
+        errorJson(request, response, 503, startupError ?? "agent_runtime_disabled");
         return;
     }
     try {
+        if (request.method === "GET" && url.pathname === "/metrics") {
+            response.writeHead(200, {
+                "content-type": "text/plain; version=0.0.4; charset=utf-8",
+                "cache-control": "no-store",
+            });
+            response.end(runtime.metrics());
+            return;
+        }
         if (request.method === "POST" && url.pathname === "/internal/v1/sessions") {
             const input = await body(request);
             requireExactKeys(input, ["session_id"], "agent_runtime_session_schema_invalid");
@@ -94,8 +140,26 @@ async function handle(request, response) {
             return;
         }
         const sessionMatch = /^\/internal\/v1\/sessions\/([^/]+)$/.exec(url.pathname);
+        if (request.method === "DELETE" && sessionMatch?.[1] !== undefined) {
+            const requestId = url.searchParams.get("request_id") ?? "";
+            const expectedCursorEpoch = Number(url.searchParams.get("expected_cursor_epoch") ?? "");
+            if (requestId.length === 0)
+                throw new Error("agent_runtime_delete_request_id_required");
+            if (!Number.isSafeInteger(expectedCursorEpoch) || expectedCursorEpoch < 1) {
+                throw new Error("agent_runtime_expected_cursor_epoch_invalid");
+            }
+            json(response, 200, await runtime.deleteSession(decodeURIComponent(sessionMatch[1]), requestId, expectedCursorEpoch));
+            return;
+        }
         if (request.method === "GET" && sessionMatch?.[1] !== undefined) {
             json(response, 200, await runtime.lookupSession(decodeURIComponent(sessionMatch[1])));
+            return;
+        }
+        const messagesMatch = /^\/internal\/v1\/sessions\/([^/]+)\/messages$/.exec(url.pathname);
+        if (request.method === "GET" && messagesMatch?.[1] !== undefined) {
+            const after = Number(url.searchParams.get("after_seq") ?? "0");
+            const limit = Number(url.searchParams.get("limit") ?? "100");
+            json(response, 200, await runtime.committedMessages(decodeURIComponent(messagesMatch[1]), after, limit));
             return;
         }
         const prepareMatch = /^\/internal\/v1\/sessions\/([^/]+)\/runs\/prepare$/.exec(url.pathname);
@@ -135,17 +199,43 @@ async function handle(request, response) {
             json(response, 200, await runtime.events(decodeURIComponent(eventsMatch[1]), after));
             return;
         }
+        const liveMatch = /^\/internal\/v1\/runs\/([^/]+)\/live$/.exec(url.pathname);
+        if (request.method === "GET" && liveMatch?.[1] !== undefined) {
+            const afterLiveSeq = Number(url.searchParams.get("after_live_seq") ?? "0");
+            if (!Number.isSafeInteger(afterLiveSeq) || afterLiveSeq < 0) {
+                throw new Error("agent_runtime_after_live_seq_invalid");
+            }
+            const decodedRunId = decodeURIComponent(liveMatch[1]);
+            const observed = await runtime.live(decodedRunId, afterLiveSeq);
+            response.writeHead(200, {
+                "content-type": "text/event-stream",
+                "cache-control": "no-store",
+                "x-accel-buffering": "no",
+            });
+            if (!Array.isArray(observed)) {
+                response.end(`event: live.reset\ndata: ${JSON.stringify({
+                    schema_version: "agent-runtime.v1",
+                    run_id: decodedRunId,
+                    after_live_seq: afterLiveSeq,
+                    kind: "live.reset",
+                    reason: "durable_rebuild_required",
+                })}\n\n`);
+                return;
+            }
+            response.end(observed.map((event) => `event: ${event.kind}\ndata: ${JSON.stringify(event)}\n\n`).join(""));
+            return;
+        }
         const rebuildMatch = /^\/internal\/v1\/sessions\/([^/]+)\/projections\/rebuild$/.exec(url.pathname);
         if (request.method === "POST" && rebuildMatch?.[1] !== undefined) {
             const epoch = await runtime.rebuildSessionProjections(decodeURIComponent(rebuildMatch[1]));
             json(response, 200, { cursor_epoch: epoch, rebuilt: true });
             return;
         }
-        json(response, 404, { error: "not_found" });
+        errorJson(request, response, 404, "not_found");
     }
     catch (error) {
         const code = error instanceof Error ? error.message : "agent_runtime_internal_error";
-        json(response, errorStatus(error), { error: code.slice(0, 240) });
+        errorJson(request, response, runtimeHttpErrorStatus(error), code);
     }
 }
 async function bootstrap() {
@@ -170,7 +260,7 @@ async function bootstrap() {
     process.once("SIGTERM", shutdown);
     process.once("SIGINT", shutdown);
     server.listen(config.port, config.host, () => {
-        process.stdout.write(`agent-runtime phase5 listening on ${config.host}:${config.port}\n`);
+        process.stdout.write(`agent-runtime phase6a listening on ${config.host}:${config.port}\n`);
     });
 }
 await bootstrap();

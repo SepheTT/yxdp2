@@ -1,5 +1,9 @@
 name: medai-os-prod
 
+secrets:
+  agent_runtime_pg_dsn:
+    file: ${AGENT_RUNTIME_PG_DSN_SECRET_FILE:-./secrets/agent_runtime_pg_dsn}
+
 x-backend-env: &backend-env
   APP_ENV: ${APP_ENV:-production}
   CONTENT_ENVIRONMENT_KEY: ${CONTENT_ENVIRONMENT_KEY:-hospital-default}
@@ -113,6 +117,19 @@ x-backend-env: &backend-env
   FEATURE_DEFAULT_AGENT_CHAT: ${FEATURE_DEFAULT_AGENT_CHAT:-true}
   FEATURE_DEFAULT_AGENT_PREFLIGHT: ${FEATURE_DEFAULT_AGENT_PREFLIGHT:-true}
   FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2: ${FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2:-true}
+  AGENT_RUNTIME_ENABLED: ${AGENT_RUNTIME_ENABLED:-false}
+  AGENT_RUNTIME_NODE_URL: http://127.0.0.1:8091
+  AGENT_RUNTIME_NODE_SERVICE_TOKEN: ${AGENT_RUNTIME_NODE_SERVICE_TOKEN:-}
+  AGENT_RUNTIME_PYTHON_SERVICE_TOKEN: ${AGENT_RUNTIME_PYTHON_SERVICE_TOKEN:-}
+  AGENT_RUNTIME_GRANT_DERIVATION_KEY: ${AGENT_RUNTIME_GRANT_DERIVATION_KEY:-}
+  AGENT_RUNTIME_PROVISIONING_TIMEOUT_MS: ${AGENT_RUNTIME_PROVISIONING_TIMEOUT_MS:-30000}
+  AGENT_RUNTIME_PROVISIONING_MAX_PREPARE_ATTEMPTS: "3"
+  AGENT_RUNTIME_START_TIMEOUT_MS: ${AGENT_RUNTIME_START_TIMEOUT_MS:-30000}
+  AGENT_RUNTIME_RECONCILE_INTERVAL_MS: ${AGENT_RUNTIME_RECONCILE_INTERVAL_MS:-10000}
+  AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_ENABLED: "false"
+  AGENT_RUNTIME_EXPERIMENTAL_AUTHORING_ENABLED: ${AGENT_RUNTIME_EXPERIMENTAL_AUTHORING_ENABLED:-false}
+  DEFAULT_AGENT_RUNTIME_FOR_NEW_SESSIONS: ${DEFAULT_AGENT_RUNTIME_FOR_NEW_SESSIONS:-legacy}
+  DEFAULT_AGENT_PI_V1_USER_ALLOWLIST: ${DEFAULT_AGENT_PI_V1_USER_ALLOWLIST:-}
   CHAT_ORCHESTRATION_V2: ${CHAT_ORCHESTRATION_V2:-true}
   CHAT_MAX_HISTORY_MESSAGES: ${CHAT_MAX_HISTORY_MESSAGES:-20}
   CHAT_MAX_TOOL_ROUNDS: ${CHAT_MAX_TOOL_ROUNDS:-5}
@@ -302,6 +319,63 @@ services:
       retries: 10
       start_period: 20s
 
+  agent-runtime:
+    profiles: ["agent-runtime"]
+    image: medai-agent-runtime:${IMAGE_TAG:-latest}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    network_mode: "service:backend"
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      NODE_ENV: production
+      AGENT_RUNTIME_ENABLED: ${AGENT_RUNTIME_ENABLED:-false}
+      AGENT_RUNTIME_HOST: 127.0.0.1
+      AGENT_RUNTIME_PORT: "8091"
+      AGENT_RUNTIME_SERVICE_TOKEN: ${AGENT_RUNTIME_NODE_SERVICE_TOKEN:-}
+      AGENT_RUNTIME_PYTHON_GATEWAY_URL: http://127.0.0.1:8000
+      AGENT_RUNTIME_PYTHON_SERVICE_TOKEN: ${AGENT_RUNTIME_PYTHON_SERVICE_TOKEN:-}
+      AGENT_RUNTIME_PG_DSN_FILE: /run/secrets/agent_runtime_pg_dsn
+      AGENT_RUNTIME_PG_SCHEMA: agent_runtime
+      AGENT_RUNTIME_PG_POOL_MAX: ${AGENT_RUNTIME_PG_POOL_MAX:-10}
+      AGENT_RUNTIME_LEASE_TTL_MS: ${AGENT_RUNTIME_LEASE_TTL_MS:-30000}
+      AGENT_RUNTIME_LEASE_HEARTBEAT_MS: ${AGENT_RUNTIME_LEASE_HEARTBEAT_MS:-10000}
+      AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_ENABLED: "false"
+    secrets:
+      - source: agent_runtime_pg_dsn
+        target: agent_runtime_pg_dsn
+        uid: "0"
+        gid: "10001"
+        mode: 0440
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M
+        reservations:
+          memory: 128M
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8091/readyz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
   worker:
     image: medai-worker:${IMAGE_TAG:-latest}
     pull_policy: never
@@ -318,6 +392,7 @@ services:
         condition: service_healthy
     environment:
       <<: *backend-env
+      AGENT_RUNTIME_ENABLED: "false"
     volumes:
       - storage_data:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -336,6 +411,7 @@ services:
         condition: service_healthy
     environment:
       <<: *backend-env
+      AGENT_RUNTIME_ENABLED: "false"
     volumes:
       - storage_data:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -356,6 +432,7 @@ services:
         condition: service_healthy
     environment:
       <<: *backend-env
+      AGENT_RUNTIME_ENABLED: "false"
     volumes:
       - storage_data:/data/storage
 
@@ -382,6 +459,7 @@ services:
         condition: service_healthy
     environment:
       <<: *backend-env
+      AGENT_RUNTIME_ENABLED: "false"
 
   scheduled-worker:
     image: medai-scheduled-worker:${IMAGE_TAG:-latest}
@@ -397,6 +475,7 @@ services:
         condition: service_healthy
     environment:
       <<: *backend-env
+      AGENT_RUNTIME_ENABLED: "false"
     volumes:
       - storage_data:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -415,6 +494,7 @@ services:
         condition: service_healthy
     environment:
       <<: *backend-env
+      AGENT_RUNTIME_ENABLED: "false"
     volumes:
       - storage_data:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro

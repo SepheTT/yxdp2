@@ -57,17 +57,17 @@ export function SkillChatShellPage({ skillId }: { skillId: string }) {
     Promise.all([
       getSkillRunConfigV2(skillId),
       resolvePinnedSession(skillId),
-      listChatModels(),
       listSkills({ status: "published" }).catch(() => [] as SkillItem[]),
     ])
-      .then(async ([runConfig, pinnedSession, modelList, skillList]) => {
+      .then(async ([runConfig, pinnedSession, skillList]) => {
+        const modelCatalog = await listChatModels({ sessionId: pinnedSession.session_id });
         const sessionDetail = await getChatSession(pinnedSession.session_id);
         if (cancelled) return;
         setConfig(runConfig);
         setSession(sessionDetail);
         setInitialMessages(toInitialMessages(sessionDetail.messages));
         setInitialRunProgressByToolCall(sessionDetail.runProgressByToolCall ?? {});
-        setModels(modelList);
+        setModels(modelCatalog.models);
         setSkills(skillList);
       })
       .catch((err) => {

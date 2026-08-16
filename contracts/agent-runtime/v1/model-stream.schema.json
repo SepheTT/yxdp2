@@ -24,7 +24,7 @@
           "type": "object", "additionalProperties": false,
           "required": ["kind", "handle_id", "run_id", "route_change_descriptor"],
           "properties": {
-            "kind": { "const": "authoring_route_rebind" },
+            "kind": { "enum": ["authoring_route_rebind", "default_agent_route_rebind"] },
             "handle_id": { "type": "string", "minLength": 1, "maxLength": 128 },
             "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
             "route_change_descriptor": {

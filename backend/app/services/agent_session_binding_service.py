@@ -64,10 +64,13 @@ def _require_product_profile(
     *,
     allow_effect_probe: bool,
     allow_authoring: bool,
+    allow_default_agent: bool,
 ) -> None:
     if resource_kind == "authoring_draft" and runtime_profile == "authoring_revision_v1" and allow_authoring:
         return
     if resource_kind == "effect_probe" and runtime_profile == "effect_probe_v1" and allow_effect_probe:
+        return
+    if resource_kind == "chat_session" and runtime_profile == "default_agent_v1" and allow_default_agent:
         return
     raise AgentBindingError("agent_runtime_profile_forbidden")
 
@@ -125,12 +128,14 @@ def create_session_binding(
     lease_expires_at: datetime,
     allow_effect_probe: bool = False,
     allow_authoring: bool = False,
+    allow_default_agent: bool = False,
 ) -> dict[str, Any]:
     _require_product_profile(
         resource_kind,
         runtime_profile,
         allow_effect_probe=allow_effect_probe,
         allow_authoring=allow_authoring,
+        allow_default_agent=allow_default_agent,
     )
     _lock_idempotency_prefix(conn, domain="session", request_id=request_id)
     existing = fetch_one(conn, "SELECT * FROM agent_session_bindings WHERE request_id = %s", (request_id,))
@@ -172,6 +177,20 @@ def create_session_binding(
             )
             if active_authoring is not None:
                 raise AgentBindingError("agent_authoring_session_already_active")
+        if resource_kind == "chat_session" and runtime_profile == "default_agent_v1":
+            active_chat = fetch_one(
+                conn,
+                """
+                SELECT * FROM agent_session_bindings
+                WHERE resource_kind = 'chat_session'
+                  AND resource_id = %s
+                  AND runtime_profile = 'default_agent_v1'
+                  AND state IN ('provisioning','active')
+                """,
+                (resource_id,),
+            )
+            if active_chat is not None:
+                raise AgentBindingError("agent_default_session_already_active")
         conflict = fetch_one(
             conn,
             "SELECT * FROM agent_session_bindings WHERE request_id = %s OR session_id = %s",
@@ -336,6 +355,7 @@ def provision_session(
     now: datetime | None = None,
     allow_effect_probe: bool = False,
     allow_authoring: bool = False,
+    allow_default_agent: bool = False,
 ) -> dict[str, Any]:
     settings = get_settings()
     current = _now(now)
@@ -354,6 +374,7 @@ def provision_session(
             lease_expires_at=current + timedelta(milliseconds=settings.agent_runtime_provisioning_timeout_ms),
             allow_effect_probe=allow_effect_probe,
             allow_authoring=allow_authoring,
+            allow_default_agent=allow_default_agent,
         )
         conn.commit()
     if binding.get("state") == "active":
@@ -374,7 +395,7 @@ def provision_session(
         return activated
 
 
-def get_session_execution_profile(conn, *, session_id: str) -> dict[str, str] | None:
+def get_session_execution_profile(conn, *, session_id: str) -> dict[str, Any] | None:
     """Return durable profile truth for every existing binding state."""
 
     row = fetch_one(
@@ -388,11 +409,16 @@ def get_session_execution_profile(conn, *, session_id: str) -> dict[str, str] | 
     )
     if row is None:
         return None
-    return {
+    result: dict[str, Any] = {
         "session_id": str(row["session_id"]),
         "runtime_profile": str(row["runtime_profile"]),
         "binding_state": str(row["binding_state"]),
     }
+    if result["runtime_profile"] == "default_agent_v1":
+        from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
+
+        result["tool_specs"] = get_default_agent_tool_specs()
+    return result
 
 
 def _await_existing_session_prefix(

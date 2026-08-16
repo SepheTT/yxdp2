@@ -15,6 +15,8 @@ import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import {
   COMPLETION_RECEIPT_FACT_PREFIX,
   TOOL_RECEIPT_FACT_PREFIX,
+  type AssistantFinalizationReceiptV1,
+  type CompletionReceiptV1,
   type ToolSettlement,
 } from "../providers/yxdp-python-tool-gateway.js";
 
@@ -76,6 +78,26 @@ export interface Phase2ManualDriveAdapterOptions<TContext extends object | undef
     invocationId: string,
     identity: { run_id: string; attempt_id: string },
   ) => Promise<ToolSettlement | undefined>;
+  hostFinalizer?: {
+    beforeModelRequest: (identity: { run_id: string; attempt_id: string }) => Promise<void>;
+    finalizeAssistant: (
+      identity: { run_id: string; attempt_id: string },
+      candidateText: string,
+    ) => Promise<AssistantFinalizationReceiptV1>;
+    persistedFinalization: (
+      identity: { run_id: string; attempt_id: string },
+    ) => Promise<AssistantFinalizationReceiptV1 | undefined>;
+    verifyCompletion: (
+      identity: { run_id: string; attempt_id: string },
+      finalization: AssistantFinalizationReceiptV1,
+      finalAssistantEntryId: string,
+    ) => Promise<CompletionReceiptV1>;
+    terminalMessage: (finalization: AssistantFinalizationReceiptV1) => AgentMessage;
+  };
+  runtimeObserver?: (
+    runId: string,
+    event: Record<string, unknown>,
+  ) => void | Promise<void>;
 }
 
 export type Phase4ReconciliationDisposition =
@@ -153,15 +175,22 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
   private readonly harness: AgentHarnessInstance<TContext>;
   private readonly session: Session;
   private readonly receiptReconciler: Phase2ManualDriveAdapterOptions<TContext>["receiptReconciler"];
+  private readonly hostFinalizer: Phase2ManualDriveAdapterOptions<TContext>["hostFinalizer"];
+  private readonly runtimeObserver: Phase2ManualDriveAdapterOptions<TContext>["runtimeObserver"];
+  private readonly pendingCommittedEntries = new Map<string, string>();
 
   private constructor(
     harness: AgentHarnessInstance<TContext>,
     session: Session,
     receiptReconciler: Phase2ManualDriveAdapterOptions<TContext>["receiptReconciler"],
+    hostFinalizer: Phase2ManualDriveAdapterOptions<TContext>["hostFinalizer"],
+    runtimeObserver: Phase2ManualDriveAdapterOptions<TContext>["runtimeObserver"],
   ) {
     this.harness = harness;
     this.session = session;
     this.receiptReconciler = receiptReconciler;
+    this.hostFinalizer = hostFinalizer;
+    this.runtimeObserver = runtimeObserver;
     this.harness.hooks.on(
       "before_run",
       ({ runId }) => {
@@ -173,6 +202,74 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       },
       { id: RUN_BINDING_HOOK_ID },
     );
+    if (this.hostFinalizer !== undefined) {
+      const critical = { failureMode: "propagate" } as const;
+      this.harness.hooks.on(
+        "before_request",
+        async ({ runId, step }) => {
+          if (step !== "assistant") return undefined;
+          await this.hostFinalizer!.beforeModelRequest(this.identityForOperation(runId));
+          return undefined;
+        },
+        critical,
+      );
+      this.harness.hooks.on(
+        "after_response",
+        async ({ runId, message }) => {
+          if (message.stopReason !== "stop" && message.stopReason !== "length") return undefined;
+          if (message.content.some((item) => item.type === "toolCall")) {
+            throw new Error("agent_finalizer_terminal_message_contains_tool_call");
+          }
+          const finalization = await this.hostFinalizer!.finalizeAssistant(
+            this.identityForOperation(runId),
+            message.content
+              .filter((item): item is Extract<typeof item, { type: "text" }> => item.type === "text")
+              .map((item) => item.text)
+              .join(""),
+          );
+          return {
+            message: {
+              ...message,
+              content: [
+                ...message.content.filter((item) => item.type !== "text"),
+                { type: "text" as const, text: finalization.final_text },
+              ],
+            },
+          };
+        },
+        critical,
+      );
+    }
+    const observe = (event: Record<string, unknown>): void | Promise<void> => {
+      const operationId = typeof event.runId === "string" ? event.runId : "";
+      const prepared = this.preparedRuns.get(operationId);
+      if (prepared === undefined || this.runtimeObserver === undefined) return undefined;
+      return this.runtimeObserver(prepared.run_id, event);
+    };
+    this.harness.events.on("message_start", (event) => observe(event as unknown as Record<string, unknown>));
+    this.harness.events.on("message_update", (event) => observe(event as unknown as Record<string, unknown>));
+    this.harness.events.on("message_end", (event) => {
+      if (typeof event.entryId === "string" && typeof event.runId === "string") {
+        this.pendingCommittedEntries.set(event.entryId, event.runId);
+      }
+      return observe(event as unknown as Record<string, unknown>);
+    });
+    this.harness.events.on("entry_added", (event) => {
+      const operationId = this.pendingCommittedEntries.get(event.entry.id);
+      if (operationId === undefined) return undefined;
+      this.pendingCommittedEntries.delete(event.entry.id);
+      return observe({ type: "message_committed", runId: operationId, entry: event.entry });
+    });
+    this.harness.events.on("tool_start", (event) => observe(event as unknown as Record<string, unknown>));
+    this.harness.events.on("tool_update", (event) => observe(event as unknown as Record<string, unknown>));
+    this.harness.events.on("tool_end", (event) => observe(event as unknown as Record<string, unknown>));
+    this.harness.events.on("run_suspend", (event) => observe(event as unknown as Record<string, unknown>));
+    this.harness.events.on("run_end", (event) => {
+      for (const [entryId, operationId] of this.pendingCommittedEntries) {
+        if (operationId === event.runId) this.pendingCommittedEntries.delete(entryId);
+      }
+      return observe(event as unknown as Record<string, unknown>);
+    });
   }
 
   static async create<TContext extends object | undefined = object | undefined>(
@@ -196,7 +293,13 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       await created.harness.close();
       throw new Error("agent_runtime_single_main_lane_required");
     }
-    return new Phase2ManualDriveAdapter(created.harness, options.session, options.receiptReconciler);
+    return new Phase2ManualDriveAdapter(
+      created.harness,
+      options.session,
+      options.receiptReconciler,
+      options.hostFinalizer,
+      options.runtimeObserver,
+    );
   }
 
   async prepare(options: Phase2PrepareOptions): Promise<Phase2PreparedRun> {
@@ -467,15 +570,50 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
         })
       : undefined;
     const toolReceipt = settlement?.toolReceipt;
-    const completionReceipt = settlement?.completionReceipt;
-    const receiptQualifiedSuccess =
-      last.outcome === "completed" &&
-      last.runCompletion === "terminated_tools" &&
-      toolReceipt?.status === "succeeded" &&
-      toolReceipt.effect_committed &&
-      toolReceipt.termination_eligible &&
-      completionReceipt?.qualified === true &&
-      completionReceipt.tool_receipt_refs.includes(toolReceipt.receipt_id);
+    let completionReceipt = settlement?.completionReceipt;
+    let finalAssistantEntryId = last.finalAssistantEntryId;
+    let hostFinalization: AssistantFinalizationReceiptV1 | undefined;
+    if (this.hostFinalizer !== undefined && last.outcome === "completed") {
+      const identity = { run_id: prepared.run_id, attempt_id: prepared.attempt_id };
+      hostFinalization = await this.hostFinalizer.persistedFinalization(identity);
+      if (last.runCompletion === "terminated_tools") {
+        if (toolReceipt === undefined || toolReceipt.status !== "succeeded" || !toolReceipt.effect_committed) {
+          throw new Error("agent_finalizer_terminal_tool_receipt_invalid");
+        }
+        if (hostFinalization === undefined) {
+          const terminalReason = String(toolReceipt.result.terminal_reason ?? "");
+          const candidate = terminalReason === "default_agent_kb_v2"
+            ? ""
+            : String(toolReceipt.result.output ?? "").trim();
+          hostFinalization = await this.hostFinalizer.finalizeAssistant(identity, candidate);
+        }
+        finalAssistantEntryId = await this.ensureHostFinalAssistant(hostFinalization);
+        laneLastResult.finalAssistantEntryId = finalAssistantEntryId;
+      } else if (last.runCompletion === "assistant") {
+        if (hostFinalization === undefined || finalAssistantEntryId === undefined) {
+          throw new Error("agent_finalizer_precommit_receipt_missing");
+        }
+      }
+      if (hostFinalization === undefined || finalAssistantEntryId === undefined) {
+        throw new Error("agent_finalizer_completion_input_missing");
+      }
+      completionReceipt = await this.hostFinalizer.verifyCompletion(
+        identity,
+        hostFinalization,
+        finalAssistantEntryId,
+      );
+    }
+    const receiptQualifiedSuccess = this.hostFinalizer === undefined
+      ? (
+          last.outcome === "completed" &&
+          last.runCompletion === "terminated_tools" &&
+          toolReceipt?.status === "succeeded" &&
+          toolReceipt.effect_committed &&
+          toolReceipt.termination_eligible &&
+          completionReceipt?.qualified === true &&
+          completionReceipt.tool_receipt_refs.includes(toolReceipt.receipt_id)
+        )
+      : last.outcome === "completed" && completionReceipt?.qualified === true;
     const cancelledWithCommittedEffect =
       last.outcome === "aborted" && toolReceipt?.effect_committed === true;
     const terminalOutcome = last.outcome === "aborted"
@@ -492,11 +630,15 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       terminal_outcome: terminalOutcome,
       lane_last_result: laneLastResult,
       qualifying_completion_receipt_ref: receiptQualifiedSuccess
-        ? completionReceipt.completion_receipt_id
+        ? completionReceipt?.completion_receipt_id ?? null
         : null,
       cancelled_with_committed_effect: cancelledWithCommittedEffect,
-      committed_tool_receipt_refs: toolReceipt?.effect_committed ? [toolReceipt.receipt_id] : [],
-      business_refs: toolReceipt?.effect_committed ? toolReceipt.business_refs : [],
+      committed_tool_receipt_refs: hostFinalization?.tool_receipt_refs ?? (
+        toolReceipt?.effect_committed ? [toolReceipt.receipt_id] : []
+      ),
+      business_refs: completionReceipt?.business_refs ?? (
+        toolReceipt?.effect_committed ? toolReceipt.business_refs : []
+      ),
       terminal_at: isoWithMicroseconds(Date.now()),
     } satisfies JsonValue;
     const validation = validateContract("run-terminal-entry.schema.json", terminal);
@@ -507,6 +649,23 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       await this.harness.session.setCustomFact(`${COMPLETION_RECEIPT_FACT_PREFIX}${toolReceipt.invocation_id}`, undefined);
     }
     await this.harness.session.setCustomFact(`${RUN_FACT_PREFIX}${prepared.run_id}`, undefined);
+  }
+
+  private identityForOperation(operationId: string): { run_id: string; attempt_id: string } {
+    const prepared = this.preparedRuns.get(operationId);
+    if (prepared === undefined) throw new Error("agent_runtime_prepared_run_missing");
+    return { run_id: prepared.run_id, attempt_id: prepared.attempt_id };
+  }
+
+  private async ensureHostFinalAssistant(finalization: AssistantFinalizationReceiptV1): Promise<string> {
+    if (this.hostFinalizer === undefined) throw new Error("agent_default_host_finalizer_missing");
+    const entries = await this.session.findEntries({ type: "message", order: "desc" });
+    const existing = entries.find((entry) =>
+      entry.type === "message" && entry.message.role === "assistant" &&
+      entry.message.responseId === finalization.receipt_id,
+    );
+    if (existing !== undefined) return existing.id;
+    return this.session.appendMessage(this.hostFinalizer.terminalMessage(finalization));
   }
 
   private async waitForAction() {

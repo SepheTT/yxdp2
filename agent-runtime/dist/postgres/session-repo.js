@@ -155,6 +155,98 @@ export class PostgresSessionRepository {
             client.release();
         }
     }
+    async deleteIdempotent(sessionId, requestId, expectedCursorEpoch) {
+        this.assertOpen();
+        if (requestId.length < 1 || requestId.length > 128)
+            throw new PostgresStorageError("session deletion request id is invalid");
+        if (!Number.isSafeInteger(expectedCursorEpoch) || expectedCursorEpoch < 1) {
+            throw new PostgresStorageError("session deletion cursor epoch is invalid");
+        }
+        const client = await this.options.pool.connect();
+        try {
+            await client.query("BEGIN");
+            const replay = await client.query(`
+        SELECT session_id, expected_cursor_epoch, result_json
+        FROM ${this.tables.deletionRequests}
+        WHERE request_id = $1
+        FOR UPDATE
+      `, [requestId]);
+            const prior = replay.rows[0];
+            if (prior !== undefined) {
+                if (prior.session_id !== sessionId || safeInteger(prior.expected_cursor_epoch, "expected_cursor_epoch") !== expectedCursorEpoch) {
+                    throw new PostgresStorageError("session deletion request conflict");
+                }
+                await client.query("COMMIT");
+                return prior.result_json;
+            }
+            const session = await client.query(`
+        SELECT session_id, created_at_ms, storage_version, parent_session_id, cursor_epoch
+        FROM ${this.tables.sessions}
+        WHERE session_id = $1
+        FOR UPDATE
+      `, [sessionId]);
+            const row = session.rows[0];
+            if (row === undefined) {
+                throw new PostgresStorageError("agent_runtime_session_not_found");
+            }
+            else {
+                metadataFromRow(row);
+                if (safeInteger(row.cursor_epoch, "cursor_epoch") !== expectedCursorEpoch) {
+                    throw new PostgresStorageError("agent_runtime_session_delete_precondition_failed");
+                }
+                const active = await client.query(`
+          SELECT operation_id FROM ${this.tables.operations}
+          WHERE session_id = $1
+            AND COALESCE(engine_state, '') NOT IN (
+              'terminal','completed','cancelled','failed','suspended','suspended_manual'
+            )
+          LIMIT 1
+        `, [sessionId]);
+                if (active.rowCount !== 0)
+                    throw new PostgresStorageError("session deletion active run busy");
+                const lease = await acquireWriterLease(client, this.tables, sessionId, uuidv7(), this.leaseOptions.ttlMs);
+                if (lease === undefined)
+                    throw new PostgresWriterLeaseActiveError(sessionId);
+                await client.query(`DELETE FROM ${this.tables.sessions} WHERE session_id = $1`, [sessionId]);
+            }
+            const result = {
+                session_id: sessionId,
+                deleted: true,
+                already_absent: false,
+                request_id: requestId,
+            };
+            await client.query(`
+        INSERT INTO ${this.tables.deletionRequests}
+          (request_id, session_id, expected_cursor_epoch, result_json, retain_until)
+        VALUES ($1, $2, $3, $4::jsonb, clock_timestamp() + interval '30 days')
+      `, [requestId, sessionId, expectedCursorEpoch, JSON.stringify(result)]);
+            await client.query("COMMIT");
+            return result;
+        }
+        catch (error) {
+            await rollbackQuietly(client);
+            throw error;
+        }
+        finally {
+            client.release();
+        }
+    }
+    async purgeExpiredDeletionRequests(limit = 500) {
+        this.assertOpen();
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5000) {
+            throw new PostgresStorageError("session deletion purge limit is invalid");
+        }
+        const result = await this.options.pool.query(`
+      DELETE FROM ${this.tables.deletionRequests}
+      WHERE request_id IN (
+        SELECT request_id FROM ${this.tables.deletionRequests}
+        WHERE retain_until < clock_timestamp()
+        ORDER BY retain_until, request_id
+        LIMIT $1
+      )
+    `, [limit]);
+        return result.rowCount ?? 0;
+    }
     async fork(source, options) {
         this.assertOpen();
         const sourceStorage = [...this.activeStorages].find((storage) => storage.sessionId === source.id);

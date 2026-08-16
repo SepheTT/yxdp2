@@ -28,6 +28,7 @@ export function postgresTableNames(schemaName) {
         leases: `${schema}.agent_writer_leases`,
         operations: `${schema}.agent_operation_index`,
         events: `${schema}.agent_events`,
+        deletionRequests: `${schema}.session_deletion_requests`,
     };
 }
 function isRecord(value) {

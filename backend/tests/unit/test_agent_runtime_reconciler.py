@@ -18,6 +18,9 @@ class AgentRuntimeReconcilerTests(unittest.TestCase):
             agent_runtime_start_timeout_ms=20_000,
         )
         node = Mock()
+        conn = Mock()
+        conn.__enter__ = Mock(return_value=conn)
+        conn.__exit__ = Mock(return_value=False)
         with patch(
             "app.services.agent_runtime_reconciler.get_settings",
             return_value=settings,
@@ -27,9 +30,32 @@ class AgentRuntimeReconcilerTests(unittest.TestCase):
         ) as client_factory, patch(
             "app.services.agent_runtime_reconciler.reconcile_once",
             return_value={"deferred": 0},
-        ) as reconcile:
+        ) as reconcile, patch(
+            "app.services.agent_runtime_reconciler.reconcile_lifecycle_operations",
+            return_value={"claimed": 0, "advanced": 0, "failed": 0},
+        ), patch(
+            "app.services.agent_runtime_reconciler.reconcile_async_tool_jobs",
+            return_value=[],
+        ), patch(
+            "app.services.agent_runtime_reconciler.purge_lifecycle_tombstones",
+            return_value={"lifecycle_purged": 0, "bulk_purged": 0},
+        ), patch(
+            "app.services.agent_runtime_reconciler.get_conn",
+            return_value=conn,
+        ), patch(
+            "app.services.agent_runtime_reconciler._last_phase6_purge_day",
+            None,
+        ):
             result = reconcile_agent_runtime_sync()
-        self.assertEqual(result, {"deferred": 0})
+        self.assertEqual(result, {
+            "deferred": 0,
+            "lifecycle_claimed": 0,
+            "lifecycle_advanced": 0,
+            "lifecycle_failed": 0,
+            "async_tool_requeue": 0,
+            "lifecycle_purged": 0,
+            "bulk_purged": 0,
+        })
         client_factory.assert_called_once_with(timeout_seconds=20.0)
         reconcile.assert_called_once_with(node=node)
         node.close.assert_called_once_with()

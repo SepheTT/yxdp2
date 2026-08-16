@@ -13,8 +13,11 @@ from app.services.llm_registry_service import (
     GENERAL_CAPABILITY_AUTHORING_ROUTE,
     ProviderNotConfigured,
     qualification_model_configuration_fingerprint,
-    qualification_model_configuration_matches,
     resolve_provider_for_exact_task_route,
+)
+from app.services.agent_model_qualification import (
+    latest_qualification_row,
+    qualification_row_passes,
 )
 
 QUALIFICATION_SUITE = "general_authoring_v1"
@@ -34,24 +37,9 @@ def _sha256(value: str) -> str:
 
 
 def _qualification_row(conn, resolved: Any, *, fetcher=fetch_one) -> dict[str, Any] | None:
-    return fetcher(
-        conn,
-        """
-        SELECT passed, case_results, config_version, created_at
-        FROM llm_capability_health
-        WHERE gate_phase = %s
-          AND provider_id = %s
-          AND model_id = %s
-          AND case_results @> %s::jsonb
-        ORDER BY created_at DESC
-        LIMIT 1
-        """,
-        (
-            QUALIFICATION_GATE_PHASE,
-            str(resolved.provider_id or ""),
-            str(resolved.model_id or ""),
-            json.dumps([{"suite": QUALIFICATION_SUITE}]),
-        ),
+    return latest_qualification_row(
+        conn, resolved, suite=QUALIFICATION_SUITE,
+        gate_phase=QUALIFICATION_GATE_PHASE, fetcher=fetcher,
     )
 
 
@@ -60,33 +48,17 @@ def route_is_qualified(
     resolved: Any,
     *,
     fetcher=fetch_one,
-    configuration_matches=qualification_model_configuration_matches,
+    configuration_matches=None,
 ) -> bool:
     """Require the latest complete manual suite for the unchanged technical route."""
-
-    row = _qualification_row(conn, resolved, fetcher=fetcher)
-    if not row or not bool(row.get("passed")):
-        return False
-    if not configuration_matches(
-        conn,
-        provider_id=str(resolved.provider_id or ""),
-        model_id=str(resolved.model_id or ""),
-        qualification_config_version=int(row.get("config_version") or 0),
-    ):
-        return False
-    cases = row.get("case_results")
-    if isinstance(cases, str):
-        cases = loads_json(cases, [])
-    if not isinstance(cases, list):
-        return False
-    passed_cases = {
-        str(item.get("case"))
-        for item in cases
-        if isinstance(item, dict)
-        and item.get("suite") == QUALIFICATION_SUITE
-        and bool(item.get("passed"))
-    }
-    return QUALIFICATION_CASES.issubset(passed_cases)
+    kwargs: dict[str, Any] = {"fetcher": fetcher}
+    if configuration_matches is not None:
+        kwargs["configuration_matches"] = configuration_matches
+    return qualification_row_passes(
+        conn, resolved, suite=QUALIFICATION_SUITE,
+        required_cases=QUALIFICATION_CASES,
+        gate_phase=QUALIFICATION_GATE_PHASE, **kwargs,
+    )
 
 
 def resolve_authoring_route(conn) -> Any:

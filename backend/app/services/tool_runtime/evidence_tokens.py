@@ -212,3 +212,32 @@ class EvidenceTokenLedger:
             "minted_token_count": len(tokens),
             "tokens": tokens,
         }
+
+    def restore_sequence(self, value: int) -> None:
+        """Advance only the durable sequence cursor; token payloads stay DB-owned."""
+
+        self._sequence = max(self._sequence, max(0, int(value)))
+
+    def canonical_items(self) -> list[tuple[int, dict[str, Any]]]:
+        """Return complete host-only payloads for the durable ledger adapter."""
+
+        start = self._sequence - len(self._tokens)
+        return [
+            (
+                start + index,
+                {
+                    "token_id": token.token_id,
+                    "tool_name": token.tool_name,
+                    "query": token.query,
+                    "result_index": token.result_index,
+                    "doc_title": token.doc_title,
+                    "page_no": token.page_no,
+                    "quote_text": token.quote_text,
+                    "ref_id": token.ref_id,
+                    "source_chunk_id": token.source_chunk_id,
+                    "retrieval_score": token.retrieval_score,
+                    "source_ref": token.source_ref,
+                },
+            )
+            for index, token in enumerate(self._tokens.values(), start=1)
+        ]

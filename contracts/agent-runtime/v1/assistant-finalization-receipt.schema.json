@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/assistant-finalization-receipt.schema.json",
+  "title": "AssistantFinalizationReceiptV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "receipt_id", "request_id", "request_hash", "run_id", "attempt_id",
+    "finalization_kind", "final_text", "final_text_hash", "artifact_projection_json",
+    "evidence_refs", "tool_receipt_refs", "model_receipt_refs", "created_at"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "receipt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "request_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "request_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "attempt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "finalization_kind": { "enum": ["generic_citation_audit", "default_agent_kb_v2"] },
+    "final_text": { "type": "string", "maxLength": 1048576 },
+    "final_text_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "artifact_projection_json": { "type": "object", "additionalProperties": true },
+    "evidence_refs": { "$ref": "#/$defs/refs" },
+    "tool_receipt_refs": { "$ref": "#/$defs/refs" },
+    "model_receipt_refs": { "$ref": "#/$defs/refs" },
+    "created_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" }
+  },
+  "$defs": {
+    "refs": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 256 } }
+  }
+}

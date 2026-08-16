@@ -9,10 +9,11 @@ from app.core.database import fetch_one, get_conn
 from app.llm.registry_runtime import resolve_exact_chat_completion_target
 from app.services.agent_capability_grant_service import active_derivation_key_fingerprint
 from app.services.agent_prepare_envelope_service import active_prepare_envelope_key_fingerprint
-from app.services.llm_registry_service import GENERAL_CAPABILITY_AUTHORING_ROUTE
+from app.services.agent_runtime_contracts import synthetic_model_id_for_runtime_profile
+from app.services.default_agent_model_governance import route_is_qualified as default_agent_route_is_qualified
 
 
-RuntimeProfile = Literal["effect_probe_v1", "authoring_revision_v1"]
+RuntimeProfile = Literal["effect_probe_v1", "authoring_revision_v1", "default_agent_v1"]
 
 _FULL_GENERIC_TABLES = (
     "agent_session_bindings", "agent_run_bindings", "capability_grants",
@@ -23,20 +24,28 @@ _RECEIPT_GENERIC_TABLES = (
     "domain_tool_receipts", "domain_outbox", "completion_receipts",
 )
 _AUTHORING_ACTIVE_INDEX = "uq_agent_authoring_active_session_per_draft"
+_DEFAULT_AGENT_ACTIVE_INDEX = "uq_agent_default_chat_active_session"
+_DEFAULT_AGENT_TABLES = (
+    "chat_agent_turns", "agent_session_lifecycle_operations",
+    "chat_session_bulk_lifecycle_requests", "agent_host_runs", "agent_host_rounds",
+    "agent_host_evidence_tokens", "domain_tool_jobs", "assistant_finalization_receipts",
+)
 
 
 def _profile_enabled(profile: RuntimeProfile, settings: Any) -> bool:
     if profile == "effect_probe_v1":
         return bool(settings.agent_runtime_test_only_effect_probe_enabled)
-    return bool(settings.agent_runtime_experimental_authoring_enabled)
+    if profile == "authoring_revision_v1":
+        return bool(settings.agent_runtime_experimental_authoring_enabled)
+    return bool(settings.agent_runtime_enabled)
 
 
 def _profile_blocker(profile: RuntimeProfile) -> str:
-    return (
-        "agent_effect_probe_test_only_disabled"
-        if profile == "effect_probe_v1"
-        else "agent_experimental_authoring_disabled"
-    )
+    if profile == "effect_probe_v1":
+        return "agent_effect_probe_test_only_disabled"
+    if profile == "authoring_revision_v1":
+        return "agent_experimental_authoring_disabled"
+    return "agent_default_runtime_disabled"
 
 
 def _check_table(conn, blockers: list[str], *, table_name: str, prefix: str) -> None:
@@ -63,6 +72,22 @@ def _check_audit_and_prepare(conn, blockers: list[str]) -> None:
 def _check_profile_business(conn, blockers: list[str], *, profile: RuntimeProfile, prefix: str) -> None:
     if profile == "effect_probe_v1":
         _check_table(conn, blockers, table_name="agent_effect_probes", prefix=prefix)
+        return
+    if profile == "default_agent_v1":
+        for table_name in _DEFAULT_AGENT_TABLES:
+            _check_table(conn, blockers, table_name=table_name, prefix=prefix)
+        index = fetch_one(
+            conn,
+            "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = %s",
+            (_DEFAULT_AGENT_ACTIVE_INDEX,),
+        )
+        definition = str((index or {}).get("indexdef") or "")
+        required = (
+            "UNIQUE INDEX", "resource_kind", "resource_id", "runtime_profile",
+            "chat_session", "default_agent_v1", "provisioning", "active",
+        )
+        if any(fragment not in definition for fragment in required):
+            blockers.append("agent_default_active_session_index_missing")
         return
     for table_name in ("authoring_drafts", "authoring_draft_revisions"):
         _check_table(conn, blockers, table_name=table_name, prefix=prefix)
@@ -140,20 +165,25 @@ def agent_runtime_readiness(runtime_profile: RuntimeProfile) -> dict[str, Any]:
             blockers.append("agent_runtime_database_not_ready")
     if not blockers:
         try:
+            task_name = synthetic_model_id_for_runtime_profile(runtime_profile)
             target = resolve_exact_chat_completion_target(
-                task_name=GENERAL_CAPABILITY_AUTHORING_ROUTE,
+                task_name=task_name,
                 source_context={"source_kind": "agent_runtime_run", "source_id": "readiness"},
                 settings=settings,
             )
             if not target.exact_route or target.resolved is None:
                 blockers.append("agent_runtime_exact_route_not_ready")
+            elif runtime_profile == "default_agent_v1":
+                with get_conn() as conn:
+                    if not default_agent_route_is_qualified(conn, target.resolved):
+                        blockers.append("agent_default_model_unqualified")
         except Exception:
             blockers.append("agent_runtime_exact_route_not_ready")
     return {
         "schema_version": "agent-runtime.v1", "ready": not blockers, "blockers": blockers,
         "runtime_profile": runtime_profile,
         "model_identity": {
-            "provider": "yxdp-python-gateway", "model": GENERAL_CAPABILITY_AUTHORING_ROUTE,
+            "provider": "yxdp-python-gateway", "model": synthetic_model_id_for_runtime_profile(runtime_profile),
             "api": "yxdp-python-gateway-v1",
         },
     }
