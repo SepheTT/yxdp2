@@ -989,13 +989,15 @@ def build_document_retrieval_projection_v3(
         section_path = list((annotation or {}).get("section_path_json") or []) if resolved else []
         group_key = None
         group_kind = None
-        if resolved:
-            if unit_kind == "table":
-                group_key = f"table:{unit_id}"
-                group_kind = "table"
-            else:
-                group_key = str((annotation or {}).get("semantic_group_node_id") or "") or None
-                group_kind = "list_group" if (annotation or {}).get("list_group_node_id") else "section"
+        if unit_kind == "table" and resolved:
+            # A referenced table keeps a table-local semantic parent instead of
+            # being folded into the owning prose section. Unresolved table
+            # relations remain parentless under the existing fail-closed rule.
+            group_key = f"table:{unit_id}"
+            group_kind = "table"
+        elif resolved:
+            group_key = str((annotation or {}).get("semantic_group_node_id") or "") or None
+            group_kind = "list_group" if (annotation or {}).get("list_group_node_id") else "section"
         context = _search_context(section_path, *search_extra)
         for window in windows:
             evidence_text = str(window["text"])

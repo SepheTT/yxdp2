@@ -237,7 +237,13 @@ class Gate1IdentityAndAnalyzerTests(unittest.TestCase):
             parse_policy_snapshot={"mode": "local"},
             parser_contract_version="kb_parser/v2",
         )
-        self.assertEqual(parse_a, parse_b)
+        self.assertNotEqual(parse_a, parse_b)
+        parse_same = contract.parse_fact_identity_hash(
+            source_file_sha256="file-hash",
+            effective_parse_strategy="force_vlm_ocr",
+            parse_policy_snapshot={"mode": "local"},
+        )
+        self.assertEqual(parse_a, parse_same)
 
         annotation_a = contract.structure_annotation_identity_hash(
             document_ir_hash="ir-hash", ruleset_version="rules/v1"
@@ -246,7 +252,7 @@ class Gate1IdentityAndAnalyzerTests(unittest.TestCase):
             document_ir_hash="ir-hash", ruleset_version="rules/v2"
         )
         self.assertNotEqual(annotation_a, annotation_b)
-        self.assertEqual(parse_a, parse_b)
+        self.assertEqual(parse_a, parse_same)
 
         projection_a = contract.retrieval_projection_identity_hash(
             document_ir_hash="ir-hash",
@@ -263,7 +269,7 @@ class Gate1IdentityAndAnalyzerTests(unittest.TestCase):
             embedding_dimension=1024,
         )
         self.assertNotEqual(projection_a, projection_b)
-        self.assertEqual(parse_a, parse_b)
+        self.assertEqual(parse_a, parse_same)
         self.assertEqual(annotation_a, annotation_a)
 
     def test_legacy_v2_projection_constant_does_not_cut_the_live_writer(self):

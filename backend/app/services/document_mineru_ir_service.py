@@ -13,10 +13,16 @@ from app.services.document_structure_contract import CELL_PARSE_UNKNOWN, CELL_SO
 
 
 MINERU_STRUCTURED_SCHEMA_VERSION = "mineru_structured_content/v1"
-PDF_BBOX_TEXT_ALIGNMENT_VERSION = "pdf_bbox_text_alignment/v1"
+PDF_BBOX_TEXT_ALIGNMENT_VERSION = "pdf_bbox_text_alignment/v2"
+PDF_READING_ORDER_VERSION = "pdf_reading_regions/v1"
+SOURCE_FRAGMENT_REPAIR_VERSION = "source_fragment_repair/v1"
 PDF_BBOX_TEXT_MIN_SIMILARITY = 1.0
 PDF_BBOX_TEXT_MIN_LENGTH_RATIO = 1.0
 PDF_BBOX_TEXT_MAX_LENGTH_RATIO = 1.0
+SOURCE_FRAGMENT_REPAIR_MAX_PAGES = 2
+SOURCE_FRAGMENT_GUTTER_MIN_GAP = 24.0
+SOURCE_FRAGMENT_BODY_Y_MIN = 75.0
+SOURCE_FRAGMENT_BODY_Y_MAX = 950.0
 _HEADER_TYPES = {"header", "page_header"}
 _FOOTER_TYPES = {"footer", "page_footer", "page_number"}
 
@@ -131,6 +137,396 @@ def _pdf_text_geometry(source_path: str | Path | None) -> dict[int, dict[str, An
         return {}
 
 
+def _word_center(word: dict[str, Any]) -> tuple[float, float]:
+    bbox = word.get("bbox") or [0.0, 0.0, 0.0, 0.0]
+    return (
+        (float(bbox[0]) + float(bbox[2])) / 2.0,
+        (float(bbox[1]) + float(bbox[3])) / 2.0,
+    )
+
+
+def _valid_normalized_bbox(value: Any) -> list[float] | None:
+    if (
+        not isinstance(value, (list, tuple))
+        or len(value) != 4
+        or any(
+            not isinstance(part, (int, float)) or isinstance(part, bool)
+            for part in value
+        )
+    ):
+        return None
+    bbox = [float(part) for part in value]
+    if (
+        not all(0.0 <= part <= 1000.0 for part in bbox)
+        or bbox[0] >= bbox[2]
+        or bbox[1] >= bbox[3]
+    ):
+        return None
+    return bbox
+
+
+def _bbox_contains_center(bbox: list[float], word: dict[str, Any], *, pad: float = 0.0) -> bool:
+    x, y = _word_center(word)
+    return (
+        bbox[0] - pad <= x <= bbox[2] + pad
+        and bbox[1] - pad <= y <= bbox[3] + pad
+    )
+
+
+def _bbox_union(words: list[dict[str, Any]]) -> list[float]:
+    boxes = [word["bbox"] for word in words]
+    return [
+        round(min(float(value[0]) for value in boxes), 3),
+        round(min(float(value[1]) for value in boxes), 3),
+        round(max(float(value[2]) for value in boxes), 3),
+        round(max(float(value[3]) for value in boxes), 3),
+    ]
+
+
+def _native_words_text(words: list[dict[str, Any]]) -> str:
+    """Serialize native PDF words without inventing cross-line adjacency."""
+    lines: list[str] = []
+    current_key: tuple[int, int] | None = None
+    current: list[str] = []
+    for word in sorted(
+        words,
+        key=lambda item: (
+            int(item.get("block_no") or 0),
+            int(item.get("line_no") or 0),
+            int(item.get("word_no") or 0),
+        ),
+    ):
+        key = (int(word.get("block_no") or 0), int(word.get("line_no") or 0))
+        if current_key is not None and key != current_key:
+            lines.append(" ".join(current).strip())
+            current = []
+        current_key = key
+        current.append(str(word.get("text") or ""))
+    if current:
+        lines.append(" ".join(current).strip())
+    return "\n".join(value for value in lines if value).strip()
+
+
+def _source_heading_label_fact(native_text: str) -> tuple[str | None, str | None]:
+    """Recover a heading label together with the source fact that proved it."""
+    value = str(native_text or "").strip()
+    if not value:
+        return None, None
+
+    def compact_part(part: str) -> str:
+        compacted = re.sub(r"\s+", " ", part).strip()
+        return re.sub(r"(?<=[\u3400-\u9fff])\s+(?=[\u3400-\u9fff])", "", compacted)
+
+    em_parts = [compact_part(part) for part in value.split("\u2003")]
+    if len(em_parts) >= 2 and re.fullmatch(r"\d+(?:\.\d+){0,7}", em_parts[0]):
+        label = f"{em_parts[0]} {em_parts[1]}".strip()
+        return (label, "em_separator") if len(label) <= 180 else (None, None)
+    first_line = re.sub(r"\s+", " ", value.splitlines()[0]).strip()
+    if re.match(r"^第[一二三四五六七八九十百千零〇0-9]+[章节篇部]", first_line):
+        return (
+            (first_line, "first_visual_line")
+            if len(first_line) <= 120
+            else (None, None)
+        )
+    numbered = re.match(r"^(\d+(?:\.\d+){0,7})\s+(.+)$", first_line)
+    if numbered:
+        numbering = numbered.group(1)
+        remainder = numbered.group(2).lstrip()
+        if "." in numbering and len(first_line) <= 180:
+            return first_line, "first_visual_line"
+        if (
+            len(numbering) == 1
+            and len(first_line) <= 24
+            and not re.match(
+                r"^(?:周|小时|时|天|日|月|年|例|项|次|个|%|％|h\b|d\b|min\b)",
+                remainder,
+                flags=re.IGNORECASE,
+            )
+        ):
+            return first_line, "first_visual_line"
+    return None, None
+
+
+def _source_heading_label(native_text: str) -> str | None:
+    """Compatibility accessor for callers that only need the label text."""
+    return _source_heading_label_fact(native_text)[0]
+
+
+def _looks_like_numbered_heading_line(text: str) -> bool:
+    value = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not value or len(value) > 180:
+        return False
+    if re.match(r"^第[一二三四五六七八九十百千零〇0-9]+[章节篇部]", value):
+        return True
+    match = re.match(r"^(\d+(?:\.\d+){0,7})\s*(\D.+)$", value)
+    if not match:
+        return False
+    numbering = match.group(1)
+    return "." in numbering or len(value) <= 32
+
+
+def _page_gutter(words: list[dict[str, Any]]) -> float | None:
+    by_block: dict[int, list[dict[str, Any]]] = {}
+    for word in words:
+        if (
+            SOURCE_FRAGMENT_BODY_Y_MIN
+            <= _word_center(word)[1]
+            <= SOURCE_FRAGMENT_BODY_Y_MAX
+        ):
+            by_block.setdefault(int(word.get("block_no") or 0), []).append(word)
+    extents = [
+        (
+            min(float(word["bbox"][0]) for word in block_words),
+            max(float(word["bbox"][2]) for word in block_words),
+        )
+        for block_words in by_block.values()
+        if block_words
+    ]
+    candidates: list[tuple[tuple[int, int, int, float], float]] = []
+    for left_edge in sorted({round(end, 3) for _, end in extents}):
+        for right_edge in sorted({round(start, 3) for start, _ in extents}):
+            gap = right_edge - left_edge
+            midpoint = (left_edge + right_edge) / 2.0
+            if gap < SOURCE_FRAGMENT_GUTTER_MIN_GAP or not 350.0 <= midpoint <= 650.0:
+                continue
+            left_count = sum(1 for _, end in extents if end <= left_edge + 1.0)
+            right_count = sum(1 for start, _ in extents if start >= right_edge - 1.0)
+            crossing_count = sum(
+                1 for start, end in extents if start < midpoint < end
+            )
+            if left_count < 3 or right_count < 3:
+                continue
+            candidates.append(
+                (
+                    (
+                        min(left_count, right_count),
+                        left_count + right_count,
+                        -crossing_count,
+                        -abs(midpoint - 500.0),
+                    ),
+                    midpoint,
+                )
+            )
+    if not candidates:
+        return None
+    return max(candidates, key=lambda value: value[0])[1]
+
+
+def _word_region(word: dict[str, Any], gutter: float | None) -> int:
+    if gutter is None:
+        return 0
+    return 0 if _word_center(word)[0] < gutter else 1
+
+
+def _table_bboxes_by_page(structured_content: dict[str, Any]) -> dict[int, list[list[float]]]:
+    result: dict[int, list[list[float]]] = {}
+    for table in structured_content.get("tables") or []:
+        if not isinstance(table, dict) or not isinstance(table.get("page_idx"), int):
+            continue
+        bbox = _valid_normalized_bbox(table.get("bbox"))
+        if bbox is not None:
+            # MinerU's table bbox usually starts below the native caption and
+            # ends above a native footnote. Both are table evidence handled by
+            # the table path and must not interrupt a prose continuation.
+            result.setdefault(int(table["page_idx"]) + 1, []).append(
+                [
+                    max(0.0, bbox[0] - 12.0),
+                    max(0.0, bbox[1] - 14.0),
+                    min(1000.0, bbox[2] + 12.0),
+                    min(1000.0, bbox[3] + 40.0),
+                ]
+            )
+    return result
+
+
+def _repair_parser_text_fragments(
+    *,
+    parser_text: str,
+    declared_page_no: int | None,
+    declared_bbox: Any,
+    source_file_sha256: str,
+    pdf_geometry: dict[int, dict[str, Any]],
+    table_bboxes_by_page: dict[int, list[list[float]]],
+) -> list[dict[str, Any]]:
+    """Map one polluted parser item to unique, ordered native-PDF fragments."""
+    if not isinstance(declared_page_no, int) or declared_page_no <= 0:
+        return []
+    start_bbox = _valid_normalized_bbox(declared_bbox)
+    parser_key = _alignment_text_key(parser_text)
+    if start_bbox is None or not parser_key:
+        return []
+
+    stream_parts: list[str] = []
+    stream_words: list[dict[str, Any]] = []
+    boundaries: set[int] = {0}
+    cursor = 0
+    per_page_words: dict[int, list[dict[str, Any]]] = {}
+    for page_no in range(
+        declared_page_no,
+        declared_page_no + SOURCE_FRAGMENT_REPAIR_MAX_PAGES,
+    ):
+        geometry = pdf_geometry.get(page_no)
+        if not isinstance(geometry, dict):
+            continue
+        boxes = table_bboxes_by_page.get(page_no, [])
+        words: list[dict[str, Any]] = []
+        for raw_word in geometry.get("words") or []:
+            if not isinstance(raw_word, dict):
+                continue
+            _, center_y = _word_center(raw_word)
+            if not SOURCE_FRAGMENT_BODY_Y_MIN <= center_y <= SOURCE_FRAGMENT_BODY_Y_MAX:
+                continue
+            if any(_bbox_contains_center(box, raw_word) for box in boxes):
+                continue
+            key = _alignment_text_key(raw_word.get("text"))
+            if not key:
+                continue
+            word = {**raw_word, "page_no": page_no, "alignment_key": key}
+            words.append(word)
+        words.sort(
+            key=lambda item: (
+                int(item.get("block_no") or 0),
+                int(item.get("line_no") or 0),
+                int(item.get("word_no") or 0),
+            )
+        )
+        per_page_words[page_no] = words
+        for word in words:
+            key = str(word["alignment_key"])
+            word["stream_start"] = cursor
+            cursor += len(key)
+            word["stream_end"] = cursor
+            stream_parts.append(key)
+            stream_words.append(word)
+            boundaries.add(cursor)
+    stream = "".join(stream_parts)
+    occurrences: list[int] = []
+    offset = stream.find(parser_key)
+    while offset >= 0:
+        if offset in boundaries and offset + len(parser_key) in boundaries:
+            occurrences.append(offset)
+        offset = stream.find(parser_key, offset + 1)
+    if len(occurrences) != 1:
+        return []
+    start = occurrences[0]
+    end = start + len(parser_key)
+    selected = [
+        word
+        for word in stream_words
+        if int(word["stream_start"]) >= start and int(word["stream_end"]) <= end
+    ]
+    if not selected or not _bbox_contains_center(start_bbox, selected[0], pad=18.0):
+        return []
+    if "".join(str(word["alignment_key"]) for word in selected) != parser_key:
+        return []
+
+    gutters = {
+        page_no: _page_gutter(words) for page_no, words in per_page_words.items()
+    }
+    groups: list[list[dict[str, Any]]] = []
+    group: list[dict[str, Any]] = []
+    group_key: tuple[int, int] | None = None
+    for word in selected:
+        page_no = int(word["page_no"])
+        region = _word_region(word, gutters.get(page_no))
+        key = (page_no, region)
+        line_start = not group or (
+            int(word.get("block_no") or 0), int(word.get("line_no") or 0)
+        ) != (
+            int(group[-1].get("block_no") or 0),
+            int(group[-1].get("line_no") or 0),
+        )
+        heading_boundary = bool(
+            group
+            and line_start
+            and _looks_like_numbered_heading_line(str(word.get("text") or ""))
+        )
+        if group and (key != group_key or heading_boundary):
+            groups.append(group)
+            group = []
+        group_key = key
+        group.append(word)
+    if group:
+        groups.append(group)
+
+    if len(groups) <= 1:
+        return []
+    fragments: list[dict[str, Any]] = []
+    for fragment_index, words in enumerate(groups, start=1):
+        page_no = int(words[0]["page_no"])
+        native_text = _native_words_text(words)
+        native_key = _alignment_text_key(native_text)
+        if not native_key:
+            return []
+        bbox = _bbox_union(words)
+        page_geometry = pdf_geometry[page_no]
+        first = words[0]
+        last = words[-1]
+        repair_kind = (
+            "column_and_page_split"
+            if any(int(item["page_no"]) != declared_page_no for item in selected)
+            and len({(_word_region(item, gutters.get(int(item["page_no"])))) for item in selected}) > 1
+            else "page_continuation"
+            if any(int(item["page_no"]) != declared_page_no for item in selected)
+            else "column_split"
+        )
+        source_heading_label, source_heading_label_kind = _source_heading_label_fact(
+            native_text
+        )
+        receipt = {
+            "contract_version": PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+            "repair_contract_version": SOURCE_FRAGMENT_REPAIR_VERSION,
+            "reading_order_version": PDF_READING_ORDER_VERSION,
+            "status": "verified",
+            "reason": None,
+            "repair_kind": repair_kind,
+            "fragment_index": fragment_index,
+            "fragment_count": len(groups),
+            "page_no": page_no,
+            "bbox": bbox,
+            "bbox_space": "mineru_normalized_1000",
+            "source_file_sha256": str(source_file_sha256 or ""),
+            "parser_text_hash": sha256_uri(native_text),
+            "source_item_parser_text_hash": sha256_uri(parser_text),
+            "source_page_text_hash": str(page_geometry.get("source_page_text_hash") or ""),
+            "source_bbox_text_hash": sha256_uri(native_text),
+            "normalized_similarity": 1.0,
+            "normalized_length_ratio": 1.0,
+            "verifier_engine": str(page_geometry.get("verifier_engine") or ""),
+            "native_word_span": {
+                "start": [
+                    int(first.get("block_no") or 0),
+                    int(first.get("line_no") or 0),
+                    int(first.get("word_no") or 0),
+                ],
+                "end": [
+                    int(last.get("block_no") or 0),
+                    int(last.get("line_no") or 0),
+                    int(last.get("word_no") or 0),
+                ],
+            },
+            "source_heading_label": source_heading_label,
+            "source_heading_label_kind": source_heading_label_kind,
+        }
+        fragments.append(
+            {
+                "page_no": page_no,
+                "bbox": bbox,
+                "text": native_text,
+                "source_heading_label": receipt["source_heading_label"],
+                "source_heading_label_kind": receipt[
+                    "source_heading_label_kind"
+                ],
+                "source_boundary_receipt": receipt,
+                "region_ordinal": _word_region(first, gutters.get(page_no)),
+                "native_word_span": receipt["native_word_span"],
+            }
+        )
+    if "".join(_alignment_text_key(item["text"]) for item in fragments) != parser_key:
+        return []
+    return fragments
+
+
 def pdf_bbox_text_alignment_receipt(
     *,
     parser_text: str,
@@ -205,9 +601,7 @@ def pdf_bbox_text_alignment_receipt(
             int(word.get("word_no") or 0),
         )
     )
-    source_bbox_text = " ".join(
-        str(word.get("text") or "") for word in selected
-    ).strip()
+    source_bbox_text = _native_words_text(selected)
     parser_key = _alignment_text_key(text)
     source_key = _alignment_text_key(source_bbox_text)
     if not parser_key or not source_key:
@@ -227,10 +621,18 @@ def pdf_bbox_text_alignment_receipt(
         <= PDF_BBOX_TEXT_MAX_LENGTH_RATIO
         else "unresolved"
     )
+    source_heading_label, source_heading_label_kind = _source_heading_label_fact(
+        source_bbox_text
+    )
     return {
         "contract_version": PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+        "repair_contract_version": SOURCE_FRAGMENT_REPAIR_VERSION,
+        "reading_order_version": PDF_READING_ORDER_VERSION,
         "status": status,
         "reason": None if status == "verified" else "source_pdf_bbox_text_mismatch",
+        "repair_kind": None,
+        "fragment_index": 1,
+        "fragment_count": 1,
         "page_no": safe_page_no,
         "bbox": normalized_bbox,
         "bbox_space": "mineru_normalized_1000",
@@ -241,6 +643,8 @@ def pdf_bbox_text_alignment_receipt(
         "normalized_similarity": round(float(similarity), 6),
         "normalized_length_ratio": round(float(length_ratio), 6),
         "verifier_engine": str(page_geometry.get("verifier_engine") or ""),
+        "source_heading_label": source_heading_label,
+        "source_heading_label_kind": source_heading_label_kind,
     }
 
 
@@ -483,6 +887,7 @@ def normalize_mineru_blocks(
         return []
     page_anchors = page_item_order_map(structured_content)
     pdf_geometry = _pdf_text_geometry(source_path)
+    table_bboxes = _table_bboxes_by_page(structured_content)
     table_context_by_page: dict[int, set[str]] = {}
     for table in structured_content.get("tables") or []:
         if not isinstance(table, dict) or not isinstance(table.get("page_idx"), int):
@@ -520,20 +925,8 @@ def normalize_mineru_blocks(
                 and _semantic_text_key(text) in table_context_by_page.get(effective_page_idx, set())
             ):
                 continue
-            order_index = len(blocks) + 1
             bbox = item.get("bbox")
             item_id = str(item.get("item_id") or "")
-            block_id = _stable_id(
-                "dblock",
-                [manifest.get("source_file_sha256"), item_id, item_page_no, item.get("order_index"), sha256_uri(text)],
-            )
-            source_ref = {
-                "source_type": "mineru_document_block",
-                "source_item_id": item_id,
-                "page_no": item_page_no,
-                "bbox": bbox,
-                "bbox_space": "mineru_normalized_1000",
-            }
             boundary_receipt = (
                 {
                     "contract_version": PDF_BBOX_TEXT_ALIGNMENT_VERSION,
@@ -561,54 +954,211 @@ def normalize_mineru_blocks(
                     page_geometry=pdf_geometry.get(item_page_no),
                 )
             )
-            source_ref["source_boundary_receipt"] = boundary_receipt
-            page_order_index = page_anchors.get(
-                (int(effective_page_idx), item_id)
-                if isinstance(effective_page_idx, int) and item_id
-                else (-1, ""),
-                order_index,
+            repaired = (
+                _repair_parser_text_fragments(
+                    parser_text=text,
+                    declared_page_no=item_page_no,
+                    declared_bbox=bbox,
+                    source_file_sha256=str(manifest.get("source_file_sha256") or ""),
+                    pdf_geometry=pdf_geometry,
+                    table_bboxes_by_page=table_bboxes,
+                )
+                if boundary_receipt.get("status") == "unresolved"
+                and not is_figure
+                and item_type not in _HEADER_TYPES
+                and item_type not in _FOOTER_TYPES
+                else []
             )
-            blocks.append(
+            emissions = repaired or [
                 {
-                    "block_id": block_id,
-                    "source_block_id": item_id or None,
                     "page_no": item_page_no,
-                    "order_index": order_index,
-                    # IR v2 (D4): in-page anchor from the parser, plus the unit
-                    # identity a downstream projection needs to stay stable.
-                    "page_order_index": page_order_index,
-                    "page_order_source": "parser_page_item",
-                    "unit_kind": "block",
-                    "source_item_id": item_id or None,
                     "bbox": bbox,
-                    "bbox_space": "mineru_normalized_1000",
-                    "block_kind": _mineru_block_kind(item_type),
-                    "role_hint": (
-                        "header"
-                        if item_type in _HEADER_TYPES
-                        else "footer"
-                        if item_type in _FOOTER_TYPES
-                        else "body"
-                    ),
-                    "locator": _block_locator(item_page_no, item.get("order_index"), bbox),
                     "text": text,
-                    "text_hash": sha256_uri(text),
-                    "block_hash": canonical_hash({"source_ref": source_ref, "text_hash": sha256_uri(text)}),
-                    "source_ref": source_ref,
-                    "source_boundary_status": boundary_receipt["status"],
-                    "source_boundary_reason": boundary_receipt.get("reason"),
-                    "source_boundary_receipt": boundary_receipt,
-                    "figure_kind": item_type if is_figure else None,
-                    "asset_ref": str(
-                        item.get("asset_ref")
-                        or content.get("image_source")
-                        or content.get("src")
-                        or ""
+                    "source_heading_label": boundary_receipt.get("source_heading_label"),
+                    "source_heading_label_kind": boundary_receipt.get(
+                        "source_heading_label_kind"
                     ),
-                    "asset_hash": str(content.get("asset_hash") or ""),
+                    "source_boundary_receipt": boundary_receipt,
+                    "region_ordinal": None,
+                    "native_word_span": None,
                 }
-            )
+            ]
+            for fragment_index, emission in enumerate(emissions, start=1):
+                emission_page_no = emission.get("page_no")
+                emission_page_idx = (
+                    int(emission_page_no) - 1
+                    if isinstance(emission_page_no, int) and emission_page_no > 0
+                    else effective_page_idx
+                )
+                emission_text = _normalize_text(emission.get("text"))
+                if (
+                    isinstance(emission_page_idx, int)
+                    and _semantic_text_key(emission_text)
+                    in table_context_by_page.get(emission_page_idx, set())
+                ):
+                    continue
+                emission_bbox = emission.get("bbox")
+                emission_receipt = dict(emission["source_boundary_receipt"])
+                source_heading_label = str(
+                    emission.get("source_heading_label") or ""
+                ).strip() or None
+                source_heading_label_kind = str(
+                    emission.get("source_heading_label_kind") or ""
+                ).strip() or None
+                block_kind = (
+                    "section_heading"
+                    if source_heading_label
+                    else _mineru_block_kind(item_type)
+                )
+                role_hint = (
+                    "header"
+                    if item_type in _HEADER_TYPES
+                    else "footer"
+                    if item_type in _FOOTER_TYPES
+                    else "heading"
+                    if block_kind == "section_heading"
+                    else "body"
+                )
+                block_id = _stable_id(
+                    "dblock",
+                    [
+                        manifest.get("source_file_sha256"),
+                        item_id,
+                        fragment_index,
+                        emission_page_no,
+                        emission_bbox,
+                        emission.get("native_word_span"),
+                        sha256_uri(emission_text),
+                        PDF_READING_ORDER_VERSION,
+                        SOURCE_FRAGMENT_REPAIR_VERSION,
+                    ],
+                )
+                source_ref = {
+                    "source_type": "mineru_document_block",
+                    "source_item_id": item_id,
+                    "source_item_page_no": item_page_no,
+                    "source_item_bbox": bbox,
+                    "page_no": emission_page_no,
+                    "bbox": emission_bbox,
+                    "bbox_space": "mineru_normalized_1000",
+                    "fragment_index": emission_receipt.get("fragment_index") or 1,
+                    "fragment_count": emission_receipt.get("fragment_count") or 1,
+                    "native_word_span": emission.get("native_word_span"),
+                    "source_boundary_receipt": emission_receipt,
+                }
+                order_index = len(blocks) + 1
+                page_order_index = page_anchors.get(
+                    (int(emission_page_idx), item_id)
+                    if isinstance(emission_page_idx, int) and item_id
+                    else (-1, ""),
+                    order_index,
+                )
+                blocks.append(
+                    {
+                        "block_id": block_id,
+                        "source_block_id": item_id or None,
+                        "page_no": emission_page_no,
+                        "order_index": order_index,
+                        "page_order_index": page_order_index,
+                        "page_order_source": (
+                            PDF_READING_ORDER_VERSION if repaired else "parser_page_item"
+                        ),
+                        "region_ordinal": emission.get("region_ordinal"),
+                        "unit_kind": "block",
+                        "source_item_id": item_id or None,
+                        "source_fragment_index": emission_receipt.get("fragment_index") or 1,
+                        "bbox": emission_bbox,
+                        "bbox_space": "mineru_normalized_1000",
+                        "block_kind": block_kind,
+                        "role_hint": role_hint,
+                        "source_heading_label": source_heading_label,
+                        "source_heading_label_kind": source_heading_label_kind,
+                        "locator": _block_locator(
+                            emission_page_no, item.get("order_index"), emission_bbox
+                        ),
+                        "text": emission_text,
+                        "text_hash": sha256_uri(emission_text),
+                        "block_hash": canonical_hash(
+                            {"source_ref": source_ref, "text_hash": sha256_uri(emission_text)}
+                        ),
+                        "source_ref": source_ref,
+                        "source_boundary_status": emission_receipt["status"],
+                        "source_boundary_reason": emission_receipt.get("reason"),
+                        "source_boundary_receipt": emission_receipt,
+                        "figure_kind": item_type if is_figure else None,
+                        "asset_ref": str(
+                            item.get("asset_ref")
+                            or content.get("image_source")
+                            or content.get("src")
+                            or ""
+                        ),
+                        "asset_hash": str(content.get("asset_hash") or ""),
+                    }
+                )
     return blocks
+
+
+def assign_page_order_indices(
+    *,
+    blocks: list[dict[str, Any]],
+    tables: list[dict[str, Any]],
+    source_path: str | Path | None,
+) -> None:
+    """Assign one deterministic, geometry-derived order to every page unit."""
+    geometry = _pdf_text_geometry(source_path)
+    units_by_page: dict[int, list[tuple[str, dict[str, Any]]]] = {}
+    for kind, values in (("block", blocks), ("table", tables)):
+        for value in values:
+            page_no = value.get("page_no")
+            if isinstance(page_no, int) and not isinstance(page_no, bool) and page_no > 0:
+                units_by_page.setdefault(page_no, []).append((kind, value))
+    for page_no, units in units_by_page.items():
+        gutter = _page_gutter(list((geometry.get(page_no) or {}).get("words") or []))
+
+        def order_key(entry: tuple[str, dict[str, Any]]) -> tuple[Any, ...]:
+            kind, value = entry
+            bbox = _valid_normalized_bbox(value.get("bbox"))
+            role = str(value.get("role_hint") or "").strip().lower()
+            if role in {"header", "page_number"}:
+                region = -2
+            elif role == "footer":
+                region = 3
+            elif isinstance(value.get("region_ordinal"), int):
+                region = int(value["region_ordinal"])
+            elif bbox is None or gutter is None:
+                region = 0
+            elif bbox[0] < gutter < bbox[2]:
+                region = -1 if bbox[1] < 200.0 else 2
+            else:
+                region = 0 if (bbox[0] + bbox[2]) / 2.0 < gutter else 1
+            top = bbox[1] if bbox is not None else 1 << 20
+            left = bbox[0] if bbox is not None else 1 << 20
+            return (
+                region,
+                top,
+                left,
+                0 if kind == "block" else 1,
+                int(value.get("order_index") or 0),
+                int(value.get("source_fragment_index") or 0),
+                str(value.get("block_id") or value.get("table_id") or ""),
+            )
+
+        for page_order_index, (kind, value) in enumerate(
+            sorted(units, key=order_key), start=1
+        ):
+            value["page_order_index"] = page_order_index
+            value["page_order_source"] = PDF_READING_ORDER_VERSION
+            if kind == "table":
+                existing_page_orders = {
+                    str(key): item
+                    for key, item in dict(
+                        value.get("page_order_index_by_page") or {}
+                    ).items()
+                }
+                value["page_order_index_by_page"] = {
+                    **existing_page_orders,
+                    str(page_no): page_order_index,
+                }
 
 
 def _mineru_block_kind(item_type: str) -> str:

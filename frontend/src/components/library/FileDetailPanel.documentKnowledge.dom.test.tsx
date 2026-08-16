@@ -46,6 +46,14 @@ Object.defineProperty(globalThis, "ResizeObserver", {
   value: class { observe() {} disconnect() {} unobserve() {} },
   configurable: true,
 });
+Object.defineProperty(globalThis, "requestAnimationFrame", {
+  value: (callback: FrameRequestCallback) => setTimeout(() => callback(Date.now()), 0),
+  configurable: true,
+});
+Object.defineProperty(globalThis, "cancelAnimationFrame", {
+  value: (handle: number) => clearTimeout(handle),
+  configurable: true,
+});
 
 type Refs = {
   document_knowledge_count: number;
@@ -64,7 +72,17 @@ Object.defineProperty(globalThis, "fetch", {
   value: async (input: unknown) => {
     const url = String(input);
     if (url.includes("/parsed-content")) parsedContentUrls.push(url);
-    const body = url.includes("/parsed-content/tables/t1")
+    const body = url.includes("/document-structure")
+      ? {
+          source_document_id: "doc-1", parse_run_id: "parse-1", annotation_id: "ann-1", projection_id: "proj-1",
+          schema_versions: { document_ir: "document_ir/v3", annotation: "document_structure_annotation/v3", ruleset: "document_structure_rules/v5", projection: "document_retrieval_projection/v3" },
+          document_ir_hash: "ir-hash-1", annotation_hash: "ann-hash-1", projection_hash: "proj-hash-1",
+          metrics: { structure_resolved_coverage: 0.95, unresolved_unit_count: 3 }, total_nodes: 1, total_units: 4,
+          nodes: [{ display_type: "node", structure_node_id: "node-1", node_kind: "section", label: "1.1 用药原则", path: ["1", "1.1 用药原则"], eligibility: "parent_expandable", child_count: 0, span_conflicts: [], start_page_no: 2, end_page_no: 2 }],
+          units: [{ display_type: "unit", source_unit_id: "block:b1", unit_kind: "block", unit_id: "b1", unit_order: 0, path: ["1", "1.1 用药原则"], resolution_status: "resolved", page_no: 2, source_boundary_status: "verified", text_preview: "检索证据正文" }],
+          unresolved: [], next_cursor: null, generated_at: "2026-08-16T00:00:00Z",
+        }
+      : url.includes("/parsed-content/tables/t1")
       ? {
           table_id: "t1", page_no: 2, page_numbers: [2], caption: ["表 1"], footnote: [], headers: [],
           structure_status: "structured",
@@ -247,6 +265,14 @@ async function run() {
 
     fireEvent.click(contentButton);
     await waitFor(() => assert.ok(view.getByTestId("document-parsed-content-drawer")));
+    await waitFor(() => assert.ok(view.getByText("1.1 用药原则")));
+    assert.ok(view.getByText("检索证据正文"));
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /结构覆盖 95%/);
+    assert.match(view.getByTestId("document-parsed-content-drawer").textContent || "", /未确认结构 3/);
+    assert.equal(parsedContentUrls.length, 0);
+    const rawTab = view.getByRole("tab", { name: "解析原文" });
+    fireEvent.pointerDown(rawTab, { button: 0, ctrlKey: false });
+    fireEvent.click(rawTab);
     await waitFor(() => assert.ok(view.getByText("原文正文")));
     assert.equal(parsedContentUrls.length, 1);
     assert.match(parsedContentUrls[0], /\/library\/files\/file-1\/parsed-content/);
@@ -272,6 +298,8 @@ async function run() {
     parsedContentUrls.length = 0;
     const view = await mount(makeFile({ active_parse_run_id: "parse-1" }), READY_KNOWLEDGE);
     fireEvent.click(view.getByTestId("document-parsed-content-action"));
+    await waitFor(() => assert.ok(view.getByText("1.1 用药原则")));
+    fireEvent.click(view.getByRole("tab", { name: "解析原文" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));
     const tableCard = view.getByTestId("parsed-content-table");
     fireEvent.click(view.getByRole("button", { name: "查看矩阵状态" }));
@@ -288,6 +316,8 @@ async function run() {
     parsedContentUrls.length = 0;
     const view = await mount(makeFile({ active_parse_run_id: "parse-1" }), READY_KNOWLEDGE);
     fireEvent.click(view.getByTestId("document-parsed-content-action"));
+    await waitFor(() => assert.ok(view.getByText("1.1 用药原则")));
+    fireEvent.click(view.getByRole("tab", { name: "解析原文" }));
     await waitFor(() => assert.ok(view.getByText("原文正文")));
     const tableCard = view.getByTestId("parsed-content-table");
     fireEvent.click(view.getByRole("button", { name: "查看矩阵状态" }));

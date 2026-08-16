@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import tempfile
 import unittest
 from copy import deepcopy
@@ -51,7 +52,34 @@ def _parsed(structured: dict) -> SimpleNamespace:
 
 
 class DocumentDistillationIrServiceTests(unittest.TestCase):
-    def test_pdf_bbox_alignment_rejects_cross_column_and_accepts_single_column(self):
+    def test_source_heading_label_records_proof_kind(self):
+        self.assertEqual(
+            mineru_ir._source_heading_label_fact(
+                "1.2.1\u2003儿童患者质子泵抑制剂的应用\u2003儿童处于生长发育阶段"
+            ),
+            ("1.2.1 儿童患者质子泵抑制剂的应用", "em_separator"),
+        )
+        self.assertEqual(
+            mineru_ir._source_heading_label_fact(
+                "5.7 共识意见：LPRD 和\nGERD 是两种独立的疾病"
+            ),
+            ("5.7 共识意见：LPRD 和", "first_visual_line"),
+        )
+
+    def test_page_order_normalizes_table_page_map_for_deterministic_json(self):
+        table = {
+            "table_id": "table-1",
+            "page_no": 2,
+            "bbox": [10, 100, 490, 300],
+            "page_order_index_by_page": {2: 7},
+        }
+        mineru_ir.assign_page_order_indices(
+            blocks=[], tables=[table], source_path=None
+        )
+        self.assertEqual(["2"], list(table["page_order_index_by_page"]))
+        json.dumps(table, ensure_ascii=False, sort_keys=True)
+
+    def test_pdf_bbox_alignment_rejects_non_monotonic_cross_column_and_accepts_single_column(self):
         import fitz
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -81,8 +109,8 @@ class DocumentDistillationIrServiceTests(unittest.TestCase):
                                 "content": {
                                     "text": (
                                         "5.7 Consensus independent conditions "
-                                        "6 Treatment right column "
-                                        "next page continuation tail"
+                                        "next page continuation tail "
+                                        "6 Treatment right column"
                                     )
                                 },
                             },
@@ -127,6 +155,93 @@ class DocumentDistillationIrServiceTests(unittest.TestCase):
             valid["source_boundary_receipt"]["source_file_sha256"],
             file_sha,
         )
+
+    def test_pdf_fragment_repair_splits_monotonic_columns_and_next_page(self):
+        import fitz
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pdf_path = Path(tmpdir) / "two-column-continuation.pdf"
+            document = fitz.open()
+            page = document.new_page(width=600, height=800)
+            left_lines = [
+                "1.2.1 Left column heading",
+                "left column body line two",
+                "left column body line three",
+            ]
+            right_lines = [
+                "right column continuation one",
+                "right column continuation two",
+                "right column continuation three",
+            ]
+            for index, text in enumerate(left_lines):
+                page.insert_text((60, 100 + index * 20), text)
+            for index, text in enumerate(right_lines):
+                page.insert_text((330, 100 + index * 20), text)
+            page2 = document.new_page(width=600, height=800)
+            page2.insert_text((60, 100), "next page continuation tail")
+            document.save(pdf_path)
+            document.close()
+            file_sha = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+            parser_text = " ".join(
+                [*left_lines, *right_lines, "next page continuation tail"]
+            )
+            structured = {
+                "schema_version": "mineru_structured_content/v1",
+                "pages": [
+                    {
+                        "page_idx": 0,
+                        "items": [
+                            {
+                                "item_id": "repairable",
+                                "page_idx": 0,
+                                "order_index": 1,
+                                "type": "paragraph",
+                                "bbox": [80, 90, 480, 150],
+                                "content": {"text": parser_text},
+                            }
+                        ],
+                    },
+                    {"page_idx": 1, "items": []},
+                ],
+                "tables": [],
+            }
+            ir = ir_service.build_document_ir(
+                manifest={**_manifest(), "source_file_sha256": file_sha},
+                source_packet={"blocks": []},
+                parsed=_parsed(structured),
+                source_path=pdf_path,
+            )
+
+        fragments = [
+            block for block in ir["blocks"] if block["source_item_id"] == "repairable"
+        ]
+        self.assertEqual(len(fragments), 3)
+        self.assertEqual([block["page_no"] for block in fragments], [1, 1, 2])
+        self.assertTrue(
+            all(block["source_boundary_status"] == "verified" for block in fragments)
+        )
+        self.assertEqual(
+            [block["source_fragment_index"] for block in fragments],
+            [1, 2, 3],
+        )
+        self.assertEqual(
+            [
+                block["source_boundary_receipt"]["fragment_count"]
+                for block in fragments
+            ],
+            [3, 3, 3],
+        )
+        self.assertEqual(
+            "".join(mineru_ir._alignment_text_key(block["text"]) for block in fragments),
+            mineru_ir._alignment_text_key(parser_text),
+        )
+        self.assertEqual(
+            len({block["page_order_index"] for block in fragments if block["page_no"] == 1}),
+            2,
+        )
+        self.assertEqual(ir["source_alignment_contract_version"], "pdf_bbox_text_alignment/v2")
+        self.assertEqual(ir["source_fragment_repair_version"], "source_fragment_repair/v1")
+        self.assertEqual(ir["page_order_contract_version"], "pdf_reading_regions/v1")
 
     def test_pdf_without_native_text_fails_closed(self):
         receipt = mineru_ir.pdf_bbox_text_alignment_receipt(

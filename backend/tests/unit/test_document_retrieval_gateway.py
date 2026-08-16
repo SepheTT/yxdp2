@@ -1435,6 +1435,10 @@ class GatewayScopeTests(unittest.TestCase):
         )
         self.assertEqual(_explicit_clause_references("第6.3.6条如何处理？"), ("6.3.6",))
         self.assertEqual(_explicit_clause_references("请看6.3节"), ("6.3",))
+        self.assertEqual(
+            _explicit_clause_references("1.2.3 儿童患者质子泵抑制剂的应用"),
+            ("1.2.3",),
+        )
         self.assertEqual(_explicit_clause_references("剂量为2.5 mg"), ())
         self.assertEqual(_explicit_clause_references("调节6.3 mg"), ())
         self.assertTrue(_is_exact_clause_prefix("6.3 共识意见", "6.3"))
@@ -1468,6 +1472,7 @@ class GatewayScopeTests(unittest.TestCase):
             "retrieval_tier": "canonical",
             "doc_title": "",
             "evidence_text": "6.3 共识意见:药物治疗是主要方法。",
+            "section_path_json": '["6 治疗","6.3 共识意见"]',
         }
         subsection_hit = {
             "chunk_id": "clause-6-3-6",
@@ -1503,6 +1508,10 @@ class GatewayScopeTests(unittest.TestCase):
         self.assertEqual(bundle.candidates[0]["child_id"], "clause-6-3")
         self.assertTrue(bundle.candidates[0]["exact_clause_anchor"])
         self.assertEqual(bundle.candidates[0]["matched_clause_reference"], "6.3")
+        self.assertEqual(
+            bundle.candidates[0]["section_path_json"],
+            ["6 治疗", "6.3 共识意见"],
+        )
         self.assertEqual(
             [item["doc_title"] for item in bundle.candidates],
             ["用户重命名后的共识.pdf", "用户重命名后的共识.pdf"],

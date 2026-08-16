@@ -83,6 +83,7 @@ from app.services.document_knowledge_availability_service import (
 )
 from app.services.document_parsed_content_service import (
     ParsedContentError,
+    get_document_structure,
     get_figure_content,
     get_table_content,
     list_parsed_content,
@@ -1013,6 +1014,24 @@ def get_parsed_content(
     try:
         row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
         return ok(list_parsed_content(conn, row, cursor=cursor, limit=limit, kind=kind, page_no=page_no))
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.get("/files/{file_id}/document-structure")
+def get_document_structure_api(
+    file_id: str,
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        return ok(get_document_structure(conn, row, cursor=cursor, limit=limit))
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
             _raise_parsed_content_http_error(exc)

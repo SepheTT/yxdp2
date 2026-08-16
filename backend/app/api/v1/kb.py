@@ -10,6 +10,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, get_user_id, require_role
 from app.core.database import fetch_all, fetch_one
@@ -35,6 +36,11 @@ from app.services.kb_service import (
     update_binding,
 )
 from app.services.document_version_scope_service import active_version_predicate
+from app.services.document_retrieval_diagnostics_service import (
+    DocumentRetrievalDiagnosticsError,
+    get_retrieval_diagnostics,
+    preview_retrieval,
+)
 from app.services.upload_service import reject_structured_runtime_documents, save_uploaded_files
 
 # D14: chunk reads on this admin surface are pinned to the document's
@@ -279,6 +285,65 @@ def get_kb_document_chunks(
             for c in chunks
         ],
     })
+
+
+def _raise_retrieval_diagnostics_http_error(
+    exc: DocumentRetrievalDiagnosticsError,
+) -> None:
+    raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+
+
+class RetrievalDiagnosticsPreviewBody(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    display_limit: int = Field(default=12, ge=1, le=36)
+
+
+@router.get("/kb/documents/{doc_id}/retrieval-diagnostics")
+def get_kb_retrieval_diagnostics(
+    doc_id: str,
+    view: str = Query(default="summary"),
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    section: str | None = Query(default=None, max_length=500),
+    node_id: str | None = Query(default=None, max_length=500),
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        return ok(
+            get_retrieval_diagnostics(
+                conn,
+                doc_id,
+                view=view,
+                cursor=cursor,
+                limit=limit,
+                section=section,
+                node_id=node_id,
+            )
+        )
+    except DocumentRetrievalDiagnosticsError as exc:
+        _raise_retrieval_diagnostics_http_error(exc)
+
+
+@router.post("/kb/documents/{doc_id}/retrieval-diagnostics/preview")
+def post_kb_retrieval_diagnostics_preview(
+    doc_id: str,
+    body: RetrievalDiagnosticsPreviewBody,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        return ok(
+            preview_retrieval(
+                conn,
+                doc_id,
+                actor_user_id=current_user.user_id,
+                query=body.query,
+                display_limit=body.display_limit,
+            )
+        )
+    except DocumentRetrievalDiagnosticsError as exc:
+        _raise_retrieval_diagnostics_http_error(exc)
 
 
 @router.get("/kb/documents/{doc_id}/download")
