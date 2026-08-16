@@ -443,36 +443,39 @@ def register_tools(mcp: FastMCP) -> None:
         doc_ids: list[str] | None = None,
         top_k: int = 10,
     ) -> list[dict]:
-        from app.retrieval.pg_qdrant_stack import search_kb_hybrid
-        from app.services.library_access_service import resolve_readable_doc_ids
-
-        # PR5: gate through readable document resolver
-        readable = set(resolve_readable_doc_ids(
-            conn, user_id=identity.platform_user_id, is_admin=(identity.role == "admin"),
-        ))
-        if doc_ids:
-            # Intersect caller-requested doc_ids with readable set
-            safe_ids = [d for d in doc_ids if d in readable]
-        else:
-            safe_ids = list(readable)
-
-        if not safe_ids:
-            return []
-
-        results = search_kb_hybrid(
-            query=query,
-            doc_ids=safe_ids,
-            top_k=top_k,
-            conn=conn,
+        from app.services.document_retrieval_gateway import (
+            AuthorizationContext,
+            RequestedScope,
+            search as search_documents,
         )
-        # Return simplified results
+
+        bundle = search_documents(
+            conn,
+            query=query,
+            authorization_context=AuthorizationContext(
+                kind="mcp_user",
+                actor_user_id=identity.platform_user_id,
+            ),
+            requested_scope=RequestedScope(
+                requested_doc_ids=tuple(str(value) for value in (doc_ids or [])),
+                all_readable=not bool(doc_ids),
+            ),
+            candidate_budget=max(1, min(int(top_k), 36)),
+            context_token_budget=0,
+        )
         return [
             {
-                "chunk_text": r.get("chunk_text", ""),
-                "doc_title": r.get("doc_title", ""),
-                "score": r.get("score", 0.0),
+                "evidence_text": candidate["evidence_text"],
+                "score": float(candidate["retrieval_score"]),
+                "child": dict(candidate["child_identity"]),
+                "source": dict(candidate["source_identity"]),
+                "receipt": {
+                    **bundle.receipt,
+                    "child_id": candidate["child_id"],
+                    "exact_evidence_scope": dict(candidate["exact_evidence_scope"]),
+                },
             }
-            for r in results
+            for candidate in bundle.candidates
         ]
 
     @mcp.tool(name="list_skills", description="List available skills (admin-gated)")

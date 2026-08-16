@@ -148,7 +148,7 @@ class OcrAdapterDeploymentTests(unittest.TestCase):
             build,
         )
         self.assertIn("medai-ocr-adapter", build)
-        self.assertIn('built = ["medai-backend", "medai-worker", "medai-frontend", "medai-ocr-adapter"]', build)
+        self.assertIn('built = ["medai-backend", "medai-frontend", "medai-ocr-adapter"]', build)
 
     def test_deploy_scripts_gate_adapter_env_image_and_ready_state(self) -> None:
         deploy = _read("scripts/deploy.sh")

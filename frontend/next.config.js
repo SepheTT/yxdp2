@@ -7,6 +7,7 @@ const nextConfig = {
   reactStrictMode: true,
   swcMinify: false,
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  output: "standalone",
   ...(basePath ? { basePath } : {}),
   webpack(config) {
     config.resolve = config.resolve || {};

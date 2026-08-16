@@ -16,6 +16,10 @@ from typing import Any
 
 from app.graph.id_utils import backfill_finding_ids, stable_merge_fallback_key
 from app.graph.nodes.finding_postprocess import normalize_finding_type
+from app.graph.retrieval_context_budget import (
+    MAX_MODEL_CHILD_EVIDENCE,
+    bound_parent_contexts,
+)
 from app.graph.state import GraphState
 from app.llm.integration import llm_skill_reasoning
 
@@ -952,6 +956,20 @@ def _build_runtime_context(state: GraphState, review_type: str | None = None) ->
     if not isinstance(authoring_bundle, dict):
         authoring_bundle = {}
 
+    kb_evidence_bundle = state.get("kb_evidence_context") or {}
+    kb_evidence = (
+        kb_evidence_bundle.get(review_type)
+        if review_type and isinstance(kb_evidence_bundle, dict)
+        else None
+    )
+    if not isinstance(kb_evidence, dict):
+        kb_evidence = {}
+    # Gateway budgets are per retrieval call. A review can issue one call per
+    # rule, so re-apply the single model-facing budget after aggregation.
+    compact_kb_parent_contexts = bound_parent_contexts(
+        kb_evidence.get("parent_contexts") or []
+    )
+
     return {
         "run_id": state.get("run_id"),
         "facts_contract_id": state.get("facts_contract_id"),
@@ -986,6 +1004,21 @@ def _build_runtime_context(state: GraphState, review_type: str | None = None) ->
             if isinstance(item, dict)
         ],
         "rule_citation_registry": compact_citation_registry,
+        "kb_evidence_context": {
+            "chunks": [
+                {
+                    "chunk_id": str(item.get("chunk_id") or ""),
+                    "doc_title": str(item.get("doc_title") or ""),
+                    "page_no": item.get("page_no"),
+                    "text": str(item.get("text") or "")[:500],
+                }
+                for item in (kb_evidence.get("chunks") or [])[
+                    :MAX_MODEL_CHILD_EVIDENCE
+                ]
+                if isinstance(item, dict)
+            ],
+            "parent_contexts": compact_kb_parent_contexts,
+        },
         "derived_views": state.get("derived_views") or {},
     }
 

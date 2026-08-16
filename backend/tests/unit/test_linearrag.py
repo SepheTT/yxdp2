@@ -167,27 +167,23 @@ class TestRetrievePassagesEmpty(unittest.TestCase):
 
 
 class TestFlagOffUsesHybrid(unittest.TestCase):
-    """T-L7: flag=false → retrieve_evidence calls search_kb_hybrid, never linearrag."""
+    """T-L7: retrieve_evidence consumes the gateway's provider decision."""
 
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_linearrag_with_meta")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents")
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
-    def test_flag_off_calls_hybrid_not_linearrag(
+    def test_hybrid_gateway_trace_is_not_reported_as_linearrag(
         self,
         mock_settings: MagicMock,
-        mock_choose: MagicMock,
         mock_index: MagicMock,
         mock_check_kb: MagicMock,
         mock_bound_docs: MagicMock,
         mock_case: MagicMock,
-        mock_hybrid: MagicMock,
-        mock_linearrag: MagicMock,
+        mock_gateway: MagicMock,
         mock_rerank: MagicMock,
     ) -> None:
         from types import SimpleNamespace
@@ -196,22 +192,26 @@ class TestFlagOffUsesHybrid(unittest.TestCase):
         mock_settings.return_value = SimpleNamespace(
             vector_backend="qdrant", feature_linearrag=False,
         )
-        mock_choose.return_value = "pg_qdrant"
         mock_check_kb.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_bound_docs.side_effect = lambda conn, skill_ids, **kwargs: ["doc-kb-1"]
         mock_case.return_value = []
-        mock_hybrid.return_value = [
-            {"chunk_id": "kb-1", "source_scope": "kb", "doc_title": "KB Doc",
-             "page_no": 1, "paragraph_id": "p1", "text": "阿司匹林用法",
-             "retrieval_score": 0.8},
-        ]
+        mock_gateway.return_value = SimpleNamespace(
+            candidates=({
+                "chunk_id": "kb-1", "source_scope": "kb", "doc_title": "KB Doc",
+                "page_no": 1, "paragraph_id": "p1", "text": "阿司匹林用法",
+                "retrieval_score": 0.8,
+            },),
+            parent_contexts=(),
+            trace={"provider": {"provider": "hybrid", "fallback_reason": None}},
+            receipt={},
+        )
         mock_rerank.return_value = (
             {"selected_chunk_ids": ["kb-1"], "rationale": "ok"},
             {"task": "rerank"},
         )
 
         state = {
-            "run_id": "run-1", "chunks": [], "skill_ids_used": ["s1"],
+            "run_id": "run-1", "user_id": "u1", "chunks": [], "skill_ids_used": ["s1"],
             "runtime_options": {}, "warnings": [], "errors": [],
             "flags": {"blocked": False, "insufficient_info": False},
             "findings": [{
@@ -221,13 +221,9 @@ class TestFlagOffUsesHybrid(unittest.TestCase):
                 "evidence_queries": ["阿司匹林"],
             }],
         }
-        with patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids", return_value=["doc-kb-1"]):
-            out = retrieve_evidence(state, MagicMock())
+        out = retrieve_evidence(state, MagicMock())
 
-        # search_kb_hybrid must have been called (flag off path)
-        mock_hybrid.assert_called()
-        # search_kb_linearrag_with_meta must NOT have been called
-        mock_linearrag.assert_not_called()
+        mock_gateway.assert_called()
         # trace_entry should show linearrag_used=False
         trace = (out.get("retrieval_trace") or [{}])[0]
         self.assertFalse(trace.get("linearrag_used", True))
@@ -517,24 +513,20 @@ class TestTraceEntryAuditFields(unittest.TestCase):
     """T-L12: retrieve_evidence() trace_entry contains linearrag audit fields at runtime."""
 
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_linearrag_with_meta")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents")
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_flag_on_trace_has_linearrag_fields(
         self,
         mock_settings: MagicMock,
-        mock_choose: MagicMock,
         mock_index: MagicMock,
         mock_check_kb: MagicMock,
         mock_bound_docs: MagicMock,
         mock_case: MagicMock,
-        mock_hybrid: MagicMock,
-        mock_linearrag: MagicMock,
+        mock_gateway: MagicMock,
         mock_rerank: MagicMock,
     ) -> None:
         from types import SimpleNamespace
@@ -543,16 +535,17 @@ class TestTraceEntryAuditFields(unittest.TestCase):
         mock_settings.return_value = SimpleNamespace(
             vector_backend="qdrant", feature_linearrag=True,
         )
-        mock_choose.return_value = "pg_qdrant"
         mock_check_kb.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_bound_docs.side_effect = lambda conn, skill_ids, **kwargs: ["doc-kb-1"]
         mock_case.return_value = []
-        mock_linearrag.return_value = (
-            [{"chunk_id": "kb-lr-1", "source_scope": "kb", "doc_title": "KB Doc",
+        mock_gateway.return_value = SimpleNamespace(
+            candidates=({"chunk_id": "kb-lr-1", "source_scope": "kb", "doc_title": "KB Doc",
               "doc_id": "doc-kb-1", "doc_version": "v1",
               "page_no": 1, "paragraph_id": "p1", "text": "阿司匹林用法",
-              "retrieval_score": 0.9, "_lexical_score": 0.0, "_semantic_score": 0.0}],
-            {"fallback_reason": None},
+              "retrieval_score": 0.9, "_lexical_score": 0.0, "_semantic_score": 0.0},),
+            parent_contexts=(),
+            trace={"provider": {"provider": "linearrag", "fallback_reason": None}},
+            receipt={},
         )
         mock_rerank.return_value = (
             {"selected_chunk_ids": ["kb-lr-1"], "rationale": "ok"},
@@ -560,7 +553,7 @@ class TestTraceEntryAuditFields(unittest.TestCase):
         )
 
         state = {
-            "run_id": "run-1", "chunks": [], "skill_ids_used": ["s1"],
+            "run_id": "run-1", "user_id": "u1", "chunks": [], "skill_ids_used": ["s1"],
             "runtime_options": {}, "warnings": [], "errors": [],
             "flags": {"blocked": False, "insufficient_info": False},
             "findings": [{
@@ -570,12 +563,9 @@ class TestTraceEntryAuditFields(unittest.TestCase):
                 "evidence_queries": ["阿司匹林"],
             }],
         }
-        with patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids", return_value=["doc-kb-1"]):
-            out = retrieve_evidence(state, MagicMock())
+        out = retrieve_evidence(state, MagicMock())
 
-        # linearrag_with_meta must have been called (flag on path)
-        mock_linearrag.assert_called()
-        mock_hybrid.assert_not_called()
+        mock_gateway.assert_called()
 
         # trace_entry must contain audit fields with correct values
         trace = (out.get("retrieval_trace") or [{}])[0]

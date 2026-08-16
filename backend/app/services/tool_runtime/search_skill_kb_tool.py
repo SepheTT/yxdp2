@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 import time
 from typing import Any, Callable
 
@@ -29,24 +28,8 @@ SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
     },
 }
 
-_GROUNDING_QUERY_REWRITES = (
-    ("妊娠期", "妊娠"),
-    ("孕期", "妊娠"),
-    ("核心原则", " "),
-    ("基本原则", " "),
-    ("核心", " "),
-    ("原则", " "),
-    ("服用", " "),
-    ("的", " "),
-)
-
-_PREGNANCY_QUERY_TERMS = ("孕期", "妊娠", "孕妇", "育龄妇女", "计划妊娠")
 _MAX_SEARCHES_PER_RUN = 3
-_TABLE_RANGE_RE = re.compile(
-    r"(?:表|table)\s*(\d+)\s*(?:至|到|[-–—~～])\s*(?:表|table)?\s*(\d+)",
-    re.IGNORECASE,
-)
-_TABLE_NUMBER_RE = re.compile(r"(?:表|table)\s*(\d+)", re.IGNORECASE)
+_MAX_MODEL_VISIBLE_EVIDENCE = 12
 _V2_CONTRACT_VERSION = "default_agent_kb_decision_v2"
 _V2_TERMINAL_REASON = "default_agent_kb_v2"
 
@@ -62,234 +45,6 @@ def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, A
             redacted_results.append(item)
         redacted["results"] = redacted_results
     return redacted
-
-
-def _focused_grounding_query(query: str) -> str:
-    text = str(query or "")
-    for old, new in _GROUNDING_QUERY_REWRITES:
-        text = text.replace(old, new)
-    return " ".join(text.split())
-
-
-def _grounding_query_variants(query: str) -> list[str]:
-    focused = _focused_grounding_query(query)
-    variants = [focused] if focused else []
-    source = str(query or "")
-    if any(term in source for term in _PREGNANCY_QUERY_TERMS):
-        expanded = " ".join(f"{focused} 孕妇 育龄妇女".split())
-        if expanded and expanded not in variants:
-            variants.append(expanded)
-    return variants
-
-
-def _requested_table_numbers(query: str) -> list[int]:
-    requested: set[int] = set()
-    text = str(query or "")
-    for start_text, end_text in _TABLE_RANGE_RE.findall(text):
-        start = int(start_text)
-        end = int(end_text)
-        if 0 < start <= end <= 50:
-            requested.update(range(start, end + 1))
-    requested.update(
-        int(value)
-        for value in _TABLE_NUMBER_RE.findall(text)
-        if 0 < int(value) <= 50
-    )
-    return sorted(requested)
-
-
-def _canonical_title_key(value: Any) -> str:
-    text = str(value or "").strip().rsplit("/", 1)[-1]
-    text = re.sub(r"\.(?:pdf|md|docx?|txt)$", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"^【[^】]+】", "", text)
-    return re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", text.lower())
-
-
-def _table_inventory_rescue(
-    conn: Any,
-    *,
-    query: str,
-    bound_doc_ids: list[str],
-    top_k: int,
-) -> list[dict[str, Any]]:
-    requested_numbers = _requested_table_numbers(query)
-    if not requested_numbers:
-        return []
-    # D14: the rescue must see the same version as ordinary retrieval. A
-    # doc-only filter here would surface a staged rebuild's table index before
-    # its pointer flipped, and could mix two parses of the same document.
-    # The `table:<id>:index` paragraph-id contract is unchanged.
-    from app.services.document_version_scope_service import resolve_document_version_scope
-
-    scope = resolve_document_version_scope(conn, bound_doc_ids)
-    if scope.is_empty():
-        return []
-    version_clauses: list[str] = []
-    version_params: list[Any] = []
-    if scope.canonical_pairs:
-        version_clauses.append(
-            "((doc_id, run_id) IN (SELECT * FROM unnest(%s::text[], %s::text[])))"
-        )
-        version_params.append([doc_id for doc_id, _ in scope.canonical_pairs])
-        version_params.append([run_id for _, run_id in scope.canonical_pairs])
-    if scope.legacy_doc_ids:
-        version_clauses.append("(doc_id = ANY(%s) AND run_id IS NULL)")
-        version_params.append(list(scope.legacy_doc_ids))
-    rows = fetch_all(
-        conn,
-        f"""
-        SELECT chunk_id, source_scope, run_id, doc_id, doc_title, doc_version,
-               page_no, paragraph_id, chunk_text
-        FROM retrieval_chunks
-        WHERE source_scope = 'kb'
-          AND ({" OR ".join(version_clauses)})
-          AND lifecycle_status = 'active'
-          AND is_searchable IS TRUE
-          AND paragraph_id LIKE 'table:%%:index'
-        ORDER BY doc_title, page_no, chunk_id
-        """,
-        tuple(version_params),
-    )
-    query_key = _canonical_title_key(query)
-    matching_rows = [
-        row
-        for row in rows
-        if len(_canonical_title_key(row.get("doc_title"))) >= 6
-        and _canonical_title_key(row.get("doc_title")) in query_key
-    ]
-    if not matching_rows:
-        return []
-
-    by_number: dict[int, dict[str, Any]] = {}
-    for row in matching_rows:
-        text = str(row.get("chunk_text") or "")
-        match = _TABLE_NUMBER_RE.search(text)
-        if not match:
-            continue
-        table_number = int(match.group(1))
-        if table_number not in by_number:
-            by_number[table_number] = row
-
-    ordered_numbers = [
-        *[number for number in requested_numbers if number in by_number],
-        *[number for number in sorted(by_number) if number not in requested_numbers],
-    ]
-    selected = [
-        {
-            **by_number[table_number],
-            "text": str(by_number[table_number].get("chunk_text") or ""),
-            "retrieval_score": 1.0,
-            "_lexical_score": 1.0,
-            "_semantic_score": 0.0,
-            "_rrf_score": 0.0,
-            "_retrieval_mode": "lexical_only",
-        }
-        for table_number in ordered_numbers
-    ][:top_k]
-    if not selected:
-        return []
-    from app.retrieval.pg_qdrant_stack import enrich_kb_search_hits
-
-    return enrich_kb_search_hits(conn, selected)
-
-
-def _grounded_lexical_rescue(
-    conn: Any,
-    *,
-    query: str,
-    bound_doc_ids: list[str],
-    top_k: int,
-) -> list[dict[str, Any]]:
-    from app.retrieval.pg_fts import search_retrieval_chunks_fts
-    from app.retrieval.pg_qdrant_stack import enrich_kb_search_hits
-    from app.services.document_version_scope_service import resolve_document_version_scope
-    from app.services.knowledge_item_service import (
-        analyze_source_grounding_text,
-        score_source_grounding_text,
-    )
-
-    # D14: active-only. Resolved once, before any query, so a pointer flip
-    # mid-rescue cannot split the variants across two versions.
-    scope = resolve_document_version_scope(conn, bound_doc_ids)
-    if scope.is_empty():
-        return []
-    ranked_variants: list[list[dict[str, Any]]] = []
-    table_query = "表" in str(query or "").lower() or "table" in str(query or "").lower()
-    for variant in _grounding_query_variants(query):
-        analysis = analyze_source_grounding_text(variant)
-        if len([term for term in analysis.terms if term.clinical_anchor]) < 2:
-            continue
-        candidates = search_retrieval_chunks_fts(
-            analysis.normalized_text,
-            source_scope="kb",
-            doc_run_pairs=list(scope.canonical_pairs),
-            legacy_doc_ids=list(scope.legacy_doc_ids),
-            limit=min(max(top_k * 10, 40), 200),
-            require_searchable=True,
-            conn=conn,
-        )
-        ranked: list[tuple[float, int, bool, float, dict[str, Any]]] = []
-        for candidate in candidates:
-            if not table_query and str(candidate.get("paragraph_id") or "").endswith(":index"):
-                continue
-            details = score_source_grounding_text(
-                analysis,
-                f"{candidate.get('doc_title') or ''}\n{candidate.get('text') or ''}",
-                coverage_floor=0.50,
-            )
-            if details.get("admitted") is not True:
-                continue
-            ranked.append(
-                (
-                    float(details.get("coverage") or 0.0),
-                    len(details.get("matched_anchors") or []),
-                    bool(details.get("exact_phrase")),
-                    float(candidate.get("_lexical_score") or 0.0),
-                    candidate,
-                )
-            )
-        ranked.sort(
-            key=lambda row: (
-                -row[0],
-                -row[1],
-                not row[2],
-                -row[3],
-                str(row[4].get("chunk_id") or ""),
-            )
-        )
-        ranked_variants.append(
-            [
-                {
-                    **candidate,
-                    "retrieval_score": min(
-                        1.0,
-                        coverage + min(anchor_count, 4) * 0.03 + (0.03 if exact_phrase else 0.0),
-                    ),
-                    "_lexical_score": lexical_score,
-                    "_semantic_score": 0.0,
-                    "_rrf_score": 0.0,
-                    "_retrieval_mode": "lexical_only",
-                }
-                for coverage, anchor_count, exact_phrase, lexical_score, candidate in ranked
-            ]
-        )
-
-    selected: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    row_index = 0
-    while len(selected) < top_k and any(row_index < len(items) for items in ranked_variants):
-        for items in ranked_variants:
-            if row_index >= len(items):
-                continue
-            candidate = items[row_index]
-            chunk_id = str(candidate.get("chunk_id") or "")
-            if chunk_id and chunk_id not in seen:
-                seen.add(chunk_id)
-                selected.append(candidate)
-                if len(selected) >= top_k:
-                    break
-        row_index += 1
-    return enrich_kb_search_hits(conn, selected) if selected else []
 
 
 def _normalize_kb_scope(kb_scope: dict[str, Any] | None) -> dict[str, list[str]]:
@@ -766,6 +521,7 @@ def build_search_skill_kb_runtime_tool(
         dual_layer_scope=dual_layer_scope,
         answer_question=answer_question,
         receipt_minter=receipt_minter,
+        actor_user_id=user_id,
     )
     search_count = 0
     direct_answer_found = False
@@ -774,7 +530,11 @@ def build_search_skill_kb_runtime_tool(
         and getattr(get_settings(), "feature_default_agent_kb_grounding_v2", False)
     )
 
-    def _dispatch(args: dict[str, Any], dispatch_ctx: Any) -> ToolDispatchResult:
+    def _dispatch(
+        args: dict[str, Any],
+        dispatch_ctx: Any,
+        run_ctx: Any,
+    ) -> ToolDispatchResult:
         nonlocal direct_answer_found, search_count
         if v2_enabled and search_count >= 1:
             return ToolDispatchResult(
@@ -805,9 +565,14 @@ def build_search_skill_kb_runtime_tool(
         search_count += 1
         tool_started = time.monotonic()
         execution_args = dict(args)
-        if dispatch_ctx is not None:
+        # The internal run identity comes only from the host's persisted
+        # RunToolContext.  Tool arguments are model-controlled and must never
+        # be able to supply or replace this authority.
+        execution_args.pop("_runtime_general_run_id", None)
+        persisted_run_id = str(getattr(run_ctx, "run_id", "") or "").strip()
+        if persisted_run_id:
             execution_args["_runtime_general_run_id"] = str(
-                getattr(dispatch_ctx, "run_id", "") or ""
+                persisted_run_id
             )
         payload = execute(execution_args)
         if payload.get("contract_version") == _V2_CONTRACT_VERSION:
@@ -856,8 +621,8 @@ def build_search_skill_kb_runtime_tool(
 
     return ToolBuilder(
         schema=SEARCH_SKILL_KB_SCHEMA,
-        build_executor=lambda _run_ctx, dispatch_ctx: (
-            lambda args: _dispatch(args, dispatch_ctx)
+        build_executor=lambda run_ctx, dispatch_ctx: (
+            lambda args: _dispatch(args, dispatch_ctx, run_ctx)
         ),
         redact_result=redact_search_skill_kb_trace_payload,
         display_projection=(
@@ -952,6 +717,7 @@ def build_search_skill_kb_payload_executor(
     dual_layer_scope: dict[str, list[str]] | None = None,
     answer_question: str | None = None,
     receipt_minter: Callable[[dict[str, Any]], str | None] | None = None,
+    actor_user_id: str = "",
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """Build the `search_skill_kb` payload executor.
 
@@ -962,13 +728,20 @@ def build_search_skill_kb_payload_executor(
     """
     def _execute(args: dict[str, Any]) -> dict[str, Any]:
         from app.core.config import get_settings as _gs
-        from app.retrieval.pg_qdrant_stack import search_kb_hybrid, search_kb_linearrag_with_meta
-        from app.services.linearrag_mode import get_linearrag_general_mode
+        from app.services.document_retrieval_gateway import AuthorizationContext
 
         query = str(args.get("query", "")).strip()
         if not query:
             return {"results": [], "total": 0}
         top_k = max(1, min(int(args.get("top_k", 5)), 20))
+        persisted_run_id = str(args.get("_runtime_general_run_id") or "").strip()
+        if not persisted_run_id or not str(actor_user_id or "").strip():
+            return {"error": "检索失败: persisted_skill_run_identity_required"}
+        authorization_context = AuthorizationContext(
+            kind="skill_run",
+            actor_user_id=str(actor_user_id).strip(),
+            persisted_run_id=persisted_run_id,
+        )
         try:
             if dual_layer_scope is not None:
                 from app.services.document_dual_layer_rag_service import run_dual_layer_rag
@@ -981,17 +754,53 @@ def build_search_skill_kb_payload_executor(
                     "feature_default_agent_kb_grounding_v2",
                     False,
                 ):
+                    from app.services.document_retrieval_gateway import (
+                        RequestedScope,
+                        authorize_document_source_index_runs,
+                    )
                     from app.services.document_source_retrieval_service import (
                         ensure_document_source_indexes,
                     )
 
-                    ensure_document_source_indexes(
-                        list(
-                            dual_layer_scope.get(
+                    requested_source_run_ids = list(
+                        dict.fromkeys(
+                            str(value or "").strip()
+                            for value in dual_layer_scope.get(
                                 "document_source_run_ids"
                             ) or []
+                            if str(value or "").strip()
                         )
                     )
+                    if requested_source_run_ids:
+                        requested_doc_ids = tuple(
+                            dict.fromkeys(
+                                str(value or "").strip()
+                                for value in [
+                                    *(dual_layer_scope.get(
+                                        "ordinary_kb_doc_ids"
+                                    ) or []),
+                                    *(dual_layer_scope.get(
+                                        "distilled_kb_doc_ids"
+                                    ) or []),
+                                ]
+                                if str(value or "").strip()
+                            )
+                        )
+                        authorized_source_run_ids = (
+                            authorize_document_source_index_runs(
+                                conn,
+                                authorization_context=authorization_context,
+                                requested_scope=RequestedScope(
+                                    requested_doc_ids=requested_doc_ids,
+                                    document_source_run_ids=tuple(
+                                        requested_source_run_ids
+                                    ),
+                                ),
+                            )
+                        )
+                        ensure_document_source_indexes(
+                            list(authorized_source_run_ids)
+                        )
 
                 outcome = run_dual_layer_rag(
                     conn,
@@ -1002,12 +811,15 @@ def build_search_skill_kb_payload_executor(
                     general_run_id=str(
                         args.get("_runtime_general_run_id") or ""
                     ).strip() or None,
+                    authorization_context=authorization_context,
                 )
                 if outcome.get("contract_version") == _V2_CONTRACT_VERSION:
                     # v2 is a terminal, evidence-token contract with its own
                     # host validation; it is deliberately left untouched here.
                     return outcome
-                returned_candidates = (outcome.get("selected_candidates") or [])[:top_k]
+                returned_candidates = (outcome.get("selected_candidates") or [])[
+                    : min(top_k, _MAX_MODEL_VISIBLE_EVIDENCE)
+                ]
                 results = [
                     {
                         "evidence_tier": candidate.get("evidence_tier"),
@@ -1042,60 +854,28 @@ def build_search_skill_kb_payload_executor(
                     "retrieval_mode": outcome.get("retrieval_mode"),
                     "reranker_applied": bool(outcome.get("reranker_applied")),
                 }
-            s = _gs()
-            general_mode = get_linearrag_general_mode([skill_id], "selected_skills")
-            lr_meta = None
-            if s.feature_linearrag and general_mode in ("live", "shadow"):
-                hits, lr_meta = search_kb_linearrag_with_meta(
-                    query=query,
-                    doc_ids=bound_doc_ids,
-                    top_k=top_k,
-                    domain="general",
-                    mode=general_mode,
-                    conn=conn,
-                )
-            else:
-                hits = search_kb_hybrid(
-                    query=query,
-                    doc_ids=bound_doc_ids,
-                    top_k=top_k,
-                    conn=conn,
-                )
-            table_inventory_hits = _table_inventory_rescue(
+            from app.services.document_retrieval_gateway import (
+                RequestedScope,
+                search as search_documents,
+            )
+
+            bundle = search_documents(
                 conn,
                 query=query,
-                bound_doc_ids=bound_doc_ids,
-                top_k=top_k,
+                authorization_context=authorization_context,
+                requested_scope=RequestedScope(
+                    requested_doc_ids=tuple(str(value) for value in bound_doc_ids),
+                ),
+                candidate_budget=min(max(1, int(top_k)), 36),
+                context_token_budget=0,
             )
-            rescue_hits = _grounded_lexical_rescue(
-                conn,
-                query=query,
-                bound_doc_ids=bound_doc_ids,
-                top_k=top_k,
-            )
-            prioritized_hits = [*table_inventory_hits, *rescue_hits]
-            if prioritized_hits:
-                seen: set[str] = set()
-                deduped_prioritized_hits: list[dict[str, Any]] = []
-                for hit in prioritized_hits:
-                    chunk_id = str(hit.get("chunk_id") or "")
-                    if not chunk_id or chunk_id in seen:
-                        continue
-                    seen.add(chunk_id)
-                    deduped_prioritized_hits.append(hit)
-                hits = [
-                    *deduped_prioritized_hits,
-                    *[
-                        hit
-                        for hit in hits
-                        if str(hit.get("chunk_id") or "") not in seen
-                    ],
-                ][:top_k]
-            if lr_meta and lr_meta.get("linearrag_general_shadow"):
-                linearrag_trace.append({
-                    "query": query[:200],
-                    **lr_meta["linearrag_general_shadow"],
-                })
+            # Retrieval may use the caller's larger recall budget, but the
+            # tool payload is model-facing and must stay within the frozen
+            # evidence budget.  Slice the raw hits before rendering, receipt
+            # minting, and evidence-token minting so discarded candidates can
+            # never become model-visible evidence by a downstream side path.
+            model_visible_limit = min(top_k, _MAX_MODEL_VISIBLE_EVIDENCE)
+            hits = list(bundle.candidates)[:model_visible_limit]
 
             results = [
                 {
@@ -1103,7 +883,7 @@ def build_search_skill_kb_payload_executor(
                     "page_no": hit.get("page_no"),
                     "content": (hit.get("text") or hit.get("chunk_text") or "")[:500],
                     "score": round(float(hit.get("retrieval_score", 0.0)), 4),
-                    "retrieval_mode": hit.get("_retrieval_mode"),
+                    "retrieval_mode": (bundle.trace.get("provider") or {}).get("provider"),
                     "source_chunk_id": hit.get("source_chunk_id") or hit.get("chunk_id"),
                     "ref_id": hit.get("ref_id"),
                     "version_id": hit.get("version_id"),
@@ -1118,9 +898,14 @@ def build_search_skill_kb_payload_executor(
             ]
             if receipt_minter is not None:
                 _attach_source_receipts(receipt_minter, hits, results)
-            modes = {str(item.get("retrieval_mode") or "") for item in results}
-            retrieval_mode = "hybrid" if modes == {"hybrid"} else "lexical_only"
-            return {"results": results, "total": len(results), "retrieval_mode": retrieval_mode}
+            return {
+                "results": results,
+                "total": len(results),
+                "retrieval_mode": (bundle.trace.get("provider") or {}).get("provider"),
+                "retrieval_trace": bundle.trace,
+                "retrieval_receipt": bundle.receipt,
+                "limitations": list(bundle.limitations),
+            }
         except Exception as exc:  # noqa: BLE001
             return {"error": f"检索失败: {exc}"}
 

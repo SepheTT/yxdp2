@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.services import document_targeted_derivation_service as targeted
@@ -254,19 +255,21 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                         structure,
                     ),
                 ),
-                patch.object(
-                    targeted,
-                    "search_document_source_hybrid",
-                    return_value=(
-                        [
+                patch(
+                    "app.services.document_retrieval_gateway.search",
+                    return_value=SimpleNamespace(
+                        candidates=(
                             {
                                 "chunk_id": "chunk-a",
                                 "paragraph_id": "block:page-block-a:window:1",
                                 "text": "推荐章节命中内容",
                                 "score": 1.0,
-                            }
-                        ],
-                        {"retrieval_mode": "hybrid"},
+                            },
+                        ),
+                        trace={
+                            "retrieval_contract_version": "document_retrieval_gateway/v3",
+                            "authorization_scope_hash": "sha256:test",
+                        },
                     ),
                 ),
                 patch.object(
@@ -290,6 +293,7 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                     object(),
                     document_id="doc-1",
                     objective_text="提取妊娠期推荐",
+                    actor_user_id="admin-1",
                 )
 
             self.assertEqual(["node-a"], result["suggested_structure_node_ids"])
@@ -308,8 +312,97 @@ class DocumentTargetedDerivationServiceTest(unittest.TestCase):
                     object(),
                     document_id="doc-1",
                     objective_text=" ",
+                    actor_user_id="admin-1",
                 )
         resolver.assert_not_called()
+
+    def test_preview_requires_persisted_actor_identity(self) -> None:
+        with self.assertRaisesRegex(
+            ValueError, "document_retrieval_authorization_required"
+        ):
+            targeted.preview_targeted_scope(
+                object(),
+                document_id="doc-1",
+                objective_text="提取妊娠期推荐",
+                actor_user_id="",
+            )
+
+    def test_full_document_preview_uses_exact_structure_scan_not_top_k(self) -> None:
+        source = {
+            "source_run_id": "source-1",
+            "parse_run_id": "parse-1",
+            "source_document_id": "kb-doc-1",
+            "document_ir_hash": "sha256:ir",
+        }
+        structure = {
+            "nodes": [
+                {
+                    "structure_node_id": "node-1",
+                    "label": "第一章",
+                    "role": "section",
+                    "page_numbers": [1],
+                    "structural_block_ids": ["block-1"],
+                    "eligible_for_distillation": True,
+                }
+            ]
+        }
+        packet = {
+            "blocks": [
+                {"block_id": "block-1", "parent_page_block_id": "page-block-1"}
+            ]
+        }
+        with patch.object(
+            targeted, "resolve_current_source_run", return_value=source
+        ), patch.object(
+            targeted,
+            "_source_artifacts",
+            return_value=(Path("/tmp/source-1"), {}, packet, structure),
+        ), patch.object(
+            targeted, "_table_statuses", return_value={}
+        ), patch.object(
+            targeted.scope_engine,
+            "build_scope_contract",
+            return_value={"scope_hash": "sha256:scope"},
+        ), patch.object(
+            targeted.scope_engine,
+            "build_structure_units",
+            return_value=[{"unit_id": "unit-1", "structure_node_id": "node-1"}],
+        ), patch.object(
+            targeted,
+            "fetch_one",
+            side_effect=[
+                {
+                    "source_document_id": "kb-doc-1",
+                    "parse_run_id": "parse-1",
+                    "projection_id": "projection-1",
+                    "document_ir_hash": "sha256:ir",
+                    "structure_annotation_id": "annotation-1",
+                    "annotation_hash": "sha256:annotation",
+                },
+                None,
+            ],
+        ), patch(
+            "app.services.document_retrieval_gateway.search"
+        ) as gateway_search:
+            result = targeted.preview_targeted_scope(
+                object(),
+                document_id="doc-1",
+                objective_text="提取全文全部章节",
+                actor_user_id="admin-1",
+            )
+
+        gateway_search.assert_not_called()
+        self.assertEqual(result["suggested_structure_node_ids"], ["node-1"])
+        receipt = result["retrieval"]["coverage_receipt"]
+        self.assertTrue(receipt["complete"])
+        self.assertEqual(
+            receipt["contract_version"], "document_structural_completeness/v1"
+        )
+        self.assertEqual(receipt["projection_id"], "projection-1")
+        self.assertEqual(receipt["expected_unit_ids"], ["node-1"])
+        self.assertEqual(receipt["returned_unit_ids"], ["node-1"])
+        self.assertIn("node-1", receipt["unit_hashes"])
+        self.assertEqual(result["scope_resolution_status"], "complete")
 
     def test_create_fails_before_artifact_creation_on_source_anchor_drift(self) -> None:
         """The source anchor is the only creation baseline that may refuse.

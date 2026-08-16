@@ -48,6 +48,38 @@ def _mint(registry: HostReceiptRegistry, *, name: str, page: int, document_id: s
 
 
 class ChatVisibleCitationAuditTest(unittest.TestCase):
+    def test_lifecycle_receipt_is_citable_without_a_canonical_pair(self):
+        registry = _registry()
+        registry.record_access(channel="search_kb", status="success")
+        receipt = registry.mint(
+            document_id="doc-approved",
+            document_name="审核知识.pdf",
+            usage=USAGE_CITATION,
+            runtime_owner=RUNTIME_OWNER_CHAT,
+            locator_kind=LOCATOR_KIND_PAGE,
+            page_no=8,
+            excerpt="审核依据",
+            exact_evidence_scope={
+                "doc_id": "doc-approved",
+                "lifecycle_identity": "version-1",
+                "lifecycle_hash": "sha256:approved",
+                "retrieval_tier": "approved_derived",
+            },
+        )
+
+        result = audit_chat_visible_citations(
+            "来源：《审核知识.pdf》第 8 页", registry
+        )
+
+        self.assertEqual(result.knowledge_grounding["status"], STATUS_USED)
+        source = result.knowledge_grounding["sources"][0]
+        self.assertEqual(source["source_ref"], receipt.source_ref)
+        self.assertEqual(source["retrieval_tier"], "approved_derived")
+        self.assertEqual(source["lifecycle_identity"], "version-1")
+        self.assertEqual(source["lifecycle_hash"], "sha256:approved")
+        self.assertIsNone(source["parse_run_id"])
+        self.assertIsNone(source["projection_id"])
+
     def test_verified_citation_survives_and_becomes_a_receipt_source(self):
         registry = _registry()
         registry.record_access(channel="search_kb", status="success")

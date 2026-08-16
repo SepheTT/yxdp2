@@ -3993,7 +3993,14 @@ async def _handle_document_grounded_turn(
                 yield format_text_delta("文档上下文已变化，已阻止本次回答。")
                 yield format_finish(finish_reason="error")
                 return
-            result = build_document_grounded_answer(conn, context, user_message, run_dir)
+            result = build_document_grounded_answer(
+                conn,
+                context,
+                user_message,
+                run_dir,
+                actor_user_id=user_id,
+                session_id=session_id,
+            )
             assistant = append_message(
                 conn,
                 session_id,
@@ -4042,7 +4049,13 @@ async def _handle_multi_document_grounded_turn(
                 yield format_text_delta("所选文档上下文已变化，已阻止本次回答。")
                 yield format_finish(finish_reason="error")
                 return
-            result = build_multi_document_grounded_answer(conn, context, user_message)
+            result = build_multi_document_grounded_answer(
+                conn,
+                context,
+                user_message,
+                actor_user_id=user_id,
+                session_id=session_id,
+            )
             assistant = append_message(
                 conn,
                 session_id,

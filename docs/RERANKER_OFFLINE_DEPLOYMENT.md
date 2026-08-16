@@ -16,8 +16,9 @@
 
 1. 从 `backend/pyproject.toml` 安装 `FlagEmbedding==1.4.0`。
 2. 下载 `BAAI/bge-reranker-v2-m3` 到 `/opt/medai/models/bge-reranker-v2-m3`。
-3. 在 `medai-backend` 和 `medai-worker` 镜像内运行
-   `python -m app.cli.reranker_check --load-model` 校验 worker 可真实加载模型。
+3. 在统一的 `medai-backend` runtime 镜像内运行
+   `python -m app.cli.reranker_check --load-model`；`medai-worker` 及其他 worker
+   服务只是该镜像的别名，启动命令由 Compose 覆盖。
 
 生成的 `releases/medai-release-<sha>.tar.gz` 包含镜像层，因此生产机不需要
 `pip install`，也不需要访问 HuggingFace。

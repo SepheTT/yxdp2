@@ -54,6 +54,12 @@ _HIT = {
     "chunk_id": "chunk-7",
     "page_no": 12,
     "text": "长期使用需评估获益风险。",
+    "exact_evidence_scope": {
+        "doc_id": "doc-ppi",
+        "active_parse_run_id": "parse-ppi",
+        "active_projection_id": "projection-ppi",
+        "retrieval_tier": "canonical",
+    },
 }
 
 
@@ -294,6 +300,36 @@ class InvalidCitationIsNeverObservableTest(_GroundingStreamHarness):
 
 
 class VerifiedCitationTest(_GroundingStreamHarness):
+    def test_lifecycle_receipt_switches_to_buffered_audit_and_persists_typed_scope(self):
+        lifecycle_hit = {
+            "doc_id": "doc-seed",
+            "doc_title": "内置规则.pdf",
+            "chunk_id": "chunk-seed",
+            "page_no": 6,
+            "text": "内置规则依据。",
+            "exact_evidence_scope": {
+                "doc_id": "doc-seed",
+                "lifecycle_identity": "revision-1",
+                "lifecycle_hash": "sha256:seed",
+                "retrieval_tier": "seed",
+            },
+        }
+        self.set_kb_executor(hits=(lifecycle_hit,))
+        self.set_rounds(
+            [[_kb_call()], _text_events("依据规则。", "来源：《内置规则.pdf》第 6 页")]
+        )
+
+        self.run_turn()
+
+        self.assertEqual(self.text_deltas(), ["依据规则。来源：《内置规则.pdf》第 6 页"])
+        grounding = self.grounding_parts()[0]["knowledge_grounding"]
+        source = grounding["sources"][0]
+        self.assertEqual(source["retrieval_tier"], "seed")
+        self.assertEqual(source["lifecycle_identity"], "revision-1")
+        self.assertEqual(source["lifecycle_hash"], "sha256:seed")
+        self.assertIsNone(source["parse_run_id"])
+        self.assertIsNone(source["projection_id"])
+
     def test_one_post_persist_delta_and_one_message_bound_grounding_part(self):
         self.set_kb_executor()
         self.set_rounds(

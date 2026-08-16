@@ -1530,7 +1530,11 @@ def reconcile_content_deployment(
     )
     failed: ContentReleaseError | None = None
     pending = False
-    from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+    from app.services.document_retrieval_gateway import (
+        AuthorizationContext,
+        RequestedScope,
+        search as search_documents,
+    )
 
     for item in _items(conn, deployment_id):
         if item["family"] not in {"uploaded_knowledge", "distilled_knowledge"}:
@@ -1558,7 +1562,22 @@ def reconcile_content_deployment(
         probe = refs.get("retrieval_probe") if isinstance(refs.get("retrieval_probe"), dict) else {}
         query = str(probe.get("query") or item["asset_key"]).strip()
         try:
-            hits = search_kb_hybrid(query=query, doc_ids=[str(doc["doc_id"])], top_k=5, conn=conn)
+            bundle = search_documents(
+                conn,
+                query=query,
+                authorization_context=AuthorizationContext(
+                    kind="content_validation",
+                    deployment_id=deployment_id,
+                    generation=generation,
+                    owner_token=effective_owner,
+                ),
+                requested_scope=RequestedScope(
+                    requested_doc_ids=(str(doc["doc_id"]),),
+                ),
+                candidate_budget=5,
+                context_token_budget=0,
+            )
+            hits = list(bundle.candidates)
         except Exception as exc:
             failed = ContentReleaseError("content_kb_probe_failed", category="retryable", detail=str(exc))
             break
@@ -1572,6 +1591,9 @@ def reconcile_content_deployment(
             "active_parse_run_id": doc.get("active_parse_run_id"),
             "availability_state": doc.get("availability_state"),
             "hit_count": len(hits),
+            "retrieval_contract_version": bundle.trace.get("retrieval_contract_version"),
+            "authorization_scope_hash": bundle.trace.get("authorization_scope_hash"),
+            "retrieval_receipt": bundle.receipt,
             "validated_at": utc_now_iso(),
         }
         conn.execute(

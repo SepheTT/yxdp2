@@ -22,14 +22,12 @@ from app.core.storage import FileResolverError, require_local_path
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir
 from app.services.document_parse_orchestrator_service import load_document_table_preview
 from app.services.document_structure_contract import GRAPH_REVIEWABLE_STATUSES, graph_qa_eligible
+from app.services.document_version_scope_service import active_version_predicate
 
 
 MAX_CONTENT_LIMIT = 100
 CONTENT_KINDS = frozenset({"all", "text", "table", "figure"})
-_ACTIVE_CHUNK_VERSION = (
-    "kc.parse_run_id IS NOT DISTINCT FROM "
-    "(SELECT kd.active_parse_run_id FROM kb_documents kd WHERE kd.doc_id = kc.doc_id)"
-)
+_ACTIVE_CHUNK_VERSION = active_version_predicate(alias="kc")
 
 
 class ParsedContentError(ValueError):

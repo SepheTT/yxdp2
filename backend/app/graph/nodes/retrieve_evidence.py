@@ -11,16 +11,18 @@ from app.graph.state import GraphState
 from app.graph.id_utils import ensure_finding_id
 from app.llm.integration import llm_rerank_evidence
 from app.retrieval.pg_qdrant_stack import (
-    choose_retrieval_path,
     index_case_chunks,
     search_case_hybrid,
-    search_kb_hybrid,
-    search_kb_linearrag_with_meta,
 )
 from app.retrieval.reranker import rerank as cross_encoder_rerank
 from app.graph.domain_profile import DomainProfile
 from app.services.kb_service import check_kb_readiness, list_bound_doc_ids_for_skills
-from app.services.library_access_service import resolve_readable_doc_ids
+from app.services.document_retrieval_gateway import (
+    AuthorizationContext,
+    DocumentRetrievalGatewayError,
+    RequestedScope,
+    search as search_documents,
+)
 
 _SEED_PPI_REFERENCE_DOC_ID = "seed-ppi-prescription-review-reference-kb"
 logger = logging.getLogger(__name__)
@@ -795,23 +797,12 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
     case_chunks = state.get("chunks", [])
     skill_ids = state.get("skill_ids_used", [])
     trace: list[dict] = []
-    retrieval_path = choose_retrieval_path()
+    retrieval_path = "document_retrieval_gateway"
     runtime_options = state.get("runtime_options") or {}
     skill_run_context = runtime_options.get("skill_run_context") or {}
     use_skill_run_mock_fast_path = bool(getattr(settings, "llm_mock_mode", False)) and (
         str(skill_run_context.get("source") or "").strip() in {"skill_runs", "sandbox"}
     )
-
-    if retrieval_path == "blocked":
-        state.setdefault("errors", []).append(
-            {
-                "node": "retrieve_evidence",
-                "message": "RETRIEVAL_STACK=pg_qdrant but external stack unavailable under strict mode",
-            }
-        )
-        state.setdefault("flags", {})["blocked"] = True
-        state["retrieval_trace"] = []
-        return state
 
     # === Run-level KB readiness pre-flight (P0-1) ===
     kb_check = check_kb_readiness(conn, skill_ids)
@@ -833,31 +824,35 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             return state
     # === End pre-flight ===
 
-    # PR5: resolve user-readable doc set for visibility gating
-    user_id = state.get("user_id", "system")
-    # Prefer pre-computed set from runtime_options (injected by review_service)
-    accessible = state.get("runtime_options", {}).get("_accessible_kb_doc_ids")
-    if accessible is not None:
-        readable_set = set(accessible)
-    else:
-        readable_set = set(resolve_readable_doc_ids(conn, user_id=user_id))
+    user_id = str(state.get("user_id") or runtime_options.get("_user_id") or "").strip()
+    persisted_run_id = str(state.get("run_id") or "").strip()
+    if not user_id or not persisted_run_id:
+        state.setdefault("errors", []).append({
+            "node": "retrieve_evidence",
+            "message": "persisted_review_identity_required",
+        })
+        state.setdefault("flags", {})["blocked"] = True
+        state["retrieval_trace"] = []
+        return state
+    authorization_context = AuthorizationContext(
+        kind="review_run",
+        actor_user_id=user_id,
+        persisted_run_id=persisted_run_id,
+    )
 
-    runtime_reference_doc_ids = [
-        doc_id for doc_id in _runtime_reference_doc_ids(state)
-        if doc_id in readable_set
-    ]
+    runtime_reference_doc_ids = _runtime_reference_doc_ids(state)
 
     # Cache bound doc IDs once per run; intersect with readable set.
     _raw_bound = list_bound_doc_ids_for_skills(
         conn, skill_ids, include_all_bound=False, require_searchable=True,
     )
-    selected_bound_doc_ids = [d for d in _raw_bound if d in readable_set]
+    selected_bound_doc_ids = _dedupe_doc_ids(_raw_bound)
     fallback_bound_doc_ids: list[str] = []
     if not selected_bound_doc_ids:
         _raw_fallback = list_bound_doc_ids_for_skills(
             conn, skill_ids, include_all_bound=True, require_searchable=True,
         )
-        fallback_bound_doc_ids = [d for d in _raw_fallback if d in readable_set]
+        fallback_bound_doc_ids = _dedupe_doc_ids(_raw_fallback)
 
     findings = state.get("findings", []) or []
     rule_refs_by_index: dict[int, list[str]] = {
@@ -871,12 +866,20 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
     rule_ref_doc_ids_by_ref = _fetch_rule_ref_doc_ids_by_ref(
         conn,
         all_rule_refs,
-        readable_set=readable_set,
+        readable_set=set(
+            _dedupe_doc_ids(
+                [
+                    *runtime_reference_doc_ids,
+                    *selected_bound_doc_ids,
+                    *fallback_bound_doc_ids,
+                ]
+            )
+        ),
     )
 
     _close_chart_qc_retrieve_transaction(state, conn, reason="metadata prefetch")
 
-    if retrieval_path == "pg_qdrant" and not use_skill_run_mock_fast_path:
+    if not use_skill_run_mock_fast_path:
         index_case_chunks(
             case_id=str(state.get("case_id") or ""),
             case_version=state.get("case_version"),
@@ -1123,16 +1126,29 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         _linearrag_used = False
         _linearrag_fallback_reason = None
         _linearrag_general_shadow = None
-        if get_settings().feature_linearrag and f_kb_doc_ids:
-            f_kb_hits, _lr_meta = search_kb_linearrag_with_meta(
-                query=query, doc_ids=f_kb_doc_ids, top_k=40,
-                domain="medical", mode="live", conn=conn,
+        gateway_trace: dict[str, Any] = {}
+        gateway_receipt: dict[str, Any] = {}
+        gateway_parent_contexts: list[dict[str, Any]] = []
+        if f_kb_doc_ids:
+            bundle = search_documents(
+                conn,
+                query=query,
+                authorization_context=authorization_context,
+                requested_scope=RequestedScope(
+                    requested_doc_ids=tuple(f_kb_doc_ids),
+                ),
+                candidate_budget=36,
+                context_token_budget=800,
             )
-            _linearrag_used = True
-            _linearrag_fallback_reason = _lr_meta.get("fallback_reason")
-            _linearrag_general_shadow = _lr_meta.get("linearrag_general_shadow")
-        elif f_kb_doc_ids:
-            f_kb_hits = search_kb_hybrid(query=query, doc_ids=f_kb_doc_ids, top_k=40, conn=conn)
+            f_kb_hits = list(bundle.candidates)
+            gateway_trace = dict(bundle.trace)
+            gateway_receipt = dict(bundle.receipt)
+            gateway_parent_contexts = [dict(item) for item in bundle.parent_contexts]
+            provider = gateway_trace.get("provider") or {}
+            provider_name = str(provider.get("provider") or "")
+            _linearrag_used = "linearrag" in provider_name
+            _linearrag_fallback_reason = provider.get("fallback_reason")
+            _linearrag_general_shadow = provider.get("linearrag_general_shadow")
         else:
             f_kb_hits = []
         ranked_hits = _reweight_hits(_merge_case_and_kb_hits(f_case_hits, f_kb_hits), target_medication)[:28]
@@ -1164,6 +1180,16 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                     "source": item.get("_evidence_source") or item.get("source_scope") or "unknown",
                 }
                 for item in hits
+            ],
+            "parent_contexts": [
+                {
+                    "semantic_parent_id": item.get("semantic_parent_id"),
+                    "context_text": str(item.get("context_text") or "")[:1600],
+                    "hit_child_ids": list(item.get("hit_child_ids") or [])[:12],
+                    "context_is_evidence": False,
+                }
+                for item in gateway_parent_contexts[:4]
+                if str(item.get("context_text") or "").strip()
             ],
         }
         selected_hits, rerank_meta = _select_hits_with_rerank(
@@ -1263,6 +1289,9 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             "case_fallback_query": case_fallback_query if case_fallback_used else "",
             "linearrag_used": _linearrag_used,
             "linearrag_fallback_reason": _linearrag_fallback_reason,
+            "retrieval_contract_version": gateway_trace.get("retrieval_contract_version"),
+            "authorization_scope_hash": gateway_trace.get("authorization_scope_hash"),
+            "retrieval_receipt": gateway_receipt,
             **({"linearrag_general_shadow": _linearrag_general_shadow} if _linearrag_general_shadow else {}),
         }
         return finding, selected_hits, trace_entry
@@ -1286,6 +1315,12 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                     logging.getLogger(__name__).warning(
                         "retrieve_evidence failed for finding[%d]: %s", idx, exc
                     )
+                    if isinstance(exc, DocumentRetrievalGatewayError):
+                        state.setdefault("flags", {})["blocked"] = True
+                        state.setdefault("errors", []).append({
+                            "node": "retrieve_evidence",
+                            "message": str(exc),
+                        })
                     # Keep original finding and any engine-supplied evidence candidates.
                     original = findings[idx]
                     ensure_finding_id(original, index=idx + 1)

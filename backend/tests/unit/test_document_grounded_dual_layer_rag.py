@@ -8,6 +8,7 @@ from unittest.mock import patch
 from app.services.document_dual_layer_rag_service import (
     _default_answerability_v2_call,
     _grounding_aware_hybrid_order,
+    _normalize_hit,
     _v2_constrained_response_schema,
     assemble_fast_candidate_pool,
     assess_answerability,
@@ -16,6 +17,37 @@ from app.services.document_dual_layer_rag_service import (
     retrieve_dual_layer_candidates_v2,
     run_dual_layer_rag,
 )
+from app.services.document_retrieval_gateway import (
+    AuthorizationContext,
+    RetrievedContextBundle,
+)
+
+
+_AUTHORIZATION_CONTEXT = AuthorizationContext(
+    kind="user_chat",
+    actor_user_id="user-1",
+)
+
+
+def _retrieved_context_bundle(
+    candidates: list[dict],
+    *,
+    parent_contexts: tuple[dict, ...] = (),
+    limitations: tuple[str, ...] = (),
+    source_meta: dict | None = None,
+) -> RetrievedContextBundle:
+    return RetrievedContextBundle(
+        candidates=tuple(candidates),
+        parent_contexts=parent_contexts,
+        resolved_scope=None,
+        trace={
+            "retrieval_contract_version": "document_retrieval_gateway/v3",
+            "authorization_scope_hash": "sha256:test-scope",
+            "provider": {"document_source": source_meta or {}},
+        },
+        receipt={"contract_version": "document_retrieval_receipt/v1"},
+        limitations=limitations,
+    )
 
 
 def _rerank(query, documents, *, top_k, text_key, score_key):
@@ -24,16 +56,149 @@ def _rerank(query, documents, *, top_k, text_key, score_key):
 
 
 class DocumentGroundedDualLayerRagTests(unittest.TestCase):
+    def test_normalize_preserves_exact_gateway_candidate_identity(self) -> None:
+        scope = {
+            "doc_id": "doc-1",
+            "active_parse_run_id": "parse-1",
+            "active_projection_id": "projection-1",
+            "retrieval_tier": "canonical",
+        }
+        gateway_candidate = {
+            "chunk_id": "child-1",
+            "child_id": "child-1",
+            "doc_id": "doc-1",
+            # Exact-clause rows have no legacy run_id alias.
+            "parse_run_id": "parse-1",
+            "projection_id": "projection-1",
+            "retrieval_tier": "canonical",
+            "semantic_parent_id": "parent-1",
+            "child_order_in_parent": 0,
+            "source_unit_id": "unit-1",
+            "page_no": 10,
+            "paragraph_id": "paragraph-1",
+            "evidence_text_hash": "sha256:evidence",
+            "text": "6.3 共识意见：药物治疗是主要方法。",
+            "child_identity": {
+                "child_id": "child-1",
+                "semantic_parent_id": "parent-1",
+                "child_order_in_parent": 0,
+            },
+            "source_identity": {
+                "doc_id": "doc-1",
+                "source_unit_id": "unit-1",
+                "page_no": 10,
+                "paragraph_id": "paragraph-1",
+                "evidence_text_hash": "sha256:evidence",
+                "exact_evidence_scope": dict(scope),
+            },
+            "exact_evidence_scope": dict(scope),
+        }
+
+        normalized = _normalize_hit(gateway_candidate, tier="source_document")
+
+        self.assertIsNone(normalized["run_id"])
+        self.assertEqual(normalized["parse_run_id"], "parse-1")
+        self.assertEqual(normalized["projection_id"], "projection-1")
+        self.assertEqual(normalized["exact_evidence_scope"], scope)
+        self.assertEqual(
+            normalized["source_identity"]["exact_evidence_scope"], scope
+        )
+        self.assertEqual(
+            normalized["child_identity"], gateway_candidate["child_identity"]
+        )
+
+        drifted_scope = {**scope, "active_projection_id": "projection-2"}
+        drifted = _normalize_hit(
+            {
+                **gateway_candidate,
+                "projection_id": "projection-2",
+                "exact_evidence_scope": drifted_scope,
+                "source_identity": {
+                    **gateway_candidate["source_identity"],
+                    "exact_evidence_scope": drifted_scope,
+                },
+            },
+            tier="source_document",
+        )
+        self.assertNotEqual(normalized["candidate_id"], drifted["candidate_id"])
+
+    def test_v2_parent_context_is_context_only_and_not_public_retrieval_meta(self) -> None:
+        candidate = {
+            "candidate_id": "candidate-1",
+            "chunk_id": "child-1",
+            "source_chunk_id": "child-1",
+            "doc_id": "doc-1",
+            "evidence_tier": "source_document",
+            "text": "药物治疗是主要方法。",
+        }
+        parent = {
+            "semantic_parent_id": "parent-1",
+            "context_text": "章节标题和相邻上下文。",
+            "hit_child_ids": ["child-1"],
+            "context_is_evidence": False,
+        }
+        decision = {
+            "decision_status": "ok",
+            "answerability": "direct",
+            "resolved_claims": [{
+                "question_unit_id": "q1",
+                "text": "药物治疗是主要方法。",
+                "supports": [{
+                    "candidate_id": "candidate-1",
+                    "exact_quote": "药物治疗是主要方法。",
+                }],
+            }],
+            "unresolved_claims": [],
+            "clarifying_question": "",
+            "audit": {"duration_ms": 0},
+        }
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates_v2",
+            return_value=(
+                [candidate],
+                [candidate],
+                {
+                    "retrieval_mode": "hybrid",
+                    "_parent_contexts": [parent],
+                    "retrieval_deadline_exceeded": False,
+                },
+            ),
+        ), patch(
+            "app.services.document_dual_layer_rag_service.assess_answerability_v2",
+            return_value=(decision, {"llm_mode": "mock"}),
+        ) as assess:
+            result = run_dual_layer_rag(
+                object(),
+                question="主要方法是什么？",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                use_v2=True,
+                authorization_context=_AUTHORIZATION_CONTEXT,
+            )
+
+        self.assertEqual(
+            assess.call_args.kwargs["context_extra"]["parent_contexts"],
+            [parent],
+        )
+        self.assertNotIn("_parent_contexts", result["retrieval_meta"])
+        self.assertEqual(result["resolved_claims"][0]["supports"][0]["candidate_id"], "candidate-1")
+
     def test_prose_scope_excludes_raw_table_candidates_before_answerability(self) -> None:
         with patch(
-            "app.services.document_dual_layer_rag_service.search_kb_hybrid",
-            return_value=[
-                {"chunk_id": "prose", "paragraph_id": "p:1", "text": "正文证据"},
-                {"chunk_id": "table", "paragraph_id": "table:t1:row:1", "text": "表格行"},
-            ],
-        ), patch(
-            "app.services.document_dual_layer_rag_service.search_document_source_hybrid",
-            return_value=([], {"retrieval_mode": "lexical_only", "semantic_ready": False}),
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_retrieved_context_bundle([
+                {
+                    "chunk_id": "prose",
+                    "paragraph_id": "p:1",
+                    "retrieval_tier": "canonical",
+                    "text": "正文证据",
+                },
+                {
+                    "chunk_id": "table",
+                    "paragraph_id": "table:t1:row:1",
+                    "retrieval_tier": "canonical",
+                    "text": "表格行",
+                },
+            ]),
         ), patch(
             "app.services.document_dual_layer_rag_service._hydrate_approved_source_refs"
         ):
@@ -45,6 +210,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                     "exclude_raw_structural_candidates": True,
                 },
                 rerank_fn=_rerank,
+                authorization_context=_AUTHORIZATION_CONTEXT,
             )
 
         self.assertEqual(["prose"], [candidate["chunk_id"] for candidate in candidates])
@@ -129,18 +295,34 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             "app.services.document_dual_layer_rag_service.embed_texts_with_status",
             return_value=([vector], "remote_ok"),
         ) as embed, patch(
-            "app.services.document_dual_layer_rag_service.search_kb_hybrid",
-            side_effect=[
-                [{"chunk_id": "ordinary", "text": "普通证据"}],
-                [{"chunk_id": "approved", "text": "审核证据"}],
-            ],
-        ) as kb_search, patch(
-            "app.services.document_dual_layer_rag_service.search_document_source_hybrid",
-            return_value=(
-                [{"chunk_id": "source", "run_id": "run-1", "text": "原文证据"}],
-                {"retrieval_mode": "hybrid", "embedding_status": "remote_ok"},
-            ),
-        ) as source_search, patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_retrieved_context_bundle([
+                {
+                    "chunk_id": "ordinary",
+                    "retrieval_tier": "canonical",
+                    "text": "普通证据",
+                },
+                {
+                    "chunk_id": "approved",
+                    "retrieval_tier": "approved_derived",
+                    "text": "审核证据",
+                },
+                {
+                    "chunk_id": "source",
+                    "run_id": "run-1",
+                    "retrieval_tier": "document_source",
+                    "text": "原文证据",
+                },
+            ], parent_contexts=({
+                "semantic_parent_id": "parent-1",
+                "context_text": "相邻段落只作为上下文",
+                "hit_child_ids": ["ordinary"],
+                "context_is_evidence": False,
+            },), source_meta={
+                "retrieval_mode": "hybrid",
+                "embedding_status": "remote_ok",
+            }),
+        ) as gateway_search, patch(
             "app.services.document_dual_layer_rag_service._hydrate_approved_source_refs"
         ):
             _fast, full, meta = retrieve_dual_layer_candidates_v2(
@@ -151,20 +333,37 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                     "distilled_kb_doc_ids": ["approved-doc"],
                     "document_source_run_ids": ["run-1"],
                 },
+                authorization_context=_AUTHORIZATION_CONTEXT,
             )
 
         embed.assert_called_once()
         self.assertEqual(embed.call_args.kwargs["timeout"], 2.5)
         self.assertEqual(len(full), 3)
         self.assertTrue(meta["query_embedding_reused"])
-        self.assertEqual(kb_search.call_count, 2)
-        for call in kb_search.call_args_list:
-            self.assertIs(call.kwargs["query_vector"], vector)
-            self.assertTrue(call.kwargs["query_vector_is_authoritative"])
-        self.assertIs(source_search.call_args.kwargs["query_vector"], vector)
-        self.assertTrue(
-            source_search.call_args.kwargs["query_vector_is_authoritative"]
+        gateway_search.assert_called_once()
+        self.assertEqual(gateway_search.call_args.kwargs["query"], "查询")
+        self.assertIs(
+            gateway_search.call_args.kwargs["authorization_context"],
+            _AUTHORIZATION_CONTEXT,
         )
+        self.assertEqual(
+            gateway_search.call_args.kwargs["requested_scope"].requested_doc_ids,
+            ("ordinary-doc", "approved-doc"),
+        )
+        self.assertEqual(
+            gateway_search.call_args.kwargs["requested_scope"].document_source_run_ids,
+            ("run-1",),
+        )
+        self.assertIs(gateway_search.call_args.kwargs["query_vector"], vector)
+        self.assertEqual(
+            gateway_search.call_args.kwargs["query_embedding_status"],
+            "remote_ok",
+        )
+        self.assertTrue(gateway_search.call_args.kwargs["semantic_enabled"])
+        self.assertEqual(gateway_search.call_args.kwargs["candidate_budget"], 36)
+        self.assertEqual(gateway_search.call_args.kwargs["context_token_budget"], 3200)
+        self.assertEqual(meta["parent_context_count"], 1)
+        self.assertFalse(meta["_parent_contexts"][0]["context_is_evidence"])
 
     def test_v2_uses_original_user_question_as_primary_retrieval_query(self) -> None:
         from app.services.document_dual_layer_rag_service import run_dual_layer_rag_v2
@@ -419,18 +618,15 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         ), patch(
             "app.services.document_dual_layer_rag_service.embed_texts_with_status",
         ) as embed, patch(
-            "app.services.document_dual_layer_rag_service.search_kb_hybrid",
-            return_value=[],
-        ) as kb_search, patch(
-            "app.services.document_dual_layer_rag_service.search_document_source_hybrid",
-            return_value=(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_retrieved_context_bundle(
                 [],
-                {
+                source_meta={
                     "retrieval_mode": "lexical_only",
                     "embedding_status": "skipped_supplemental_lexical",
                 },
             ),
-        ) as source_search:
+        ) as gateway_search:
             _fast, _full, meta = retrieve_dual_layer_candidates_v2(
                 object(),
                 query="奥美拉唑 5%葡萄糖 配伍 溶媒",
@@ -439,11 +635,22 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                     "document_source_run_ids": ["run-1"],
                 },
                 semantic_enabled=False,
+                authorization_context=_AUTHORIZATION_CONTEXT,
             )
 
         embed.assert_not_called()
-        self.assertFalse(kb_search.call_args.kwargs["semantic_enabled"])
-        self.assertFalse(source_search.call_args.kwargs["semantic_enabled"])
+        gateway_search.assert_called_once()
+        self.assertIs(
+            gateway_search.call_args.kwargs["authorization_context"],
+            _AUTHORIZATION_CONTEXT,
+        )
+        self.assertFalse(gateway_search.call_args.kwargs["semantic_enabled"])
+        self.assertIsNone(gateway_search.call_args.kwargs["query_vector"])
+        self.assertEqual(
+            gateway_search.call_args.kwargs["query_embedding_status"],
+            "skipped_supplemental_lexical",
+        )
+        self.assertEqual(gateway_search.call_args.kwargs["candidate_budget"], 36)
         self.assertEqual(
             meta["query_embedding_status"],
             "skipped_supplemental_lexical",
@@ -468,15 +675,15 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             "app.services.document_dual_layer_rag_service.embed_texts_with_status",
             return_value=([[0.0] * 1024], "timeout"),
         ), patch(
-            "app.services.document_dual_layer_rag_service.search_kb_hybrid",
-            return_value=[],
-        ), patch(
-            "app.services.document_dual_layer_rag_service.search_document_source_hybrid",
-            return_value=(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_retrieved_context_bundle(
                 [],
-                {"retrieval_mode": "lexical_only", "embedding_status": "timeout"},
+                source_meta={
+                    "retrieval_mode": "lexical_only",
+                    "embedding_status": "timeout",
+                },
             ),
-        ), patch(
+        ) as gateway_search, patch(
             "app.services.document_dual_layer_rag_service._hydrate_approved_source_refs"
         ):
             _fast, _full, meta = retrieve_dual_layer_candidates_v2(
@@ -487,6 +694,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                     "distilled_kb_doc_ids": ["approved"],
                     "document_source_run_ids": ["run-1"],
                 },
+                authorization_context=_AUTHORIZATION_CONTEXT,
             )
 
         self.assertEqual(meta["retrieval_mode"], "lexical_only")
@@ -497,6 +705,11 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         )
         self.assertEqual(meta["query_embedding_timeout_ms"], 2500)
         self.assertEqual(meta["retrieval_deadline_ms"], 3500)
+        self.assertIsNone(gateway_search.call_args.kwargs["query_vector"])
+        self.assertEqual(
+            gateway_search.call_args.kwargs["query_embedding_status"],
+            "timeout",
+        )
 
     def test_v2_does_not_start_retrieval_adapters_after_deadline(self) -> None:
         from types import SimpleNamespace
@@ -519,10 +732,8 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             "app.services.document_dual_layer_rag_service.time.monotonic",
             side_effect=monotonic_values,
         ), patch(
-            "app.services.document_dual_layer_rag_service.search_kb_hybrid",
-        ) as kb_search, patch(
-            "app.services.document_dual_layer_rag_service.search_document_source_hybrid",
-        ) as source_search, patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+        ) as gateway_search, patch(
             "app.services.document_dual_layer_rag_service._hydrate_approved_source_refs"
         ):
             _fast, full, meta = retrieve_dual_layer_candidates_v2(
@@ -533,12 +744,12 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                     "distilled_kb_doc_ids": ["approved"],
                     "document_source_run_ids": ["run-1"],
                 },
+                authorization_context=_AUTHORIZATION_CONTEXT,
             )
 
         self.assertEqual(full, [])
         self.assertTrue(meta["retrieval_deadline_exceeded"])
-        kb_search.assert_not_called()
-        source_search.assert_not_called()
+        gateway_search.assert_not_called()
 
     def test_v2_pg_adapter_deadline_cancels_and_fails_closed(self) -> None:
         import threading
@@ -1418,17 +1629,32 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual("用户原始问题", captured["question"])
 
     def test_three_adapters_join_one_rerank_without_tier_bonus(self) -> None:
-        def kb_hits(*, doc_ids, **_kwargs):
-            if doc_ids == ["approved-doc"]:
-                return [{"chunk_id": "approved-1", "source_scope": "kb", "text": "年龄是心血管风险因素"}]
-            return [{"chunk_id": "ordinary-1", "source_scope": "kb", "text": "普通文献中的年龄范围"}]
-
         with patch(
-            "app.services.document_dual_layer_rag_service.search_kb_hybrid",
-            side_effect=kb_hits,
-        ), patch(
-            "app.services.document_dual_layer_rag_service.search_document_source_hybrid",
-            return_value=([{"chunk_id": "source-1", "source_scope": "document_source", "run_id": "run-1", "text": "儿童适用年龄为2岁及以上"}], {"retrieval_mode": "hybrid", "embedding_status": "remote_ok"}),
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_retrieved_context_bundle([
+                {
+                    "chunk_id": "ordinary-1",
+                    "source_scope": "kb",
+                    "retrieval_tier": "canonical",
+                    "text": "普通文献中的年龄范围",
+                },
+                {
+                    "chunk_id": "approved-1",
+                    "source_scope": "kb",
+                    "retrieval_tier": "approved_derived",
+                    "text": "年龄是心血管风险因素",
+                },
+                {
+                    "chunk_id": "source-1",
+                    "source_scope": "document_source",
+                    "run_id": "run-1",
+                    "retrieval_tier": "document_source",
+                    "text": "儿童适用年龄为2岁及以上",
+                },
+            ], source_meta={
+                "retrieval_mode": "hybrid",
+                "embedding_status": "remote_ok",
+            }),
         ), patch("app.services.document_dual_layer_rag_service._hydrate_approved_source_refs"):
             candidates, meta = retrieve_dual_layer_candidates(
                 object(),
@@ -1439,6 +1665,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                     "document_source_run_ids": ["run-1"],
                 },
                 rerank_fn=_rerank,
+                authorization_context=_AUTHORIZATION_CONTEXT,
             )
         self.assertEqual({row["chunk_id"] for row in candidates}, {"approved-1", "ordinary-1", "source-1"})
         self.assertTrue(meta["reranker_applied"])
@@ -1991,6 +2218,10 @@ class DocumentGroundedCardinalCoverageTests(unittest.TestCase):
             "app.services.document_dual_layer_rag_service."
             "retrieve_dual_layer_candidates_v2",
             return_value=(fast, fast + omitted, {"retrieval_mode": "lexical_only"}),
+        ), patch(
+            "app.services.document_dual_layer_rag_service."
+            "_v2_registry_model_requirement",
+            return_value=None,
         ):
             result = run_dual_layer_rag_v2(
                 object(),
@@ -2062,7 +2293,11 @@ class DocumentGroundedCardinalCoverageTests(unittest.TestCase):
                     "retrieval_deadline_exceeded": False,
                 },
             ),
-        ) as retrieve:
+        ) as retrieve, patch(
+            "app.services.document_dual_layer_rag_service."
+            "_v2_registry_model_requirement",
+            return_value=None,
+        ):
             result = run_dual_layer_rag_v2(
                 object(),
                 question=self.QUESTION,
@@ -2124,6 +2359,10 @@ class DocumentGroundedCardinalCoverageTests(unittest.TestCase):
                     "retrieval_deadline_exceeded": False,
                 },
             ),
+        ), patch(
+            "app.services.document_dual_layer_rag_service."
+            "_v2_registry_model_requirement",
+            return_value=None,
         ):
             result = run_dual_layer_rag_v2(
                 object(),
@@ -2177,6 +2416,10 @@ class DocumentGroundedCardinalCoverageTests(unittest.TestCase):
                     "retrieval_deadline_exceeded": True,
                 },
             ),
+        ), patch(
+            "app.services.document_dual_layer_rag_service."
+            "_v2_registry_model_requirement",
+            return_value=None,
         ):
             result = run_dual_layer_rag_v2(
                 object(),
@@ -2228,6 +2471,10 @@ class DocumentGroundedCardinalCoverageTests(unittest.TestCase):
             "app.services.document_dual_layer_rag_service."
             "retrieve_dual_layer_candidates_v2",
             return_value=(fast, fast + omitted, {"retrieval_mode": "lexical_only"}),
+        ), patch(
+            "app.services.document_dual_layer_rag_service."
+            "_v2_registry_model_requirement",
+            return_value=None,
         ):
             result = run_dual_layer_rag_v2(
                 object(),
@@ -2609,6 +2856,10 @@ class DocumentGroundedCandidatePoolTests(unittest.TestCase):
             "app.services.document_dual_layer_rag_service."
             "retrieve_dual_layer_candidates_v2",
             return_value=(candidates, candidates, {"retrieval_mode": "lexical_only"}),
+        ), patch(
+            "app.services.document_dual_layer_rag_service."
+            "_v2_registry_model_requirement",
+            return_value=None,
         ):
             result = run_dual_layer_rag_v2(
                 object(),
@@ -2679,6 +2930,10 @@ class DocumentGroundedCandidatePoolTests(unittest.TestCase):
             "app.services.document_dual_layer_rag_service."
             "retrieve_dual_layer_candidates_v2",
             return_value=(fast, fast + deep, {"retrieval_mode": "lexical_only"}),
+        ), patch(
+            "app.services.document_dual_layer_rag_service."
+            "_v2_registry_model_requirement",
+            return_value=None,
         ):
             result = run_dual_layer_rag_v2(
                 object(),

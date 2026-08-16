@@ -1065,7 +1065,13 @@ def document_set_entry_type(entry: dict[str, Any]) -> str:
     raise ValueError("document_set_context_invalid")
 
 
-def resolve_document_set_chat_context(conn: Any, document_ids: list[str]) -> dict[str, Any]:
+def resolve_document_set_chat_context(
+    conn: Any,
+    document_ids: list[str],
+    *,
+    user_id: str,
+    is_admin: bool = False,
+) -> dict[str, Any]:
     normalized = [str(value or "").strip() for value in document_ids]
     if not 1 <= len(normalized) <= 5 or any(not value for value in normalized):
         raise ValueError("distilled_document_set_size_invalid")
@@ -1076,6 +1082,22 @@ def resolve_document_set_chat_context(conn: Any, document_ids: list[str]) -> dic
         # Keep the inner context_type: a source-only document and a validated
         # distilled version need different pinned-identity validation.
         documents.append(dict(resolve_chat_context(conn, document_id)))
+    if not is_admin:
+        from app.services.library_access_service import resolve_readable_doc_ids
+
+        readable = set(
+            str(value)
+            for value in resolve_readable_doc_ids(conn, user_id=str(user_id), is_admin=False)
+        )
+        denied: list[str] = []
+        for entry in documents:
+            evidence_doc_id = str(
+                entry.get("kb_doc_id") or entry.get("source_document_id") or ""
+            ).strip()
+            if not evidence_doc_id or evidence_doc_id not in readable:
+                denied.append(str(entry.get("document_id") or ""))
+        if denied:
+            raise ValueError("document_set_not_readable")
     return {
         "context_type": "distilled_document_set_qa",
         "documents": documents,

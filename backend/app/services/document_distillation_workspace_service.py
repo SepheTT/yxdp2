@@ -692,9 +692,12 @@ def _workspace_snapshot(
 
     documents = fetch_all(
         conn,
-        """SELECT d.document_id,d.title,d.source_authority,d.current_version_id,
+        """SELECT d.document_id,d.title,d.source_authority,
+                  v.version_id AS current_version_id,
                   d.source_document_id,d.created_at,d.updated_at,k.active_parse_run_id
              FROM distilled_documents d
+             LEFT JOIN distilled_document_versions v
+               ON v.document_id=d.document_id AND v.lifecycle_status='current'
              LEFT JOIN kb_documents k ON k.doc_id=d.source_document_id
             WHERE d.status='active'
             ORDER BY d.updated_at DESC,d.document_id""",

@@ -39,9 +39,21 @@ def _tokenize(text: str) -> list[str]:
     return latin + cjk_chars + cjk_bigrams
 
 
-def _embed(text: str) -> list[float]:
+def _embed(text: str, *, timeout: float | None = None) -> list[float]:
     """Generate embedding via Qwen3-Embedding (or hash fallback)."""
-    return embed_single(text)
+    if timeout is None:
+        return embed_single(text)
+    vectors = embed_texts([text], timeout=timeout)
+    return vectors[0] if vectors else []
+
+
+def _remaining_embedding_timeout(
+    deadline_monotonic: float | None,
+) -> float | None:
+    if deadline_monotonic is None:
+        return None
+    remaining = float(deadline_monotonic) - time.monotonic()
+    return remaining if remaining > 0 else 0.0
 
 
 def _cosine(a: list[float], b: list[float]) -> float:
@@ -58,7 +70,7 @@ def _local_search(chunks: list[dict], query: str, limit: int) -> list[dict]:
     query_vec = _embed(query)
     scored: list[dict] = []
     for item in chunks:
-        score = _cosine(query_vec, _embed(item.get("text", "")))
+        score = _cosine(query_vec, _embed(item.get("search_text") or item.get("text", "")))
         enriched = dict(item)
         enriched["_semantic_score"] = float(score)
         scored.append(enriched)
@@ -176,7 +188,12 @@ def _distilled_point_payload(chunk: dict[str, Any], identity: str) -> dict[str, 
         "item_id": chunk.get("item_id"),
         "source_chunk_id": chunk.get("source_chunk_id"),
         "quote_hash": chunk.get("quote_hash"),
-        "text": str(chunk.get("text") or "")[:1200],
+        "retrieval_tier": str(chunk.get("retrieval_tier") or "approved_derived"),
+        "lifecycle_identity": chunk.get("lifecycle_identity"),
+        "lifecycle_hash": chunk.get("lifecycle_hash"),
+        "evidence_text_hash": chunk.get("evidence_text_hash") or chunk.get("text_hash"),
+        "search_text_hash": chunk.get("search_text_hash"),
+        "text": str(chunk.get("evidence_text") or chunk.get("text") or "")[:1200],
     }
 
 
@@ -195,7 +212,7 @@ def _document_source_point_payload(chunk: dict[str, Any], identity: str) -> dict
         "is_searchable": True,
         "projection_kind": DOCUMENT_SOURCE_PROJECTION_KIND,
         "embedding_identity": identity,
-        "text": str(chunk.get("text") or "")[:1200],
+        "text": str(chunk.get("evidence_text") or chunk.get("text") or "")[:1200],
     }
 
 
@@ -249,7 +266,7 @@ def _upsert_qdrant_points(
         window = rows[idx : idx + batch_size]
 
         # Batch embed all texts in this window at once
-        texts = [str(chunk.get("text") or "") for _, chunk in window]
+        texts = [str(chunk.get("search_text") or chunk.get("text") or "") for _, chunk in window]
         vectors = embed_texts(texts)
         if len(vectors) != len(window):
             # Fallback: embed individually if batch result size mismatches
@@ -274,8 +291,23 @@ def _upsert_qdrant_points(
                 # D10: the hash is over the builder's full text; `text` below is
                 # truncated for transport, so consistency gates compare hashes.
                 "text_hash": chunk.get("text_hash"),
+                "projection_id": chunk.get("projection_id"),
+                "structure_annotation_id": chunk.get("structure_annotation_id"),
+                "source_unit_id": chunk.get("source_unit_id"),
+                "semantic_parent_id": chunk.get("semantic_parent_id"),
+                "child_order_in_parent": chunk.get("child_order_in_parent"),
+                "window_index": chunk.get("window_index"),
+                "window_count": chunk.get("window_count"),
+                "evidence_text_hash": chunk.get("evidence_text_hash") or chunk.get("text_hash"),
+                "search_text_hash": chunk.get("search_text_hash"),
+                "section_path_json": chunk.get("section_path_json"),
+                "structure_source_kind": chunk.get("structure_source_kind"),
+                "source_ref": chunk.get("source_ref") or chunk.get("source_ref_json"),
+                "retrieval_tier": chunk.get("retrieval_tier"),
+                "lifecycle_identity": chunk.get("lifecycle_identity"),
+                "lifecycle_hash": chunk.get("lifecycle_hash"),
                 "projection_write_token": chunk.get("projection_write_token"),
-                "text": str(chunk.get("text") or "")[:1200],
+                "text": str(chunk.get("evidence_text") or chunk.get("text") or "")[:1200],
             }
             points.append(
                 {
@@ -413,7 +445,7 @@ def upsert_distilled_semantic_chunks(chunks: list[dict[str, Any]]) -> dict[str, 
     for offset in range(0, len(chunks), batch_size):
         window = chunks[offset : offset + batch_size]
         vectors, status = embed_texts_with_status(
-            [str(chunk.get("text") or "") for chunk in window],
+            [str(chunk.get("search_text") or chunk.get("text") or "") for chunk in window],
             model=settings.embedding_model_name,
         )
         if status != "remote_ok":
@@ -486,7 +518,7 @@ def upsert_document_source_semantic_chunks(chunks: list[dict[str, Any]]) -> dict
     for offset in range(0, len(chunks), batch_size):
         window = chunks[offset : offset + batch_size]
         vectors, status = embed_texts_with_status(
-            [str(chunk.get("text") or "") for chunk in window],
+            [str(chunk.get("search_text") or chunk.get("text") or "") for chunk in window],
             model=settings.embedding_model_name,
         )
         if status != "remote_ok":
@@ -591,6 +623,7 @@ def count_qdrant_points_by_doc(
     *,
     source_scope: str = "kb",
     parse_run_id: str | None = None,
+    projection_id: str | None = None,
     legacy_null_run: bool = False,
 ) -> int | None:
     """Return Qdrant point count for a doc, or None when Qdrant is disabled.
@@ -616,6 +649,11 @@ def count_qdrant_points_by_doc(
         must.append({"key": "run_id", "match": {"value": run_key}})
     elif legacy_null_run:
         must.append({"is_empty": {"key": "run_id"}})
+    projection_key = str(projection_id or "").strip()
+    if projection_key:
+        if not run_key:
+            raise ValueError("projection_scope_requires_parse_run")
+        must.append({"key": "projection_id", "match": {"value": projection_key}})
     payload = {"filter": {"must": must}, "exact": True}
     code, data = _qdrant_request("POST", f"{base}/collections/{collection}/points/count", payload)
     if code >= 300:
@@ -635,6 +673,8 @@ def search_semantic_remote(
     case_version: int | None = None,
     doc_ids: list[str] | None = None,
     doc_run_pairs: list[tuple[str, str]] | None = None,
+    doc_projection_triples: list[tuple[str, str, str]] | None = None,
+    lifecycle_scopes: list[tuple[str, str, str, str]] | None = None,
     legacy_doc_ids: list[str] | None = None,
     limit: int = 40,
     require_searchable: bool = False,
@@ -645,7 +685,8 @@ def search_semantic_remote(
     """Semantic retrieval.
 
     KB scope mirrors the PG version contract (D9): canonical documents are
-    matched as bounded ``(doc_id, run_id)`` `should` pairs, legacy documents as
+    matched as bounded ``(doc_id, run_id, projection_id)`` triples for v3 or
+    ``(doc_id, run_id)`` pairs for v2, legacy documents as
     ``doc_id`` + missing/null ``run_id``. A staged version of a canonical
     document therefore cannot surface before its pointer flips, and two `any`
     sets can never cross-match one document's id with another's run.
@@ -686,17 +727,62 @@ def search_semantic_remote(
             if str(doc).strip() and str(run).strip()
         )
     )
+    canonical_triples = list(
+        dict.fromkeys(
+            (str(doc).strip(), str(run).strip(), str(projection).strip())
+            for doc, run, projection in (doc_projection_triples or [])
+            if str(doc).strip() and str(run).strip() and str(projection).strip()
+        )
+    )
+    exact_lifecycle_scopes = list(
+        dict.fromkeys(
+            (
+                str(doc).strip(),
+                str(tier).strip(),
+                str(identity).strip(),
+                str(lifecycle_hash).strip(),
+            )
+            for doc, tier, identity, lifecycle_hash in (lifecycle_scopes or [])
+            if str(doc).strip()
+            and str(tier).strip()
+            and str(identity).strip()
+            and str(lifecycle_hash).strip()
+        )
+    )
     legacy_ids = list(
         dict.fromkeys(str(item).strip() for item in (legacy_doc_ids or []) if str(item).strip())
     )
     version_groups: list[dict[str, Any]] = []
     if source_scope == "kb":
+        for doc_id_value, run_id_value, projection_id_value in canonical_triples:
+            version_groups.append(
+                {
+                    "must": [
+                        {"key": "doc_id", "match": {"value": doc_id_value}},
+                        {"key": "run_id", "match": {"value": run_id_value}},
+                        {"key": "projection_id", "match": {"value": projection_id_value}},
+                    ]
+                }
+            )
         for doc_id_value, run_id_value in canonical_pairs:
             version_groups.append(
                 {
                     "must": [
                         {"key": "doc_id", "match": {"value": doc_id_value}},
                         {"key": "run_id", "match": {"value": run_id_value}},
+                    ]
+                }
+            )
+        for doc_id_value, tier_value, identity_value, lifecycle_hash_value in exact_lifecycle_scopes:
+            version_groups.append(
+                {
+                    "must": [
+                        {"key": "doc_id", "match": {"value": doc_id_value}},
+                        {"is_empty": {"key": "run_id"}},
+                        {"is_empty": {"key": "projection_id"}},
+                        {"key": "retrieval_tier", "match": {"value": tier_value}},
+                        {"key": "lifecycle_identity", "match": {"value": identity_value}},
+                        {"key": "lifecycle_hash", "match": {"value": lifecycle_hash_value}},
                     ]
                 }
             )
@@ -742,7 +828,19 @@ def search_semantic_remote(
             return []
         effective_query_vector = query_vector
     else:
-        effective_query_vector = _embed(query)
+        embedding_timeout = _remaining_embedding_timeout(deadline_monotonic)
+        if embedding_timeout == 0.0:
+            return []
+        try:
+            effective_query_vector = (
+                _embed(query, timeout=embedding_timeout)
+                if embedding_timeout is not None
+                else _embed(query)
+            )
+        except Exception:
+            return []
+        if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            return []
 
     payload: dict[str, Any] = {
         "vector": effective_query_vector,
@@ -757,12 +855,13 @@ def search_semantic_remote(
             # and embedding identity from PostgreSQL. A caller that omits that
             # strict path may still use lexical retrieval, but cannot consume
             # the distilled Qdrant projection through this compatibility API.
-            payload["filter"]["must_not"] = [
-                {
-                    "key": "projection_kind",
-                    "match": {"value": DISTILLED_PROJECTION_KIND},
-                }
-            ]
+            if not exact_lifecycle_scopes:
+                payload["filter"]["must_not"] = [
+                    {
+                        "key": "projection_kind",
+                        "match": {"value": DISTILLED_PROJECTION_KIND},
+                    }
+                ]
 
     code, data = _qdrant_request(
         "POST",
@@ -799,6 +898,22 @@ def search_semantic_remote(
                 "paragraph_id": chunk_payload.get("paragraph_id"),
                 "text": text,
                 "text_hash": chunk_payload.get("text_hash"),
+                "evidence_text": text,
+                "evidence_text_hash": chunk_payload.get("evidence_text_hash") or chunk_payload.get("text_hash"),
+                "search_text_hash": chunk_payload.get("search_text_hash"),
+                "projection_id": chunk_payload.get("projection_id"),
+                "structure_annotation_id": chunk_payload.get("structure_annotation_id"),
+                "source_unit_id": chunk_payload.get("source_unit_id"),
+                "semantic_parent_id": chunk_payload.get("semantic_parent_id"),
+                "child_order_in_parent": chunk_payload.get("child_order_in_parent"),
+                "window_index": chunk_payload.get("window_index"),
+                "window_count": chunk_payload.get("window_count"),
+                "section_path_json": chunk_payload.get("section_path_json"),
+                "structure_source_kind": chunk_payload.get("structure_source_kind"),
+                "source_ref": chunk_payload.get("source_ref"),
+                "retrieval_tier": chunk_payload.get("retrieval_tier"),
+                "lifecycle_identity": chunk_payload.get("lifecycle_identity"),
+                "lifecycle_hash": chunk_payload.get("lifecycle_hash"),
                 "_semantic_score": float(row.get("score") or 0.0),
             }
         )
@@ -841,10 +956,16 @@ def search_document_source_semantic_remote(
         vectors = [query_vector] if query_vector is not None else []
         status = str(query_embedding_status or "invalid_vectors")
     else:
+        embedding_timeout = _remaining_embedding_timeout(deadline_monotonic)
+        if embedding_timeout == 0.0:
+            return [], {**meta, "embedding_status": "retrieval_deadline_exceeded"}
         vectors, status = embed_texts_with_status(
             [str(query).strip()],
             model=settings.embedding_model_name,
+            timeout=embedding_timeout,
         )
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        return [], {**meta, "embedding_status": "retrieval_deadline_exceeded"}
     if status != "remote_ok" or not _vectors_are_valid(
         vectors,
         expected=1,
@@ -1072,10 +1193,16 @@ def search_distilled_semantic_remote(
         vectors = [query_vector] if query_vector is not None else []
         status = str(query_embedding_status or "invalid_vectors")
     else:
+        embedding_timeout = _remaining_embedding_timeout(deadline_monotonic)
+        if embedding_timeout == 0.0:
+            return [], {**meta, "embedding_status": "retrieval_deadline_exceeded"}
         vectors, status = embed_texts_with_status(
             [str(query).strip()],
             model=settings.embedding_model_name,
+            timeout=embedding_timeout,
         )
+    if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+        return [], {**meta, "embedding_status": "retrieval_deadline_exceeded"}
     if status != "remote_ok" or not _vectors_are_valid(vectors, expected=1, dimension=int(settings.embedding_dim)):
         return [], {**meta, "embedding_status": status if status != "remote_ok" else "invalid_vectors"}
     if settings.vector_backend != "qdrant" or not settings.qdrant_url:
@@ -1193,6 +1320,7 @@ def delete_qdrant_by_run(
     run_id: str,
     *,
     source_scope: str = "document_source",
+    projection_id: str | None = None,
     projection_write_token: str | None = None,
     exclude_token: bool = False,
 ) -> bool:
@@ -1219,6 +1347,9 @@ def delete_qdrant_by_run(
     must_not: list[dict[str, Any]] = []
     if scope == "document_source":
         must.append({"key": "projection_kind", "match": {"value": DOCUMENT_SOURCE_PROJECTION_KIND}})
+    projection_key = str(projection_id or "").strip()
+    if projection_key:
+        must.append({"key": "projection_id", "match": {"value": projection_key}})
     token = str(projection_write_token or "").strip()
     if token and exclude_token:
         must_not.append({"key": "projection_write_token", "match": {"value": token}})
@@ -1237,12 +1368,20 @@ def delete_qdrant_by_run(
     return True
 
 
-def _kb_run_filter(run_id: str, *, projection_write_token: str | None = None) -> dict[str, Any]:
+def _kb_run_filter(
+    run_id: str,
+    *,
+    projection_id: str | None = None,
+    projection_write_token: str | None = None,
+) -> dict[str, Any]:
     must: list[dict[str, Any]] = [
         {"key": "run_id", "match": {"value": str(run_id)}},
         {"key": "source_scope", "match": {"value": "kb"}},
     ]
     token = str(projection_write_token or "").strip()
+    projection_key = str(projection_id or "").strip()
+    if projection_key:
+        must.append({"key": "projection_id", "match": {"value": projection_key}})
     if token:
         must.append({"key": "projection_write_token", "match": {"value": token}})
     return {"must": must}
@@ -1251,6 +1390,7 @@ def _kb_run_filter(run_id: str, *, projection_write_token: str | None = None) ->
 def count_qdrant_points_by_run(
     run_id: str,
     *,
+    projection_id: str | None = None,
     projection_write_token: str | None = None,
 ) -> int | None:
     """Exact-run point count. None means Qdrant is disabled, not zero."""
@@ -1265,7 +1405,7 @@ def count_qdrant_points_by_run(
     code, data = _qdrant_request(
         "POST",
         f"{base}/collections/{collection}/points/count",
-        {"filter": _kb_run_filter(run_key, projection_write_token=projection_write_token), "exact": True},
+        {"filter": _kb_run_filter(run_key, projection_id=projection_id, projection_write_token=projection_write_token), "exact": True},
     )
     if code >= 300:
         raise RuntimeError(f"Qdrant count failed: status={code}")
@@ -1278,6 +1418,7 @@ def count_qdrant_points_by_run(
 def scroll_qdrant_chunk_identities_by_run(
     run_id: str,
     *,
+    projection_id: str | None = None,
     projection_write_token: str | None = None,
     page_size: int = 512,
     max_points: int = 200_000,
@@ -1299,7 +1440,7 @@ def scroll_qdrant_chunk_identities_by_run(
     next_offset: Any = None
     while True:
         payload: dict[str, Any] = {
-            "filter": _kb_run_filter(run_key, projection_write_token=projection_write_token),
+            "filter": _kb_run_filter(run_key, projection_id=projection_id, projection_write_token=projection_write_token),
             "limit": int(max(1, min(page_size, 1024))),
             "with_payload": True,
             "with_vector": False,
@@ -1322,6 +1463,13 @@ def scroll_qdrant_chunk_identities_by_run(
                 {
                     "chunk_id": chunk_id,
                     "text_hash": point_payload.get("text_hash"),
+                    "evidence_text_hash": point_payload.get("evidence_text_hash") or point_payload.get("text_hash"),
+                    "search_text_hash": point_payload.get("search_text_hash"),
+                    "source_unit_id": point_payload.get("source_unit_id"),
+                    "semantic_parent_id": point_payload.get("semantic_parent_id"),
+                    "child_order_in_parent": point_payload.get("child_order_in_parent"),
+                    "projection_id": point_payload.get("projection_id"),
+                    "source_ref": point_payload.get("source_ref"),
                     "projection_write_token": point_payload.get("projection_write_token"),
                 }
             )

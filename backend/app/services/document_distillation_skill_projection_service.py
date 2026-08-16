@@ -70,6 +70,15 @@ def _projection_hash(chunks: list[dict[str, Any]]) -> str:
     )
 
 
+def _approved_derived_lifecycle(version: dict[str, Any]) -> tuple[str, str]:
+    """Return the immutable identity of one approved derived projection."""
+    identity = str(version.get("version_id") or "").strip()
+    content_hash = str(version.get("collection_content_hash") or "").strip()
+    if not identity or not content_hash:
+        raise ValueError("distilled_skill_projection_lifecycle_identity_missing")
+    return identity, content_hash
+
+
 def _existing_projection_hash(conn: Any, doc_id: str) -> tuple[str, int]:
     rows = fetch_all(
         conn,
@@ -257,6 +266,8 @@ def _upsert_projection_document(
     index_status: str,
     searchable: bool,
     error_code: str | None,
+    lifecycle_identity: str,
+    lifecycle_hash: str,
 ) -> None:
     now = utc_now_iso()
     execute(
@@ -265,16 +276,18 @@ def _upsert_projection_document(
           doc_id,doc_title,doc_type,version_label,effective_date,source_file_id,
           upload_status,parse_status,index_status,total_pages,ocr_pages,parse_failed_pages,
           quality_score,created_at,visibility_scope,owner_user_id,source_channel,is_searchable,
-          last_index_error_text,status_updated_at,kb_tier
+          last_index_error_text,status_updated_at,kb_tier,retrieval_tier,lifecycle_identity,lifecycle_hash
         ) VALUES(%s,%s,'distilled_knowledge',%s,NULL,NULL,'projected','success',%s,%s,0,0,1.0,%s,
-          %s,%s,'distillation',%s,%s,NOW(),%s)
+          %s,%s,'distillation',%s,%s,NOW(),%s,'approved_derived',%s,%s)
         ON CONFLICT(doc_id) DO UPDATE SET
           doc_title=EXCLUDED.doc_title,doc_type=EXCLUDED.doc_type,version_label=EXCLUDED.version_label,
           upload_status=EXCLUDED.upload_status,parse_status=EXCLUDED.parse_status,index_status=EXCLUDED.index_status,
           total_pages=EXCLUDED.total_pages,visibility_scope=EXCLUDED.visibility_scope,
           owner_user_id=EXCLUDED.owner_user_id,source_channel=EXCLUDED.source_channel,
           is_searchable=EXCLUDED.is_searchable,last_index_error_text=EXCLUDED.last_index_error_text,
-          status_updated_at=NOW(),kb_tier=EXCLUDED.kb_tier""",
+          status_updated_at=NOW(),kb_tier=EXCLUDED.kb_tier,
+          retrieval_tier=EXCLUDED.retrieval_tier,lifecycle_identity=EXCLUDED.lifecycle_identity,
+          lifecycle_hash=EXCLUDED.lifecycle_hash""",
         (
             doc_id,
             title,
@@ -287,6 +300,8 @@ def _upsert_projection_document(
             searchable,
             error_code,
             kb_tier,
+            lifecycle_identity,
+            lifecycle_hash,
         ),
     )
 
@@ -354,6 +369,7 @@ def stage_version_projection(
     visibility_scope = "system" if formal else "user"
     owner_user_id = "system" if formal else str(document["owner_user_id"])
     kb_tier = "system" if formal else "personal"
+    lifecycle_identity, lifecycle_hash = _approved_derived_lifecycle(version)
     version_label = f"蒸馏 v{int(version['version_number'])}"
     total_pages = max((int(chunk.get("page_no") or 0) for chunk in chunks), default=0)
     _upsert_projection_document(
@@ -368,6 +384,8 @@ def stage_version_projection(
         index_status="running",
         searchable=False,
         error_code=None,
+        lifecycle_identity=lifecycle_identity,
+        lifecycle_hash=lifecycle_hash,
     )
     _replace_kb_chunk_rows(
         conn,
@@ -378,6 +396,9 @@ def stage_version_projection(
         visibility_scope=visibility_scope,
         owner_user_id=owner_user_id,
         skip_remote_index=True,
+        retrieval_tier="approved_derived",
+        lifecycle_identity=lifecycle_identity,
+        lifecycle_hash=lifecycle_hash,
     )
     delete_retrieval_chunks_by_doc(doc_id, conn=conn)
     retrieval_payload = [
@@ -391,6 +412,11 @@ def stage_version_projection(
             "owner_user_id": owner_user_id,
             "lifecycle_status": "active" if searchable else "staged",
             "is_searchable": bool(searchable),
+            "retrieval_tier": "approved_derived",
+            "lifecycle_identity": lifecycle_identity,
+            "lifecycle_hash": lifecycle_hash,
+            "evidence_text": chunk.get("text"),
+            "evidence_text_hash": _sha256(str(chunk.get("text") or "")),
         }
         for chunk in chunks
     ]
@@ -413,6 +439,8 @@ def stage_version_projection(
         index_status="success",
         searchable=searchable,
         error_code=None,
+        lifecycle_identity=lifecycle_identity,
+        lifecycle_hash=lifecycle_hash,
     )
     return {
         "document_id": document["document_id"],
@@ -493,6 +521,7 @@ def project_current_version_to_skill_kb(
         "writes_qdrant": False,
         "embedding_identity_hash": distilled_embedding_identity(),
     }
+    lifecycle_identity, lifecycle_hash = _approved_derived_lifecycle(version)
     if not apply:
         return {
             **report,
@@ -502,12 +531,27 @@ def project_current_version_to_skill_kb(
             "already_applied": False,
         }
 
-    existing = fetch_one(conn, "SELECT index_status,is_searchable FROM kb_documents WHERE doc_id=%s FOR UPDATE", (doc_id,))
+    existing = fetch_one(
+        conn,
+        """SELECT index_status,is_searchable,retrieval_tier,lifecycle_identity,lifecycle_hash
+             FROM kb_documents WHERE doc_id=%s FOR UPDATE""",
+        (doc_id,),
+    )
     if existing and existing.get("index_status") == "success" and bool(existing.get("is_searchable")):
         existing_hash, existing_count = _existing_projection_hash(conn, doc_id)
         asset_count = int((fetch_one(conn, "SELECT COUNT(*) AS n FROM document_projection_assets WHERE version_id=%s", (version_id,)) or {}).get("n") or 0)
         expected_assets = len(chunks) if version.get("parse_run_id") else 0
-        if existing_hash == report["projection_hash"] and existing_count == len(chunks) and asset_count == expected_assets:
+        content_matches = (
+            existing_hash == report["projection_hash"]
+            and existing_count == len(chunks)
+            and asset_count == expected_assets
+        )
+        identity_matches = (
+            str(existing.get("retrieval_tier") or "") == "approved_derived"
+            and str(existing.get("lifecycle_identity") or "") == lifecycle_identity
+            and str(existing.get("lifecycle_hash") or "") == lifecycle_hash
+        )
+        if content_matches and identity_matches:
             version_label = f"蒸馏 v{int(version['version_number'])}"
             staged = {
                 **report,
@@ -522,6 +566,11 @@ def project_current_version_to_skill_kb(
                         "doc_version": version_label,
                         "lifecycle_status": "active",
                         "is_searchable": True,
+                        "retrieval_tier": "approved_derived",
+                        "lifecycle_identity": lifecycle_identity,
+                        "lifecycle_hash": lifecycle_hash,
+                        "evidence_text": chunk.get("text"),
+                        "evidence_text_hash": _sha256(str(chunk.get("text") or "")),
                     }
                     for chunk in chunks
                 ],
@@ -529,6 +578,62 @@ def project_current_version_to_skill_kb(
             if defer_semantic:
                 return staged
             return finalize_deferred_semantic_projection(staged)
+        if content_matches and not any(
+            str(existing.get(key) or "").strip()
+            for key in ("retrieval_tier", "lifecycle_identity", "lifecycle_hash")
+        ):
+            # Additive rolling-upgrade repair: content and approval assets are
+            # already exact, so only the previously absent typed identity may
+            # be backfilled. Conflicting non-empty identity values fail below.
+            table_name = get_retrieval_chunks_table()
+            execute(
+                conn,
+                """UPDATE kb_documents
+                      SET retrieval_tier='approved_derived',lifecycle_identity=%s,lifecycle_hash=%s
+                    WHERE doc_id=%s""",
+                (lifecycle_identity, lifecycle_hash, doc_id),
+            )
+            for chunk in chunks:
+                chunk_id = str(chunk["chunk_id"])
+                evidence_text = str(chunk.get("text") or "")
+                evidence_hash = _sha256(evidence_text)
+                execute(
+                    conn,
+                    """UPDATE kb_chunks
+                          SET retrieval_tier='approved_derived',lifecycle_identity=%s,lifecycle_hash=%s,
+                              evidence_text=%s,evidence_text_hash=%s
+                        WHERE doc_id=%s AND kb_chunk_id=%s AND parse_run_id IS NULL""",
+                    (
+                        lifecycle_identity,
+                        lifecycle_hash,
+                        evidence_text,
+                        evidence_hash,
+                        doc_id,
+                        chunk_id,
+                    ),
+                )
+                execute(
+                    conn,
+                    f"""UPDATE {table_name}
+                           SET retrieval_tier='approved_derived',lifecycle_identity=%s,lifecycle_hash=%s,
+                               evidence_text=%s,evidence_text_hash=%s,updated_at=NOW()
+                         WHERE doc_id=%s AND source_scope='kb' AND chunk_id=%s""",
+                    (
+                        lifecycle_identity,
+                        lifecycle_hash,
+                        evidence_text,
+                        evidence_hash,
+                        doc_id,
+                        chunk_id,
+                    ),
+                )
+            return project_current_version_to_skill_kb(
+                conn,
+                document_id=document_id,
+                version_id=version_id,
+                apply=True,
+                defer_semantic=defer_semantic,
+            )
         formal = bool(version.get("parse_run_id"))
         _upsert_projection_document(
             conn,
@@ -542,6 +647,8 @@ def project_current_version_to_skill_kb(
             index_status="failed",
             searchable=False,
             error_code="projection_drift",
+            lifecycle_identity=lifecycle_identity,
+            lifecycle_hash=lifecycle_hash,
         )
         table_name = get_retrieval_chunks_table()
         execute(
@@ -579,6 +686,8 @@ def project_current_version_to_skill_kb(
             index_status="failed",
             searchable=False,
             error_code="projection_failed",
+            lifecycle_identity=lifecycle_identity,
+            lifecycle_hash=lifecycle_hash,
         )
         execute(conn, f"UPDATE {table_name} SET is_searchable=FALSE,updated_at=NOW() WHERE doc_id=%s AND source_scope='kb'", (doc_id,))
         return {**report, "status": "failed", "retrieval_mode": "lexical_only", "semantic_ready": False, "dry_run": False, "already_applied": False, "error_code": "projection_failed"}

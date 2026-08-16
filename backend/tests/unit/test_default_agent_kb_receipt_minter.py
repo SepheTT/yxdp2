@@ -39,8 +39,11 @@ def _hit(**overrides) -> dict:
         "doc_id": "doc-1",
         "doc_title": _TITLE,
         "source_chunk_id": "chunk-1",
+        "parse_run_id": "parse-1",
+        "projection_id": "projection-1",
         "page_no": 3,
         "text": "质子泵抑制剂的适应症……",
+        "evidence_text_hash": "e" * 64,
     }
     hit.update(overrides)
     return hit
@@ -153,6 +156,7 @@ class DefaultAgentKbReceiptMinterTest(unittest.TestCase):
         self.assertEqual(source["usage"], "citation")
         self.assertEqual(source["runtime_owner"], "tool_runtime")
         self.assertEqual(source["origin_run_id"], "run-minter")
+        self.assertEqual(source["evidence_text_hash"], "e" * 64)
 
 
 if __name__ == "__main__":

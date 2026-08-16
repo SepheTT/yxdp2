@@ -508,6 +508,8 @@ class DocumentDistillationLifecycleServiceTest(unittest.TestCase):
         context = resolve_document_set_chat_context(
             self.conn,
             [first_document["document_id"], second_document["document_id"]],
+            user_id="test",
+            is_admin=True,
         )
         self.assertEqual("distilled_document_set_qa", context["context_type"])
         self.assertTrue(all(entry.get("collection_content_hash") for entry in context["documents"]))
@@ -518,9 +520,38 @@ class DocumentDistillationLifecycleServiceTest(unittest.TestCase):
 
     def test_document_set_context_rejects_duplicates_and_oversized_sets(self) -> None:
         with self.assertRaisesRegex(ValueError, "set_duplicate"):
-            resolve_document_set_chat_context(self.conn, ["same", "same"])
+            resolve_document_set_chat_context(
+                self.conn, ["same", "same"], user_id="test", is_admin=True
+            )
         with self.assertRaisesRegex(ValueError, "set_size_invalid"):
-            resolve_document_set_chat_context(self.conn, [str(index) for index in range(6)])
+            resolve_document_set_chat_context(
+                self.conn,
+                [str(index) for index in range(6)],
+                user_id="test",
+                is_admin=True,
+            )
+
+    def test_document_set_context_rejects_requested_documents_outside_readable_scope(self) -> None:
+        document, version = self._document_and_version()
+        self._insert_consumable(self.collection_id, version["source_manifest_id"], "-acl")
+        mark_in_review(self.conn, document["document_id"], version["version_id"], actor="test")
+        activate_version(
+            self.conn, document["document_id"], version["version_id"], actor="test", reason="acl"
+        )
+        context = resolve_chat_context(self.conn, document["document_id"])
+        with (
+            patch(
+                "app.services.library_access_service.resolve_readable_doc_ids",
+                return_value=[],
+            ),
+            self.assertRaisesRegex(ValueError, "document_set_not_readable"),
+        ):
+            resolve_document_set_chat_context(
+                self.conn,
+                [context["document_id"]],
+                user_id="not-owner",
+                is_admin=False,
+            )
 
 
 DISTILLED_ENTRY = {
@@ -818,7 +849,7 @@ class DocumentSetContextValidationTests(DocumentDistillationLifecycleServiceTest
     def test_resolved_set_entries_keep_their_inner_context_type(self) -> None:
         context = self._current_distilled_context("-set-type")
         document_set = resolve_document_set_chat_context(
-            self.conn, [context["document_id"]]
+            self.conn, [context["document_id"]], user_id="test", is_admin=True
         )
         self.assertEqual(
             document_set["documents"][0]["context_type"], "distilled_document_validation"

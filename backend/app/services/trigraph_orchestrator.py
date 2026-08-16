@@ -106,6 +106,7 @@ def build_versioned_trigraph(
     *,
     doc_id: str,
     parse_run_id: str,
+    projection_id: str,
     projection_write_token: str,
 ) -> dict:
     """Build the graph for exactly one parse run, fenced by its write token.
@@ -133,6 +134,7 @@ def build_versioned_trigraph(
             doc_id=doc_id,
             domain=domain,
             parse_run_id=parse_run_id,
+            projection_id=projection_id,
             projection_write_token=projection_write_token,
         )
     except Exception:
@@ -151,6 +153,7 @@ def maybe_build_trigraph(
     is_skill_bound: bool,
     source_channel: str | None = None,
     parse_run_id: str | None = None,
+    projection_id: str | None = None,
     projection_write_token: str | None = None,
 ) -> dict | None:
     """Unified tri-graph build entry-point.
@@ -189,6 +192,7 @@ def maybe_build_trigraph(
             doc_id=doc_id,
             domain=domain,
             parse_run_id=parse_run_id,
+            projection_id=projection_id,
             projection_write_token=projection_write_token,
         )
         execute(conn, "RELEASE SAVEPOINT trigraph_build", ())

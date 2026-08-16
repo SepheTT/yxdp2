@@ -138,20 +138,36 @@ class SearchReceiptTests(unittest.TestCase):
             captured["receipt_minter"] = kwargs.get("receipt_minter")
             return real_builder(*args, **kwargs)
 
+        exact_hits = []
+        for raw_hit in hits:
+            hit = dict(raw_hit)
+            hit.setdefault(
+                "exact_evidence_scope",
+                {
+                    "doc_id": str(hit.get("doc_id") or ""),
+                    "active_parse_run_id": "parse-1",
+                    "active_projection_id": "projection-1",
+                    "retrieval_tier": "canonical",
+                },
+            )
+            exact_hits.append(hit)
+        bundle = SimpleNamespace(
+            candidates=tuple(exact_hits),
+            trace={"provider": {"provider": "hybrid"}},
+            receipt={"contract_version": "document_retrieval_receipt/v1"},
+            limitations=(),
+        )
         with patch("app.services.data_table_service.list_skill_data_tables", return_value=[]), \
              patch.object(sk, "_resolve_bound_doc_ids", return_value=["doc-1", "doc-2"]), \
              patch.object(sk, "build_search_skill_kb_payload_executor", side_effect=_builder), \
-             patch.object(sk, "_table_inventory_rescue", return_value=[]), \
-             patch.object(sk, "_grounded_lexical_rescue", return_value=[]), \
              patch(f"{_GTS}.fetch_all", return_value=[]), \
-             patch("app.core.database.fetch_one", return_value=None), \
-             patch("app.core.config.get_settings", return_value=SimpleNamespace(feature_linearrag=False)), \
-             patch("app.services.linearrag_mode.get_linearrag_general_mode", return_value="off"), \
-             patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=hits):
+             patch("app.services.document_retrieval_gateway.search", return_value=bundle):
             _, executors, _ = _build_skill_runtime_tools(
                 conn, "skill-1", receipt_registry=registry
             )
-            payload = json.loads(executors["search_skill_kb"]({"query": "妊娠 用药"}))
+            payload = json.loads(
+                executors["search_skill_kb"]({"query": "妊娠 用药"}, _run_id="run-1")
+            )
         self.assertIsNotNone(captured["receipt_minter"])
         return payload
 
@@ -196,6 +212,40 @@ class SearchReceiptTests(unittest.TestCase):
         )
         self.assertEqual(registry.get(refs[1]).document_id, "doc-2")
         self.assertEqual(registry.access_counts()["success"], 1)
+
+    def test_lifecycle_hits_receive_refs_and_replay_through_marker_audit(self):
+        for tier in ("approved_derived", "seed"):
+            with self.subTest(tier=tier):
+                registry = _registry(run_id=f"run-{tier}")
+                payload = self._run_search(
+                    [
+                        {
+                            "doc_id": f"doc-{tier}",
+                            "doc_title": f"{tier} source",
+                            "chunk_id": f"chunk-{tier}",
+                            "text": "可引用依据。",
+                            "exact_evidence_scope": {
+                                "doc_id": f"doc-{tier}",
+                                "lifecycle_identity": f"identity-{tier}",
+                                "lifecycle_hash": f"sha256:{tier}",
+                                "retrieval_tier": tier,
+                            },
+                        }
+                    ],
+                    registry,
+                )
+                source_ref = payload["results"][0]["source_ref"]
+                cleaned, grounding, trace = project_marker_citations(
+                    registry, f"依据该条。[[source:{source_ref}]]"
+                )
+                self.assertEqual(cleaned, "依据该条。")
+                self.assertEqual(trace["adopted_source_count"], 1)
+                source = grounding["sources"][0]
+                self.assertEqual(source["retrieval_tier"], tier)
+                self.assertEqual(source["lifecycle_identity"], f"identity-{tier}")
+                self.assertEqual(source["lifecycle_hash"], f"sha256:{tier}")
+                self.assertIsNone(source["parse_run_id"])
+                self.assertIsNone(source["projection_id"])
 
     def test_hit_without_host_identity_stays_uncitable(self):
         registry = _registry()
