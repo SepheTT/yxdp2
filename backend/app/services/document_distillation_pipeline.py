@@ -370,10 +370,24 @@ def build_source_packet(manifest: dict[str, Any], parsed: Any) -> tuple[dict[str
             )
     if not blocks:
         raise DocumentDistillationError("source_packet_empty")
-    pages = {int(page.get("page_no") or 0): _normalized_page_text(page.get("text") or "") for page in parsed.pages if int(page.get("page_no") or 0) > 0}
-    anchor_coverage = len({block["page_no"] for block in blocks}) / max(1, len(pages))
-    exact_pages = sum(1 for page_no, text in pages.items() if reconstructed.get(page_no, "") == text)
-    reconstruction = exact_pages / max(1, len(pages))
+    pages = {
+        int(page.get("page_no") or 0): _normalized_page_text(page.get("text") or "")
+        for page in parsed.pages
+        if int(page.get("page_no") or 0) > 0
+    }
+    # A text-layer PDF may legitimately contain blank separator pages.  They
+    # are physical pages, but have no source text that can produce a packet
+    # block.  Keep them in the receipt while measuring coverage only over
+    # content-bearing pages; non-empty pages remain subject to the exact same
+    # all-pages reconstruction gate.
+    content_pages = {page_no: text for page_no, text in pages.items() if text}
+    content_page_numbers = set(content_pages)
+    anchored_pages = {block["page_no"] for block in blocks} & content_page_numbers
+    anchor_coverage = len(anchored_pages) / max(1, len(content_pages))
+    exact_pages = sum(
+        1 for page_no, text in content_pages.items() if reconstructed.get(page_no, "") == text
+    )
+    reconstruction = exact_pages / max(1, len(content_pages))
     packet = {
         "schema_version": "document_distillation_source_packet/v3c",
         "source_id": manifest["source_id"],
@@ -387,6 +401,7 @@ def build_source_packet(manifest: dict[str, Any], parsed: Any) -> tuple[dict[str
         "parse_status": parsed.parse_status,
         "parse_sources": list(parsed.parse_sources or []),
         "total_pages": int(parsed.total_pages or len(pages)),
+        "blank_page_count": len(pages) - len(content_pages),
         "ocr_pages": int(parsed.ocr_pages or 0),
         "failed_pages": int(parsed.parse_failed_pages or 0),
         "skipped_pages": int(parsed.skipped_pages or 0),
