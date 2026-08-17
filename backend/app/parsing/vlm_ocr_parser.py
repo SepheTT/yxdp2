@@ -86,13 +86,17 @@ def parse_pdf_with_vlm(
 
     try:
         for idx in range(total_pages):
-            raw = _extract_page_text(doc[idx])
+            page = doc[idx]
+            raw = _extract_page_text(page)
             stripped = raw.strip().replace("\n", "").replace(" ", "")
-            if not force_all_pages and len(stripped) >= PAGE_TEXT_THRESHOLD:
+            needs_ocr = force_all_pages or (
+                len(stripped) < PAGE_TEXT_THRESHOLD and _needs_selective_ocr(page, raw)
+            )
+            if not needs_ocr:
                 page_results.append({"page_no": idx + 1, "text": raw.strip(), "source": "pymupdf"})
             else:
                 page_results.append({"page_no": idx + 1, "text": "", "source": "pending_ocr"})
-                rect = doc[idx].rect
+                rect = page.rect
                 estimated_size = int(rect.width * rect.height * 0.5)
                 ocr_needed.append((idx, estimated_size))
 
@@ -243,6 +247,45 @@ def parse_pdf_with_vlm(
         )
     finally:
         doc.close()
+
+
+def _page_has_embedded_raster(page: Any) -> bool:
+    """Return whether a weak-text page contains raster content worth OCR'ing.
+
+    Text-layer PDFs commonly contain blank separator pages and short section
+    divider pages.  Treating every page below ``PAGE_TEXT_THRESHOLD`` as an
+    OCR candidate sends those pages to the remote OCR service, where an empty
+    markdown response is both expected and expensive to retry.  Raster pages
+    are still sent to OCR; vector-only/text-only pages stay on their native
+    text layer and remain auditable as such.
+    """
+    try:
+        images = page.get_images(full=True)
+    except Exception:
+        return False
+    return isinstance(images, (list, tuple)) and bool(images)
+
+
+def _page_has_vector_content(page: Any) -> bool:
+    """Return whether an otherwise empty page has vector graphics."""
+    try:
+        drawings = page.get_drawings()
+    except Exception:
+        return False
+    return isinstance(drawings, (list, tuple)) and bool(drawings)
+
+
+def _needs_selective_ocr(page: Any, raw_text: str) -> bool:
+    """Choose OCR only for weak pages that can contain visual source content."""
+    if _page_has_embedded_raster(page):
+        return True
+    # A short native text layer is still authoritative when there is no raster
+    # behind it (covers, section dividers, and other text-only pages).
+    if raw_text.strip():
+        return False
+    # Empty vector pages may contain a chart/table; keep them eligible.  Truly
+    # blank pages should not create remote OCR calls or quality-gate failures.
+    return _page_has_vector_content(page)
 
 
 def _extract_page_text(page) -> str:
