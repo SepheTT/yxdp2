@@ -746,12 +746,14 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         s.vlm_ocr_model = "glm-ocr"
         return s
 
-    def _page(self, text: str):
+    def _page(self, text: str, *, images: bool = False, drawings: bool = False):
         page = MagicMock()
         if text:
             page.get_text.return_value = [(0, 0, 100, 100, text, 0, 0)]
         else:
             page.get_text.return_value = []
+        page.get_images.return_value = [("image",)] if images else []
+        page.get_drawings.return_value = [{"type": "s"}] if drawings else []
         rect = MagicMock()
         rect.width = 100
         rect.height = 100
@@ -791,7 +793,7 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
 
         pages = [
             self._page("第一页已有足够文本" * 8),
-            self._page(""),
+            self._page("", images=True),
             self._page("第三页已有足够文本" * 8),
         ]
         with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
@@ -809,7 +811,7 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         import sys
         from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
 
-        pages = [self._page(""), self._page(""), self._page("")]
+        pages = [self._page("", images=True), self._page("", images=True), self._page("", images=True)]
         with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings(max_pages=1)), \
              patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
              patch("app.parsing.vlm_ocr_parser._ocr_batch", return_value=["第一页 OCR 文本"]):
@@ -819,6 +821,21 @@ class TestSelectiveVlmOcrParser(unittest.TestCase):
         self.assertEqual(result.parse_failed_pages, 0)
         self.assertEqual(result.ocr_pages, 1)
         self.assertEqual([page["source"] for page in result.pages], ["vlm_ocr", "ocr_failed", "ocr_failed"])
+
+    def test_selective_ocr_skips_blank_non_raster_pages(self):
+        import sys
+        from app.parsing.vlm_ocr_parser import parse_pdf_with_vlm
+
+        pages = [self._page("封面", drawings=True), self._page(""), self._page("章节", drawings=True)]
+        with patch("app.parsing.vlm_ocr_parser.get_settings", return_value=self._settings()), \
+             patch.dict(sys.modules, {"fitz": self._fitz_module(pages)}), \
+             patch("app.parsing.vlm_ocr_parser._ocr_batch") as mock_ocr:
+            result = parse_pdf_with_vlm(Path("/tmp/text-only.pdf"))
+
+        mock_ocr.assert_not_called()
+        self.assertEqual(result.parse_status, "success")
+        self.assertEqual(result.ocr_pages, 0)
+        self.assertEqual([page["source"] for page in result.pages], ["pymupdf", "pymupdf", "pymupdf"])
 
     def test_force_vlm_ocr_calls_ocr_for_text_layer_pages(self):
         import sys
