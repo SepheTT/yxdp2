@@ -207,7 +207,7 @@ def _effective_runtime_config_summary() -> dict[str, Any]:
 
     adapter_max_raw = os.environ.get("VLLM_MAX_PAGES")
     adapter_max = _safe_int(adapter_max_raw, None)
-    backend_max = getattr(cfg, "vlm_ocr_max_pages", 100)
+    backend_max = getattr(cfg, "vlm_ocr_max_pages", 240)
     ocr_backend = (os.environ.get("OCR_BACKEND") or "").strip()
     if adapter_max is None:
         ocr_status = "adapter_env_unavailable"

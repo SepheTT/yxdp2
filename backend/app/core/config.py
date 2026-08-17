@@ -811,7 +811,10 @@ def _get_settings_cached() -> Settings:
         ocr_adapter_ready_url=os.getenv("OCR_ADAPTER_READY_URL", "").strip(),
         vlm_ocr_internal_token=os.getenv("VLM_OCR_INTERNAL_TOKEN", "").strip(),
         vlm_ocr_model=os.getenv("VLM_OCR_MODEL", "glm-ocr").strip(),
-        vlm_ocr_max_pages=int(os.getenv("VLM_OCR_MAX_PAGES", "100")),
+        # The parser already splits OCR work into bounded batches.  Keep a
+        # document-level guard, but allow ordinary long clinical documents
+        # (for example a 175-page national formulary) to complete.
+        vlm_ocr_max_pages=int(os.getenv("VLM_OCR_MAX_PAGES", "240")),
         vlm_ocr_timeout_seconds=int(os.getenv("VLM_OCR_TIMEOUT_SECONDS", "180")),
         vlm_ocr_retry_local_timeout=_parse_bool_env("VLM_OCR_RETRY_LOCAL_TIMEOUT", True),
         evidence_convergence_enabled=_parse_bool_env("EVIDENCE_CONVERGENCE_ENABLED", False),
