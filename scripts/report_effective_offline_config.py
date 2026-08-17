@@ -13,7 +13,7 @@ Sections:
               (imported when available, never duplicated here), whether the
               registry value was forced back to disabled, one-line summary.
   ocr       - backend-side OCR settings (VLM_OCR_API_BASE, VLM_OCR_MAX_PAGES
-              default 100) vs adapter-side (OCR_BACKEND, VLLM_MAX_PAGES
+              default 240) vs adapter-side (OCR_BACKEND, VLLM_MAX_PAGES
               default 4). verify.sh injects the adapter-side values read from
               .env.production because the backend container cannot see the
               ocr-adapter service env. Inconsistent page limits produce a
@@ -198,7 +198,7 @@ def build_ocr_section(warnings: list[str]) -> dict:
     # Backend side (this container's env).
     vlm_enabled = _env_bool("VLM_OCR_ENABLED", False)
     adapter_url = _env("VLM_OCR_API_BASE", "http://ocr-adapter:8090/api/paas/v4")
-    backend_max, ok1 = _env_int("VLM_OCR_MAX_PAGES", 100)
+    backend_max, ok1 = _env_int("VLM_OCR_MAX_PAGES", 240)
     engine_default = _env("PDF_PARSE_ENGINE_DEFAULT", "fast")
 
     # Adapter side. The backend container does NOT see the ocr-adapter env;
@@ -210,7 +210,7 @@ def build_ocr_section(warnings: list[str]) -> dict:
     ocr_backend = ocr_backend_raw or "mineru_api"
     adapter_max, ok2 = _env_int("VLLM_MAX_PAGES", 4)
     if not ok1:
-        warnings.append("VLM_OCR_MAX_PAGES 不是合法整数，按默认 100 处理")
+        warnings.append("VLM_OCR_MAX_PAGES 不是合法整数，按默认 240 处理")
     if not ok2:
         warnings.append("VLLM_MAX_PAGES 不是合法整数，按默认 4 处理")
 

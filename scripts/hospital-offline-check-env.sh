@@ -359,7 +359,7 @@ OPTIONAL_DEFAULTS = [
     ("OCR_ADAPTER_IMAGE_TAG", "(empty: follow the release image tag)"),
     ("MINERU_SELFHOST_BACKEND", "pipeline"),
     ("MINERU_SELFHOST_AB_ENABLED", "false"),
-    ("VLM_OCR_MAX_PAGES", "100"),
+    ("VLM_OCR_MAX_PAGES", "240"),
     ("VLM_OCR_BATCH_MAX_PAGES", "100"),
     ("VLM_OCR_BATCH_MAX_SIZE_MB", "50"),
     ("MINERU_APPLY_TIMEOUT_SECONDS", "15"),

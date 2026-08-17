@@ -38,9 +38,9 @@ class TestGlmOcrConfigDefaults(unittest.TestCase):
         s = self._get_clean_settings()
         self.assertEqual(s.vlm_ocr_model, "glm-ocr")
 
-    def test_vlm_ocr_max_pages_is_100(self):
+    def test_vlm_ocr_max_pages_supports_long_documents(self):
         s = self._get_clean_settings()
-        self.assertEqual(s.vlm_ocr_max_pages, 100)
+        self.assertEqual(s.vlm_ocr_max_pages, 240)
 
     def test_vlm_ocr_timeout_seconds_is_180(self):
         s = self._get_clean_settings()
