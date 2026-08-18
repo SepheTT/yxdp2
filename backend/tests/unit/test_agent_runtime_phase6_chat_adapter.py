@@ -322,6 +322,53 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         self.assertEqual(projected[2]["detail"], "tool_failed")
         self.assertNotIn("secret", repr(projected))
 
+    def test_dispatch_freezes_model_route_before_starting_node_run(self) -> None:
+        from app.services.agent_runtime_chat_adapter import dispatch_turn
+
+        conn, context = self._conn_context()
+        turn = {
+            "turn_id": "turn-1",
+            "runtime_session_id": "runtime-session-1",
+            "runtime_run_id": None,
+            "user_message_id": "message-1",
+            "chat_session_id": "chat-1",
+            "client_message_id": "client-1",
+            "dispatch_context_json": {"runtime_run_id": "runtime-run-1"},
+        }
+        updated = {**turn, "runtime_run_id": "runtime-run-1", "state": "running"}
+        order = MagicMock()
+        with patch(
+            "app.services.agent_runtime_chat_adapter.get_conn",
+            return_value=context,
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.fetch_one",
+            side_effect=[turn, {"content": "read only", "created_at": "now"}, updated],
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.ensure_route_binding",
+            return_value=({"route_binding_id": "route-1"}, object()),
+        ) as freeze_route, patch(
+            "app.services.agent_runtime_chat_adapter.execute",
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.get_default_agent_tool_specs",
+            return_value=[{"name": "task_list", "max_effect": "read"}],
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.provision_run",
+            return_value={
+                "binding": {"run_id": "runtime-run-1"},
+                "node": {"engine_state": "running"},
+            },
+        ) as start_node:
+            order.attach_mock(freeze_route, "freeze_route")
+            order.attach_mock(start_node, "start_node")
+            result = dispatch_turn(turn_id="turn-1", node=MagicMock())
+
+        self.assertEqual(result["node"]["engine_state"], "running")
+        self.assertEqual(
+            [call[0] for call in order.mock_calls],
+            ["freeze_route", "start_node"],
+        )
+        freeze_route.assert_called_once_with(conn, session_id="runtime-session-1")
+
     def test_specialized_retry_reuses_message_and_conflict_is_409(self) -> None:
         from app.api.v1.chat import _accept_specialized_user_message
 

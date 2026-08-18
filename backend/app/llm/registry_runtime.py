@@ -22,6 +22,7 @@ from app.llm.client import (
 from app.llm.request_options import apply_llm_request_options, qwen36_thinking_metadata
 from app.services.llm_registry_service import (
     AUDIT_FATAL_SOURCE_KINDS,
+    GENERAL_CAPABILITY_AUTHORING_ROUTE,
     REGISTRY_AUDIT_REQUIRED_SOURCE_KINDS,
     REGISTRY_FAIL_CLOSED_SOURCE_KINDS,
     AuditWriteFailed,
@@ -335,7 +336,13 @@ def resolve_exact_chat_completion_target(
 ) -> ChatCompletionTarget:
     """Resolve one qualified Registry route with no model override or fallback."""
 
-    from app.services.authoring_model_governance import route_is_qualified
+    from app.services.default_agent_model_governance import (
+        DEFAULT_AGENT_TASK,
+        route_is_qualified as default_agent_route_is_qualified,
+    )
+    from app.services.authoring_model_governance import (
+        route_is_qualified as authoring_route_is_qualified,
+    )
 
     settings = settings or get_settings()
     if getattr(settings, "model_registry_enabled", "false") != "true":
@@ -348,8 +355,16 @@ def resolve_exact_chat_completion_target(
             task_name=task_name,
             capability="chat",
         )
-        if not route_is_qualified(conn, resolved):
-            raise ProviderNotConfigured("authoring_model_unqualified")
+        if task_name == DEFAULT_AGENT_TASK:
+            qualified = default_agent_route_is_qualified(conn, resolved)
+            unqualified_error = "agent_default_model_unqualified"
+        elif task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
+            qualified = authoring_route_is_qualified(conn, resolved)
+            unqualified_error = "authoring_model_unqualified"
+        else:
+            raise ProviderNotConfigured("exact_route_qualification_policy_missing")
+        if not qualified:
+            raise ProviderNotConfigured(unqualified_error)
         qwen36_thinking_mode, qwen36_thinking_source = get_effective_qwen36_thinking_mode(
             conn,
             settings=settings,

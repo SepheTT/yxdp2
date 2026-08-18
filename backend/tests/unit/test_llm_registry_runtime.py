@@ -16,6 +16,116 @@ if str(_BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(_BACKEND_DIR))
 
 
+class TestExactRouteQualificationPolicy(unittest.TestCase):
+    @staticmethod
+    def _resolved(task_name: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            provider_id="provider-1",
+            provider_name="registry-provider",
+            api_base="https://registry.example/v1",
+            api_key="registry-key",
+            api_base_fingerprint="fingerprint",
+            model_id="model-1",
+            model_alias="deepseek-v4-flash",
+            model_name="deepseek-v4-flash",
+            capability="chat",
+            task_name=task_name,
+            config_version=28,
+        )
+
+    @staticmethod
+    def _settings() -> SimpleNamespace:
+        return SimpleNamespace(model_registry_enabled="true")
+
+    def test_default_agent_exact_route_uses_default_agent_qualification(self) -> None:
+        from app.llm.registry_runtime import resolve_exact_chat_completion_target
+
+        conn = SimpleNamespace(commit=lambda: None)
+
+        @contextmanager
+        def fake_conn():
+            yield conn
+
+        resolved = self._resolved("default_agent_turn_v1")
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.effective_model_registry_mode", return_value="true"
+        ), patch(
+            "app.llm.registry_runtime.resolve_provider_for_exact_task_route", return_value=resolved
+        ), patch(
+            "app.llm.registry_runtime.get_effective_qwen36_thinking_mode",
+            return_value=("provider_default", "default"),
+        ), patch(
+            "app.services.default_agent_model_governance.route_is_qualified", return_value=True
+        ) as default_qualified, patch(
+            "app.services.authoring_model_governance.route_is_qualified", return_value=False
+        ) as authoring_qualified:
+            target = resolve_exact_chat_completion_target(
+                task_name="default_agent_turn_v1",
+                source_context={"source_kind": "agent_runtime_run", "source_id": "run-1"},
+                settings=self._settings(),
+            )
+
+        default_qualified.assert_called_once_with(conn, resolved)
+        authoring_qualified.assert_not_called()
+        self.assertTrue(target.exact_route)
+        self.assertEqual(target.model_name, "deepseek-v4-flash")
+
+    def test_authoring_exact_route_keeps_authoring_qualification(self) -> None:
+        from app.llm.registry_runtime import resolve_exact_chat_completion_target
+
+        conn = SimpleNamespace(commit=lambda: None)
+
+        @contextmanager
+        def fake_conn():
+            yield conn
+
+        resolved = self._resolved("general_capability_authoring_v1")
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.effective_model_registry_mode", return_value="true"
+        ), patch(
+            "app.llm.registry_runtime.resolve_provider_for_exact_task_route", return_value=resolved
+        ), patch(
+            "app.llm.registry_runtime.get_effective_qwen36_thinking_mode",
+            return_value=("provider_default", "default"),
+        ), patch(
+            "app.services.default_agent_model_governance.route_is_qualified", return_value=False
+        ) as default_qualified, patch(
+            "app.services.authoring_model_governance.route_is_qualified", return_value=True
+        ) as authoring_qualified:
+            target = resolve_exact_chat_completion_target(
+                task_name="general_capability_authoring_v1",
+                source_context={"source_kind": "agent_runtime_run", "source_id": "run-1"},
+                settings=self._settings(),
+            )
+
+        authoring_qualified.assert_called_once_with(conn, resolved)
+        default_qualified.assert_not_called()
+        self.assertTrue(target.exact_route)
+
+    def test_unknown_exact_route_has_no_qualification_fallback(self) -> None:
+        from app.llm.registry_runtime import resolve_exact_chat_completion_target
+        from app.services.llm_registry_service import ProviderNotConfigured
+
+        conn = SimpleNamespace(commit=lambda: None)
+
+        @contextmanager
+        def fake_conn():
+            yield conn
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.effective_model_registry_mode", return_value="true"
+        ), patch(
+            "app.llm.registry_runtime.resolve_provider_for_exact_task_route",
+            return_value=self._resolved("unknown_exact_task"),
+        ):
+            with self.assertRaisesRegex(ProviderNotConfigured, "exact_route_qualification_policy_missing"):
+                resolve_exact_chat_completion_target(
+                    task_name="unknown_exact_task",
+                    source_context={"source_kind": "agent_runtime_run", "source_id": "run-1"},
+                    settings=self._settings(),
+                )
+
+
 class TestRegistryRuntimeAuditGuard(unittest.TestCase):
     def _chat_target(self):
         from app.core.config import get_settings

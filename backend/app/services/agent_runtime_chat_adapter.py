@@ -17,6 +17,7 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
 from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
+from app.services.agent_model_gateway_service import ensure_route_binding
 from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
 from app.services.agent_runtime_readiness_service import agent_runtime_readiness
 from app.services.agent_session_binding_service import provision_run, provision_session
@@ -377,6 +378,16 @@ def dispatch_turn(*, turn_id: str, node: AgentRuntimeNodeClient) -> dict[str, An
         user = fetch_one(conn, "SELECT content,created_at FROM chat_messages WHERE message_id=%s", (turn["user_message_id"],))
         if user is None:
             raise AgentChatAdapterError("agent_chat_user_message_missing")
+        # Materialize the immutable model route before Node starts the run.  The
+        # Python Host freezes this binding on its first /host/start; allowing the
+        # model gateway to create it lazily after round one would change the
+        # frozen target and make the mandatory next-round replay conflict.
+        route_binding, _route = ensure_route_binding(
+            conn,
+            session_id=str(turn["runtime_session_id"]),
+        )
+        if route_binding is None:
+            raise AgentChatAdapterError("agent_model_route_rebind_required")
         execute(
             conn,
             "UPDATE chat_agent_turns SET state='provisioning',state_version=state_version+1,updated_at=%s WHERE turn_id=%s",
