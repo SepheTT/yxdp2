@@ -11,6 +11,7 @@ Usage:
 from __future__ import annotations
 
 import logging
+import math
 from importlib import util as importlib_util
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,25 @@ logger = logging.getLogger(__name__)
 _reranker = None
 _reranker_load_failed = False
 _reranker_last_error = ""
+
+
+def _assert_scoring_compatible(reranker: Any) -> float:
+    """Run the API surface used in production, not merely model construction."""
+
+    raw = reranker.compute_score(
+        [["检索兼容性检查", "检索兼容性检查"]],
+        normalize=True,
+    )
+    if hasattr(raw, "tolist"):
+        raw = raw.tolist()
+    if isinstance(raw, (list, tuple)):
+        if not raw:
+            raise RuntimeError("reranker scoring returned no scores")
+        raw = raw[0]
+    score = float(raw)
+    if not math.isfinite(score):
+        raise RuntimeError("reranker scoring returned a non-finite score")
+    return score
 
 
 def _get_reranker():
@@ -81,6 +101,8 @@ def get_reranker_status(*, load_model: bool = False) -> dict[str, Any]:
         "load_failed": _reranker_load_failed,
         "last_error": _reranker_last_error,
         "load_attempted": False,
+        "scoring_checked": False,
+        "scoring_ready": False,
     }
 
     if load_model and status["enabled"]:
@@ -110,6 +132,14 @@ def assert_reranker_ready(*, load_model: bool = True) -> dict[str, Any]:
         status["last_error"] = _reranker_last_error
     if load_model and not status["loaded"]:
         raise RuntimeError(status.get("last_error") or "BGE reranker failed to load")
+    if load_model:
+        status["scoring_checked"] = True
+        try:
+            status["scoring_probe_score"] = _assert_scoring_compatible(reranker)
+            status["scoring_ready"] = True
+        except Exception as exc:
+            status["last_error"] = f"{type(exc).__name__}: {exc}"
+            raise RuntimeError(status["last_error"]) from exc
     return status
 
 

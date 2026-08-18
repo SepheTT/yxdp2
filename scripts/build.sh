@@ -413,6 +413,7 @@ release = {
     },
     "reranker": {
         "package": "FlagEmbedding==1.4.0",
+        "transformers": "transformers==4.57.6",
         "model_repo": reranker_model_repo,
         "model_path": reranker_model_path,
         "llm_fallback_default": False,

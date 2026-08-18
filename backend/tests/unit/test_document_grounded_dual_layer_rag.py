@@ -152,7 +152,11 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(result["answer_text"], "自然回答")
 
     def test_generation_failure_is_not_rewritten_as_document_miss(self) -> None:
+        calls = 0
+
         def fail(_context):
+            nonlocal calls
+            calls += 1
             raise RuntimeError("provider down")
 
         with self.assertRaisesRegex(DocumentRagGenerationError, "document_answer_generation_failed"):
@@ -167,6 +171,61 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 ],
                 call_fn=fail,
             )
+        self.assertEqual(calls, 2)
+
+    def test_answer_generation_retries_once_with_smaller_evidence_window(self) -> None:
+        contexts: list[dict] = []
+
+        def generate(context):
+            contexts.append(context)
+            if len(contexts) == 1:
+                return (
+                    {
+                        "answerability": "none",
+                        "answer_text": "",
+                        "selected_candidate_ids": [],
+                        "missing_information": "",
+                        "clarifying_question": "",
+                    },
+                    {"llm_mode": "remote_fallback", "validation_error": "invalid json"},
+                )
+            return (
+                {
+                    "answerability": "direct",
+                    "answer_text": "降载后生成成功。",
+                    "selected_candidate_ids": ["candidate-4", "candidate-5"],
+                    "missing_information": "",
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            )
+
+        candidates = [
+            {
+                "candidate_id": f"candidate-{index}",
+                "evidence_tier": "source_document",
+                "text": str(index) * 2000,
+            }
+            for index in range(1, 11)
+        ]
+
+        result, meta = assess_answerability(
+            question="问题",
+            candidates=candidates,
+            call_fn=generate,
+        )
+
+        self.assertEqual(len(contexts), 2)
+        self.assertEqual(len(contexts[0]["candidates"]), 8)
+        self.assertEqual(len(contexts[0]["candidates"][0]["text"]), 1200)
+        self.assertEqual(len(contexts[1]["candidates"]), 4)
+        self.assertEqual(len(contexts[1]["candidates"][0]["text"]), 800)
+        self.assertEqual(result["selected_candidate_ids"], ["candidate-4"])
+        self.assertEqual(meta["structured_retry_count"], 1)
+        self.assertEqual(
+            meta["structured_attempt_modes"],
+            ["remote_fallback", "remote"],
+        )
 
     def test_source_only_direct_answer_is_a_normal_answer(self) -> None:
         candidate = {
