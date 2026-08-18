@@ -30,6 +30,7 @@ ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT = 8
 ANSWERABILITY_PRIMARY_TEXT_LIMIT = 1200
 ANSWERABILITY_RETRY_CANDIDATE_LIMIT = 4
 ANSWERABILITY_RETRY_TEXT_LIMIT = 800
+MODEL_PARENT_CONTEXT_TEXT_LIMIT = 1600
 EvidenceTier = Literal["approved_knowledge", "source_document"]
 Answerability = Literal["direct", "partial", "none", "needs_clarification", "conflict"]
 
@@ -264,6 +265,42 @@ def _dedupe_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]
     return output
 
 
+def _attach_model_parent_context(
+    candidates: list[dict[str, Any]],
+    parent_contexts: tuple[dict[str, Any], ...] | list[dict[str, Any]],
+) -> int:
+    """Attach one bounded context-only parent window per returned parent.
+
+    The retrieval gateway already authorizes and budgets these windows, but the
+    raw hit remains the only citeable evidence.  Attaching the same parent to
+    every sibling would waste model context, so only the highest-ranked sibling
+    carries it.
+    """
+    context_by_parent = {
+        str(item.get("semantic_parent_id") or ""): item
+        for item in parent_contexts
+        if str(item.get("semantic_parent_id") or "").strip()
+        and str(item.get("context_text") or "").strip()
+    }
+    attached_parents: set[str] = set()
+    for candidate in candidates:
+        if candidate.get("evidence_tier") != "source_document":
+            continue
+        parent_id = str(candidate.get("semantic_parent_id") or "").strip()
+        if not parent_id or parent_id in attached_parents:
+            continue
+        context = context_by_parent.get(parent_id)
+        if not context:
+            continue
+        candidate["parent_context"] = {
+            "text": str(context.get("context_text") or "")[:MODEL_PARENT_CONTEXT_TEXT_LIMIT],
+            "context_is_evidence": False,
+            "context_truncated": bool(context.get("context_truncated")),
+        }
+        attached_parents.add(parent_id)
+    return len(attached_parents)
+
+
 def _gateway_kb_candidates(
     conn: Any,
     *,
@@ -392,6 +429,10 @@ def retrieve_dual_layer_candidates(
     reranker_applied = bool(reranked) and all("_rerank_score" in candidate for candidate in reranked)
     for candidate in reranked:
         candidate["retrieval_scores"]["reranker"] = float(candidate.get("_rerank_score") or 0.0)
+    attached_parent_context_count = _attach_model_parent_context(
+        reranked,
+        list(gateway_bundle.parent_contexts) if gateway_bundle else [],
+    )
     kb_modes = {
         str(candidate.get("retrieval_mode") or "")
         for candidate in reranked
@@ -420,6 +461,7 @@ def retrieve_dual_layer_candidates(
         "parent_context_count": (
             len(gateway_bundle.parent_contexts) if gateway_bundle else 0
         ),
+        "model_parent_context_count": attached_parent_context_count,
         "context_truncated": bool(
             gateway_bundle.trace.get("context_truncated") if gateway_bundle else False
         ),
@@ -480,6 +522,16 @@ def assess_answerability(
                 "source_type": candidate.get("source_type"),
                 "section_path": list(candidate.get("section_path") or []),
                 "text": str(candidate.get("text") or "")[:text_limit],
+                **(
+                    {
+                        "parent_context": {
+                            **dict(candidate["parent_context"]),
+                            "text": str(candidate["parent_context"].get("text") or "")[:text_limit],
+                        }
+                    }
+                    if isinstance(candidate.get("parent_context"), dict)
+                    else {}
+                ),
             }
             for candidate in candidates[:candidate_limit]
         ]

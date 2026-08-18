@@ -83,6 +83,11 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
             "source_chunk_id": "chunk-1",
             "source_type": "paragraph",
             "section_path": ["办理时限"],
+            "parent_context": {
+                "text": "办理流程。制度规定的办理时限为五个工作日。" + "补" * 1000,
+                "context_is_evidence": False,
+                "context_truncated": False,
+            },
             "retrieval_scores": {"reranker": 0.91},
         }
         with patch(
@@ -107,6 +112,12 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
 
         self.assertTrue(first["ok"])
         self.assertEqual(first["results"][0]["content"], candidate["text"])
+        self.assertEqual(
+            first["results"][0]["parent_context"]["text"],
+            candidate["parent_context"]["text"][:800],
+        )
+        self.assertFalse(first["results"][0]["parent_context"]["context_is_evidence"])
+        self.assertIn("不可作为答案事实来源或引用依据", builder.schema["function"]["description"])
         self.assertNotIn("answerability", first)
         self.assertNotIn("terminal_reason", first)
         self.assertFalse(second["ok"])

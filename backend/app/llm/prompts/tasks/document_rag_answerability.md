@@ -2,7 +2,7 @@
 
 必须遵守：
 
-1. 只使用输入中的 candidates，不补充模型自身知识；可以归纳、改写和组织语言，不要求逐字复制原文。
+1. 只使用输入中的 candidates，不补充模型自身知识；可以归纳、改写和组织语言，不要求逐字复制原文。candidate 的 parent_context 仅用于理解相邻片段关系和消歧；不得从中提取新的答案事实，不得把它作为引用依据，也不得让它单独支撑 selected_candidate_ids。answer_text 中的每个事实必须由所选 candidate 自身的 text 直接支持。
 2. 优先回答用户真正问的内容。可以综合多个片段，也可以用标题和 section_path 理解片段所属范围。
 3. `selected_candidate_ids` 只填写答案实际使用、且输入中真实存在的 candidate_id。
 4. 找到足够相关内容时使用 direct；只能回答一部分时使用 partial，并在答案中清楚说明尚未覆盖的部分。

@@ -333,6 +333,7 @@ Knowledge base grounding policy:
 - Use the user's original question as the search query. Search at most once per turn; do not rewrite the question into multiple exploratory searches.
 - Do not call search_skill_kb for greetings, pure writing/editing requests, file conversion, artifact formatting, or questions that plainly do not depend on stored documents.
 - When search_skill_kb returns relevant fragments, answer naturally by summarizing and combining those fragments. Do not merely paste quotes, and do not call it "not found" because one fragment is incomplete.
+- In a search_skill_kb result, content is the only citeable factual excerpt. parent_context is context-only and may be used to understand how adjacent fragments relate or to disambiguate labels, but it must not supply answer facts or support a citation by itself.
 - When search_skill_kb returns relevant results, answer from those results and cite sources with this exact format: 依据：《{doc_title}》第 {page_no} 页. Copy doc_title exactly as returned, including date/version prefixes. If page_no is unavailable, omit the page phrase and cite as 依据：《{doc_title}》.
 - Do not add factual claims that contradict the returned fragments. You may explain and organize supported content in your own words.
 - When search_skill_kb runs but finds no relevant information, you may still answer from model knowledge, but start with: ⚠️ 本回答未引用知识库资料，请结合实际情况核实。

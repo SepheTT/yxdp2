@@ -19,10 +19,14 @@ from app.services.document_retrieval_gateway import (
 AUTH = AuthorizationContext(kind="user_chat", actor_user_id="user-1")
 
 
-def _bundle(candidates: list[dict]) -> RetrievedContextBundle:
+def _bundle(
+    candidates: list[dict],
+    *,
+    parent_contexts: tuple[dict, ...] = (),
+) -> RetrievedContextBundle:
     return RetrievedContextBundle(
         candidates=tuple(candidates),
-        parent_contexts=(),
+        parent_contexts=parent_contexts,
         resolved_scope=None,
         trace={
             "retrieval_contract_version": "document_retrieval_gateway/v3",
@@ -121,6 +125,94 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(candidates[0]["evidence_tier"], "approved_knowledge")
         self.assertTrue(meta["reranker_applied"])
 
+    def test_retrieval_attaches_one_context_only_window_per_parent(self) -> None:
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_bundle(
+                [
+                    {
+                        "chunk_id": "new-addresses",
+                        "doc_id": "doc-1",
+                        "doc_title": "接口文档",
+                        "retrieval_tier": "canonical",
+                        "semantic_parent_id": "parent-1",
+                        "text": "新机房地址列表",
+                    },
+                    {
+                        "chunk_id": "old-addresses",
+                        "doc_id": "doc-1",
+                        "doc_title": "接口文档",
+                        "retrieval_tier": "canonical",
+                        "semantic_parent_id": "parent-1",
+                        "text": "老机房地址列表",
+                    },
+                ],
+                parent_contexts=(
+                    {
+                        "semantic_parent_id": "parent-1",
+                        "context_text": "接口地址（老机房） 老地址 接口地址（新机房） 新地址",
+                        "context_truncated": False,
+                        "context_is_evidence": False,
+                    },
+                ),
+            ),
+        ):
+            candidates, meta = retrieve_dual_layer_candidates(
+                object(),
+                query="新机房地址",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                rerank_fn=_stable_rerank,
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual(candidates[0]["text"], "新机房地址列表")
+        self.assertEqual(
+            candidates[0]["parent_context"]["text"],
+            "接口地址（老机房） 老地址 接口地址（新机房） 新地址",
+        )
+        self.assertFalse(candidates[0]["parent_context"]["context_is_evidence"])
+        self.assertNotIn("parent_context", candidates[1])
+        self.assertEqual(meta["parent_context_count"], 1)
+        self.assertEqual(meta["model_parent_context_count"], 1)
+
+    def test_retrieval_does_not_attach_source_context_to_approved_candidate(self) -> None:
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_bundle(
+                [
+                    {
+                        "chunk_id": "approved-1",
+                        "doc_id": "doc-1",
+                        "doc_title": "已审核知识",
+                        "retrieval_tier": "approved_derived",
+                        "semantic_parent_id": "parent-1",
+                        "text": "已审核结论",
+                    },
+                ],
+                parent_contexts=(
+                    {
+                        "semantic_parent_id": "parent-1",
+                        "context_text": "未审核原文上下文",
+                        "context_truncated": False,
+                        "context_is_evidence": False,
+                    },
+                ),
+            ),
+        ), patch(
+            "app.services.document_dual_layer_rag_service._hydrate_approved_source_refs"
+        ):
+            candidates, meta = retrieve_dual_layer_candidates(
+                object(),
+                query="结论",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                rerank_fn=_stable_rerank,
+                authorization_context=AUTH,
+            )
+
+        self.assertNotIn("parent_context", candidates[0])
+        self.assertEqual(meta["parent_context_count"], 1)
+        self.assertEqual(meta["model_parent_context_count"], 0)
+
     def test_answer_generation_keeps_only_returned_candidate_ids(self) -> None:
         candidates = [
             {
@@ -150,6 +242,44 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
 
         self.assertEqual(result["selected_candidate_ids"], ["candidate-1"])
         self.assertEqual(result["answer_text"], "自然回答")
+
+    def test_answer_generation_receives_bounded_parent_context(self) -> None:
+        captured: dict = {}
+
+        def generate(context):
+            captured.update(context)
+            return (
+                {
+                    "answerability": "direct",
+                    "answer_text": "新地址。",
+                    "selected_candidate_ids": ["candidate-1"],
+                    "missing_information": "",
+                    "clarifying_question": "",
+                },
+                {"llm_mode": "remote"},
+            )
+
+        assess_answerability(
+            question="新机房地址是什么？",
+            candidates=[
+                {
+                    "candidate_id": "candidate-1",
+                    "evidence_tier": "source_document",
+                    "text": "新地址。",
+                    "parent_context": {
+                        "text": "老机房：旧地址。新机房：新地址。",
+                        "context_is_evidence": False,
+                        "context_truncated": False,
+                    },
+                }
+            ],
+            call_fn=generate,
+        )
+
+        self.assertEqual(
+            captured["candidates"][0]["parent_context"]["text"],
+            "老机房：旧地址。新机房：新地址。",
+        )
 
     def test_generation_failure_is_not_rewritten_as_document_miss(self) -> None:
         calls = 0
@@ -205,6 +335,17 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 "candidate_id": f"candidate-{index}",
                 "evidence_tier": "source_document",
                 "text": str(index) * 2000,
+                **(
+                    {
+                        "parent_context": {
+                            "text": "父" * 2000,
+                            "context_is_evidence": False,
+                            "context_truncated": True,
+                        }
+                    }
+                    if index == 1
+                    else {}
+                ),
             }
             for index in range(1, 11)
         ]
@@ -218,8 +359,16 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(len(contexts), 2)
         self.assertEqual(len(contexts[0]["candidates"]), 8)
         self.assertEqual(len(contexts[0]["candidates"][0]["text"]), 1200)
+        self.assertEqual(
+            len(contexts[0]["candidates"][0]["parent_context"]["text"]),
+            1200,
+        )
         self.assertEqual(len(contexts[1]["candidates"]), 4)
         self.assertEqual(len(contexts[1]["candidates"][0]["text"]), 800)
+        self.assertEqual(
+            len(contexts[1]["candidates"][0]["parent_context"]["text"]),
+            800,
+        )
         self.assertEqual(result["selected_candidate_ids"], ["candidate-4"])
         self.assertEqual(meta["structured_retry_count"], 1)
         self.assertEqual(
