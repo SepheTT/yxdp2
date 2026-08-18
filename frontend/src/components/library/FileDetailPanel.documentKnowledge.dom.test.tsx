@@ -130,6 +130,7 @@ Object.defineProperty(globalThis, "fetch", {
                 { kind: "text", id: "b1", text: "原文正文", page_no: 1, source_kind: "canonical_ir" },
                 {
                   kind: "table", id: "t1", page_no: 2, caption: ["表 1"], structure_status: "structured",
+                  footnote: ["注：低危≤7分；肝脏相关疾病包括急性和慢性肝炎。"],
                   matrix_status: "untrusted", row_count: 2, column_count: 2, slot_map_unknown_reasons: ["cell_value_unknown"],
                 },
                 {
@@ -296,10 +297,12 @@ async function run() {
     assert.match(parsedContentUrls[0], /\/library\/files\/file-1\/parsed-content/);
     const tableCard = view.getByTestId("parsed-content-table");
     assert.match(tableCard.textContent || "", /available_with_limits|untrusted/);
+    assert.match(tableCard.textContent || "", /表注.*低危≤7分.*急性和慢性肝炎/);
     const matrixStatusButton = view.getByRole("button", { name: "查看矩阵状态" });
     fireEvent.click(matrixStatusButton);
     await waitFor(() => assert.equal(view.getAllByText("[未知]").length, 4));
     assert.match(tableCard.textContent || "", /已展开矩阵状态/);
+    assert.match(tableCard.textContent || "", /表注.*低危≤7分.*急性和慢性肝炎/);
     assert.equal(parsedContentUrls.length, 2);
     assert.match(parsedContentUrls[1], /\/parsed-content\/tables\/t1$/);
     fireEvent.click(view.getByRole("button", { name: "查看结构状态" }));
