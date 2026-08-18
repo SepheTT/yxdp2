@@ -1,0 +1,340 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import MagicMock, patch
+
+from app.core.database import dumps_json
+from app.services import document_distillation_ir_service as ir_service
+from app.services import document_mineru_ir_service as mineru_ir
+from app.services.document_retrieval_projection_service import render_table_row
+from app.services.document_structure_repair_service import (
+    DocumentStructureRepairError,
+    _manual_table,
+    build_repaired_ir_bundle,
+    create_table_structure_repair,
+    get_structure_repair,
+    normalize_table_repair_payload,
+)
+
+
+def _base_ir() -> tuple[dict, dict, dict]:
+    raw = {
+        "schema_version": "mineru_structured_content/v1",
+        "pages": [
+            {
+                "page_idx": 3,
+                "items": [
+                    {
+                        "item_id": "mineru_p4_i22",
+                        "type": "code",
+                        "bbox": [92, 618, 904, 893],
+                        "content": {
+                            "text": (
+                                "危险因素\t预防建议\n"
+                                "(1)呼吸衰竭：机械通气超过48h\t使用PPIs\n"
+                                "(2)凝血功能障碍\t使用PPIs"
+                            )
+                        },
+                    }
+                ],
+            }
+        ],
+        "tables": [],
+    }
+    ir = {
+        "schema_version": "document_ir/v3",
+        "run_id": "run-base",
+        "parse_run_id": "parse-base",
+        "source_document_id": "doc-1",
+        "source_id": "document:file-1",
+        "source_title": "指南",
+        "source_file_sha256": "sha-source",
+        "parse_strategy": "mineru_table_first",
+        "page_semantics": "physical_page",
+        "parser_backend": "mineru",
+        "parser_sources": ["mineru_table_first"],
+        "source_alignment_contract_version": mineru_ir.PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+        "source_fragment_repair_version": mineru_ir.SOURCE_FRAGMENT_REPAIR_VERSION,
+        "page_order_contract_version": mineru_ir.PDF_READING_ORDER_VERSION,
+        "blocks": [
+            {
+                "block_id": "block-code",
+                "source_item_id": "mineru_p4_i22",
+                "page_no": 4,
+                "page_order_index": 22,
+                "order_index": 22,
+                "block_kind": "code",
+                "role_hint": "body",
+                "text": raw["pages"][0]["items"][0]["content"]["text"],
+                "text_hash": "sha256:text",
+                "block_hash": "sha256:block",
+                "source_boundary_status": "unresolved",
+                "source_boundary_reason": "source_pdf_bbox_text_mismatch",
+                "source_ref": {"source_item_id": "mineru_p4_i22"},
+                "bbox": [92, 618, 904, 893],
+            }
+        ],
+        "tables": [],
+        "table_rows": [],
+        "table_cells": [],
+        "figures": [],
+        "figure_nodes": [],
+        "figure_edges": [],
+        "metrics": {},
+    }
+    ir_service.rebuild_document_ir_derived_fields(ir)
+    candidate = mineru_ir.detect_suspected_table_candidates(
+        document_ir=ir,
+        structured_content=raw,
+        raw_artifact_hash="sha256:raw",
+    )[0]
+    return ir, raw, candidate
+
+
+class DocumentStructureRepairServiceTests(unittest.TestCase):
+    def test_ingest_conflict_returns_retryable_terminal_api_error(self) -> None:
+        from app.services.document_ingest_request_service import IngestRequestConflict
+
+        candidate = {
+            "parse_run_id": "parse-base",
+            "document_ir_hash": "sha256:ir",
+            "raw_artifact_hash": "sha256:raw",
+            "candidate_hash": "sha256:candidate",
+            "source_document_id": "doc-1",
+            "source_file_sha256": "sha256:file",
+            "page_no": 4,
+            "derived_blocks": [{"block_id": "block-1"}],
+        }
+        with (
+            patch(
+                "app.services.document_structure_repair_service.contract.unified_ingest_mode",
+                return_value="active",
+            ),
+            patch(
+                "app.services.document_structure_repair_service.get_structure_candidate",
+                return_value=candidate,
+            ),
+            patch(
+                "app.services.document_structure_repair_service.require_local_path"
+            ),
+            patch(
+                "app.services.document_structure_repair_service._page_word_receipts",
+                return_value=[],
+            ),
+            patch(
+                "app.services.document_structure_repair_service.fetch_one",
+                side_effect=[None, None],
+            ),
+            patch("app.services.document_structure_repair_service.execute"),
+            patch(
+                "app.services.kb_service.enqueue_canonical_ingest",
+                side_effect=IngestRequestConflict("doc-1", "request-live", "ensure"),
+            ),
+        ):
+            with self.assertRaises(DocumentStructureRepairError) as caught:
+                create_table_structure_repair(
+                    MagicMock(),
+                    {
+                        "doc_id": "doc-1",
+                        "file_id": "file-1",
+                        "file_sha256": "sha256:file",
+                    },
+                    source_item_id="mineru_p4_i22",
+                    expected_parse_run_id="parse-base",
+                    expected_document_ir_hash="sha256:ir",
+                    expected_raw_artifact_hash="sha256:raw",
+                    expected_candidate_hash="sha256:candidate",
+                    payload={
+                        "caption": [],
+                        "matrix": [["危险因素", "建议"], ["呼吸衰竭", "使用PPIs"]],
+                        "footnote": [],
+                    },
+                    created_by="admin-1",
+                )
+
+        self.assertEqual("document_ingest_in_progress", caught.exception.code)
+        self.assertEqual(409, caught.exception.status)
+
+    def test_completed_repair_is_stale_when_result_pair_is_not_active(self) -> None:
+        repair_row = {
+            "repair_id": "repair-1",
+            "source_document_id": "doc-1",
+            "base_parse_run_id": "parse-base",
+            "request_id": "request-1",
+            "request_status": "success",
+        }
+        with patch(
+            "app.services.document_structure_repair_service.fetch_one",
+            side_effect=[
+                repair_row,
+                {"parse_run_id": "parse-repaired"},
+                {"projection_id": "projection-repaired", "status": "verified"},
+                {
+                    "active_parse_run_id": "parse-newer",
+                    "active_retrieval_projection_id": "projection-newer",
+                },
+            ],
+        ):
+            result = get_structure_repair(
+                MagicMock(),
+                {"doc_id": "doc-1"},
+                repair_id="repair-1",
+            )
+
+        self.assertEqual("success", result["request_status"])
+        self.assertEqual("stale", result["status"])
+
+    def test_code_item_is_candidate_until_a_table_consumes_it(self) -> None:
+        document_ir, raw, candidate = _base_ir()
+
+        self.assertEqual("parse-base", candidate["parse_run_id"])
+        self.assertEqual("mineru_p4_i22", candidate["source_item_id"])
+        self.assertIn("mineru_code_in_pdf", candidate["reason_codes"])
+
+        document_ir["tables"] = [{"table_id": "table-1", "source_item_ids": ["mineru_p4_i22"]}]
+        self.assertEqual(
+            [],
+            mineru_ir.detect_suspected_table_candidates(
+                document_ir=document_ir,
+                structured_content=raw,
+                raw_artifact_hash="sha256:raw",
+            ),
+        )
+
+    def test_payload_rejects_invalid_inheritance(self) -> None:
+        with self.assertRaisesRegex(DocumentStructureRepairError, "table_header_cannot_inherit"):
+            normalize_table_repair_payload(
+                {"matrix": [["危险因素", "^"], ["因素", "建议"]]}
+            )
+        with self.assertRaisesRegex(DocumentStructureRepairError, "table_matrix_not_rectangular"):
+            normalize_table_repair_payload(
+                {"matrix": [["危险因素", "建议"], ["因素"]]}
+            )
+
+    def test_vertical_inheritance_stays_one_source_cell_but_renders_on_each_row(self) -> None:
+        _, _, candidate = _base_ir()
+        candidate["resolved_blocks"] = [
+            {"block_id": "block-code", "order_index": 22, "page_order_index": 22}
+        ]
+        repair = {
+            "repair_id": "repair-1",
+            "repair_hash": "sha256:repair",
+            "raw_artifact_hash": "sha256:raw",
+            "source_span_receipts_json": "[]",
+        }
+        payload = normalize_table_repair_payload(
+            {
+                "caption": ["表4"],
+                "matrix": [
+                    ["危险因素", "预防建议"],
+                    ["呼吸衰竭", "使用PPIs"],
+                    ["凝血功能障碍", "^"],
+                ],
+                "footnote": ["a 独立危险因素"],
+            }
+        )
+        table, cells = _manual_table(repair=repair, candidate=candidate, payload=payload)
+        ir = {
+            "schema_version": "document_ir/v3",
+            "source_file_sha256": "sha-source",
+            "page_semantics": "physical_page",
+            "parser_backend": "mineru,manual_structure_repair",
+            "source_alignment_contract_version": mineru_ir.PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+            "source_fragment_repair_version": mineru_ir.SOURCE_FRAGMENT_REPAIR_VERSION,
+            "page_order_contract_version": mineru_ir.PDF_READING_ORDER_VERSION,
+            "blocks": [],
+            "tables": [table],
+            "table_cells": cells,
+            "figures": [],
+            "figure_nodes": [],
+            "figure_edges": [],
+        }
+        ir_service.rebuild_document_ir_derived_fields(ir)
+
+        recommendation_cells = [cell for cell in cells if cell["text"] == "使用PPIs"]
+        self.assertEqual(1, len(recommendation_cells))
+        self.assertEqual(2, recommendation_cells[0]["rowspan"])
+        row_three = next(row for row in ir["table_rows"] if row["row_index"] == 3)
+        rendered = render_table_row(
+            table,
+            row_three,
+            {str(cell["cell_id"]): cell for cell in cells},
+        )
+        self.assertIn("凝血功能障碍", rendered)
+        self.assertIn("使用PPIs", rendered)
+
+    def test_build_bundle_replaces_all_candidate_blocks_and_preserves_raw_source(self) -> None:
+        base_ir, raw, candidate = _base_ir()
+        payload = normalize_table_repair_payload(
+            {
+                "caption": ["表4"],
+                "matrix": [
+                    ["危险因素", "预防建议"],
+                    ["呼吸衰竭", "使用PPIs"],
+                    ["凝血功能障碍", "^"],
+                ],
+                "footnote": [],
+            }
+        )
+        repair = {
+            "repair_id": "repair-1",
+            "repair_hash": "sha256:repair",
+            "source_document_id": "doc-1",
+            "source_file_id": "file-1",
+            "source_file_sha256": "sha-source",
+            "base_parse_run_id": "parse-base",
+            "base_document_ir_hash": base_ir["ir_hash"],
+            "raw_artifact_hash": "sha256:raw",
+            "source_item_id": "mineru_p4_i22",
+            "candidate_hash": candidate["candidate_hash"],
+            "source_blocks_json": dumps_json(candidate["derived_blocks"]),
+            "repair_payload_json": dumps_json(payload),
+            "source_span_receipts_json": "[]",
+        }
+        loaded = {
+            "document_ir": base_ir,
+            "raw_ocr_payload": raw,
+            "raw_artifact_hash": "sha256:raw",
+            "manifest": {"parse_run_id": "parse-base"},
+            "source_packet": {"blocks": []},
+            "visual_structure_shadow": None,
+        }
+        with (
+            patch(
+                "app.services.document_structure_repair_service.fetch_one",
+                return_value=repair,
+            ),
+            patch(
+                "app.services.document_structure_repair_service.load_document_ir",
+                return_value=loaded,
+            ),
+        ):
+            bundle = build_repaired_ir_bundle(
+                MagicMock(),
+                repair_id="repair-1",
+                document={
+                    "doc_id": "doc-1",
+                    "source_file_id": "file-1",
+                    "file_sha256": "sha-source",
+                    "active_parse_run_id": "parse-base",
+                },
+                new_parse_run_id="parse-repaired",
+            )
+
+        repaired = bundle["document_ir"]
+        self.assertEqual([], repaired["blocks"])
+        self.assertEqual("parse-repaired", repaired["parse_run_id"])
+        self.assertEqual("matrix_safe", repaired["tables"][0]["matrix_status"])
+        self.assertEqual(raw, bundle["raw_ocr_payload"])
+        self.assertEqual(
+            [],
+            mineru_ir.detect_suspected_table_candidates(
+                document_ir=repaired,
+                structured_content=bundle["raw_ocr_payload"],
+                raw_artifact_hash="sha256:raw",
+            ),
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

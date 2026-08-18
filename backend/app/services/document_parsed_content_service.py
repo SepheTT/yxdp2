@@ -20,6 +20,7 @@ from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir
+from app.services.document_mineru_ir_service import detect_suspected_table_candidates
 from app.services.document_parse_orchestrator_service import load_document_table_preview
 from app.services.document_retrieval_diagnostics_service import (
     DocumentRetrievalDiagnosticsError,
@@ -129,14 +130,32 @@ def _effective_figure(figure: dict[str, Any], review: dict[str, Any] | None = No
     return effective
 
 
-def _canonical_items(document_ir: dict[str, Any], conn: Any = None) -> list[dict[str, Any]]:
+def _canonical_items(
+    document_ir: dict[str, Any],
+    conn: Any = None,
+    *,
+    raw_ocr_payload: dict[str, Any] | None = None,
+    raw_artifact_hash: str = "",
+) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
+    candidates = detect_suspected_table_candidates(
+        document_ir=document_ir,
+        structured_content=raw_ocr_payload,
+        raw_artifact_hash=raw_artifact_hash,
+    )
+    candidates_by_block = {
+        str(candidate.get("display_block_id") or ""): candidate
+        for candidate in candidates
+        if str(candidate.get("display_block_id") or "")
+    }
     for block in document_ir.get("blocks") or []:
         if str(block.get("block_kind") or "") == "figure":
             continue
         text = str(block.get("text") or "")
         if not text.strip():
             continue
+        block_id = str(block.get("block_id") or "")
+        candidate = candidates_by_block.get(block_id)
         items.append(
             {
                 "kind": "text",
@@ -154,6 +173,13 @@ def _canonical_items(document_ir: dict[str, Any], conn: Any = None) -> list[dict
                 "source_boundary_reason": block.get("source_boundary_reason"),
                 "source_fragment_coverage_status": block.get(
                     "source_fragment_coverage_status"
+                ),
+                "structure_candidate": candidate,
+                "candidate_asset_url": (
+                    f"/api/v1/library/files/{{file_id}}/parsed-content/candidates/"
+                    f"{candidate.get('source_item_id')}/asset"
+                    if candidate
+                    else None
                 ),
             }
         )
@@ -325,7 +351,12 @@ def list_parsed_content(
             document_ir = loaded.get("document_ir") or {}
         except DocumentIrRepositoryError as exc:
             raise ParsedContentError("parsed_content_unavailable", status=409) from exc
-        all_items = _canonical_items(document_ir, conn)
+        all_items = _canonical_items(
+            document_ir,
+            conn,
+            raw_ocr_payload=loaded.get("raw_ocr_payload"),
+            raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
+        )
         document_ir_hash = str(document_ir.get("ir_hash") or "")
         document_id = str(row.get("doc_id") or loaded.get("source_document_id") or "")
         document_state = "ready"
@@ -363,6 +394,10 @@ def list_parsed_content(
             item["hydrate_url"] = str(item["hydrate_url"]).replace("{file_id}", str(row.get("file_id") or ""))
         if item.get("asset_url"):
             item["asset_url"] = str(item["asset_url"]).replace("{file_id}", str(row.get("file_id") or ""))
+        if item.get("candidate_asset_url"):
+            item["candidate_asset_url"] = str(item["candidate_asset_url"]).replace(
+                "{file_id}", str(row.get("file_id") or "")
+            )
     metrics = document_ir.get("metrics") if isinstance(document_ir.get("metrics"), dict) else {}
     limitations: list[str] = []
     if source_kind == "canonical_ir":
@@ -370,6 +405,8 @@ def list_parsed_content(
             limitations.append("table_structure_untrusted")
         if int(metrics.get("figure_count") or 0) and not int(metrics.get("structured_figure_count") or 0):
             limitations.append("figure_structure_unavailable")
+        if any(item.get("structure_candidate") for item in all_items):
+            limitations.append("suspected_missing_table")
     return {
         "source_kind": source_kind,
         "source_document_id": document_id,
@@ -391,6 +428,9 @@ def list_parsed_content(
             ),
         },
         "limitations": limitations,
+        "suspected_table_candidate_count": sum(
+            1 for item in all_items if item.get("structure_candidate")
+        ),
         "total": len(filtered),
         "items": page_items,
         "next_cursor": next_cursor,
@@ -417,6 +457,13 @@ def get_document_structure(
         raise ParsedContentError(exc.code, status=exc.status) from exc
     active = snapshot["row"]
     document_ir = snapshot["document_ir"]
+    suspected_table_candidate_count = len(
+        detect_suspected_table_candidates(
+            document_ir=document_ir,
+            structured_content=snapshot.get("raw_ocr_payload"),
+            raw_artifact_hash=str(snapshot.get("raw_artifact_hash") or ""),
+        )
+    )
     annotation = snapshot["annotation"]
     projection = snapshot["projection"]
     projection_coverage = {
@@ -568,10 +615,13 @@ def get_document_structure(
         "document_ir_hash": document_ir.get("ir_hash"),
         "annotation_hash": annotation.get("annotation_hash"),
         "projection_hash": projection.get("projection_hash"),
-        "metrics": dict(annotation.get("metrics") or {}),
+        "metrics": {
+            **dict(annotation.get("metrics") or {}),
+            "suspected_table_candidate_count": suspected_table_candidate_count,
+        },
         "evidence_state": (
             "partial_with_limits"
-            if partial_source_unit_count or unresolved_unit_count
+            if partial_source_unit_count or unresolved_unit_count or suspected_table_candidate_count
             else "ready"
         ),
         "projection_summary": {
@@ -596,6 +646,44 @@ def get_document_structure(
         ],
         "next_cursor": next_cursor,
         "generated_at": utc_now_iso(),
+    }
+
+
+def get_structure_candidate(
+    conn: Any,
+    row: dict[str, Any],
+    *,
+    source_item_id: str,
+) -> dict[str, Any]:
+    """Resolve one candidate only from the current active hash-verified pair."""
+    parse_run_id = str(row.get("active_parse_run_id") or "").strip()
+    if not parse_run_id:
+        raise ParsedContentError("structure_candidate_unavailable", status=422)
+    try:
+        loaded = load_document_ir(conn, parse_run_id)
+    except DocumentIrRepositoryError as exc:
+        raise ParsedContentError("parsed_content_unavailable", status=409) from exc
+    document_ir = loaded.get("document_ir") or {}
+    candidate = next(
+        (
+            item
+            for item in detect_suspected_table_candidates(
+                document_ir=document_ir,
+                structured_content=loaded.get("raw_ocr_payload"),
+                raw_artifact_hash=str(loaded.get("raw_artifact_hash") or ""),
+            )
+            if str(item.get("source_item_id") or "") == str(source_item_id or "")
+        ),
+        None,
+    )
+    if not candidate:
+        raise ParsedContentError("structure_candidate_not_found", status=404)
+    return {
+        **candidate,
+        "source_document_id": row.get("doc_id") or loaded.get("source_document_id"),
+        "parse_run_id": parse_run_id,
+        "document_ir_hash": document_ir.get("ir_hash"),
+        "source_file_sha256": document_ir.get("source_file_sha256"),
     }
 
 
@@ -705,6 +793,54 @@ def review_figure_structure(
     return get_figure_content(conn, row, figure_id)
 
 
+def render_pdf_bbox_crop(
+    source_path: Path,
+    *,
+    page_no: int | None,
+    bbox: Any,
+    bbox_space: str,
+) -> tuple[bytes, str]:
+    """Render one server-resolved PDF bbox; callers may not supply paths/bboxes."""
+    safe_page_no = _page(page_no)
+    if (
+        safe_page_no is None
+        or not isinstance(bbox, (list, tuple))
+        or len(bbox) != 4
+        or str(bbox_space or "") != "mineru_normalized_1000"
+    ):
+        raise ParsedContentError("candidate_asset_unavailable", status=422)
+    try:
+        coordinates = [float(value) for value in bbox]
+        if not all(math.isfinite(value) and 0 <= value <= 1000 for value in coordinates):
+            raise ValueError
+        import fitz  # type: ignore
+
+        with fitz.open(str(source_path)) as document:
+            if safe_page_no < 1 or safe_page_no > len(document):
+                raise ValueError
+            page = document[safe_page_no - 1]
+            page_rect = page.rect
+            rect = fitz.Rect(
+                page_rect.x0 + coordinates[0] / 1000 * page_rect.width,
+                page_rect.y0 + coordinates[1] / 1000 * page_rect.height,
+                page_rect.x0 + coordinates[2] / 1000 * page_rect.width,
+                page_rect.y0 + coordinates[3] / 1000 * page_rect.height,
+            )
+            if (
+                rect.is_empty
+                or rect.x0 < page_rect.x0
+                or rect.y0 < page_rect.y0
+                or rect.x1 > page_rect.x1
+                or rect.y1 > page_rect.y1
+            ):
+                raise ValueError
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=rect, alpha=False)
+            payload = pixmap.tobytes("png")
+    except (OSError, RuntimeError, ValueError, TypeError) as exc:
+        raise ParsedContentError("candidate_asset_unavailable", status=422) from exc
+    return payload, "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
 def render_pdf_figure_crop(source_path: Path, figure: dict[str, Any]) -> tuple[bytes, str]:
     """Render one exact PDF bbox from an already-authorized local source path."""
     page_no = _page(figure.get("page_no"))
@@ -726,38 +862,17 @@ def render_pdf_figure_crop(source_path: Path, figure: dict[str, Any]) -> tuple[b
     else:
         bbox = None
         transform_valid = False
-    if (
-        page_no is None
-        or not isinstance(bbox, (list, tuple))
-        or len(bbox) != 4
-        or str(figure.get("bbox_space") or "") != "mineru_normalized_1000"
-        or not transform_valid
-    ):
+    if not transform_valid:
         raise ParsedContentError("figure_asset_unavailable", status=422)
     try:
-        coordinates = [float(value) for value in bbox]
-        if not all(math.isfinite(value) and 0 <= value <= 1000 for value in coordinates):
-            raise ValueError
-        import fitz  # type: ignore
-
-        with fitz.open(str(source_path)) as document:
-            if page_no < 1 or page_no > len(document):
-                raise ValueError
-            page = document[page_no - 1]
-            page_rect = page.rect
-            rect = fitz.Rect(
-                page_rect.x0 + coordinates[0] / 1000 * page_rect.width,
-                page_rect.y0 + coordinates[1] / 1000 * page_rect.height,
-                page_rect.x0 + coordinates[2] / 1000 * page_rect.width,
-                page_rect.y0 + coordinates[3] / 1000 * page_rect.height,
-            )
-            if rect.is_empty or rect.x0 < page_rect.x0 or rect.y0 < page_rect.y0 or rect.x1 > page_rect.x1 or rect.y1 > page_rect.y1:
-                raise ValueError
-            pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), clip=rect, alpha=False)
-            payload = pixmap.tobytes("png")
-    except (OSError, RuntimeError, ValueError, TypeError) as exc:
+        return render_pdf_bbox_crop(
+            source_path,
+            page_no=page_no,
+            bbox=bbox,
+            bbox_space=str(figure.get("bbox_space") or ""),
+        )
+    except ParsedContentError as exc:
         raise ParsedContentError("figure_asset_unavailable", status=422) from exc
-    return payload, "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
 def render_figure_asset(file_row: dict[str, Any], figure: dict[str, Any]) -> tuple[bytes, str]:
@@ -767,3 +882,22 @@ def render_figure_asset(file_row: dict[str, Any], figure: dict[str, Any]) -> tup
     except FileResolverError as exc:
         raise ParsedContentError("figure_asset_unavailable", status=422) from exc
     return render_pdf_figure_crop(source_path, figure)
+
+
+def render_structure_candidate_asset(
+    file_row: dict[str, Any], candidate: dict[str, Any]
+) -> tuple[bytes, str]:
+    """Render one server-resolved candidate bbox from its authorized source."""
+    try:
+        source_path = require_local_path(file_row)
+    except FileResolverError as exc:
+        raise ParsedContentError("candidate_asset_unavailable", status=422) from exc
+    try:
+        return render_pdf_bbox_crop(
+            source_path,
+            page_no=candidate.get("page_no"),
+            bbox=candidate.get("bbox"),
+            bbox_space=str(candidate.get("bbox_space") or ""),
+        )
+    except ParsedContentError as exc:
+        raise ParsedContentError("candidate_asset_unavailable", status=422) from exc

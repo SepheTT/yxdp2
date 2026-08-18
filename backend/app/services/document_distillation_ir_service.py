@@ -118,16 +118,6 @@ def build_document_ir(
             tables=tables,
             source_path=source_path,
         )
-    table_rows = _build_table_rows(tables, table_cells)
-    for table in tables:
-        apply_table_matrix_contract(table, table_cells)
-        table["table_asset_hash"] = canonical_hash(
-            {
-                "table_asset_hash": table.get("table_asset_hash"),
-                "slot_map_hash": table.get("slot_map_hash"),
-                "matrix_status": table.get("matrix_status"),
-            }
-        )
     figures, figure_nodes, figure_edges = _build_figures(manifest, blocks)
     ir = {
         "schema_version": IR_SCHEMA_VERSION,
@@ -153,39 +143,81 @@ def build_document_ir(
         "page_order_contract_version": mineru_ir.PDF_READING_ORDER_VERSION,
         "blocks": blocks,
         "tables": tables,
-        "table_rows": table_rows,
+        "table_rows": [],
         "table_cells": table_cells,
         "figures": figures,
         "figure_nodes": figure_nodes,
         "figure_edges": figure_edges,
-        "metrics": {
-            "block_count": len(blocks),
-            "table_count": len(tables),
-            "table_cell_count": len(table_cells),
-            "table_row_count": len(table_rows),
-            "structured_table_count": sum(1 for table in tables if table.get("structure_status") == "structured"),
-            "placeholder_table_count": sum(1 for table in tables if table.get("structure_status") == "placeholder"),
-            "needs_human_review_table_count": sum(
-                1 for table in tables if table.get("structure_status") == "needs_human_review"
-            ),
-            "parse_failed_table_count": sum(1 for table in tables if table.get("structure_status") == "parse_failed"),
-            "matrix_safe_table_count": sum(1 for table in tables if table.get("matrix_status") == "matrix_safe"),
-            "limited_table_count": sum(
-                1 for table in tables if table.get("matrix_status") == "available_with_limits"
-            ),
-            "untrusted_table_count": sum(1 for table in tables if table.get("matrix_status") == "untrusted"),
-            "figure_count": len(figures),
-            "structured_figure_count": sum(
-                1 for figure in figures if figure.get("graph_extraction_status") == "structured"
-            ),
-            "figure_needs_review_count": sum(
-                1 for figure in figures if figure.get("graph_extraction_status") == "needs_human_review"
-            ),
-            "unmapped_source_text_block_count": sum(
-                1 for block in blocks if block.get("block_kind") == "unmapped_source_text"
-            ),
-        },
+        "metrics": {},
     }
+    return rebuild_document_ir_derived_fields(ir)
+
+
+def rebuild_document_ir_derived_fields(document_ir: dict[str, Any]) -> dict[str, Any]:
+    """Recompute table contracts, rows, metrics and the canonical IR hash.
+
+    Both parser-built IR and manual structure-repair IR use this single hash
+    owner, so a repair cannot drift from the normal ingest contract.
+    """
+    ir = document_ir
+    blocks = list(ir.get("blocks") or [])
+    tables = list(ir.get("tables") or [])
+    table_cells = list(ir.get("table_cells") or [])
+    figures = list(ir.get("figures") or [])
+    figure_nodes = list(ir.get("figure_nodes") or [])
+    figure_edges = list(ir.get("figure_edges") or [])
+    for table in tables:
+        # Existing immutable tables in a cloned IR already own a finalized
+        # slot map and asset hash. Re-finalizing those hashes would make this
+        # helper non-idempotent. Only newly constructed tables lack a slot map.
+        if not str(table.get("slot_map_hash") or ""):
+            apply_table_matrix_contract(table, table_cells)
+            table["table_asset_hash"] = canonical_hash(
+                {
+                    "table_asset_hash": table.get("table_asset_hash"),
+                    "slot_map_hash": table.get("slot_map_hash"),
+                    "matrix_status": table.get("matrix_status"),
+                }
+            )
+    table_rows = _build_table_rows(tables, table_cells)
+    ir.update(
+        {
+            "blocks": blocks,
+            "tables": tables,
+            "table_cells": table_cells,
+            "table_rows": table_rows,
+            "figures": figures,
+            "figure_nodes": figure_nodes,
+            "figure_edges": figure_edges,
+            "metrics": {
+                "block_count": len(blocks),
+                "table_count": len(tables),
+                "table_cell_count": len(table_cells),
+                "table_row_count": len(table_rows),
+                "structured_table_count": sum(1 for table in tables if table.get("structure_status") == "structured"),
+                "placeholder_table_count": sum(1 for table in tables if table.get("structure_status") == "placeholder"),
+                "needs_human_review_table_count": sum(
+                    1 for table in tables if table.get("structure_status") == "needs_human_review"
+                ),
+                "parse_failed_table_count": sum(1 for table in tables if table.get("structure_status") == "parse_failed"),
+                "matrix_safe_table_count": sum(1 for table in tables if table.get("matrix_status") == "matrix_safe"),
+                "limited_table_count": sum(
+                    1 for table in tables if table.get("matrix_status") == "available_with_limits"
+                ),
+                "untrusted_table_count": sum(1 for table in tables if table.get("matrix_status") == "untrusted"),
+                "figure_count": len(figures),
+                "structured_figure_count": sum(
+                    1 for figure in figures if figure.get("graph_extraction_status") == "structured"
+                ),
+                "figure_needs_review_count": sum(
+                    1 for figure in figures if figure.get("graph_extraction_status") == "needs_human_review"
+                ),
+                "unmapped_source_text_block_count": sum(
+                    1 for block in blocks if block.get("block_kind") == "unmapped_source_text"
+                ),
+            },
+        }
+    )
     ir["ir_hash"] = canonical_hash(
         {
             "schema_version": ir["schema_version"],

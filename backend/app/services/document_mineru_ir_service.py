@@ -28,6 +28,7 @@ SOURCE_FRAGMENT_SALVAGE_MIN_KEY_LENGTH = 32
 SOURCE_FRAGMENT_SALVAGE_MIN_COVERAGE = 0.2
 _HEADER_TYPES = {"header", "page_header"}
 _FOOTER_TYPES = {"footer", "page_footer", "page_number"}
+SUSPECTED_TABLE_DETECTOR_VERSION = "suspected_table/v1"
 
 
 def _stable_id(prefix: str, payload: Any, *, length: int = 24) -> str:
@@ -1590,6 +1591,174 @@ def _mineru_block_kind(item_type: str) -> str:
     if item_type in {"image", "chart", "flowchart", "diagram"}:
         return "figure"
     return "text_segment"
+
+
+def detect_suspected_table_candidates(
+    *,
+    document_ir: dict[str, Any],
+    structured_content: dict[str, Any] | None,
+    raw_artifact_hash: str = "",
+) -> list[dict[str, Any]]:
+    """Return read-only missing-table review candidates for one exact IR/raw pair.
+
+    This detector deliberately never mutates the IR and never upgrades a raw
+    item into a table.  A candidate is useful only while the source item is
+    still represented by one or more text blocks and has not already been
+    consumed by a table (including a manual structure repair).
+    """
+    if not isinstance(structured_content, dict):
+        return []
+    if structured_content.get("schema_version") != MINERU_STRUCTURED_SCHEMA_VERSION:
+        return []
+
+    all_blocks = [block for block in document_ir.get("blocks") or [] if isinstance(block, dict)]
+    blocks_by_item: dict[str, list[dict[str, Any]]] = {}
+    for block in all_blocks:
+        if not isinstance(block, dict):
+            continue
+        source_ref = block.get("source_ref") if isinstance(block.get("source_ref"), dict) else {}
+        source_item_id = str(
+            block.get("source_item_id")
+            or source_ref.get("source_item_id")
+            or block.get("source_block_id")
+            or ""
+        ).strip()
+        if source_item_id:
+            blocks_by_item.setdefault(source_item_id, []).append(block)
+
+    consumed_item_ids: set[str] = set()
+    for table in document_ir.get("tables") or []:
+        if not isinstance(table, dict):
+            continue
+        for value in [table.get("source_item_id"), *(table.get("source_item_ids") or [])]:
+            item_id = str(value or "").strip()
+            if item_id:
+                consumed_item_ids.add(item_id)
+
+    candidates: list[dict[str, Any]] = []
+    for page in structured_content.get("pages") or []:
+        if not isinstance(page, dict):
+            continue
+        page_idx = page.get("page_idx")
+        page_no = int(page_idx) + 1 if isinstance(page_idx, int) and not isinstance(page_idx, bool) else None
+        for item in page.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            item_type = str(item.get("type") or "unknown").strip().lower()
+            source_item_id = str(item.get("item_id") or "").strip()
+            derived_blocks = blocks_by_item.get(source_item_id, [])
+            if (
+                not source_item_id
+                or item_type == "table"
+                or source_item_id in consumed_item_ids
+                or not derived_blocks
+            ):
+                continue
+            content = item.get("content") if isinstance(item.get("content"), dict) else {}
+            text = _normalize_text(content.get("text") or content.get("markdown"))
+            item_key = _alignment_text_key(text)
+            direct_block_ids = {str(block.get("block_id") or "") for block in derived_blocks}
+            # Source-fragment salvage may emit an unmapped/source-remainder
+            # sibling without the original source_item_id. Consume it only
+            # when its complete, sufficiently long text is inside this item.
+            derived_blocks = [
+                *derived_blocks,
+                *[
+                    block
+                    for block in all_blocks
+                    if str(block.get("block_id") or "") not in direct_block_ids
+                    and block.get("page_no") == page_no
+                    and str(block.get("block_kind") or "")
+                    in {"source_remainder", "unmapped_source_text"}
+                    and len(_alignment_text_key(block.get("text"))) >= 32
+                    and _alignment_text_key(block.get("text")) in item_key
+                ],
+            ]
+            bbox = _valid_normalized_bbox(item.get("bbox"))
+            reason_codes: list[str] = []
+            if item_type == "code":
+                reason_codes.append("mineru_code_in_pdf")
+            if bbox is not None and bbox[2] - bbox[0] >= 600.0:
+                reason_codes.append("wide_region")
+            nonempty_lines = [line for line in text.splitlines() if line.strip()]
+            if len(nonempty_lines) >= 3:
+                reason_codes.append("multiline_region")
+            numbered_lines = sum(
+                1
+                for line in nonempty_lines
+                if re.match(r"^\s*[（(]?\d{1,3}[）).、]", line)
+            )
+            if numbered_lines >= 3:
+                reason_codes.append("repeated_numbered_rows")
+            if any(str(block.get("source_boundary_status") or "") == "unresolved" for block in derived_blocks):
+                reason_codes.append("source_boundary_unresolved")
+
+            shape_reasons = {
+                "wide_region",
+                "multiline_region",
+                "repeated_numbered_rows",
+                "source_boundary_unresolved",
+            }
+            if item_type != "code" and len(shape_reasons.intersection(reason_codes)) < 2:
+                continue
+            ordered_blocks = sorted(
+                derived_blocks,
+                key=lambda block: (
+                    int(block.get("page_order_index") or block.get("order_index") or 0),
+                    str(block.get("block_id") or ""),
+                ),
+            )
+            block_identities = [
+                {
+                    "block_id": str(block.get("block_id") or ""),
+                    "block_hash": str(block.get("block_hash") or ""),
+                    "text_hash": str(block.get("text_hash") or ""),
+                }
+                for block in ordered_blocks
+            ]
+            identity = {
+                "detector_version": SUSPECTED_TABLE_DETECTOR_VERSION,
+                "source_file_sha256": str(document_ir.get("source_file_sha256") or ""),
+                "document_ir_hash": str(document_ir.get("ir_hash") or ""),
+                "raw_artifact_hash": str(raw_artifact_hash or ""),
+                "source_item_id": source_item_id,
+                "source_item_type": item_type,
+                "source_item_content_hash": canonical_hash(content),
+                "page_no": page_no,
+                "bbox": bbox,
+                "derived_blocks": block_identities,
+                "reason_codes": sorted(reason_codes),
+            }
+            candidates.append(
+                {
+                    "candidate_kind": "table",
+                    "status": "review_required",
+                    "candidate_hash": canonical_hash(identity),
+                    "detector_version": SUSPECTED_TABLE_DETECTOR_VERSION,
+                    "parse_run_id": str(document_ir.get("parse_run_id") or ""),
+                    "source_document_id": str(document_ir.get("source_document_id") or ""),
+                    "source_file_sha256": str(document_ir.get("source_file_sha256") or ""),
+                    "source_item_id": source_item_id,
+                    "source_item_type": item_type,
+                    "source_item_content_hash": identity["source_item_content_hash"],
+                    "page_no": page_no,
+                    "bbox": bbox,
+                    "bbox_space": "mineru_normalized_1000",
+                    "text": text,
+                    "reason_codes": sorted(reason_codes),
+                    "derived_blocks": block_identities,
+                    "display_block_id": block_identities[0]["block_id"],
+                    "raw_artifact_hash": str(raw_artifact_hash or ""),
+                    "document_ir_hash": str(document_ir.get("ir_hash") or ""),
+                }
+            )
+    return sorted(
+        candidates,
+        key=lambda value: (
+            int(value.get("page_no") or 0),
+            str(value.get("source_item_id") or ""),
+        ),
+    )
 
 
 def _block_locator(page_no: int | None, order_index: Any, bbox: Any) -> str:
