@@ -86,10 +86,17 @@ from app.services.document_parsed_content_service import (
     ParsedContentError,
     get_document_structure,
     get_figure_content,
+    get_structure_candidate,
     get_table_content,
     list_parsed_content,
     render_figure_asset,
+    render_structure_candidate_asset,
     review_figure_structure,
+)
+from app.services.document_structure_repair_service import (
+    DocumentStructureRepairError,
+    create_table_structure_repair,
+    get_structure_repair,
 )
 from app.services.library_folder_service import (
     create_folder,
@@ -1102,6 +1109,107 @@ def get_parsed_table(
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
             _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.get("/files/{file_id}/parsed-content/candidates/{source_item_id}/asset")
+def get_parsed_structure_candidate_asset(
+    file_id: str,
+    source_item_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    """Render only the bbox of a candidate resolved from the active version."""
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        candidate = get_structure_candidate(conn, row, source_item_id=source_item_id)
+        payload, asset_hash = render_structure_candidate_asset(row, candidate)
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+    return Response(
+        content=payload,
+        media_type="image/png",
+        headers={"Cache-Control": "private, no-store", "X-Asset-SHA256": asset_hash},
+    )
+
+
+class TableStructureRepairBody(BaseModel):
+    source_item_id: str = Field(min_length=1, max_length=500)
+    expected_parse_run_id: str = Field(min_length=1)
+    expected_document_ir_hash: str = Field(min_length=1)
+    expected_raw_artifact_hash: str = Field(min_length=1)
+    expected_candidate_hash: str = Field(min_length=1)
+    caption: list[str] = Field(default_factory=list)
+    matrix: list[list[str]]
+    footnote: list[str] = Field(default_factory=list)
+
+
+@router.post("/files/{file_id}/parsed-content/structure-repairs", status_code=202)
+def post_parsed_structure_repair(
+    file_id: str,
+    body: TableStructureRepairBody,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        row = get_file_or_raise(
+            conn,
+            file_id=file_id,
+            user_id=current_user.user_id,
+            is_admin=True,
+        )
+        if str(row.get("owner_user_id") or "") != str(current_user.user_id or ""):
+            raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
+        result = create_table_structure_repair(
+            conn,
+            row,
+            source_item_id=body.source_item_id,
+            expected_parse_run_id=body.expected_parse_run_id,
+            expected_document_ir_hash=body.expected_document_ir_hash,
+            expected_raw_artifact_hash=body.expected_raw_artifact_hash,
+            expected_candidate_hash=body.expected_candidate_hash,
+            payload={
+                "caption": body.caption,
+                "matrix": body.matrix,
+                "footnote": body.footnote,
+            },
+            created_by=current_user.user_id,
+        )
+        return ok(result)
+    except DocumentStructureRepairError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        code = str(exc)
+        if code == "structure_repair_activation_disabled":
+            raise HTTPException(status_code=409, detail=code) from exc
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.get("/files/{file_id}/parsed-content/structure-repairs/{repair_id}")
+def get_parsed_structure_repair(
+    file_id: str,
+    repair_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        row = get_file_or_raise(
+            conn,
+            file_id=file_id,
+            user_id=current_user.user_id,
+            is_admin=True,
+        )
+        if str(row.get("owner_user_id") or "") != str(current_user.user_id or ""):
+            raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
+        return ok(get_structure_repair(conn, row, repair_id=repair_id))
+    except DocumentStructureRepairError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    except ValueError as exc:
         raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
 
 

@@ -75,6 +75,7 @@ def create_ingest_request(
     requested_projection_identity_hash: str | None = None,
     target_structure_annotation_id: str | None = None,
     target_projection_id: str | None = None,
+    structure_repair_id: str | None = None,
     queue_job_id: str | None = None,
     reuse_existing_ensure: bool = True,
 ) -> dict[str, Any]:
@@ -91,6 +92,7 @@ def create_ingest_request(
         ("requested_projection_identity_hash", requested_projection_identity_hash),
         ("target_structure_annotation_id", target_structure_annotation_id),
         ("target_projection_id", target_projection_id),
+        ("structure_repair_id", structure_repair_id),
     ):
         if value is not None and not str(value).strip():
             raise ValueError(f"empty_request_field:{field}")
@@ -98,6 +100,8 @@ def create_ingest_request(
         raise ValueError("annotation_identity_required")
     if requested_annotation_identity_hash is not None and requested_parse_fact_identity_hash is None:
         raise ValueError("parse_fact_identity_required")
+    if operation_kind == contract.OPERATION_STRUCTURE_REPAIR and not str(structure_repair_id or "").strip():
+        raise ValueError("structure_repair_id_required")
     document = fetch_one(
         conn,
         """SELECT doc_id, source_file_id, active_parse_run_id,
@@ -182,6 +186,7 @@ def create_ingest_request(
             "target_parse_run_id": target_parse_run_id,
             "target_structure_annotation_id": target_structure_annotation_id,
             "target_projection_id": target_projection_id,
+            "structure_repair_id": structure_repair_id,
         },
         outputs={"request_id": request_id, "outcome": "created"},
         completed_at=now,
@@ -193,12 +198,12 @@ def create_ingest_request(
              operation_kind, requested_identity_hash,
              requested_parse_fact_identity_hash, requested_annotation_identity_hash,
              requested_projection_identity_hash, target_parse_run_id,
-             target_structure_annotation_id, target_projection_id,
+             target_structure_annotation_id, target_projection_id, structure_repair_id,
              expected_old_active_parse_run_id,
              expected_old_active_retrieval_projection_id,
              request_status, last_completed_stage,
              stage_receipts_json, queue_job_id, lease_epoch, created_by, created_at, updated_at)
-           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             request_id,
             doc_id,
@@ -212,6 +217,7 @@ def create_ingest_request(
             target_parse_run_id,
             target_structure_annotation_id,
             target_projection_id,
+            structure_repair_id,
             document.get("active_parse_run_id"),
             document.get("active_retrieval_projection_id"),
             contract.REQUEST_QUEUED,

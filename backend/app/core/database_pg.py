@@ -1335,6 +1335,9 @@ document_ingest_requests = Table(
     Column("target_parse_run_id", String),
     Column("target_structure_annotation_id", String),
     Column("target_projection_id", String),
+    # Manual structure correction is immutable input; request status remains
+    # the single lifecycle source of truth.
+    Column("structure_repair_id", String),
     Column("expected_old_active_parse_run_id", String),
     Column("expected_old_active_retrieval_projection_id", String),
     Column("request_status", String, nullable=False, server_default="queued"),
@@ -1351,7 +1354,7 @@ document_ingest_requests = Table(
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     CheckConstraint(
-        "operation_kind IN ('ensure','reparse','projection_repair','migration')",
+        "operation_kind IN ('ensure','reparse','projection_repair','structure_repair','migration')",
         name="ck_document_ingest_requests_operation",
     ),
     CheckConstraint(
@@ -1361,6 +1364,10 @@ document_ingest_requests = Table(
     CheckConstraint(
         "operation_kind <> 'projection_repair' OR target_parse_run_id IS NOT NULL",
         name="ck_document_ingest_requests_repair_target",
+    ),
+    CheckConstraint(
+        "operation_kind <> 'structure_repair' OR structure_repair_id IS NOT NULL",
+        name="ck_document_ingest_requests_structure_repair_target",
     ),
     CheckConstraint(
         "requested_projection_identity_hash IS NULL OR requested_annotation_identity_hash IS NOT NULL",
@@ -1387,6 +1394,8 @@ document_parse_runs = Table(
     # Identity of parse facts only; legacy parse_input_identity_hash is not
     # rewritten because it included the v2 projection schema version.
     Column("parse_fact_identity_hash", String),
+    Column("structure_repair_id", String),
+    Column("base_parse_fact_identity_hash", String),
     Column("parse_policy_snapshot_json", Text),
     Column("graph_status", String, server_default="not_applicable"),
     Column("graph_error_code", String),
@@ -1419,6 +1428,33 @@ document_parse_runs = Table(
     Index("idx_document_parse_runs_source_document", "source_document_id", "created_at"),
     Index("idx_document_parse_runs_identity", "parse_input_identity_hash"),
     Index("idx_document_parse_runs_fact_identity", "source_document_id", "parse_fact_identity_hash", "created_at"),
+)
+
+
+document_structure_repairs = Table(
+    "document_structure_repairs", metadata,
+    Column("repair_id", String, primary_key=True),
+    Column("source_document_id", String, ForeignKey("kb_documents.doc_id"), nullable=False),
+    Column("source_file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("source_file_sha256", String, nullable=False),
+    Column("base_parse_run_id", String, ForeignKey("document_parse_runs.parse_run_id"), nullable=False),
+    Column("base_document_ir_hash", String, nullable=False),
+    Column("raw_artifact_hash", String, nullable=False),
+    Column("source_item_id", String, nullable=False),
+    Column("source_blocks_json", Text, nullable=False),
+    Column("candidate_hash", String, nullable=False),
+    Column("repair_kind", String, nullable=False),
+    Column("repair_payload_json", Text, nullable=False),
+    Column("source_span_receipts_json", Text, nullable=False),
+    Column("repair_hash", String, nullable=False),
+    Column("created_by", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    CheckConstraint("repair_kind IN ('table')", name="ck_document_structure_repairs_kind"),
+    UniqueConstraint(
+        "source_document_id", "base_parse_run_id", "source_item_id", "repair_hash",
+        name="uq_document_structure_repairs_idempotency",
+    ),
+    Index("idx_document_structure_repairs_document", "source_document_id", "created_at"),
 )
 
 
@@ -5527,7 +5563,17 @@ def init_pg_tables() -> None:
         "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS requested_projection_identity_hash TEXT",
         "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS target_structure_annotation_id TEXT",
         "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS target_projection_id TEXT",
+        "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS structure_repair_id TEXT",
         "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS expected_old_active_retrieval_projection_id TEXT",
+        # The operation enum existed before structure_repair; IF NOT EXISTS
+        # would preserve the stale CHECK and reject every new request.
+        """DO $$ BEGIN
+             IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_ingest_requests_operation') THEN
+               ALTER TABLE document_ingest_requests DROP CONSTRAINT ck_document_ingest_requests_operation;
+             END IF;
+             ALTER TABLE document_ingest_requests ADD CONSTRAINT ck_document_ingest_requests_operation
+               CHECK (operation_kind IN ('ensure','reparse','projection_repair','structure_repair','migration'));
+           END $$""",
         """DO $$ BEGIN
              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_ingest_requests_repair_target') THEN
                ALTER TABLE document_ingest_requests ADD CONSTRAINT ck_document_ingest_requests_repair_target
@@ -5541,15 +5587,46 @@ def init_pg_tables() -> None:
                ALTER TABLE document_ingest_requests ADD CONSTRAINT ck_document_ingest_requests_annotation_identity_parent
                  CHECK (requested_annotation_identity_hash IS NULL OR requested_parse_fact_identity_hash IS NOT NULL) NOT VALID;
              END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_ingest_requests_structure_repair_target') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT ck_document_ingest_requests_structure_repair_target
+                 CHECK (operation_kind <> 'structure_repair' OR structure_repair_id IS NOT NULL) NOT VALID;
+             END IF;
            END $$""",
         # document_parse_runs: canonical ownership columns + constraint relaxation.
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS source_document_id TEXT",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS origin_ingest_request_id TEXT",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS parse_input_identity_hash TEXT",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS parse_fact_identity_hash TEXT",
+        "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS structure_repair_id TEXT",
+        "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS base_parse_fact_identity_hash TEXT",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS parse_policy_snapshot_json TEXT",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS graph_status TEXT DEFAULT 'not_applicable'",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS graph_error_code TEXT",
+        """CREATE TABLE IF NOT EXISTS document_structure_repairs (
+          repair_id TEXT PRIMARY KEY,
+          source_document_id TEXT NOT NULL REFERENCES kb_documents(doc_id),
+          source_file_id TEXT NOT NULL REFERENCES files(file_id),
+          source_file_sha256 TEXT NOT NULL,
+          base_parse_run_id TEXT NOT NULL REFERENCES document_parse_runs(parse_run_id),
+          base_document_ir_hash TEXT NOT NULL,
+          raw_artifact_hash TEXT NOT NULL,
+          source_item_id TEXT NOT NULL,
+          source_blocks_json TEXT NOT NULL,
+          candidate_hash TEXT NOT NULL,
+          repair_kind TEXT NOT NULL CHECK (repair_kind IN ('table')),
+          repair_payload_json TEXT NOT NULL,
+          source_span_receipts_json TEXT NOT NULL,
+          repair_hash TEXT NOT NULL,
+          created_by TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          UNIQUE(source_document_id,base_parse_run_id,source_item_id,repair_hash))""",
+        "CREATE INDEX IF NOT EXISTS idx_document_structure_repairs_document ON document_structure_repairs(source_document_id,created_at)",
+        """DO $$ BEGIN
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_structure_repair') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT fk_document_ingest_requests_structure_repair
+                 FOREIGN KEY (structure_repair_id) REFERENCES document_structure_repairs(repair_id) NOT VALID;
+             END IF;
+           END $$""",
         "ALTER TABLE document_parse_runs ALTER COLUMN distillation_run_id DROP NOT NULL",
         "ALTER TABLE document_parse_runs ALTER COLUMN document_id DROP NOT NULL",
         "ALTER TABLE document_parse_runs ALTER COLUMN parser_backend DROP NOT NULL",

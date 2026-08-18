@@ -219,6 +219,7 @@ def enqueue_canonical_ingest(
     operation_kind: str = "ensure",
     created_by: str = "system",
     target_parse_run_id: str | None = None,
+    structure_repair_id: str | None = None,
     job_action: str = "ingest",
 ) -> dict:
     """Persist an ingest request, then deliver `doc_id + request_id` to the queue.
@@ -230,7 +231,10 @@ def enqueue_canonical_ingest(
     from app.services import document_ingest_contract as contract
     from app.services import document_ingest_request_service as ingest_requests
 
-    if contract.unified_ingest_mode() == contract.MODE_PAUSED:
+    mode = contract.unified_ingest_mode()
+    if operation_kind == contract.OPERATION_STRUCTURE_REPAIR and mode != contract.MODE_ACTIVE:
+        raise ValueError("structure_repair_activation_disabled")
+    if mode == contract.MODE_PAUSED:
         return mark_document_ingest_deferred(conn, doc_id)
 
     queue_function = (
@@ -244,6 +248,7 @@ def enqueue_canonical_ingest(
         operation_kind=operation_kind,
         created_by=created_by,
         target_parse_run_id=target_parse_run_id,
+        structure_repair_id=structure_repair_id,
     )
     request_id = str(request["request_id"])
     job_id = _generate_job_id(doc_id, job_action)

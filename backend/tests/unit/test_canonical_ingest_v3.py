@@ -115,6 +115,137 @@ def _identity_row(chunk: dict, *, local: bool = False, source_ref=None) -> dict:
 
 
 class CanonicalV3StagingTests(unittest.TestCase):
+    def test_chained_structure_repair_keeps_the_root_parse_fact_identity(self):
+        root_identity = "sha256:root-parse-fact"
+        first_repair_identity = "sha256:first-repair"
+        repair = {
+            "repair_hash": "sha256:second-repair-payload",
+            "base_parse_run_id": "prun-repair-1",
+            "source_document_id": "doc-1",
+        }
+        base_run = {
+            "parse_fact_identity_hash": first_repair_identity,
+            "base_parse_fact_identity_hash": root_identity,
+            "parse_plan_hash": "sha256:plan",
+            "parser_backend": "mineru,manual_structure_repair",
+        }
+        bundle = {
+            "manifest": {},
+            "source_packet": {},
+            "document_ir": {"ir_hash": "sha256:ir-2", "tables": []},
+            "structural_packet": {},
+            "structure_map": {},
+            "raw_ocr_payload": {},
+            "coverage_ledger": {"coverage_state_hash": "sha256:coverage"},
+        }
+        conn = MagicMock()
+        heartbeat = MagicMock()
+        with patch.object(
+            canonical, "fetch_one", side_effect=[repair, base_run]
+        ) as fetch, patch.object(canonical, "execute") as execute, patch.object(
+            canonical.contract, "new_parse_run_id", return_value="prun-repair-2"
+        ), patch.object(
+            canonical.requests, "record_incremental_request_identity"
+        ), patch.object(
+            canonical.requests, "record_stage"
+        ), patch(
+            "app.services.document_structure_repair_service.build_repaired_ir_bundle",
+            return_value=bundle,
+        ), patch.object(
+            canonical.ir_repo,
+            "persist_document_ir",
+            return_value={"raw_artifact_hash": "sha256:raw", "artifact_paths": {}},
+        ), patch.object(
+            canonical.ir_repo, "artifact_paths_json", return_value="{}"
+        ), patch(
+            "app.services.document_parse_orchestrator_service.persist_document_ir_rows"
+        ):
+            parse_run_id, _, reused, effective_identity = canonical._resolve_parse_run(
+                conn,
+                claimed={
+                    "request_id": "request-2",
+                    "structure_repair_id": "repair-2",
+                    "expected_old_active_parse_run_id": "prun-repair-1",
+                    "created_by": "admin-1",
+                },
+                document={
+                    "doc_id": "doc-1",
+                    "active_parse_run_id": "prun-repair-1",
+                    "source_file_id": "file-1",
+                    "file_sha256": "sha256:file",
+                },
+                operation=contract.OPERATION_STRUCTURE_REPAIR,
+                identity_hash="sha256:input",
+                parse_fact_identity_hash=root_identity,
+                resolved_policy={
+                    "snapshot": {},
+                    "effective_strategy": "mineru_table_first",
+                },
+                source_path=MagicMock(),
+                owner_token="owner-1",
+                lease_epoch=2,
+                write_token="pwt-2",
+                heartbeat=heartbeat,
+            )
+
+        expected_identity = contract.structure_repair_parse_fact_identity_hash(
+            base_parse_fact_identity_hash=root_identity,
+            repair_hash=repair["repair_hash"],
+        )
+        self.assertEqual("prun-repair-2", parse_run_id)
+        self.assertFalse(reused)
+        self.assertEqual(expected_identity, effective_identity)
+        base_query = " ".join(fetch.call_args_list[1].args[1].split())
+        self.assertIn("base_parse_fact_identity_hash", base_query)
+        insert_call = next(
+            call
+            for call in execute.call_args_list
+            if "INSERT INTO document_parse_runs" in call.args[1]
+        )
+        self.assertEqual(root_identity, insert_call.args[2][6])
+
+    def test_ensure_reuses_active_chained_repair_by_root_identity(self):
+        conn = MagicMock()
+        heartbeat = MagicMock()
+        active_repair = {
+            "parse_run_id": "prun-repair-2",
+            "parse_fact_identity_hash": "sha256:second-repair",
+            "base_parse_fact_identity_hash": "sha256:root-parse-fact",
+        }
+        with patch.object(
+            canonical, "fetch_one", return_value=active_repair
+        ) as fetch, patch.object(
+            canonical.ir_repo,
+            "load_document_ir",
+            return_value={"document_ir": {"ir_hash": "sha256:repaired-ir"}},
+        ), patch.object(
+            canonical.requests, "record_incremental_request_identity"
+        ), patch.object(
+            canonical.requests, "record_stage"
+        ):
+            parse_run_id, _, reused, effective_identity = canonical._resolve_parse_run(
+                conn,
+                claimed={"request_id": "request-ensure"},
+                document={
+                    "doc_id": "doc-1",
+                    "active_parse_run_id": "prun-repair-2",
+                },
+                operation=contract.OPERATION_ENSURE,
+                identity_hash="sha256:input",
+                parse_fact_identity_hash="sha256:root-parse-fact",
+                resolved_policy={},
+                source_path=MagicMock(),
+                owner_token="owner-1",
+                lease_epoch=3,
+                write_token="pwt-3",
+                heartbeat=heartbeat,
+            )
+
+        self.assertEqual("prun-repair-2", parse_run_id)
+        self.assertTrue(reused)
+        self.assertEqual("sha256:second-repair", effective_identity)
+        self.assertEqual(1, fetch.call_count)
+
     def test_ensure_identity_selector_never_reuses_superseded_projection(self):
         superseded = {
             "projection_id": "drp-old",

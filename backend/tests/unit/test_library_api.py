@@ -17,7 +17,7 @@ import types
 import unittest
 from pathlib import Path
 from typing import Optional
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -157,6 +157,173 @@ class TestParsedContentRoutes(unittest.TestCase):
         self.assertEqual(payload, response.json()["data"])
         self.assertEqual("member-1", get_file.call_args.kwargs["user_id"])
         self.assertFalse(get_file.call_args.kwargs["is_admin"])
+
+    def test_candidate_asset_is_resolved_server_side_from_the_active_version(self):
+        app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+        candidate = {
+            "page_no": 4,
+            "bbox": [92, 618, 904, 893],
+            "bbox_space": "mineru_normalized_1000",
+        }
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("member-1"),
+        ), patch(
+            "app.api.v1.library.get_structure_candidate", return_value=candidate
+        ) as resolve_candidate, patch(
+            "app.api.v1.library.render_structure_candidate_asset",
+            return_value=(b"png", "sha256:asset"),
+        ) as render:
+            response = client.get(
+                "/api/v1/library/files/f1/parsed-content/candidates/mineru_p4_i22/asset"
+            )
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(b"png", response.content)
+        self.assertEqual("sha256:asset", response.headers["x-asset-sha256"])
+        resolve_candidate.assert_called_once_with(
+            ANY,
+            ANY,
+            source_item_id="mineru_p4_i22",
+        )
+        render.assert_called_once_with(ANY, candidate)
+
+    def test_candidate_asset_maps_unavailable_source_to_422(self):
+        from app.services.document_parsed_content_service import ParsedContentError
+
+        app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("member-1"),
+        ), patch(
+            "app.api.v1.library.get_structure_candidate",
+            return_value={"source_item_id": "mineru_p4_i22"},
+        ), patch(
+            "app.api.v1.library.render_structure_candidate_asset",
+            side_effect=ParsedContentError("candidate_asset_unavailable", status=422),
+        ):
+            response = client.get(
+                "/api/v1/library/files/f1/parsed-content/candidates/mineru_p4_i22/asset"
+            )
+
+        self.assertEqual(422, response.status_code)
+        self.assertEqual("candidate_asset_unavailable", response.json()["detail"])
+
+    def test_only_admin_exact_owner_can_create_structure_repair(self):
+        body = {
+            "source_item_id": "mineru_p4_i22",
+            "expected_parse_run_id": "parse-1",
+            "expected_document_ir_hash": "sha256:ir",
+            "expected_raw_artifact_hash": "sha256:raw",
+            "expected_candidate_hash": "sha256:candidate",
+            "caption": ["表4"],
+            "matrix": [["危险因素", "建议"], ["呼吸衰竭", "使用PPIs"]],
+            "footnote": [],
+        }
+        member_app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        with patch("app.api.v1.library.create_table_structure_repair") as create:
+            member_response = TestClient(member_app, raise_server_exceptions=False).post(
+                "/api/v1/library/files/f1/parsed-content/structure-repairs",
+                json=body,
+            )
+        self.assertEqual(403, member_response.status_code)
+        create.assert_not_called()
+
+        admin_app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        admin_client = TestClient(admin_app, raise_server_exceptions=False)
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("another-owner"),
+        ), patch("app.api.v1.library.create_table_structure_repair") as create:
+            foreign_response = admin_client.post(
+                "/api/v1/library/files/f1/parsed-content/structure-repairs",
+                json=body,
+            )
+        self.assertEqual(403, foreign_response.status_code)
+        self.assertEqual("STRUCTURE_REPAIR_FORBIDDEN", foreign_response.json()["detail"])
+        create.assert_not_called()
+
+        result = {"repair_id": "repair-1", "request_id": "request-1", "status": "queued"}
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("admin-1", doc_id="doc-1"),
+        ), patch(
+            "app.api.v1.library.create_table_structure_repair", return_value=result
+        ) as create:
+            owner_response = admin_client.post(
+                "/api/v1/library/files/f1/parsed-content/structure-repairs",
+                json=body,
+            )
+        self.assertEqual(202, owner_response.status_code)
+        self.assertEqual(result, owner_response.json()["data"])
+        self.assertEqual("admin-1", create.call_args.kwargs["created_by"])
+        self.assertEqual(body["matrix"], create.call_args.kwargs["payload"]["matrix"])
+
+    def test_structure_repair_status_is_owner_scoped(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+        result = {"repair_id": "repair-1", "status": "active"}
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("admin-1", doc_id="doc-1"),
+        ), patch(
+            "app.api.v1.library.get_structure_repair", return_value=result
+        ) as get_repair:
+            response = client.get(
+                "/api/v1/library/files/f1/parsed-content/structure-repairs/repair-1"
+            )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(result, response.json()["data"])
+        get_repair.assert_called_once_with(
+            ANY,
+            ANY,
+            repair_id="repair-1",
+        )
+
+    def test_structure_repair_routes_map_missing_or_changed_source(self):
+        from app.services.document_parsed_content_service import ParsedContentError
+
+        body = {
+            "source_item_id": "mineru_p4_i22",
+            "expected_parse_run_id": "parse-1",
+            "expected_document_ir_hash": "sha256:ir",
+            "expected_raw_artifact_hash": "sha256:raw",
+            "expected_candidate_hash": "sha256:candidate",
+            "caption": [],
+            "matrix": [["危险因素", "建议"], ["呼吸衰竭", "使用PPIs"]],
+            "footnote": [],
+        }
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            side_effect=ValueError("FILE_NOT_FOUND"),
+        ):
+            post_missing = client.post(
+                "/api/v1/library/files/missing/parsed-content/structure-repairs",
+                json=body,
+            )
+            get_missing = client.get(
+                "/api/v1/library/files/missing/parsed-content/structure-repairs/repair-1"
+            )
+        self.assertEqual(404, post_missing.status_code)
+        self.assertEqual(404, get_missing.status_code)
+
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("admin-1", doc_id="doc-1"),
+        ), patch(
+            "app.api.v1.library.create_table_structure_repair",
+            side_effect=ParsedContentError("structure_candidate_not_found", status=404),
+        ):
+            candidate_gone = client.post(
+                "/api/v1/library/files/f1/parsed-content/structure-repairs",
+                json=body,
+            )
+        self.assertEqual(404, candidate_gone.status_code)
+        self.assertEqual("structure_candidate_not_found", candidate_gone.json()["detail"])
 
     def test_only_admin_exact_owner_can_review_figure(self):
         body = {

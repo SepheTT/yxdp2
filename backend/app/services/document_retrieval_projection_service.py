@@ -152,6 +152,31 @@ def _header_label(header: Any) -> str:
     return _compact(header)
 
 
+def _row_cell_ids_with_merged_origins(
+    table: dict[str, Any],
+    row: dict[str, Any],
+) -> list[str]:
+    """Return source cells that semantically apply to this matrix row.
+
+    Row records contain only origin cells. A vertically merged recommendation
+    must still accompany every inherited risk-factor row in retrieval, while
+    remaining anchored to its single source origin cell.
+    """
+    ids = [str(value) for value in row.get("cell_ids") or [] if str(value)]
+    row_index = _int_or_none(row.get("row_index"))
+    if row_index is None:
+        return list(dict.fromkeys(ids))
+    for slot in table.get("slot_map") or []:
+        if not isinstance(slot, dict) or _int_or_none(slot.get("row_index")) != row_index:
+            continue
+        if str(slot.get("cell_value_state") or "") != "merged_inherited":
+            continue
+        origin_cell_id = str(slot.get("origin_cell_id") or "")
+        if origin_cell_id:
+            ids.append(origin_cell_id)
+    return list(dict.fromkeys(ids))
+
+
 def render_table_row(
     table: dict[str, Any],
     row: dict[str, Any],
@@ -160,7 +185,7 @@ def render_table_row(
     captions = [_compact(value) for value in table.get("caption") or [] if _compact(value)]
     footnotes = [_compact(value) for value in table.get("footnote") or [] if _compact(value)]
     cells: list[str] = []
-    for cell_id in row.get("cell_ids") or []:
+    for cell_id in _row_cell_ids_with_merged_origins(table, row):
         cell = cells_by_id.get(str(cell_id))
         if not cell:
             continue
@@ -1216,7 +1241,8 @@ def build_document_retrieval_projection_v3(
                 for index, value in enumerate(table.get("caption") or [], start=1)
                 if _compact(value)
             ]
-            for cell_id in row.get("cell_ids") or []:
+            serialized_cell_ids = _row_cell_ids_with_merged_origins(table, row)
+            for cell_id in serialized_cell_ids:
                 cell = cells_by_id.get(str(cell_id))
                 if not cell or not _compact(cell.get("text")):
                     continue
@@ -1267,7 +1293,7 @@ def build_document_retrieval_projection_v3(
                     "table_id": table_id,
                     "row_id": row_id,
                     "row_index": _int_or_none(row.get("row_index")),
-                    "cell_ids": [str(value) for value in row.get("cell_ids") or []],
+                    "cell_ids": serialized_cell_ids,
                     "serialized_evidence_kind": "table_row/v1",
                     "page_no": _int_or_none(row.get("page_no") or table.get("page_no")),
                     "page_order_index": _anchor_for_row(table, row),

@@ -245,6 +245,9 @@ def load_document_ir(conn: Any, parse_run_id: str) -> dict[str, Any]:
         "structure_map": loaded.get(STRUCTURE_MAP_FILE) or {},
         "manifest": _read_json(Path(artifact_paths["generation_dir"]) / MANIFEST_FILE),
         "visual_structure_shadow": loaded.get(VISUAL_STRUCTURE_SHADOW_FILE),
+        "raw_ocr_payload": loaded.get(RAW_OCR_FILE),
+        "raw_artifact_hash": str(row.get("raw_artifact_hash") or ""),
+        "coverage_ledger": loaded.get(COVERAGE_LEDGER_FILE),
         "artifact_paths": artifact_paths,
     }
 

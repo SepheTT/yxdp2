@@ -8545,6 +8545,31 @@ export type LibraryFileListResponse = {
 
 export type ParsedContentKind = "all" | "text" | "table" | "figure";
 
+export type LibraryStructureCandidate = {
+  candidate_kind: "table";
+  status: "review_required" | string;
+  candidate_hash: string;
+  detector_version: string;
+  parse_run_id: string;
+  source_document_id?: string;
+  source_file_sha256?: string;
+  source_item_id: string;
+  source_item_type: string;
+  source_item_content_hash: string;
+  page_no?: number | null;
+  bbox?: number[] | null;
+  bbox_space?: string | null;
+  text: string;
+  reason_codes: string[];
+  derived_blocks: Array<{
+    block_id: string;
+    block_hash?: string;
+    text_hash?: string;
+  }>;
+  raw_artifact_hash: string;
+  document_ir_hash: string;
+};
+
 export type LibraryParsedContentItem = {
   kind: ParsedContentKind;
   id: string;
@@ -8580,6 +8605,8 @@ export type LibraryParsedContentItem = {
   node_count?: number;
   edge_count?: number;
   asset_url?: string;
+  structure_candidate?: LibraryStructureCandidate | null;
+  candidate_asset_url?: string | null;
 };
 
 export type LibraryDocumentStructureNode = {
@@ -8666,6 +8693,7 @@ export type LibraryParsedContentPage = {
     figures: string;
   };
   limitations: string[];
+  suspected_table_candidate_count?: number;
   total: number;
   items: LibraryParsedContentItem[];
   next_cursor: string | null;
@@ -8729,6 +8757,21 @@ export type LibraryParsedFigure = LibraryParsedContentItem & {
   source_document_id?: string | null;
   parse_run_id?: string | null;
   document_ir_hash?: string | null;
+};
+
+export type LibraryStructureRepair = {
+  repair_id: string;
+  request_id?: string | null;
+  status: "queued" | "running" | "active" | "failed" | "stale" | "blocked" | string;
+  request_status: string;
+  last_completed_stage?: string | null;
+  failure_stage?: string | null;
+  failure_code?: string | null;
+  failure_detail?: string | null;
+  base_parse_run_id: string;
+  result_parse_run_id?: string | null;
+  result_projection_id?: string | null;
+  created_at: string;
 };
 
 export type LibraryFileCategory = "my_files" | "chat_attachments" | "ai_generated" | "system_knowledge_base";
@@ -9062,6 +9105,46 @@ export async function fetchLibraryParsedFigureAsset(fileId: string, figureId: st
   );
   if (!response.ok) throw await buildApiError(response);
   return response.blob();
+}
+
+export async function fetchLibraryStructureCandidateAsset(
+  fileId: string,
+  sourceItemId: string,
+): Promise<Blob> {
+  const response = await fetch(
+    `${API_BASE}/library/files/${encodeURIComponent(fileId)}/parsed-content/candidates/${encodeURIComponent(sourceItemId)}/asset`,
+    { headers: libraryHeaders() },
+  );
+  if (!response.ok) throw await buildApiError(response);
+  return response.blob();
+}
+
+export async function createLibraryStructureRepair(
+  fileId: string,
+  payload: {
+    source_item_id: string;
+    expected_parse_run_id: string;
+    expected_document_ir_hash: string;
+    expected_raw_artifact_hash: string;
+    expected_candidate_hash: string;
+    caption: string[];
+    matrix: string[][];
+    footnote: string[];
+  },
+): Promise<LibraryStructureRepair> {
+  return requestJson<LibraryStructureRepair>(
+    `/library/files/${encodeURIComponent(fileId)}/parsed-content/structure-repairs`,
+    { method: "POST", headers: libraryHeaders(), body: JSON.stringify(payload) },
+  );
+}
+
+export async function getLibraryStructureRepair(
+  fileId: string,
+  repairId: string,
+): Promise<LibraryStructureRepair> {
+  return requestJson<LibraryStructureRepair>(
+    `/library/files/${encodeURIComponent(fileId)}/parsed-content/structure-repairs/${encodeURIComponent(repairId)}`,
+  );
 }
 
 export async function reviewLibraryParsedFigure(

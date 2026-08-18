@@ -226,6 +226,8 @@ def load_active_structural_snapshot(
     return {
         "row": dict(row),
         "document_ir": document_ir,
+        "raw_ocr_payload": loaded.get("raw_ocr_payload"),
+        "raw_artifact_hash": loaded.get("raw_artifact_hash"),
         "annotation": annotation,
         "projection": projection,
         "parity": parity,
