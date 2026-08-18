@@ -11,7 +11,11 @@ SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
     "type": "function",
     "function": {
         "name": "search_skill_kb",
-        "description": "搜索当前会话有权访问的知识库文档，并返回可用于回答的原文片段和来源。",
+        "description": (
+            "搜索当前会话有权访问的知识库文档，并返回可用于回答的原文片段和来源。"
+            "结果中的 content 是可引用原文；parent_context 仅用于理解相邻片段关系和消歧，"
+            "不可作为答案事实来源或引用依据。"
+        ),
         "parameters": {
             "type": "object",
             "properties": {
@@ -28,6 +32,7 @@ SEARCH_SKILL_KB_SCHEMA: dict[str, Any] = {
 
 _MAX_SEARCHES_PER_RUN = 3
 _MAX_MODEL_VISIBLE_EVIDENCE = 12
+_MAX_MODEL_VISIBLE_PARENT_CONTEXT_CHARS = 800
 def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
     redacted = dict(payload or {})
     results = redacted.get("results")
@@ -36,6 +41,11 @@ def redact_search_skill_kb_trace_payload(payload: dict[str, Any]) -> dict[str, A
         for item in results:
             if isinstance(item, dict) and isinstance(item.get("content"), str):
                 item = {**item, "content": {"chars": len(item["content"])}}
+            if isinstance(item, dict) and isinstance(item.get("parent_context"), dict):
+                parent_context = dict(item["parent_context"])
+                if isinstance(parent_context.get("text"), str):
+                    parent_context["text"] = {"chars": len(parent_context["text"])}
+                item = {**item, "parent_context": parent_context}
             redacted_results.append(item)
         redacted["results"] = redacted_results
     return redacted
@@ -358,6 +368,18 @@ def build_search_skill_kb_payload_executor(
                         "source_type": candidate.get("source_type") or "paragraph",
                         "section_path": list(candidate.get("section_path") or []),
                         "structural_ref": dict(candidate.get("structural_ref") or {}),
+                        **(
+                            {
+                                "parent_context": {
+                                    **dict(candidate["parent_context"]),
+                                    "text": str(candidate["parent_context"].get("text") or "")[
+                                        :_MAX_MODEL_VISIBLE_PARENT_CONTEXT_CHARS
+                                    ],
+                                }
+                            }
+                            if isinstance(candidate.get("parent_context"), dict)
+                            else {}
+                        ),
                         "retrieval_scores": candidate.get("retrieval_scores") or {},
                     }
                     for candidate in returned_candidates
