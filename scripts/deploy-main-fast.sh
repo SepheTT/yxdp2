@@ -528,6 +528,7 @@ derive_work_from_scope() {
         add_all_application_services ;;
     esac
   done <<<"$CHANGED_FILES"
+  return 0
 }
 
 derive_data_work() {
