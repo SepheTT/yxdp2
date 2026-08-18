@@ -95,6 +95,20 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 426)
 
+    def test_inner_nginx_preserves_trusted_https_forwarding(self):
+        from pathlib import Path
+
+        config_path = Path(__file__).resolve().parents[3] / "infra" / "nginx" / "conf.d" / "default.conf"
+        config = config_path.read_text(encoding="utf-8")
+
+        self.assertIn("map $http_x_forwarded_proto $client_request_scheme", config)
+        self.assertIn("https https;", config)
+        self.assertEqual(
+            config.count("proxy_set_header X-Forwarded-Proto $client_request_scheme;"),
+            3,
+        )
+        self.assertNotIn("proxy_set_header X-Forwarded-Proto $scheme;", config)
+
     def test_sync_registry_models_adds_deepseek_to_existing_provider(self):
         from app.services import llm_registry_service as service
 
