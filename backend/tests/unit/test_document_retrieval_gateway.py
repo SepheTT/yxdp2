@@ -46,6 +46,75 @@ from app.services.document_version_scope_service import (
 
 
 class TypedDocumentScopeTests(unittest.TestCase):
+    def test_non_table_candidate_does_not_gain_an_empty_structural_identity(self) -> None:
+        from app.services import document_retrieval_gateway as gateway
+
+        scope = gateway.ResolvedRetrievalScope(
+            authorization_scope_hash="sha256:scope",
+            authorization_kind="user_chat",
+            actor_user_id="user-1",
+            canonical_scopes=(
+                CanonicalDocumentScope("doc-1", "parse-1", "projection-1"),
+            ),
+            approved_derived_scopes=(),
+            seed_scopes=(),
+            document_source_scopes=(),
+            denied_requested_ids=(),
+            denied_source_run_ids=(),
+            _display_metadata=(
+                gateway._DocumentDisplayMetadata("doc-1", "Document 1"),
+            ),
+            _seal=gateway._RESOLVED_SCOPE_SEAL,
+        )
+        candidates = gateway._validated_candidates(
+            [{
+                "doc_id": "doc-1",
+                "parse_run_id": "parse-1",
+                "projection_id": "projection-1",
+                "retrieval_tier": "canonical",
+                "chunk_id": "chunk-1",
+                "source_unit_id": "unit-1",
+                "evidence_text": "普通段落证据。",
+                "evidence_text_hash": "sha256:" + "1" * 64,
+                "page_no": 2,
+                "paragraph_id": "block:block-1:window:1",
+                "source_ref": {"unit_kind": "block", "block_id": "block-1"},
+            }],
+            scope,
+        )
+
+        self.assertEqual(len(candidates), 1)
+        self.assertNotIn("structural_ref", candidates[0])
+        self.assertNotIn("structural_ref", candidates[0]["source_identity"])
+
+    def test_table_row_structural_ref_requires_matching_projection_identity(self) -> None:
+        from app.services.document_retrieval_gateway import _trusted_structural_ref
+
+        hit = {
+            "paragraph_id": "table:table-1:row:row-2:window:1",
+            "page_no": 4,
+            "source_ref": {
+                "unit_kind": "table_row",
+                "table_id": "table-1",
+                "row_id": "row-2",
+                "cell_ids": ["c21", "c22", "c23"],
+                "row_index": 2,
+                "page_no": 4,
+            },
+        }
+
+        trusted = _trusted_structural_ref(hit)
+
+        self.assertEqual(trusted["table_id"], "table-1")
+        self.assertEqual(trusted["row_id"], "row-2")
+        self.assertEqual(trusted["cell_ids"], ["c21", "c22", "c23"])
+        self.assertEqual(
+            _trusted_structural_ref(
+                {**hit, "paragraph_id": "table:table-1:row:row-other:window:1"}
+            ),
+            {},
+        )
+
     def test_active_chunk_predicates_pin_parse_and_projection_as_one_pair(self) -> None:
         subquery = active_version_predicate(alias="kc")
         joined = active_kb_chunk_filter(alias="kc", doc_alias="d")
@@ -1513,6 +1582,10 @@ class GatewayScopeTests(unittest.TestCase):
             ["6 治疗", "6.3 共识意见"],
         )
         self.assertEqual(
+            bundle.candidates[0]["source_identity"]["section_path_json"],
+            ["6 治疗", "6.3 共识意见"],
+        )
+        self.assertEqual(
             [item["doc_title"] for item in bundle.candidates],
             ["用户重命名后的共识.pdf", "用户重命名后的共识.pdf"],
         )
@@ -1802,6 +1875,56 @@ class GatewayHardDeadlineTests(unittest.TestCase):
         self.assertEqual(bundle.limitations, ("retrieval_deadline_exceeded",))
         self.assertTrue(bundle.trace["deadline_exceeded"])
         self.assertEqual(bundle.trace["deadline_stage"], "provider_retrieval")
+
+    def test_tiny_remaining_budget_can_run_explicit_lexical_only_fallback(self) -> None:
+        scope = MagicMock()
+        scope.is_empty.return_value = False
+        scope.authorization_scope_hash = "sha256:scope"
+        scope.canonical_scopes = (
+            CanonicalDocumentScope("doc-1", "parse-1", "projection-1"),
+        )
+        scope.approved_derived_scopes = ()
+        scope.seed_scopes = ()
+        scope.document_source_scopes = ()
+        scope.document_version_scope.canonical_triples = (
+            ("doc-1", "parse-1", "projection-1"),
+        )
+        scope.document_version_scope.lifecycle_scopes = ()
+        caller_deadline = time.monotonic() + 0.4
+
+        with patch(
+            "app.services.document_retrieval_gateway.resolve_retrieval_scope",
+            return_value=scope,
+        ), patch(
+            "app.services.document_retrieval_gateway._explicit_clause_anchor_hits",
+            return_value=([], ()),
+        ), patch(
+            "app.services.document_retrieval_gateway._expand_parent_contexts",
+            return_value=([], False, []),
+        ), patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=True),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_hybrid",
+            return_value=[],
+        ) as hybrid, patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_linearrag_with_meta"
+        ) as linearrag:
+            bundle = search(
+                object(),
+                query="奥美拉唑 口服 适应",
+                authorization_context=AuthorizationContext(
+                    kind="user_chat", actor_user_id="user-1"
+                ),
+                requested_scope=RequestedScope(requested_doc_ids=("doc-1",)),
+                deadline_monotonic=caller_deadline,
+                query_embedding_status="skipped_supplemental_lexical",
+                semantic_enabled=False,
+            )
+
+        hybrid.assert_called_once()
+        linearrag.assert_not_called()
+        self.assertEqual(bundle.limitations, ())
 
     def test_parent_hydration_postcheck_discards_partial_context_on_deadline(self) -> None:
         clock = {"now": 20.0}

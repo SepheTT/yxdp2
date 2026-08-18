@@ -69,156 +69,26 @@ def _version_scope_conn(active_run_by_doc: dict[str, str | None] | None = None):
 
 
 class TestSearchSkillKbToolBuilder(unittest.TestCase):
-    def test_v2_none_output_discloses_semantic_degradation(self):
-        from app.services.tool_runtime.search_skill_kb_tool import (
-            _render_v2_output,
-        )
-
-        output = _render_v2_output(
-            answerability="none",
-            resolved_claims=[],
-            unresolved_claims=[],
-            clarifying_question="",
-            conflict_evidence=[],
-            checked_candidate_count=0,
-            omitted_candidate_count=0,
-            semantic_degraded=True,
-        )
-
-        self.assertIn("已降级为关键词检索", output)
-
-    def test_v2_mints_token_from_exact_quote_beyond_800_char_preview(self):
-        from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
-        from app.services.tool_runtime.search_skill_kb_tool import (
-            _finalize_v2_grounding_payload,
-        )
-
-        exact_quote = "第九百字符后的真实原文。"
-        candidate_text = f"{'前' * 900}{exact_quote}后文"
-        ledger = EvidenceTokenLedger(run_id="run-v2-exact-quote")
-        payload = {
-            "contract_version": "default_agent_kb_decision_v2",
-            "decision_status": "ok",
-            "answerability": "direct",
-            "resolved_claims": [{
-                "question_unit_id": "q1",
-                "text": exact_quote,
-                "supports": [{"candidate_id": "c-1", "exact_quote": exact_quote}],
-            }],
-            "unresolved_claims": [],
-            "clarifying_question": "",
-            "audit": {"model_name": "qwen3.6-27b"},
-            "candidate_records": [{
-                "candidate_id": "c-1",
-                "chunk_id": "chunk-1",
-                "source_chunk_id": "chunk-1",
-                "evidence_tier": "source_document",
-                "doc_title": "原始标题/指南.pdf",
-                "page_no": 7,
-                "text": candidate_text,
-                "retrieval_scores": {"hybrid": 0.8},
-            }],
-            "retrieval_path": "fast",
-            "conflict_scope": "fast_checked_candidates",
-            "checked_candidate_ids": ["c-1"],
-            "checked_candidate_count": 1,
-            "omitted_candidate_count": 0,
-            "timings_ms": {},
-            "evidence_query": "用户原始问题",
-        }
-        result = _finalize_v2_grounding_payload(
-            args={"query": "问题"},
-            payload=payload,
-            dispatch_ctx=SimpleNamespace(evidence_ledger=ledger),
-            tool_started=__import__("time").monotonic(),
-        )
-
-        self.assertTrue(result["terminal"])
-        self.assertEqual(result["status"], "success")
-        citation = result["resolved_claims"][0]["citations"][0]
-        token = ledger.resolve(citation["evidence_token_id"])
-        self.assertIsNotNone(token)
-        self.assertEqual(token.quote_text, exact_quote)
-        self.assertEqual(token.query, "用户原始问题")
-        self.assertEqual(token.quote_hash, citation["quote_hash"])
-        self.assertEqual(citation["doc_title"], "原始标题/指南.pdf")
-        self.assertEqual(result["results"][0]["content"], exact_quote)
-
-    def test_v2_rejects_entire_decision_before_mint_when_one_support_is_invalid(self):
-        from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
-        from app.services.tool_runtime.search_skill_kb_tool import (
-            _finalize_v2_grounding_payload,
-        )
-
-        quote = "候选 A 中的原文。"
-        ledger = EvidenceTokenLedger(run_id="run-v2-invalid-support")
-        payload = {
-            "contract_version": "default_agent_kb_decision_v2",
-            "decision_status": "ok",
-            "answerability": "direct",
-            "resolved_claims": [{
-                "question_unit_id": "q1",
-                "text": quote,
-                "supports": [{"candidate_id": "b", "exact_quote": quote}],
-            }],
-            "unresolved_claims": [],
-            "candidate_records": [
-                {"candidate_id": "a", "text": quote},
-                {"candidate_id": "b", "text": "候选 B 不支持该 claim。"},
-            ],
-            "checked_candidate_ids": ["a", "b"],
-            "checked_candidate_count": 2,
-            "timings_ms": {},
-        }
-        result = _finalize_v2_grounding_payload(
-            args={"query": "问题"},
-            payload=payload,
-            dispatch_ctx=SimpleNamespace(evidence_ledger=ledger),
-            tool_started=__import__("time").monotonic(),
-        )
-
-        self.assertEqual(result["status"], "failed")
-        self.assertEqual(result["decision_status"], "contract_invalid")
-        self.assertEqual(len(ledger), 0)
-        self.assertEqual(
-            result["trace_step"]["validation_error_kind"],
-            "exact_quote_not_in_candidate",
-        )
-
-    def test_v2_builder_enforces_one_search_per_run(self):
-        from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
+    def test_default_agent_returns_raw_candidates_and_allows_one_search(self):
         from app.services.tool_runtime.search_skill_kb_tool import (
             build_search_skill_kb_runtime_tool,
         )
 
-        raw_payload = {
-            "contract_version": "default_agent_kb_decision_v2",
-            "decision_status": "ok",
-            "answerability": "none",
-            "resolved_claims": [],
-            "unresolved_claims": [{
-                "question_unit_id": "q1",
-                "text": "问题",
-                "reason": "not_found",
-            }],
-            "clarifying_question": "",
-            "candidate_records": [],
-            "checked_candidate_ids": [],
-            "checked_candidate_count": 0,
-            "omitted_candidate_count": 0,
-            "timings_ms": {},
+        candidate = {
+            "candidate_id": "source-1",
+            "evidence_tier": "source_document",
+            "doc_title": "组织制度",
+            "page_no": 3,
+            "text": "制度规定的办理时限为五个工作日。",
+            "source_chunk_id": "chunk-1",
+            "source_type": "paragraph",
+            "section_path": ["办理时限"],
+            "retrieval_scores": {"reranker": 0.91},
         }
-        dispatch_ctx = SimpleNamespace(
-            evidence_ledger=EvidenceTokenLedger(run_id="run-v2-search-limit"),
-            kb_search_audit=[],
-        )
         with patch(
-            "app.services.tool_runtime.search_skill_kb_tool.get_settings",
-            return_value=SimpleNamespace(feature_default_agent_kb_grounding_v2=True),
-        ), patch(
-            "app.services.tool_runtime.search_skill_kb_tool.build_search_skill_kb_payload_executor",
-            return_value=lambda _args: dict(raw_payload),
-        ):
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=([candidate], {"retrieval_mode": "hybrid", "reranker_applied": True}),
+        ) as retrieve:
             builder = build_search_skill_kb_runtime_tool(
                 object(),
                 skill_id="platform-default-agent-chat",
@@ -229,18 +99,23 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
                 bound_doc_ids=["doc-1"],
                 dual_layer_scope={"ordinary_kb_doc_ids": ["doc-1"]},
             )
-            executor = builder.build_executor(None, dispatch_ctx)
-            first = executor({"query": "第一次"}).payload
-            second = executor({"query": "第二次"}).payload
+            executor = builder.build_executor(
+                _run_context(), SimpleNamespace(kb_search_audit=[])
+            )
+            first = executor({"query": "办理时限是多久？"}).payload
+            second = executor({"query": "再次搜索"}).payload
 
-        self.assertTrue(first["terminal"])
-        self.assertEqual(first["status"], "success")
-        self.assertTrue(second["terminal"])
-        self.assertEqual(second["status"], "failed")
-        self.assertEqual(
-            second["trace_step"]["validation_error_kind"],
-            "search_limit_reached",
-        )
+        self.assertTrue(first["ok"])
+        self.assertEqual(first["results"][0]["content"], candidate["text"])
+        self.assertNotIn("answerability", first)
+        self.assertNotIn("terminal_reason", first)
+        self.assertFalse(second["ok"])
+        self.assertTrue(second["search_limit_reached"])
+        retrieve.assert_called_once()
+        self.assertEqual(retrieve.call_args.kwargs["query"], "办理时限是多久？")
+        authorization = retrieve.call_args.kwargs["authorization_context"]
+        self.assertEqual(authorization.kind, "user_chat")
+        self.assertIsNone(authorization.persisted_run_id)
 
     @patch("app.services.library_access_service.resolve_readable_doc_ids_for_skill")
     def test_resolves_readable_docs_with_user_and_scope(self, mock_resolve):
@@ -349,236 +224,6 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
             ),
             {"display_title": "检索文献依据", "display_summary": "找到可引用的文献原文"},
         )
-
-    def test_legacy_default_agent_search_backfills_exact_runs_before_retrieval(self):
-        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
-
-        scope = {
-            "ordinary_kb_doc_ids": ["ordinary"],
-            "distilled_kb_doc_ids": ["approved"],
-            "document_source_run_ids": ["run-source"],
-        }
-        with patch(
-            "app.services.tool_runtime.search_skill_kb_tool.get_settings",
-            return_value=SimpleNamespace(
-                feature_default_agent_kb_grounding_v2=False
-            ),
-        ), patch(
-            "app.core.config.get_settings",
-            return_value=SimpleNamespace(
-                feature_default_agent_kb_grounding_v2=False
-            ),
-        ), patch(
-            "app.services.document_source_retrieval_service.ensure_document_source_indexes"
-        ) as ensure, patch(
-            "app.services.document_retrieval_gateway.authorize_document_source_index_runs",
-            return_value=("run-source",),
-        ) as authorize, patch(
-            "app.services.document_dual_layer_rag_service.run_dual_layer_rag",
-            return_value={
-                "answerability": "direct",
-                "answer_text": "原文直接回答。",
-                "clarifying_question": "",
-                "missing_information": "",
-                "evidence_tier": "source_document",
-                "selected_candidates": [],
-                "retrieval_mode": "hybrid",
-                "reranker_applied": True,
-            },
-        ) as rag:
-            builder = build_search_skill_kb_runtime_tool(
-                object(),
-                skill_id="platform-default-agent-chat",
-                user_id="u1",
-                is_admin=False,
-                kb_scope=None,
-                linearrag_trace=[],
-                bound_doc_ids=["ordinary", "approved"],
-                dual_layer_scope=scope,
-                answer_question="用户原始问题",
-            )
-            payload = builder.build_executor(_run_context(), None)({"query": "问题"}).payload
-
-        ensure.assert_called_once_with(["run-source"])
-        requested_scope = authorize.call_args.kwargs["requested_scope"]
-        self.assertEqual(
-            requested_scope.requested_doc_ids,
-            ("ordinary", "approved"),
-        )
-        self.assertEqual(
-            requested_scope.document_source_run_ids,
-            ("run-source",),
-        )
-        self.assertEqual(scope, rag.call_args.kwargs["scope"])
-        self.assertEqual("用户原始问题", rag.call_args.kwargs["question"])
-        self.assertEqual("问题", rag.call_args.kwargs["retrieval_query"])
-        self.assertEqual("source_document", payload["evidence_tier"])
-
-    def test_v2_default_agent_search_does_not_repair_indexes_on_user_path(self):
-        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
-
-        scope = {
-            "ordinary_kb_doc_ids": ["ordinary"],
-            "distilled_kb_doc_ids": ["approved"],
-            "document_source_run_ids": ["run-source"],
-        }
-        settings = SimpleNamespace(feature_default_agent_kb_grounding_v2=True)
-        with patch(
-            "app.services.tool_runtime.search_skill_kb_tool.get_settings",
-            return_value=settings,
-        ), patch(
-            "app.core.config.get_settings",
-            return_value=settings,
-        ), patch(
-            "app.services.document_source_retrieval_service.ensure_document_source_indexes"
-        ) as ensure, patch(
-            "app.services.document_dual_layer_rag_service.run_dual_layer_rag",
-            return_value={
-                "answerability": "none",
-                "selected_candidates": [],
-                "retrieval_mode": "lexical_only",
-                "reranker_applied": False,
-            },
-        ):
-            builder = build_search_skill_kb_runtime_tool(
-                object(),
-                skill_id="platform-default-agent-chat",
-                user_id="u1",
-                is_admin=False,
-                kb_scope=None,
-                linearrag_trace=[],
-                bound_doc_ids=["ordinary", "approved"],
-                dual_layer_scope=scope,
-                answer_question="用户原始问题",
-            )
-            builder.build_executor(_run_context(), None)({"query": "问题"})
-
-        ensure.assert_not_called()
-
-    def test_default_agent_stops_retrieval_after_direct_answer(self):
-        from app.services.tool_runtime.search_skill_kb_tool import build_search_skill_kb_runtime_tool
-
-        with patch(
-            "app.services.tool_runtime.search_skill_kb_tool.get_settings",
-            return_value=SimpleNamespace(
-                feature_default_agent_kb_grounding_v2=False
-            ),
-        ), patch(
-            "app.core.config.get_settings",
-            return_value=SimpleNamespace(
-                feature_default_agent_kb_grounding_v2=False
-            ),
-        ), patch(
-            "app.services.document_source_retrieval_service.ensure_document_source_indexes"
-        ) as ensure, patch(
-            "app.services.document_dual_layer_rag_service.run_dual_layer_rag",
-            return_value={
-                "answerability": "direct",
-                "answer_text": "直接回答。",
-                "clarifying_question": "",
-                "missing_information": "",
-                "evidence_tier": "source_document",
-                "selected_candidates": [],
-                "retrieval_mode": "hybrid",
-                "reranker_applied": True,
-            },
-        ) as rag:
-            builder = build_search_skill_kb_runtime_tool(
-                object(),
-                skill_id="platform-default-agent-chat",
-                user_id="u1",
-                is_admin=False,
-                kb_scope=None,
-                linearrag_trace=[],
-                bound_doc_ids=["approved"],
-                dual_layer_scope={
-                    "ordinary_kb_doc_ids": [],
-                    "distilled_kb_doc_ids": ["approved"],
-                    "document_source_run_ids": [],
-                },
-                answer_question="用户原始问题",
-            )
-            executor = builder.build_executor(_run_context(), None)
-            first = executor({"query": "第一次"}).payload
-            second = executor({"query": "不应执行"}).payload
-
-        self.assertTrue(first["ok"])
-        self.assertFalse(second["ok"])
-        self.assertTrue(second["direct_answer_already_found"])
-        self.assertEqual(1, rag.call_count)
-        ensure.assert_not_called()
-
-    def test_legacy_default_agent_revoked_acl_stops_before_all_index_side_effects(
-        self,
-    ) -> None:
-        from app.services.tool_runtime.search_skill_kb_tool import (
-            build_search_skill_kb_runtime_tool,
-        )
-
-        scope = {
-            "ordinary_kb_doc_ids": ["revoked-doc"],
-            "distilled_kb_doc_ids": [],
-            "document_source_run_ids": ["legacy-run-revoked"],
-        }
-        with patch(
-            "app.services.tool_runtime.search_skill_kb_tool.get_settings",
-            return_value=SimpleNamespace(
-                feature_default_agent_kb_grounding_v2=False
-            ),
-        ), patch(
-            "app.core.config.get_settings",
-            return_value=SimpleNamespace(
-                feature_default_agent_kb_grounding_v2=False
-            ),
-        ), patch(
-            "app.services.document_retrieval_gateway.resolve_retrieval_scope",
-            return_value=SimpleNamespace(document_source_scopes=()),
-        ) as resolve_scope, patch(
-            "app.services.document_source_retrieval_service.ensure_document_source_indexes",
-        ) as ensure, patch(
-            "pathlib.Path.read_text",
-        ) as artifact_reader, patch(
-            "app.services.document_distillation_ir_service.build_document_ir",
-        ) as ir_builder, patch(
-            "app.services.document_source_retrieval_service.replace_retrieval_chunks_by_run",
-        ) as pg_writer, patch(
-            "app.services.document_source_retrieval_service.delete_qdrant_by_run",
-        ) as qdrant_delete, patch(
-            "app.services.document_source_retrieval_service.upsert_document_source_semantic_chunks",
-        ) as qdrant_upsert, patch(
-            "app.retrieval.vector_qdrant.embed_texts_with_status",
-        ) as embedding, patch(
-            "app.services.document_dual_layer_rag_service.run_dual_layer_rag",
-        ) as rag:
-            builder = build_search_skill_kb_runtime_tool(
-                object(),
-                skill_id="platform-default-agent-chat",
-                user_id="u1",
-                is_admin=False,
-                kb_scope=None,
-                linearrag_trace=[],
-                bound_doc_ids=["revoked-doc"],
-                dual_layer_scope=scope,
-                answer_question="用户原始问题",
-            )
-            payload = builder.build_executor(_run_context(), None)(
-                {"query": "问题"}
-            ).payload
-
-        self.assertFalse(payload["ok"])
-        self.assertIn(
-            "document_source_index_authorization_required",
-            payload["error"],
-        )
-        resolve_scope.assert_called_once()
-        ensure.assert_not_called()
-        artifact_reader.assert_not_called()
-        ir_builder.assert_not_called()
-        embedding.assert_not_called()
-        pg_writer.assert_not_called()
-        qdrant_delete.assert_not_called()
-        qdrant_upsert.assert_not_called()
-        rag.assert_not_called()
 
     @patch("app.services.document_retrieval_gateway.search")
     def test_dispatch_caps_top_k_and_formats_hits(self, mock_search):

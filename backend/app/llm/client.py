@@ -253,7 +253,6 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "chart_qc_0603_map_builder": 4000,
         "chart_qc_0603_fact_extractor": 3000,
         "chart_qc_0603_review": 5000,
-        "document_rag_answerability_v2": 2400,
         "general_capability_authoring_v1": 8000,
     }
     if task_name in explicit_budgets:
@@ -320,14 +319,7 @@ class LLMClient:
         response_json_schema: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         allowed_tools = allowed_tools or []
-        system_prompt = load_prompt(
-            "system",
-            (
-                "document_rag_answerability_v2"
-                if task_name == "document_rag_answerability_v2"
-                else "base"
-            ),
-        )
+        system_prompt = load_prompt("system", "base")
         task_prompt = load_prompt("tasks", task_name)
         template_prompt = load_prompt("templates", "json_output")
 
@@ -882,12 +874,6 @@ class LLMClient:
             "response_format": {"type": "json_object"},
         }
         effective_response_schema = response_json_schema
-        if (
-            effective_response_schema is None
-            and task_name == "document_rag_answerability_v2"
-            and output_model is not None
-        ):
-            effective_response_schema = output_model.model_json_schema()
         if effective_response_schema is not None:
             if structured_tool_name_override:
                 # Workflow Planner / Node Builder share the authoring route but have
@@ -907,9 +893,9 @@ class LLMClient:
                     "不要在普通 content 中回答，参数必须严格满足给定 schema。"
                 )
             else:
-                structured_output_tool_name = "submit_default_agent_kb_decision_v2"
+                structured_output_tool_name = "submit_structured_result"
                 structured_output_description = (
-                    "必须调用此函数提交 Default Agent KB v2 的唯一结构化证据判定；"
+                    "必须调用此函数提交本阶段的结构化结果；"
                     "不要在普通 content 中回答，参数必须严格满足给定 schema。"
                 )
             tools.append({
@@ -1191,40 +1177,6 @@ class LLMClient:
                 raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
 
     def _mock_response(self, task_name: str, context: Dict[str, Any]) -> Dict[str, Any]:
-        if task_name == "document_rag_answerability_v2":
-            question_units = [
-                {
-                    "question_unit_id": str(
-                        (item or {}).get("question_unit_id") or ""
-                    ).strip(),
-                    "text": str((item or {}).get("text") or "").strip(),
-                }
-                for item in (context.get("question_units") or [])
-                if isinstance(item, dict)
-                and str((item or {}).get("question_unit_id") or "").strip()
-                and str((item or {}).get("text") or "").strip()
-            ]
-            if not question_units:
-                question_units = [{
-                    "question_unit_id": "q1",
-                    "text": str(context.get("question") or "当前问题"),
-                }]
-            return {
-                "contract_version": "default_agent_kb_decision_v2",
-                "decision_status": "ok",
-                "answerability": "none",
-                "resolved_claims": [],
-                "unresolved_claims": [
-                    {
-                        "question_unit_id": item["question_unit_id"],
-                        "text": item["text"],
-                        "reason": "not_found",
-                    }
-                    for item in question_units
-                ],
-                "clarifying_question": "",
-            }
-
         if task_name == "skill_platform_product_intent_resolution":
             return {
                 "product_id": None,

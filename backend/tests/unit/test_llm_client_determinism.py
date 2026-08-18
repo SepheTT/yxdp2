@@ -48,7 +48,7 @@ class _StructuredFakeResponse(_FakeResponse):
                     "tool_calls": [{
                         "type": "function",
                         "function": {
-                            "name": "submit_default_agent_kb_decision_v2",
+                            "name": "submit_structured_result",
                             "arguments": '{"ok": true}',
                         },
                     }],
@@ -106,38 +106,6 @@ def _settings() -> SimpleNamespace:
 
 
 class TestLLMClientDeterminism(unittest.TestCase):
-    def test_v2_mock_response_covers_each_question_unit(self) -> None:
-        from app.llm.client import LLMClient
-
-        client = LLMClient.__new__(LLMClient)
-        response = client._mock_response(
-            "document_rag_answerability_v2",
-            {
-                "question": "问题一？问题二？",
-                "question_units": [
-                    {"question_unit_id": "q1", "text": "问题一"},
-                    {"question_unit_id": "q2", "text": "问题二"},
-                ],
-            },
-        )
-
-        self.assertEqual(response["answerability"], "none")
-        self.assertEqual(
-            response["unresolved_claims"],
-            [
-                {
-                    "question_unit_id": "q1",
-                    "text": "问题一",
-                    "reason": "not_found",
-                },
-                {
-                    "question_unit_id": "q2",
-                    "text": "问题二",
-                    "reason": "not_found",
-                },
-            ],
-        )
-
     def test_remote_payload_uses_deterministic_controls(self) -> None:
         from app.llm.client import LLMClient, _generation_controls
 
@@ -210,7 +178,7 @@ class TestLLMClientDeterminism(unittest.TestCase):
         assert fake_http.payload is not None
         self.assertEqual(fake_http.payload["max_tokens"], 3000)
 
-    def test_v2_structured_output_uses_directed_function_and_its_budget(self) -> None:
+    def test_document_answer_uses_generic_structured_output_function(self) -> None:
         from app.llm.client import LLMClient, _generation_controls
 
         fake_http = _StructuredFakeHttp()
@@ -228,7 +196,7 @@ class TestLLMClientDeterminism(unittest.TestCase):
             return_value=("enabled", "system_settings"),
         ):
             parsed, tool_calls, _ = client._remote_response(
-                task_name="document_rag_answerability_v2",
+                task_name="document_rag_answerability",
                 context={},
                 output_model=_SentinelModel,
                 response_json_schema=response_schema,
@@ -246,14 +214,14 @@ class TestLLMClientDeterminism(unittest.TestCase):
         self.assertEqual(parsed, {"ok": True})
         self.assertEqual(
             tool_calls,
-            [{"name": "submit_default_agent_kb_decision_v2", "source": "remote"}],
+            [{"name": "submit_structured_result", "source": "remote"}],
         )
         assert fake_http.payload is not None
-        self.assertEqual(fake_http.payload["max_tokens"], 2400)
+        self.assertEqual(fake_http.payload["max_tokens"], 321)
         self.assertNotIn("response_format", fake_http.payload)
         self.assertEqual(
             fake_http.payload["tool_choice"]["function"]["name"],
-            "submit_default_agent_kb_decision_v2",
+            "submit_structured_result",
         )
         self.assertEqual(
             fake_http.payload["tools"][0]["function"]["parameters"],

@@ -398,7 +398,7 @@ def search_retrieval_chunks_fts(
             for term in _tokenize_query(query)
             if len(term) >= 2
         ][:24]
-        if source_scope == "document_source"
+        if source_scope in {"document_source", "kb"}
         else []
     )
 
@@ -516,6 +516,7 @@ def search_retrieval_chunks_fts(
     if tsquery:
         if like_patterns:
             sql = f"""
+            WITH scored AS (
             SELECT
               chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
               page_no, paragraph_id, file_id, chunk_text, evidence_text, search_text,
@@ -527,14 +528,47 @@ def search_retrieval_chunks_fts(
                 ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32),
                 CASE WHEN lower(chunk_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END,
                 CASE WHEN lower(search_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
-              ) AS lexical_score
+              ) AS content_score,
+              lower(doc_title) LIKE ANY(%s) AS title_matches,
+              length(
+                regexp_replace(lower(COALESCE(doc_title, '')), '[.](pdf|docx?|md|txt)$', '', 'i')
+              ) >= 4
+              AND position(
+                regexp_replace(lower(COALESCE(doc_title, '')), '[.](pdf|docx?|md|txt)$', '', 'i')
+                IN %s
+              ) > 0 AS strong_title_match
             FROM {table_name}
             WHERE ({where_sql})
               AND (
                 chunk_tsv @@ to_tsquery('simple', %s)
                 OR lower(chunk_text) LIKE ANY(%s)
                 OR lower(search_text) LIKE ANY(%s)
+                OR lower(doc_title) LIKE ANY(%s)
               )
+            ), ranked AS (
+              SELECT scored.*,
+                     ROW_NUMBER() OVER (
+                       PARTITION BY doc_id
+                       ORDER BY content_score DESC, updated_at DESC, chunk_id ASC
+                     ) AS title_fallback_rank
+              FROM scored
+            )
+            SELECT
+              chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
+              page_no, paragraph_id, file_id, chunk_text, evidence_text, search_text,
+              text_hash, evidence_text_hash, search_text_hash, projection_id,
+              structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
+              window_index, window_count, section_path_json, structure_source_kind,
+              source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
+              content_score
+                + CASE
+                    WHEN strong_title_match AND title_fallback_rank <= 2 THEN 1.0
+                    WHEN title_matches AND title_fallback_rank <= 2 THEN 0.02
+                    ELSE 0.0
+                  END AS lexical_score
+            FROM ranked
+            WHERE content_score > 0
+               OR (title_matches AND title_fallback_rank <= 2)
             ORDER BY lexical_score DESC, updated_at DESC, chunk_id ASC
             LIMIT %s
             """
@@ -542,8 +576,11 @@ def search_retrieval_chunks_fts(
                 tsquery,
                 like_patterns,
                 like_patterns,
+                like_patterns,
+                lowered,
                 *params,
                 tsquery,
+                like_patterns,
                 like_patterns,
                 like_patterns,
                 int(limit),

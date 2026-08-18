@@ -65,18 +65,15 @@ REGISTRY_FAIL_CLOSED_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document
 AUDIT_FATAL_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_distillation"})
 RUN_CONTEXT_PINNED_SOURCE_KINDS = frozenset({"review_run", "qc_run", "document_distillation"})
 REGISTRY_AUDIT_REQUIRED_SOURCE_KINDS = frozenset({"document_distillation"})
-DEFAULT_AGENT_KB_V2_TASK = "document_rag_answerability_v2"
-DEFAULT_AGENT_KB_V2_MODEL = "qwen3.6-27b"
-DEFAULT_AGENT_KB_V2_LEGACY_MODELS = frozenset({
-    "MiniMax-M2.7",
-    "deepseek-v4-flash",
-})
-DEFAULT_AGENT_KB_V2_ROUTE_DESCRIPTION = "Default Agent KB answerability v2"
+DOCUMENT_RAG_ANSWER_TASK = "document_rag_answerability"
+RETIRED_DOCUMENT_RAG_V2_TASK = "document_rag_answerability_v2"
+DOCUMENT_RAG_ANSWER_MODEL = "qwen3.6-27b"
+DOCUMENT_RAG_ANSWER_ROUTE_DESCRIPTION = "Ordinary document-grounded answer generation"
 DOCUMENT_VISUAL_STRUCTURE_TASK = "document_visual_structure_extract_v1"
-DOCUMENT_VISUAL_STRUCTURE_MODEL = DEFAULT_AGENT_KB_V2_MODEL
+DOCUMENT_VISUAL_STRUCTURE_MODEL = DOCUMENT_RAG_ANSWER_MODEL
 DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION = "Document visual structure extraction"
 DOCUMENT_VISUAL_QA_TASK = "document_visual_page_qa_v1"
-DOCUMENT_VISUAL_QA_MODEL = DEFAULT_AGENT_KB_V2_MODEL
+DOCUMENT_VISUAL_QA_MODEL = DOCUMENT_RAG_ANSWER_MODEL
 DOCUMENT_VISUAL_QA_ROUTE_DESCRIPTION = "Document original-page visual Q&A"
 DOCUMENT_DISTILLATION_ROUTE = "document_distillation_extract"
 GENERAL_CAPABILITY_AUTHORING_ROUTE = "general_capability_authoring_v1"
@@ -599,8 +596,12 @@ def sync_registry_models_from_settings(conn) -> dict[str, Any]:
     return {"created_models": created, "global_config_version": version}
 
 
-def ensure_default_agent_kb_v2_task_route(conn) -> dict[str, Any]:
-    """Provision or narrowly migrate the v2-only route without touching other routes."""
+def ensure_document_rag_answer_task_route(conn) -> dict[str, Any]:
+    """Provision a missing document-answer route and retire the dead v2 route.
+
+    An existing route is operator configuration. Startup must not overwrite it
+    or fail merely because the administrator chose another enabled chat model.
+    """
 
     existing = fetch_one(
         conn,
@@ -609,73 +610,109 @@ def ensure_default_agent_kb_v2_task_route(conn) -> dict[str, Any]:
                m.model_name, m.capabilities, m.status AS model_status,
                p.status AS provider_status
         FROM llm_task_routing r
-        JOIN llm_model_registry m ON m.model_id = r.model_id
-        JOIN llm_provider p ON p.provider_id = m.provider_id
+        LEFT JOIN llm_model_registry m ON m.model_id = r.model_id
+        LEFT JOIN llm_provider p ON p.provider_id = m.provider_id
         WHERE r.task_name = %s
         """,
-        (DEFAULT_AGENT_KB_V2_TASK,),
+        (DOCUMENT_RAG_ANSWER_TASK,),
     )
-    existing_is_active_target = bool(
-        existing
-        and str(existing.get("model_name") or "") == DEFAULT_AGENT_KB_V2_MODEL
-        and str(existing.get("model_status") or "") == "enabled"
-        and str(existing.get("provider_status") or "") == "enabled"
-        and "chat" in _capability_json(existing.get("capabilities"))
-    )
-    if existing_is_active_target:
-        chat_targets = [existing]
-    else:
-        targets = fetch_all(
-            conn,
-            """
-            SELECT m.model_id, m.model_name, m.capabilities
-            FROM llm_model_registry m
-            JOIN llm_provider p ON p.provider_id = m.provider_id
-            WHERE m.model_name = %s
-              AND m.status = 'enabled'
-              AND p.status = 'enabled'
-            ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
-            """,
-            (DEFAULT_AGENT_KB_V2_MODEL,),
-        )
-        chat_targets = [
-            row
-            for row in targets
-            if "chat" in _capability_json(row.get("capabilities"))
-        ]
-    if not chat_targets:
-        raise RuntimeError("default_agent_kb_v2_model_unavailable")
-    if len(chat_targets) != 1:
-        raise RuntimeError("default_agent_kb_v2_model_ambiguous")
-    target_model_id = str(chat_targets[0].get("model_id") or "").strip()
-    if not target_model_id:
-        raise RuntimeError("default_agent_kb_v2_model_unavailable")
-
     if existing:
-        if str(existing.get("capability") or "") != "chat":
-            raise RuntimeError("default_agent_kb_v2_route_conflict")
-        existing_model_id = str(existing.get("model_id") or "")
         existing_model_name = str(existing.get("model_name") or "")
-        if existing_model_id == target_model_id and not bool(existing.get("is_bootstrap")):
-            return {
-                "task_name": DEFAULT_AGENT_KB_V2_TASK,
-                "model_id": target_model_id,
-                "model_name": DEFAULT_AGENT_KB_V2_MODEL,
-                "changed": False,
-                "global_config_version": get_config_version(conn),
-            }
-        if existing_model_id != target_model_id and existing_model_name not in DEFAULT_AGENT_KB_V2_LEGACY_MODELS:
-            raise RuntimeError("default_agent_kb_v2_route_conflict")
+        if existing_model_name:
+            assert_model_allowed(existing_model_name, where="document_rag_answer_task_route")
+        if not (
+            str(existing.get("capability") or "") == "chat"
+            and str(existing.get("model_status") or "") == "enabled"
+            and str(existing.get("provider_status") or "") == "enabled"
+            and "chat" in _capability_json(existing.get("capabilities"))
+        ):
+            logger.warning(
+                "Document answer route is configured but not currently usable; "
+                "runtime will use normal model fallback until an administrator fixes it"
+            )
+        retired = fetch_one(
+            conn,
+            "SELECT 1 AS present FROM llm_task_routing WHERE task_name = %s",
+            (RETIRED_DOCUMENT_RAG_V2_TASK,),
+        )
+        if retired:
+            execute(
+                conn,
+                "DELETE FROM llm_task_routing WHERE task_name = %s",
+                (RETIRED_DOCUMENT_RAG_V2_TASK,),
+            )
+            version = _bump_config_version(conn)
+            _after_config_write(conn, version)
+        else:
+            version = get_config_version(conn)
+        return {
+            "task_name": DOCUMENT_RAG_ANSWER_TASK,
+            "model_id": str(existing.get("model_id") or ""),
+            "model_name": existing_model_name,
+            "changed": bool(retired),
+            "global_config_version": version,
+        }
 
+    targets = fetch_all(
+        conn,
+        """
+        SELECT m.model_id, m.model_name, m.capabilities
+        FROM llm_model_registry m
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE m.model_name = %s
+          AND m.status = 'enabled'
+          AND p.status = 'enabled'
+        ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
+        """,
+        (DOCUMENT_RAG_ANSWER_MODEL,),
+    )
+    chat_targets = [
+        row for row in targets if "chat" in _capability_json(row.get("capabilities"))
+    ]
+    if len(chat_targets) != 1:
+        logger.warning(
+            "Document answer bootstrap route not created: expected one enabled %s chat model, found %s",
+            DOCUMENT_RAG_ANSWER_MODEL,
+            len(chat_targets),
+        )
+        retired = fetch_one(
+            conn,
+            "SELECT 1 AS present FROM llm_task_routing WHERE task_name = %s",
+            (RETIRED_DOCUMENT_RAG_V2_TASK,),
+        )
+        if retired:
+            execute(
+                conn,
+                "DELETE FROM llm_task_routing WHERE task_name = %s",
+                (RETIRED_DOCUMENT_RAG_V2_TASK,),
+            )
+            version = _bump_config_version(conn)
+            _after_config_write(conn, version)
+        else:
+            version = get_config_version(conn)
+        return {
+            "task_name": DOCUMENT_RAG_ANSWER_TASK,
+            "model_id": None,
+            "model_name": None,
+            "changed": bool(retired),
+            "global_config_version": version,
+        }
+    target_model_id = str(chat_targets[0].get("model_id") or "").strip()
+
+    execute(
+        conn,
+        "DELETE FROM llm_task_routing WHERE task_name = %s",
+        (RETIRED_DOCUMENT_RAG_V2_TASK,),
+    )
     route_result = upsert_task_route(
         conn,
-        task_name=DEFAULT_AGENT_KB_V2_TASK,
+        task_name=DOCUMENT_RAG_ANSWER_TASK,
         model_id=target_model_id,
         capability="chat",
-        description=DEFAULT_AGENT_KB_V2_ROUTE_DESCRIPTION,
+        description=DOCUMENT_RAG_ANSWER_ROUTE_DESCRIPTION,
     )
     route_result["model_id"] = target_model_id
-    route_result["model_name"] = DEFAULT_AGENT_KB_V2_MODEL
+    route_result["model_name"] = DOCUMENT_RAG_ANSWER_MODEL
     route_result["changed"] = True
     return route_result
 
@@ -1867,8 +1904,6 @@ def upsert_task_route(conn, *, task_name: str, model_id: str, capability: str = 
         capability=capability,
         where=f"upsert_task_route(task={task_name!r})",
     )
-    if task_name == DEFAULT_AGENT_KB_V2_TASK:
-        _require_default_agent_kb_v2_model(conn, model_id)
     if task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
         _require_authoring_model_qualified(conn, model_id)
     _upsert_task_route_without_version(
@@ -1899,8 +1934,6 @@ def set_task_routes(conn, routes: list[dict[str, Any]]) -> dict[str, Any]:
             capability=capability,
             where=f"set_task_routes(task={task_name!r})",
         )
-        if task_name == DEFAULT_AGENT_KB_V2_TASK:
-            _require_default_agent_kb_v2_model(conn, str(route.get("model_id") or ""))
         if task_name == GENERAL_CAPABILITY_AUTHORING_ROUTE:
             _require_authoring_model_qualified(conn, str(route.get("model_id") or ""))
     for route, task_name in zip(routes, task_names):
@@ -1939,16 +1972,6 @@ def _require_authoring_model_qualified(conn, model_id: str) -> None:
 
     if not authoring_model_is_qualified(conn, model_id):
         raise ValueError("authoring_model_unqualified")
-
-
-def _require_default_agent_kb_v2_model(conn, model_id: str) -> None:
-    row = fetch_one(
-        conn,
-        "SELECT model_name FROM llm_model_registry WHERE model_id = %s",
-        (model_id,),
-    )
-    if not row or str(row.get("model_name") or "") != DEFAULT_AGENT_KB_V2_MODEL:
-        raise ValueError("default_agent_kb_v2_model_required")
 
 
 def _upsert_task_route_without_version(

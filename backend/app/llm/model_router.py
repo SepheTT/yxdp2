@@ -15,8 +15,7 @@ _DEFAULT_TASK_MODELS: dict[str, str] = {
     "run_reasoning_units": "deepseek-v4-flash",
     "strategy_review": "deepseek-v4-flash",
     "evidence_verifier": "deepseek-v4-flash",
-    "document_rag_answerability": "deepseek-v4-flash",
-    "document_rag_answerability_v2": "qwen3.6-27b",
+    "document_rag_answerability": "qwen3.6-27b",
 }
 
 

@@ -205,6 +205,39 @@ class TestPgFtsRequireSearchable(unittest.TestCase):
         self.assertNotIn("lifecycle_status = 'active'", executed_sql)
         self.assertNotIn("is_searchable = TRUE", executed_sql)
 
+    @patch("app.retrieval.pg_fts.ensure_pg_schema", return_value=True)
+    @patch("app.retrieval.pg_fts.pg_available", return_value=True)
+    @patch("app.retrieval.pg_fts._connect")
+    def test_kb_search_matches_named_document_title(self, mock_connect, mock_avail, mock_schema):
+        from app.retrieval.pg_fts import search_retrieval_chunks_fts
+
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.return_value = []
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = lambda s: s
+        mock_conn.__exit__ = MagicMock(return_value=False)
+        mock_conn.cursor.return_value.__enter__ = lambda s: mock_cursor
+        mock_conn.cursor.return_value.__exit__ = MagicMock(return_value=False)
+        mock_connect.return_value = mock_conn
+
+        search_retrieval_chunks_fts(
+            "Case 平台样板参考依据中列出了哪三类任务？",
+            source_scope="kb",
+            doc_ids=["doc-1"],
+        )
+
+        executed_sql, executed_params = mock_cursor.execute.call_args[0]
+        self.assertIn("lower(doc_title) LIKE ANY", executed_sql)
+        self.assertIn("title_fallback_rank <= 2", executed_sql)
+        self.assertIn("WHEN strong_title_match AND title_fallback_rank <= 2 THEN 1.0", executed_sql)
+        self.assertIn("WHEN title_matches AND title_fallback_rank <= 2 THEN 0.02", executed_sql)
+        self.assertNotIn("CASE WHEN lower(doc_title) LIKE ANY(%s) THEN 1.0", executed_sql)
+        self.assertIn("Case 平台样板参考依据中列出了哪三类任务？".lower(), executed_params)
+        title_patterns = next(
+            item for item in executed_params if isinstance(item, list) and "%平台%" in item
+        )
+        self.assertIn("%样板%", title_patterns)
+
 
 # ─── 4. Qdrant doc_id query-time filter ────────────────────────────
 

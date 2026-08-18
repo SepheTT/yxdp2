@@ -105,7 +105,7 @@ const REGISTRY = {
   ],
   task_routing: [
     { task_name: "document_distillation_extract", capability: "chat" as const, model_id: "model-quality", description: "文档整理与提取", is_bootstrap: false },
-    { task_name: "document_rag_answerability_v2", capability: "chat" as const, model_id: "model-balanced", description: "文档问答判断", is_bootstrap: false },
+    { task_name: "document_rag_answerability", capability: "chat" as const, model_id: "model-balanced", description: "文档问答生成", is_bootstrap: false },
     { task_name: "general_capability_authoring_v1", capability: "chat" as const, model_id: "model-quality", description: "智能能力制作", is_bootstrap: false },
   ],
   authoring_qualified_model_ids: ["model-quality"],
@@ -168,9 +168,9 @@ async function run() {
   assert.match(document.body.textContent || "", /修改后只影响尚未开始的新任务/);
   const documentRoute = screen.getByRole("combobox", { name: "文档整理与提取使用模型" });
   assert.match(documentRoute.textContent || "", /快速模型 · deepseek-v4-flash/);
-  const protectedDocumentRagRoute = screen.getByRole("combobox", { name: "文档问答判断使用模型" }) as HTMLSelectElement;
-  assert.equal(protectedDocumentRagRoute.value, "model-balanced");
-  assert.equal(Array.from(protectedDocumentRagRoute.options).find((option) => option.value === "model-fast")?.disabled, true);
+  const documentRagRoute = screen.getByRole("combobox", { name: "文档问答生成使用模型" }) as HTMLSelectElement;
+  assert.equal(documentRagRoute.value, "model-balanced");
+  assert.equal(Array.from(documentRagRoute.options).find((option) => option.value === "model-fast")?.disabled, false);
   fireEvent.change(documentRoute, { target: { value: "model-fast" } });
   await waitFor(() => assert.equal((documentRoute as HTMLSelectElement).value, "model-fast"));
   await waitFor(() => assert.match(document.body.textContent || "", /1 项待保存/));

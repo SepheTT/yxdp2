@@ -61,16 +61,18 @@ class TestDefaultAgentChatService(unittest.TestCase):
     def _assert_kb_grounding_rules(self, text: str) -> None:
         self.assertIn("Knowledge base grounding policy:", text)
         self.assertIn("use search_skill_kb before the final answer", text)
-        self.assertIn("never exceed three searches", text)
-        self.assertIn("Do not call it \"not found\"", text)
-        self.assertIn("materially distinct safety or special-population constraint", text)
-        self.assertIn("Do not add a rationale, risk-reduction claim", text)
+        self.assertIn("medical and non-medical documents alike", text)
+        self.assertIn("Document-content Q&A takes precedence over capability discovery", text)
+        self.assertIn("Use the user's original question as the search query", text)
+        self.assertIn("Search at most once per turn", text)
+        self.assertIn("answer naturally by summarizing and combining", text)
+        self.assertIn("do not call it \"not found\"", text)
         self.assertIn("Do not call search_skill_kb for greetings", text)
         self.assertIn("依据：《{doc_title}》第 {page_no} 页", text)
         self.assertIn("Copy doc_title exactly as returned", text)
-        self.assertIn("知识库中未找到相关资料", text)
+        self.assertIn("本回答未引用知识库资料", text)
         self.assertIn("知识库检索失败", text)
-        self.assertIn("当前会话未接入药学知识库", text)
+        self.assertIn("当前会话未接入知识库", text)
         self.assertIn("Capability questions", text)
         self.assertIn("Length alone is not enough to create an Artifact", text)
         self.assertIn("use web_search/web_fetch when those tools are available", text)
@@ -78,7 +80,7 @@ class TestDefaultAgentChatService(unittest.TestCase):
         self.assertIn("Web grounding policy:", text)
         self.assertIn("Do not claim web access unless a web tool actually succeeded", text)
         self.assertIn("Do not invent document titles, page numbers", text)
-        self.assertIn("without inventing a publication title", text)
+        self.assertIn("Only cite titles/pages returned by search_skill_kb", text)
         self.assertIn("If update_rich_document_draft is available", text)
         self.assertIn("Do not call both update_rich_document_draft(finish)", text)
 
@@ -101,6 +103,8 @@ class TestDefaultAgentChatService(unittest.TestCase):
         from app.services.default_agent_chat_service import _DEFAULT_AGENT_SKILL_MD
 
         self._assert_kb_grounding_rules(_DEFAULT_AGENT_SKILL_MD)
+        self.assertIn("Document-content Q&A takes precedence over capability discovery", _DEFAULT_AGENT_SKILL_MD)
+        self.assertIn("Asking what a document says is not a request to execute a Skill", _DEFAULT_AGENT_SKILL_MD)
 
     def test_bootstrap_refreshes_logic_notes_and_skill_md_with_artifact_rules(self) -> None:
         from app.services import default_agent_chat_service as service

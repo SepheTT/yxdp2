@@ -213,7 +213,6 @@ class Settings:
     feature_chat_artifacts: bool  # interactive artifact rendering in chat
     feature_default_agent_chat: bool  # route ordinary Chat turns through hidden Default Agent
     feature_default_agent_preflight: bool  # bypass hidden Default Agent for high-confidence simple Chat turns
-    feature_default_agent_kb_grounding_v2: bool  # evidence-extractive, terminal Default Agent KB answers
     chat_orchestration_v2: bool  # multi-skill orchestration enhancements
     chat_max_history_messages: int
     chat_max_tool_rounds: int
@@ -734,11 +733,7 @@ def _get_settings_cached() -> Settings:
         feature_chat=os.getenv("FEATURE_CHAT", "false").lower() in {"1", "true", "yes", "on"},
         feature_chat_artifacts=os.getenv("FEATURE_CHAT_ARTIFACTS", "true").lower() in {"1", "true", "yes", "on"},
         feature_default_agent_chat=os.getenv("FEATURE_DEFAULT_AGENT_CHAT", "true").lower() in {"1", "true", "yes", "on"},
-        feature_default_agent_preflight=os.getenv("FEATURE_DEFAULT_AGENT_PREFLIGHT", "true").lower() in {"1", "true", "yes", "on"},
-        feature_default_agent_kb_grounding_v2=_parse_bool_env(
-            "FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2",
-            True,
-        ),
+        feature_default_agent_preflight=os.getenv("FEATURE_DEFAULT_AGENT_PREFLIGHT", "false").lower() in {"1", "true", "yes", "on"},
         chat_orchestration_v2=os.getenv("CHAT_ORCHESTRATION_V2", "true").lower() in {"1", "true", "yes", "on"},
         chat_max_history_messages=int(os.getenv("CHAT_MAX_HISTORY_MESSAGES", "20")),
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
