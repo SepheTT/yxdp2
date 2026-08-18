@@ -1,0 +1,254 @@
+{
+  "phase": "Phase 1",
+  "date": "2026-08-14",
+  "status": "PHASE1_COMPLETE_BRANCH_FIX_CLAUDE_APPROVED",
+  "authorization_boundary": {
+    "implemented": [
+      "Pi Harness Slice 1 and Slice 2",
+      "Pi R1 runtime shell and real coding-agent construction",
+      "0.84.1-yxdp.2 repository-owned Pi package bundle",
+      "yxdp2 PostgreSQL Storage and SessionRepo foundation",
+      "writer lease and fence",
+      "canonical parent-linked branch queries and stats projection",
+      "bounded operation and event projection extension hooks"
+    ],
+    "not_started": [
+      "Phase 2 R2-R7 generation, tool, and deferred-route runtime",
+      "Python Gateway or product route integration",
+      "medical or business tool execution",
+      "durable Run carrier, Receipt finalizer, or Completion protocol",
+      "push, PR, merge, release, deploy, or production migration"
+    ]
+  },
+  "git": {
+    "yxdp2": {
+      "worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-pi-agent-runtime-phase1",
+      "branch": "codex/pi-agent-runtime-v1-phase1",
+      "implementation_parent": "2b69d93541b26758d77353aafa75d5d19bc1fac9",
+      "implementation_commit": "f68960a9c8e51c94511d4f11324ab14b9313b4f5",
+      "branch_storage_correction_commit": "d210f557e8e3b3473e6640bc16ddba65c12937fb",
+      "working_tree_after_branch_storage_correction": "clean before updating this validation pack"
+    },
+    "pi": {
+      "worktree": "/Users/ryan/Documents/dev/vscodeprjs/pi-yxdp2-phase1",
+      "branch": "codex/yxdp2-agent-runtime-v1-phase1",
+      "phase0_source_commit": "a81ff19c53a1e2f566c7a239c37f3dcf6b59336e",
+      "phase1_commits": [
+        "82f8eeac0b49d9b09960214732eb784aa26a5b46 feat(agent): add durable R1 harness foundation",
+        "8479a9f4a68edd4332dbc1ff3bc83ffeef2e771a feat(agent): expose durable session adapter SPI"
+      ],
+      "source_commit": "8479a9f4a68edd4332dbc1ff3bc83ffeef2e771a",
+      "working_tree": "clean"
+    },
+    "original_main": {
+      "head": "324e5f1d634d42e04f62ec69ff2e75bc03eeee71",
+      "main": "324e5f1d634d42e04f62ec69ff2e75bc03eeee71",
+      "origin_main": "324e5f1d634d42e04f62ec69ff2e75bc03eeee71",
+      "main_vs_origin_main": "0 0",
+      "touched": false
+    }
+  },
+  "toolchain": {
+    "node": "22.19.0",
+    "npm": "10.9.3",
+    "postgresql": "canonical local PostgreSQL 16 database",
+    "python": "3.11.14",
+    "jsonschema": "4.25.1",
+    "rfc8785": "0.1.4"
+  },
+  "pi_fork": {
+    "version": "0.84.1-yxdp.2",
+    "non_private_workspace_versions": 8,
+    "delivered_packages": 3,
+    "old_jsonl_or_sqlite_product_paths": 0,
+    "harness_test_files": 16,
+    "harness_tests": 138,
+    "coding_agent_real_constructor_tests": 12,
+    "provider_and_model_policy_test_files": 5,
+    "provider_and_model_policy_tests": 66,
+    "root_check": "pass",
+    "root_build_offline": "pass",
+    "active_provider_surface_forbidden_marker_scan": "pass"
+  },
+  "postgresql": {
+    "storage_version": 1,
+    "tables": [
+      "agent_sessions",
+      "agent_entries",
+      "agent_registers",
+      "agent_usage_ledger",
+      "agent_session_stats",
+      "agent_writer_leases",
+      "agent_operation_index",
+      "agent_events"
+    ],
+    "canonical_stores": ["entries", "registers", "usage"],
+    "canonical_projections": ["stats"],
+    "derived_views": ["branch via recursive CTE over agent_entries.parent_id"],
+    "extension_projections": ["operation upsert/delete", "event append"],
+    "atomic_canonical_and_extension_commit": true,
+    "single_writer_lease": true,
+    "stale_fence_rejected_for_all_write_kinds": true,
+    "heartbeat_transient_failure_retry": true,
+    "expiry_takeover": true,
+    "projection_rebuild_advances_cursor_epoch": true,
+    "fail_closed_corruption_checks": true,
+    "cyclic_or_non_monotonic_parent_chain_fails_closed": true,
+    "fork_snapshot_barrier": true,
+    "linear_branch_probe": "10000 canonical entries remained 10000 rows; one append produced exactly 10001 rows",
+    "pool_test": "20 open sessions remained within pool max 4",
+    "real_database_focused_result": "38 reported tests passed, 0 failed",
+    "full_agent_runtime_result": "49 tests passed, 0 failed"
+  },
+  "packages": [
+    {
+      "name": "@earendil-works/pi-agent-core",
+      "version": "0.84.1-yxdp.2",
+      "dry_run_files": 222,
+      "sha256": "86d7253e14d7d1630f6bc14b2bbdeea705d9bacad0c9bb49bb9598f9d5b91691",
+      "sha512": "125979583a97beebfb3aecc6b4cc6c02cc43f59ce4916a825400c02cac2505aa38ab2f081e564c855029161b8f0972500ba72a27b6c10718ad198f1fcb9061f7"
+    },
+    {
+      "name": "@earendil-works/pi-ai",
+      "version": "0.84.1-yxdp.2",
+      "dry_run_files": 724,
+      "sha256": "9575d26d8cb66d7c5b33a4d5dd12af04cbf83e3b729689e88d615993db1eb5d5",
+      "sha512": "faa7a534d38523eff46ad79b8927c492c6aea2ec371b616ce4c83df419c9322f7d9c21a09011ce17ba509e6b76fa2e3673acfd8ba8f099dae598bc8a89723b36"
+    },
+    {
+      "name": "@earendil-works/pi-telemetry",
+      "version": "0.84.1-yxdp.2",
+      "dry_run_files": 26,
+      "sha256": "a9b22a1281e1bd73d163168ce7aaba1d0d76bbb6ec16c00e4e25470d23632847",
+      "sha512": "4ef18f196a18a42284991c16d553425fd3c0a38e35f8af969e6a5def829224d0fd8669761f5127a933f081c6e8b69b63eea7345f3fd0aeca109ab317a3e772ff"
+    }
+  ],
+  "supply_chain": {
+    "cyclonedx_spec": "1.5",
+    "sbom_generator": "npm 10.9.3 with identical duplicate bom-ref normalization",
+    "component_count": 116,
+    "dependency_node_count": 117,
+    "duplicate_component_refs": 0,
+    "duplicate_dependency_refs": 0,
+    "components_missing_license": 0,
+    "local_file_or_workstation_refs": 0,
+    "forbidden_marker_matches_in_unpacked_tarballs_dist_and_lock": 0,
+    "old_harness_jsonl_sqlite_path_matches": 0,
+    "artifact_manifest_dry_run_hash_sbom_consistency": "pass",
+    "clean_offline_install": {
+      "result": "pass",
+      "preexisting_node_modules": false,
+      "cache_files": 116,
+      "installed_packages": 117,
+      "check_result": "49 passed, 0 failed"
+    },
+    "npm_audit": {
+      "critical": 0,
+      "high": 0,
+      "moderate": 0,
+      "low": 0,
+      "info": 0
+    }
+  },
+  "runtime_service": {
+    "loopback_only": true,
+    "disabled_by_default": true,
+    "health_disabled": 200,
+    "ready_disabled": 503,
+    "ready_enabled": 200,
+    "phase_identity": "phase1-foundation",
+    "product_routes": 0,
+    "model_or_tool_effects": 0
+  },
+  "contract_verification": {
+    "python_schema_cases": 24,
+    "python_canonical_cases": 3,
+    "python_hash_cases": 4,
+    "python_result": "pass",
+    "node_result": "pass"
+  },
+  "test_commands": [
+    "npx --offline --yes --package node@22.19.0 -- npm run check (Pi root)",
+    "npx --offline --yes --package node@22.19.0 -- npm run build:offline (Pi root)",
+    "npm run test:harness --workspace @earendil-works/pi-agent-core",
+    "vitest --run packages/coding-agent/test/server/create-harness.test.ts",
+    "vitest --run five provider/model policy files",
+    "npx --offline --yes --package node@22.19.0 --package npm@10.9.3 -- npm run check (agent-runtime)",
+    "npx --offline --yes --package node@22.19.0 -- node --test --test-reporter=spec dist/test/postgres-conformance.test.js dist/test/postgres-storage.test.js",
+    "npm ci --ignore-scripts --offline from a clean checkout followed by npm run check",
+    "verify_python.py",
+    "verify_pi_artifacts.py",
+    "npm audit --package-lock-only --json",
+    "disabled and enabled live health/readiness probes"
+  ],
+  "non_green_diagnostics": [
+    "The first empty-cache attempt was invalid because the outer npx --offline also disabled cache seeding; it is excluded from evidence.",
+    "The next clean checkout omitted the shared contracts directory; offline install passed but the contract test could not start. The final checkout included the directory and passed.",
+    "The isolated yxdp2 worktree has no ignored backend virtualenv; the final Python verification used a temporary CPython 3.11.14 environment with the frozen dependencies.",
+    "An earlier Pi full ./test.sh run had 12 unchanged baseline/environment failures: two stale Cloudflare catalog fixtures and ten missing-fd isolated-cache cases. Phase 1 closure uses the frozen root check/build and focused registered suites; no skip or quarantine was added."
+  ],
+  "not_applicable_in_phase1": [
+    "Run, invocation, receipt, revision, crash-prefix, duplicate-effect, CompletionReceipt, and event-replay-hash evidence belongs to the later durable Run and effect phases and was not fabricated here.",
+    "No production database migration was executed; tests created unique schemas and dropped only those exact schemas."
+  ],
+  "initial_closure_review": {
+    "reviewer": "fresh-context local Claude CLI",
+    "mode": "closure-only, read-only, no edits",
+    "review_date": "2026-08-15",
+    "reviewed_product_commits": [
+      "f68960a9c8e51c94511d4f11324ab14b9313b4f5",
+      "22cdc4a7"
+    ],
+    "reviewed_pi_commits": [
+      "82f8eeac0b49d9b09960214732eb784aa26a5b46",
+      "8479a9f4a68edd4332dbc1ff3bc83ffeef2e771a"
+    ],
+    "phase1_blockers": 0,
+    "scope_verdict": "clean; no Phase 2 work was smuggled in",
+    "test_and_evidence_verdict": "structurally credible and reconciled against code",
+    "git_topology_verdict": "both worktrees clean; original main unchanged and equal to origin/main",
+    "status": "APPROVE"
+  },
+  "branch_storage_correction": {
+    "root_cause": "materializing every ancestor for every branch leaf made a linear N-entry session consume N(N+1)/2 branch rows and made rebuild/fork replay the same cost",
+    "solution": "remove persisted transitive-closure tables and derive each branch from canonical agent_entries.parent_id with a monotonic recursive CTE",
+    "schema_tables_before": 10,
+    "schema_tables_after": 8,
+    "production_data_migration_required": false,
+    "reason_no_migration": "the Phase 1 schema has not been applied to a production database",
+    "implementation_commit": "d210f557e8e3b3473e6640bc16ddba65c12937fb",
+    "ten_thousand_entry_probe": "pass",
+    "pi_conformance_and_fork_rebuild_regression": "pass",
+    "fresh_context_claude_closure_review": {
+      "review_date": "2026-08-15",
+      "mode": "fresh-context closure-only, read-only, no edits",
+      "reviewed_commits": [
+        "d210f557e8e3b3473e6640bc16ddba65c12937fb",
+        "a710a30a47d63ff189b7709793d89b4415e0dbf8"
+      ],
+      "phase1_blockers": 0,
+      "closure_verdict": "CLOSED",
+      "regression_verdict": "PASS",
+      "scope_verdict": "IN SCOPE",
+      "evidence_verdict": "SUFFICIENT",
+      "git_topology_verdict": "UNCHANGED",
+      "status": "APPROVE"
+    }
+  },
+  "recorded_followups": {
+    "resolved_before_any_production_migration": [
+      "The quadratic persisted branch closure was removed in d210f557e8e3b3473e6640bc16ddba65c12937fb; fresh schemas contain eight Node-owned tables and branch reads derive from canonical parent links."
+    ],
+    "non_blocking": [
+      "Capture mutable fork options before the admission barrier.",
+      "Add committed storage-version and populated-delete tests.",
+      "Decide list() behavior when one future storage-version row exists.",
+      "Document that fork does not copy operation/event extension projections.",
+      "Remove stale SQLite tsconfig and biome references when the old workspace cleanup is scheduled.",
+      "Strengthen the pool test assertion beyond the configured maximum tautology.",
+      "Consider a structure-only recursive query so scanBranchStructure does not load payloads for the entire ancestor chain.",
+      "Add one direct findEntriesOnBranch assertion on a forked session.",
+      "Optionally strengthen the 10000-entry probe by asserting aggregate row growth across all eight tables."
+    ]
+  }
+}

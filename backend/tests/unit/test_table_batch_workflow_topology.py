@@ -51,7 +51,7 @@ class TableBatchWorkflowTopologyTests(unittest.TestCase):
 
     def test_select_input_kind_routes_legacy_empty_adapter_to_pdf_case(self) -> None:
         from app.graph.workflow import _select_input_kind
-        from app.services.default_agent_chat_service import DEFAULT_AGENT_RUNTIME_ADAPTER
+        from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER
         from app.services.skill_service import ALLOWED_RUNTIME_ADAPTERS
 
         state = {"flags": {}, "errors": []}

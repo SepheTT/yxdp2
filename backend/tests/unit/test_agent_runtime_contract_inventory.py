@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+import re
+import unittest
+
+from app.services.agent_runtime_contracts import CONTRACT_ROOT, _validators
+
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+class AgentRuntimeContractInventoryTests(unittest.TestCase):
+    def test_schema_directory_python_and_typescript_inventories_are_exact(self) -> None:
+        directory = {path.name for path in CONTRACT_ROOT.glob("*.schema.json")}
+        python_tree = ast.parse((CONTRACT_ROOT / "verify_python.py").read_text(encoding="utf-8"))
+        python_files: set[str] | None = None
+        for node in python_tree.body:
+            if isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id == "SCHEMA_FILES" for target in node.targets
+            ):
+                python_files = set(ast.literal_eval(node.value))
+                break
+        self.assertIsNotNone(python_files)
+
+        typescript = (ROOT / "agent-runtime" / "src" / "contracts.ts").read_text(encoding="utf-8")
+        match = re.search(
+            r"export const CONTRACT_FILES\s*=\s*\[(.*?)\]\s*as const",
+            typescript,
+            flags=re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        typescript_files = set(re.findall(r'"([^"]+\.schema\.json)"', match.group(1)))
+
+        self.assertEqual(directory, python_files)
+        self.assertEqual(directory, typescript_files)
+        self.assertEqual(directory, set(_validators()))
+
+
+if __name__ == "__main__":
+    unittest.main()

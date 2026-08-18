@@ -5,7 +5,7 @@ from typing import Any
 
 from app.core.database import fetch_all, fetch_one
 from app.services.agent_product_profile_service import validate_agent_product_profile
-from app.services.default_agent_chat_service import is_default_agent_runtime_adapter
+from app.services.default_agent_substrate_marker import is_default_agent_runtime_adapter
 from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_predicates import is_skill_drift
 from app.services.skill_runtime_policy import resolve_runtime_policy

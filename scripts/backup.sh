@@ -7,6 +7,9 @@ ENV_FILE="$ROOT_DIR/.env.production"
 STATE_DIR="$ROOT_DIR/.deploy"
 BACKUP_TRACK_FILE="$STATE_DIR/last_backup_path.txt"
 
+# shellcheck source=lib/agent-runtime-production.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/agent-runtime-production.sh"
+
 DB_ONLY=false
 RETENTION=7
 APP_STOPPED=0
@@ -46,6 +49,12 @@ load_env() {
   source "$ENV_FILE"
   set +a
 
+  configure_agent_runtime_compose_profile
+  local agent_runtime_env_status=0
+  validate_agent_runtime_production_env || agent_runtime_env_status=$?
+  [[ "$agent_runtime_env_status" == "0" ]] \
+    || die "Agent Runtime 生产配置校验失败（code=$agent_runtime_env_status）"
+
   export IMAGE_TAG="${IMAGE_TAG:-latest}"
   export STORAGE_HOST_PATH="${STORAGE_HOST_PATH:-/var/yxdp2/storage}"
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
@@ -77,6 +86,9 @@ ensure_directories() {
 
 application_layer_services() {
   local services=(backend frontend worker kb-worker nginx)
+  if agent_runtime_enabled; then
+    services+=(agent-runtime)
+  fi
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -154,6 +166,13 @@ start_application_layer() {
   compose up -d backend
   wait_for_service_state backend 180
   wait_for_backend_http 180
+
+  if agent_runtime_enabled; then
+    compose up -d --force-recreate agent-runtime
+    wait_for_service_state agent-runtime 180
+    verify_agent_runtime_container_contract || die "Agent Runtime 容器 env/secret 契约验证失败"
+    verify_agent_runtime_topology || die "Agent Runtime shared-netns/readiness 验证失败"
+  fi
 
   local services=()
   local service
@@ -297,11 +316,15 @@ backup_redis() {
 write_manifest() {
   local backup_dir="$1"
   local qdrant_manifest=""
+  local agent_runtime_policy_hash=""
+  if agent_runtime_enabled; then
+    agent_runtime_policy_hash="$(agent_runtime_role_policy_hash)"
+  fi
   if [[ -f "$backup_dir/qdrant-snapshots/manifest.json" ]]; then
     qdrant_manifest="$backup_dir/qdrant-snapshots/manifest.json"
   fi
 
-  python3 - "$backup_dir" "$qdrant_manifest" "$DB_ONLY" "${IMAGE_TAG:-latest}" <<'PY'
+  python3 - "$backup_dir" "$qdrant_manifest" "$DB_ONLY" "${IMAGE_TAG:-latest}" "$agent_runtime_policy_hash" <<'PY'
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -311,6 +334,7 @@ backup_dir = Path(sys.argv[1])
 qdrant_manifest_path = Path(sys.argv[2]) if sys.argv[2] else None
 db_only = sys.argv[3] == "true"
 image_tag = sys.argv[4]
+agent_runtime_role_policy_hash = sys.argv[5] or None
 
 # Read SHA/branch from deployment release record (no git needed on production)
 _release_file = backup_dir.parent.parent / ".deploy" / "current_release.json"
@@ -348,6 +372,7 @@ payload = {
     "git_branch": _branch,
     "db_only": db_only,
     "image_tag": image_tag,
+    "agent_runtime_role_policy_hash": agent_runtime_role_policy_hash,
     "qdrant_skipped_reason": qdrant_skipped_reason,
     "files": {
         "postgres": "postgres.sql.gz",

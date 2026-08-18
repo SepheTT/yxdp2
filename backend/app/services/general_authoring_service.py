@@ -54,6 +54,20 @@ _FIXED_DEEP_AGENT_POLICY = {
 }
 
 
+def route_is_qualified(conn, resolved: Any) -> bool:
+    """Preserve the legacy patch seam while sharing the canonical gate.
+
+    The session service imports ``_runtime_model_ready`` from this module, so
+    this compatibility facade must resolve lazily to avoid a module cycle.
+    """
+
+    from app.services.general_authoring_session_service import (
+        route_is_qualified as session_route_is_qualified,
+    )
+
+    return session_route_is_qualified(conn, resolved)
+
+
 def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None) -> dict[str, Any]:
     try:
         (store or GeneralAuthoringDraftStore()).ping()
@@ -71,8 +85,6 @@ def authoring_readiness(conn, *, store: GeneralAuthoringDraftStore | None = None
         return {"authoring_ready": False, "reason_code": _reason_code(exc)}
     # Same gate as the session path: an exact route that has not passed the
     # current six-case manual qualification is not ready.
-    from app.services.general_authoring_session_service import route_is_qualified
-
     if not route_is_qualified(conn, resolved):
         return {"authoring_ready": False, "reason_code": "authoring_model_unqualified"}
     return {"authoring_ready": True, "reason_code": None}
@@ -292,8 +304,6 @@ def generate_authoring_draft(
         # The compatibility one-shot adapter must pass the same gate as the
         # session path: exact route *and* a current, complete six-case manual
         # qualification for that exact provider/model/config_version.
-        from app.services.general_authoring_session_service import route_is_qualified
-
         if not route_is_qualified(conn, provider):
             raise ValueError("authoring_model_unqualified")
         workflow_skill_catalog = (

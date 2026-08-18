@@ -561,6 +561,122 @@ class DocumentStructuralQaAdapterTests(unittest.TestCase):
                 self.assertEqual("已校验结构证据", validated["trust_label"])
 
     @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_top_left_axis_header_is_not_executed_as_a_data_column(self, load_ir) -> None:
+        table = _matrix_table(
+            "table-metabolism",
+            "表3 代谢途径",
+            [
+                ["代谢途径", "药物甲", "药物乙"],
+                ["主要", "CYP2C19", "CYP3A4"],
+                ["次要", "CYP3A4", "CYP2C19"],
+            ],
+        )
+        load_ir.return_value = _loaded(_table_only_ir(table))
+
+        result = resolve_structural_question(
+            object(), self.context, "表3中，药物乙的主要和次要代谢途径分别是什么？",
+        )
+
+        self.assertEqual("answered", result["answer_status"])
+        self.assertIn("主要 × 药物乙 = CYP3A4", result["answer_text"])
+        self.assertIn("次要 × 药物乙 = CYP2C19", result["answer_text"])
+        self.assertNotIn("× 代谢途径", result["answer_text"])
+        self.assertEqual(2, len(result["raw_block_matches"]))
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_same_table_and_question_returns_set_intersection(self, load_ir) -> None:
+        load_ir.return_value = _loaded(_table_ir())
+
+        result = resolve_structural_question(
+            object(),
+            self.context,
+            "表1-1中，哪些药物同时在GERD和NSAIDs相关性溃疡列有明确标示？",
+        )
+
+        self.assertEqual("answered", result["answer_status"])
+        self.assertIn("同时在GERD、NSAIDs相关性溃疡列", result["answer_text"])
+        self.assertIn("奥美拉唑", result["answer_text"])
+        self.assertNotIn("兰索拉唑", result["answer_text"])
+        self.assertEqual({"GERD", "NSAIDs相关性溃疡"}, {
+            item["quote_text"].split("\n列：", 1)[1].split("\n", 1)[0]
+            for item in result["raw_block_matches"]
+        })
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_cross_table_and_question_intersects_normalized_row_identities(self, load_ir) -> None:
+        oral = _matrix_table(
+            "table-oral",
+            "表1 口服剂适应证",
+            [
+                ["药物", "GERD"],
+                ["药物甲", "+"],
+                ["药物乙", "+"],
+                ["药物丙", "+"],
+            ],
+        )
+        injection = _matrix_table(
+            "table-injection",
+            "表2 注射剂适应证",
+            [
+                ["药物", "GERD"],
+                ["药物甲", "+"],
+                ["药物乙", ""],
+                ["药物丙", "+"],
+            ],
+        )
+        load_ir.return_value = _loaded(_table_only_ir(oral, injection))
+
+        result = resolve_structural_question(
+            object(),
+            self.context,
+            "根据表1和表2，哪些药物的口服剂和注射剂都标注适用于GERD？",
+        )
+
+        self.assertEqual("answered", result["answer_status"])
+        self.assertIn("同时满足", result["answer_text"])
+        self.assertIn("药物甲", result["answer_text"])
+        self.assertIn("药物丙", result["answer_text"])
+        self.assertNotIn("药物乙", result["answer_text"])
+        self.assertEqual({"table-oral", "table-injection"}, {
+            item["table_id"] for item in result["raw_block_matches"]
+        })
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
+    def test_cell_markers_resolve_to_matching_table_footnotes(self, load_ir) -> None:
+        cases = [
+            ("$+^*$", "*", "包括预防性使用"),
+            ("$+^{**}$", "**", "参考附录二"),
+            ("+†", "†", "仅限成人患者"),
+        ]
+        for cell_value, marker, explanation in cases:
+            with self.subTest(marker=marker):
+                table = _matrix_table(
+                    "table-footnote",
+                    "表9 通用适应证",
+                    [
+                        ["项目", "适应证乙"],
+                        ["药物甲", cell_value],
+                    ],
+                    footnote=[f"备注：{marker}{explanation}"],
+                )
+                load_ir.return_value = _loaded(_table_only_ir(table))
+
+                result = resolve_structural_question(
+                    object(), self.context, "表9中，药物甲在适应证乙一栏的脚注标记表示什么？",
+                )
+
+                self.assertEqual("answered", result["answer_status"])
+                self.assertIn(f"标记“{marker}”表示：{explanation}", result["answer_text"])
+                self.assertEqual("table_footnote", result["raw_block_matches"][0]["claim_kind"])
+                self.assertIn(f"{marker}{explanation}", result["raw_block_matches"][0]["quote_text"])
+                validated = validate_structural_source(
+                    object(),
+                    source=result["raw_block_matches"][0],
+                    document_contexts=[self.context],
+                )
+                self.assertEqual("已校验结构证据", validated["trust_label"])
+
+    @patch("app.services.document_structural_qa_adapter.load_document_ir")
     def test_merged_inherited_slot_reads_origin_value(self, load_ir) -> None:
         load_ir.return_value = _loaded(_merged_table_ir())
         result = resolve_structural_question(object(), self.context, "奥美拉唑用于NSAIDs相关性溃疡吗？")

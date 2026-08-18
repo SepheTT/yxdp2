@@ -1,0 +1,1 @@
+{"checks":["ensure_schema_first_run","ensure_schema_idempotent_replay","effective_public_business_table_denied","fresh_database_role_only_before_restore","post_restore_role_and_schema_verification","application_role_schema_dml"],"completed_at":"2026-08-15T19:44:04.135723Z","schema_version":"agent-runtime.phase6.db-role-bootstrap/v1","status":"passed"}

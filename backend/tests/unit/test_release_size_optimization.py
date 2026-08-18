@@ -72,6 +72,19 @@ class ReleaseSizeOptimizationTests(unittest.TestCase):
             build,
         )
 
+    def test_offline_release_archives_and_measures_agent_runtime_image(self) -> None:
+        build = _read("scripts/build.sh")
+        save_images = build[build.index("save_images() {") : build.index(
+            "generate_image_size_report() {"
+        )]
+        size_report = build[build.index("generate_image_size_report() {") : build.index(
+            "generate_release_json() {"
+        )]
+
+        self.assertIn("medai-ocr-adapter medai-agent-runtime", save_images)
+        self.assertIn('all_images+=("$img:$tag" "$img:latest")', save_images)
+        self.assertIn('"medai-agent-runtime:$tag"', size_report)
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

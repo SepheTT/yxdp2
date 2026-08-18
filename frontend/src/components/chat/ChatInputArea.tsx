@@ -75,6 +75,7 @@ type ChatInputAreaProps = {
   onStop: (event: React.MouseEvent<HTMLButtonElement>) => void;
   status: string;
   models: ChatModel[];
+  modelSelectionLocked?: boolean;
   currentModel: string;
   onModelChange: (modelId: string) => Promise<void>;
   skills: SkillItem[];
@@ -107,6 +108,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
   onStop,
   status,
   models,
+  modelSelectionLocked = false,
   currentModel,
   onModelChange,
   skills,
@@ -386,7 +388,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                     {models.length > 0 && (
                       <div>
                         <div className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                          模型
+                          模型{modelSelectionLocked ? "（本会话已锁定）" : ""}
                         </div>
                         <div className="space-y-0.5">
                           {models.map((model) => (
@@ -395,6 +397,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
                               type="button"
                               className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm hover:bg-surface-subtle"
                               onClick={() => void handleModelSelect(model.id)}
+                              disabled={modelSelectionLocked}
                             >
                               <span className="truncate">{model.name}</span>
                               {model.default && (

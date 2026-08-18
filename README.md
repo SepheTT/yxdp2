@@ -67,3 +67,19 @@ available and the asset import flow changes:
 ```bash
 SKILL_ASSET_IMPORT_PG_INTEGRATION=1 PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.integration.test_skill_asset_import_service -v
 ```
+
+## Pi Agent Runtime V1
+
+The Phase 6 runtime is packaged as the `agent-runtime` service and is the only
+ordinary Chat agent runtime. When it is disabled, unqualified, or not ready,
+ordinary Chat creation fails closed; there is no legacy agent fallback.
+
+Production enablement requires the dedicated `agent_runtime_app` DSN secret,
+the three independent service/grant keys, the role bootstrap, and the shared
+network-namespace health gate. Build and delivery validation use:
+
+```bash
+scripts/validate_agent_runtime_offline_delivery.sh
+ENV_FILE=.env.production scripts/bootstrap-agent-runtime-db-role.sh --ensure-schema
+scripts/healthcheck.sh --env .env.production
+```

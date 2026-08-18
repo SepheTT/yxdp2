@@ -1,0 +1,68 @@
+{
+  "schema_version": "agent-runtime.v1",
+  "algorithm": "lowercase_hex(SHA-256(UTF-8 RFC 8785 JCS(preimage)))",
+  "domains": {
+    "tool_args_hash": {
+      "output_field": "args_hash",
+      "source_contract": "ToolInvocationV1",
+      "projection": {
+        "kind": "json_pointer",
+        "pointer": "/args"
+      },
+      "rule": "Hash only the schema-validated args object. Invocation, batch, Grant, deadline, cancellation, and transport fields are not part of this preimage."
+    },
+    "completion_request_hash": {
+      "output_field": "request_hash",
+      "source_contract": "CompletionRequestV1",
+      "projection": {
+        "kind": "omit_keys",
+        "keys": ["request_hash"]
+      },
+      "rule": "Hash the complete schema-validated CompletionRequestV1 object after removing request_hash itself. No other field is omitted."
+    },
+    "assistant_finalization_request_hash": {
+      "output_field": "request_hash",
+      "source_contract": "AssistantFinalizationRequestV1",
+      "projection": {
+        "kind": "omit_keys",
+        "keys": ["request_hash"]
+      },
+      "rule": "Hash the complete schema-validated AssistantFinalizationRequestV1 object after removing request_hash itself."
+    },
+    "prepare_request_hash": {
+      "output_field": "prepare_request_hash",
+      "source_contract": "RunPrepareBodyV1",
+      "projection": {
+        "kind": "exact_object",
+        "keys": [
+          "run_id",
+          "session_id",
+          "initial_messages",
+          "initial_grant_id",
+          "prepare_request_id"
+        ]
+      },
+      "rule": "Hash the complete fixed prepare body. Service authentication, service tokens, and Grant tokens are transport data and are not body fields. Unknown or missing body fields are rejected before hashing."
+    },
+    "model_request_hash": {
+      "output_field": "request_hash",
+      "source_contract": "ModelGatewayRequestV1",
+      "projection": {
+        "kind": "exact_object",
+        "keys": [
+          "schema_version",
+          "logical_call_id",
+          "run_id",
+          "session_id",
+          "attempt_id",
+          "task_name",
+          "model",
+          "context",
+          "options",
+          "grant_id"
+        ]
+      },
+      "rule": "Hash the complete schema-bounded model gateway request identity and generation payload. Service authentication, grant_token, AbortSignal, callbacks, and HTTP headers are transport/runtime data and are not fields in the preimage. Phase 3 must introduce an endpoint schema with exactly this top-level hash surface before provider dispatch."
+    }
+  }
+}

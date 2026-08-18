@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/assistant-finalization-request.schema.json",
+  "title": "AssistantFinalizationRequestV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "request_id", "request_hash", "attempt_id",
+    "candidate_text", "candidate_text_hash", "tool_receipt_refs", "model_receipt_refs"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "request_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "request_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "attempt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "candidate_text": { "type": "string", "maxLength": 1048576 },
+    "candidate_text_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "tool_receipt_refs": { "$ref": "#/$defs/refs" },
+    "model_receipt_refs": { "$ref": "#/$defs/refs" }
+  },
+  "$defs": {
+    "refs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+    }
+  }
+}

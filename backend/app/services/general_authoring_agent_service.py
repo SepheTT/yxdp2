@@ -22,6 +22,10 @@ import time
 from typing import Any, Callable
 
 from app.llm.client import LLMClient
+from app.services.agent_authoring_governance_service import (
+    SKILL_IDENTITY_ARGUMENT_SCHEMA,
+    apply_skill_identity_command,
+)
 from app.services.llm_registry_service import ResolvedProvider
 
 logger = logging.getLogger(__name__)
@@ -105,10 +109,7 @@ _FIELD_SCHEMA = _obj(
 )
 
 _SKILL_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
-    "set_skill_identity": _obj(
-        {"display_name": _STRING, "description": _STRING},
-        ["display_name", "description"],
-    ),
+    "set_skill_identity": SKILL_IDENTITY_ARGUMENT_SCHEMA,
     "set_skill_spec": _obj(
         {
             "runtime_mode": {"type": "string", "enum": ["default", "deep_agent"]},
@@ -1083,8 +1084,7 @@ class SkillCandidateTools:
         return handler(args)
 
     def _tool_set_skill_identity(self, args: dict[str, Any]) -> dict[str, Any]:
-        self.candidate["display_name"] = str(args["display_name"]).strip()
-        self.candidate["description"] = str(args["description"]).strip()
+        apply_skill_identity_command(self.candidate, args)
         return {"ok": True}
 
     def _tool_set_skill_spec(self, args: dict[str, Any]) -> dict[str, Any]:

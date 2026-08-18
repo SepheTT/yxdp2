@@ -7,6 +7,9 @@ ENV_FILE="$ROOT_DIR/.env.production"
 STATE_DIR="$ROOT_DIR/.deploy"
 BACKUP_TRACK_FILE="$STATE_DIR/last_backup_path.txt"
 
+# shellcheck source=lib/agent-runtime-production.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/agent-runtime-production.sh"
+
 RESTORE_DIR=""
 USE_LATEST=false
 CONTENT_RESTORE_HANDOFF=""
@@ -45,6 +48,12 @@ load_env() {
   source "$ENV_FILE"
   set +a
 
+  configure_agent_runtime_compose_profile
+  local agent_runtime_env_status=0
+  validate_agent_runtime_production_env || agent_runtime_env_status=$?
+  [[ "$agent_runtime_env_status" == "0" ]] \
+    || die "Agent Runtime 生产配置校验失败（code=$agent_runtime_env_status）"
+
   export STORAGE_HOST_PATH="${STORAGE_HOST_PATH:-/var/yxdp2/storage}"
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
     export SANDBOX_HOST_STORAGE_ROOT="$STORAGE_HOST_PATH"
@@ -66,6 +75,9 @@ ensure_prereqs() {
 
 buildable_services() {
   local services=(backend frontend worker kb-worker)
+  if agent_runtime_enabled; then
+    services+=(agent-runtime)
+  fi
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -97,6 +109,7 @@ image_ref_for_service() {
   local tag="$2"
   case "$service" in
     backend) printf 'medai-backend:%s\n' "$tag" ;;
+    agent-runtime) printf 'medai-agent-runtime:%s\n' "$tag" ;;
     frontend) printf 'medai-frontend:%s\n' "$tag" ;;
     worker) printf 'medai-worker:%s\n' "$tag" ;;
     kb-worker) printf 'medai-kb-worker:%s\n' "$tag" ;;
@@ -309,9 +322,11 @@ restore_postgres() {
   compose exec -T -e PGPASSWORD="$POSTGRES_PASSWORD" postgres \
     psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 \
     -c "CREATE DATABASE pharmacy_review;" >/dev/null
+  agent_runtime_bootstrap_role_only
   gunzip -c "$RESTORE_DIR/postgres.sql.gz" | \
     compose exec -T -e PGPASSWORD="$POSTGRES_PASSWORD" postgres \
       psql -h 127.0.0.1 -U postgres -d pharmacy_review -v ON_ERROR_STOP=1 >/dev/null
+  agent_runtime_verify_restored_schema
 }
 
 restore_qdrant() {
@@ -398,6 +413,13 @@ start_application_layer() {
   wait_for_service_state backend 180
   wait_for_backend_http 180
 
+  if agent_runtime_enabled; then
+    compose up -d --force-recreate agent-runtime
+    wait_for_service_state agent-runtime 180
+    verify_agent_runtime_container_contract || die "Agent Runtime 容器 env/secret 契约验证失败"
+    verify_agent_runtime_topology || die "Agent Runtime shared-netns/readiness 验证失败"
+  fi
+
   local services=()
   local service
   while IFS= read -r service; do
@@ -418,6 +440,10 @@ run_acceptance_gates() {
   local login_payload login_output
 
   curl -fsS "$base_url/health" >/dev/null
+  if agent_runtime_enabled; then
+    verify_agent_runtime_container_contract || die "Agent Runtime 容器 env/secret 契约验证失败"
+    verify_agent_runtime_topology || die "Agent Runtime shared-netns/readiness 验证失败"
+  fi
   curl -fsS "$base_url/api/v1/features" >/dev/null
 
   login_payload="$(python3 - "$username" "$password" <<'PY'

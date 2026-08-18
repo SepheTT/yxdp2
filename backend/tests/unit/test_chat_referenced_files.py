@@ -126,7 +126,7 @@ class TestChatFileReadHelpers(unittest.TestCase):
             )
 
         self.assertEqual(result, "resolved text")
-        mock_extract.assert_called_once_with(str(path))
+        mock_extract.assert_called_once_with(path)
 
     @patch("app.api.v1.chat.resolve_file_reference_path")
     def test_read_file_content_returns_empty_when_strict_string_ref_is_rejected(self, mock_resolve_file_reference_path):
@@ -259,7 +259,7 @@ class TestMaterializeSnapshotsBudget(unittest.TestCase):
         self.assertIn("PDF 正在后台解析中", result[0]["content_truncated"])
 
     def test_chat_pdf_uses_persisted_fast_text_before_pdf_pending_fallback(self):
-        from app.api.v1.chat import _build_attachment_block, _materialize_snapshots
+        from app.api.v1.chat import _materialize_snapshots
 
         file_map = {
             "f1": {
@@ -274,10 +274,7 @@ class TestMaterializeSnapshotsBudget(unittest.TestCase):
         self.assertEqual(snapshots[0]["content_truncated"], "临时文本")
         self.assertEqual(snapshots[0]["source_kind"], "temporary_chat_pdf")
         self.assertEqual(snapshots[0]["parse_quality"], "text_layer_fast")
-        block = _build_attachment_block(snapshots)
-        self.assertIn('source_kind="temporary_chat_pdf"', block)
-        self.assertIn('parse_quality="text_layer_fast"', block)
-        self.assertNotIn("PDF 正在后台解析中", block)
+        self.assertNotIn("PDF 正在后台解析中", snapshots[0]["content_truncated"])
 
     def test_scanned_chat_pdf_does_not_claim_background_parsing(self):
         from app.api.v1.chat import _materialize_snapshots
@@ -319,272 +316,6 @@ class TestDedupLogic(unittest.TestCase):
 
 
 # ─── Request-Path Integration Tests ───────────────────────────────────
-
-class TestApiSendMessageIntegration(unittest.TestCase):
-    """Tests that exercise the actual api_send_message flow for PR10 invariants.
-
-    Patches DB + LLM layers to verify:
-    1. Upload vs reference ids stored in separate columns
-    2. Global attachment budget holds across both sources
-    3. Origin tags survive into snapshot storage
-    """
-
-    def _setup_patches(self):
-        """Return a dict of started patchers and their mocks."""
-        patchers = {}
-        mocks = {}
-
-        # DB helpers
-        patchers["get_conn"] = patch("app.api.v1.chat.get_conn")
-        mocks["get_conn"] = patchers["get_conn"].start()
-        mock_conn = MagicMock()
-        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
-        mock_conn.__exit__ = MagicMock(return_value=False)
-        mocks["get_conn"].return_value = mock_conn
-        mocks["conn"] = mock_conn
-
-        patchers["get_user_id"] = patch("app.api.v1.chat.get_user_id", return_value="u1")
-        mocks["get_user_id"] = patchers["get_user_id"].start()
-
-        patchers["get_settings"] = patch("app.api.v1.chat.get_settings")
-        mock_settings = MagicMock()
-        mock_settings.chat_max_history_messages = 50
-        mock_settings.llm_timeout_seconds = 30
-        mock_settings.chat_max_tool_rounds = 3
-        mock_settings.llm_model_name = "test-model"
-        mocks["get_settings"] = patchers["get_settings"].start()
-        mocks["get_settings"].return_value = mock_settings
-
-        patchers["require_owner"] = patch("app.api.v1.chat._require_session_owner")
-        mocks["require_owner"] = patchers["require_owner"].start()
-        mocks["require_owner"].return_value = {"session_id": "s1", "model_name": None}
-
-        patchers["append_msg"] = patch("app.api.v1.chat.append_message")
-        mocks["append_msg"] = patchers["append_msg"].start()
-
-        patchers["get_msgs"] = patch("app.api.v1.chat.get_session_messages_core", return_value=[])
-        mocks["get_msgs"] = patchers["get_msgs"].start()
-
-        patchers["build_llm"] = patch("app.api.v1.chat.build_core_messages_for_llm", return_value=[])
-        mocks["build_llm"] = patchers["build_llm"].start()
-
-        # Loader patches — return snapshots with origin tags
-        patchers["load_upload"] = patch("app.api.v1.chat._load_attachment_contents")
-        mocks["load_upload"] = patchers["load_upload"].start()
-
-        patchers["load_ref"] = patch("app.api.v1.chat._load_referenced_file_contents")
-        mocks["load_ref"] = patchers["load_ref"].start()
-
-        # stream_chat_completion — return empty async generator
-        async def empty_stream(*a, **kw):
-            return
-            yield  # make it an async generator  # noqa: E501
-
-        patchers["stream"] = patch("app.api.v1.chat.stream_chat_completion", side_effect=empty_stream)
-        mocks["stream"] = patchers["stream"].start()
-
-        return patchers, mocks
-
-    def _stop_patches(self, patchers):
-        for p in patchers.values():
-            p.stop()
-
-    def test_mixed_ids_stored_separately(self):
-        """Upload and reference file_ids stored in distinct JSON columns."""
-        import asyncio
-        from app.api.v1.chat import api_send_message
-        from app.schemas.chat import SendMessageRequest
-
-        patchers, mocks = self._setup_patches()
-        try:
-            mocks["load_upload"].return_value = [
-                {"file_id": "up1", "filename": "upload.pdf",
-                 "content_truncated": "upload content", "origin": "upload"}
-            ]
-            mocks["load_ref"].return_value = [
-                {"file_id": "ref1", "filename": "ref.pdf",
-                 "content_truncated": "ref content", "origin": "reference"}
-            ]
-
-            req = SendMessageRequest(
-                content="test", file_ids=["up1"], referenced_file_ids=["ref1"]
-            )
-
-            # Call the endpoint (returns StreamingResponse, we just need the side effects)
-            async def run():
-                request = MagicMock()
-                request.is_disconnected = AsyncMock(return_value=False)
-                resp = await api_send_message("s1", req, request=request, user_id="u1")
-                # Drain the stream to trigger the generator
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.get_event_loop().run_until_complete(run())
-
-            # Verify append_message was called with separate id columns
-            call_args = mocks["append_msg"].call_args_list[0]  # first call = user msg
-            kwargs = call_args[1] if call_args[1] else {}
-            # kwargs are passed as **meta, check positional too
-            if not kwargs:
-                # append_message(conn, session_id, role, content, **meta)
-                # The meta kwargs should be passed
-                # Let's check all calls
-                pass
-
-            # The user message call should have both attachment_ids_json and referenced_ids_json
-            user_msg_call = mocks["append_msg"].call_args_list[0]
-            _, call_kwargs = user_msg_call
-            self.assertIn("attachment_ids_json", call_kwargs)
-            self.assertIn("referenced_ids_json", call_kwargs)
-
-            upload_ids = json.loads(call_kwargs["attachment_ids_json"])
-            ref_ids = json.loads(call_kwargs["referenced_ids_json"])
-            self.assertEqual(upload_ids, ["up1"])
-            self.assertEqual(ref_ids, ["ref1"])
-
-            # Snapshot includes both with origin tags
-            snapshot = json.loads(call_kwargs["attachment_snapshot_json"])
-            origins = {s["origin"] for s in snapshot}
-            self.assertEqual(origins, {"upload", "reference"})
-        finally:
-            self._stop_patches(patchers)
-
-    def test_global_budget_limits_references(self):
-        """References get remaining budget after uploads consume their share."""
-        import asyncio
-        from app.api.v1.chat import api_send_message, _CHAT_MAX_ATTACHMENTS
-
-        patchers, mocks = self._setup_patches()
-        try:
-            # Uploads consume all 5 slots
-            upload_snaps = [
-                {"file_id": f"u{i}", "filename": f"u{i}.pdf",
-                 "content_truncated": "x" * 100, "origin": "upload"}
-                for i in range(_CHAT_MAX_ATTACHMENTS)
-            ]
-            mocks["load_upload"].return_value = upload_snaps
-            # References should NOT be loaded (no remaining slots)
-            mocks["load_ref"].return_value = []
-
-            req = SendMessageRequest(
-                content="test",
-                file_ids=[f"u{i}" for i in range(_CHAT_MAX_ATTACHMENTS)],
-                referenced_file_ids=["r1"],
-            )
-
-            async def run():
-                request = MagicMock()
-                request.is_disconnected = AsyncMock(return_value=False)
-                resp = await api_send_message("s1", req, request=request, user_id="u1")
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.get_event_loop().run_until_complete(run())
-
-            # _load_referenced_file_contents should NOT have been called
-            # because files_remaining=0
-            mocks["load_ref"].assert_not_called()
-        finally:
-            self._stop_patches(patchers)
-
-    def test_chars_budget_passed_to_references(self):
-        """chars_used from uploads is forwarded to reference loader."""
-        import asyncio
-        from app.api.v1.chat import api_send_message
-
-        patchers, mocks = self._setup_patches()
-        try:
-            mocks["load_upload"].return_value = [
-                {"file_id": "u1", "filename": "u1.pdf",
-                 "content_truncated": "x" * 5000, "origin": "upload"}
-            ]
-            mocks["load_ref"].return_value = []
-
-            req = SendMessageRequest(
-                content="test", file_ids=["u1"], referenced_file_ids=["r1"]
-            )
-
-            async def run():
-                request = MagicMock()
-                request.is_disconnected = AsyncMock(return_value=False)
-                resp = await api_send_message("s1", req, request=request, user_id="u1")
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.get_event_loop().run_until_complete(run())
-
-            # Verify chars_used was passed
-            ref_call = mocks["load_ref"].call_args
-            self.assertEqual(ref_call[1]["chars_used"], 5000)
-            self.assertEqual(ref_call[1]["files_remaining"], 4)
-        finally:
-            self._stop_patches(patchers)
-
-    def test_backward_compat_no_referenced_field(self):
-        """Old clients sending only file_ids still work."""
-        import asyncio
-        from app.api.v1.chat import api_send_message
-
-        patchers, mocks = self._setup_patches()
-        try:
-            mocks["load_upload"].return_value = [
-                {"file_id": "u1", "filename": "u1.pdf",
-                 "content_truncated": "content", "origin": "upload"}
-            ]
-
-            req = SendMessageRequest(content="test", file_ids=["u1"])
-
-            async def run():
-                request = MagicMock()
-                request.is_disconnected = AsyncMock(return_value=False)
-                resp = await api_send_message("s1", req, request=request, user_id="u1")
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.get_event_loop().run_until_complete(run())
-
-            # Reference loader never called
-            mocks["load_ref"].assert_not_called()
-
-            # Only attachment_ids_json stored, no referenced_ids_json
-            user_msg_call = mocks["append_msg"].call_args_list[0]
-            _, call_kwargs = user_msg_call
-            self.assertIn("attachment_ids_json", call_kwargs)
-            self.assertNotIn("referenced_ids_json", call_kwargs)
-        finally:
-            self._stop_patches(patchers)
-
-    def test_dedup_in_request_path(self):
-        """Same file_id in both fields → only treated as upload."""
-        import asyncio
-        from app.api.v1.chat import api_send_message
-
-        patchers, mocks = self._setup_patches()
-        try:
-            mocks["load_upload"].return_value = [
-                {"file_id": "dup1", "filename": "dup.pdf",
-                 "content_truncated": "content", "origin": "upload"}
-            ]
-            mocks["load_ref"].return_value = []
-
-            req = SendMessageRequest(
-                content="test", file_ids=["dup1"], referenced_file_ids=["dup1"]
-            )
-
-            async def run():
-                request = MagicMock()
-                request.is_disconnected = AsyncMock(return_value=False)
-                resp = await api_send_message("s1", req, request=request, user_id="u1")
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.get_event_loop().run_until_complete(run())
-
-            # ref loader not called because dedup removed dup1
-            mocks["load_ref"].assert_not_called()
-        finally:
-            self._stop_patches(patchers)
-
 
 if __name__ == "__main__":
     unittest.main()

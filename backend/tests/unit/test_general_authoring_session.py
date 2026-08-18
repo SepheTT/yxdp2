@@ -674,6 +674,7 @@ class TestReviseSessionBaselineValidation(unittest.TestCase):
         resolved.provider_id, resolved.model_id, resolved.config_version, resolved.api_base = "p1", "m1", 22, "http://x"
         with patch("app.services.general_authoring_session_service._resolve_route", return_value=resolved), \
              patch("app.services.general_authoring_session_service.route_is_qualified", return_value=True), \
+             patch("app.services.general_authoring_session_service.route_provenance", return_value={"provider_id": "p1", "model_id": "m1", "config_version": 22}), \
              patch("app.services.general_authoring_session_service._runtime_model_ready", return_value=True), \
              patch("app.services.general_authoring_session_service._inherited_resources", return_value=[]), \
              patch("app.services.general_authoring_session_service.fetch_one", return_value=row):

@@ -1,0 +1,106 @@
+{
+  "schema_version": "pi-agent-runtime-phase5-validation.v1",
+  "date": "2026-08-15",
+  "scope": "hidden experimental authoring_revision_v1 vertical slice",
+  "git": {
+    "worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-pi-agent-runtime-phase5",
+    "branch": "codex/pi-agent-runtime-v1-phase5",
+    "base_commit": "ff6136e3f67927a7c8fb9f2dcd6146dbf49b978d",
+    "head_commit": "ff6136e3f67927a7c8fb9f2dcd6146dbf49b978d",
+    "committed": false,
+    "pi_package_source_commit": "c68b0a28b929fe73425f2aa771b72f8b0b27bb95",
+    "pi_fork_modified_by_phase5": false
+  },
+  "tests": {
+    "node_locked_toolchain": {
+      "node": "22.19.0",
+      "npm": "10.9.3",
+      "passed": 79,
+      "failed": 0,
+      "includes": [
+        "phase5_authoring_revision_normal_path",
+        "phase5_real_sigkill_position12_receipt_reconciliation",
+        "phase4_crash_prefix_regression"
+      ]
+    },
+    "python_phase3_to_phase5_focused": {
+      "passed": 56,
+      "failed": 0
+    },
+    "forbidden_model_and_registry_policy": {
+      "passed": 72,
+      "failed": 0
+    },
+    "contract_corpus": {
+      "schema_cases": 32,
+      "canonical_cases": 3,
+      "hash_cases": 4,
+      "passed": true
+    },
+    "closure_remediation": {
+      "public_prepare_body_replay_stable": true,
+      "durable_grant_count_after_replay": 1,
+      "durable_grant_expiry_extended_by_replay": false,
+      "message_timestamp_ms_strict_integer": true,
+      "node_build_uses_clean_environment_allowlist": true,
+      "node_uses_exact_offline_toolchain": true,
+      "node_package_scripts_have_no_nested_npm_or_npx": true,
+      "missing_or_wrong_version_toolchain_fails_closed": true,
+      "node_environment_uses_complete_key_allowlist": true,
+      "node_rejects_python_provider_model_and_cloud_environment_even_when_empty": true
+    },
+    "static_checks": {
+      "git_diff_check": true,
+      "python_compileall": true,
+      "local_stack_shell_syntax": true
+    }
+  },
+  "closure_review": {
+    "review_mode": "fresh-context closure-only",
+    "initial_full_verdict": "CHANGES REQUIRED",
+    "round1_verdict": "CHANGES REQUIRED",
+    "round2_verdict": "CHANGES REQUIRED",
+    "final_verdict": "APPROVE",
+    "all_named_findings_closed": true
+  },
+  "host_e2e": {
+    "selected_user": {
+      "role": "member",
+      "department_present": true,
+      "user_id_sha256": "c13051770dfa39faab41652cb81dfcab049355d8f1345490c0dea83680f3a8d4"
+    },
+    "authoring": {
+      "revision_count": 2,
+      "outbox_count": 1,
+      "completion_qualified": true,
+      "source_invocation_matches": true,
+      "external_operation_preserved": true,
+      "applied_or_published": false
+    },
+    "loopback_connection": {
+      "status": "active",
+      "check_ok": true,
+      "config_revision": 1,
+      "last_checked_revision": 1,
+      "catalog_effect": "read",
+      "observed_http_paths": ["/"],
+      "business_operation_called": false
+    },
+    "cleanup": {
+      "isolated_schema_dropped": true,
+      "remaining_validation_schemas": 0
+    }
+  },
+  "safety_boundary": {
+    "global_runtime_default_enabled": false,
+    "authoring_profile_default_enabled": false,
+    "experimental_routes_hidden_from_openapi": true,
+    "public_run_requires_stable_message_timestamp_ms": true,
+    "node_process_inherits_python_or_provider_secrets": false,
+    "frontend_changed": false,
+    "apply_or_publish_added": false,
+    "external_business_operation_invoked": false,
+    "product_entry_switched": false,
+    "commit_push_merge_release_or_deploy_performed": false
+  }
+}

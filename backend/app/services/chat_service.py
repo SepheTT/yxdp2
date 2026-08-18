@@ -115,6 +115,7 @@ def create_session(
     model_name: Optional[str] = None,
     default_skill_id: Optional[str] = None,
     document_context: Optional[dict[str, Any]] = None,
+    runtime_kind: str = "legacy",
 ) -> dict[str, Any]:
     session_id = str(uuid.uuid4())
     now = utc_now_iso()
@@ -124,11 +125,16 @@ def create_session(
         """
         INSERT INTO chat_sessions(
             session_id, title, user_id, model_name, status,
-            message_count, default_skill_id, document_context_json, created_at, updated_at
+            message_count, default_skill_id, document_context_json,
+            runtime_kind,runtime_lifecycle_state,runtime_assigned_at,created_at, updated_at
         )
-        VALUES (%s, %s, %s, %s, 'active', 0, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, 'active', 0, %s, %s, %s, 'open', %s, %s, %s)
         """,
-        (session_id, display_title, user_id, model_name, default_skill_id, json.dumps(document_context, ensure_ascii=False) if document_context else None, now, now),
+        (
+            session_id, display_title, user_id, model_name, default_skill_id,
+            json.dumps(document_context, ensure_ascii=False) if document_context else None,
+            runtime_kind, now if runtime_kind == "pi_v1" else None, now, now,
+        ),
     )
     conn.commit()
     return {
@@ -143,6 +149,9 @@ def create_session(
         "default_skill_name": None,
         "default_skill_status": "active" if default_skill_id else None,
         "document_context_json": json.dumps(document_context, ensure_ascii=False) if document_context else None,
+        "runtime_kind": runtime_kind,
+        "runtime_lifecycle_state": "open",
+        "runtime_assigned_at": now if runtime_kind == "pi_v1" else None,
         "created_at": now,
         "updated_at": now,
     }
@@ -169,6 +178,7 @@ def list_sessions(
         f"""
         SELECT cs.session_id, cs.title, cs.user_id, cs.model_name, cs.session_type, cs.status,
                cs.message_count, cs.last_message_at, cs.created_at, cs.updated_at,
+               cs.runtime_kind,cs.runtime_lifecycle_state,cs.runtime_assigned_at::text AS runtime_assigned_at,
                cs.default_skill_id,
                s.skill_name AS default_skill_name,
                {_default_skill_status_sql("cs")} AS default_skill_status
@@ -189,6 +199,7 @@ def get_session(conn, session_id: str) -> Optional[dict[str, Any]]:
         f"""
         SELECT cs.session_id, cs.title, cs.user_id, cs.model_name, cs.status,
                cs.message_count, cs.last_message_at, cs.metrics_json,
+               cs.runtime_kind,cs.runtime_lifecycle_state,cs.runtime_assigned_at::text AS runtime_assigned_at,
                cs.session_type, cs.pinned_skill_id, cs.pinned_inputs_json,
                cs.document_context_json,
                cs.default_skill_id,
@@ -417,6 +428,20 @@ def append_message(
         (session_id,),
     )
 
+    client_message_id = meta.get("client_message_id")
+    if client_message_id:
+        existing = fetch_one(
+            conn,
+            """SELECT * FROM chat_messages
+                 WHERE session_id=%s AND client_message_id=%s""",
+            (session_id, client_message_id),
+        )
+        if existing is not None:
+            if existing.get("role") != role or str(existing.get("content") or "") != content:
+                raise ValueError("client_message_id_conflict")
+            conn.commit()
+            return {**existing, "_deduplicated": True}
+
     # 2. Assign seq
     seq_row = fetch_one(
         conn,
@@ -433,15 +458,17 @@ def append_message(
             message_id, session_id, seq, role, message_type, content,
             tool_call_id, tool_name, tool_args_json, tool_result_json,
             attachment_ids_json, attachment_snapshot_json, referenced_ids_json,
-            token_count, duration_ms, model_name, created_at,
+            token_count, duration_ms, model_name, client_message_id,
+            runtime_session_id,runtime_ref_id,runtime_cursor_epoch,runtime_event_seq,created_at,
             artifact_json
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             message_id, session_id, next_seq, role, message_type, content,
             meta.get("tool_call_id"), meta.get("tool_name"), meta.get("tool_args_json"), meta.get("tool_result_json"),
             meta.get("attachment_ids_json"), meta.get("attachment_snapshot_json"), meta.get("referenced_ids_json"),
-            meta.get("token_count"), meta.get("duration_ms"), meta.get("model_name"), now,
+            meta.get("token_count"), meta.get("duration_ms"), meta.get("model_name"), client_message_id,
+            meta.get("runtime_session_id"),meta.get("runtime_ref_id"),meta.get("runtime_cursor_epoch"),meta.get("runtime_event_seq"),now,
             meta.get("artifact_json"),
         ),
     )
@@ -468,6 +495,7 @@ def append_message(
         "message_type": message_type,
         "content": content,
         "created_at": now,
+        "_deduplicated": False,
     }
 
 

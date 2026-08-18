@@ -107,3 +107,31 @@ To ensure stability and auditability during evolution:
 4.  **演进与回滚:**
     -   **最小风险:** 除非遇到无法解决的性能瓶颈或治理需求，否则**不轻易迁移**主数据存储。
     -   **可回滚:** 系统的设计应允许在 Phase 2 组件失效时，Runtime 能够无缝降级回 Phase 1 的检索机制，保证业务连续性。
+
+## 8. Target Agent Control Plane (Designing, Not Implemented)
+
+This section records a gated target architecture; it does not change the
+current system description in Sections 1-7. Today, LangGraph remains the
+execution engine for the existing clinical workflow and the current Python
+services remain authoritative.
+
+If the Pi Harness feasibility spike and subsequent implementation gates pass,
+the architecture will separate generic Agent mechanics from governed domain
+effects:
+
+| Target owner | Planned responsibility |
+| :--- | :--- |
+| Controlled Pi fork + loopback Node runtime | Generic Agent loop, durable Session/Harness state, queues, abort/resume, and event projection |
+| yxdp2 PostgreSQL Harness backend | Product durable Agent state through the target `Storage/SessionRepo` contract; not Pi JSONL/SQLite |
+| Python Model Gateway | Exact registry route, qualification, provider credentials, per-attempt audit, and model-policy enforcement |
+| Python Tool/Domain Gateway | CapabilityGrant checks, tool schemas, ACL/resource scope, idempotency, business transactions, ToolReceipt, and outbox |
+| Python Completion Verifier | Evidence and business-fact verification before a Run may be marked successful |
+| Clinical LangGraph jobs | Deterministic, evidence-constrained clinical domain workflows invoked as governed jobs, not replaced by a generic Agent claim |
+
+Pi Server and Pi Protocol are not planned product interfaces, and Pi storage is
+not planned as the product source of truth. A model or Node process cannot
+authorize its own effect or completion. Phase 0 provides only versioned JSON
+Schemas, cross-language canonicalization tests, a controlled-fork baseline, and
+a disabled health skeleton. Product integration, PostgreSQL Session storage,
+medical workflow invocation, and runtime switching require later explicit
+gates and authorization.

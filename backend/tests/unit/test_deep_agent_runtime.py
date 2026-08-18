@@ -8647,7 +8647,7 @@ class TestWarningsPersistence(unittest.TestCase):
         version = {
             "skill_id": "sk-1",
             "runtime_mode": "workflow",
-            "compiled_dsl_json": "{}",
+            "compiled_dsl_json": json.dumps({"format": "workflow_v1"}),
         }
 
         _run_task("run-1", {"input_text": "hello", "safe_mode": False}, version)

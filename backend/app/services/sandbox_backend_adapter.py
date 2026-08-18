@@ -187,6 +187,7 @@ class DockerSandboxSession(SandboxSession):
         cpu_limit: float = 1.0,
         run_id: str | None = None,
         sandbox_session_id: str | None = None,
+        workspace_dir: str | None = None,
     ):
         self.image = image
         # Path mapping inside adapter — caller passes raw paths
@@ -198,6 +199,7 @@ class DockerSandboxSession(SandboxSession):
         self.cpu_limit = cpu_limit
         self.run_id = str(run_id or "").strip() or None
         self.sandbox_session_id = str(sandbox_session_id or "").strip() or None
+        self.workspace_dir = _to_host_path(workspace_dir) if workspace_dir else None
         self.container_name = f"skill-sandbox-{os.getpid()}-{id(self)}"
         self.container_id: Optional[str] = None
         self._poisoned = False
@@ -228,6 +230,13 @@ class DockerSandboxSession(SandboxSession):
             "--memory", self.memory_limit,
             f"--cpus={self.cpu_limit}",
         ]
+        if self.workspace_dir:
+            workspace = Path(self.workspace_dir)
+            work_dir = workspace / "work"
+            output_dir = workspace / "output"
+            work_dir.mkdir(parents=True, exist_ok=True)
+            output_dir.mkdir(parents=True, exist_ok=True)
+            cmd.extend(["-v", f"{work_dir}:/work", "-v", f"{output_dir}:/output"])
         cmd.extend(self._docker_labels())
         if self.skill_dir:
             cmd.extend(["-v", f"{self.skill_dir}:/skill:ro"])
@@ -573,6 +582,7 @@ class NsjailSandboxSession(SandboxSession):
         cpu_limit: float = 1.0,
         run_id: str | None = None,  # ignored, compat with Docker labels
         sandbox_session_id: str | None = None,  # ignored, compat with Docker labels
+        workspace_dir: str | None = None,
     ):
         from app.core.config import get_settings
         settings = get_settings()
@@ -586,19 +596,30 @@ class NsjailSandboxSession(SandboxSession):
         self.network_disabled = network_disabled
         self.memory_limit = memory_limit
         self.cpu_limit = cpu_limit
+        self.workspace_dir = Path(workspace_dir) if workspace_dir else None
+        self._owns_workspace = self.workspace_dir is None
         self._work_dir: Optional[Path] = None
         self._output_dir: Optional[Path] = None
 
     def __enter__(self) -> "NsjailSandboxSession":
         t0 = time.monotonic()
-        self._work_dir = Path(tempfile.mkdtemp(prefix="sandbox-work-"))
-        self._output_dir = Path(tempfile.mkdtemp(prefix="sandbox-output-"))
+        if self.workspace_dir is None:
+            self._work_dir = Path(tempfile.mkdtemp(prefix="sandbox-work-"))
+            self._output_dir = Path(tempfile.mkdtemp(prefix="sandbox-output-"))
+        else:
+            self._work_dir = self.workspace_dir / "work"
+            self._output_dir = self.workspace_dir / "output"
+            self._work_dir.mkdir(parents=True, exist_ok=True)
+            self._output_dir.mkdir(parents=True, exist_ok=True)
         self._tmp_dir = Path(tempfile.mkdtemp(prefix="sandbox-tmp-"))
         self.start_ms = int((time.monotonic() - t0) * 1000)
         return self
 
     def __exit__(self, *args) -> None:
-        for d in (self._work_dir, self._output_dir, self._tmp_dir):
+        disposable = [self._tmp_dir]
+        if self._owns_workspace:
+            disposable.extend([self._work_dir, self._output_dir])
+        for d in disposable:
             if d and d.exists():
                 shutil.rmtree(str(d), ignore_errors=True)
 

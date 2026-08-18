@@ -5,6 +5,8 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   getChatSession,
+  chatRuntimeErrorMessage,
+  isResidualLegacyOrdinarySession,
   toInitialMessages,
   listChatModels,
   listSkills,
@@ -42,6 +44,8 @@ export default function ChatSessionPage() {
   const [initialRunProgressByToolCall, setInitialRunProgressByToolCall] = useState<Record<string, RunProgressState>>({});
   const [loadError, setLoadError] = useState<string | null>(null);
   const [models, setModels] = useState<ChatModel[]>([]);
+  const [modelSelectionLocked, setModelSelectionLocked] = useState(false);
+  const [modelCatalogError, setModelCatalogError] = useState<string | null>(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
   const [documents, setDocuments] = useState<DistilledDocument[]>([]);
@@ -62,16 +66,20 @@ export default function ChatSessionPage() {
 
     Promise.all([
       getChatSession(sessionId),
-      listChatModels(),
+      listChatModels({ sessionId })
+        .then((catalog) => ({ catalog, error: null as string | null }))
+        .catch((error) => ({ catalog: null, error: chatRuntimeErrorMessage(error) })),
       listSkills({ active_published: true }).catch(() => [] as SkillItem[]),
       listDistilledDocuments(true).catch(() => ({ documents: [] as DistilledDocument[] })),
     ])
-      .then(([data, modelList, skillList, documentList]) => {
+      .then(([data, modelResult, skillList, documentList]) => {
         if (cancelled) return;
         setSession(data);
         setInitialMessages(toInitialMessages(data.messages));
         setInitialRunProgressByToolCall(data.runProgressByToolCall ?? {});
-        setModels(modelList);
+        setModels(modelResult.catalog?.models ?? []);
+        setModelSelectionLocked(modelResult.catalog?.selection_locked ?? false);
+        setModelCatalogError(modelResult.error);
         const seen = new Set<string>();
         const uniqueSkills = filterActivePublishedSkills(skillList).filter((s) => {
           if (seen.has(s.skill_name)) return false;
@@ -183,6 +191,7 @@ export default function ChatSessionPage() {
   const allowDocumentPicker = documentInteractionMode === "none"
     && session?.session_type !== "pinned_skill"
     && !session?.pinned_skill_id;
+  const residualLegacyOrdinary = session ? isResidualLegacyOrdinarySession(session) : false;
 
   async function createDocumentSet(documentIds: string[]) {
     const next = await createDocumentSetChatSession(documentIds);
@@ -216,7 +225,11 @@ export default function ChatSessionPage() {
             initialMessages={initialMessages}
             initialRunProgressByToolCall={initialRunProgressByToolCall}
             models={models}
+            modelSelectionLocked={modelSelectionLocked}
             skills={skills}
+            readOnly={residualLegacyOrdinary}
+            readOnlyNotice="这是本地旧测试会话，现为只读；历史内容仍可查看、清理或删除。"
+            submitBlockedReason={session?.runtime_kind === "pi_v1" ? modelCatalogError : null}
             onSessionUpdate={handleSessionUpdate}
             onRunHistoryOpen={handleOpenRunHistory}
             onArtifactOpen={() => setRunHistoryOpen(false)}

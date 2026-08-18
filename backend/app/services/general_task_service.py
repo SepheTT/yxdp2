@@ -30,7 +30,7 @@ from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_mark
 from app.qc_regression.llm_replay import ReplayLLMAdapter
 from app.services.chat_artifact_service import validate_knowledge_grounding
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
-from app.services.default_agent_chat_service import default_agent_substrate_exclusion_sql
+from app.services.default_agent_substrate_marker import default_agent_substrate_exclusion_sql
 from app.services.external_operation_skill_tools import (
     resolve_eligible_version_bindings,
     resolve_external_write_test_mode,

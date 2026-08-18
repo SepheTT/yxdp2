@@ -22,6 +22,8 @@ from app.services.document_dual_layer_rag_service import (
 from app.services.document_source_retrieval_service import ensure_document_source_index
 from app.services.document_structural_qa_adapter import (
     STRUCTURAL_ANSWER_CONTRACT,
+    fail_closed_if_prose_used_structure,
+    resolve_structural_question,
     validate_structural_source,
 )
 from app.services.document_visual_qa_service import (
@@ -1327,11 +1329,42 @@ def build_document_grounded_answer(
         )
         if visual_answer is not None:
             return visual_answer
+
+    structural_answer = resolve_structural_question(conn, context, question)
+    if structural_answer is not None:
+        structural_path = str(structural_answer.get("retrieval_path") or "")
+        if structural_path.startswith("flow_") and not flow_visual_attempted:
+            visual_answer = resolve_visual_page_question(
+                conn,
+                context,
+                question,
+                kind="flow",
+            )
+            if visual_answer is not None:
+                return visual_answer
+        if str(structural_answer.get("answerability") or "") == "direct":
+            return structural_answer
+        fallback_kind = (
+            "table"
+            if structural_path.startswith("table_")
+            else ""
+        )
+        if fallback_kind:
+            visual_answer = resolve_visual_page_question(
+                conn,
+                context,
+                question,
+                kind=fallback_kind,
+            )
+            if visual_answer is not None:
+                return visual_answer
+        return structural_answer
     scope = {
         "ordinary_kb_doc_ids": canonical_doc_ids,
         "ordinary_kb_doc_pairs": canonical_doc_pairs,
         "distilled_kb_doc_ids": [str(context.get("kb_doc_id") or "")] if context.get("kb_doc_id") else [],
         "document_source_run_ids": source_run_ids,
+        "exclude_raw_structural_candidates": True,
     }
     result = run_dual_layer_rag(
         conn,
@@ -1352,7 +1385,13 @@ def build_document_grounded_answer(
     # lets numeric or paraphrased variants (for example RSI >20 vs RSI >13) reach
     # the source image without turning every unrelated RAG miss into a VLM call.
     rag_answerability = str(result.get("answerability") or "")
-    if rag_answerability == "none":
+    rag_contract = str(result.get("contract_version") or "")
+    rag_decision_ok = (
+        str(result.get("decision_status") or "") == "ok"
+        if rag_contract == V2_CONTRACT_VERSION
+        else True
+    )
+    if rag_answerability == "none" and rag_decision_ok:
         require_direct_access()
         for visual_kind in ("flow", "table"):
             visual_answer = resolve_visual_page_question(
@@ -1364,7 +1403,9 @@ def build_document_grounded_answer(
             )
             if visual_answer is not None:
                 return visual_answer
-    return _format_dual_layer_answer(result, document_contexts=[context])
+    return fail_closed_if_prose_used_structure(
+        _format_dual_layer_answer(result, document_contexts=[context])
+    )
 
 
 def build_multi_document_grounded_answer(
@@ -1474,16 +1515,19 @@ def build_multi_document_grounded_answer(
             "distilled_kb_doc_ids": list(dict.fromkeys(distilled_doc_ids)),
             "document_source_run_ids": remaining_source_run_ids,
             "legacy_collection_ids": list(dict.fromkeys(legacy_collection_ids)),
+            "exclude_raw_structural_candidates": True,
         },
         top_k=max(1, min(int(total_limit), max(1, int(per_document_limit)) * len(documents))),
         authorization_context=authorization_context,
     )
-    return _format_dual_layer_answer(
-        result,
-        selected_document_count=len(documents),
-        document_contexts=[
-            document for document in documents if isinstance(document, dict)
-        ],
+    return fail_closed_if_prose_used_structure(
+        _format_dual_layer_answer(
+            result,
+            selected_document_count=len(documents),
+            document_contexts=[
+                document for document in documents if isinstance(document, dict)
+            ],
+        )
     )
 
 

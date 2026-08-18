@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/run-binding-entry.schema.json",
+  "title": "RunBindingEntryV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "custom_type", "run_id", "session_id", "operation_id", "attempt_id",
+    "prepare_request_id", "prepare_request_hash", "initial_grant_id", "created_at"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "custom_type": { "const": "yxdp.run-binding.v1" },
+    "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "session_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "operation_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "attempt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "prepare_request_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "prepare_request_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "initial_grant_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "created_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" }
+  }
+}

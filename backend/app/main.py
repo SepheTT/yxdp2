@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+from contextlib import suppress
 import logging
 import threading
 
@@ -42,6 +44,7 @@ from app.api.v1.offline_delivery_status import router as offline_delivery_status
 from app.api.v1.external_api_readiness import router as external_api_readiness_router
 from app.api.v1.runtime_diagnostics import router as runtime_diagnostics_router
 from app.api.v1.document_distillation import router as document_distillation_router
+from app.api.internal.agent_runtime import router as internal_agent_runtime_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
@@ -78,6 +81,10 @@ _CONTENT_MAINTENANCE_ALLOWED_MUTATIONS = (
 
 
 def _content_maintenance_mutation_allowed(path: str) -> bool:
+    if path.startswith("/internal/agent-runtime/v1/"):
+        # Internal service-authenticated runtime commits must remain recoverable
+        # while public product writes are fenced.
+        return True
     if path in {
         f"{settings.api_prefix}/files",
         f"{settings.api_prefix}/library/files/upload",
@@ -269,7 +276,8 @@ async def startup() -> None:
                 registry_count = (registry_row or {}).get("c")
                 if int(registry_count or 0) > 0:
                     ensure_exactly_one_active_default(conn)
-                if effective_model_registry_mode(conn, settings) == "true":
+                registry_mode = effective_model_registry_mode(conn, settings)
+                if registry_mode == "true":
                     with conn.transaction():
                         ensure_document_rag_answer_task_route(conn)
                 visual_enabled = (
@@ -356,12 +364,22 @@ async def startup() -> None:
             logger.info("Sandbox backend: nsjail (effective)")
     await _start_mcp_lifespan_if_needed()
     threading.Thread(target=_sync_kb_background, daemon=True).start()
+    if settings.agent_runtime_enabled:
+        from app.services.agent_runtime_reconciler import start_agent_runtime_reconciler
+
+        app.state.agent_runtime_reconciler_task = start_agent_runtime_reconciler()
     app.state.startup_complete = True
 
 
 @app.on_event("shutdown")
 async def shutdown() -> None:
     app.state.startup_complete = False
+    reconciler_task = getattr(app.state, "agent_runtime_reconciler_task", None)
+    if reconciler_task is not None:
+        reconciler_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await reconciler_task
+        app.state.agent_runtime_reconciler_task = None
     from app.services.general_task_service import _EXECUTOR
     from app.services.skill_eval_service import _EVAL_EXECUTOR
     await _stop_mcp_lifespan_if_needed()
@@ -409,6 +427,7 @@ app.include_router(offline_delivery_status_router, prefix=settings.api_prefix)
 app.include_router(external_api_readiness_router, prefix=settings.api_prefix)
 app.include_router(runtime_diagnostics_router, prefix=settings.api_prefix)
 app.include_router(document_distillation_router, prefix=settings.api_prefix)
+app.include_router(internal_agent_runtime_router)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(general_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_runs_router, prefix=settings.api_prefix)

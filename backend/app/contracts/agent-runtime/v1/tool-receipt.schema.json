@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/tool-receipt.schema.json",
+  "title": "ToolReceiptV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "receipt_id", "invocation_id", "tool_name", "args_hash", "status",
+    "replay_policy", "effect_committed", "termination_eligible", "result", "error_code",
+    "error_message_safe", "business_refs", "evidence_refs", "artifact_refs", "created_at"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "receipt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "invocation_id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    "tool_name": { "type": "string", "minLength": 1, "maxLength": 160 },
+    "args_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "status": { "enum": ["succeeded", "failed", "rejected", "cancelled"] },
+    "replay_policy": { "enum": ["safe", "never"] },
+    "effect_committed": { "type": "boolean" },
+    "termination_eligible": { "type": "boolean" },
+    "result": { "type": "object", "additionalProperties": true },
+    "error_code": { "type": ["string", "null"], "maxLength": 160 },
+    "error_message_safe": { "type": ["string", "null"], "maxLength": 2048 },
+    "business_refs": { "$ref": "#/$defs/refs" },
+    "evidence_refs": { "$ref": "#/$defs/refs" },
+    "artifact_refs": { "$ref": "#/$defs/refs" },
+    "created_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" }
+  },
+  "$defs": {
+    "refs": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 256 } }
+  }
+}

@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/model-gateway-request.schema.json",
+  "title": "ModelGatewayRequestV1",
+  "type": "object",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "task_name": { "const": "general_capability_authoring_v1" },
+            "model": {
+              "type": "object",
+              "properties": { "id": { "const": "general_capability_authoring_v1" } }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "task_name": { "const": "default_agent_turn_v1" },
+            "model": {
+              "type": "object",
+              "properties": { "id": { "const": "default_agent_turn_v1" } }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "required": [
+    "schema_version", "logical_call_id", "run_id", "session_id", "attempt_id",
+    "task_name", "model", "context", "options", "grant_id"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "logical_call_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "session_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "attempt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "task_name": { "enum": ["general_capability_authoring_v1", "default_agent_turn_v1"] },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "id", "api"],
+      "properties": {
+        "provider": { "const": "yxdp-python-gateway" },
+        "id": { "enum": ["general_capability_authoring_v1", "default_agent_turn_v1"] },
+        "api": { "const": "yxdp-python-gateway-v1" }
+      }
+    },
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messages"],
+      "properties": {
+        "systemPrompt": { "type": "string", "maxLength": 131072 },
+        "messages": {
+          "type": "array",
+          "maxItems": 512,
+          "items": { "$ref": "#/$defs/message" }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 128,
+          "items": { "$ref": "#/$defs/tool" }
+        }
+      }
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "temperature": { "type": "number", "minimum": 0, "maximum": 2 },
+        "maxTokens": { "type": "integer", "minimum": 1, "maximum": 131072 },
+        "cacheRetention": { "enum": ["none", "short", "long"] },
+        "reasoning": { "enum": ["minimal", "low", "medium", "high", "xhigh", "max"] }
+      }
+    },
+    "grant_id": { "type": "string", "minLength": 1, "maxLength": 128 }
+  },
+  "$defs": {
+    "textContent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "text"],
+      "properties": {
+        "type": { "const": "text" },
+        "text": { "type": "string", "maxLength": 262144 }
+      }
+    },
+    "thinkingContent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "thinking"],
+      "properties": {
+        "type": { "const": "thinking" },
+        "thinking": { "type": "string", "maxLength": 262144 }
+      }
+    },
+    "toolCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "name", "arguments"],
+      "properties": {
+        "type": { "const": "toolCall" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "arguments": { "type": "object" }
+      }
+    },
+    "userMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "content", "timestamp"],
+      "properties": {
+        "role": { "const": "user" },
+        "content": {
+          "oneOf": [
+            { "type": "string", "maxLength": 262144 },
+            { "type": "array", "items": { "$ref": "#/$defs/textContent" }, "maxItems": 256 }
+          ]
+        },
+        "timestamp": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "assistantMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "content", "timestamp"],
+      "properties": {
+        "role": { "const": "assistant" },
+        "content": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/textContent" },
+              { "$ref": "#/$defs/thinkingContent" },
+              { "$ref": "#/$defs/toolCall" }
+            ]
+          }
+        },
+        "timestamp": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "toolResultMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "toolCallId", "toolName", "content", "isError", "timestamp"],
+      "properties": {
+        "role": { "const": "toolResult" },
+        "toolCallId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toolName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "content": { "type": "array", "items": { "$ref": "#/$defs/textContent" }, "maxItems": 256 },
+        "isError": { "type": "boolean" },
+        "timestamp": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "message": {
+      "oneOf": [
+        { "$ref": "#/$defs/userMessage" },
+        { "$ref": "#/$defs/assistantMessage" },
+        { "$ref": "#/$defs/toolResultMessage" }
+      ]
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "parameters"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 4096 },
+        "parameters": { "type": "object" }
+      }
+    }
+  }
+}

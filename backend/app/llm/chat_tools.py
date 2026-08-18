@@ -14,7 +14,7 @@ import logging
 import re
 from typing import Any, Callable, Dict, List, Optional
 
-from app.services.default_agent_chat_service import (
+from app.services.default_agent_substrate_marker import (
     default_agent_substrate_exclusion_sql,
     is_default_agent_runtime_adapter,
 )

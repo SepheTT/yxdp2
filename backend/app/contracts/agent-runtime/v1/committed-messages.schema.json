@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/committed-messages.schema.json",
+  "title": "CommittedMessagesV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "session_id", "cursor_epoch", "items", "next_after_seq", "has_more"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "session_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "cursor_epoch": { "type": "integer", "minimum": 1 },
+    "items": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/item" } },
+    "next_after_seq": { "type": "integer", "minimum": 0 },
+    "has_more": { "type": "boolean" }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry_id", "ref_id", "seq", "parent_id", "timestamp_ms", "kind",
+        "message", "content_hash", "tool_call_ids"
+      ],
+      "properties": {
+        "entry_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ref_id": { "type": "string", "pattern": "^entry:.+", "maxLength": 160 },
+        "seq": { "type": "integer", "minimum": 1 },
+        "parent_id": { "type": ["string", "null"], "maxLength": 128 },
+        "timestamp_ms": { "type": "integer", "minimum": 0 },
+        "kind": { "enum": ["user", "assistant", "tool_call", "tool_result"] },
+        "message": { "type": "object" },
+        "content_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "tool_call_ids": {
+          "type": "array", "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 128 }
+        }
+      }
+    }
+  }
+}

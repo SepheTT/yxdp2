@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { Model } from "@earendil-works/pi-ai";
+
+import {
+  createYxdpPythonGateway,
+  YXDP_GATEWAY_API,
+  YXDP_GATEWAY_PROVIDER,
+  type GatewayAuthorization,
+} from "../providers/yxdp-python-gateway.js";
+
+const modelId = "general_capability_authoring_v1";
+
+const authorization: GatewayAuthorization = {
+  runId: "run-gateway-test",
+  sessionId: "session-gateway-test",
+  attemptId: "attempt-gateway-test",
+  grantId: "grant-gateway-test",
+  grantToken: "grant-token-transport-only",
+};
+const serviceToken = "python-service-token-32-characters-minimum";
+
+function receipt(logicalCallId: string) {
+  return {
+    schema_version: "agent-runtime.v1",
+    logical_call_id: logicalCallId,
+    audit_call_id: "audit-gateway-test",
+    request_hash: "a".repeat(64),
+    provider_id: "provider-qualified",
+    model_id: "model-qualified",
+    model_name: "qualified-model",
+    config_version: 7,
+    task_name: modelId,
+    route_binding_id: "route-gateway-test",
+    route_binding_epoch: 1,
+    retry_index: 0,
+    status: "succeeded",
+    usage: { input_tokens: 11, output_tokens: 4, total_tokens: 15, usage_unavailable: false },
+    elapsed_ms: 12,
+    created_at: "2026-08-15T01:02:03.004000Z",
+  };
+}
+
+function streamResponse(events: readonly object[]): Response {
+  const body = events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+  return new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+}
+
+function requestContext() {
+  return {
+    messages: [{ role: "user" as const, content: "hello", timestamp: 1_723_597_444_123 }],
+  };
+}
+
+test("custom provider exposes one synthetic identity and maps audit receipt to responseId", async () => {
+  let capturedBody: Record<string, unknown> | undefined;
+  let capturedHeaders: Headers | undefined;
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://127.0.0.1:8000",
+    serviceToken,
+    modelId,
+    authorization: () => authorization,
+    fetch: async (_input, init) => {
+      capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      capturedHeaders = new Headers(init?.headers);
+      const logicalCallId = String(capturedBody.logical_call_id);
+      return streamResponse([
+        { schema_version: "agent-runtime.v1", event: "model.delta", logical_call_id: logicalCallId, text: "done" },
+        {
+          schema_version: "agent-runtime.v1",
+          event: "model.terminal",
+          logical_call_id: logicalCallId,
+          stop_reason: "stop",
+          error_code: null,
+          receipt: receipt(logicalCallId),
+        },
+      ]);
+    },
+  });
+  assert.deepEqual(gateway.models.getProviders().map((provider) => provider.id), [YXDP_GATEWAY_PROVIDER]);
+  assert.deepEqual(gateway.models.getModels().map((model) => [model.provider, model.id, model.api]), [
+    [YXDP_GATEWAY_PROVIDER, modelId, YXDP_GATEWAY_API],
+  ]);
+  const message = await gateway.models.completeSimple(gateway.model, requestContext());
+  assert.equal(message.responseId, "audit-gateway-test");
+  assert.equal(message.stopReason, "stop");
+  assert.equal(message.usage.input, 11);
+  assert.equal(message.usage.output, 4);
+  assert.equal(message.content[0]?.type, "text");
+  assert.equal(message.content[0]?.type === "text" ? message.content[0].text : "", "done");
+  assert.equal(capturedHeaders?.get("authorization"), `Bearer ${serviceToken}`);
+  assert.equal(capturedHeaders?.get("x-agent-grant-token"), authorization.grantToken);
+  assert.equal(JSON.stringify(capturedBody).includes(authorization.grantToken), false);
+  assert.equal("provider_base" in (capturedBody ?? {}), false);
+  assert.equal("api_key" in (capturedBody ?? {}), false);
+});
+
+test("deferred handle remains stable until one fetch and cancel use the same request identity", async () => {
+  let mode: "deferred" | "ready" = "deferred";
+  let handleId = "";
+  let fetchCount = 0;
+  let cancelCount = 0;
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://127.0.0.1:8000",
+    serviceToken,
+    modelId,
+    authorization: () => authorization,
+    fetch: async (input, init) => {
+      const url = String(input);
+      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const logicalCallId = String(request.logical_call_id);
+      if (url.endsWith("/cancel")) {
+        cancelCount += 1;
+        return new Response(JSON.stringify({ cancelled: true }), { status: 200 });
+      }
+      if (url.includes("/deferred/")) fetchCount += 1;
+      if (mode === "deferred") {
+        handleId = handleId || "route-stable-handle";
+        return streamResponse([{
+          schema_version: "agent-runtime.v1",
+          event: "model.deferred",
+          logical_call_id: logicalCallId,
+          handle: {
+            kind: "authoring_route_rebind",
+            handle_id: handleId,
+            run_id: authorization.runId,
+            route_change_descriptor: {
+              provider_id: "provider-qualified",
+              model_name: "qualified-model",
+              api_base_fingerprint: "b".repeat(64),
+              qualification_status: "qualified",
+              qualification_checked_at: "2026-08-15T01:02:03.004000Z",
+              expected_new_route_fingerprint: "c".repeat(64),
+            },
+          },
+        }]);
+      }
+      return streamResponse([{
+        schema_version: "agent-runtime.v1",
+        event: "model.terminal",
+        logical_call_id: logicalCallId,
+        stop_reason: "stop",
+        error_code: null,
+        receipt: receipt(logicalCallId),
+      }]);
+    },
+  });
+  const deferred = await gateway.models.completeSimple(gateway.model, requestContext());
+  assert.equal(deferred.stopReason, "deferred");
+  assert.equal(deferred.deferred?.id, handleId);
+  if (deferred.deferred === undefined) throw new Error("expected deferred handle");
+  mode = "ready";
+  const ready = await gateway.models.fetchDeferred(
+    gateway.model as Model<string>,
+    deferred.deferred,
+  );
+  assert.equal(ready.responseId, "audit-gateway-test");
+  assert.equal(fetchCount, 1);
+  await gateway.models.cancelDeferred(gateway.model as Model<string>, deferred.deferred);
+  assert.equal(cancelCount, 1);
+});
+
+test("malformed or unknown Python SSE fails closed without a fabricated audit receipt", async () => {
+  const gateway = createYxdpPythonGateway({
+    baseUrl: "http://127.0.0.1:8000",
+    serviceToken,
+    modelId,
+    authorization: () => authorization,
+    fetch: async () => streamResponse([{
+      schema_version: "agent-runtime.v1",
+      event: "model.unknown",
+      logical_call_id: "not-trusted",
+    }]),
+  });
+  const message = await gateway.models.completeSimple(gateway.model, requestContext());
+  assert.equal(message.stopReason, "error");
+  assert.equal(message.responseId, undefined);
+  assert.match(message.errorMessage ?? "", /gateway_event_invalid/);
+});

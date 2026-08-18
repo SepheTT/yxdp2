@@ -27,6 +27,7 @@ from app.services.llm_registry_service import (
     ProviderResolverNotInitialized,
     ProviderTemporaryKeyCannotDecrypt,
     ResolvedProvider,
+    assert_exact_resolved_provider,
     effective_model_registry_mode,
     infer_source_context,
     old_effective_config,
@@ -505,8 +506,7 @@ class LLMClient:
         that cannot reach its exact strong model must fail closed rather than
         silently produce a weak draft.
         """
-        if resolved is None or resolved.task_name != task_name:
-            raise ProviderNotConfigured("exact_resolved_provider_required")
+        resolved = assert_exact_resolved_provider(task_name, resolved)
         controls = _generation_controls(self.settings, deterministic=deterministic)
         max_tokens = _task_max_tokens(task_name, self.settings.llm_max_tokens)
         payload: Dict[str, Any] = {
@@ -652,8 +652,7 @@ class LLMClient:
         error is returned to the authoring API instead of being replaced with a
         plausible-looking draft.
         """
-        if resolved is None or resolved.task_name != task_name:
-            raise ProviderNotConfigured("exact_resolved_provider_required")
+        resolved = assert_exact_resolved_provider(task_name, resolved)
         system_prompt = load_prompt("system", "base")
         task_prompt = load_prompt("tasks", task_name)
         template_prompt = load_prompt("templates", "json_output")

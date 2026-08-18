@@ -179,6 +179,9 @@ class SandboxDispatchContext:
     # host for knowledge it actually served in *this* run, so a ref or title from
     # another run can never resolve here.
     knowledge_receipt_registry: Any | None = None
+    # Pi async jobs reserve these authorization budgets in the acceptance
+    # transaction.  The shared executor must not spend the same budget twice.
+    pre_reserved_tools: set[str] = field(default_factory=set)
 
     def require_session(self, reason: str) -> Any:
         """Return a live sandbox session, creating it lazily when needed."""

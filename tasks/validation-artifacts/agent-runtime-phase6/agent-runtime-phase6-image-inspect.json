@@ -1,0 +1,71 @@
+[
+    {
+        "Id": "sha256:20a7854ba0ea83503169f4f7f934b0d194d7e004c48635a833308abb09a437fa",
+        "RepoTags": [
+            "medai-agent-runtime:phase6-validation"
+        ],
+        "RepoDigests": [
+            "medai-agent-runtime@sha256:20a7854ba0ea83503169f4f7f934b0d194d7e004c48635a833308abb09a437fa"
+        ],
+        "Comment": "buildkit.dockerfile.v0",
+        "Created": "2026-08-16T15:32:50.324754064+08:00",
+        "Config": {
+            "User": "10001:10001",
+            "ExposedPorts": {
+                "8091/tcp": {}
+            },
+            "Env": [
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "NODE_VERSION=22.19.0",
+                "YARN_VERSION=1.22.22",
+                "NODE_ENV=production",
+                "HOME=/home/agent-runtime"
+            ],
+            "Entrypoint": [
+                "docker-entrypoint.sh"
+            ],
+            "Cmd": [
+                "node",
+                "dist/server.js"
+            ],
+            "WorkingDir": "/app/agent-runtime",
+            "ArgsEscaped": true
+        },
+        "Architecture": "arm64",
+        "Os": "linux",
+        "Size": 90062128,
+        "RootFS": {
+            "Type": "layers",
+            "Layers": [
+                "sha256:07d4c428e5bd1876bbc1c2412d105f749f49898b64c684185c5123c73c8e9e7e",
+                "sha256:f8533164f19d6b4cb7e42281965426fb788c4e0299da2978555d466a3ed7b25a",
+                "sha256:b314ee512c6b6135a5e5ea504a7b4936e59243c2cc01619086623c509c3b6a98",
+                "sha256:8ffdddd30b5e2728c989dd7e2df0b54465dc93d9eda0ea90ca493b782d17833b",
+                "sha256:c3fef7151a48ea441ab7ba045df5a817a6cda16441d0632e7200822d0229fc10",
+                "sha256:d81fa19de15a7eb116102db4e7e1b0f60c5691c3d4812b2f22fcef4022b67398",
+                "sha256:630429cc76b8d724d7e102f5d2b60c299d25817d7002f8a01c0e36355d48c7bc",
+                "sha256:b4eeabd8902b0fc39a8b51b23658168eea80d87948e44fa13cf6e7dae27c2aae",
+                "sha256:0c39ae2f93998f68f9eb824aa85265857cf43eebb9f827a74f653af0e50803b2",
+                "sha256:0c4a821571b4a948b1b712c0376d62e02bc10bf9d71ab7fc666806ee80f16d30",
+                "sha256:1c024f242c2dcb64de5a7ec452a375f1643880cb3249cea4dc13887d22087c7f",
+                "sha256:fa91b531816d712e88498dc9a595a53bc13de7a6c709913e4705c6079625cdd9"
+            ]
+        },
+        "Metadata": {
+            "LastTagTime": "2026-08-16T07:32:50.412462918Z"
+        },
+        "Descriptor": {
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "digest": "sha256:20a7854ba0ea83503169f4f7f934b0d194d7e004c48635a833308abb09a437fa",
+            "size": 856
+        },
+        "Identity": {
+            "Build": [
+                {
+                    "Ref": "fz2ds0l6894yq1zjvuzkajph0",
+                    "CreatedAt": "2026-08-16T15:32:50.440842097+08:00"
+                }
+            ]
+        }
+    }
+]

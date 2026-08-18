@@ -618,6 +618,53 @@ class HostReceiptRegistry:
         self._identity_index[identity] = source_ref
         return receipt
 
+    def restore_public(self, payload: Mapping[str, Any]) -> SourceReceipt:
+        """Restore one host-owned durable receipt without trusting model fields."""
+
+        expected = frozenset(SourceReceipt(
+            source_ref="x", registry_id="x", document_id="x", document_name="x",
+            locator_kind=LOCATOR_KIND_CHUNK, usage=USAGE_CITATION,
+            runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME, chunk_id="x",
+        ).to_public())
+        if set(payload) != expected:
+            raise ValueError("host_receipt_restore_shape_invalid")
+        source_ref = _text(payload.get("source_ref"), max_chars=120)
+        if not re.fullmatch(r"src[1-9][0-9]*-[A-Za-z0-9]{1,32}", source_ref):
+            raise ValueError("host_receipt_restore_ref_invalid")
+        probe = HostReceiptRegistry(request_id="restore-validation", scope=self.scope, run_id=self.run_id)
+        normalized = probe.mint(
+            document_id=str(payload.get("document_id") or ""),
+            document_name=str(payload.get("document_name") or ""),
+            usage=str(payload.get("usage") or ""),
+            runtime_owner=str(payload.get("runtime_owner") or ""),
+            locator_kind=str(payload.get("locator_kind") or ""),
+            chunk_id=payload.get("chunk_id"), page_no=payload.get("page_no"),
+            excerpt=payload.get("excerpt"), origin_run_id=payload.get("origin_run_id"),
+        )
+        identity = (
+            normalized.document_id, normalized.locator_kind,
+            normalized.chunk_id, normalized.page_no,
+        )
+        existing_ref = self._identity_index.get(identity)
+        if existing_ref is not None:
+            existing = self._receipts[existing_ref]
+            if existing.to_public() != dict(payload):
+                raise ValueError("host_receipt_restore_identity_conflict")
+            return existing
+        if source_ref in self._receipts:
+            raise ValueError("host_receipt_restore_ref_conflict")
+        receipt = SourceReceipt(
+            source_ref=source_ref, registry_id=self.registry_id,
+            document_id=normalized.document_id, document_name=normalized.document_name,
+            locator_kind=normalized.locator_kind, usage=normalized.usage,
+            runtime_owner=normalized.runtime_owner, chunk_id=normalized.chunk_id,
+            page_no=normalized.page_no, excerpt=normalized.excerpt,
+            origin_run_id=normalized.origin_run_id,
+        )
+        self._receipts[source_ref] = receipt
+        self._identity_index[identity] = source_ref
+        return receipt
+
     def _next_source_ref(self) -> str:
         return f"{_SOURCE_REF_PREFIX}{len(self._receipts) + 1}{_SOURCE_REF_SEP}{self.registry_token}"
 

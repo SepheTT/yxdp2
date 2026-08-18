@@ -1,0 +1,139 @@
+{
+  "phase": "Phase 0",
+  "date": "2026-08-14",
+  "status": "PHASE0_COMPLETE",
+  "authorization_boundary": {
+    "implemented": "Phase 0 only",
+    "not_started": [
+      "Phase 0A Harness feasibility spike",
+      "product routes",
+      "database migrations",
+      "external fork or package publication",
+      "push, PR, release, deploy",
+      "legacy runtime deletion or product switching"
+    ]
+  },
+  "git": {
+    "yxdp2": {
+      "worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-pi-agent-runtime",
+      "branch": "codex/pi-agent-runtime-v1",
+      "base": "4eef8b963dc15a53b8d59b024b1b0b7cf326d793",
+      "implementation_base_equals_main_equals_origin_main": true,
+      "origin_main_left_right_after_closeout_commit": "0 1",
+      "working_tree": "clean after the authorized local Phase 0 closeout commit"
+    },
+    "pi": {
+      "worktree": "/Users/ryan/Documents/dev/vscodeprjs/pi-yxdp2",
+      "branch": "codex/yxdp2-agent-runtime-v1",
+      "upstream_commit": "9d2ec7ffabe927bfad2214c1cee25b6632a78dcf",
+      "source_commit": "a81ff19c53a1e2f566c7a239c37f3dcf6b59336e",
+      "baseline_tag": "yxdp2-base-0.84.1-9d2ec7f",
+      "fetch_remote": "https://github.com/earendil-works/pi.git",
+      "push_url": "DISABLED",
+      "working_tree": "clean at the authorized local Phase 0 fork commit"
+    },
+    "original_dirty_worktree_touched": false
+  },
+  "toolchain": {
+    "node": "22.19.0",
+    "npm": "10.9.3",
+    "node_distribution_sha256": "c59006db713c770d6ec63ae16cb3edc11f49ee093b5c415d667bb4f436c6526d",
+    "python": "3.11",
+    "jsonschema": "4.25.1",
+    "rfc8785": "0.1.4"
+  },
+  "contracts": {
+    "schema_count": 10,
+    "golden_schema_cases": 24,
+    "canonical_cases": 3,
+    "hash_preimage_domains": 4,
+    "business_hash_cases": 4,
+    "uuidv5_cases": 1,
+    "python_result": "pass",
+    "node_result": "pass"
+  },
+  "runtime_skeleton": {
+    "loopback_only": true,
+    "disabled_by_default": true,
+    "health_disabled": 200,
+    "ready_disabled": 503,
+    "ready_enabled": 200,
+    "forbidden_environment_key_presence_fail_closed": true,
+    "forbidden_synthetic_model_identity_scope": "any identity containing minimax",
+    "product_or_harness_routes": 0
+  },
+  "pi_fork": {
+    "version": "0.84.1-yxdp.1",
+    "direct_provider_removed": true,
+    "generated_direct_catalog_removed": true,
+    "prohibited_catalog_filter": "all aggregated catalogs",
+    "final_generated_model_count": 1253,
+    "together_deepseek_r1_reasoning_only_rule_preserved": true,
+    "root_check": "pass",
+    "root_build_offline": "pass",
+    "focused_ai_tests": {
+      "files": 13,
+      "passed_files": 4,
+      "credential_gated_files": 9,
+      "passed_assertions": 99,
+      "credential_gated_assertions": 603
+    },
+    "coding_model_resolver_tests": 47,
+    "source_and_generated_marker_scan": "pass"
+  },
+  "packages": [
+    {
+      "name": "@earendil-works/pi-agent-core",
+      "version": "0.84.1-yxdp.1",
+      "dry_run_file_count": 202,
+      "sha256": "972d7a38eb77055d86244cb880c6bdcb9b054d592763ffd88295b6c504cb9822",
+      "unpacked_full_file_scan": "pass"
+    },
+    {
+      "name": "@earendil-works/pi-ai",
+      "version": "0.84.1-yxdp.1",
+      "dry_run_file_count": 724,
+      "sha256": "f55f576b643e85f72e267fa9a6ff9967fe096b5b84479c1dc1113757986da7c8",
+      "unpacked_full_file_scan": "pass"
+    },
+    {
+      "name": "@earendil-works/pi-telemetry",
+      "version": "0.84.1-yxdp.1",
+      "dry_run_file_count": 26,
+      "sha256": "27956faecadf3c0144d096707dc13343a3a45036db3ec557d69f800ce97d64bb",
+      "unpacked_full_file_scan": "pass"
+    }
+  ],
+  "supply_chain": {
+    "cyclonedx_spec": "1.5",
+    "component_count": 94,
+    "components_missing_license": 0,
+    "portable_distribution_references": true,
+    "tarball_dry_run_sha256_sbom_sha512_consistency": "pass",
+    "package_namespace": "@earendil-works with exact 0.84.1-yxdp.N fork versions",
+    "offline_repository_strategy": "repository-owned Pi tarballs plus release-generated content-addressable npm cache; no registry service",
+    "clean_offline_install": {
+      "result": "pass",
+      "installed_packages": 102,
+      "cache_files": 205
+    },
+    "delivered_dependency_closure_npm_audit": {
+      "critical": 0,
+      "high": 0,
+      "moderate": 0,
+      "low": 0
+    },
+    "root_development_tree_npm_audit": {
+      "high": 1,
+      "finding": "nanoid 3.3.17 custom generator can loop indefinitely for size zero",
+      "reachability": "dev-only through postcss, vite, and vitest; absent from the three-package delivered SBOM",
+      "phase0_disposition": "recorded follow-up, not a delivered runtime blocker"
+    }
+  },
+  "known_gates_before_phase0a": [
+    "Phase 0A remains separately unauthorized; Phase 0 completion does not authorize Harness or product integration work.",
+    "The nine live-provider test files require external credentials and were not executed against real providers; their static compilation and credential-free assertions passed."
+  ],
+  "migrations": [],
+  "product_state_changed": false
+}

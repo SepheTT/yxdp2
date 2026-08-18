@@ -29,6 +29,8 @@ die() { printf '[deploy][error] %s\n' "$*" >&2; exit 1; }
 
 # shellcheck source=lib/ocr-backend-env.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/ocr-backend-env.sh"
+# shellcheck source=lib/agent-runtime-production.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/agent-runtime-production.sh"
 
 cleanup() {
   if [[ -n "${EXTRACT_DIR:-}" && -d "${EXTRACT_DIR:-}" ]]; then
@@ -97,6 +99,7 @@ load_env() {
   # IMAGE_TAG 从 RELEASE.json 自动设置，不依赖 .env.production
   export IMAGE_TAG="${IMAGE_TAG:-latest}"
   export IMAGE_PULL_POLICY=never
+  configure_agent_runtime_compose_profile
 
   # Storage 2A: 用户数据由具名卷 storage_data 承载，绑定到主机
   # STORAGE_HOST_PATH（默认 /var/yxdp2/storage）。这避免了
@@ -195,6 +198,10 @@ PY
 
   validate_ocr_adapter_env
   validate_reranker_env
+  local agent_runtime_env_status=0
+  validate_agent_runtime_production_env || agent_runtime_env_status=$?
+  [[ "$agent_runtime_env_status" == "0" ]] \
+    || die "Agent Runtime 生产配置校验失败（code=$agent_runtime_env_status）"
 }
 
 validate_ocr_adapter_env() {
@@ -335,6 +342,9 @@ load_images() {
 
 service_enabled() {
   case "$1" in
+    agent-runtime)
+      agent_runtime_enabled
+      ;;
     scheduler|scheduled-worker)
       env_true "${FEATURE_SCHEDULER:-false}"
       ;;
@@ -366,6 +376,9 @@ runtime_services() {
 
 application_layer_services() {
   local services=(ocr-adapter backend frontend worker kb-worker external-worker nginx)
+  if agent_runtime_enabled; then
+    services+=(agent-runtime)
+  fi
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -380,6 +393,9 @@ application_layer_services() {
 
 expected_services() {
   local services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)
+  if agent_runtime_enabled; then
+    services+=(agent-runtime)
+  fi
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -401,6 +417,7 @@ image_ref_for_service() {
     qdrant) printf 'qdrant/qdrant:v1.11.0\n' ;;
     ocr-adapter) printf 'medai-ocr-adapter:%s\n' "$tag" ;;
     backend) printf 'medai-backend:%s\n' "$tag" ;;
+    agent-runtime) printf 'medai-agent-runtime:%s\n' "$tag" ;;
     frontend) printf 'medai-frontend:%s\n' "$tag" ;;
     worker) printf 'medai-worker:%s\n' "$tag" ;;
     kb-worker) printf 'medai-kb-worker:%s\n' "$tag" ;;
@@ -497,7 +514,7 @@ assert_service_ready() {
   state="$(service_state "$service")"
   log "服务 $service => $state"
   case "$service" in
-    postgres|redis|qdrant|ocr-adapter|backend|hmac-proxy)
+    postgres|redis|qdrant|ocr-adapter|backend|agent-runtime|hmac-proxy)
       [[ "$state" == "healthy" ]] || die "服务 $service 未就绪，期望 healthy，实际为 $state"
       ;;
     frontend|worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
@@ -549,7 +566,7 @@ check_ocr_adapter_ready() {
 
 stop_optional_services_if_disabled() {
   local service
-  for service in scheduler scheduled-worker hmac-proxy nanobot sandbox-build-worker; do
+  for service in agent-runtime scheduler scheduled-worker hmac-proxy nanobot sandbox-build-worker; do
     if ! service_enabled "$service"; then
       compose stop "$service" >/dev/null 2>&1 || true
     fi
@@ -588,6 +605,16 @@ start_stack() {
   wait_for_service_state backend 180
   wait_for_backend_http 180
 
+  if agent_runtime_enabled; then
+    log "幂等 bootstrap Agent Runtime DB role/schema"
+    agent_runtime_bootstrap_schema
+    log "在 backend healthy 后重建 Agent Runtime"
+    compose up -d --force-recreate agent-runtime
+    wait_for_service_state agent-runtime 180
+    verify_agent_runtime_container_contract || die "Agent Runtime 容器 env/secret 契约验证失败"
+    verify_agent_runtime_topology || die "Agent Runtime shared-netns/readiness 验证失败"
+  fi
+
   while IFS= read -r service; do
     [[ -n "$service" ]] || continue
     services+=("$service")
@@ -614,6 +641,11 @@ run_acceptance_gates() {
 
   log "执行自动验收: 服务状态"
   verify_expected_services_ready
+
+  if agent_runtime_enabled; then
+    verify_agent_runtime_container_contract || die "Agent Runtime 容器 env/secret 契约验证失败"
+    verify_agent_runtime_topology || die "Agent Runtime shared-netns/readiness 验证失败"
+  fi
 
   check_ocr_adapter_ready
 
@@ -806,7 +838,7 @@ PY
 print_container_states() {
   local service container_id status
   printf 'containers:\n'
-  for service in postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker hmac-proxy nanobot nginx; do
+  for service in postgres redis qdrant ocr-adapter backend agent-runtime frontend worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker hmac-proxy nanobot nginx; do
     container_id="$(compose ps -q "$service" 2>/dev/null || true)"
     if [[ -z "$container_id" ]]; then
       printf '  %-24s %s\n' "$service" "not_created"

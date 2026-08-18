@@ -42,6 +42,7 @@ BUILD_FRONTEND=false
 BUILD_OCR=false
 BUILD_HMAC=false
 BUILD_NANOBOT=false
+BUILD_AGENT_RUNTIME=false
 RESTART_ALL=false
 RESTART_NGINX=false
 
@@ -53,6 +54,8 @@ die() { printf '[fast-deploy][error] %s\n' "$*" >&2; exit 1; }
 
 # shellcheck source=lib/ocr-backend-env.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/ocr-backend-env.sh"
+# shellcheck source=lib/agent-runtime-production.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/agent-runtime-production.sh"
 
 usage() {
   cat <<'EOF'
@@ -140,6 +143,7 @@ SOURCE_DIR="$(cd "$SOURCE_DIR" && pwd)"
 DEPLOY_DIR="$(cd "$DEPLOY_DIR" && pwd)"
 COMPOSE_FILE="$DEPLOY_DIR/docker-compose.prod.yml"
 ENV_FILE="$DEPLOY_DIR/.env.production"
+ROOT_DIR="$DEPLOY_DIR"
 
 require_command() {
   command -v "$1" >/dev/null 2>&1 || die "missing required command: $1"
@@ -237,6 +241,11 @@ load_env() {
   # shellcheck disable=SC1090
   source "$ENV_FILE"
   set +a
+  configure_agent_runtime_compose_profile
+  local agent_runtime_env_status=0
+  validate_agent_runtime_production_env || agent_runtime_env_status=$?
+  [[ "$agent_runtime_env_status" == "0" ]] \
+    || die "Agent Runtime production environment is invalid (code=$agent_runtime_env_status)"
 }
 
 validate_ocr_backend_env() {
@@ -372,6 +381,11 @@ add_restart_service() {
 
 service_enabled() {
   case "$1" in
+    agent-runtime)
+      if agent_runtime_enabled; then
+        return 0
+      fi
+      return 1 ;;
     scheduler|scheduled-worker)
       env_true "${FEATURE_SCHEDULER:-false}" ;;
     hmac-proxy|nanobot)
@@ -385,6 +399,7 @@ service_enabled() {
 
 add_backend_restart_set() {
   add_restart_service backend
+  service_enabled agent-runtime && add_restart_service agent-runtime
   add_restart_service worker
   add_restart_service kb-worker
   add_restart_service external-worker
@@ -405,6 +420,7 @@ add_worker_restart_set() {
 add_all_application_services() {
   add_restart_service ocr-adapter
   add_restart_service backend
+  service_enabled agent-runtime && add_restart_service agent-runtime
   add_restart_service frontend
   add_restart_service worker
   add_restart_service kb-worker
@@ -451,6 +467,7 @@ derive_work_from_scope() {
     infra)
       BUILD_HMAC=true
       BUILD_NANOBOT=true
+      BUILD_AGENT_RUNTIME=true
       RESTART_NGINX=true
       service_enabled hmac-proxy && add_restart_service hmac-proxy
       service_enabled nanobot && add_restart_service nanobot
@@ -476,10 +493,19 @@ derive_work_from_scope() {
     esac
 
     case "$file" in
+      backend/app/contracts/agent-runtime/*)
+        BUILD_BACKEND=true
+        BUILD_WORKER=true
+        BUILD_AGENT_RUNTIME=true
+        add_backend_restart_set
+        service_enabled agent-runtime && add_restart_service agent-runtime ;;
       backend/*)
         BUILD_BACKEND=true
         BUILD_WORKER=true
         add_backend_restart_set ;;
+      agent-runtime/*|third_party/pi/*)
+        BUILD_AGENT_RUNTIME=true
+        service_enabled agent-runtime && add_restart_service agent-runtime ;;
       frontend/*)
         BUILD_FRONTEND=true
         add_restart_service frontend
@@ -616,6 +642,16 @@ build_optional_infra() {
   fi
 }
 
+build_agent_runtime() {
+  [[ "$BUILD_AGENT_RUNTIME" == "true" ]] || return 0
+  log "building and validating medai-agent-runtime:$SHA_SHORT without network"
+  NPM_CACHE_DIR="${NPM_CACHE_DIR:-$HOME/.npm}" \
+    AGENT_RUNTIME_VALIDATION_REPORT_DIR="$DEPLOY_DIR/validation-artifacts/agent-runtime-phase6" \
+    "$SOURCE_DIR/scripts/validate_agent_runtime_offline_delivery.sh" \
+      --image-tag "medai-agent-runtime:$SHA_SHORT"
+  tag_latest medai-agent-runtime
+}
+
 ensure_image_tag() {
   local image="$1"
   local fallback_image="${2:-}"
@@ -669,6 +705,10 @@ ensure_target_image_tags() {
     docker tag "medai-backend:$SHA_SHORT" "$alias:$SHA_SHORT"
     tag_latest "$alias"
   done
+
+  if service_enabled agent-runtime; then
+    ensure_image_tag medai-agent-runtime "" required "$previous_tag"
+  fi
 
   if service_enabled hmac-proxy; then
     ensure_image_tag medai-hmac-proxy "" required "$previous_tag"
@@ -932,7 +972,7 @@ restart_services() {
   wait_for_service qdrant 180
 
   local service
-  for service in ocr-adapter backend worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker frontend hmac-proxy nanobot nginx; do
+  for service in ocr-adapter backend agent-runtime worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker frontend hmac-proxy nanobot nginx; do
     local should=false
     local candidate
     for candidate in "${RESTART_SERVICES[@]}"; do
@@ -944,8 +984,15 @@ restart_services() {
       continue
     fi
     log "recreating $service"
+    if [[ "$service" == "agent-runtime" ]]; then
+      agent_runtime_bootstrap_schema
+    fi
     compose up -d --force-recreate "$service"
     wait_for_service "$service" 180
+    if [[ "$service" == "agent-runtime" ]]; then
+      verify_agent_runtime_container_contract || die "Agent Runtime container contract failed"
+      verify_agent_runtime_topology || die "Agent Runtime shared-netns/readiness failed"
+    fi
   done
 }
 
@@ -965,7 +1012,7 @@ run_checks() {
 
 print_plan() {
   log "plan:"
-  log "  build skill-runtime=$BUILD_SKILL_RUNTIME backend=$BUILD_BACKEND worker=$BUILD_WORKER frontend=$BUILD_FRONTEND ocr=$BUILD_OCR hmac=$BUILD_HMAC nanobot=$BUILD_NANOBOT"
+  log "  build skill-runtime=$BUILD_SKILL_RUNTIME backend=$BUILD_BACKEND worker=$BUILD_WORKER frontend=$BUILD_FRONTEND ocr=$BUILD_OCR hmac=$BUILD_HMAC nanobot=$BUILD_NANOBOT agent-runtime=$BUILD_AGENT_RUNTIME"
   log "  data migrate-db=$RUN_MIGRATIONS seed-package=${SEED_PACKAGE_PATH:-<none>} seed-force=$SEED_FORCE sync-bundles=${SYNC_BUNDLES_PATH:-<none>} reindex-kb=$RUN_REINDEX_KB reindex-all=$REINDEX_KB_ALL"
   if ((${#RESTART_SERVICES[@]} > 0)); then
     log "  restart services=${RESTART_SERVICES[*]}"
@@ -985,6 +1032,7 @@ no_work_needed() {
   [[ "$BUILD_OCR" == "false" ]] || return 1
   [[ "$BUILD_HMAC" == "false" ]] || return 1
   [[ "$BUILD_NANOBOT" == "false" ]] || return 1
+  [[ "$BUILD_AGENT_RUNTIME" == "false" ]] || return 1
   ((${#RESTART_SERVICES[@]} == 0))
 }
 
@@ -1009,6 +1057,7 @@ main() {
   build_frontend
   build_ocr
   build_optional_infra
+  build_agent_runtime
   ensure_target_image_tags
 
   copy_deploy_files

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/run-skill-result.schema.json",
+  "title": "RunSkillResultV1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "child_run_id", "status", "grounded_fact_sets", "grounded_fact_sets_complete",
+    "grounded_fact_sets_hash"
+  ],
+  "properties": {
+    "child_run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "status": { "const": "success" },
+    "grounded_fact_sets": { "type": "array", "maxItems": 4096, "items": { "type": "object" } },
+    "grounded_fact_sets_complete": { "type": "boolean" },
+    "grounded_fact_sets_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

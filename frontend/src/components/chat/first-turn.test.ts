@@ -47,6 +47,7 @@ assert.equal(parsePendingFirstTurn(JSON.stringify({ submissionId: "x" })), null)
 
 assert.deepEqual(pendingFirstTurnRequestBody(pending), {
   content: "请分析附件",
+  client_message_id: "submission-1",
   requested_skill_id: "skill-1",
   file_ids: ["upload-1"],
   referenced_file_ids: ["reference-1"],

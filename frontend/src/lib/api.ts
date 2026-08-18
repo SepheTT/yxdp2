@@ -7706,7 +7706,6 @@ export type FeatureFlags = {
   chat: boolean;
   chat_artifacts: boolean;
   default_agent_chat: boolean;
-  default_agent_preflight: boolean;
   mcp: boolean;
   skill_studio: boolean;
   studio_max_files: number;
@@ -7737,7 +7736,6 @@ const DEFAULT_FLAGS: FeatureFlags = {
   chat: AUDITED_FLAG_DEFAULTS.chat as boolean,
   chat_artifacts: AUDITED_FLAG_DEFAULTS.chat_artifacts as boolean,
   default_agent_chat: AUDITED_FLAG_DEFAULTS.default_agent_chat as boolean,
-  default_agent_preflight: AUDITED_FLAG_DEFAULTS.default_agent_preflight as boolean,
   mcp: AUDITED_FLAG_DEFAULTS.mcp as boolean,
   skill_studio: AUDITED_FLAG_DEFAULTS.skill_studio as boolean,
   studio_max_files: 8,
@@ -7923,6 +7921,9 @@ export type ChatSession = {
   default_skill_name?: string | null;
   default_skill_status?: "active" | "unavailable" | null;
   document_context_json?: string | null;
+  runtime_kind?: "legacy" | "pi_v1";
+  runtime_lifecycle_state?: "open" | "resetting" | "deleting" | "lifecycle_failed";
+  runtime_assigned_at?: string | null;
 };
 
 export type ApiChatMessage = {
@@ -7980,6 +7981,7 @@ export type ChatSessionDetail = ChatSession & {
 /** Body for POST /chat/sessions/:id/messages */
 export type SendChatMessageBody = {
   content: string;
+  client_message_id?: string;
   requested_skill_id?: string;
   /**
    * Exact published version the 「在对话中使用」 handoff opened with. Only honoured
@@ -8243,23 +8245,81 @@ export type ChatModel = {
   default: boolean;
 };
 
-export async function listChatModels(): Promise<ChatModel[]> {
-  const resp = await fetch(`${API_BASE}/chat/models`, {
+export type ChatModelCatalog = {
+  runtime_kind: "legacy" | "pi_v1";
+  selection_locked: boolean;
+  models: ChatModel[];
+};
+
+const CHAT_RUNTIME_ERROR_MESSAGES: Record<string, string> = {
+  agent_default_runtime_not_ready: "Agent Runtime 尚未就绪",
+  agent_default_chat_disabled: "普通 Agent 对话当前已停用",
+  agent_default_session_provision_failed: "Agent Runtime 暂时无法创建会话",
+  legacy_default_agent_removed: "这是本地旧测试会话，现为只读；历史内容仍可查看和管理",
+  chat_session_runtime_unsupported: "会话运行状态冲突，已阻止发送",
+  notification_session_user_send_forbidden: "定时任务通知会话不接受手动消息",
+};
+
+export function chatRuntimeErrorMessage(error: unknown, fallback = "Agent Runtime 暂不可用"): string {
+  const values = error instanceof ApiRequestError
+    ? [error.error_code, error.detail, error.message]
+    : [error instanceof Error ? error.message : String(error ?? "")];
+  const text = values.filter(Boolean).join(" ");
+  for (const [code, message] of Object.entries(CHAT_RUNTIME_ERROR_MESSAGES)) {
+    if (text.includes(code)) return message;
+  }
+  return text.trim() || fallback;
+}
+
+export function isResidualLegacyOrdinarySession(session: Pick<
+  ChatSession,
+  "runtime_kind" | "session_type" | "pinned_skill_id" | "document_context_json"
+>): boolean {
+  return session.runtime_kind === "legacy"
+    && (session.session_type == null || session.session_type === "chat")
+    && !session.pinned_skill_id
+    && !session.document_context_json;
+}
+
+export async function listChatModels(options?: { sessionId?: string }): Promise<ChatModelCatalog> {
+  const query = options?.sessionId
+    ? `?session_id=${encodeURIComponent(options.sessionId)}`
+    : "";
+  const resp = await fetch(`${API_BASE}/chat/models${query}`, {
     headers: userHeaders(),
   });
-  if (!resp.ok) return [];
+  if (!resp.ok) throw await buildApiError(resp);
   return resp.json();
+}
+
+export type ChatLifecycleOperation = {
+  operation_id: string;
+  action: "reset" | "delete";
+  state: string;
+  status_url: string;
+  error_code?: string | null;
+};
+
+function newIdempotencyKey(): string {
+  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `chat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 export async function clearChatMessages(
   sessionId: string,
-  afterSeq?: number
-): Promise<void> {
+  afterSeq?: number,
+  idempotencyKey = newIdempotencyKey(),
+): Promise<ChatLifecycleOperation | null> {
   const url = afterSeq != null
     ? `${API_BASE}/chat/sessions/${sessionId}/messages?after_seq=${afterSeq}`
     : `${API_BASE}/chat/sessions/${sessionId}/messages`;
-  const resp = await fetch(url, { method: "DELETE", headers: userHeaders() });
+  const resp = await fetch(url, {
+    method: "DELETE",
+    headers: { ...userHeaders(), "Idempotency-Key": idempotencyKey },
+  });
   if (!resp.ok) throw new Error("Failed to clear messages");
+  return resp.status === 202 ? resp.json() : null;
 }
 
 export async function updateChatSession(
@@ -8275,21 +8335,43 @@ export async function updateChatSession(
   return resp.json();
 }
 
-export async function deleteChatSession(sessionId: string): Promise<void> {
+export async function deleteChatSession(
+  sessionId: string,
+  idempotencyKey = newIdempotencyKey(),
+): Promise<ChatLifecycleOperation | null> {
   const resp = await fetch(`${API_BASE}/chat/sessions/${sessionId}`, {
     method: "DELETE",
-    headers: userHeaders(),
+    headers: { ...userHeaders(), "Idempotency-Key": idempotencyKey },
   });
   if (!resp.ok) throw new Error("Failed to delete session");
+  return resp.status === 202 ? resp.json() : null;
 }
 
-export async function clearChatSessions(): Promise<{ deleted_count: number }> {
+export type ChatBulkDeleteResponse = {
+  accepted_count: number;
+  deleted_count: number;
+  pending_count: number;
+  operations: Array<{ session_id: string; operation_id: string }>;
+};
+
+export async function clearChatSessions(
+  idempotencyKey = newIdempotencyKey(),
+): Promise<ChatBulkDeleteResponse> {
   const resp = await fetch(`${API_BASE}/chat/sessions`, {
     method: "DELETE",
-    headers: userHeaders(),
+    headers: { ...userHeaders(), "Idempotency-Key": idempotencyKey },
   });
   if (!resp.ok) throw new Error("Failed to clear sessions");
   return resp.json();
+}
+
+export async function getChatLifecycleOperation(
+  sessionId: string,
+  operationId: string,
+): Promise<ChatLifecycleOperation> {
+  return requestJson(`/chat/sessions/${encodeURIComponent(sessionId)}/lifecycle-operations/${encodeURIComponent(operationId)}`, {
+    headers: userHeaders(),
+  });
 }
 
 /** Adapter: backend ApiChatMessage → AI SDK v4 Message (createdAt string → Date) */

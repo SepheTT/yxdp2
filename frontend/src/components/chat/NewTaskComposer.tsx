@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   createChatSession,
+  chatRuntimeErrorMessage,
   getChatFileParseStatus,
   listChatModels,
   listSkills,
@@ -70,6 +71,7 @@ export function NewTaskComposer() {
   const [handoffError, setHandoffError] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [models, setModels] = useState<ChatModel[]>([]);
+  const [runtimeUnavailable, setRuntimeUnavailable] = useState<string | null>(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [selectedModelId, setSelectedModelId] = useState("");
   const [requestedSkillId, setRequestedSkillId] = useState<string | undefined>(handoffSkillId);
@@ -85,10 +87,14 @@ export function NewTaskComposer() {
   useEffect(() => {
     let cancelled = false;
     void Promise.all([
-      listChatModels(),
+      listChatModels()
+        .then((catalog) => ({ catalog, error: null as string | null }))
+        .catch((error) => ({ catalog: null, error: chatRuntimeErrorMessage(error) })),
       listSkills({ active_published: true }).catch(() => [] as SkillItem[]),
-    ]).then(([modelList, skillList]) => {
+    ]).then(([modelResult, skillList]) => {
       if (cancelled) return;
+      setRuntimeUnavailable(modelResult.error);
+      const modelList = modelResult.catalog?.models ?? [];
       setModels(modelList);
       setSelectedModelId(
         modelList.find((model) => model.default)?.id || modelList[0]?.id || "",
@@ -114,6 +120,7 @@ export function NewTaskComposer() {
   );
   const readyFiles = attachedFiles.filter((file) => file.fileId && !file.error);
   const canSubmit = phase === "idle"
+    && !runtimeUnavailable
     && !hasUploadingFiles
     && !hasParsingFiles
     && !hasMissingReference
@@ -310,6 +317,11 @@ export function NewTaskComposer() {
             <p className="mx-auto mt-2 max-w-xl text-sm leading-7 text-muted-foreground">
               输入你要完成的事情，或先添加文件和参考资料。发送后任务才会出现在左侧列表。
             </p>
+            {runtimeUnavailable ? (
+              <div className="mx-auto mt-4 max-w-md rounded-xl border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
+                {runtimeUnavailable}。当前不会创建旧运行模式的会话。
+              </div>
+            ) : null}
             {phase !== "idle" ? (
               <div className="mx-auto mt-5 flex max-w-md items-center justify-center gap-2 rounded-xl border border-faint bg-surface px-4 py-3 text-sm text-muted-foreground">
                 {phase === "creating" || phase === "navigating" ? (

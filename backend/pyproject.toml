@@ -50,6 +50,8 @@ dependencies = [
   "huggingface-hub>=0.23.0",
   "firecrawl-anydoc==0.1.8",
   "langextract==1.6.0",
+  "jsonschema==4.25.1",
+  "rfc8785==0.1.4",
 ]
 
 [project.optional-dependencies]
@@ -82,4 +84,10 @@ app = [
   "qc_rules/catalog/*.yaml",
   "skills_runtime/prescription_review_engine/data/*.yaml",
   "services/tool_runtime/assets/*.py",
+  "contracts/agent-runtime/v1/*.json",
+  "contracts/agent-runtime/v1/*.md",
+  "contracts/agent-runtime/v1/*.py",
+  "contracts/agent-runtime/v1/golden/*.json",
+  "contracts/agent-runtime/v1/default-agent-assets/*.md",
+  "contracts/agent-runtime/v1/default-agent-assets/scripts/*.py",
 ]

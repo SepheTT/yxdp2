@@ -1,0 +1,197 @@
+{
+  "schema_version": "pi-agent-runtime-v1.phase6d-preflight-evidence/v1",
+  "captured_at": "2026-08-16T00:00:00+08:00",
+  "mode": "read_only",
+  "scope": "phase6d_canary_global_new_session_cutover_and_legacy_retirement",
+  "authorization_boundary": {
+    "allowed": [
+      "read_current_git_code_config_runtime_and_database_state",
+      "write_plan_and_review_artifacts",
+      "run_local_claude_read_only_plan_review"
+    ],
+    "not_allowed": [
+      "database_or_registry_write",
+      "service_start_stop_or_restart",
+      "canary_or_global_selector_activation",
+      "deployment_push_merge_or_release",
+      "legacy_session_backfill_or_code_retirement"
+    ]
+  },
+  "git": {
+    "phase6_worktree": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2-pi-agent-runtime-phase6-plan",
+    "branch": "codex/pi-agent-runtime-v1-phase6-plan",
+    "phase6_implementation_parent": "a964c182",
+    "phase6_commit": "5f467372b359efe7bcc596ff419f92a0dc92e709",
+    "phase6_commit_subject": "feat: integrate Pi agent runtime phase 6",
+    "commits_ahead_of_phase6_implementation_parent": 1,
+    "main_checkout_head": "5384fd73be5b28b3799af652437e91552f2bc097",
+    "main_equals_origin_main": true
+  },
+  "current_local_stack": {
+    "checkout_owner": "main_checkout_not_phase6_worktree",
+    "postgres": "ready_127.0.0.1_5432",
+    "redis": "ready_127.0.0.1_6379",
+    "qdrant": "ready_127.0.0.1_6333",
+    "backend": "ready_127.0.0.1_8000",
+    "frontend": "ready_127.0.0.1_3000",
+    "ocr_adapter": "ready_127.0.0.1_8090",
+    "agent_runtime_8091_listener": false,
+    "agent_runtime_container_running": false,
+    "agent_runtime_validation_image": {
+      "image_id": "sha256:14d048906188955ea4ede08af740eaf49288a173db77bc99646aa6f6ceaf5d37",
+      "user": "10001:10001",
+      "size_bytes": 90033697
+    }
+  },
+  "current_backend_process_safe_environment": {
+    "AGENT_RUNTIME_ENABLED": "UNSET_effective_false",
+    "DEFAULT_AGENT_RUNTIME_FOR_NEW_SESSIONS": "UNSET_effective_legacy",
+    "DEFAULT_AGENT_PI_V1_USER_ALLOWLIST": "UNSET_effective_empty",
+    "FEATURE_DEFAULT_AGENT_CHAT": "true",
+    "FEATURE_DEFAULT_AGENT_PREFLIGHT": "UNSET",
+    "MODEL_REGISTRY_ENABLED": "true",
+    "LLM_ENABLED": "true",
+    "LLM_MOCK_MODE": "false",
+    "AGENT_RUNTIME_NODE_URL": "UNSET"
+  },
+  "database": {
+    "database": "pharmacy_review",
+    "schema": "public",
+    "phase6_schema_present": true,
+    "phase6_runtime_table_row_counts": {
+      "chat_agent_turns": 0,
+      "agent_session_lifecycle_operations": 0,
+      "chat_session_bulk_lifecycle_requests": 0,
+      "agent_host_runs": 0,
+      "agent_host_rounds": 0,
+      "agent_host_evidence_tokens": 0,
+      "domain_tool_jobs": 0,
+      "assistant_finalization_receipts": 0,
+      "agent_session_bindings": 0,
+      "agent_run_bindings": 0
+    },
+    "chat_sessions": {
+      "active_or_idle_total": 407,
+      "runtime_kind_legacy": 407,
+      "runtime_kind_pi_v1": 0,
+      "legacy_ordinary_without_persistent_document_context": 314,
+      "ordinary_predicate": "status in active_or_idle AND runtime_kind=legacy AND session_type=chat AND pinned_skill_id IS NULL AND document_context_json empty_or_null",
+      "visible_session_type_counts": {
+        "chat": 394,
+        "pinned_skill": 13,
+        "scheduled_notify": 0,
+        "null_or_unknown": 0
+      },
+      "legacy_pinned_skill": 13,
+      "legacy_persistent_document_context": 80
+    },
+    "legacy_default_agent_drain_detector": {
+      "durable_nonterminal_runs": 0,
+      "default_agent_tool_calls_total": 317,
+      "tool_calls_without_result": 42,
+      "unmatched_call_terminal_classification": {
+        "cancelled": 3,
+        "failed": 11,
+        "success": 1,
+        "no_matching_run": 27
+      },
+      "unmatched_calls_within_7_days": 0,
+      "decision": "drain_must_be_decided_from_general_runs_options_source_default_agent_chat_and_nonterminal_status_not_from_dangling_tool_call_count"
+    }
+  },
+  "model_registry": {
+    "enabled_chat_candidates": [
+      {
+        "model_id": "llmm_50f...",
+        "model_name": "qwen3.6-27b"
+      },
+      {
+        "model_id": "llmm_20c...",
+        "model_name": "Qwen/Qwen3.6-35B-A3B"
+      },
+      {
+        "model_id": "llmm_fd28...",
+        "model_name": "deepseek-v4-flash",
+        "current_default_chat": true
+      }
+    ],
+    "default_agent_turn_v1_route_present": false,
+    "default_agent_turn_v1_manual_qualification_rows": 0,
+    "forbidden_candidate_count": 0,
+    "qualification_contract": {
+      "script": "scripts/qualify_default_agent_model.py",
+      "live_cases": 7,
+      "writes_only_when_record_health": true,
+      "writes_task_route": false
+    },
+    "route_write_contract": {
+      "endpoint": "PUT /api/v1/llm-registry/task-routing",
+      "requires": [
+        "admin",
+        "TLS",
+        "If-Match"
+      ],
+      "readiness_rejects_unqualified_exact_route": true
+    },
+    "selection_decision": "no_model_selected_during_read_only_preflight"
+  },
+  "capacity_snapshot": {
+    "postgres_max_connections": 100,
+    "postgres_current_connections": 23,
+    "postgres_idle_connections": 22,
+    "ungranted_locks": 0,
+    "worker_max_jobs": 4,
+    "worker_job_timeout_seconds": 1800,
+    "production_compose_capacity_proven": false,
+    "capacity_profile_implemented": false,
+    "capacity_profile_current_exit": "capacity profile is unavailable until Phase 6A-6C functional gates pass"
+  },
+  "observability": {
+    "node_metrics_current": [
+      "sessions_loaded",
+      "runs_active",
+      "pg_pool_total",
+      "pg_pool_idle",
+      "pg_pool_waiting",
+      "process_rss_bytes"
+    ],
+    "required_but_missing": [
+      "terminal_outcome_and_duration",
+      "model_attempt_retry_and_audit_failure",
+      "tool_invocation_receipt_reconcile_duplicate_and_conflict",
+      "lease_acquire_renew_lost_and_takeover",
+      "event_and_projection_lag_and_reconnect",
+      "lifecycle_pending_failed_and_age",
+      "completion_qualification_failure_code",
+      "event_loop_lag",
+      "python_authenticated_scrape_bridge"
+    ]
+  },
+  "code_and_operational_blockers": [
+    {
+      "code": "global_wildcard_rejected_in_python",
+      "evidence": "backend/app/services/agent_runtime_chat_adapter.py::_allowlisted raises 503 whenever allowlist contains *"
+    },
+    {
+      "code": "global_wildcard_rejected_in_production_guard",
+      "evidence": "scripts/lib/agent-runtime-production.sh returns 25 for selector pi_v1 plus allowlist *"
+    },
+    {
+      "code": "capacity_profile_not_implemented",
+      "evidence": "scripts/pi_agent_runtime_phase6_validation.py exits before running capacity"
+    },
+    {
+      "code": "cutover_metrics_incomplete",
+      "evidence": "Node exposes only six foundation gauges and no Python authenticated scrape bridge"
+    },
+    {
+      "code": "legacy_readonly_not_enforced",
+      "evidence": "chat schema accepts legacy_readonly but message ingress and ChatView composer do not gate it"
+    },
+    {
+      "code": "legacy_default_agent_loop_still_reachable",
+      "evidence": "ordinary legacy Chat still calls backend/app/api/v1/chat.py::_handle_default_agent_turn"
+    }
+  ],
+  "current_verdict": "NOT_READY_FOR_CANARY_OR_GLOBAL_SWITCH"
+}

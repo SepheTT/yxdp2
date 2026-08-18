@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/authoring-candidate-snapshot.schema.json",
+  "title": "AuthoringCandidateSnapshotV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "object_type", "display_name", "description", "skill_spec", "environment_requirements"
+  ],
+  "properties": {
+    "object_type": { "const": "skill" },
+    "display_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "skill_spec": { "type": "object" },
+    "environment_requirements": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "purpose", "required"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,63}$" },
+          "purpose": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "required": { "type": "boolean" },
+          "default": { "type": ["string", "null"], "maxLength": 2000 }
+        }
+      }
+    }
+  }
+}

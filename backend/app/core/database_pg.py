@@ -36,7 +36,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.engine import Engine
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.core.config import get_settings, normalize_stored_path
 from app.core.storage import derive_storage_key_from_stored_path
@@ -2140,7 +2140,7 @@ llm_call_audit = Table(
     Column("error_text", Text),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
     CheckConstraint(
-        "source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation')",
+        "source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation','agent_runtime_run')",
         name="ck_llm_call_audit_source_kind",
     ),
     CheckConstraint("capability IN ('chat','reasoning','vision')", name="ck_llm_call_audit_capability"),
@@ -2150,6 +2150,478 @@ llm_call_audit = Table(
     Index("idx_llm_call_audit_task_created", "task_name", "created_at"),
     Index("idx_llm_call_audit_config_version", "config_version"),
     Index("idx_llm_call_audit_logical", "logical_call_id", "retry_index"),
+)
+
+agent_session_bindings = Table(
+    "agent_session_bindings",
+    metadata,
+    Column("session_id", String, primary_key=True),
+    Column("request_id", String, nullable=False, unique=True),
+    Column("subject_user_id", String, nullable=False),
+    Column("department_id", String, nullable=False),
+    Column("resource_kind", String, nullable=False),
+    Column("resource_id", String, nullable=False),
+    Column("runtime_profile", String, nullable=False),
+    Column("state", String, nullable=False, server_default="provisioning"),
+    Column("provisioning_owner_id", String),
+    Column("provisioning_lease_expires_at", DateTime(timezone=True)),
+    Column("absence_observed_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("activated_at", DateTime(timezone=True)),
+    Column("failed_at", DateTime(timezone=True)),
+    Column("revoked_at", DateTime(timezone=True)),
+    CheckConstraint("resource_kind IN ('authoring_draft','effect_probe','chat_session')", name="ck_agent_session_binding_resource_kind"),
+    CheckConstraint("runtime_profile IN ('authoring_revision_v1','effect_probe_v1','default_agent_v1')", name="ck_agent_session_binding_profile"),
+    CheckConstraint("state IN ('provisioning','active','failed','revoked')", name="ck_agent_session_binding_state"),
+    Index("idx_agent_session_bindings_state_lease", "state", "provisioning_lease_expires_at"),
+    Index("idx_agent_session_bindings_subject", "subject_user_id", "department_id", "resource_kind", "resource_id"),
+)
+
+capability_grants = Table(
+    "capability_grants",
+    metadata,
+    Column("grant_id", String, primary_key=True),
+    Column("parent_grant_id", String, ForeignKey("capability_grants.grant_id"), unique=True),
+    Column("resume_request_id", String, unique=True),
+    Column("token_nonce", String, nullable=False),
+    Column("scope_hash", String, nullable=False),
+    Column("grant_token_hash", String, nullable=False, unique=True),
+    Column("derivation_key_fingerprint", String, nullable=False),
+    Column("subject_user_id", String, nullable=False),
+    Column("department_id", String, nullable=False),
+    Column("allowed_tools", JSONB, nullable=False),
+    Column("resource_scope", JSONB, nullable=False),
+    Column("max_effect", String, nullable=False),
+    Column("issued_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("superseded_at", DateTime(timezone=True)),
+    CheckConstraint("max_effect IN ('read','draft_write','artifact_write','external_write')", name="ck_capability_grant_max_effect"),
+    Index("idx_capability_grants_subject_expiry", "subject_user_id", "department_id", "expires_at"),
+    Index("idx_capability_grants_parent", "parent_grant_id"),
+)
+
+agent_run_bindings = Table(
+    "agent_run_bindings",
+    metadata,
+    Column("run_id", String, primary_key=True),
+    Column("session_id", String, ForeignKey("agent_session_bindings.session_id"), nullable=False),
+    Column("request_id", String, nullable=False, unique=True),
+    Column("prepare_request_hash", String, nullable=False),
+    Column("initial_grant_id", String, ForeignKey("capability_grants.grant_id"), nullable=False),
+    Column("operation_id", String),
+    Column("attempt_id", String),
+    Column("state", String, nullable=False, server_default="provisioning"),
+    Column("provisioning_owner_id", String),
+    Column("provisioning_lease_expires_at", DateTime(timezone=True)),
+    Column("absence_observed_at", DateTime(timezone=True)),
+    Column("prepare_attempt_count", Integer, nullable=False, server_default="0"),
+    Column("last_prepare_attempt_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("activated_at", DateTime(timezone=True)),
+    Column("start_owner_id", String),
+    Column("start_lease_expires_at", DateTime(timezone=True)),
+    Column("started_at", DateTime(timezone=True)),
+    Column("failed_at", DateTime(timezone=True)),
+    CheckConstraint("state IN ('provisioning','active','failed')", name="ck_agent_run_binding_state"),
+    CheckConstraint("prepare_attempt_count >= 0 AND prepare_attempt_count <= 3", name="ck_agent_run_prepare_attempt_count"),
+    Index("idx_agent_run_bindings_session", "session_id", "created_at"),
+    Index("idx_agent_run_bindings_reconcile", "state", "provisioning_lease_expires_at", "start_lease_expires_at"),
+)
+
+agent_run_prepare_envelopes = Table(
+    "agent_run_prepare_envelopes",
+    metadata,
+    Column(
+        "run_id",
+        String,
+        ForeignKey("agent_run_bindings.run_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("request_id", String, nullable=False, unique=True),
+    Column("prepare_request_hash", String, nullable=False),
+    Column("prepare_body_cipher", Text, nullable=False),
+    Column("derivation_key_fingerprint", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("length(prepare_request_hash) = 64", name="ck_agent_run_prepare_envelope_hash"),
+    Index("idx_agent_run_prepare_envelopes_request", "request_id"),
+)
+
+agent_host_runs = Table(
+    "agent_host_runs",
+    metadata,
+    Column(
+        "runtime_run_id",
+        String,
+        ForeignKey("agent_run_bindings.run_id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+    Column("runtime_session_id", String, nullable=False),
+    Column("attempt_id", String, nullable=False),
+    Column("state", String, nullable=False, server_default="active"),
+    Column("state_version", BigInteger, nullable=False, server_default="0"),
+    Column("current_round", BigInteger, nullable=False, server_default="0"),
+    Column("capability_state_json", JSONB, nullable=False),
+    Column("capability_state_hash", String, nullable=False),
+    Column("orchestration_state_json", JSONB, nullable=False),
+    Column("orchestration_state_hash", String, nullable=False),
+    Column("runtime_counters_json", JSONB, nullable=False),
+    Column("runtime_counters_hash", String, nullable=False),
+    Column("frozen_target_json", JSONB, nullable=False),
+    Column("frozen_target_hash", String, nullable=False),
+    Column("sandbox_workspace_ref", String),
+    Column("sandbox_generation", BigInteger, nullable=False, server_default="0"),
+    Column("last_heartbeat_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("terminal_at", DateTime(timezone=True)),
+    CheckConstraint(
+        "state IN ('active','finalizing','terminal','lifecycle_blocked')",
+        name="ck_agent_host_run_state",
+    ),
+    CheckConstraint("state_version >= 0 AND current_round >= 0", name="ck_agent_host_run_versions"),
+    CheckConstraint("sandbox_generation >= 0", name="ck_agent_host_run_sandbox_generation"),
+    CheckConstraint("length(capability_state_hash) = 64", name="ck_agent_host_run_capability_hash"),
+    CheckConstraint("length(orchestration_state_hash) = 64", name="ck_agent_host_run_orchestration_hash"),
+    CheckConstraint("length(runtime_counters_hash) = 64", name="ck_agent_host_run_counters_hash"),
+    CheckConstraint("length(frozen_target_hash) = 64", name="ck_agent_host_run_target_hash"),
+    CheckConstraint(
+        "current_round = ((capability_state_json ->> 'current_round')::BIGINT)",
+        name="ck_agent_host_run_current_round",
+    ),
+    CheckConstraint("state <> 'terminal' OR terminal_at IS NOT NULL", name="ck_agent_host_run_terminal_at"),
+    Index("idx_agent_host_runs_state_heartbeat", "state", "last_heartbeat_at"),
+)
+
+agent_host_rounds = Table(
+    "agent_host_rounds",
+    metadata,
+    Column(
+        "runtime_run_id",
+        String,
+        ForeignKey("agent_host_runs.runtime_run_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("attempt_id", String, primary_key=True),
+    Column("round", BigInteger, primary_key=True),
+    Column("request_hash", String, nullable=False),
+    Column("response_json", JSONB, nullable=False),
+    Column("state_version", BigInteger, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("round > 0 AND state_version > 0", name="ck_agent_host_round_positive"),
+    CheckConstraint("length(request_hash) = 64", name="ck_agent_host_round_request_hash"),
+)
+
+agent_model_route_bindings = Table(
+    "agent_model_route_bindings",
+    metadata,
+    Column("route_binding_id", String, primary_key=True),
+    Column("session_id", String, ForeignKey("agent_session_bindings.session_id"), nullable=False),
+    Column("task_name", String, nullable=False),
+    Column("binding_epoch", Integer, nullable=False),
+    Column("state", String, nullable=False, server_default="active"),
+    Column("provider_id", String, nullable=False),
+    Column("model_id", String, nullable=False),
+    Column("model_name", String, nullable=False),
+    Column("api_base_fingerprint", String, nullable=False),
+    Column("technical_config_fingerprint", String, nullable=False),
+    Column("route_fingerprint", String, nullable=False),
+    Column("qualification_config_version", BigInteger, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("superseded_at", DateTime(timezone=True)),
+    CheckConstraint("binding_epoch > 0", name="ck_agent_model_route_binding_epoch"),
+    CheckConstraint("state IN ('active','superseded')", name="ck_agent_model_route_binding_state"),
+    UniqueConstraint("session_id", "task_name", "binding_epoch", name="uq_agent_model_route_binding_epoch"),
+    Index(
+        "uq_agent_model_route_binding_active",
+        "session_id",
+        "task_name",
+        unique=True,
+        postgresql_where=text("state = 'active'"),
+    ),
+)
+
+domain_tool_invocations = Table(
+    "domain_tool_invocations",
+    metadata,
+    Column("invocation_id", UUID(as_uuid=False), primary_key=True),
+    Column("run_id", String, ForeignKey("agent_run_bindings.run_id"), nullable=False),
+    Column("attempt_id", String, nullable=False),
+    Column("tool_batch_id", String, nullable=False),
+    Column("tool_batch_size", Integer, nullable=False),
+    Column("tool_batch_index", Integer, nullable=False),
+    Column("tool_name", String, nullable=False),
+    Column("args_json", JSONB, nullable=False),
+    Column("args_hash", String, nullable=False),
+    Column("grant_id", String, ForeignKey("capability_grants.grant_id"), nullable=False),
+    Column("deadline_at", DateTime(timezone=True), nullable=False),
+    Column("cancellation_id", String, nullable=False),
+    Column("replay_policy", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("tool_batch_size >= 1 AND tool_batch_size <= 128", name="ck_domain_tool_invocation_batch_size"),
+    CheckConstraint(
+        "tool_batch_index >= 0 AND tool_batch_index < tool_batch_size",
+        name="ck_domain_tool_invocation_batch_index",
+    ),
+    CheckConstraint("replay_policy IN ('safe','never')", name="ck_domain_tool_invocation_replay"),
+    CheckConstraint("length(args_hash) = 64", name="ck_domain_tool_invocation_args_hash"),
+    Index("idx_domain_tool_invocations_run", "run_id", "created_at"),
+    Index("idx_domain_tool_invocations_batch", "run_id", "tool_batch_id", "tool_batch_index"),
+)
+
+domain_tool_jobs = Table(
+    "domain_tool_jobs",
+    metadata,
+    Column(
+        "invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+    Column("state", String, nullable=False, server_default="accepted"),
+    Column("worker_job_id", String),
+    Column("lease_owner_id", String),
+    Column("lease_expires_at", DateTime(timezone=True)),
+    Column("cancel_requested_at", DateTime(timezone=True)),
+    Column("started_at", DateTime(timezone=True)),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("terminal_at", DateTime(timezone=True)),
+    Column("error_code", String),
+    CheckConstraint(
+        "state IN ('accepted','running','terminal','suspended_manual')",
+        name="ck_domain_tool_job_state",
+    ),
+    CheckConstraint(
+        "state NOT IN ('terminal','suspended_manual') OR terminal_at IS NOT NULL",
+        name="ck_domain_tool_job_terminal_at",
+    ),
+    Index("idx_domain_tool_jobs_reconcile", "state", "lease_expires_at", "updated_at"),
+)
+
+agent_host_evidence_tokens = Table(
+    "agent_host_evidence_tokens",
+    metadata,
+    Column("token_id", String, primary_key=True),
+    Column(
+        "runtime_run_id",
+        String,
+        ForeignKey("agent_host_runs.runtime_run_id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    Column(
+        "source_invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    Column("sequence", BigInteger, nullable=False),
+    Column("canonical_payload_json", JSONB, nullable=False),
+    Column("canonical_payload_hash", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("sequence > 0", name="ck_agent_host_evidence_sequence"),
+    CheckConstraint("length(canonical_payload_hash) = 64", name="ck_agent_host_evidence_hash"),
+    UniqueConstraint("runtime_run_id", "sequence", name="uq_agent_host_evidence_run_sequence"),
+    Index("idx_agent_host_evidence_invocation", "source_invocation_id"),
+)
+
+domain_tool_receipts = Table(
+    "domain_tool_receipts",
+    metadata,
+    Column("receipt_id", String, primary_key=True),
+    Column(
+        "invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("tool_name", String, nullable=False),
+    Column("args_hash", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("replay_policy", String, nullable=False),
+    Column("effect_committed", Boolean, nullable=False),
+    Column("termination_eligible", Boolean, nullable=False),
+    Column("result_json", JSONB, nullable=False),
+    Column("error_code", String),
+    Column("error_message_safe", Text),
+    Column("business_refs", JSONB, nullable=False),
+    Column("evidence_refs", JSONB, nullable=False),
+    Column("artifact_refs", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint(
+        "status IN ('succeeded','failed','rejected','cancelled')",
+        name="ck_domain_tool_receipt_status",
+    ),
+    CheckConstraint("replay_policy IN ('safe','never')", name="ck_domain_tool_receipt_replay"),
+    CheckConstraint(
+        "NOT termination_eligible OR (status = 'succeeded' AND effect_committed)",
+        name="ck_domain_tool_receipt_termination",
+    ),
+    Index("idx_domain_tool_receipts_created", "created_at"),
+)
+
+domain_outbox = Table(
+    "domain_outbox",
+    metadata,
+    Column("outbox_id", String, primary_key=True),
+    Column(
+        "invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("event_type", String, nullable=False),
+    Column("aggregate_kind", String, nullable=False),
+    Column("aggregate_id", String, nullable=False),
+    Column("payload_json", JSONB, nullable=False),
+    Column("state", String, nullable=False, server_default="pending"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("published_at", DateTime(timezone=True)),
+    CheckConstraint("state IN ('pending','published')", name="ck_domain_outbox_state"),
+    Index("idx_domain_outbox_pending", "state", "created_at"),
+)
+
+agent_effect_probes = Table(
+    "agent_effect_probes",
+    metadata,
+    Column("probe_id", UUID(as_uuid=False), primary_key=True),
+    Column("owner_user_id", String, nullable=False),
+    Column("owner_department_id", String),
+    Column("effect_count", Integer, nullable=False, server_default="0"),
+    Column(
+        "source_invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id"),
+        unique=True,
+    ),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("effect_count IN (0,1)", name="ck_agent_effect_probe_count"),
+    Index("idx_agent_effect_probes_owner", "owner_user_id", "owner_department_id"),
+)
+
+authoring_drafts = Table(
+    "authoring_drafts",
+    metadata,
+    Column("draft_id", UUID(as_uuid=False), primary_key=True),
+    Column("create_request_id", UUID(as_uuid=False), nullable=False),
+    Column("object_type", String, nullable=False),
+    Column("owner_user_id", String, nullable=False),
+    Column("owner_department_id", String, nullable=False),
+    Column("state", String, nullable=False, server_default="active"),
+    Column("current_revision", Integer, nullable=False, server_default="0"),
+    Column("applied_at", DateTime(timezone=True)),
+    Column("published_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("object_type = 'skill'", name="ck_authoring_draft_object_type"),
+    CheckConstraint("state IN ('active','archived')", name="ck_authoring_draft_state"),
+    CheckConstraint("current_revision >= 0", name="ck_authoring_draft_current_revision"),
+    UniqueConstraint("owner_user_id", "create_request_id", name="uq_authoring_draft_owner_request"),
+    Index("idx_authoring_drafts_owner", "owner_user_id", "owner_department_id", "state"),
+)
+
+authoring_draft_revisions = Table(
+    "authoring_draft_revisions",
+    metadata,
+    Column(
+        "draft_id",
+        UUID(as_uuid=False),
+        ForeignKey("authoring_drafts.draft_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("revision", Integer, primary_key=True),
+    Column("snapshot_json", JSONB, nullable=False),
+    Column("content_hash", String, nullable=False),
+    Column("editable_projection_hash", String, nullable=False),
+    Column("validation_status", String, nullable=False),
+    Column("validation_refs", JSONB, nullable=False),
+    Column("source_kind", String, nullable=False),
+    Column(
+        "source_invocation_id",
+        UUID(as_uuid=False),
+        ForeignKey("domain_tool_invocations.invocation_id"),
+    ),
+    Column("created_by_user_id", String, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("revision >= 0", name="ck_authoring_draft_revision_nonnegative"),
+    CheckConstraint("length(content_hash) = 64", name="ck_authoring_draft_revision_content_hash"),
+    CheckConstraint(
+        "length(editable_projection_hash) = 64",
+        name="ck_authoring_draft_revision_projection_hash",
+    ),
+    CheckConstraint("validation_status = 'qualified'", name="ck_authoring_draft_revision_validation"),
+    CheckConstraint("source_kind IN ('initial','agent_tool')", name="ck_authoring_draft_revision_source"),
+    UniqueConstraint(
+        "draft_id",
+        "source_invocation_id",
+        name="uq_authoring_draft_revision_source_invocation",
+    ),
+    Index("idx_authoring_draft_revisions_created", "draft_id", "created_at"),
+)
+
+completion_receipts = Table(
+    "completion_receipts",
+    metadata,
+    Column("completion_receipt_id", String, primary_key=True),
+    Column("verification_id", String, nullable=False),
+    Column("request_hash", String, nullable=False),
+    Column("run_id", String, ForeignKey("agent_run_bindings.run_id"), nullable=False),
+    Column("completion_kind", String, nullable=False),
+    Column("qualified", Boolean, nullable=False),
+    Column("tool_receipt_refs", JSONB, nullable=False),
+    Column("model_receipt_refs", JSONB, nullable=False),
+    Column("business_refs", JSONB, nullable=False),
+    Column("validation_refs", JSONB, nullable=False),
+    Column("failure_codes", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint(
+        "completion_kind IN ('effect_probe_v1','authoring_revision_v1','default_agent_turn_v1')",
+        name="ck_completion_receipt_kind",
+    ),
+    CheckConstraint("length(request_hash) = 64", name="ck_completion_receipt_request_hash"),
+    UniqueConstraint(
+        "run_id",
+        "completion_kind",
+        "verification_id",
+        name="uq_completion_receipt_verification",
+    ),
+    Index(
+        "uq_completion_receipt_qualified",
+        "run_id",
+        "completion_kind",
+        unique=True,
+        postgresql_where=text("qualified = TRUE"),
+    ),
+    Index("idx_completion_receipts_run", "run_id", "created_at"),
+)
+
+assistant_finalization_receipts = Table(
+    "assistant_finalization_receipts",
+    metadata,
+    Column("receipt_id", String, primary_key=True),
+    Column("request_id", String, nullable=False),
+    Column("request_hash", String, nullable=False),
+    Column("run_id", String, ForeignKey("agent_run_bindings.run_id", ondelete="RESTRICT"), nullable=False),
+    Column("attempt_id", String, nullable=False),
+    Column("finalization_kind", String, nullable=False),
+    Column("final_text", Text, nullable=False),
+    Column("final_text_hash", String, nullable=False),
+    Column("artifact_projection_json", JSONB, nullable=False),
+    Column("evidence_refs", JSONB, nullable=False),
+    Column("tool_receipt_refs", JSONB, nullable=False),
+    Column("model_receipt_refs", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint(
+        "finalization_kind IN ('generic_citation_audit','default_agent_kb_v2')",
+        name="ck_assistant_finalization_kind",
+    ),
+    CheckConstraint("length(request_hash) = 64", name="ck_assistant_finalization_request_hash"),
+    CheckConstraint("length(final_text_hash) = 64", name="ck_assistant_finalization_text_hash"),
+    UniqueConstraint("run_id", "attempt_id", name="uq_assistant_finalization_attempt"),
+    UniqueConstraint("run_id", "attempt_id", "request_id", name="uq_assistant_finalization_request"),
+    Index("idx_assistant_finalization_run", "run_id", "attempt_id", "created_at"),
 )
 
 llm_shadow_diff = Table(
@@ -3160,8 +3632,16 @@ chat_sessions = Table(
     Column("last_message_at", String),
     Column("metrics_json", Text),
     Column("document_context_json", Text),
+    Column("runtime_kind", String, nullable=False, server_default="legacy"),
+    Column("runtime_lifecycle_state", String, nullable=False, server_default="open"),
+    Column("runtime_assigned_at", DateTime(timezone=True)),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
+    CheckConstraint("runtime_kind IN ('legacy','pi_v1')", name="ck_chat_session_runtime_kind"),
+    CheckConstraint(
+        "runtime_lifecycle_state IN ('open','resetting','deleting','lifecycle_failed')",
+        name="ck_chat_session_runtime_lifecycle_state",
+    ),
     Index("idx_chat_sessions_user", "user_id"),
     Index("idx_chat_sessions_updated", "updated_at"),
 )
@@ -3280,9 +3760,159 @@ chat_messages = Table(
     Column("token_count", Integer),
     Column("duration_ms", Integer),
     Column("model_name", String),
+    Column("client_message_id", String),
+    Column("runtime_session_id", String),
+    Column("runtime_ref_id", String),
+    Column("runtime_cursor_epoch", BigInteger),
+    Column("runtime_event_seq", BigInteger),
     Column("created_at", String, nullable=False),
     Index("idx_chat_messages_session", "session_id"),
     Index("idx_chat_messages_order", "session_id", "seq", unique=True),
+    Index(
+        "uq_chat_messages_client_message",
+        "session_id",
+        "client_message_id",
+        unique=True,
+        postgresql_where=text("client_message_id IS NOT NULL"),
+    ),
+    Index(
+        "uq_chat_messages_runtime_ref",
+        "runtime_session_id",
+        "runtime_ref_id",
+        unique=True,
+        postgresql_where=text("runtime_session_id IS NOT NULL AND runtime_ref_id IS NOT NULL"),
+    ),
+    Index(
+        "uq_chat_messages_runtime_event",
+        "runtime_session_id",
+        "runtime_cursor_epoch",
+        "runtime_event_seq",
+        unique=True,
+        postgresql_where=text(
+            "runtime_session_id IS NOT NULL AND runtime_cursor_epoch IS NOT NULL AND runtime_event_seq IS NOT NULL"
+        ),
+    ),
+)
+
+chat_agent_turns = Table(
+    "chat_agent_turns",
+    metadata,
+    Column("turn_id", String, primary_key=True),
+    Column(
+        "chat_session_id",
+        String,
+        ForeignKey("chat_sessions.session_id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("client_message_id", String, nullable=False),
+    Column("message_hash", String, nullable=False),
+    Column("dispatch_context_json", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column(
+        "runtime_session_id",
+        String,
+        ForeignKey("agent_session_bindings.session_id", ondelete="RESTRICT"),
+    ),
+    Column(
+        "runtime_run_id",
+        String,
+        ForeignKey("agent_run_bindings.run_id", ondelete="RESTRICT"),
+    ),
+    Column(
+        "user_message_id",
+        String,
+        ForeignKey("chat_messages.message_id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("state", String, nullable=False, server_default="accepted"),
+    Column("state_version", BigInteger, nullable=False, server_default="0"),
+    Column("last_cursor_epoch", BigInteger),
+    Column("last_event_seq", BigInteger),
+    Column("last_heartbeat_at", DateTime(timezone=True)),
+    Column("error_code", String),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("terminal_at", DateTime(timezone=True)),
+    CheckConstraint("length(message_hash) = 64", name="ck_chat_agent_turn_message_hash"),
+    CheckConstraint("state_version >= 0", name="ck_chat_agent_turn_state_version"),
+    CheckConstraint(
+        "state IN ('accepted','provisioning','running','waiting','terminal','projection_failed','lifecycle_blocked')",
+        name="ck_chat_agent_turn_state",
+    ),
+    CheckConstraint(
+        "state IN ('accepted','provisioning') OR (runtime_session_id IS NOT NULL AND runtime_run_id IS NOT NULL)",
+        name="ck_chat_agent_turn_runtime_identity",
+    ),
+    CheckConstraint("state <> 'terminal' OR terminal_at IS NOT NULL", name="ck_chat_agent_turn_terminal_at"),
+    UniqueConstraint("chat_session_id", "client_message_id", name="uq_chat_agent_turn_client_message"),
+    Index(
+        "uq_chat_agent_turn_runtime_run",
+        "runtime_run_id",
+        unique=True,
+        postgresql_where=text("runtime_run_id IS NOT NULL"),
+    ),
+    Index("idx_chat_agent_turn_reconcile", "state", "last_heartbeat_at", "updated_at"),
+)
+
+agent_session_lifecycle_operations = Table(
+    "agent_session_lifecycle_operations",
+    metadata,
+    Column("operation_id", String, primary_key=True),
+    Column("request_id", String, nullable=False),
+    Column("resource_session_id", String, nullable=False),
+    Column(
+        "chat_session_id",
+        String,
+        ForeignKey("chat_sessions.session_id", ondelete="SET NULL"),
+    ),
+    Column("subject_user_id", String, nullable=False),
+    Column("department_id", String),
+    Column("action", String, nullable=False),
+    Column("expected_runtime_session_id", String),
+    Column("state", String, nullable=False, server_default="accepted"),
+    Column("attempt_count", Integer, nullable=False, server_default="0"),
+    Column("lease_owner_id", String),
+    Column("lease_expires_at", DateTime(timezone=True)),
+    Column("error_code", String),
+    Column("incident_json", JSONB),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("completed_at", DateTime(timezone=True)),
+    Column("retain_until", DateTime(timezone=True), nullable=False),
+    CheckConstraint("action IN ('reset','delete')", name="ck_agent_session_lifecycle_action"),
+    CheckConstraint(
+        "state IN ('accepted','cancelling','reconciling','deleting_runtime','clearing_projection','succeeded','lifecycle_failed')",
+        name="ck_agent_session_lifecycle_state",
+    ),
+    CheckConstraint("attempt_count >= 0", name="ck_agent_session_lifecycle_attempt_count"),
+    CheckConstraint(
+        "state NOT IN ('succeeded','lifecycle_failed') OR completed_at IS NOT NULL",
+        name="ck_agent_session_lifecycle_completed_at",
+    ),
+    UniqueConstraint(
+        "resource_session_id", "request_id", "action",
+        name="uq_agent_session_lifecycle_request",
+    ),
+    Index("idx_agent_session_lifecycle_reconcile", "state", "lease_expires_at", "updated_at"),
+    Index("idx_agent_session_lifecycle_retention", "retain_until"),
+)
+
+chat_session_bulk_lifecycle_requests = Table(
+    "chat_session_bulk_lifecycle_requests",
+    metadata,
+    Column("subject_user_id", String, primary_key=True),
+    Column("request_id", String, primary_key=True),
+    Column("action", String, primary_key=True),
+    Column("filter_hash", String, nullable=False),
+    Column("state", String, nullable=False, server_default="accepted"),
+    Column("result_json", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("completed_at", DateTime(timezone=True)),
+    Column("retain_until", DateTime(timezone=True), nullable=False),
+    CheckConstraint("action = 'delete'", name="ck_chat_session_bulk_lifecycle_action"),
+    CheckConstraint("state IN ('accepted','completed','lifecycle_failed')", name="ck_chat_session_bulk_lifecycle_state"),
+    CheckConstraint("length(filter_hash) = 64", name="ck_chat_session_bulk_lifecycle_filter_hash"),
+    Index("idx_chat_session_bulk_lifecycle_retention", "retain_until"),
 )
 
 
@@ -3515,6 +4145,108 @@ def init_pg_tables() -> None:
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_assistant_finalization_attempt ON assistant_finalization_receipts(run_id,attempt_id)",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_kind TEXT NOT NULL DEFAULT 'legacy'",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_lifecycle_state TEXT NOT NULL DEFAULT 'open'",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS runtime_assigned_at TIMESTAMPTZ",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS client_message_id TEXT",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_session_id TEXT",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_ref_id TEXT",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_cursor_epoch BIGINT",
+        "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS runtime_event_seq BIGINT",
+        "ALTER TABLE chat_agent_turns ADD COLUMN IF NOT EXISTS dispatch_context_json JSONB NOT NULL DEFAULT '{}'::jsonb",
+        """DO $$ BEGIN
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_chat_session_runtime_kind'
+                 AND conrelid = 'chat_sessions'::regclass
+             ) THEN
+               ALTER TABLE chat_sessions ADD CONSTRAINT ck_chat_session_runtime_kind
+                 CHECK (runtime_kind IN ('legacy','pi_v1'));
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_chat_session_runtime_lifecycle_state'
+                 AND conrelid = 'chat_sessions'::regclass
+             ) THEN
+               ALTER TABLE chat_sessions ADD CONSTRAINT ck_chat_session_runtime_lifecycle_state
+                 CHECK (runtime_lifecycle_state IN ('open','resetting','deleting','lifecycle_failed'));
+             END IF;
+           END $$""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_messages_client_message
+           ON chat_messages(session_id,client_message_id)
+           WHERE client_message_id IS NOT NULL""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_messages_runtime_ref
+           ON chat_messages(runtime_session_id,runtime_ref_id)
+           WHERE runtime_session_id IS NOT NULL AND runtime_ref_id IS NOT NULL""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_messages_runtime_event
+           ON chat_messages(runtime_session_id,runtime_cursor_epoch,runtime_event_seq)
+           WHERE runtime_session_id IS NOT NULL
+             AND runtime_cursor_epoch IS NOT NULL AND runtime_event_seq IS NOT NULL""",
+        """DO $$ BEGIN
+             IF EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_agent_session_binding_resource_kind'
+                 AND conrelid = 'agent_session_bindings'::regclass
+                 AND pg_get_constraintdef(oid) NOT LIKE '%chat_session%'
+             ) THEN
+               ALTER TABLE agent_session_bindings DROP CONSTRAINT ck_agent_session_binding_resource_kind;
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_agent_session_binding_resource_kind'
+                 AND conrelid = 'agent_session_bindings'::regclass
+             ) THEN
+               ALTER TABLE agent_session_bindings ADD CONSTRAINT ck_agent_session_binding_resource_kind
+                 CHECK (resource_kind IN ('authoring_draft','effect_probe','chat_session'));
+             END IF;
+           END $$""",
+        """DO $$ BEGIN
+             IF EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_agent_session_binding_profile'
+                 AND conrelid = 'agent_session_bindings'::regclass
+                 AND pg_get_constraintdef(oid) NOT LIKE '%default_agent_v1%'
+             ) THEN
+               ALTER TABLE agent_session_bindings DROP CONSTRAINT ck_agent_session_binding_profile;
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_agent_session_binding_profile'
+                 AND conrelid = 'agent_session_bindings'::regclass
+             ) THEN
+               ALTER TABLE agent_session_bindings ADD CONSTRAINT ck_agent_session_binding_profile
+                 CHECK (runtime_profile IN ('authoring_revision_v1','effect_probe_v1','default_agent_v1'));
+             END IF;
+           END $$""",
+        """DO $$ BEGIN
+             IF EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_completion_receipt_kind'
+                 AND conrelid = 'completion_receipts'::regclass
+                 AND pg_get_constraintdef(oid) NOT LIKE '%default_agent_turn_v1%'
+             ) THEN
+               ALTER TABLE completion_receipts DROP CONSTRAINT ck_completion_receipt_kind;
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname = 'ck_completion_receipt_kind'
+                 AND conrelid = 'completion_receipts'::regclass
+             ) THEN
+               ALTER TABLE completion_receipts ADD CONSTRAINT ck_completion_receipt_kind
+                 CHECK (completion_kind IN ('effect_probe_v1','authoring_revision_v1','default_agent_turn_v1'));
+             END IF;
+           END $$""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_default_chat_active_session
+           ON agent_session_bindings(resource_kind,resource_id,runtime_profile)
+           WHERE resource_kind = 'chat_session'
+             AND runtime_profile = 'default_agent_v1'
+             AND state IN ('provisioning','active')""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_authoring_active_session_per_draft
+           ON agent_session_bindings(resource_kind, resource_id, runtime_profile)
+           WHERE resource_kind = 'authoring_draft'
+             AND runtime_profile = 'authoring_revision_v1'
+             AND state IN ('provisioning','active')""",
         # Existing registries predate multimodal task routes.  Keep this
         # migration idempotent so an already-configured vision route survives
         # every startup while older databases gain the new capability.
@@ -3868,7 +4600,7 @@ def init_pg_tables() -> None:
                 SELECT 1 FROM pg_constraint
                 WHERE conname = 'ck_llm_call_audit_source_kind'
                   AND conrelid = 'llm_call_audit'::regclass
-                  AND pg_get_constraintdef(oid) NOT LIKE '%document_distillation%'
+                AND pg_get_constraintdef(oid) NOT LIKE '%agent_runtime_run%'
             ) THEN
                 ALTER TABLE llm_call_audit DROP CONSTRAINT ck_llm_call_audit_source_kind;
             END IF;
@@ -3879,7 +4611,7 @@ def init_pg_tables() -> None:
             ) THEN
                 ALTER TABLE llm_call_audit
                     ADD CONSTRAINT ck_llm_call_audit_source_kind
-                    CHECK (source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation'));
+                    CHECK (source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown','document_distillation','agent_runtime_run'));
             END IF;
         END $$""",
         "ALTER TABLE review_case_files ADD COLUMN IF NOT EXISTS file_order INTEGER",

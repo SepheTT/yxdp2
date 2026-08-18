@@ -24,3 +24,24 @@
 - `MODEL_REGISTRY_ENABLED=false|shadow|true` 控制灰度；`true` 后所有 v1 范围内 chat/reasoning 调用必须走 resolver + per-attempt audit。
 - 非 mock 环境必须提供 32-byte base64 的 `SETTINGS_ENCRYPTION_KEY`，否则启动期 fail closed。生成命令：
   `python3 -c "import base64,secrets;print(base64.b64encode(secrets.token_bytes(32)).decode())"`
+
+## Target Agent Architecture (Designing, Not Implemented)
+
+The current production fact remains unchanged: clinical review and the existing
+authoring/runtime paths are Python-owned, with LangGraph providing the clinical
+workflow execution described above and in the current code.
+
+The approved target, subject to the Phase 0A feasibility gate and all later
+phase gates, adds a loopback-only Node Agent Runtime based on a pinned,
+controlled Pi fork. Pi/Node may own generic Agent control flow, durable session
+and harness mechanics, queues, abort/resume, and event projection. It does not
+become the source of medical safety or business truth: Python continues to own
+model routing and audit, capability authorization, tool/domain writes,
+evidence validation, CompletionReceipt qualification, user/department/resource
+bindings, and clinical LangGraph jobs.
+
+Pi JSONL/SQLite storage, Pi Server, and Pi Protocol are not product runtime
+truth. The target uses the Harness `Storage/SessionRepo` contract with a yxdp2
+PostgreSQL implementation. Phase 0 only freezes contracts, build inputs, and a
+disabled health skeleton; it does not connect product routes, migrate data, or
+replace any current runtime.

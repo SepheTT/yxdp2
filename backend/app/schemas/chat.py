@@ -92,6 +92,11 @@ class ChatSessionResponse(BaseModel):
     default_skill_name: Optional[str] = None
     default_skill_status: Optional[Literal["active", "unavailable"]] = None
     document_context_json: Optional[str] = None
+    runtime_kind: Literal["legacy", "pi_v1"] = "legacy"
+    runtime_lifecycle_state: Literal[
+        "open", "resetting", "deleting", "lifecycle_failed"
+    ] = "open"
+    runtime_assigned_at: Optional[str] = None
 
 
 class UpdateDefaultSkillRequest(BaseModel):

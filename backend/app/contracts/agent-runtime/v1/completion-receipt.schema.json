@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/completion-receipt.schema.json",
+  "title": "CompletionReceiptV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "completion_receipt_id", "verification_id", "request_hash", "run_id",
+    "completion_kind", "qualified", "tool_receipt_refs", "model_receipt_refs", "business_refs",
+    "validation_refs", "failure_codes", "created_at"
+  ],
+  "properties": {
+    "schema_version": { "const": "agent-runtime.v1" },
+    "completion_receipt_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "verification_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "request_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "run_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "completion_kind": { "enum": ["effect_probe_v1", "authoring_revision_v1", "default_agent_turn_v1"] },
+    "qualified": { "type": "boolean" },
+    "tool_receipt_refs": { "$ref": "#/$defs/refs" },
+    "model_receipt_refs": { "$ref": "#/$defs/refs" },
+    "business_refs": { "$ref": "#/$defs/refs" },
+    "validation_refs": { "$ref": "#/$defs/refs" },
+    "failure_codes": { "$ref": "#/$defs/refs" },
+    "created_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" }
+  },
+  "$defs": {
+    "refs": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 256 } }
+  }
+}

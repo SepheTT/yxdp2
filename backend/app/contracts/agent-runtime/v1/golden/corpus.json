@@ -1,0 +1,1184 @@
+{
+  "schema_version": "agent-runtime.v1",
+  "schema_cases": [
+    {
+      "name": "committed_messages_valid",
+      "schema": "committed-messages.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "session_id": "session-default-agent",
+        "cursor_epoch": 1,
+        "items": [{
+          "entry_id": "entry-1",
+          "ref_id": "entry:entry-1",
+          "seq": 1,
+          "parent_id": null,
+          "timestamp_ms": 1723597444123,
+          "kind": "user",
+          "message": {"role": "user", "content": "hello", "timestamp": 1723597444123},
+          "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "tool_call_ids": []
+        }],
+        "next_after_seq": 1,
+        "has_more": false
+      }
+    },
+    {
+      "name": "live_reset_valid",
+      "schema": "live-event.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "run_id": "run-default-agent",
+        "after_live_seq": 5,
+        "kind": "live.reset",
+        "reason": "durable_rebuild_required"
+      }
+    },
+    {
+      "name": "default_agent_model_gateway_request_valid",
+      "schema": "model-gateway-request.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-default-agent",
+        "run_id": "run-default-agent",
+        "session_id": "session-default-agent",
+        "attempt_id": "attempt-default-agent",
+        "task_name": "default_agent_turn_v1",
+        "model": {
+          "provider": "yxdp-python-gateway",
+          "id": "default_agent_turn_v1",
+          "api": "yxdp-python-gateway-v1"
+        },
+        "context": {"messages": []},
+        "options": {},
+        "grant_id": "grant-default-agent"
+      }
+    },
+    {
+      "name": "default_agent_model_gateway_rejects_cross_pair",
+      "schema": "model-gateway-request.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-default-agent",
+        "run_id": "run-default-agent",
+        "session_id": "session-default-agent",
+        "attempt_id": "attempt-default-agent",
+        "task_name": "default_agent_turn_v1",
+        "model": {
+          "provider": "yxdp-python-gateway",
+          "id": "general_capability_authoring_v1",
+          "api": "yxdp-python-gateway-v1"
+        },
+        "context": {"messages": []},
+        "options": {},
+        "grant_id": "grant-default-agent"
+      }
+    },
+    {
+      "name": "default_agent_chat_grant_valid",
+      "schema": "capability-grant.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "grant_id": "grant-default-agent",
+        "grant_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "parent_grant_id": null,
+        "resume_request_id": null,
+        "token_nonce": "nonce-default-agent",
+        "scope_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "derivation_key_fingerprint": "bbbbbbbbbbbbbbbb",
+        "subject_user_id": "user-default-agent",
+        "department_id": "department-default-agent",
+        "allowed_tools": ["list_skills", "run_skill"],
+        "resource_scope": {"resource_kind": "chat_session", "resource_ids": ["chat-default-agent"]},
+        "max_effect": "artifact_write",
+        "issued_at": "2026-08-16T01:02:03.123456Z",
+        "expires_at": "2026-08-16T01:17:03.123456Z",
+        "revoked_at": null,
+        "superseded_at": null
+      }
+    },
+    {
+      "name": "default_agent_chat_grant_rejects_multiple_sessions",
+      "schema": "capability-grant.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "grant_id": "grant-default-agent",
+        "grant_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "parent_grant_id": null,
+        "resume_request_id": null,
+        "token_nonce": "nonce-default-agent",
+        "scope_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "derivation_key_fingerprint": "bbbbbbbbbbbbbbbb",
+        "subject_user_id": "user-default-agent",
+        "department_id": "department-default-agent",
+        "allowed_tools": ["run_skill"],
+        "resource_scope": {"resource_kind": "chat_session", "resource_ids": ["chat-a", "chat-b"]},
+        "max_effect": "artifact_write",
+        "issued_at": "2026-08-16T01:02:03.123456Z",
+        "expires_at": "2026-08-16T01:17:03.123456Z",
+        "revoked_at": null,
+        "superseded_at": null
+      }
+    },
+    {
+      "name": "tool_acceptance_valid",
+      "schema": "tool-acceptance.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "status": "accepted",
+        "status_url": "/internal/agent-runtime/v1/tool-invocations/018f3d2e-8f00-7abc-8def-0123456789ab",
+        "poll_after_ms": 500,
+        "deadline_at": "2026-08-16T01:32:03.123456Z"
+      }
+    },
+    {
+      "name": "tool_invocation_status_suspended_valid",
+      "schema": "tool-invocation-status.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "status": "suspended_manual",
+        "tool_receipt_ref": null,
+        "error_code": "run_skill_receipt_unrecoverable",
+        "updated_at": "2026-08-16T01:04:03.123456Z"
+      }
+    },
+    {
+      "name": "host_directive_valid",
+      "schema": "host-directive.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "directive_id": "directive-default-agent",
+        "run_id": "run-default-agent",
+        "attempt_id": "attempt-default-agent",
+        "kind": "forced_tool_invocation",
+        "tool_name": "run_skill",
+        "args": {"skill_id": "skill-published"},
+        "args_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "grant_id": "grant-default-agent",
+        "created_at": "2026-08-16T01:02:03.123456Z"
+      }
+    },
+    {
+      "name": "run_skill_result_complete_valid",
+      "schema": "run-skill-result.schema.json",
+      "valid": true,
+      "instance": {
+        "child_run_id": "child-run-default-agent",
+        "status": "success",
+        "grounded_fact_sets": [],
+        "grounded_fact_sets_complete": true,
+        "grounded_fact_sets_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "run_skill_result_rejects_missing_complete",
+      "schema": "run-skill-result.schema.json",
+      "valid": false,
+      "instance": {
+        "child_run_id": "child-run-default-agent",
+        "status": "success",
+        "grounded_fact_sets": [],
+        "grounded_fact_sets_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "assistant_finalization_request_valid",
+      "schema": "assistant-finalization-request.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "request_id": "finalize-default-agent",
+        "request_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attempt_id": "attempt-default-agent",
+        "candidate_text": "完成。",
+        "candidate_text_hash": "1fd91b1324f8787c50fab64db2cdd19a9fd7ebadd24f7298de6dead0780e4796",
+        "tool_receipt_refs": [],
+        "model_receipt_refs": ["model-receipt-default-agent"]
+      }
+    },
+    {
+      "name": "assistant_finalization_request_rejects_unknown_fields",
+      "schema": "assistant-finalization-request.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "request_id": "finalize-default-agent",
+        "request_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attempt_id": "attempt-default-agent",
+        "candidate_text": "完成。",
+        "candidate_text_hash": "1fd91b1324f8787c50fab64db2cdd19a9fd7ebadd24f7298de6dead0780e4796",
+        "tool_receipt_refs": [],
+        "model_receipt_refs": ["model-receipt-default-agent"],
+        "provider_secret": "must-not-be-accepted"
+      }
+    },
+    {
+      "name": "assistant_finalization_receipt_valid",
+      "schema": "assistant-finalization-receipt.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "receipt_id": "assistant-finalization-default-agent",
+        "request_id": "finalize-default-agent",
+        "request_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "run_id": "run-default-agent",
+        "attempt_id": "attempt-default-agent",
+        "finalization_kind": "generic_citation_audit",
+        "final_text": "完成。",
+        "final_text_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "artifact_projection_json": {},
+        "evidence_refs": [],
+        "tool_receipt_refs": [],
+        "model_receipt_refs": ["model-receipt-default-agent"],
+        "created_at": "2026-08-16T01:02:03.123456Z"
+      }
+    },
+    {
+      "name": "default_agent_completion_request_valid",
+      "schema": "completion-request.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "verification_id": "verify-default-agent",
+        "request_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "run_id": "run-default-agent",
+        "completion_kind": "default_agent_turn_v1",
+        "tool_receipt_refs": [],
+        "model_receipt_refs": ["model-receipt-default-agent"],
+        "business_refs": ["assistant_finalization:assistant-finalization-default-agent"]
+      }
+    },
+    {
+      "name": "authoring_candidate_snapshot_valid",
+      "schema": "authoring-candidate-snapshot.schema.json",
+      "valid": true,
+      "instance": {
+        "object_type": "skill",
+        "display_name": "抗菌药物用药审核",
+        "description": "所有结论必须绑定证据",
+        "skill_spec": {"runtime_mode": "default"},
+        "environment_requirements": []
+      }
+    },
+    {
+      "name": "authoring_candidate_snapshot_rejects_host_fields",
+      "schema": "authoring-candidate-snapshot.schema.json",
+      "valid": false,
+      "instance": {
+        "object_type": "skill",
+        "display_name": "抗菌药物用药审核",
+        "description": "所有结论必须绑定证据",
+        "skill_spec": {"runtime_mode": "default"},
+        "environment_requirements": [],
+        "owner_user_id": "forged-owner"
+      }
+    },
+    {
+      "name": "authoring_draft_get_args_valid",
+      "schema": "authoring-draft-get-args.schema.json",
+      "valid": true,
+      "instance": {"draft_id": "018f3d2e-8f00-7abc-8def-0123456789ab"}
+    },
+    {
+      "name": "authoring_draft_get_args_rejects_enumeration",
+      "schema": "authoring-draft-get-args.schema.json",
+      "valid": false,
+      "instance": {
+        "draft_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "list_all": true
+      }
+    },
+    {
+      "name": "authoring_draft_revise_args_valid",
+      "schema": "authoring-draft-revise-args.schema.json",
+      "valid": true,
+      "instance": {
+        "draft_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "base_revision": {
+          "revision": 0,
+          "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "commands": [{
+          "name": "set_skill_identity",
+          "arguments": {
+            "display_name": "抗菌药物用药审核",
+            "description": "所有结论必须绑定证据"
+          }
+        }]
+      }
+    },
+    {
+      "name": "authoring_draft_revise_args_rejects_malformed_identity",
+      "schema": "authoring-draft-revise-args.schema.json",
+      "valid": false,
+      "instance": {
+        "draft_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "base_revision": {
+          "revision": 0,
+          "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "force": true
+        },
+        "commands": [{
+          "name": "set_skill_identity",
+          "arguments": {"display_name": 7, "description": "说明"}
+        }]
+      }
+    },
+    {
+      "name": "capability_grant_valid",
+      "schema": "capability-grant.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "grant_id": "grant-golden",
+        "grant_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "parent_grant_id": null,
+        "resume_request_id": null,
+        "token_nonce": "nonce-golden-0001",
+        "scope_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "derivation_key_fingerprint": "bbbbbbbbbbbbbbbb",
+        "subject_user_id": "user-golden",
+        "department_id": "department-golden",
+        "allowed_tools": ["authoring.draft.get", "authoring.draft.revise"],
+        "resource_scope": {
+          "resource_kind": "authoring_draft",
+          "resource_ids": ["draft-golden"]
+        },
+        "max_effect": "draft_write",
+        "issued_at": "2026-08-14T01:02:03.123456Z",
+        "expires_at": "2026-08-14T01:17:03.123456Z",
+        "revoked_at": null,
+        "superseded_at": null
+      }
+    },
+    {
+      "name": "capability_grant_rejects_unknown_fields",
+      "schema": "capability-grant.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "grant_id": "grant-golden",
+        "grant_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "parent_grant_id": null,
+        "resume_request_id": null,
+        "token_nonce": "nonce-golden-0001",
+        "scope_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "derivation_key_fingerprint": "bbbbbbbbbbbbbbbb",
+        "subject_user_id": "user-golden",
+        "department_id": "department-golden",
+        "allowed_tools": ["authoring.draft.get"],
+        "resource_scope": {
+          "resource_kind": "authoring_draft",
+          "resource_ids": ["draft-golden"]
+        },
+        "max_effect": "read",
+        "issued_at": "2026-08-14T01:02:03.123456Z",
+        "expires_at": "2026-08-14T01:17:03.123456Z",
+        "revoked_at": null,
+        "superseded_at": null,
+        "provider_api_key": "must-never-be-accepted"
+      }
+    },
+    {
+      "name": "model_gateway_request_valid",
+      "schema": "model-gateway-request.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-call-golden",
+        "run_id": "run-golden",
+        "session_id": "session-golden",
+        "attempt_id": "attempt-golden",
+        "task_name": "general_capability_authoring_v1",
+        "model": {
+          "provider": "yxdp-python-gateway",
+          "id": "general_capability_authoring_v1",
+          "api": "yxdp-python-gateway-v1"
+        },
+        "context": {
+          "systemPrompt": "只根据已授权工具修改草稿。",
+          "messages": [
+            {
+              "role": "user",
+              "content": "把说明改成剂量检查",
+              "timestamp": 1723597444123
+            }
+          ],
+          "tools": [
+            {
+              "name": "authoring.draft.revise",
+              "description": "修改当前草稿",
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["draft_id", "commands"]
+              }
+            }
+          ]
+        },
+        "options": {
+          "cacheRetention": "short",
+          "reasoning": "medium"
+        },
+        "grant_id": "grant-golden"
+      }
+    },
+    {
+      "name": "model_gateway_request_rejects_transport_or_provider_fields",
+      "schema": "model-gateway-request.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-call-golden",
+        "run_id": "run-golden",
+        "session_id": "session-golden",
+        "attempt_id": "attempt-golden",
+        "task_name": "general_capability_authoring_v1",
+        "model": {
+          "provider": "yxdp-python-gateway",
+          "id": "general_capability_authoring_v1",
+          "api": "yxdp-python-gateway-v1",
+          "api_base": "https://must-not-be-accepted.example"
+        },
+        "context": { "messages": [] },
+        "options": {},
+        "grant_id": "grant-golden"
+      }
+    },
+    {
+      "name": "model_receipt_valid",
+      "schema": "model-receipt.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-call-golden",
+        "audit_call_id": "audit-call-golden",
+        "request_hash": "07fe1a70308c312d694e7f5e88e60fe67846bd2396dd85d2e5d471f7b14b9f02",
+        "provider_id": "yxdp-python-gateway",
+        "model_id": "general_capability_authoring_v1",
+        "model_name": "qualified-model-name",
+        "config_version": 3,
+        "task_name": "agent_runtime_authoring",
+        "route_binding_id": "route-binding-golden",
+        "route_binding_epoch": 1,
+        "retry_index": 0,
+        "status": "succeeded",
+        "usage": {
+          "input_tokens": 21,
+          "output_tokens": 8,
+          "total_tokens": 29,
+          "usage_unavailable": false
+        },
+        "elapsed_ms": 430,
+        "created_at": "2026-08-14T01:03:04.123456Z"
+      }
+    },
+    {
+      "name": "model_receipt_rejects_unknown_fields",
+      "schema": "model-receipt.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-call-golden",
+        "audit_call_id": "audit-call-golden",
+        "request_hash": "07fe1a70308c312d694e7f5e88e60fe67846bd2396dd85d2e5d471f7b14b9f02",
+        "provider_id": "yxdp-python-gateway",
+        "model_id": "general_capability_authoring_v1",
+        "model_name": "qualified-model-name",
+        "config_version": 3,
+        "task_name": "agent_runtime_authoring",
+        "route_binding_id": "route-binding-golden",
+        "route_binding_epoch": 1,
+        "retry_index": 0,
+        "status": "succeeded",
+        "usage": {
+          "input_tokens": 21,
+          "output_tokens": 8,
+          "total_tokens": 29,
+          "usage_unavailable": false
+        },
+        "elapsed_ms": 430,
+        "created_at": "2026-08-14T01:03:04.123456Z",
+        "api_base": "must-never-be-accepted"
+      }
+    },
+    {
+      "name": "model_stream_delta_valid",
+      "schema": "model-stream.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "event": "model.delta",
+        "logical_call_id": "logical-call-golden",
+        "text": "draft fragment"
+      }
+    },
+    {
+      "name": "model_stream_deferred_valid",
+      "schema": "model-stream.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "event": "model.deferred",
+        "logical_call_id": "logical-call-golden",
+        "handle": {
+          "kind": "authoring_route_rebind",
+          "handle_id": "handle-golden",
+          "run_id": "run-golden",
+          "route_change_descriptor": {
+            "provider_id": "provider-qualified",
+            "model_name": "model-qualified",
+            "api_base_fingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "qualification_status": "stale",
+            "qualification_checked_at": "2026-08-14T01:03:04.123456Z",
+            "expected_new_route_fingerprint": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          }
+        }
+      }
+    },
+    {
+      "name": "model_stream_terminal_valid",
+      "schema": "model-stream.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "event": "model.terminal",
+        "logical_call_id": "logical-call-golden",
+        "stop_reason": "stop",
+        "error_code": null,
+        "receipt": {
+          "schema_version": "agent-runtime.v1",
+          "logical_call_id": "logical-call-golden",
+          "audit_call_id": "audit-call-golden",
+          "request_hash": "07fe1a70308c312d694e7f5e88e60fe67846bd2396dd85d2e5d471f7b14b9f02",
+          "provider_id": "yxdp-python-gateway",
+          "model_id": "general_capability_authoring_v1",
+          "model_name": "qualified-model-name",
+          "config_version": 3,
+          "task_name": "agent_runtime_authoring",
+          "route_binding_id": "route-binding-golden",
+          "route_binding_epoch": 1,
+          "retry_index": 0,
+          "status": "succeeded",
+          "usage": {
+            "input_tokens": 21,
+            "output_tokens": 8,
+            "total_tokens": 29,
+            "usage_unavailable": false
+          },
+          "elapsed_ms": 430,
+          "created_at": "2026-08-14T01:03:04.123456Z"
+        }
+      }
+    },
+    {
+      "name": "model_stream_rejects_provider_credentials",
+      "schema": "model-stream.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "event": "model.delta",
+        "logical_call_id": "logical-call-golden",
+        "text": "draft fragment",
+        "provider_api_key": "must-never-be-accepted"
+      }
+    },
+    {
+      "name": "tool_invocation_valid",
+      "schema": "tool-invocation.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "run_id": "run-golden",
+        "attempt_id": "attempt-golden",
+        "tool_batch_id": "tool-batch-golden",
+        "tool_batch_size": 1,
+        "tool_batch_index": 0,
+        "tool_name": "authoring.draft.revise",
+        "args": {
+          "draft_id": "draft-golden",
+          "commands": [
+            {
+              "op": "replace",
+              "path": "/description",
+              "value": "剂量检查"
+            }
+          ]
+        },
+        "args_hash": "c517ca6122603405b36eeb95e7035fa267270b57cf309189dd8aae720fe975b5",
+        "grant_id": "grant-golden",
+        "grant_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "deadline_at": "2026-08-14T01:05:04.123456Z",
+        "cancellation_id": "cancel-golden",
+        "replay_policy": "safe"
+      }
+    },
+    {
+      "name": "tool_invocation_rejects_unknown_fields",
+      "schema": "tool-invocation.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "run_id": "run-golden",
+        "attempt_id": "attempt-golden",
+        "tool_batch_id": "tool-batch-golden",
+        "tool_batch_size": 1,
+        "tool_batch_index": 0,
+        "tool_name": "authoring.draft.revise",
+        "args": {
+          "draft_id": "draft-golden",
+          "commands": [
+            {
+              "op": "replace",
+              "path": "/description",
+              "value": "剂量检查"
+            }
+          ]
+        },
+        "args_hash": "c517ca6122603405b36eeb95e7035fa267270b57cf309189dd8aae720fe975b5",
+        "grant_id": "grant-golden",
+        "grant_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "deadline_at": "2026-08-14T01:05:04.123456Z",
+        "cancellation_id": "cancel-golden",
+        "replay_policy": "safe",
+        "direct_database_write": true
+      }
+    },
+    {
+      "name": "tool_receipt_valid",
+      "schema": "tool-receipt.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "receipt_id": "tool-receipt-golden",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "tool_name": "authoring.draft.revise",
+        "args_hash": "c517ca6122603405b36eeb95e7035fa267270b57cf309189dd8aae720fe975b5",
+        "status": "succeeded",
+        "replay_policy": "safe",
+        "effect_committed": true,
+        "termination_eligible": true,
+        "result": { "revision": 1 },
+        "error_code": null,
+        "error_message_safe": null,
+        "business_refs": ["draft:draft-golden:revision:1"],
+        "evidence_refs": ["validator:authoring-candidate:v1"],
+        "artifact_refs": [],
+        "created_at": "2026-08-14T01:04:04.123456Z"
+      }
+    },
+    {
+      "name": "tool_receipt_rejects_unknown_fields",
+      "schema": "tool-receipt.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "receipt_id": "tool-receipt-golden",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "tool_name": "authoring.draft.revise",
+        "args_hash": "c517ca6122603405b36eeb95e7035fa267270b57cf309189dd8aae720fe975b5",
+        "status": "succeeded",
+        "replay_policy": "safe",
+        "effect_committed": true,
+        "termination_eligible": true,
+        "result": { "revision": 1 },
+        "error_code": null,
+        "error_message_safe": null,
+        "business_refs": [],
+        "evidence_refs": [],
+        "artifact_refs": [],
+        "created_at": "2026-08-14T01:04:04.123456Z",
+        "raw_secret": "must-never-be-accepted"
+      }
+    },
+    {
+      "name": "completion_request_valid",
+      "schema": "completion-request.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "verification_id": "verification-golden",
+        "request_hash": "0d615b714848a7d12b15a80deaf285550d7db2c4ef16edb2a26302bb297277e5",
+        "run_id": "run-golden",
+        "completion_kind": "authoring_revision_v1",
+        "tool_receipt_refs": ["tool-receipt-golden"],
+        "model_receipt_refs": ["audit-call-golden"],
+        "business_refs": ["draft:draft-golden:revision:1"]
+      }
+    },
+    {
+      "name": "completion_request_rejects_unknown_fields",
+      "schema": "completion-request.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "verification_id": "verification-golden",
+        "request_hash": "0d615b714848a7d12b15a80deaf285550d7db2c4ef16edb2a26302bb297277e5",
+        "run_id": "run-golden",
+        "completion_kind": "authoring_revision_v1",
+        "tool_receipt_refs": ["tool-receipt-golden"],
+        "model_receipt_refs": ["audit-call-golden"],
+        "business_refs": ["draft:draft-golden:revision:1"],
+        "model_claimed_success": true
+      }
+    },
+    {
+      "name": "completion_receipt_valid",
+      "schema": "completion-receipt.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "completion_receipt_id": "completion-receipt-golden",
+        "verification_id": "verification-golden",
+        "request_hash": "0d615b714848a7d12b15a80deaf285550d7db2c4ef16edb2a26302bb297277e5",
+        "run_id": "run-golden",
+        "completion_kind": "authoring_revision_v1",
+        "qualified": true,
+        "tool_receipt_refs": ["tool-receipt-golden"],
+        "model_receipt_refs": ["audit-call-golden"],
+        "business_refs": ["draft:draft-golden:revision:1"],
+        "validation_refs": ["validator:authoring-candidate:v1"],
+        "failure_codes": [],
+        "created_at": "2026-08-14T01:04:05.123456Z"
+      }
+    },
+    {
+      "name": "completion_receipt_rejects_unknown_fields",
+      "schema": "completion-receipt.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "completion_receipt_id": "completion-receipt-golden",
+        "verification_id": "verification-golden",
+        "request_hash": "0d615b714848a7d12b15a80deaf285550d7db2c4ef16edb2a26302bb297277e5",
+        "run_id": "run-golden",
+        "completion_kind": "authoring_revision_v1",
+        "qualified": true,
+        "tool_receipt_refs": ["tool-receipt-golden"],
+        "model_receipt_refs": ["audit-call-golden"],
+        "business_refs": ["draft:draft-golden:revision:1"],
+        "validation_refs": [],
+        "failure_codes": [],
+        "created_at": "2026-08-14T01:04:05.123456Z",
+        "unverified_summary": "must-never-be-accepted"
+      }
+    },
+    {
+      "name": "run_binding_entry_valid",
+      "schema": "run-binding-entry.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "custom_type": "yxdp.run-binding.v1",
+        "run_id": "run-golden",
+        "session_id": "session-golden",
+        "operation_id": "operation-golden",
+        "attempt_id": "attempt-golden",
+        "prepare_request_id": "prepare-golden",
+        "prepare_request_hash": "c71e8168b16c714ec2514b9f9f8fa678ba3c368bc6efaa1e07b399548bb7e968",
+        "initial_grant_id": "grant-golden",
+        "created_at": "2026-08-14T01:02:03.123456Z"
+      }
+    },
+    {
+      "name": "run_binding_entry_rejects_unknown_fields",
+      "schema": "run-binding-entry.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "custom_type": "yxdp.run-binding.v1",
+        "run_id": "run-golden",
+        "session_id": "session-golden",
+        "operation_id": "operation-golden",
+        "attempt_id": "attempt-golden",
+        "prepare_request_id": "prepare-golden",
+        "prepare_request_hash": "c71e8168b16c714ec2514b9f9f8fa678ba3c368bc6efaa1e07b399548bb7e968",
+        "initial_grant_id": "grant-golden",
+        "created_at": "2026-08-14T01:02:03.123456Z",
+        "grant_token": "must-never-be-persisted"
+      }
+    },
+    {
+      "name": "run_terminal_entry_valid",
+      "schema": "run-terminal-entry.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "custom_type": "yxdp.run-terminal.v1",
+        "run_id": "run-golden",
+        "operation_id": "operation-golden",
+        "attempt_id": "attempt-golden",
+        "terminal_outcome": "succeeded",
+        "lane_last_result": {
+          "operationId": "operation-golden",
+          "kind": "run",
+          "leafId": "assistant-entry-golden",
+          "outcome": "completed",
+          "finalAssistantEntryId": "assistant-entry-golden",
+          "runCompletion": "terminated_tools"
+        },
+        "qualifying_completion_receipt_ref": "completion-receipt-golden",
+        "cancelled_with_committed_effect": false,
+        "committed_tool_receipt_refs": ["tool-receipt-golden"],
+        "business_refs": ["draft:draft-golden:revision:1"],
+        "terminal_at": "2026-08-14T01:04:06.123456Z"
+      }
+    },
+    {
+      "name": "run_terminal_entry_rejects_unknown_fields",
+      "schema": "run-terminal-entry.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "custom_type": "yxdp.run-terminal.v1",
+        "run_id": "run-golden",
+        "operation_id": "operation-golden",
+        "attempt_id": "attempt-golden",
+        "terminal_outcome": "succeeded",
+        "lane_last_result": {
+          "operationId": "operation-golden",
+          "kind": "run",
+          "leafId": null,
+          "outcome": "completed"
+        },
+        "qualifying_completion_receipt_ref": "completion-receipt-golden",
+        "cancelled_with_committed_effect": false,
+        "committed_tool_receipt_refs": [],
+        "business_refs": [],
+        "terminal_at": "2026-08-14T01:04:06.123456Z",
+        "node_claimed_qualified": true
+      }
+    },
+    {
+      "name": "agent_event_general_valid",
+      "schema": "agent-event.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "event": "run.started",
+        "seq": 2,
+        "cursor_epoch": 1,
+        "payload": {
+          "run_id": "run-golden",
+          "session_id": "session-golden",
+          "attempt_id": "attempt-golden",
+          "status": "running"
+        }
+      }
+    },
+    {
+      "name": "agent_event_route_change_valid",
+      "schema": "agent-event.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "event": "run.route_change_required",
+        "seq": 8,
+        "cursor_epoch": 1,
+        "payload": {
+          "run_id": "run-golden",
+          "session_id": "session-golden",
+          "provider_id": "provider-qualified",
+          "model_name": "model-qualified",
+          "api_base_fingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "qualification_status": "stale",
+          "qualification_checked_at": "2026-08-14T01:03:04.123456Z",
+          "expected_new_route_fingerprint": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      }
+    },
+    {
+      "name": "agent_event_cancelled_valid",
+      "schema": "agent-event.schema.json",
+      "valid": true,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "event": "run.cancelled",
+        "seq": 9,
+        "cursor_epoch": 1,
+        "payload": {
+          "run_id": "run-golden",
+          "session_id": "session-golden",
+          "attempt_id": "attempt-golden",
+          "cancelled_with_committed_effect": true,
+          "committed_tool_receipt_refs": ["tool-receipt-golden"],
+          "business_refs": ["draft:draft-golden:revision:1"]
+        }
+      }
+    },
+    {
+      "name": "agent_event_rejects_unknown_event",
+      "schema": "agent-event.schema.json",
+      "valid": false,
+      "instance": {
+        "schema_version": "agent-runtime.v1",
+        "event": "run.model_claimed_success",
+        "seq": 10,
+        "cursor_epoch": 1,
+        "payload": {
+          "run_id": "run-golden",
+          "session_id": "session-golden"
+        }
+      }
+    }
+  ],
+  "canonical_cases": [
+    {
+      "name": "nested_unicode_and_key_order",
+      "value": { "z": 0, "a": "é", "nested": { "b": true, "a": null } },
+      "expected_utf8": "{\"a\":\"é\",\"nested\":{\"a\":null,\"b\":true},\"z\":0}",
+      "expected_sha256": "296106eeadfcf30f6f9795ac4aba13ff1d0b27ae61d2b9d482ec9ce824a65e07"
+    },
+    {
+      "name": "ecmascript_number_serialization",
+      "value": { "small": 1e-7, "integer": 1, "negative_zero": -0.0, "large": 1e+30 },
+      "expected_utf8": "{\"integer\":1,\"large\":1e+30,\"negative_zero\":0,\"small\":1e-7}",
+      "expected_sha256": "cdf92934be4e9d4e90e25b3689aab6012c2191ba2368440f441070b442ec76b6"
+    },
+    {
+      "name": "string_escaping_and_array_order",
+      "value": { "text": "line\nquote\"backslash\\euro€", "array": [3, 2, 1] },
+      "expected_utf8": "{\"array\":[3,2,1],\"text\":\"line\\nquote\\\"backslash\\\\euro€\"}",
+      "expected_sha256": "80dc8c95cfb809677c0819128827fe20516ce704b150d627d02c82bf03d5e0d9"
+    }
+  ],
+  "hash_cases": [
+    {
+      "name": "assistant_finalization_request_hash_omits_self",
+      "domain": "assistant_finalization_request_hash",
+      "input": {
+        "schema_version": "agent-runtime.v1",
+        "request_id": "finalize-golden",
+        "request_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "attempt_id": "attempt-golden",
+        "candidate_text": "完成。",
+        "candidate_text_hash": "1fd91b1324f8787c50fab64db2cdd19a9fd7ebadd24f7298de6dead0780e4796",
+        "tool_receipt_refs": ["tool-receipt-golden"],
+        "model_receipt_refs": ["model-receipt-golden"]
+      },
+      "expected_preimage": {
+        "schema_version": "agent-runtime.v1",
+        "request_id": "finalize-golden",
+        "attempt_id": "attempt-golden",
+        "candidate_text": "完成。",
+        "candidate_text_hash": "1fd91b1324f8787c50fab64db2cdd19a9fd7ebadd24f7298de6dead0780e4796",
+        "tool_receipt_refs": ["tool-receipt-golden"],
+        "model_receipt_refs": ["model-receipt-golden"]
+      },
+      "expected_utf8": "{\"attempt_id\":\"attempt-golden\",\"candidate_text\":\"完成。\",\"candidate_text_hash\":\"1fd91b1324f8787c50fab64db2cdd19a9fd7ebadd24f7298de6dead0780e4796\",\"model_receipt_refs\":[\"model-receipt-golden\"],\"request_id\":\"finalize-golden\",\"schema_version\":\"agent-runtime.v1\",\"tool_receipt_refs\":[\"tool-receipt-golden\"]}",
+      "expected_sha256": "f8256649dac2e1863d58f7648fd172c48be780dbfacbdb5e2bff0c006d115337"
+    },
+    {
+      "name": "tool_args_hash_authoring_revision",
+      "domain": "tool_args_hash",
+      "input": {
+        "schema_version": "agent-runtime.v1",
+        "invocation_id": "018f3d2e-8f00-7abc-8def-0123456789ab",
+        "run_id": "run-golden",
+        "attempt_id": "attempt-golden",
+        "tool_batch_id": "tool-batch-golden",
+        "tool_batch_size": 1,
+        "tool_batch_index": 0,
+        "tool_name": "authoring.draft.revise",
+        "args": {
+          "draft_id": "draft-golden",
+          "commands": [
+            {
+              "op": "replace",
+              "path": "/description",
+              "value": "剂量检查"
+            }
+          ]
+        },
+        "args_hash": "c517ca6122603405b36eeb95e7035fa267270b57cf309189dd8aae720fe975b5",
+        "grant_id": "grant-golden",
+        "grant_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "deadline_at": "2026-08-14T01:05:04.123456Z",
+        "cancellation_id": "cancel-golden",
+        "replay_policy": "safe"
+      },
+      "expected_preimage": {
+        "draft_id": "draft-golden",
+        "commands": [
+          {
+            "op": "replace",
+            "path": "/description",
+            "value": "剂量检查"
+          }
+        ]
+      },
+      "expected_utf8": "{\"commands\":[{\"op\":\"replace\",\"path\":\"/description\",\"value\":\"剂量检查\"}],\"draft_id\":\"draft-golden\"}",
+      "expected_sha256": "c517ca6122603405b36eeb95e7035fa267270b57cf309189dd8aae720fe975b5"
+    },
+    {
+      "name": "completion_request_hash_omits_self",
+      "domain": "completion_request_hash",
+      "input": {
+        "schema_version": "agent-runtime.v1",
+        "verification_id": "verification-golden",
+        "request_hash": "0d615b714848a7d12b15a80deaf285550d7db2c4ef16edb2a26302bb297277e5",
+        "run_id": "run-golden",
+        "completion_kind": "authoring_revision_v1",
+        "tool_receipt_refs": ["tool-receipt-golden"],
+        "model_receipt_refs": ["audit-call-golden"],
+        "business_refs": ["draft:draft-golden:revision:1"]
+      },
+      "expected_preimage": {
+        "schema_version": "agent-runtime.v1",
+        "verification_id": "verification-golden",
+        "run_id": "run-golden",
+        "completion_kind": "authoring_revision_v1",
+        "tool_receipt_refs": ["tool-receipt-golden"],
+        "model_receipt_refs": ["audit-call-golden"],
+        "business_refs": ["draft:draft-golden:revision:1"]
+      },
+      "expected_utf8": "{\"business_refs\":[\"draft:draft-golden:revision:1\"],\"completion_kind\":\"authoring_revision_v1\",\"model_receipt_refs\":[\"audit-call-golden\"],\"run_id\":\"run-golden\",\"schema_version\":\"agent-runtime.v1\",\"tool_receipt_refs\":[\"tool-receipt-golden\"],\"verification_id\":\"verification-golden\"}",
+      "expected_sha256": "0d615b714848a7d12b15a80deaf285550d7db2c4ef16edb2a26302bb297277e5"
+    },
+    {
+      "name": "prepare_request_hash_authoring_session",
+      "domain": "prepare_request_hash",
+      "input": {
+        "run_id": "run-golden",
+        "session_id": "session-golden",
+        "initial_messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "把说明改成剂量检查"
+              }
+            ],
+            "timestamp": 1723597444123
+          }
+        ],
+        "initial_grant_id": "grant-golden",
+        "prepare_request_id": "prepare-golden"
+      },
+      "expected_preimage": {
+        "run_id": "run-golden",
+        "session_id": "session-golden",
+        "initial_messages": [
+          {
+            "role": "user",
+            "content": [
+              {
+                "type": "text",
+                "text": "把说明改成剂量检查"
+              }
+            ],
+            "timestamp": 1723597444123
+          }
+        ],
+        "initial_grant_id": "grant-golden",
+        "prepare_request_id": "prepare-golden"
+      },
+      "expected_utf8": "{\"initial_grant_id\":\"grant-golden\",\"initial_messages\":[{\"content\":[{\"text\":\"把说明改成剂量检查\",\"type\":\"text\"}],\"role\":\"user\",\"timestamp\":1723597444123}],\"prepare_request_id\":\"prepare-golden\",\"run_id\":\"run-golden\",\"session_id\":\"session-golden\"}",
+      "expected_sha256": "c71e8168b16c714ec2514b9f9f8fa678ba3c368bc6efaa1e07b399548bb7e968"
+    },
+    {
+      "name": "model_request_hash_authoring_gateway",
+      "domain": "model_request_hash",
+      "input": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-call-golden",
+        "run_id": "run-golden",
+        "session_id": "session-golden",
+        "attempt_id": "attempt-golden",
+        "task_name": "general_capability_authoring_v1",
+        "model": {
+          "provider": "yxdp-python-gateway",
+          "id": "general_capability_authoring_v1",
+          "api": "yxdp-python-gateway-v1"
+        },
+        "context": {
+          "systemPrompt": "只根据已授权工具修改草稿。",
+          "messages": [
+            {
+              "role": "user",
+              "content": "把说明改成剂量检查",
+              "timestamp": 1723597444123
+            }
+          ],
+          "tools": [
+            {
+              "name": "authoring.draft.revise",
+              "description": "修改当前草稿",
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["draft_id", "commands"]
+              }
+            }
+          ]
+        },
+        "options": {
+          "cacheRetention": "short",
+          "reasoning": "medium"
+        },
+        "grant_id": "grant-golden"
+      },
+      "expected_preimage": {
+        "schema_version": "agent-runtime.v1",
+        "logical_call_id": "logical-call-golden",
+        "run_id": "run-golden",
+        "session_id": "session-golden",
+        "attempt_id": "attempt-golden",
+        "task_name": "general_capability_authoring_v1",
+        "model": {
+          "provider": "yxdp-python-gateway",
+          "id": "general_capability_authoring_v1",
+          "api": "yxdp-python-gateway-v1"
+        },
+        "context": {
+          "systemPrompt": "只根据已授权工具修改草稿。",
+          "messages": [
+            {
+              "role": "user",
+              "content": "把说明改成剂量检查",
+              "timestamp": 1723597444123
+            }
+          ],
+          "tools": [
+            {
+              "name": "authoring.draft.revise",
+              "description": "修改当前草稿",
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["draft_id", "commands"]
+              }
+            }
+          ]
+        },
+        "options": {
+          "cacheRetention": "short",
+          "reasoning": "medium"
+        },
+        "grant_id": "grant-golden"
+      },
+      "expected_utf8": "{\"attempt_id\":\"attempt-golden\",\"context\":{\"messages\":[{\"content\":\"把说明改成剂量检查\",\"role\":\"user\",\"timestamp\":1723597444123}],\"systemPrompt\":\"只根据已授权工具修改草稿。\",\"tools\":[{\"description\":\"修改当前草稿\",\"name\":\"authoring.draft.revise\",\"parameters\":{\"additionalProperties\":false,\"required\":[\"draft_id\",\"commands\"],\"type\":\"object\"}}]},\"grant_id\":\"grant-golden\",\"logical_call_id\":\"logical-call-golden\",\"model\":{\"api\":\"yxdp-python-gateway-v1\",\"id\":\"general_capability_authoring_v1\",\"provider\":\"yxdp-python-gateway\"},\"options\":{\"cacheRetention\":\"short\",\"reasoning\":\"medium\"},\"run_id\":\"run-golden\",\"schema_version\":\"agent-runtime.v1\",\"session_id\":\"session-golden\",\"task_name\":\"general_capability_authoring_v1\"}",
+      "expected_sha256": "07fe1a70308c312d694e7f5e88e60fe67846bd2396dd85d2e5d471f7b14b9f02"
+    }
+  ],
+  "resume_request": {
+    "run_id": "run-golden",
+    "attempt_id": "attempt-golden",
+    "parent_grant_id": "grant-parent-golden",
+    "expected_uuid": "d61de614-0cb4-5bc2-9c86-ea2a44744010"
+  }
+}

@@ -16,6 +16,7 @@ PG_DSN="${YXDP2_PG_DSN:-postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_r
 APP_SERVICES=(
   ocr-adapter
   backend
+  agent-runtime
   review-worker
   kb-worker
   document-distillation-worker
@@ -314,6 +315,7 @@ stop_port_listeners() {
 stop_app_port_listeners() {
   stop_port_listeners ocr-adapter 8090
   stop_port_listeners backend 8000
+  stop_port_listeners agent-runtime 8091
   stop_port_listeners frontend 3000
 }
 
@@ -549,11 +551,122 @@ assert_sentinel_skill() {
 # every script still reports the canonical path-derived namespace.
 common_env='set -a; source .env; source backend/.env; set +a; export PATH="/opt/homebrew/opt/postgresql@16/bin:/opt/homebrew/opt/redis/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; export PYTHONPATH=backend; export DOCUMENT_DISTILLATION_RUNTIME_ID='"$(document_distillation_runtime_id)"
 
+agent_runtime_enabled() {
+  local raw
+  if [[ -n "${AGENT_RUNTIME_ENABLED+x}" ]]; then
+    raw="$AGENT_RUNTIME_ENABLED"
+  else
+    raw="$(
+      cd "$ROOT_DIR"
+      set +u
+      set -a
+      [[ -f .env ]] && source .env
+      [[ -f backend/.env ]] && source backend/.env
+      set +a
+      printf '%s' "${AGENT_RUNTIME_ENABLED:-false}"
+    )"
+  fi
+  case "$raw" in
+    1|true|TRUE|True|yes|YES|Yes|on|ON|On) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+resolve_agent_runtime_toolchain() {
+  local candidate node_binary npm_cli node_version npm_version
+  local -a candidates=()
+  [[ -z "${AGENT_RUNTIME_TOOLCHAIN_DIR:-}" ]] || candidates+=("$AGENT_RUNTIME_TOOLCHAIN_DIR")
+  candidates+=("$ROOT_DIR/third_party/node/22.19.0-npm-10.9.3")
+  if [[ -n "${HOME:-}" ]]; then
+    for candidate in "$HOME"/.npm/_npx/*; do
+      [[ -d "$candidate" ]] && candidates+=("$candidate")
+    done
+  fi
+  for candidate in "${candidates[@]}"; do
+    if [[ -x "$candidate/bin/node" && -f "$candidate/lib/node_modules/npm/bin/npm-cli.js" ]]; then
+      node_binary="$candidate/bin/node"
+      npm_cli="$candidate/lib/node_modules/npm/bin/npm-cli.js"
+    elif [[ -x "$candidate/node_modules/node/bin/node" && -f "$candidate/node_modules/npm/bin/npm-cli.js" ]]; then
+      node_binary="$candidate/node_modules/node/bin/node"
+      npm_cli="$candidate/node_modules/npm/bin/npm-cli.js"
+    else
+      continue
+    fi
+    node_version="$("$node_binary" --version 2>/dev/null || true)"
+    npm_version="$("$node_binary" "$npm_cli" --version 2>/dev/null || true)"
+    if [[ "$node_version" == "v22.19.0" && "$npm_version" == "10.9.3" ]]; then
+      AGENT_RUNTIME_TOOLCHAIN_NODE="$node_binary"
+      AGENT_RUNTIME_TOOLCHAIN_NPM_CLI="$npm_cli"
+      return 0
+    fi
+  done
+  die "locked Agent Runtime toolchain not found; set AGENT_RUNTIME_TOOLCHAIN_DIR to an offline Node 22.19.0/npm 10.9.3 bundle"
+}
+
+build_agent_runtime() {
+  local runtime_home runtime_path toolchain_path
+  runtime_home="${HOME:-}"
+  runtime_path="$PATH"
+  [[ -n "$runtime_home" ]] || die "HOME is required for the locked Agent Runtime toolchain"
+  resolve_agent_runtime_toolchain
+  toolchain_path="$(dirname "$AGENT_RUNTIME_TOOLCHAIN_NODE"):$runtime_path"
+  log "building Agent Runtime with locked Node 22.19.0/npm 10.9.3"
+  (
+    cd "$ROOT_DIR/agent-runtime"
+    env -i HOME="$runtime_home" PATH="$toolchain_path" NO_UPDATE_NOTIFIER=1 \
+      npm_config_offline=true npm_config_audit=false npm_config_fund=false \
+      "$AGENT_RUNTIME_TOOLCHAIN_NODE" "$AGENT_RUNTIME_TOOLCHAIN_NPM_CLI" run build
+  )
+}
+
+start_agent_runtime() {
+  local command runtime_node_quoted
+  build_agent_runtime
+  printf -v runtime_node_quoted '%q' "$AGENT_RUNTIME_TOOLCHAIN_NODE"
+  command="cd '$ROOT_DIR' && $common_env && \
+runtime_home=\"\${HOME:-}\"; \
+runtime_path=\"\$PATH\"; \
+runtime_service_token=\"\${AGENT_RUNTIME_NODE_SERVICE_TOKEN:-\${AGENT_RUNTIME_SERVICE_TOKEN:-}}\"; \
+runtime_python_service_token=\"\${AGENT_RUNTIME_PYTHON_SERVICE_TOKEN:-}\"; \
+runtime_python_gateway_url=\"\${AGENT_RUNTIME_PYTHON_GATEWAY_URL:-http://127.0.0.1:8000}\"; \
+runtime_pg_dsn=\"\${AGENT_RUNTIME_PG_DSN:-\${PG_DSN:-postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review}}\"; \
+runtime_pg_schema=\"\${AGENT_RUNTIME_PG_SCHEMA:-agent_runtime}\"; \
+runtime_pg_pool_max=\"\${AGENT_RUNTIME_PG_POOL_MAX:-10}\"; \
+runtime_host=\"\${AGENT_RUNTIME_HOST:-127.0.0.1}\"; \
+runtime_port=\"\${AGENT_RUNTIME_PORT:-8091}\"; \
+runtime_lease_ttl_ms=\"\${AGENT_RUNTIME_LEASE_TTL_MS:-30000}\"; \
+runtime_lease_heartbeat_ms=\"\${AGENT_RUNTIME_LEASE_HEARTBEAT_MS:-10000}\"; \
+cd agent-runtime; \
+exec env -i \
+HOME=\"\$runtime_home\" PATH=\"\$runtime_path\" NODE_ENV=development \
+AGENT_RUNTIME_ENABLED=true \
+AGENT_RUNTIME_SERVICE_TOKEN=\"\$runtime_service_token\" \
+AGENT_RUNTIME_PYTHON_GATEWAY_URL=\"\$runtime_python_gateway_url\" \
+AGENT_RUNTIME_PYTHON_SERVICE_TOKEN=\"\$runtime_python_service_token\" \
+AGENT_RUNTIME_PG_DSN=\"\$runtime_pg_dsn\" \
+AGENT_RUNTIME_PG_SCHEMA=\"\$runtime_pg_schema\" \
+AGENT_RUNTIME_PG_POOL_MAX=\"\$runtime_pg_pool_max\" \
+AGENT_RUNTIME_HOST=\"\$runtime_host\" AGENT_RUNTIME_PORT=\"\$runtime_port\" \
+AGENT_RUNTIME_LEASE_TTL_MS=\"\$runtime_lease_ttl_ms\" \
+AGENT_RUNTIME_LEASE_HEARTBEAT_MS=\"\$runtime_lease_heartbeat_ms\" \
+AGENT_RUNTIME_TEST_ONLY_EFFECT_PROBE_ENABLED=false \
+$runtime_node_quoted dist/server.js"
+  start_daemon agent-runtime "$command"
+  wait_http "http://127.0.0.1:8091/readyz" "Agent Runtime" 120
+}
+
 start_host_apps() {
   stop_host_apps
   log "document distillation namespace: $(document_distillation_queue_name)"
   start_daemon ocr-adapter 'cd '"$ROOT_DIR"' && set -a; source .env; set +a; export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; cd ocr-adapter && exec ../backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8090'
   start_daemon backend 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload'
+  wait_http "http://127.0.0.1:8090/ready" "OCR adapter" 90
+  wait_http "http://127.0.0.1:8000/health" "Backend" 120
+  if agent_runtime_enabled; then
+    start_agent_runtime
+  else
+    log "Agent Runtime disabled (AGENT_RUNTIME_ENABLED=false)"
+  fi
   start_daemon review-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.worker.WorkerSettings'
   start_daemon kb-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.kb_worker.KBWorkerSettings'
   start_daemon document-distillation-worker 'cd '"$ROOT_DIR"' && '"$common_env"' && exec backend/.venv/bin/python -m arq app.document_distillation_worker.DocumentDistillationWorkerSettings'
@@ -567,6 +680,9 @@ start_host_apps() {
 wait_host_apps() {
   wait_http "http://127.0.0.1:8090/ready" "OCR adapter" 90
   wait_http "http://127.0.0.1:8000/health" "Backend" 120
+  if agent_runtime_enabled; then
+    wait_http "http://127.0.0.1:8091/readyz" "Agent Runtime" 120
+  fi
   wait_http "http://127.0.0.1:3000/skill-studio?q=0603" "Frontend" 120
 }
 
@@ -585,7 +701,7 @@ print_pid_status() {
 
 print_port_status() {
   local port
-  for port in 3000 5432 6379 6333 8000 8090; do
+  for port in 3000 5432 6379 6333 8000 8090 8091; do
     if port_is_open "$port"; then
       printf '[port] %s open\n' "$port"
       show_port_owner "$port" | sed 's/^/[port-owner] /'
@@ -739,6 +855,14 @@ print_health_status() {
   printf '\n'
   curl -fsS --max-time 5 "http://127.0.0.1:8000/health" 2>/dev/null || true
   printf '\n'
+  if port_is_open 8091; then
+    curl -fsS --max-time 5 "http://127.0.0.1:8091/readyz" 2>/dev/null || true
+    printf '\n'
+  elif agent_runtime_enabled; then
+    printf 'agent-runtime: enabled-but-not-ready\n'
+  else
+    printf 'agent-runtime: disabled\n'
+  fi
   if curl -fsS --max-time 10 "http://127.0.0.1:3000/skill-studio?q=0603" >/dev/null 2>&1; then
     printf 'frontend: ok\n'
   else

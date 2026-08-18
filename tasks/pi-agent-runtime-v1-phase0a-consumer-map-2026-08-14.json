@@ -1,0 +1,3356 @@
+{
+  "schema_version": "phase0a.consumer-map.v1",
+  "pi_commit": "a81ff19c53a1e2f566c7a239c37f3dcf6b59336e",
+  "consumer_count": 46,
+  "package_summary": [
+    {
+      "package": "agent",
+      "consumers": 24,
+      "dispositions": {
+        "adapt_target_surface": 1,
+        "adapt_public_exports": 3,
+        "relocate_unchanged": 1,
+        "remove_replace_target_tests": 19
+      }
+    },
+    {
+      "package": "coding-agent",
+      "consumers": 2,
+      "dispositions": {
+        "adapt_target_surface": 2
+      }
+    },
+    {
+      "package": "scripts",
+      "consumers": 1,
+      "dispositions": {
+        "adapt_target_surface": 1
+      }
+    },
+    {
+      "package": "session-backends/sqlite-node",
+      "consumers": 19,
+      "dispositions": {
+        "remove_s2_rebuild": 19
+      }
+    }
+  ],
+  "old_path_inventory": [
+    {
+      "file": "packages/agent/src/harness/agent-harness.ts",
+      "lines": 508,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/compaction/branch-summarization.ts",
+      "lines": 280,
+      "disposition": "relocate_compatibility_helper_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/compaction/compaction.ts",
+      "lines": 848,
+      "disposition": "relocate_compatibility_helper_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/compaction/utils.ts",
+      "lines": 132,
+      "disposition": "relocate_compatibility_helper_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/env/nodejs.ts",
+      "lines": 695,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/events.ts",
+      "lines": 102,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/messages.ts",
+      "lines": 168,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/prompt-templates.ts",
+      "lines": 262,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/reducer.ts",
+      "lines": 667,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/result.ts",
+      "lines": 63,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/context.ts",
+      "lines": 100,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/index.ts",
+      "lines": 13,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/jsonl/codec.ts",
+      "lines": 240,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/jsonl/errors.ts",
+      "lines": 27,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/jsonl/repo.ts",
+      "lines": 247,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/jsonl/storage.ts",
+      "lines": 277,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/jsonl/types.ts",
+      "lines": 57,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/jsonl.ts",
+      "lines": 9,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/memory.ts",
+      "lines": 192,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/session.ts",
+      "lines": 299,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/state.ts",
+      "lines": 344,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/testing/conformance.ts",
+      "lines": 1016,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/testing/index.ts",
+      "lines": 6,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/testing/types.ts",
+      "lines": 16,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/session/types.ts",
+      "lines": 393,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/skills.ts",
+      "lines": 375,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/system-prompt.ts",
+      "lines": 34,
+      "disposition": "relocate_compatibility_helper_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/telemetry.ts",
+      "lines": 615,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/tools/bash.ts",
+      "lines": 161,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/tools/edit-diff.ts",
+      "lines": 500,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/tools/edit.ts",
+      "lines": 127,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/tools/file-mutation-queue.ts",
+      "lines": 56,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/tools/image.ts",
+      "lines": 104,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/tools/index.ts",
+      "lines": 23,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/tools/path-utils.ts",
+      "lines": 30,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/tools/read.ts",
+      "lines": 144,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/tools/tool-context.ts",
+      "lines": 6,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/tools/write.ts",
+      "lines": 39,
+      "disposition": "relocate_unchanged_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/src/harness/types.ts",
+      "lines": 315,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/utils/shell-output.ts",
+      "lines": 195,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/src/harness/utils/truncate.ts",
+      "lines": 350,
+      "disposition": "remove_replace_target_implementation"
+    },
+    {
+      "file": "packages/agent/test/harness/agent-harness-scaffold.test.ts",
+      "lines": 199,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/branch-summarization.test.ts",
+      "lines": 39,
+      "disposition": "relocate_behavior_test_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/test/harness/compaction.test.ts",
+      "lines": 697,
+      "disposition": "relocate_behavior_test_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/test/harness/events.test.ts",
+      "lines": 65,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/nodejs-env.test.ts",
+      "lines": 509,
+      "disposition": "relocate_behavior_test_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/test/harness/prompt-templates.test.ts",
+      "lines": 90,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/reducer.test.ts",
+      "lines": 1127,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/resource-formatting.test.ts",
+      "lines": 24,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/session/context.test.ts",
+      "lines": 124,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/session/jsonl-codec.test.ts",
+      "lines": 182,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/session/jsonl-storage.test.ts",
+      "lines": 497,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/session/jsonl.test.ts",
+      "lines": 766,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/session/memory.test.ts",
+      "lines": 38,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/session/search.test.ts",
+      "lines": 125,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/session-test-utils.ts",
+      "lines": 20,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/skills.test.ts",
+      "lines": 116,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/system-prompt.test.ts",
+      "lines": 66,
+      "disposition": "relocate_behavior_test_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/test/harness/telemetry.test.ts",
+      "lines": 188,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/agent/test/harness/tools.test.ts",
+      "lines": 622,
+      "disposition": "relocate_behavior_test_then_delete_old_path"
+    },
+    {
+      "file": "packages/agent/test/harness/truncate.test.ts",
+      "lines": 178,
+      "disposition": "remove_replace_target_tests"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/index.ts",
+      "lines": 114,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/branch-cache.ts",
+      "lines": 101,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/index.ts",
+      "lines": 18,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/migrations/001_initial.sql",
+      "lines": 122,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/migrations.ts",
+      "lines": 49,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/repo.ts",
+      "lines": 953,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/search-backend.ts",
+      "lines": 194,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/sql.ts",
+      "lines": 66,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/branch-entries.ts",
+      "lines": 174,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/branch-tips.ts",
+      "lines": 35,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/entries.ts",
+      "lines": 78,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/facts.ts",
+      "lines": 64,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/lanes.ts",
+      "lines": 124,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/records.ts",
+      "lines": 95,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/session-sequences.ts",
+      "lines": 29,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/session-stats.ts",
+      "lines": 54,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/sessions.ts",
+      "lines": 131,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/writer-leases.ts",
+      "lines": 58,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/types.ts",
+      "lines": 52,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/adapter.test.ts",
+      "lines": 57,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/branch-cache.test.ts",
+      "lines": 220,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/branch-query.test.ts",
+      "lines": 139,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/conformance.test.ts",
+      "lines": 54,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/facts-query.test.ts",
+      "lines": 31,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/log-query.test.ts",
+      "lines": 35,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/migrations.test.ts",
+      "lines": 61,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/repository.test.ts",
+      "lines": 496,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/search.test.ts",
+      "lines": 314,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/sql.test.ts",
+      "lines": 39,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/test-utils.ts",
+      "lines": 144,
+      "disposition": "remove_s2_rebuild"
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/writer-leases.test.ts",
+      "lines": 217,
+      "disposition": "remove_s2_rebuild"
+    }
+  ],
+  "consumers": [
+    {
+      "file": "packages/agent/scripts/generate-telemetry-docs.ts",
+      "package": "agent",
+      "disposition": "adapt_target_surface",
+      "actions": [
+        "adapt_target_surface"
+      ],
+      "phase": "Phase 1 Slice 1 through Phase 2 R2-R7",
+      "replacement_test": "existing owning-package focused test plus target Harness conformance once its used operation lands",
+      "estimate_hours": 0.75,
+      "behavior_constraint": "Import/type adaptation only; CLI, server, eval, and coding-agent observable behavior must not change.",
+      "imports": [
+        {
+          "symbol": "AI_TELEMETRY_SCHEMA",
+          "module": "../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HARNESS_TELEMETRY_SCHEMA",
+          "module": "../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/src/index.ts",
+      "package": "agent",
+      "disposition": "adapt_public_exports",
+      "actions": [
+        "adapt_public_exports",
+        "relocate_compatibility_helper",
+        "relocate_unchanged"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "root npm run check plus agent public-export compile test",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Export only target types or relocated compatibility helpers; no placeholder runtime.",
+      "imports": [
+        {
+          "symbol": "./harness/agent-harness.ts",
+          "module": "./harness/agent-harness.ts",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "BranchPreparation",
+          "module": "./harness/compaction/branch-summarization.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/branch-summarization.ts"
+          ]
+        },
+        {
+          "symbol": "BranchSummaryDetails",
+          "module": "./harness/compaction/branch-summarization.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/branch-summarization.ts"
+          ]
+        },
+        {
+          "symbol": "BranchSummaryResult",
+          "module": "./harness/compaction/branch-summarization.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/branch-summarization.ts"
+          ]
+        },
+        {
+          "symbol": "CollectEntriesResult",
+          "module": "./harness/compaction/branch-summarization.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/branch-summarization.ts"
+          ]
+        },
+        {
+          "symbol": "collectEntriesForBranchSummary",
+          "module": "./harness/compaction/branch-summarization.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/branch-summarization.ts"
+          ]
+        },
+        {
+          "symbol": "FileOperations",
+          "module": "./harness/compaction/branch-summarization.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/utils.ts"
+          ]
+        },
+        {
+          "symbol": "GenerateBranchSummaryOptions",
+          "module": "./harness/compaction/branch-summarization.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/branch-summarization.ts"
+          ]
+        },
+        {
+          "symbol": "generateBranchSummary",
+          "module": "./harness/compaction/branch-summarization.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/branch-summarization.ts"
+          ]
+        },
+        {
+          "symbol": "prepareBranchEntries",
+          "module": "./harness/compaction/branch-summarization.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/branch-summarization.ts"
+          ]
+        },
+        {
+          "symbol": "CompactionPreparation",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "CompactionSettings",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "CompactResult",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "calculateContextTokens",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "compact",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "DEFAULT_COMPACTION_SETTINGS",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "estimateContextTokens",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "estimateTokens",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "findCutPoint",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "findTurnStartIndex",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "generateSummary",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "generateSummaryWithUsage",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "getLastAssistantUsage",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "prepareCompaction",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "serializeConversation",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/utils.ts"
+          ]
+        },
+        {
+          "symbol": "shouldCompact",
+          "module": "./harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "./harness/messages.ts",
+          "module": "./harness/messages.ts",
+          "origins": [
+            "packages/agent/src/harness/messages.ts"
+          ]
+        },
+        {
+          "symbol": "./harness/prompt-templates.ts",
+          "module": "./harness/prompt-templates.ts",
+          "origins": [
+            "packages/agent/src/harness/prompt-templates.ts"
+          ]
+        },
+        {
+          "symbol": "./harness/result.ts",
+          "module": "./harness/result.ts",
+          "origins": [
+            "packages/agent/src/harness/result.ts"
+          ]
+        },
+        {
+          "symbol": "./harness/session/index.ts",
+          "module": "./harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/index.ts"
+          ]
+        },
+        {
+          "symbol": "./harness/skills.ts",
+          "module": "./harness/skills.ts",
+          "origins": [
+            "packages/agent/src/harness/skills.ts"
+          ]
+        },
+        {
+          "symbol": "./harness/system-prompt.ts",
+          "module": "./harness/system-prompt.ts",
+          "origins": [
+            "packages/agent/src/harness/system-prompt.ts"
+          ]
+        },
+        {
+          "symbol": "AiSpan",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AiSpanAttributes",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AiSpanEndAttributes",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AiSpanEventAttributes",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AiSpanEventName",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AiSpanName",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AiSpanStartAttributes",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AiTelemetrySpan",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessSpan",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessSpanAttributes",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessSpanEndAttributes",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessSpanEventAttributes",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessSpanEventName",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessSpanName",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessSpanStartAttributes",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessTelemetrySpan",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AGENT_TELEMETRY_SCHEMAS",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AI_TELEMETRY_SCHEMA",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HARNESS_TELEMETRY_SCHEMA",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "startAiSpan",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "startHarnessSpan",
+          "module": "./harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "./harness/tools/index.ts",
+          "module": "./harness/tools/index.ts",
+          "origins": [
+            "packages/agent/src/harness/tools/index.ts"
+          ]
+        },
+        {
+          "symbol": "AgentHarnessResources",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "AgentHarnessStreamOptions",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "AgentHarnessStreamOptionsPatch",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "AgentHarnessTool",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "AgentHarnessToolContextSource",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "BranchSummaryError",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "BranchSummaryErrorCode",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "CompactionError",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "CompactionErrorCode",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "ExecutionEnv",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "ExecutionError",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "ExecutionErrorCode",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "err",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "FileError",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "FileErrorCode",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "FileInfo",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "FileKind",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "FileSystem",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "getOrThrow",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "getOrUndefined",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "ok",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "PromptTemplate",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "Shell",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "ShellExecOptions",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "Skill",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "toError",
+          "module": "./harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "./harness/utils/shell-output.ts",
+          "module": "./harness/utils/shell-output.ts",
+          "origins": [
+            "packages/agent/src/harness/utils/shell-output.ts"
+          ]
+        },
+        {
+          "symbol": "./harness/utils/truncate.ts",
+          "module": "./harness/utils/truncate.ts",
+          "origins": [
+            "packages/agent/src/harness/utils/truncate.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/src/node.ts",
+      "package": "agent",
+      "disposition": "relocate_unchanged",
+      "actions": [
+        "relocate_unchanged"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "existing built-in tool/env tests before and after byte-for-byte relocation",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Relocate implementation unchanged and retain its public export name.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "./harness/env/nodejs.ts",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/src/search/index.ts",
+      "package": "agent",
+      "disposition": "adapt_public_exports",
+      "actions": [
+        "adapt_public_exports"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "root npm run check plus agent public-export compile test",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Export only target types or relocated compatibility helpers; no placeholder runtime.",
+      "imports": [
+        {
+          "symbol": "Entry",
+          "module": "../harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/src/search/scanning.ts",
+      "package": "agent",
+      "disposition": "adapt_public_exports",
+      "actions": [
+        "adapt_public_exports"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "root npm run check plus agent public-export compile test",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Export only target types or relocated compatibility helpers; no placeholder runtime.",
+      "imports": [
+        {
+          "symbol": "Entry",
+          "module": "../harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionMetadata",
+          "module": "../harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionStorage",
+          "module": "../harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/agent-harness-scaffold.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "AgentHarness",
+          "module": "../../src/harness/agent-harness.ts",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessClosed",
+          "module": "../../src/harness/agent-harness.ts",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessNotImplemented",
+          "module": "../../src/harness/agent-harness.ts",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessTool",
+          "module": "../../src/harness/agent-harness.ts",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "Resources",
+          "module": "../../src/harness/agent-harness.ts",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "InMemorySessionStorage",
+          "module": "../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/memory.ts"
+          ]
+        },
+        {
+          "symbol": "NewRecord",
+          "module": "../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "OperationStartedRecord",
+          "module": "../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "Session",
+          "module": "../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/session.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/branch-summarization.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "collectEntriesForBranchSummary",
+          "module": "../../src/harness/compaction/branch-summarization.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/branch-summarization.ts"
+          ]
+        },
+        {
+          "symbol": "InMemorySessionStorage",
+          "module": "../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/memory.ts"
+          ]
+        },
+        {
+          "symbol": "Session",
+          "module": "../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/session.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/compaction.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "CompactionPreparation",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "CompactionSettings",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "calculateContextTokens",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "compact",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "DEFAULT_COMPACTION_SETTINGS",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "estimateContextTokens",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "estimateTokens",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "findCutPoint",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "findTurnStartIndex",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "generateSummary",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "generateSummaryWithUsage",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "getLastAssistantUsage",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "prepareCompaction",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "serializeConversation",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/utils.ts"
+          ]
+        },
+        {
+          "symbol": "shouldCompact",
+          "module": "../../src/harness/compaction/compaction.ts",
+          "origins": [
+            "packages/agent/src/harness/compaction/compaction.ts"
+          ]
+        },
+        {
+          "symbol": "buildSessionContext",
+          "module": "../../src/harness/session/context.ts",
+          "origins": [
+            "packages/agent/src/harness/session/context.ts"
+          ]
+        },
+        {
+          "symbol": "BranchSummaryEntry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "CompactionEntry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "Entry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "MessageEntry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "ModelChangeEntry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "ThinkingLevelEntry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "getOrThrow",
+          "module": "../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/events.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "HarnessEvent",
+          "module": "../../src/harness/events.ts",
+          "origins": [
+            "packages/agent/src/harness/events.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessEventBus",
+          "module": "../../src/harness/events.ts",
+          "origins": [
+            "packages/agent/src/harness/events.ts"
+          ]
+        },
+        {
+          "symbol": "RunEndEvent",
+          "module": "../../src/harness/events.ts",
+          "origins": [
+            "packages/agent/src/harness/events.ts"
+          ]
+        },
+        {
+          "symbol": "RunStartEvent",
+          "module": "../../src/harness/events.ts",
+          "origins": [
+            "packages/agent/src/harness/events.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/nodejs-env.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "../../src/harness/env/nodejs.ts",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        },
+        {
+          "symbol": "FileError",
+          "module": "../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "getOrThrow",
+          "module": "../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "executeShellWithCapture",
+          "module": "../../src/harness/utils/shell-output.ts",
+          "origins": [
+            "packages/agent/src/harness/utils/shell-output.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/prompt-templates.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "../../src/harness/env/nodejs.ts",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        },
+        {
+          "symbol": "formatPromptTemplateInvocation",
+          "module": "../../src/harness/prompt-templates.ts",
+          "origins": [
+            "packages/agent/src/harness/prompt-templates.ts"
+          ]
+        },
+        {
+          "symbol": "loadPromptTemplates",
+          "module": "../../src/harness/prompt-templates.ts",
+          "origins": [
+            "packages/agent/src/harness/prompt-templates.ts"
+          ]
+        },
+        {
+          "symbol": "loadSourcedPromptTemplates",
+          "module": "../../src/harness/prompt-templates.ts",
+          "origins": [
+            "packages/agent/src/harness/prompt-templates.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/reducer.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "EffectiveLaneConfiguration",
+          "module": "../../src/harness/reducer.ts",
+          "origins": [
+            "packages/agent/src/harness/reducer.ts"
+          ]
+        },
+        {
+          "symbol": "LaneReductionInput",
+          "module": "../../src/harness/reducer.ts",
+          "origins": [
+            "packages/agent/src/harness/reducer.ts"
+          ]
+        },
+        {
+          "symbol": "RecordLogCorruption",
+          "module": "../../src/harness/reducer.ts",
+          "origins": [
+            "packages/agent/src/harness/reducer.ts"
+          ]
+        },
+        {
+          "symbol": "RecordLogCorruptionReason",
+          "module": "../../src/harness/reducer.ts",
+          "origins": [
+            "packages/agent/src/harness/reducer.ts"
+          ]
+        },
+        {
+          "symbol": "RecordLogSlice",
+          "module": "../../src/harness/reducer.ts",
+          "origins": [
+            "packages/agent/src/harness/reducer.ts"
+          ]
+        },
+        {
+          "symbol": "reduceLaneState",
+          "module": "../../src/harness/reducer.ts",
+          "origins": [
+            "packages/agent/src/harness/reducer.ts"
+          ]
+        },
+        {
+          "symbol": "validateRecordLog",
+          "module": "../../src/harness/reducer.ts",
+          "origins": [
+            "packages/agent/src/harness/reducer.ts"
+          ]
+        },
+        {
+          "symbol": "AbortRequestedRecord",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "BranchSummaryEntry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "CompactionEntry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "Entry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "LaneRecord",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "MessageEntry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "OperationFinishedRecord",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "OperationStartedRecord",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "ProvisionedEntry",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "QueueCancelledRecord",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "QueueEnqueuedRecord",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionStopReason",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "StepAttemptRecord",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "ToolStartedRecord",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "UsageRecord",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "WriteDeferredRecord",
+          "module": "../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/resource-formatting.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "formatPromptTemplateInvocation",
+          "module": "../../src/harness/prompt-templates.ts",
+          "origins": [
+            "packages/agent/src/harness/prompt-templates.ts"
+          ]
+        },
+        {
+          "symbol": "formatSkillInvocation",
+          "module": "../../src/harness/skills.ts",
+          "origins": [
+            "packages/agent/src/harness/skills.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/session/context.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "buildSessionContext",
+          "module": "../../../src/harness/session/context.ts",
+          "origins": [
+            "packages/agent/src/harness/session/context.ts"
+          ]
+        },
+        {
+          "symbol": "Entry",
+          "module": "../../../src/harness/session/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/session/jsonl-codec.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "encodeHeader",
+          "module": "../../../src/harness/session/jsonl/codec.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/codec.ts"
+          ]
+        },
+        {
+          "symbol": "encodeMutation",
+          "module": "../../../src/harness/session/jsonl/codec.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/codec.ts"
+          ]
+        },
+        {
+          "symbol": "metadataFromHeader",
+          "module": "../../../src/harness/session/jsonl/codec.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/codec.ts"
+          ]
+        },
+        {
+          "symbol": "parseHeader",
+          "module": "../../../src/harness/session/jsonl/codec.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/codec.ts"
+          ]
+        },
+        {
+          "symbol": "parseMutation",
+          "module": "../../../src/harness/session/jsonl/codec.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/codec.ts"
+          ]
+        },
+        {
+          "symbol": "JsonlDecodeError",
+          "module": "../../../src/harness/session/jsonl/errors.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/errors.ts"
+          ]
+        },
+        {
+          "symbol": "JsonlV4Header",
+          "module": "../../../src/harness/session/jsonl/types.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionMutation",
+          "module": "../../../src/harness/session/state.ts",
+          "origins": [
+            "packages/agent/src/harness/session/state.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/session/jsonl-storage.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "../../../src/harness/env/nodejs.ts",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        },
+        {
+          "symbol": "Entry",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "JsonlSessionMetadata",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/types.ts"
+          ]
+        },
+        {
+          "symbol": "LaneRecord",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "MessageEntry",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "NewRecord",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "Session",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/session.ts"
+          ]
+        },
+        {
+          "symbol": "JsonlSessionRepo",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/repo.ts"
+          ]
+        },
+        {
+          "symbol": "FileError",
+          "module": "../../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/session/jsonl.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "../../../src/harness/env/nodejs.ts",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        },
+        {
+          "symbol": "JsonlSessionMetadata",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/types.ts"
+          ]
+        },
+        {
+          "symbol": "JsonlSessionRepo",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/repo.ts"
+          ]
+        },
+        {
+          "symbol": "SessionRepo",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "createSessionBackendConformance",
+          "module": "../../../src/harness/session/testing/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/testing/conformance.ts"
+          ]
+        },
+        {
+          "symbol": "SessionBackendFixture",
+          "module": "../../../src/harness/session/testing/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/testing/types.ts"
+          ]
+        },
+        {
+          "symbol": "FileError",
+          "module": "../../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/session/memory.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "InMemorySessionRepo",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/memory.ts"
+          ]
+        },
+        {
+          "symbol": "InMemorySessionStorage",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/memory.ts"
+          ]
+        },
+        {
+          "symbol": "Session",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/session.ts"
+          ]
+        },
+        {
+          "symbol": "createSessionBackendConformance",
+          "module": "../../../src/harness/session/testing/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/testing/conformance.ts"
+          ]
+        },
+        {
+          "symbol": "SessionBackendFixture",
+          "module": "../../../src/harness/session/testing/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/testing/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/session/search.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "../../../src/harness/env/nodejs.ts",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        },
+        {
+          "symbol": "InMemorySessionStorage",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/memory.ts"
+          ]
+        },
+        {
+          "symbol": "JsonlSessionListOptions",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/types.ts"
+          ]
+        },
+        {
+          "symbol": "JsonlSessionRepo",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/repo.ts"
+          ]
+        },
+        {
+          "symbol": "JsonlSessionRepoOptions",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/types.ts"
+          ]
+        },
+        {
+          "symbol": "Session",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/session.ts"
+          ]
+        },
+        {
+          "symbol": "SessionMetadata",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionStorage",
+          "module": "../../../src/harness/session/index.ts",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "listJsonlSessionMetadata",
+          "module": "../../../src/harness/session/jsonl/repo.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/repo.ts"
+          ]
+        },
+        {
+          "symbol": "loadJsonlSessionStorage",
+          "module": "../../../src/harness/session/jsonl/repo.ts",
+          "origins": [
+            "packages/agent/src/harness/session/jsonl/repo.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/skills.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "../../src/harness/env/nodejs.ts",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        },
+        {
+          "symbol": "loadSkills",
+          "module": "../../src/harness/skills.ts",
+          "origins": [
+            "packages/agent/src/harness/skills.ts"
+          ]
+        },
+        {
+          "symbol": "loadSourcedSkills",
+          "module": "../../src/harness/skills.ts",
+          "origins": [
+            "packages/agent/src/harness/skills.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/system-prompt.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "formatSkillsForSystemPrompt",
+          "module": "../../src/harness/system-prompt.ts",
+          "origins": [
+            "packages/agent/src/harness/system-prompt.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/telemetry.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "AGENT_TELEMETRY_SCHEMAS",
+          "module": "../../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AI_TELEMETRY_SCHEMA",
+          "module": "../../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AiSpanEndAttributes",
+          "module": "../../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "AiSpanStartAttributes",
+          "module": "../../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HARNESS_TELEMETRY_SCHEMA",
+          "module": "../../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessSpanEndAttributes",
+          "module": "../../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessSpanStartAttributes",
+          "module": "../../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "startAiSpan",
+          "module": "../../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        },
+        {
+          "symbol": "startHarnessSpan",
+          "module": "../../src/harness/telemetry.ts",
+          "origins": [
+            "packages/agent/src/harness/telemetry.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/tools.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "../../src/harness/env/nodejs.ts",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        },
+        {
+          "symbol": "BashToolDetails",
+          "module": "../../src/harness/tools/bash.ts",
+          "origins": [
+            "packages/agent/src/harness/tools/bash.ts"
+          ]
+        },
+        {
+          "symbol": "createBashTool",
+          "module": "../../src/harness/tools/bash.ts",
+          "origins": [
+            "packages/agent/src/harness/tools/bash.ts"
+          ]
+        },
+        {
+          "symbol": "createEditTool",
+          "module": "../../src/harness/tools/edit.ts",
+          "origins": [
+            "packages/agent/src/harness/tools/edit.ts"
+          ]
+        },
+        {
+          "symbol": "createReadTool",
+          "module": "../../src/harness/tools/read.ts",
+          "origins": [
+            "packages/agent/src/harness/tools/read.ts"
+          ]
+        },
+        {
+          "symbol": "createWriteTool",
+          "module": "../../src/harness/tools/write.ts",
+          "origins": [
+            "packages/agent/src/harness/tools/write.ts"
+          ]
+        },
+        {
+          "symbol": "ExecutionError",
+          "module": "../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "err",
+          "module": "../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "FileError",
+          "module": "../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "getOrThrow",
+          "module": "../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "ok",
+          "module": "../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "Result",
+          "module": "../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "ShellExecOptions",
+          "module": "../../src/harness/types.ts",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "DEFAULT_MAX_LINES",
+          "module": "../../src/harness/utils/truncate.ts",
+          "origins": [
+            "packages/agent/src/harness/utils/truncate.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/agent/test/harness/truncate.test.ts",
+      "package": "agent",
+      "disposition": "remove_replace_target_tests",
+      "actions": [
+        "remove_replace_target_tests"
+      ],
+      "phase": "Phase 1 Slice 1",
+      "replacement_test": "Part 8 Slice 1/2 and R1-R7 focused tests matching the target state machine",
+      "estimate_hours": 0.25,
+      "behavior_constraint": "Delete only tests whose production implementation is deleted; replacement tests land with their owning target slice.",
+      "imports": [
+        {
+          "symbol": "truncateHead",
+          "module": "../../src/harness/utils/truncate.ts",
+          "origins": [
+            "packages/agent/src/harness/utils/truncate.ts"
+          ]
+        },
+        {
+          "symbol": "truncateTail",
+          "module": "../../src/harness/utils/truncate.ts",
+          "origins": [
+            "packages/agent/src/harness/utils/truncate.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/coding-agent/src/server/create-harness.ts",
+      "package": "coding-agent",
+      "disposition": "adapt_target_surface",
+      "actions": [
+        "adapt_target_surface",
+        "relocate_unchanged"
+      ],
+      "phase": "Phase 1 Slice 1 through Phase 2 R2-R7",
+      "replacement_test": "existing owning-package focused test plus target Harness conformance once its used operation lands",
+      "estimate_hours": 0.75,
+      "behavior_constraint": "Import/type adaptation only; CLI, server, eval, and coding-agent observable behavior must not change.",
+      "imports": [
+        {
+          "symbol": "AgentHarness",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "AgentHarnessOptions",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "AgentHarnessTool",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "createBashTool",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/tools/bash.ts"
+          ]
+        },
+        {
+          "symbol": "createEditTool",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/tools/edit.ts"
+          ]
+        },
+        {
+          "symbol": "createReadTool",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/tools/read.ts"
+          ]
+        },
+        {
+          "symbol": "createWriteTool",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/tools/write.ts"
+          ]
+        },
+        {
+          "symbol": "ExecutionEnv",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "ExecutionToolContext",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/tools/tool-context.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessTool",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/coding-agent/test/server/create-harness.test.ts",
+      "package": "coding-agent",
+      "disposition": "adapt_target_surface",
+      "actions": [
+        "adapt_target_surface",
+        "relocate_unchanged"
+      ],
+      "phase": "Phase 1 Slice 1 through Phase 2 R2-R7",
+      "replacement_test": "existing owning-package focused test plus target Harness conformance once its used operation lands",
+      "estimate_hours": 0.75,
+      "behavior_constraint": "Import/type adaptation only; CLI, server, eval, and coding-agent observable behavior must not change.",
+      "imports": [
+        {
+          "symbol": "AgentHarness",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "AgentHarnessOptions",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "ExecutionError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "HarnessTool",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/agent-harness.ts"
+          ]
+        },
+        {
+          "symbol": "InMemorySessionStorage",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/memory.ts"
+          ]
+        },
+        {
+          "symbol": "Result",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/result.ts"
+          ]
+        },
+        {
+          "symbol": "Session",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/session.ts"
+          ]
+        },
+        {
+          "symbol": "ShellExecOptions",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "@earendil-works/pi-agent-core/node",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/branch-cache.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "SessionError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/repo.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "FileError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "Result",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/result.ts"
+          ]
+        },
+        {
+          "symbol": "BranchBounds",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "Entry",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "EntryQuery",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "ForkOptions",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "LaneRecord",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "LogItem",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "LogOptions",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "NewRecord",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "OperationStartedRecord",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "ProvisionedEntry",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "RecordQuery",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "Session",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/session.ts"
+          ]
+        },
+        {
+          "symbol": "SessionError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionRepository",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionStats",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionStorage",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/search-backend.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "FileError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "Result",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/result.ts"
+          ]
+        },
+        {
+          "symbol": "SessionError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/branch-entries.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "Entry",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/entries.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "Entry",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "EntryOrder",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/lanes.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "SessionError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/records.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "SessionError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/session-sequences.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "SessionError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/session-stats.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "SessionError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionStats",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/storage/sessions.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "assertJsonSerializable",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/session.ts"
+          ]
+        },
+        {
+          "symbol": "SessionError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/src/sqlite/types.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "FileSystem",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionCreateOptions",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionMetadata",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/branch-cache.test.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "@earendil-works/pi-agent-core/node",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/branch-query.test.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "@earendil-works/pi-agent-core/node",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/conformance.test.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "SessionMetadata",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "SessionRepo",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "@earendil-works/pi-agent-core/node",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        },
+        {
+          "symbol": "createSessionBackendConformance",
+          "module": "@earendil-works/pi-agent-core/session/testing",
+          "origins": [
+            "packages/agent/src/harness/session/testing/conformance.ts"
+          ]
+        },
+        {
+          "symbol": "SessionBackendFixture",
+          "module": "@earendil-works/pi-agent-core/session/testing",
+          "origins": [
+            "packages/agent/src/harness/session/testing/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/log-query.test.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "@earendil-works/pi-agent-core/node",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/repository.test.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "@earendil-works/pi-agent-core/node",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/search.test.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "@earendil-works/pi-agent-core/node",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/test-utils.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "BranchSummaryEntry",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "CompactionEntry",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "CoreSession",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/session.ts"
+          ]
+        },
+        {
+          "symbol": "Entry",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        },
+        {
+          "symbol": "MessageEntry",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/types.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "packages/session-backends/sqlite-node/test/writer-leases.test.ts",
+      "package": "session-backends/sqlite-node",
+      "disposition": "remove_s2_rebuild",
+      "actions": [
+        "remove_s2_rebuild"
+      ],
+      "phase": "Phase 1 Slice 1 removal; upstream S2 later",
+      "replacement_test": "target SQLite S2 backend conformance when S2 is authorized; root build excludes package until then",
+      "estimate_hours": 0.5,
+      "behavior_constraint": "Remove the old record-journal SQLite package from root build/workspace artifacts; do not claim target Storage compatibility.",
+      "imports": [
+        {
+          "symbol": "NodeExecutionEnv",
+          "module": "@earendil-works/pi-agent-core/node",
+          "origins": [
+            "packages/agent/src/harness/env/nodejs.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "scripts/browser-smoke-entry.ts",
+      "package": "scripts",
+      "disposition": "adapt_target_surface",
+      "actions": [
+        "adapt_target_surface",
+        "relocate_compatibility_helper"
+      ],
+      "phase": "Phase 1 Slice 1 through Phase 2 R2-R7",
+      "replacement_test": "existing owning-package focused test plus target Harness conformance once its used operation lands",
+      "estimate_hours": 0.75,
+      "behavior_constraint": "Import/type adaptation only; CLI, server, eval, and coding-agent observable behavior must not change.",
+      "imports": [
+        {
+          "symbol": "bashExecutionToText",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/messages.ts"
+          ]
+        },
+        {
+          "symbol": "convertToLlm",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/messages.ts"
+          ]
+        },
+        {
+          "symbol": "createCustomMessage",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/messages.ts"
+          ]
+        },
+        {
+          "symbol": "InMemorySessionRepo",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/session/memory.ts"
+          ]
+        },
+        {
+          "symbol": "FileError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "formatPromptTemplateInvocation",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/prompt-templates.ts"
+          ]
+        },
+        {
+          "symbol": "formatSkillInvocation",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/skills.ts"
+          ]
+        },
+        {
+          "symbol": "formatSkillsForSystemPrompt",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/system-prompt.ts"
+          ]
+        },
+        {
+          "symbol": "getOrThrow",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "ok",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "parseCommandArgs",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/prompt-templates.ts"
+          ]
+        },
+        {
+          "symbol": "toError",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/types.ts"
+          ]
+        },
+        {
+          "symbol": "truncateHead",
+          "module": "@earendil-works/pi-agent-core",
+          "origins": [
+            "packages/agent/src/harness/utils/truncate.ts"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -132,545 +132,159 @@ class TestSearchKbPrioritization(unittest.TestCase):
         self.assertEqual(requested.requested_doc_ids, ("ref_doc",))
 
 
-class TestReferencedFileSplit(unittest.TestCase):
-    """Tests for the searchable/non-searchable split in api_send_message."""
-
-    def _setup_patches(self):
-        patchers = {}
-        mocks = {}
-
-        patchers["get_conn"] = patch("app.api.v1.chat.get_conn")
-        mocks["get_conn"] = patchers["get_conn"].start()
-        mock_conn = MagicMock()
-        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
-        mock_conn.__exit__ = MagicMock(return_value=False)
-        mocks["get_conn"].return_value = mock_conn
-        mocks["conn"] = mock_conn
-
-        patchers["get_settings"] = patch("app.api.v1.chat.get_settings")
-        ms = MagicMock()
-        ms.chat_max_history_messages = 50
-        ms.llm_timeout_seconds = 30
-        ms.chat_max_tool_rounds = 3
-        ms.llm_model_name = "test"
-        ms.feature_default_agent_chat = False
-        ms.feature_default_agent_preflight = False
-        ms.feature_chat_artifacts = False
-        ms.chat_orchestration_v2 = False
-        ms.feature_scheduler = False
-        mocks["get_settings"] = patchers["get_settings"].start()
-        mocks["get_settings"].return_value = ms
-
-        patchers["require_owner"] = patch("app.api.v1.chat._require_session_owner")
-        mocks["require_owner"] = patchers["require_owner"].start()
-        mocks["require_owner"].return_value = {"session_id": "s1", "model_name": None}
-
-        patchers["append_msg"] = patch("app.api.v1.chat.append_message")
-        mocks["append_msg"] = patchers["append_msg"].start()
-
-        patchers["get_msgs"] = patch("app.api.v1.chat.get_session_messages_core", return_value=[])
-        mocks["get_msgs"] = patchers["get_msgs"].start()
-
-        patchers["build_llm"] = patch("app.api.v1.chat.build_core_messages_for_llm", return_value=[
-            {"role": "user", "content": "test"},
-        ])
-        mocks["build_llm"] = patchers["build_llm"].start()
-
-        patchers["load_upload"] = patch("app.api.v1.chat._load_attachment_contents")
-        mocks["load_upload"] = patchers["load_upload"].start()
-        mocks["load_upload"].return_value = []
-
-        patchers["load_ref"] = patch("app.api.v1.chat._load_referenced_file_contents")
-        mocks["load_ref"] = patchers["load_ref"].start()
-
-        patchers["fetch_all"] = patch("app.api.v1.chat.fetch_all")
-        mocks["fetch_all"] = patchers["fetch_all"].start()
-
-        async def empty_stream(*a, **kw):
-            return
-            yield
-
-        patchers["stream"] = patch("app.api.v1.chat.stream_chat_completion", side_effect=empty_stream)
-        mocks["stream"] = patchers["stream"].start()
-
+class TestPiAndSpecializedIngress(unittest.TestCase):
+    def _patch_common(self, session: dict):
+        patchers = {
+            "get_conn": patch("app.api.v1.chat.get_conn"),
+            "owner": patch("app.api.v1.chat._require_session_owner", return_value=session),
+            "auth": patch(
+                "app.services.auth_service.get_user_by_id",
+                return_value={"role": "member"},
+            ),
+            "settings": patch("app.api.v1.chat.get_settings"),
+            "uploads": patch("app.api.v1.chat._load_attachment_contents", return_value=[]),
+            "references": patch("app.api.v1.chat._load_referenced_file_contents"),
+            "fetch_all": patch("app.api.v1.chat.fetch_all"),
+        }
+        mocks = {name: patcher.start() for name, patcher in patchers.items()}
+        conn = MagicMock()
+        conn.__enter__ = MagicMock(return_value=conn)
+        conn.__exit__ = MagicMock(return_value=False)
+        mocks["get_conn"].return_value = conn
+        mocks["settings"].return_value.feature_default_agent_chat = True
         return patchers, mocks
 
-    def _stop(self, patchers):
-        for p in patchers.values():
-            p.stop()
+    @staticmethod
+    def _stop(patchers):
+        for patcher in patchers.values():
+            patcher.stop()
 
-    def test_searchable_refs_get_marker_not_full_text(self):
-        """Searchable referenced files get a lightweight marker, not full content injection."""
+    def test_pi_turn_freezes_explicit_reference_scope(self):
         import asyncio
+
         from app.api.v1.chat import api_send_message
+        from app.schemas.auth import CurrentUser
         from app.schemas.chat import SendMessageRequest
 
-        patchers, mocks = self._setup_patches()
-        try:
-            mocks["load_ref"].return_value = [
-                {"file_id": "ref1", "filename": "guide.pdf",
-                 "content_truncated": "guide content here", "origin": "reference"}
-            ]
-            # ref1 is searchable → has doc_id
-            mocks["fetch_all"].return_value = [
-                {"file_id": "ref1", "doc_id": "d-ref1", "is_searchable": True}
-            ]
-
-            # Capture what gets injected into llm_messages
-            captured_messages = []
-
-            def capture_build(system_prompt, history, suffix):
-                msgs = [{"role": "user", "content": "test"}]
-                captured_messages.append(msgs)
-                return msgs
-
-            mocks["build_llm"].side_effect = capture_build
-
-            req = SendMessageRequest(content="test", referenced_file_ids=["ref1"])
-
-            async def run():
-                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.run(run())
-
-            # The LLM messages should have the reference marker but NOT the full content
-            self.assertTrue(len(captured_messages) > 0)
-            user_msg = captured_messages[0][0]["content"]
-            self.assertIn("REFERENCED_DOCUMENTS", user_msg)
-            self.assertIn("guide.pdf", user_msg)
-            self.assertIn("search_knowledge_base", user_msg)
-            # Full content should NOT be injected
-            self.assertNotIn("guide content here", user_msg)
-            self.assertNotIn("ATTACHED_FILE", user_msg)
-
-            # Storage should still have referenced_ids_json
-            user_msg_call = mocks["append_msg"].call_args_list[0]
-            _, kwargs = user_msg_call
-            self.assertIn("referenced_ids_json", kwargs)
-            ref_ids = json.loads(kwargs["referenced_ids_json"])
-            self.assertEqual(ref_ids, ["ref1"])
-        finally:
-            self._stop(patchers)
-
-    def test_non_searchable_refs_injected_as_text(self):
-        """Non-searchable referenced files should be injected as attachment blocks."""
-        import asyncio
-        from app.api.v1.chat import api_send_message
-        from app.schemas.chat import SendMessageRequest
-
-        patchers, mocks = self._setup_patches()
-        try:
-            mocks["load_ref"].return_value = [
-                {"file_id": "ref2", "filename": "draft.txt",
-                 "content_truncated": "draft content", "origin": "reference"}
-            ]
-            # ref2 is NOT searchable
-            mocks["fetch_all"].return_value = [
-                {"file_id": "ref2", "doc_id": "d-ref2", "is_searchable": False}
-            ]
-
-            req = SendMessageRequest(content="test", referenced_file_ids=["ref2"])
-
-            captured_messages = []
-
-            def capture_build(system_prompt, history, suffix):
-                return [{"role": "user", "content": "test"}]
-
-            mocks["build_llm"].side_effect = capture_build
-
-            async def run():
-                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.run(run())
-
-            # The non-searchable ref should have been injected
-            # We can verify by checking that stream was called with messages
-            # that include attachment content
-            stream_call = mocks["stream"]
-            self.assertTrue(stream_call.called)
-        finally:
-            self._stop(patchers)
-
-    def test_feature_flag_routes_normal_chat_to_default_agent(self):
-        import asyncio
-        from app.api.v1.chat import api_send_message
-        from app.schemas.chat import SendMessageRequest
-
-        patchers, mocks = self._setup_patches()
-        captured: dict = {}
-
-        def fake_default_agent(**kwargs):
-            captured.update(kwargs)
-
-            async def gen():
-                yield "data: done\n\n"
-
-            return gen()
-
-        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
-        mocks["default_agent"] = patchers["default_agent"].start()
-        try:
-            mocks["get_settings"].return_value.feature_default_agent_chat = True
-            mocks["get_settings"].return_value.feature_default_agent_preflight = True
-            mocks["load_ref"].return_value = []
-            req = SendMessageRequest(content="hello", file_ids=["upload-1"], referenced_file_ids=["ref-1"])
-            request = _dummy_request()
-
-            async def run():
-                resp = await api_send_message("s1", req, request, user_id="u1")
-                chunks = []
-                async for chunk in resp.body_iterator:
-                    chunks.append(chunk)
-                return chunks
-
-            chunks = asyncio.run(run())
-
-            self.assertEqual(chunks, ["data: done\n\n"])
-            self.assertEqual(captured["session_id"], "s1")
-            self.assertEqual(captured["user_message"], "hello")
-            self.assertIs(captured["request"], request)
-            self.assertEqual(captured["runtime_file_ids"], ["upload-1", "ref-1"])
-            mocks["build_llm"].assert_not_called()
-            mocks["stream"].assert_not_called()
-        finally:
-            self._stop(patchers)
-
-    def test_preflight_direct_chat_bypasses_default_agent(self):
-        import asyncio
-        from app.api.v1.chat import api_send_message
-        from app.schemas.chat import SendMessageRequest
-
-        patchers, mocks = self._setup_patches()
-
-        def fake_default_agent(**kwargs):
-            async def gen():
-                yield "data: default\n\n"
-
-            return gen()
-
-        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
-        mocks["default_agent"] = patchers["default_agent"].start()
-        try:
-            mocks["get_settings"].return_value.feature_default_agent_chat = True
-            mocks["get_settings"].return_value.feature_default_agent_preflight = True
-            mocks["load_ref"].return_value = []
-            req = SendMessageRequest(content="PPI 是什么？")
-
-            async def run():
-                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.run(run())
-
-            mocks["default_agent"].assert_not_called()
-            mocks["build_llm"].assert_called()
-            mocks["stream"].assert_called()
-        finally:
-            self._stop(patchers)
-
-    def test_preflight_never_swallows_an_exact_capability_handoff(self):
-        """「在对话中使用」 pins an exact published Version; a short message
-        must not turn that into a plain direct chat.
-
-        The preflight only guesses whether a *free-form* message needs the
-        structured path. `_handle_default_agent_turn` is the only place the
-        pinned Version, its ACL and its parent Skill are actually verified, so
-        skipping it would drop the pin entirely — silently answering from the
-        bare model instead of the capability the user chose.
-        """
-
-        import asyncio
-        from app.api.v1.chat import api_send_message
-        from app.schemas.chat import SendMessageRequest
-
-        patchers, mocks = self._setup_patches()
-        captured: dict = {}
-
-        def fake_default_agent(**kwargs):
-            captured.update(kwargs)
-
-            async def gen():
-                yield "data: pinned\n\n"
-
-            return gen()
-
-        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
-        mocks["default_agent"] = patchers["default_agent"].start()
-        try:
-            mocks["get_settings"].return_value.feature_default_agent_chat = True
-            mocks["get_settings"].return_value.feature_default_agent_preflight = True
-            mocks["load_ref"].return_value = []
-            # "你好" is exactly the message the preflight classifies as direct_chat.
-            req = SendMessageRequest(
-                content="你好",
-                requested_skill_id="sk-1",
-                requested_skill_version_id="sv-9",
-            )
-
-            async def run():
-                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
-                chunks = []
-                async for chunk in resp.body_iterator:
-                    chunks.append(chunk)
-                return chunks
-
-            chunks = asyncio.run(run())
-
-            self.assertEqual(chunks, ["data: pinned\n\n"])
-            mocks["default_agent"].assert_called_once()
-            # The pin reaches the owner that validates it.
-            self.assertEqual(captured["requested_skill_id"], "sk-1")
-            self.assertEqual(captured["requested_skill_version_id"], "sv-9")
-            mocks["build_llm"].assert_not_called()
-            mocks["stream"].assert_not_called()
-        finally:
-            self._stop(patchers)
-
-    def test_preflight_still_short_circuits_a_short_message_without_a_handoff(self):
-        """The direct-chat optimisation itself is unchanged."""
-
-        import asyncio
-        from app.api.v1.chat import api_send_message
-        from app.schemas.chat import SendMessageRequest
-
-        patchers, mocks = self._setup_patches()
-
-        def fake_default_agent(**kwargs):
-            async def gen():
-                yield "data: default\n\n"
-
-            return gen()
-
-        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
-        mocks["default_agent"] = patchers["default_agent"].start()
-        try:
-            mocks["get_settings"].return_value.feature_default_agent_chat = True
-            mocks["get_settings"].return_value.feature_default_agent_preflight = True
-            mocks["load_ref"].return_value = []
-            req = SendMessageRequest(content="你好")
-
-            async def run():
-                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.run(run())
-
-            mocks["default_agent"].assert_not_called()
-            mocks["build_llm"].assert_called()
-            mocks["stream"].assert_called()
-        finally:
-            self._stop(patchers)
-
-    def test_preflight_agent_request_routes_default_agent(self):
-        import asyncio
-        from app.api.v1.chat import api_send_message
-        from app.schemas.chat import SendMessageRequest
-
-        patchers, mocks = self._setup_patches()
-        captured: dict = {}
-
-        def fake_default_agent(**kwargs):
-            captured.update(kwargs)
-
-            async def gen():
-                yield "data: default\n\n"
-
-            return gen()
-
-        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
-        mocks["default_agent"] = patchers["default_agent"].start()
-        try:
-            mocks["get_settings"].return_value.feature_default_agent_chat = True
-            mocks["get_settings"].return_value.feature_default_agent_preflight = True
-            mocks["load_ref"].return_value = []
-            req = SendMessageRequest(content="请使用数管通知能力生成一份可下载的 HTML 预览文件")
-
-            async def run():
-                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
-                chunks = []
-                async for chunk in resp.body_iterator:
-                    chunks.append(chunk)
-                return chunks
-
-            chunks = asyncio.run(run())
-
-            self.assertEqual(chunks, ["data: default\n\n"])
-            self.assertEqual(captured["user_message"], req.content)
-            mocks["default_agent"].assert_called_once()
-            mocks["build_llm"].assert_not_called()
-            mocks["stream"].assert_not_called()
-        finally:
-            self._stop(patchers)
-
-    def test_preflight_files_route_default_agent(self):
-        import asyncio
-        from app.api.v1.chat import api_send_message
-        from app.schemas.chat import SendMessageRequest
-
-        patchers, mocks = self._setup_patches()
-        captured: dict = {}
-
-        def fake_default_agent(**kwargs):
-            captured.update(kwargs)
-
-            async def gen():
-                yield "data: default\n\n"
-
-            return gen()
-
-        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
-        mocks["default_agent"] = patchers["default_agent"].start()
-        try:
-            mocks["get_settings"].return_value.feature_default_agent_chat = True
-            mocks["get_settings"].return_value.feature_default_agent_preflight = True
-            mocks["load_ref"].return_value = []
-            req = SendMessageRequest(content="总结这个文件", file_ids=["upload-1"])
-
-            async def run():
-                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.run(run())
-
-            self.assertEqual(captured["runtime_file_ids"], ["upload-1"])
-            mocks["default_agent"].assert_called_once()
-            mocks["build_llm"].assert_not_called()
-        finally:
-            self._stop(patchers)
-
-    def test_preflight_default_skill_session_routes_default_agent(self):
-        import asyncio
-        from app.api.v1.chat import api_send_message
-        from app.schemas.chat import SendMessageRequest
-
-        patchers, mocks = self._setup_patches()
-        mocks["require_owner"].return_value = {
+        patchers, mocks = self._patch_common({
             "session_id": "s1",
-            "model_name": None,
-            "default_skill_id": "skill-default",
-            "default_skill_name": "默认能力",
-        }
+            "runtime_kind": "pi_v1",
+            "runtime_lifecycle_state": "open",
+            "session_type": None,
+            "message_count": 0,
+        })
+        captured = {}
+        patchers.update({
+            "ready": patch(
+                "app.services.agent_runtime_chat_adapter.require_default_agent_runtime_ready",
+                return_value="pi_v1",
+            ),
+            "binding": patch(
+                "app.services.agent_runtime_chat_adapter.ensure_runtime_session_binding",
+                return_value={"session_id": "runtime-s1"},
+            ),
+            "accept": patch("app.services.agent_runtime_chat_adapter.accept_turn"),
+            "replay": patch(
+                "app.services.agent_runtime_chat_adapter.replay_accepted_turn",
+                return_value=None,
+            ),
+            "node": patch("app.services.agent_runtime_node_client.AgentRuntimeNodeClient"),
+            "handler": patch("app.api.v1.chat._handle_pi_default_agent_turn"),
+        })
+        for name in ("ready", "binding", "accept", "replay", "node", "handler"):
+            mocks[name] = patchers[name].start()
+        mocks["references"].return_value = [{
+            "file_id": "ref-1",
+            "filename": "guide.pdf",
+            "content_truncated": "verified content",
+            "origin": "reference",
+        }]
+        mocks["fetch_all"].return_value = [{
+            "file_id": "ref-1",
+            "doc_id": "doc-1",
+            "is_searchable": True,
+        }]
 
-        def fake_default_agent(**kwargs):
-            async def gen():
-                yield "data: default\n\n"
+        def accept(*_args, **kwargs):
+            captured.update(kwargs)
+            return {"turn_id": "turn-1"}
 
-            return gen()
+        async def stream(**kwargs):
+            yield "data: done\n\n"
 
-        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
-        mocks["default_agent"] = patchers["default_agent"].start()
+        mocks["accept"].side_effect = accept
+        mocks["handler"].side_effect = stream
+        req = SendMessageRequest(
+            content="总结引用资料",
+            referenced_file_ids=["ref-1"],
+            client_message_id="client-1",
+        )
+        user = CurrentUser("u1", "member", "U1", "debug", department="d1")
+
+        async def run():
+            response = await api_send_message("s1", req, _dummy_request(), user)
+            return [chunk async for chunk in response.body_iterator]
+
         try:
-            mocks["get_settings"].return_value.feature_default_agent_chat = True
-            mocks["get_settings"].return_value.feature_default_agent_preflight = True
-            mocks["load_ref"].return_value = []
-            req = SendMessageRequest(content="你好")
-
-            async def run():
-                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
-                chunks = []
-                async for chunk in resp.body_iterator:
-                    chunks.append(chunk)
-                return chunks
-
-            chunks = asyncio.run(run())
-
-            self.assertEqual(chunks, ["data: default\n\n"])
-            mocks["default_agent"].assert_called_once()
-            mocks["build_llm"].assert_not_called()
+            self.assertEqual(asyncio.run(run()), ["data: done\n\n"])
+            self.assertEqual(captured["dispatch_context"]["runtime_file_ids"], ["ref-1"])
+            self.assertEqual(captured["dispatch_context"]["kb_scope"], {"doc_ids": ["doc-1"]})
+            self.assertEqual(captured["request_identity"]["referenced_file_ids"], ["ref-1"])
+            self.assertEqual(json.loads(captured["message_meta"]["referenced_ids_json"]), ["ref-1"])
         finally:
             self._stop(patchers)
 
-    def test_preflight_flag_does_nothing_when_default_agent_chat_off(self):
+    def test_pinned_skill_uses_specialized_runtime_file_context(self):
         import asyncio
+
         from app.api.v1.chat import api_send_message
+        from app.schemas.auth import CurrentUser
         from app.schemas.chat import SendMessageRequest
 
-        patchers, mocks = self._setup_patches()
-
-        def fake_default_agent(**kwargs):
-            async def gen():
-                yield "data: default\n\n"
-
-            return gen()
-
-        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
-        mocks["default_agent"] = patchers["default_agent"].start()
-        try:
-            mocks["get_settings"].return_value.feature_default_agent_chat = False
-            mocks["get_settings"].return_value.feature_default_agent_preflight = True
-            mocks["load_ref"].return_value = []
-            req = SendMessageRequest(content="请生成一份文件")
-
-            async def run():
-                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
-                async for _ in resp.body_iterator:
-                    pass
-
-            asyncio.run(run())
-
-            mocks["default_agent"].assert_not_called()
-            mocks["build_llm"].assert_called()
-            mocks["stream"].assert_called()
-        finally:
-            self._stop(patchers)
-
-    def test_pinned_skill_bypasses_default_agent_even_when_flag_on(self):
-        import asyncio
-        from app.api.v1.chat import api_send_message
-        from app.schemas.chat import SendMessageRequest
-
-        patchers, mocks = self._setup_patches()
-        mocks["require_owner"].return_value = {
+        patchers, mocks = self._patch_common({
             "session_id": "s1",
-            "model_name": None,
+            "runtime_kind": "legacy",
             "session_type": "pinned_skill",
-            "pinned_skill_id": "sk-pinned",
-        }
-        captured: dict = {}
+            "pinned_skill_id": "skill-1",
+            "message_count": 2,
+            "status": "active",
+        })
+        captured = {}
+        patchers.update({
+            "accept": patch("app.api.v1.chat._accept_specialized_user_message"),
+            "pinned": patch("app.api.v1.chat._handle_pinned_skill_turn"),
+            "node": patch("app.services.agent_runtime_node_client.AgentRuntimeNodeClient"),
+        })
+        for name in ("accept", "pinned", "node"):
+            mocks[name] = patchers[name].start()
+        mocks["references"].return_value = []
+        mocks["fetch_all"].return_value = []
 
-        def fake_pinned(**kwargs):
+        def pinned(**kwargs):
             captured.update(kwargs)
 
-            async def gen():
+            async def stream():
                 yield "data: pinned\n\n"
 
-            return gen()
+            return stream()
 
-        def fake_default_agent(**kwargs):
-            async def gen():
-                yield "data: default\n\n"
+        mocks["pinned"].side_effect = pinned
+        req = SendMessageRequest(
+            content="执行固定能力",
+            file_ids=["upload-1"],
+            referenced_file_ids=["ref-1"],
+        )
+        user = CurrentUser("u1", "member", "U1", "debug")
 
-            return gen()
+        async def run():
+            response = await api_send_message("s1", req, _dummy_request(), user)
+            return [chunk async for chunk in response.body_iterator]
 
-        patchers["pinned"] = patch("app.api.v1.chat._handle_pinned_skill_turn", side_effect=fake_pinned)
-        patchers["default_agent"] = patch("app.api.v1.chat._handle_default_agent_turn", side_effect=fake_default_agent)
-        mocks["pinned"] = patchers["pinned"].start()
-        mocks["default_agent"] = patchers["default_agent"].start()
         try:
-            mocks["get_settings"].return_value.feature_default_agent_chat = True
-            mocks["load_ref"].return_value = []
-            req = SendMessageRequest(content="hello", file_ids=["upload-1"], referenced_file_ids=["ref-1"])
-
-            async def run():
-                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
-                chunks = []
-                async for chunk in resp.body_iterator:
-                    chunks.append(chunk)
-                return chunks
-
-            chunks = asyncio.run(run())
-
-            self.assertEqual(chunks, ["data: pinned\n\n"])
+            self.assertEqual(asyncio.run(run()), ["data: pinned\n\n"])
             self.assertEqual(captured["runtime_file_ids"], ["upload-1", "ref-1"])
-            mocks["pinned"].assert_called_once()
-            mocks["default_agent"].assert_not_called()
+            mocks["accept"].assert_called_once()
+            mocks["node"].assert_not_called()
         finally:
             self._stop(patchers)
 

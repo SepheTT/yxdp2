@@ -1,0 +1,125 @@
+{
+  "schema_version": "yxdp2.pi-agent-runtime.phase-validation.v1",
+  "phase": 4,
+  "date": "2026-08-15",
+  "status": "complete_closure_approved",
+  "closure_verdict": "approve",
+  "branch": "codex/pi-agent-runtime-v1-phase4",
+  "base": "a6dc0e119c2d3ed28dd7046d684aefb9ffe2cf69",
+  "commits": {
+    "implementation": "ac7f95ff5fe12abecad654c2aed45c666f6a649d",
+    "recovery_remediation": "06f25c696630dc69c3fad24d7a52bbb5c6984164",
+    "startup_readiness_remediation": "f988668ae84f29d66b823999f232132f195109b2"
+  },
+  "pi_fork": {
+    "head": "c68b0a28b929fe73425f2aa771b72f8b0b27bb95",
+    "package_version": "0.84.1-yxdp.4",
+    "changed_in_phase_4": false
+  },
+  "toolchain": {
+    "node": "22.19.0",
+    "npm": "10.9.3"
+  },
+  "delivered": [
+    "python_owned_effect_probe_increment",
+    "atomic_business_effect_tool_receipt_outbox",
+    "idempotent_invocation_and_conflict_gate",
+    "generic_completion_receipt_with_effect_probe_v1_verifier",
+    "pi_harness_tool_and_receipt_reconciliation",
+    "receipt_qualified_product_terminal_projection",
+    "cancelled_committed_effect_disclosure",
+    "production_started_run_recovery_owner",
+    "postgres_only_startup_recovery_readiness",
+    "seventeen_prefix_recovery_matrix"
+  ],
+  "validation": {
+    "node_check": {
+      "passed": 76,
+      "failed": 0,
+      "skipped": 0
+    },
+    "phase_4_child_crash_positions": {
+      "passed": 13,
+      "failed": 0,
+      "positions": ["2", "3", "4", "5", "6", "7", "8", "9A", "9B", "10A", "10B", "11", "12"],
+      "actual_sigkill": true
+    },
+    "phase_3_4_python_focused": {
+      "passed": 34,
+      "failed": 0
+    },
+    "registry_and_forbidden_model_regression": {
+      "passed": 72,
+      "failed": 0
+    },
+    "python_contracts": {
+      "schema_cases_passed": 26,
+      "canonical_cases_passed": 3,
+      "hash_cases_passed": 4
+    },
+    "python_compile": "pass",
+    "git_diff_check": "pass"
+  },
+  "crash_matrix": {
+    "phase_3_reused_positions": ["1A", "1B", "1C", "1D"],
+    "phase_4_child_positions": ["2", "3", "4", "5", "6", "7", "8", "9A", "9B", "10A", "10B", "11", "12"],
+    "position_3_oracle": {
+      "terminal_outcome": "failed",
+      "model_requests": 1,
+      "tool_effects": 0,
+      "business_effects": 0,
+      "reason": "external_model_result_is_unprovable_and_retry_is_disabled"
+    },
+    "position_10_oracle": "same_child_side_cancellation_boundary_uninterrupted_run",
+    "position_12_full_model_readiness_required": false
+  },
+  "invariants": {
+    "python_owns_business_effects_and_receipts": true,
+    "raw_grant_token_persisted": false,
+    "product_success_without_qualified_completion_receipt": false,
+    "duplicate_probe_effect_on_recovery": false,
+    "receipt_only_recovery_requires_model_route": false,
+    "new_effects_require_full_readiness_and_grant": true,
+    "minimax_allowed": false
+  },
+  "closure_rounds": [
+    {
+      "round": 1,
+      "reviewer": "fresh_context_codex",
+      "verdict": "changes_required",
+      "findings": [
+        "started_run_has_no_production_recovery_owner",
+        "receipt_only_recovery_depends_on_full_readiness",
+        "positions_7_10a_12_and_cancel_oracles_not_materially_proven"
+      ],
+      "closed_by": "06f25c696630dc69c3fad24d7a52bbb5c6984164"
+    },
+    {
+      "round": 2,
+      "reviewer": "fresh_context_codex",
+      "verdict": "changes_required",
+      "findings": [
+        "node_initialize_recovery_readiness_still_resolves_model_route"
+      ],
+      "closed_by": "f988668ae84f29d66b823999f232132f195109b2"
+    },
+    {
+      "round": 3,
+      "reviewer": "fresh_context_codex",
+      "verdict": "approve",
+      "findings": [],
+      "reviewer_runtime_evidence": {
+        "typescript_no_emit": "pass",
+        "node_gateway_tests_passed": 3,
+        "python_targeted_tests_passed": 13,
+        "postgres_mutating_tests_run": false
+      }
+    }
+  ],
+  "not_started": [
+    "phase_5_authoring_governance_parity",
+    "public_product_adapter_or_cutover",
+    "legacy_runtime_deletion",
+    "push_pr_merge_release_deploy"
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp2.local/contracts/agent-runtime/v1/tool-invocation-status.schema.json",
+  "title": "ToolInvocationStatusV1",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "invocation_id", "status", "tool_receipt_ref", "error_code", "updated_at"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "invocation_id": { "$ref": "#/$defs/invocationId" },
+        "status": { "enum": ["accepted", "running"] },
+        "tool_receipt_ref": { "type": "null" },
+        "error_code": { "type": "null" },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "invocation_id", "status", "tool_receipt_ref", "error_code", "updated_at"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "invocation_id": { "$ref": "#/$defs/invocationId" },
+        "status": { "const": "terminal" },
+        "tool_receipt_ref": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "error_code": { "type": ["string", "null"], "maxLength": 160 },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "invocation_id", "status", "tool_receipt_ref", "error_code", "updated_at"],
+      "properties": {
+        "schema_version": { "const": "agent-runtime.v1" },
+        "invocation_id": { "$ref": "#/$defs/invocationId" },
+        "status": { "const": "suspended_manual" },
+        "tool_receipt_ref": { "type": "null" },
+        "error_code": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    }
+  ],
+  "$defs": {
+    "invocationId": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    "timestamp": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$" }
+  }
+}

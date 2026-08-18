@@ -13,7 +13,7 @@ from urllib.parse import quote
 from app.core.config import get_settings
 from app.core.database import fetch_all, loads_json
 from app.services.agent_product_profile_service import validate_agent_product_profile
-from app.services.default_agent_chat_service import default_agent_substrate_exclusion_sql
+from app.services.default_agent_substrate_marker import default_agent_substrate_exclusion_sql
 from app.services.default_agent_capability_service import (
     evaluate_default_agent_auto_select,
     resolve_default_agent_execution_route,

@@ -1,0 +1,147 @@
+import type { AgentHarnessTool, JsonValue, Session } from "@earendil-works/pi-agent-core";
+import { Type } from "typebox";
+
+import { canonicalSha256 } from "../contracts.js";
+import type { GatewayAuthorization } from "../providers/yxdp-python-gateway.js";
+import type { ExecutionToolSpec } from "./agent-runtime.js";
+
+const TASK_STATE_PREFIX = "yxdp.tasks/";
+const NODE_RECEIPT_PREFIX = "yxdp.node-tool/";
+const TASK_NAMES = new Set(["task_create", "task_update", "task_list", "task_get"]);
+
+type JsonRecord = Record<string, JsonValue>;
+
+interface TaskState extends JsonRecord {
+  next_id: number;
+  tasks: JsonRecord[];
+}
+
+function record(value: unknown, code: string): JsonRecord {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(code);
+  return value as JsonRecord;
+}
+
+function clean(value: unknown, field: string, max: number, required = false): string {
+  if (value !== undefined && typeof value !== "string") throw new Error(`agent_task_${field}_invalid`);
+  const text = String(value ?? "").trim();
+  if (required && text.length === 0) throw new Error(`agent_task_${field}_invalid`);
+  if (text.length > max) throw new Error(`agent_task_${field}_invalid`);
+  return text;
+}
+
+function counts(tasks: JsonRecord[]): JsonRecord {
+  return {
+    total: tasks.length,
+    pending: tasks.filter((task) => task.status === "pending").length,
+    in_progress: tasks.filter((task) => task.status === "in_progress").length,
+    completed: tasks.filter((task) => task.status === "completed").length,
+  };
+}
+
+export class DefaultAgentLocalTools {
+  readonly tools: AgentHarnessTool<object | undefined>[];
+
+  constructor(
+    private readonly session: Session,
+    specs: readonly ExecutionToolSpec[],
+    private readonly authorization: () => GatewayAuthorization | undefined,
+    private readonly now: () => number = Date.now,
+  ) {
+    const selected = specs.filter((spec) => spec.owner === "node");
+    if (selected.some((spec) => !TASK_NAMES.has(spec.name) || spec.execution_mode !== "immediate")) {
+      throw new Error("agent_runtime_node_tool_spec_invalid");
+    }
+    this.tools = selected.map((spec) => this.tool(spec));
+  }
+
+  private tool(spec: ExecutionToolSpec): AgentHarnessTool<object | undefined> {
+    return {
+      name: spec.name,
+      label: spec.label,
+      description: spec.description,
+      parameters: Type.Unsafe(spec.parameters),
+      executionMode: "sequential",
+      replay: "safe",
+      execute: async (_toolCallId, rawArgs, _signal, _onUpdate, _context, invocation) => {
+        const authorization = this.authorization();
+        if (authorization === undefined) throw new Error("agent_tool_authorization_missing");
+        const args = record(rawArgs, "agent_task_args_invalid");
+        const argsHash = canonicalSha256(args);
+        const receiptKey = `${NODE_RECEIPT_PREFIX}${invocation.invocationId}`;
+        const prior = await this.session.getRegister("fact.custom", receiptKey);
+        if (prior !== undefined) {
+          const value = record(prior.value, "agent_task_receipt_invalid");
+          if (value.run_id !== authorization.runId || value.args_hash !== argsHash || value.tool_name !== spec.name) {
+            throw new Error("agent_task_invocation_conflict");
+          }
+          return this.result(value.result as JsonRecord, invocation.invocationId);
+        }
+        const stateKey = `${TASK_STATE_PREFIX}${authorization.runId}`;
+        const stored = await this.session.getRegister("fact.custom", stateKey);
+        const state = stored === undefined
+          ? { next_id: 1, tasks: [] } satisfies TaskState
+          : record(stored.value, "agent_task_state_invalid") as TaskState;
+        if (!Number.isSafeInteger(state.next_id) || !Array.isArray(state.tasks)) {
+          throw new Error("agent_task_state_invalid");
+        }
+        const tasks = state.tasks.map((task) => record(task, "agent_task_state_invalid"));
+        const result = this.executeTask(spec.name, args, state.next_id, tasks);
+        await this.session.setCustomFact(stateKey, {
+          next_id: spec.name === "task_create" ? state.next_id + 1 : state.next_id,
+          tasks,
+        });
+        await this.session.setCustomFact(receiptKey, {
+          run_id: authorization.runId,
+          attempt_id: authorization.attemptId,
+          invocation_id: invocation.invocationId,
+          tool_name: spec.name,
+          args_hash: argsHash,
+          result,
+        });
+        return this.result(result, invocation.invocationId);
+      },
+    } as AgentHarnessTool<object | undefined>;
+  }
+
+  private executeTask(name: string, args: JsonRecord, nextId: number, tasks: JsonRecord[]): JsonRecord {
+    if (name === "task_create") {
+      if (tasks.length >= 20) return { ok: false, error: "task_limit_exceeded" };
+      const now = new Date(this.now()).toISOString();
+      const task: JsonRecord = {
+        task_id: String(nextId), subject: clean(args.subject, "subject", 120, true),
+        description: clean(args.description, "description", 1000), status: "pending",
+        metadata: args.metadata === undefined ? {} : record(args.metadata, "agent_task_metadata_invalid"),
+        created_at: now, updated_at: now,
+      };
+      tasks.push(task);
+      return { ok: true, task, task_id: String(nextId), counts: counts(tasks) };
+    }
+    if (name === "task_list") return { ok: true, tasks, counts: counts(tasks) };
+    const taskId = clean(args.task_id, "task_id", 64, true);
+    const task = tasks.find((candidate) => candidate.task_id === taskId);
+    if (task === undefined) return { ok: false, error: "task_not_found", task_id: taskId };
+    if (name === "task_get") return { ok: true, task, task_id: taskId, counts: counts(tasks) };
+    if (name !== "task_update") throw new Error("agent_task_tool_invalid");
+    if (args.status !== undefined) {
+      const status = clean(args.status, "status", 32, true);
+      if (!["pending", "in_progress", "completed"].includes(status)) throw new Error("agent_task_status_invalid");
+      task.status = status;
+    }
+    if (args.subject !== undefined) task.subject = clean(args.subject, "subject", 120, true);
+    if (args.description !== undefined) task.description = clean(args.description, "description", 1000);
+    if (args.metadata !== undefined) task.metadata = record(args.metadata, "agent_task_metadata_invalid");
+    task.updated_at = new Date(this.now()).toISOString();
+    return { ok: true, task, task_id: taskId, counts: counts(tasks) };
+  }
+
+  private result(result: JsonRecord, invocationId: string) {
+    return {
+      content: [{ type: "text" as const, text: JSON.stringify(result) }],
+      details: {
+        schema_version: "agent-runtime.v1", invocation_id: invocationId,
+        owner: "node", result,
+      } satisfies JsonValue,
+      terminate: false,
+    };
+  }
+}

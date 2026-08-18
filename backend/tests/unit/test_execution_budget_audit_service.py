@@ -119,10 +119,10 @@ class TestExecutionBudgetAuditService(unittest.TestCase):
         self.assertEqual(readiness["exact_success_shadow_family_work_sample_counts"]["clinical_contract"], 1)
         self.assertEqual(readiness["exact_success_shadow_family_work_call_counts"]["clinical_contract"], 2)
 
-    def test_managed_bootstrap_audit_keeps_policy_overwriters_explicit(self):
+    def test_managed_bootstrap_audit_keeps_remaining_policy_overwriters_explicit(self):
         by_symbol = {row["symbol"]: row for row in MANAGED_BOOTSTRAP_WRITE_PATHS}
 
-        self.assertIn("overwritten", by_symbol["default_agent_chat_service.ensure_default_agent_chat_skill"]["policy_semantics"])
+        self.assertNotIn("default_agent_chat_service.ensure_default_agent_chat_skill", by_symbol)
         self.assertIn("overwritten", by_symbol["bootstrap._ensure_ppi_single_agentic_skill"]["policy_semantics"])
 
 
