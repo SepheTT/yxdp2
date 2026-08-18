@@ -9,6 +9,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 RERANKER_PACKAGE="${RERANKER_PACKAGE:-FlagEmbedding==1.4.0}"
+RERANKER_TRANSFORMERS_PACKAGE="${RERANKER_TRANSFORMERS_PACKAGE:-transformers==4.57.6}"
 RERANKER_MODEL_REPO="${RERANKER_MODEL_REPO:-BAAI/bge-reranker-v2-m3}"
 RERANKER_MODEL_DIR_NAME="${RERANKER_MODEL_DIR_NAME:-bge-reranker-v2-m3}"
 RERANKER_TARGET_PLATFORM="${RERANKER_TARGET_PLATFORM:-manylinux2014_x86_64}"
@@ -43,6 +44,7 @@ fi
 "$PYTHON_BIN" -m pip download \
   "${pip_download_args[@]}" \
   "$RERANKER_PACKAGE" \
+  "$RERANKER_TRANSFORMERS_PACKAGE" \
   "huggingface-hub>=0.23.0"
 
 TMP_VENV="$OUT_DIR/.prefetch-venv"
@@ -71,6 +73,7 @@ MedAI BGE reranker offline assets
 
 Package:
   $RERANKER_PACKAGE
+  $RERANKER_TRANSFORMERS_PACKAGE
 
 Model:
   $RERANKER_MODEL_REPO

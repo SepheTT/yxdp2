@@ -14,7 +14,8 @@
 
 构建过程会做三件事：
 
-1. 从 `backend/pyproject.toml` 安装 `FlagEmbedding==1.4.0`。
+1. 从 `backend/pyproject.toml` 安装 `FlagEmbedding==1.4.0` 和与其评分 API
+   兼容的 `transformers==4.57.6`。禁止让依赖解析自动升级到 transformers 5.x。
 2. 下载 `BAAI/bge-reranker-v2-m3` 到 `/opt/medai/models/bge-reranker-v2-m3`。
 3. 在统一的 `medai-backend` runtime 镜像内运行
    `python -m app.cli.reranker_check --load-model`；`medai-worker` 及其他 worker
@@ -107,6 +108,8 @@ python -m app.cli.reranker_check --load-model
 ## 常见故障
 
 - `No module named 'FlagEmbedding'`：镜像或 venv 没装 `FlagEmbedding`，重新构建发布包或运行离线安装脚本。
+- `XLMRobertaTokenizer ... prepare_for_model`：安装了不兼容的 transformers 5.x；
+  使用发布包固定的 `transformers==4.57.6` 重新构建，加载校验也必须完成一次真实评分探针。
 - `local reranker model path does not exist`：`RERANKER_MODEL_NAME` 指向的模型目录不存在，检查镜像构建是否预取模型，或检查现场 `TARGET_MODEL_DIR`。
 - 运行时间突然变长：检查 `EVIDENCE_RERANK_LLM_FALLBACK_ENABLED` 是否被旧 `.env.production` 保留为 `true`。
 - 模型下载失败：构建机配置 `HF_ENDPOINT`，或先用 `prepare-reranker-offline-assets.sh` 验证网络和镜像源。

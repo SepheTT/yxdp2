@@ -64,7 +64,7 @@ fi
 
 log "离线安装 FlagEmbedding 到 $PYTHON_BIN"
 "$PYTHON_BIN" -m pip install --no-index --find-links "$ASSET_DIR/wheelhouse" \
-  "FlagEmbedding==1.4.0" "huggingface-hub>=0.23.0"
+  "FlagEmbedding==1.4.0" "transformers==4.57.6" "huggingface-hub>=0.23.0"
 
 MODEL_SRC="$(find "$ASSET_DIR/models" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
 [[ -n "$MODEL_SRC" ]] || die "资产包 models/ 下没有模型目录"

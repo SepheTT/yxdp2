@@ -26,6 +26,10 @@ from app.services.knowledge_item_service import (
 ANSWERABILITY_TASK = "document_rag_answerability"
 # Keep retrieval recall wider than the model-visible evidence window.
 SOURCE_CANDIDATE_POOL_LIMIT = 36
+ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT = 8
+ANSWERABILITY_PRIMARY_TEXT_LIMIT = 1200
+ANSWERABILITY_RETRY_CANDIDATE_LIMIT = 4
+ANSWERABILITY_RETRY_TEXT_LIMIT = 800
 EvidenceTier = Literal["approved_knowledge", "source_document"]
 Answerability = Literal["direct", "partial", "none", "needs_clarification", "conflict"]
 
@@ -457,42 +461,70 @@ def assess_answerability(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     if not candidates:
         return DocumentRagAnswerabilityResult().model_dump(), {"llm_mode": "not_called"}
-    bounded = [
-        {
-            "candidate_id": candidate["candidate_id"],
-            "evidence_tier": candidate["evidence_tier"],
-            "doc_title": candidate.get("doc_title"),
-            "page_no": candidate.get("page_no"),
-            "source_type": candidate.get("source_type"),
-            "section_path": list(candidate.get("section_path") or []),
-            "text": str(candidate.get("text") or "")[:1600],
-        }
-        for candidate in candidates[:12]
-    ]
-    try:
-        raw, meta = call_fn(
+    attempts = (
+        (ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT, ANSWERABILITY_PRIMARY_TEXT_LIMIT),
+        (ANSWERABILITY_RETRY_CANDIDATE_LIMIT, ANSWERABILITY_RETRY_TEXT_LIMIT),
+    )
+    last_error: Exception | None = None
+    result: dict[str, Any] | None = None
+    meta: dict[str, Any] = {}
+    visible_candidate_ids: set[str] = set()
+    attempt_modes: list[str] = []
+    for attempt_index, (candidate_limit, text_limit) in enumerate(attempts):
+        bounded = [
             {
-                "source_kind": "document_rag",
-                "source_id": "document-rag-answerability",
-                "question": str(question or "").strip(),
-                "candidates": bounded,
+                "candidate_id": candidate["candidate_id"],
+                "evidence_tier": candidate["evidence_tier"],
+                "doc_title": candidate.get("doc_title"),
+                "page_no": candidate.get("page_no"),
+                "source_type": candidate.get("source_type"),
+                "section_path": list(candidate.get("section_path") or []),
+                "text": str(candidate.get("text") or "")[:text_limit],
             }
+            for candidate in candidates[:candidate_limit]
+        ]
+        try:
+            raw, current_meta = call_fn(
+                {
+                    "source_kind": "document_rag",
+                    "source_id": "document-rag-answerability",
+                    "question": str(question or "").strip(),
+                    "candidates": bounded,
+                }
+            )
+            current_result = DocumentRagAnswerabilityResult.model_validate(
+                raw
+            ).model_dump()
+        except Exception as exc:  # noqa: BLE001 - one bounded retry is intentional
+            last_error = exc
+            attempt_modes.append("exception")
+            if attempt_index + 1 < len(attempts):
+                continue
+            break
+        current_mode = str(current_meta.get("llm_mode") or "")
+        attempt_modes.append(current_mode or "unknown")
+        if current_mode in {"remote", "mock"} and not current_meta.get(
+            "validation_error"
+        ):
+            result = current_result
+            meta = dict(current_meta)
+            visible_candidate_ids = {
+                str(candidate["candidate_id"]) for candidate in bounded
+            }
+            meta["structured_retry_count"] = attempt_index
+            meta["structured_attempt_modes"] = list(attempt_modes)
+            break
+        last_error = DocumentRagGenerationError(
+            "document_answer_generation_failed"
         )
-        result = DocumentRagAnswerabilityResult.model_validate(raw).model_dump()
-    except Exception as exc:  # noqa: BLE001 - surfaced as retryable generation failure
-        raise DocumentRagGenerationError("document_answer_generation_failed") from exc
-    if (
-        str(meta.get("llm_mode") or "") not in {"remote", "mock"}
-        or meta.get("validation_error")
-    ):
-        raise DocumentRagGenerationError("document_answer_generation_failed")
+    if result is None:
+        raise DocumentRagGenerationError("document_answer_generation_failed") from last_error
 
-    candidate_ids = {candidate["candidate_id"] for candidate in candidates}
     selected = list(
         dict.fromkeys(
             str(value or "")
             for value in result["selected_candidate_ids"]
-            if str(value or "") in candidate_ids
+            if str(value or "") in visible_candidate_ids
         )
     )
     if result["answerability"] in {"none", "needs_clarification", "conflict"}:
