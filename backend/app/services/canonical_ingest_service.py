@@ -2264,7 +2264,7 @@ def run_canonical_ingest(conn: Any, *, request_id: str) -> dict[str, Any]:
             parse_policy_snapshot=policy_snapshot,
         )
 
-        parse_run_id, bundle, reused = _resolve_parse_run(
+        parse_run_id, bundle, reused, parse_fact_identity_hash = _resolve_parse_run(
             conn,
             claimed=claimed,
             document=document,
@@ -2793,7 +2793,11 @@ def _run_v3_projection_flow(
                 else []
             )
         mode = contract.unified_ingest_mode()
-        ocr_cutover_allowed = cutover_allowed(resolved_policy.get("policy"))
+        ocr_cutover_allowed = (
+            True
+            if operation == contract.OPERATION_STRUCTURE_REPAIR
+            else cutover_allowed(resolved_policy.get("policy"))
+        )
         if mode != contract.MODE_ACTIVE or not ocr_cutover_allowed:
             blocked_reason = (
                 "shadow_mode_no_activation"
@@ -2884,7 +2888,7 @@ def _resolve_parse_run(
     lease_epoch: int,
     write_token: str,
     heartbeat: requests.LeaseHeartbeat,
-) -> tuple[str, dict[str, Any], bool]:
+) -> tuple[str, dict[str, Any], bool, str]:
     """Decide which parse run this request works on, parsing only when needed.
 
     * `projection_repair` → the pinned run; IR is loaded, never re-parsed.
@@ -2894,14 +2898,209 @@ def _resolve_parse_run(
     request_id = str(claimed["request_id"])
     doc_id = str(document["doc_id"])
 
-    def _record_reused_layers(run_id: str, document_ir: dict[str, Any]) -> None:
+    if operation == contract.OPERATION_STRUCTURE_REPAIR:
+        repair_id = str(claimed.get("structure_repair_id") or "").strip()
+        repair = fetch_one(
+            conn,
+            """SELECT repair_hash,base_parse_run_id,source_document_id
+                 FROM document_structure_repairs WHERE repair_id=%s""",
+            (repair_id,),
+        )
+        target = str((repair or {}).get("base_parse_run_id") or "").strip()
+        expected_old = str(claimed.get("expected_old_active_parse_run_id") or "").strip()
+        if (
+            not repair_id
+            or not target
+            or str((repair or {}).get("source_document_id") or "") != doc_id
+            or target != expected_old
+            or target != str(document.get("active_parse_run_id") or "")
+        ):
+            raise CanonicalIngestError(
+                contract.STAGE_REQUEST_CREATED,
+                "structure_repair_stale_active_parse",
+                target,
+            )
+        base_run = fetch_one(
+            conn,
+            """SELECT parse_fact_identity_hash,base_parse_fact_identity_hash,
+                      parse_plan_hash,parser_backend
+                 FROM document_parse_runs
+                WHERE parse_run_id=%s AND source_document_id=%s
+                  AND parse_status IN ('success','partial')""",
+            (target, doc_id),
+        )
+        if not repair or not base_run:
+            raise CanonicalIngestError(
+                contract.STAGE_REQUEST_CREATED,
+                "structure_repair_stale_base",
+                repair_id,
+            )
+        base_identity = str(
+            base_run.get("base_parse_fact_identity_hash")
+            or base_run.get("parse_fact_identity_hash")
+            or ""
+        )
+        if not base_identity or base_identity != parse_fact_identity_hash:
+            raise CanonicalIngestError(
+                contract.STAGE_REQUEST_CREATED,
+                "structure_repair_stale_identity",
+                target,
+            )
+        repair_identity = contract.structure_repair_parse_fact_identity_hash(
+            base_parse_fact_identity_hash=base_identity,
+            repair_hash=str(repair.get("repair_hash") or ""),
+        )
+        parse_run_id = contract.new_parse_run_id()
+        now = utc_now_iso()
+        execute(
+            conn,
+            """INSERT INTO document_parse_runs(
+                 parse_run_id,source_document_id,origin_ingest_request_id,
+                 parse_input_identity_hash,parse_fact_identity_hash,
+                 structure_repair_id,base_parse_fact_identity_hash,
+                 parse_policy_snapshot_json,source_file_id,source_file_sha256,
+                 parse_strategy,parser_backend,parse_plan_hash,parse_status,
+                 graph_status,created_by,created_at,updated_at)
+               VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued',
+                      'not_applicable',%s,%s,%s)""",
+            (
+                parse_run_id,
+                doc_id,
+                request_id,
+                repair_identity,
+                repair_identity,
+                repair_id,
+                base_identity,
+                dumps_json(resolved_policy["snapshot"]),
+                document.get("source_file_id"),
+                document.get("file_sha256"),
+                str(resolved_policy["effective_strategy"]),
+                str(base_run.get("parser_backend") or "unknown") + ",manual_structure_repair",
+                str(base_run.get("parse_plan_hash") or ""),
+                str(claimed.get("created_by") or "system"),
+                now,
+                now,
+            ),
+        )
+        requests.record_incremental_request_identity(
+            conn,
+            request_id=request_id,
+            lease_owner_token=owner_token,
+            lease_epoch=lease_epoch,
+            requested_parse_fact_identity_hash=repair_identity,
+            target_parse_run_id=parse_run_id,
+        )
+        execute(
+            conn,
+            "UPDATE kb_documents SET latest_parse_run_id=%s,status_updated_at=NOW() WHERE doc_id=%s",
+            (parse_run_id, doc_id),
+        )
+        requests.record_stage(
+            conn,
+            request_id=request_id,
+            lease_owner_token=owner_token,
+            lease_epoch=lease_epoch,
+            stage=contract.STAGE_PARSER_COMPLETED,
+            inputs={
+                "parse_run_id": parse_run_id,
+                "base_parse_run_id": target,
+                "structure_repair_id": repair_id,
+            },
+            outputs={"outcome": "manual_structure_repair", "parse_status": "success"},
+        )
+        conn.commit()
+        try:
+            from app.services.document_structure_repair_service import build_repaired_ir_bundle
+
+            bundle = build_repaired_ir_bundle(
+                conn,
+                repair_id=repair_id,
+                document=document,
+                new_parse_run_id=parse_run_id,
+            )
+        except ValueError as exc:
+            code = str(exc) or "structure_repair_build_failed"
+            raise CanonicalIngestError(contract.STAGE_IR_PERSISTED, code, repair_id) from exc
+        persisted = ir_repo.persist_document_ir(
+            source_document_id=doc_id,
+            parse_run_id=parse_run_id,
+            projection_write_token=write_token,
+            manifest=bundle["manifest"],
+            source_packet=bundle["source_packet"],
+            document_ir=bundle["document_ir"],
+            structural_packet=bundle["structural_packet"],
+            structure_map=bundle["structure_map"],
+            raw_ocr_payload=bundle["raw_ocr_payload"],
+            coverage_ledger=bundle["coverage_ledger"],
+            visual_structure_shadow=bundle.get("visual_structure_shadow"),
+        )
+        from app.services.document_parse_orchestrator_service import persist_document_ir_rows
+
+        heartbeat.fence(conn)
+        persist_document_ir_rows(
+            conn,
+            parse_run_id=parse_run_id,
+            document_ir=bundle["document_ir"],
+            coverage_ledger=bundle["coverage_ledger"],
+        )
+        table_asset_hash = canonical_hash(
+            [
+                str(table.get("table_asset_hash") or "")
+                for table in bundle["document_ir"].get("tables") or []
+            ]
+        )
+        execute(
+            conn,
+            """UPDATE document_parse_runs
+                  SET parse_status='success',document_ir_hash=%s,
+                      raw_artifact_hash=%s,table_asset_hash=%s,coverage_state_hash=%s,
+                      artifact_paths_json=%s,updated_at=%s
+                WHERE parse_run_id=%s""",
+            (
+                str(bundle["document_ir"].get("ir_hash") or ""),
+                persisted.get("raw_artifact_hash") or None,
+                table_asset_hash,
+                str(bundle["coverage_ledger"].get("coverage_state_hash") or ""),
+                ir_repo.artifact_paths_json(persisted["artifact_paths"]),
+                utc_now_iso(),
+                parse_run_id,
+            ),
+        )
+        requests.record_stage(
+            conn,
+            request_id=request_id,
+            lease_owner_token=owner_token,
+            lease_epoch=lease_epoch,
+            stage=contract.STAGE_IR_PERSISTED,
+            inputs={
+                "parse_run_id": parse_run_id,
+                "parse_fact_identity_hash": repair_identity,
+                "structure_repair_id": repair_id,
+            },
+            outputs={
+                "outcome": "built",
+                "document_ir_hash": str(bundle["document_ir"].get("ir_hash") or ""),
+                "block_count": len(bundle["document_ir"].get("blocks") or []),
+                "table_count": len(bundle["document_ir"].get("tables") or []),
+            },
+        )
+        conn.commit()
+        return parse_run_id, bundle, False, repair_identity
+
+    def _record_reused_layers(
+        run_id: str,
+        document_ir: dict[str, Any],
+        *,
+        effective_identity_hash: str | None = None,
+    ) -> None:
+        reused_identity = str(effective_identity_hash or parse_fact_identity_hash)
         heartbeat.fence(conn)
         requests.record_incremental_request_identity(
             conn,
             request_id=request_id,
             lease_owner_token=owner_token,
             lease_epoch=lease_epoch,
-            requested_parse_fact_identity_hash=parse_fact_identity_hash,
+            requested_parse_fact_identity_hash=reused_identity,
             target_parse_run_id=run_id,
         )
         requests.record_stage(
@@ -2912,7 +3111,7 @@ def _resolve_parse_run(
             stage=contract.STAGE_PARSER_COMPLETED,
             inputs={
                 "parse_run_id": run_id,
-                "parse_fact_identity_hash": parse_fact_identity_hash,
+                "parse_fact_identity_hash": reused_identity,
             },
             outputs={"outcome": "reused", "parse_run_id": run_id},
         )
@@ -2922,7 +3121,7 @@ def _resolve_parse_run(
             lease_owner_token=owner_token,
             lease_epoch=lease_epoch,
             stage=contract.STAGE_IR_PERSISTED,
-            inputs={"parse_run_id": run_id, "parse_fact_identity_hash": parse_fact_identity_hash},
+            inputs={"parse_run_id": run_id, "parse_fact_identity_hash": reused_identity},
             outputs={
                 "outcome": "reused",
                 "document_ir_hash": str(document_ir.get("ir_hash") or ""),
@@ -2959,9 +3158,37 @@ def _resolve_parse_run(
             )
         loaded = ir_repo.load_document_ir(conn, target)
         _record_reused_layers(target, loaded["document_ir"])
-        return target, {"document_ir": loaded["document_ir"]}, True
+        return target, {"document_ir": loaded["document_ir"]}, True, parse_fact_identity_hash
 
     if operation == contract.OPERATION_ENSURE:
+        # A valid active manual repair is the served parse fact for this base
+        # identity. Do not let a routine ensure select an older uncorrected run.
+        active_repair = fetch_one(
+            conn,
+            """SELECT parse_run_id,parse_fact_identity_hash,base_parse_fact_identity_hash
+                 FROM document_parse_runs
+                WHERE parse_run_id=%s AND source_document_id=%s
+                  AND structure_repair_id IS NOT NULL
+                  AND parse_status IN ('success','partial')""",
+            (str(document.get("active_parse_run_id") or ""), doc_id),
+        )
+        if (
+            active_repair
+            and str(active_repair.get("base_parse_fact_identity_hash") or "")
+            == parse_fact_identity_hash
+        ):
+            loaded = ir_repo.load_document_ir(conn, str(active_repair["parse_run_id"]))
+            _record_reused_layers(
+                str(active_repair["parse_run_id"]),
+                loaded["document_ir"],
+                effective_identity_hash=str(active_repair.get("parse_fact_identity_hash") or ""),
+            )
+            return (
+                str(active_repair["parse_run_id"]),
+                {"document_ir": loaded["document_ir"]},
+                True,
+                str(active_repair.get("parse_fact_identity_hash") or ""),
+            )
         existing = fetch_one(
             conn,
             """SELECT parse_run_id, artifact_paths_json, document_ir_hash
@@ -2983,7 +3210,12 @@ def _resolve_parse_run(
                 )
             else:
                 _record_reused_layers(str(existing["parse_run_id"]), loaded["document_ir"])
-                return str(existing["parse_run_id"]), {"document_ir": loaded["document_ir"]}, True
+                return (
+                    str(existing["parse_run_id"]),
+                    {"document_ir": loaded["document_ir"]},
+                    True,
+                    parse_fact_identity_hash,
+                )
 
     # New version: create the row first so a crash still leaves an auditable
     # attempt, then parse, then fill in the facts.
@@ -3159,4 +3391,4 @@ def _resolve_parse_run(
         },
     )
     conn.commit()
-    return parse_run_id, bundle, False
+    return parse_run_id, bundle, False, parse_fact_identity_hash

@@ -31,6 +31,7 @@ RETRIEVAL_PROJECTION_SCHEMA_VERSION = "document_retrieval_projection/v2"
 STRUCTURE_ANNOTATION_SCHEMA_VERSION = "document_structure_annotation/v2"
 VNEXT_RETRIEVAL_PROJECTION_SCHEMA_VERSION = "document_retrieval_projection/v3"
 STRUCTURE_RULESET_VERSION = "document_structure_rules/v12"
+STRUCTURE_REPAIR_CONTRACT_VERSION = "document_structure_repair/v1"
 
 # v3 chunk/analyzer policy is code-owned and immutable for this contract
 # version.  Environment configuration must not silently change identity.
@@ -45,9 +46,16 @@ UNNUMBERED_HEADING_POLICY = "semantic_group_or_flat_boundary/v5"
 OPERATION_ENSURE = "ensure"
 OPERATION_REPARSE = "reparse"
 OPERATION_PROJECTION_REPAIR = "projection_repair"
+OPERATION_STRUCTURE_REPAIR = "structure_repair"
 OPERATION_MIGRATION = "migration"
 OPERATION_KINDS = frozenset(
-    {OPERATION_ENSURE, OPERATION_REPARSE, OPERATION_PROJECTION_REPAIR, OPERATION_MIGRATION}
+    {
+        OPERATION_ENSURE,
+        OPERATION_REPARSE,
+        OPERATION_PROJECTION_REPAIR,
+        OPERATION_STRUCTURE_REPAIR,
+        OPERATION_MIGRATION,
+    }
 )
 
 # ── Request status (D2) ──────────────────────────────────────────────
@@ -177,6 +185,20 @@ def new_parse_run_id() -> str:
     and policy are byte-identical, so the ID must be random.
     """
     return "prun_" + secrets.token_hex(16)
+
+
+def structure_repair_parse_fact_identity_hash(
+    *,
+    base_parse_fact_identity_hash: str,
+    repair_hash: str,
+) -> str:
+    return canonical_hash(
+        {
+            "base_parse_fact_identity_hash": str(base_parse_fact_identity_hash or ""),
+            "repair_hash": str(repair_hash or ""),
+            "repair_contract_version": STRUCTURE_REPAIR_CONTRACT_VERSION,
+        }
+    )
 
 
 def new_structure_annotation_id() -> str:
