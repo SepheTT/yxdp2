@@ -10,7 +10,8 @@
 - 只监听 **80 端口**（`listen 80;`，compose 映射 `"80:80"`），`server_name _`（接受任意 Host）。
 - **没有任何 TLS 配置**：不监听 443、不配证书、不做 https 跳转。
 - 路由：`/api/` → backend（容器 `backend:8000`）、`/health` → backend、其余 `/` → frontend（容器 `frontend:3000`）。
-- 透传 `X-Forwarded-For` / `X-Forwarded-Proto` 等头，便于前置反代叠加。
+- 透传 `X-Forwarded-For` 等头；`X-Forwarded-Proto` 仅保留前置反代明确传入的单值
+  `https`，否则回退为当前连接协议，便于前置反代叠加且不把普通 HTTP 请求误判为 HTTPS。
 
 它解决的是"容器编排内部的统一入口"，不解决 HTTPS。
 
@@ -66,7 +67,9 @@ API_BASE = http(s)://<院内访问地址>/api/v1
 
 - 一个前置反代（或现有网关上的一条转发规则）：监听 443，证书 + 私钥，转发到平台服务器 80。
 - 院内 DNS：把对外域名指向前置反代。
-- 转发时保留 `Host` 与 `X-Forwarded-Proto: https`（平台内置 nginx 已透传这些头）。
+- 转发时保留 `Host` 并明确设置 `X-Forwarded-Proto: https`（平台内置 nginx 会保留该
+  `https` 标记；未携带标记的 HTTP 请求仍按 HTTP 处理）。
+- 平台 80 端口应只允许前置反代访问；不要把可由任意客户端自定义转发头的入口直接暴露到不可信网络。
 - 通知调用方新的 base：`https://<域名>/api/v1`；`Authorization: Bearer <token>` 与
   `external_skill_id` 均不变。
 - 平台侧无须改动；改完后照常跑 `./verify.sh`（其本机检查走 `http://127.0.0.1/health`，
