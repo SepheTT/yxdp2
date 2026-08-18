@@ -19,6 +19,7 @@ from app.services.document_grounded_chat_service import (
     _require_direct_document_access,
     search_run_structural_blocks,
 )
+from app.services.document_dual_layer_rag_service import keep_retrieval_order
 from app.skills_runtime.structured_asset_provenance import quote_hash
 from app.services.knowledge_item_service import (
     _source_grounding_score,
@@ -320,6 +321,31 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual(answer["knowledge_citations"][0]["review_status"], "approved")
         self.assertIn("妊娠期应监测血药浓度", answer["answer_markdown"])
         self.assertEqual(answer["raw_block_matches"], [])
+
+    def test_document_source_qa_skips_cpu_reranker(self) -> None:
+        result = {
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "原文回答。",
+            "evidence_tier": "source_document",
+            "selected_candidates": [],
+            "retrieval_mode": "hybrid",
+            "reranker_applied": False,
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value=result,
+        ) as mock_run:
+            build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"context_type": "document_source_qa", "collection_id": "c1"},
+                "文档问题",
+                self.run_dir,
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        self.assertIs(mock_run.call_args.kwargs["rerank_fn"], keep_retrieval_order)
 
     def test_raw_only_match_is_a_gap_not_an_answer(self) -> None:
         source = {"candidate_id": "source-1", "text": "妊娠期使用抗癫痫药物时应监测血药浓度。", "evidence_tier": "source_document", "page_no": 7, "paragraph_id": "block:block-1:window:1", "source_type": "paragraph"}
