@@ -576,7 +576,7 @@ async def stream_skill_run(
     skill_id = skill["skill_id"]
     runtime_mode = version.get("runtime_mode") or "default"
     runtime_file_ids = list(input_files or [])
-    runtime_payload = runtime_options if isinstance(runtime_options, dict) else {}
+    runtime_payload = dict(runtime_options) if isinstance(runtime_options, dict) else {}
     skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
     kb_scope = skill_run_context.get("kb_scope") if isinstance(skill_run_context.get("kb_scope"), dict) else {}
     data_source_scope = skill_run_context.get("data_source_scope") if isinstance(skill_run_context.get("data_source_scope"), dict) else {}
@@ -595,6 +595,27 @@ async def stream_skill_run(
         for item in (data_source_scope.get("table_ids") or [])
         if str(item or "").strip()
     ]
+
+    # Freeze the exact readable KB scope at run creation. The retrieval gateway
+    # authorizes Skill retrieval against this persisted snapshot; without it,
+    # runs launched from /skills/{id}/run-stream could see the tool but every
+    # search failed with run_scope_unavailable and fell back to full-file reads.
+    from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids
+
+    frozen_kb_doc_ids = _resolve_bound_doc_ids(
+        conn,
+        skill_id=skill_id,
+        user_id=user_id,
+        is_admin=is_admin,
+        kb_scope={
+            "doc_ids": selected_doc_ids,
+            "collection_ids": selected_doc_collection_ids,
+        },
+    )
+    runtime_payload["kb_scope"] = {
+        "doc_ids": list(dict.fromkeys(frozen_kb_doc_ids)),
+        "collection_ids": [],
+    }
 
     # Build input_text from user inputs (concatenate all values)
     input_text = _build_input_text(version, inputs)

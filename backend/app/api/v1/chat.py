@@ -3780,21 +3780,35 @@ async def _handle_default_agent_turn(
 
         duration_ms = int((_time.time() - t0) * 1000)
         summary = str(projected_answer.get("assistant_text") or "Agent 执行完成。")
+        assistant_artifact_json = (
+            json.dumps({"document_grounded_answer": grounded_chat_answer}, ensure_ascii=False)
+            if grounded_chat_answer is not None
+            else None
+        )
+        knowledge_grounding = tool_result_data.get("knowledge_grounding")
+        if knowledge_grounding is not None:
+            from app.services.chat_artifact_service import merge_knowledge_grounding
+
+            assistant_artifact_json = merge_knowledge_grounding(
+                assistant_artifact_json,
+                knowledge_grounding,
+            )
         with get_conn() as conn:
             assistant = append_message(
                 conn, session_id, "assistant", summary,
                 duration_ms=duration_ms,
-                artifact_json=(
-                    json.dumps({"document_grounded_answer": grounded_chat_answer}, ensure_ascii=False)
-                    if grounded_chat_answer is not None
-                    else None
-                ),
+                artifact_json=assistant_artifact_json,
             )
 
         yield format_text_delta(summary)
         if grounded_chat_answer is not None:
             yield format_data_part(
                 [{"type": "document-grounded-answer", **grounded_chat_answer, "message_id": assistant["message_id"]}]
+            )
+        if knowledge_grounding is not None:
+            yield _format_knowledge_grounding_part(
+                str(assistant["message_id"]),
+                knowledge_grounding,
             )
         yield format_finish(
             finish_reason=("error" if run_status.strip().lower() in {"failed", "error"} else "stop")

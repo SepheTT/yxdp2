@@ -56,8 +56,6 @@ import { PageSectionCard } from "@/components/shared/PageSectionCard";
 
 const DOCUMENT_TASK = "document_distillation_extract";
 const AUTHORING_TASK = "general_capability_authoring_v1";
-const DOCUMENT_RAG_V2_TASK = "document_rag_answerability_v2";
-const DOCUMENT_RAG_V2_MODEL = "qwen3.6-27b";
 
 const ERROR_MESSAGES: Record<string, string> = {
   provider_api_base_required: "请填写服务地址",
@@ -71,14 +69,13 @@ const ERROR_MESSAGES: Record<string, string> = {
   model_not_active: "所选模型当前不可用，请先检查模型服务",
   model_capability_not_supported: "所选项目不是可对话模型，请选择其他模型",
   authoring_model_unqualified: "所选模型尚未通过能力制作专项验证，请选择已验证的高质量模型",
-  default_agent_kb_v2_model_required: "文档问答判断当前只支持平衡模型，请选择 qwen3.6-27b",
 };
 
 const TASK_LABELS: Record<string, string> = {
   assess_medication_finding: "用药发现评估",
   compile_skill: "能力编译",
   document_distillation_extract: "文档整理与提取",
-  document_rag_answerability_v2: "文档问答判断",
+  document_rag_answerability: "文档问答生成",
   extract_segment_facts: "分段信息提取",
   general_capability_authoring_v1: "能力制作",
   extract_patient_facts: "提取患者信息",
@@ -805,18 +802,15 @@ export function ModelConfigurationWorkspace({
                           >
                             {usableModels.map((model) => {
                               const authoringBlocked = route.task_name === AUTHORING_TASK && !authoringQualifiedModels.has(model.model_id);
-                              const documentRagBlocked = route.task_name === DOCUMENT_RAG_V2_TASK && model.model_name !== DOCUMENT_RAG_V2_MODEL;
-                              const blocked = authoringBlocked || documentRagBlocked;
                               return (
-                                <option key={model.model_id} value={model.model_id} disabled={blocked}>
+                                <option key={model.model_id} value={model.model_id} disabled={authoringBlocked}>
                                   {friendlyModelName(model, usageDraft)} · {model.model_name}
-                                  {authoringBlocked ? " · 未通过能力制作验证" : documentRagBlocked ? " · 不适用于此任务" : ""}
+                                  {authoringBlocked ? " · 未通过能力制作验证" : ""}
                                 </option>
                               );
                             })}
                           </select>
                           <div className="truncate text-xs text-muted-foreground">{chosenModel?.model_name || chosenId}</div>
-                          {route.task_name === DOCUMENT_RAG_V2_TASK ? <div className="text-xs text-muted-foreground">该任务当前固定使用平衡模型，以保证文档问答可正常启动。</div> : null}
                         </label>
                         <Badge variant={followsUsage ? "secondary" : "success"} className="w-fit">{followsUsage ? "跟随用途设置" : "固定使用此模型"}</Badge>
                       </div>

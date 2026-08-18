@@ -45,6 +45,10 @@ MAX_RETRIEVAL_DEADLINE_SECONDS = 3.5
 # closed before doing work that cannot be cancelled. Normal requests retain
 # the full hybrid/LinearRAG routes.
 MIN_PROVIDER_START_BUDGET_SECONDS = 1.9
+# A host-declared lexical-only fallback performs no embedding and never enters
+# LinearRAG, so it can safely use the remaining request budget after a slow or
+# failed primary embedding attempt.
+MIN_LEXICAL_PROVIDER_START_BUDGET_SECONDS = 0.1
 _AUTH_KINDS = {
     "user_chat",
     "mcp_user",
@@ -1189,6 +1193,42 @@ def _scope_for_hit(hit: dict[str, Any], scope: ResolvedRetrievalScope) -> ExactE
     return matches[0]
 
 
+def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
+    """Bind only projection-owned table row identity to an immutable child."""
+
+    raw = hit.get("source_ref")
+    if not isinstance(raw, dict):
+        return {}
+    unit_kind = str(raw.get("unit_kind") or "").strip()
+    if unit_kind != "table_row":
+        return {}
+    table_id = str(raw.get("table_id") or "").strip()
+    row_id = str(raw.get("row_id") or "").strip()
+    cell_ids = [
+        str(value).strip()
+        for value in raw.get("cell_ids") or []
+        if str(value or "").strip()
+    ][:128]
+    paragraph_id = str(hit.get("paragraph_id") or "")
+    expected_prefix = f"table:{table_id}:row:{row_id}:"
+    if (
+        not table_id
+        or not row_id
+        or not cell_ids
+        or not paragraph_id.startswith(expected_prefix)
+        or raw.get("page_no") != hit.get("page_no")
+    ):
+        return {}
+    return {
+        "unit_kind": unit_kind,
+        "table_id": table_id,
+        "row_id": row_id,
+        "cell_ids": cell_ids,
+        "row_index": raw.get("row_index"),
+        "page_no": raw.get("page_no"),
+    }
+
+
 def _validated_candidates(
     hits: list[dict[str, Any]],
     scope: ResolvedRetrievalScope,
@@ -1205,6 +1245,7 @@ def _validated_candidates(
             continue
         seen_child_ids.add(child_id)
         exact_scope_dict = asdict(exact_scope)
+        structural_ref = _trusted_structural_ref(hit)
         candidates.append(
             {
                 **hit,
@@ -1221,6 +1262,12 @@ def _validated_candidates(
                 "section_path_json": _normalized_section_path(
                     hit.get("section_path_json")
                 ),
+                **({"structural_ref": structural_ref} if structural_ref else {}),
+                "source_type": (
+                    structural_ref.get("unit_kind")
+                    or hit.get("source_type")
+                    or "paragraph"
+                ),
                 "child_identity": {
                     "child_id": child_id,
                     "semantic_parent_id": str(hit.get("semantic_parent_id") or "") or None,
@@ -1232,6 +1279,10 @@ def _validated_candidates(
                     "page_no": hit.get("page_no"),
                     "paragraph_id": hit.get("paragraph_id"),
                     "evidence_text_hash": hit.get("evidence_text_hash"),
+                    "section_path_json": _normalized_section_path(
+                        hit.get("section_path_json")
+                    ),
+                    **({"structural_ref": structural_ref} if structural_ref else {}),
                     "exact_evidence_scope": exact_scope_dict,
                 },
                 "exact_evidence_scope": exact_scope_dict,
@@ -1537,13 +1588,18 @@ def search(
                 scope=scope,
                 limit=candidate_limit,
             )
+        provider_start_floor = (
+            MIN_LEXICAL_PROVIDER_START_BUDGET_SECONDS
+            if not semantic_enabled and query_embedding_status is not None
+            else MIN_PROVIDER_START_BUDGET_SECONDS
+        )
         if (
             canonical_doc_ids
             or lifecycle_doc_ids
             or document_source_run_ids
         ) and (
             effective_deadline - time.monotonic()
-            < MIN_PROVIDER_START_BUDGET_SECONDS
+            < provider_start_floor
         ):
             raise _RetrievalDeadlineExceeded("provider_retrieval")
         with deadline_budget.in_stage("provider_retrieval"):

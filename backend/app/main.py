@@ -236,7 +236,7 @@ async def startup() -> None:
             from app.services.llm_registry_service import (
                 bootstrap_llm_registry,
                 effective_model_registry_mode,
-                ensure_default_agent_kb_v2_task_route,
+                ensure_document_rag_answer_task_route,
                 ensure_document_visual_qa_task_route,
                 ensure_document_visual_structure_task_route,
                 ensure_exactly_one_active_default,
@@ -269,12 +269,9 @@ async def startup() -> None:
                 registry_count = (registry_row or {}).get("c")
                 if int(registry_count or 0) > 0:
                     ensure_exactly_one_active_default(conn)
-                if (
-                    settings.feature_default_agent_kb_grounding_v2
-                    and effective_model_registry_mode(conn, settings) == "true"
-                ):
+                if effective_model_registry_mode(conn, settings) == "true":
                     with conn.transaction():
-                        ensure_default_agent_kb_v2_task_route(conn)
+                        ensure_document_rag_answer_task_route(conn)
                 visual_enabled = (
                     settings.knowledge_document_visual_policy != "disabled"
                     and settings.knowledge_document_visual_mode != "off"

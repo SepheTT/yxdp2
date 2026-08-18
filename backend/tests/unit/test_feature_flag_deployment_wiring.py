@@ -18,8 +18,7 @@ DEPLOYMENT_FLAG_DEFAULTS = {
     "FEATURE_EXECUTION_VIEW_V1": False,
     "FEATURE_WORK_CONTEXT_V1": False,
     "FEATURE_DEFAULT_AGENT_CHAT": True,
-    "FEATURE_DEFAULT_AGENT_PREFLIGHT": True,
-    "FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2": True,
+    "FEATURE_DEFAULT_AGENT_PREFLIGHT": False,
     "FEATURE_GENERAL_WORKFLOW_V2": True,
 }
 
@@ -31,7 +30,6 @@ SETTINGS_ATTRIBUTES = {
     "FEATURE_WORK_CONTEXT_V1": "feature_work_context_v1",
     "FEATURE_DEFAULT_AGENT_CHAT": "feature_default_agent_chat",
     "FEATURE_DEFAULT_AGENT_PREFLIGHT": "feature_default_agent_preflight",
-    "FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2": "feature_default_agent_kb_grounding_v2",
     "FEATURE_GENERAL_WORKFLOW_V2": "feature_general_workflow_v2",
 }
 

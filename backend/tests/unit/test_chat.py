@@ -637,12 +637,37 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
                 }
             return {}
 
+        grounding = {
+            "status": "used",
+            "scope": "system_kb",
+            "sources": [
+                {
+                    "source_ref": "src1-run",
+                    "source_kind": "kb",
+                    "document_id": "doc-1",
+                    "document_name": "PPI指南.pdf",
+                    "chunk_id": "chunk-1",
+                    "page_no": 1,
+                    "parse_run_id": "parse-1",
+                    "projection_id": "projection-1",
+                    "locator_kind": "chunk",
+                    "excerpt": "PPI 应在早餐前服用。",
+                    "evidence_text_hash": "sha256:" + "e" * 64,
+                    "usage": "citation",
+                    "runtime_owner": "tool_runtime",
+                    "origin_run_id": "run-1",
+                    "receipt_seal_version": "hmac-sha256:v1",
+                    "receipt_seal": "a" * 64,
+                }
+            ],
+        }
         append_tool_result = MagicMock()
+        append_message_mock = MagicMock(return_value={"message_id": "assistant-1"})
 
         with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
              patch("app.api.v1.chat.fetch_all", return_value=[]), \
              patch("app.api.v1.chat.fetch_one", side_effect=fake_fetch_one), \
-             patch("app.api.v1.chat.append_message"), \
+             patch("app.api.v1.chat.append_message", append_message_mock), \
              patch("app.api.v1.chat.append_tool_result_if_absent", append_tool_result), \
              patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
              patch("app.services.system_settings_service.get_effective_llm_model", return_value="qwen3.6-27b"), \
@@ -657,6 +682,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
                  "status": "success",
                  "output": output,
                  "artifacts": [],
+                 "knowledge_grounding": grounding,
              }), \
              patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value={
                  "skill_name": "Default Agent",
@@ -664,6 +690,7 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
                  "output_format": "markdown",
                  "run_id": "run-1",
                  "artifacts": [],
+                 "knowledge_grounding": grounding,
              }), \
              patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", return_value=[]):
 
@@ -688,6 +715,21 @@ class TestDefaultAgentAnswerProjection(unittest.TestCase):
         self.assertEqual(payload["trace"]["steps"][0]["step"], "kb_citation_audit")
         self.assertEqual(payload["trace"]["steps"][0]["returned"], kb_trace["steps"][0]["returned"])
         self.assertEqual(payload["trace"]["steps"][0]["cited"], kb_trace["steps"][0]["cited"])
+        assistant_call = next(
+            call for call in append_message_mock.call_args_list
+            if len(call.args) >= 4
+            and call.args[1:3] == ("s1", "assistant")
+            and call.args[3] == output
+        )
+        persisted_artifact = json.loads(assistant_call.kwargs["artifact_json"])
+        self.assertEqual(persisted_artifact["knowledge_grounding"], grounding)
+        self.assertTrue(
+            any(
+                '"type": "knowledge_grounding"' in chunk
+                and '"message_id": "assistant-1"' in chunk
+                for chunk in chunks
+            )
+        )
 
     def test_default_agent_turn_bridge_failure_keeps_draft_visible_and_marks_preview_error(self):
         import asyncio

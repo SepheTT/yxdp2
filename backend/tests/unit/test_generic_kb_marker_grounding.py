@@ -91,6 +91,29 @@ class GenericKbMarkerGroundingTest(unittest.TestCase):
         self.assertNotIn("chunk-1", ref)
         self.assertEqual(len(registry.receipts), 1)
 
+    def test_seed_hit_uses_gateway_exact_scope_without_inventing_parse_identity(self):
+        registry = _registry()
+        hit = _hit(
+            doc_id="seed-doc",
+            source_chunk_id="seed-chunk",
+            parse_run_id="",
+            projection_id="",
+            exact_evidence_scope={
+                "doc_id": "seed-doc",
+                "retrieval_tier": "seed",
+                "lifecycle_identity": "seed-v1",
+                "lifecycle_hash": "sha256:" + "f" * 64,
+            },
+        )
+
+        ref = _build_generic_kb_receipt_minter(registry)(hit)
+
+        self.assertTrue(ref)
+        receipt = registry.receipts[0]
+        self.assertEqual(receipt.retrieval_tier, "seed")
+        self.assertIsNone(receipt.parse_run_id)
+        self.assertIsNone(receipt.projection_id)
+
     def test_incomplete_hit_stays_uncitable(self):
         registry = _registry()
         mint = _build_generic_kb_receipt_minter(registry)

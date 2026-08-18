@@ -4635,7 +4635,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
 
         self.assertEqual(result["output"], "done")
         messages = mock_call_llm.call_args.args[0]
-        self.assertIn("当前会话未接入药学知识库", messages[0]["content"])
+        self.assertIn("当前会话未接入知识库", messages[0]["content"])
         self.assertIn("tool_runtime_search_skill_kb_no_readable_docs", result["warnings"])
         self.assertNotIn("search_skill_kb", [schema["function"]["name"] for schema in mock_call_llm.call_args.args[1]])
 

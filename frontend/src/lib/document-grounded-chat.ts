@@ -84,6 +84,7 @@ export type DocumentRawMatch = {
   source_role?: string;
   page_no?: number | string | null;
   locator?: string | null;
+  section?: string | null;
   quote_text?: string;
   matched_excerpt?: string;
   raw_text_hash?: string;
@@ -92,6 +93,14 @@ export type DocumentRawMatch = {
   /** Exact owning pinned document of this source. */
   document_id?: string;
   document_title?: string;
+  structural_ref?: {
+    unit_kind?: "table_row";
+    table_id?: string;
+    row_id?: string;
+    cell_ids?: string[];
+    row_index?: number | null;
+    page_no?: number | string | null;
+  };
 };
 
 export type DocumentGroundedAnswer = {

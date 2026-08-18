@@ -233,6 +233,47 @@ class TestRunConfigV2(unittest.TestCase):
 
 
 class TestStreamSkillRun(unittest.TestCase):
+    @patch(
+        "app.services.tool_runtime.search_skill_kb_tool._resolve_bound_doc_ids",
+        return_value=["doc-1", "doc-2"],
+    )
+    @patch("app.services.general_task_service._build_file_role_context", return_value={})
+    @patch("app.services.skill_run_service.execute")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-stream-scope")
+    def test_stream_skill_run_freezes_kb_scope_for_gateway_authorization(
+        self,
+        _mock_uuid,
+        mock_execute,
+        _mock_file_role_context,
+        _mock_resolve_bound_doc_ids,
+    ):
+        conn = MagicMock()
+        skill = {"skill_id": "sk-kb", "skill_name": "KB Skill"}
+        version = {"skill_version_id": "v-kb", "runtime_mode": "default"}
+
+        async def _create_stream():
+            return await stream_skill_run(
+                conn,
+                skill,
+                version,
+                user_id="system",
+                is_admin=True,
+                inputs={"query": "hello"},
+                source="skill_runs",
+            )
+
+        run_id, _stream = asyncio.run(_create_stream())
+
+        self.assertEqual(run_id, "run-stream-scope")
+        insert_params = mock_execute.call_args.args[2]
+        options = json.loads(insert_params[6])
+        inputs_snapshot = json.loads(insert_params[9])
+        self.assertEqual(options["kb_scope"], {
+            "doc_ids": ["doc-1", "doc-2"],
+            "collection_ids": [],
+        })
+        self.assertEqual(inputs_snapshot["options"]["kb_scope"], options["kb_scope"])
+
     @patch("app.services.skill_run_service.execute")
     @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-should-not-exist")
     @patch("app.services.general_task_service.run_skill_sync")

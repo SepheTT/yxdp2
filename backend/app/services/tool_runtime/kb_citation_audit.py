@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -264,7 +265,8 @@ def audit_chat_visible_citations(
 
 
 def _normalize_title(value: Any) -> str:
-    return _WHITESPACE_RE.sub(" ", str(value or "").strip())
+    normalized = unicodedata.normalize("NFKC", str(value or ""))
+    return _WHITESPACE_RE.sub(" ", normalized.strip())
 
 
 def _canonical_title(value: Any) -> str:

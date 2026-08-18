@@ -19,16 +19,7 @@ from app.services.document_dual_layer_rag_service import run_dual_layer_rag
 from app.services.document_source_retrieval_service import ensure_document_source_index
 from app.services.document_structural_qa_adapter import (
     STRUCTURAL_ANSWER_CONTRACT,
-    build_structural_limitation,
-    fail_closed_if_prose_used_structure,
-    resolve_structural_question_v3,
     validate_structural_source,
-)
-from app.services.document_structural_qa_guard import (
-    StructuralAnswerGuardError,
-    assert_structural_completeness_language,
-    classify_structural_question,
-    requests_structural_exhaustiveness,
 )
 from app.services.document_visual_qa_service import (
     VISUAL_PAGE_QA_CONTRACT,
@@ -64,23 +55,6 @@ RAW_ACTION_FACETS = {
     "评估", "选择", "避免", "减少", "增加", "处理", "说明", "关注", "检查", "服用", "指标",
     "怎样", "通过", "出现", "关系", "影响", "前应", "相对",
 }
-
-
-def _publish_with_structural_guard(answer: dict[str, Any]) -> dict[str, Any]:
-    """Final publication boundary for structural completeness language."""
-    try:
-        assert_structural_completeness_language(
-            str(answer.get("answer_text") or ""),
-            answer.get("structural_result")
-            if isinstance(answer.get("structural_result"), dict)
-            else None,
-        )
-    except StructuralAnswerGuardError:
-        return build_structural_limitation(
-            "structural_completeness_receipt_required",
-            "答案包含完整性表述，但没有可验证的完整遍历回执；已停止发布。",
-        )
-    return answer
 
 
 def _source_key(kind: str, payload: dict[str, Any]) -> str:
@@ -1349,43 +1323,12 @@ def build_document_grounded_answer(
             kind="flow",
         )
         if visual_answer is not None:
-            return _publish_with_structural_guard(visual_answer)
-
-    structural_answer = resolve_structural_question_v3(conn, context, question)
-    if structural_answer is not None:
-        structural_path = str(structural_answer.get("retrieval_path") or "")
-        if structural_path.startswith("flow_") and not flow_visual_attempted:
-            visual_answer = resolve_visual_page_question(
-                conn,
-                context,
-                question,
-                kind="flow",
-            )
-            if visual_answer is not None:
-                return _publish_with_structural_guard(visual_answer)
-        if str(structural_answer.get("answerability") or "") == "direct":
-            return _publish_with_structural_guard(structural_answer)
-        fallback_kind = (
-            "table"
-            if structural_path.startswith("table_")
-            else ""
-        )
-        if fallback_kind:
-            visual_answer = resolve_visual_page_question(
-                conn,
-                context,
-                question,
-                kind=fallback_kind,
-            )
-            if visual_answer is not None:
-                return _publish_with_structural_guard(visual_answer)
-        return _publish_with_structural_guard(structural_answer)
+            return visual_answer
     scope = {
         "ordinary_kb_doc_ids": canonical_doc_ids,
         "ordinary_kb_doc_pairs": canonical_doc_pairs,
         "distilled_kb_doc_ids": [str(context.get("kb_doc_id") or "")] if context.get("kb_doc_id") else [],
         "document_source_run_ids": source_run_ids,
-        "exclude_raw_structural_candidates": True,
     }
     result = run_dual_layer_rag(
         conn,
@@ -1401,13 +1344,7 @@ def build_document_grounded_answer(
     # lets numeric or paraphrased variants (for example RSI >20 vs RSI >13) reach
     # the source image without turning every unrelated RAG miss into a VLM call.
     rag_answerability = str(result.get("answerability") or "")
-    rag_contract = str(result.get("contract_version") or "")
-    rag_decision_ok = (
-        str(result.get("decision_status") or "") == "ok"
-        if rag_contract == V2_CONTRACT_VERSION
-        else True
-    )
-    if rag_answerability == "none" and rag_decision_ok:
+    if rag_answerability == "none":
         require_direct_access()
         for visual_kind in ("flow", "table"):
             visual_answer = resolve_visual_page_question(
@@ -1418,12 +1355,8 @@ def build_document_grounded_answer(
                 require_anchor=True,
             )
             if visual_answer is not None:
-                return _publish_with_structural_guard(visual_answer)
-    return _publish_with_structural_guard(
-        fail_closed_if_prose_used_structure(
-            _format_dual_layer_answer(result, document_contexts=[context])
-        )
-    )
+                return visual_answer
+    return _format_dual_layer_answer(result, document_contexts=[context])
 
 
 def build_multi_document_grounded_answer(
@@ -1455,16 +1388,6 @@ def build_multi_document_grounded_answer(
     documents = context.get("documents")
     if context.get("context_type") != "distilled_document_set_qa" or not isinstance(documents, list):
         raise ValueError("document_set_context_invalid")
-    structural_intent = classify_structural_question(question)
-    if structural_intent in {"section_enumeration", "list_enumeration"} or (
-        structural_intent in {"table_matrix", "flow_path"}
-        and requests_structural_exhaustiveness(question)
-    ):
-        return build_structural_limitation(
-            "multi_document_exhaustive_unsupported",
-            "多文档范围暂不支持结构完整遍历；请缩小到一份文档。",
-            kind="section",
-        )
     distilled_doc_ids: list[str] = []
     ordinary_doc_ids: list[str] = []
     ordinary_doc_pairs: list[tuple[str, str]] = []
@@ -1543,21 +1466,16 @@ def build_multi_document_grounded_answer(
             "distilled_kb_doc_ids": list(dict.fromkeys(distilled_doc_ids)),
             "document_source_run_ids": remaining_source_run_ids,
             "legacy_collection_ids": list(dict.fromkeys(legacy_collection_ids)),
-            "exclude_raw_structural_candidates": True,
         },
         top_k=max(1, min(int(total_limit), max(1, int(per_document_limit)) * len(documents))),
         authorization_context=authorization_context,
     )
-    return _publish_with_structural_guard(
-        fail_closed_if_prose_used_structure(
-            _format_dual_layer_answer(
-                result,
-                selected_document_count=len(documents),
-                document_contexts=[
-                    document for document in documents if isinstance(document, dict)
-                ],
-            )
-        )
+    return _format_dual_layer_answer(
+        result,
+        selected_document_count=len(documents),
+        document_contexts=[
+            document for document in documents if isinstance(document, dict)
+        ],
     )
 
 
