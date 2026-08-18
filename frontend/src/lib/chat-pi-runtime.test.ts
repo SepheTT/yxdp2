@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 
 import {
+  ApiRequestError,
+  chatRuntimeErrorMessage,
   clearChatMessages,
   clearChatSessions,
   deleteChatSession,
+  isResidualLegacyOrdinarySession,
   listChatModels,
 } from "./api";
 
@@ -35,6 +38,10 @@ const responses: Array<{ status: number; body?: unknown }> = [
       operations: [{ session_id: "pi-session", operation_id: "delete-1" }],
     },
   },
+  {
+    status: 503,
+    body: { detail: "agent_default_runtime_not_ready" },
+  },
 ];
 
 const originalFetch = globalThis.fetch;
@@ -53,6 +60,25 @@ globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}
 
 async function main() {
   try {
+    assert.equal(isResidualLegacyOrdinarySession({
+      runtime_kind: "legacy",
+      session_type: "chat",
+      pinned_skill_id: null,
+      document_context_json: null,
+    }), true);
+    assert.equal(isResidualLegacyOrdinarySession({
+      runtime_kind: "legacy",
+      session_type: "pinned_skill",
+      pinned_skill_id: "skill-1",
+      document_context_json: null,
+    }), false);
+    assert.equal(isResidualLegacyOrdinarySession({
+      runtime_kind: "legacy",
+      session_type: "chat",
+      pinned_skill_id: null,
+      document_context_json: "{}",
+    }), false);
+
     const catalog = await listChatModels({ sessionId: "pi session" });
     assert.equal(catalog.runtime_kind, "pi_v1");
     assert.equal(catalog.selection_locked, true);
@@ -69,6 +95,17 @@ async function main() {
     const bulk = await clearChatSessions("stable-bulk-key");
     assert.equal(bulk.pending_count, 1);
     assert.equal(new Headers(calls[3]?.init.headers).get("Idempotency-Key"), "stable-bulk-key");
+
+    await assert.rejects(
+      () => listChatModels(),
+      (error: unknown) => {
+        assert.ok(error instanceof ApiRequestError);
+        assert.equal(error.status, 503);
+        assert.equal(chatRuntimeErrorMessage(error), "Agent Runtime 尚未就绪");
+        return true;
+      },
+    );
+    assert.equal(calls[4]?.url.endsWith("/chat/models"), true);
     assert.equal(responses.length, 0);
     console.log("Pi Chat runtime API tests passed");
   } finally {

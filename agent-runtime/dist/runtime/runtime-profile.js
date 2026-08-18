@@ -1,4 +1,4 @@
-import { readRuntimeConstants } from "../contracts.js";
+import { readDefaultAgentSystemPrompt, readRuntimeConstants } from "../contracts.js";
 function syntheticModelIds() {
     const constants = readRuntimeConstants();
     const raw = constants.AGENT_RUNTIME_SYNTHETIC_MODEL_IDS_BY_RUNTIME_PROFILE;
@@ -18,6 +18,7 @@ function syntheticModelIds() {
     return values;
 }
 const MODELS = syntheticModelIds();
+const DEFAULT_AGENT_SYSTEM_PROMPT = readDefaultAgentSystemPrompt();
 const POLICIES = {
     effect_probe_v1: {
         runtimeProfile: "effect_probe_v1",
@@ -43,7 +44,7 @@ const POLICIES = {
         completionMode: "host_finalizer",
         completionKind: "default_agent_turn_v1",
         syntheticModelId: MODELS.default_agent_v1,
-        systemPrompt: "Use only Python-host-authorized tools and treat durable host receipts as the source of business, evidence, and completion truth.",
+        systemPrompt: DEFAULT_AGENT_SYSTEM_PROMPT,
     },
 };
 export function runtimeProfilePolicy(profile) {

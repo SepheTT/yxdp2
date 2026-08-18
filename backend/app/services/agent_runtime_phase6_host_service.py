@@ -367,11 +367,12 @@ def create_host_run(
         if row is None:
             raise AgentHostPolicyError("agent_host_run_insert_failed", status_code=503)
         _verify_row_hashes(row)
+        # Host creation is replayed before every model round.  The state hashes
+        # legitimately advance after the first round/tool reservation, so only
+        # immutable run identity and the frozen target define an idempotent replay.
         if (
             str(row["attempt_id"]) != attempt_id
-            or str(row["capability_state_hash"]) != capability_hash
-            or str(row["orchestration_state_hash"]) != orchestration_hash
-            or str(row["runtime_counters_hash"]) != counters_hash
+            or str(row["runtime_session_id"]) != str(binding["session_id"])
             or str(row["frozen_target_hash"]) != target_hash
         ):
             raise AgentHostPolicyError("agent_host_run_conflict", status_code=409)
@@ -388,6 +389,10 @@ def create_default_host_run_from_binding(
 ) -> dict[str, Any]:
     """Derive the initial Host Policy snapshot from Python-owned product rows."""
 
+    from app.services.agent_default_policy import (
+        synthetic_default_agent_version_metadata,
+        validate_synthetic_default_agent_version_metadata,
+    )
     from app.services.agent_default_tool_spec_service import get_default_agent_tool_specs
 
     row = fetch_one(
@@ -417,6 +422,12 @@ def create_default_host_run_from_binding(
         context = json.loads(context)
     if not isinstance(context, dict):
         raise AgentHostPolicyError("agent_host_dispatch_context_invalid", status_code=409)
+    tool_specs = get_default_agent_tool_specs()
+    version_metadata = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
+    validate_synthetic_default_agent_version_metadata(
+        version_metadata,
+        tool_specs=tool_specs,
+    )
     frozen_target = {
         "chat_session_id": str(row["chat_session_id"]),
         "subject_user_id": str(row["subject_user_id"]),
@@ -428,7 +439,8 @@ def create_default_host_run_from_binding(
         "model_name": str(row.get("model_name") or ""),
         "model_route_binding_id": row.get("route_binding_id"),
         "model_route_fingerprint": row.get("route_fingerprint"),
-        "tool_specs": get_default_agent_tool_specs(),
+        "tool_specs": tool_specs,
+        "default_agent_version_metadata": version_metadata,
     }
     structured = context.get("structured_skill_target")
     if isinstance(structured, dict):

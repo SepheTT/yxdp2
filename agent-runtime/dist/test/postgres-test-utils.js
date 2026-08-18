@@ -3,7 +3,10 @@ import { Pool } from "pg";
 import { PostgresSessionRepository } from "../postgres/index.js";
 const DEFAULT_TEST_DSN = "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review";
 export async function createPostgresTestDatabase(options = {}) {
-    const schema = `agent_runtime_test_${process.pid}_${randomUUID().replaceAll("-", "")}`;
+    const schema = options.schema ?? `agent_runtime_test_${process.pid}_${randomUUID().replaceAll("-", "")}`;
+    if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema)) {
+        throw new Error("agent_runtime_test_schema_invalid");
+    }
     const pool = new Pool({
         connectionString: process.env.AGENT_RUNTIME_TEST_PG_DSN ?? process.env.PG_DSN ?? DEFAULT_TEST_DSN,
         max: options.poolMax ?? 4,

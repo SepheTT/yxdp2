@@ -11,3 +11,4 @@ export declare function projectHashPreimage(domain: string, input: unknown): unk
 export declare function canonicalDomainHash(domain: string, input: unknown): string;
 export declare function uuidV5(namespace: string, name: string): string;
 export declare function readRuntimeConstants(): Record<string, unknown>;
+export declare function readDefaultAgentSystemPrompt(): string;

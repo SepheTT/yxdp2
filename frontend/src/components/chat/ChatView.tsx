@@ -63,6 +63,7 @@ import {
   uploadChatFiles,
   getChatFileParseStatus,
   cancelChatRun,
+  chatRuntimeErrorMessage,
   type ChatModel,
   type ChatSession,
   type SkillItem,
@@ -496,7 +497,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       );
     },
     onError: (err) => {
-      setStreamError(err.message || "网络错误，请重试");
+      setStreamError(chatRuntimeErrorMessage(err, "网络错误，请重试"));
     },
   });
 

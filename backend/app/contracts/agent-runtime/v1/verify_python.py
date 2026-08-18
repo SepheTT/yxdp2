@@ -182,6 +182,9 @@ def main() -> None:
             raise AssertionError(f"hash_transport_field_accepted:{case['name']}")
 
     constants = read_json(CONTRACT_ROOT / "runtime-constants.json")
+    prompt = (CONTRACT_ROOT / "default-agent-assets" / "system-prompt.md").read_bytes()
+    if hashlib.sha256(prompt).hexdigest() != constants["DEFAULT_AGENT_SYSTEM_PROMPT_SHA256"]:
+        raise AssertionError("default_agent_system_prompt_hash_mismatch")
     resume = corpus["resume_request"]
     namespace = uuid.UUID(constants["AGENT_RUNTIME_RESUME_NAMESPACE"])
     name = f"{resume['run_id']}:{resume['attempt_id']}:{resume['parent_grant_id']}"

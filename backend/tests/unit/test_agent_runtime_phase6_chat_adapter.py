@@ -1,27 +1,307 @@
 from __future__ import annotations
 
+import asyncio
 import unittest
 from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
 
-from app.services.agent_runtime_chat_adapter import finalized_live_text, progress_events
+from app.services.agent_runtime_chat_adapter import progress_events
 
 
 class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
-    def test_raw_model_candidate_never_becomes_product_text(self) -> None:
-        self.assertIsNone(finalized_live_text({
-            "kind": "model_delta",
-            "payload": {"text": "unsafe model candidate"},
-        }))
-        self.assertIsNone(finalized_live_text({
-            "kind": "tool_progress",
-            "payload": {"text": "not assistant text", "final": True},
-        }))
-        self.assertEqual(finalized_live_text({
-            "kind": "model_delta",
-            "payload": {"text": "host finalized", "final": True, "ref_id": "entry:1"},
-        }), "host finalized")
+    @staticmethod
+    def _conn_context() -> tuple[MagicMock, MagicMock]:
+        conn = MagicMock()
+        context = MagicMock()
+        context.__enter__.return_value = conn
+        context.__exit__.return_value = False
+        return conn, context
+
+    def test_create_session_is_pi_only_and_provisions_before_returning(self) -> None:
+        from app.api.v1.chat import api_create_session
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import CreateSessionRequest
+
+        conn, context = self._conn_context()
+        session = {
+            "session_id": "chat-pi-1",
+            "runtime_kind": "pi_v1",
+            "runtime_lifecycle_state": "open",
+        }
+        node = MagicMock()
+        with patch("app.api.v1.chat.get_conn", return_value=context), patch(
+            "app.services.agent_runtime_chat_adapter.require_default_agent_runtime_ready",
+            return_value="pi_v1",
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.validate_pi_model",
+        ) as validate_model, patch(
+            "app.api.v1.chat.create_session", return_value=session,
+        ) as create, patch(
+            "app.services.agent_runtime_chat_adapter.ensure_runtime_session_binding",
+            return_value={"session_id": "runtime-pi-1"},
+        ) as provision, patch(
+            "app.services.agent_runtime_node_client.AgentRuntimeNodeClient",
+            return_value=node,
+        ):
+            result = api_create_session(
+                CreateSessionRequest(title="Pi", model_name="qualified-model"),
+                CurrentUser("user-1", "member", "User", "debug", department="dept-1"),
+            )
+
+        self.assertEqual(result, session)
+        validate_model.assert_called_once_with(conn, "qualified-model")
+        self.assertEqual(create.call_args.kwargs["runtime_kind"], "pi_v1")
+        provision.assert_called_once_with(
+            chat_session_id="chat-pi-1",
+            subject_user_id="user-1",
+            department_id="dept-1",
+            node=node,
+        )
+        node.close.assert_called_once_with()
+
+    def test_create_not_ready_has_zero_session_write(self) -> None:
+        from app.api.v1.chat import api_create_session
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import CreateSessionRequest
+        from app.services.agent_runtime_chat_adapter import AgentChatAdapterError
+
+        with patch(
+            "app.services.agent_runtime_chat_adapter.require_default_agent_runtime_ready",
+            side_effect=AgentChatAdapterError("agent_default_runtime_not_ready", status_code=503),
+        ), patch("app.api.v1.chat.create_session") as create:
+            with self.assertRaises(HTTPException) as raised:
+                api_create_session(
+                    CreateSessionRequest(title="Pi"),
+                    CurrentUser("user-1", "member", "User", "debug"),
+                )
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(raised.exception.detail, "agent_default_runtime_not_ready")
+        create.assert_not_called()
+
+    def test_initial_provision_failure_archives_only_the_empty_session(self) -> None:
+        from app.api.v1.chat import api_create_session
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import CreateSessionRequest
+
+        _conn, context = self._conn_context()
+        session = {
+            "session_id": "chat-failed-1",
+            "runtime_kind": "pi_v1",
+            "runtime_lifecycle_state": "open",
+        }
+        node = MagicMock()
+        with patch("app.api.v1.chat.get_conn", return_value=context), patch(
+            "app.services.agent_runtime_chat_adapter.require_default_agent_runtime_ready",
+            return_value="pi_v1",
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.validate_pi_model",
+        ), patch(
+            "app.api.v1.chat.create_session", return_value=session,
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.ensure_runtime_session_binding",
+            side_effect=RuntimeError("node unavailable"),
+        ), patch(
+            "app.services.agent_runtime_node_client.AgentRuntimeNodeClient",
+            return_value=node,
+        ), patch("app.api.v1.chat.execute") as execute:
+            with self.assertRaises(HTTPException) as raised:
+                api_create_session(
+                    CreateSessionRequest(title="Pi"),
+                    CurrentUser("user-1", "member", "User", "debug"),
+                )
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(raised.exception.detail, "agent_default_session_provision_failed")
+        update_sql = " ".join(execute.call_args.args[1].split())
+        self.assertIn("status='archived'", update_sql)
+        self.assertIn("runtime_lifecycle_state='lifecycle_failed'", update_sql)
+        self.assertIn("message_count=0", update_sql)
+        self.assertEqual(execute.call_args.args[2][1], "chat-failed-1")
+        node.close.assert_called_once_with()
+
+    def test_non_pi_and_conflicting_ingress_reject_before_message_or_run_write(self) -> None:
+        from app.api.v1.chat import api_send_message
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import SendMessageRequest
+
+        cases = (
+            ({"runtime_kind": "legacy", "session_type": "chat"}, "legacy_default_agent_removed"),
+            ({"runtime_kind": "legacy", "session_type": "scheduled_notify"}, "notification_session_user_send_forbidden"),
+            ({
+                "runtime_kind": "pi_v1", "session_type": "pinned_skill",
+                "pinned_skill_id": "skill-1",
+            }, "chat_session_runtime_unsupported"),
+            ({
+                "runtime_kind": "pi_v1", "session_type": "chat",
+                "document_context_json": '{"context_type":"document_source_qa","source_document_id":"doc-1"}',
+            }, "chat_session_runtime_unsupported"),
+            ({
+                "runtime_kind": "legacy", "session_type": "pinned_skill",
+                "pinned_skill_id": "skill-1",
+                "document_context_json": '{"context_type":"document_source_qa","source_document_id":"doc-1"}',
+            }, "chat_session_runtime_unsupported"),
+            ({"runtime_kind": "unknown", "session_type": "chat"}, "chat_session_runtime_unsupported"),
+        )
+        user = CurrentUser("user-1", "member", "User", "debug")
+        for session, detail in cases:
+            with self.subTest(detail=detail, session=session):
+                _conn, context = self._conn_context()
+                with patch("app.api.v1.chat.get_conn", return_value=context), patch(
+                    "app.api.v1.chat._require_session_owner", return_value=session,
+                ), patch(
+                    "app.services.auth_service.get_user_by_id", return_value=None,
+                ), patch("app.api.v1.chat._load_attachment_contents") as load, patch(
+                    "app.api.v1.chat._accept_specialized_user_message",
+                ) as accept, patch(
+                    "app.services.agent_runtime_chat_adapter.ensure_runtime_session_binding",
+                ) as provision:
+                    with self.assertRaises(HTTPException) as raised:
+                        asyncio.run(api_send_message(
+                            "chat-1",
+                            SendMessageRequest(
+                                content="must reject",
+                                file_ids=["file-1"],
+                                client_message_id="client-1",
+                            ),
+                            MagicMock(),
+                            user,
+                        ))
+                self.assertEqual(raised.exception.status_code, 409)
+                self.assertEqual(raised.exception.detail, detail)
+                load.assert_not_called()
+                accept.assert_not_called()
+                provision.assert_not_called()
+
+    @staticmethod
+    async def _collect(stream):
+        return [chunk async for chunk in stream]
+
+    class _ConnectedRequest:
+        async def is_disconnected(self) -> bool:
+            return False
+
+    def test_projection_error_streams_terminal_metadata_without_assistant_text(self) -> None:
+        from app.api.v1.chat import _handle_pi_default_agent_turn
+
+        node = MagicMock()
+        with patch(
+            "app.services.agent_runtime_node_client.AgentRuntimeNodeClient",
+            return_value=node,
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.dispatch_turn",
+            side_effect=RuntimeError("completion unavailable"),
+        ):
+            chunks = asyncio.run(self._collect(_handle_pi_default_agent_turn(
+                turn_id="turn-1",
+                client_message_id="client-1",
+                request=MagicMock(),
+            )))
+
+        self.assertFalse(any(chunk.startswith("0:") for chunk in chunks))
+        self.assertTrue(any("agent_chat_projection_failed" in chunk for chunk in chunks))
+        node.close.assert_called_once_with()
+
+    def test_terminal_completion_gate_controls_sse_text_projection(self) -> None:
+        from app.api.v1.chat import _handle_pi_default_agent_turn
+
+        cases = (
+            (
+                {"status": "failed", "final_text": "", "safe_result": {
+                    "run_id": "run-1", "status": "failed",
+                    "error_code": "agent_chat_completion_not_qualified",
+                }},
+                0,
+            ),
+            (
+                {"status": "success", "final_text": "qualified host text", "safe_result": {
+                    "run_id": "run-1", "status": "success",
+                    "completion_receipt_id": "completion-1",
+                }},
+                1,
+            ),
+        )
+        for projection, expected_text_deltas in cases:
+            with self.subTest(status=projection["status"]):
+                node = MagicMock()
+                node.events.return_value = {"events": []}
+                node.lookup_run.return_value = {
+                    "run_id": "run-1",
+                    "engine_state": "terminal",
+                    "terminal_outcome": "succeeded",
+                }
+                with patch(
+                    "app.services.agent_runtime_node_client.AgentRuntimeNodeClient",
+                    return_value=node,
+                ), patch(
+                    "app.services.agent_runtime_chat_adapter.dispatch_turn",
+                    return_value={"binding": {"runtime_run_id": "run-1"}, "node": {}},
+                ), patch(
+                    "app.services.agent_runtime_chat_adapter.project_terminal_turn",
+                    return_value=projection,
+                ):
+                    chunks = asyncio.run(self._collect(_handle_pi_default_agent_turn(
+                        turn_id="turn-1",
+                        client_message_id="client-1",
+                        request=self._ConnectedRequest(),
+                    )))
+                self.assertEqual(
+                    sum(chunk.startswith("0:") for chunk in chunks),
+                    expected_text_deltas,
+                )
+
+    def test_pi_retry_replays_before_loading_deleted_attachments_or_provisioning(self) -> None:
+        from app.api.v1.chat import api_send_message
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import SendMessageRequest
+
+        _conn, context = self._conn_context()
+        replay = {"turn_id": "turn-existing", "deduplicated": True}
+
+        async def replay_stream(**_kwargs):
+            yield "d:{}\n"
+
+        with patch("app.api.v1.chat.get_conn", return_value=context), patch(
+            "app.api.v1.chat._require_session_owner",
+            return_value={
+                "session_id": "chat-1",
+                "runtime_kind": "pi_v1",
+                "runtime_lifecycle_state": "open",
+                "session_type": None,
+            },
+        ), patch(
+            "app.services.auth_service.get_user_by_id", return_value=None,
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.require_default_agent_runtime_ready",
+            return_value="pi_v1",
+        ), patch(
+            "app.services.agent_runtime_chat_adapter.replay_accepted_turn",
+            return_value=replay,
+        ) as replay_turn, patch(
+            "app.api.v1.chat._load_attachment_contents",
+            side_effect=AssertionError("deleted attachment must not be reloaded"),
+        ) as load, patch(
+            "app.services.agent_runtime_chat_adapter.ensure_runtime_session_binding",
+        ) as provision, patch(
+            "app.api.v1.chat._handle_pi_default_agent_turn",
+            side_effect=replay_stream,
+        ):
+            response = asyncio.run(api_send_message(
+                "chat-1",
+                SendMessageRequest(
+                    content="retry",
+                    file_ids=["deleted-file"],
+                    client_message_id="stable-client",
+                ),
+                MagicMock(),
+                CurrentUser("user-1", "member", "User", "debug"),
+            ))
+            chunks = asyncio.run(self._collect(response.body_iterator))
+
+        self.assertEqual(chunks, ["d:{}\n"])
+        replay_turn.assert_called_once()
+        load.assert_not_called()
+        provision.assert_not_called()
 
     def test_progress_projection_is_stable_and_omits_message_content(self) -> None:
         projected = progress_events({"events": [
@@ -42,12 +322,12 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         self.assertEqual(projected[2]["detail"], "tool_failed")
         self.assertNotIn("secret", repr(projected))
 
-    def test_legacy_retry_reuses_message_and_conflict_is_409(self) -> None:
-        from app.api.v1.chat import _accept_legacy_user_message
+    def test_specialized_retry_reuses_message_and_conflict_is_409(self) -> None:
+        from app.api.v1.chat import _accept_specialized_user_message
 
         replay = {"message_id": "message-1", "_deduplicated": True}
         with patch("app.api.v1.chat.append_message", return_value=replay) as append:
-            accepted = _accept_legacy_user_message(
+            accepted = _accept_specialized_user_message(
                 MagicMock(),
                 session_id="chat-1",
                 content="retry me",
@@ -62,7 +342,7 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
             side_effect=ValueError("client_message_id_conflict"),
         ):
             with self.assertRaises(HTTPException) as raised:
-                _accept_legacy_user_message(
+                _accept_specialized_user_message(
                     MagicMock(),
                     session_id="chat-1",
                     content="different content",
@@ -71,6 +351,30 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
                 )
         self.assertEqual(raised.exception.status_code, 409)
         self.assertEqual(raised.exception.detail, "client_message_id_conflict")
+
+    def test_ingress_classifier_is_mutually_exclusive_and_fail_closed(self) -> None:
+        from app.api.v1.chat import _classify_chat_message_ingress
+
+        self.assertEqual(_classify_chat_message_ingress({
+            "runtime_kind": "pi_v1", "session_type": None,
+        }), "pi_ordinary")
+        self.assertEqual(_classify_chat_message_ingress({
+            "runtime_kind": "legacy", "session_type": "chat",
+        }), "legacy_ordinary")
+        self.assertEqual(_classify_chat_message_ingress({
+            "runtime_kind": "legacy", "session_type": "scheduled_notify",
+        }), "notify")
+        self.assertEqual(_classify_chat_message_ingress({
+            "runtime_kind": "legacy", "session_type": "pinned_skill",
+            "pinned_skill_id": "skill-1",
+        }), "pinned")
+        self.assertEqual(_classify_chat_message_ingress({
+            "runtime_kind": "pi_v1", "session_type": "pinned_skill",
+            "pinned_skill_id": "skill-1",
+        }), "unsupported")
+        self.assertEqual(_classify_chat_message_ingress({
+            "runtime_kind": "legacy", "session_type": "mystery",
+        }), "unsupported")
 
 
 if __name__ == "__main__":

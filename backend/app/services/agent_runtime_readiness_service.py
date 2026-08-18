@@ -9,7 +9,10 @@ from app.core.database import fetch_one, get_conn
 from app.llm.registry_runtime import resolve_exact_chat_completion_target
 from app.services.agent_capability_grant_service import active_derivation_key_fingerprint
 from app.services.agent_prepare_envelope_service import active_prepare_envelope_key_fingerprint
-from app.services.agent_runtime_contracts import synthetic_model_id_for_runtime_profile
+from app.services.agent_runtime_contracts import (
+    default_agent_system_prompt_sha256,
+    synthetic_model_id_for_runtime_profile,
+)
 from app.services.default_agent_model_governance import route_is_qualified as default_agent_route_is_qualified
 
 
@@ -179,9 +182,16 @@ def agent_runtime_readiness(runtime_profile: RuntimeProfile) -> dict[str, Any]:
                         blockers.append("agent_default_model_unqualified")
         except Exception:
             blockers.append("agent_runtime_exact_route_not_ready")
+    prompt_policy_fingerprint = None
+    if runtime_profile == "default_agent_v1":
+        try:
+            prompt_policy_fingerprint = "sha256:" + default_agent_system_prompt_sha256()
+        except Exception:
+            blockers.append("agent_default_system_prompt_invalid")
     return {
         "schema_version": "agent-runtime.v1", "ready": not blockers, "blockers": blockers,
         "runtime_profile": runtime_profile,
+        "prompt_policy_fingerprint": prompt_policy_fingerprint,
         "model_identity": {
             "provider": "yxdp-python-gateway", "model": synthetic_model_id_for_runtime_profile(runtime_profile),
             "api": "yxdp-python-gateway-v1",

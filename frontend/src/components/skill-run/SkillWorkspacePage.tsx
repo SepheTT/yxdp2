@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   getChatSession,
+  chatRuntimeErrorMessage,
   getSkillRunConfigV2,
   listChatModels,
   listSkills,
@@ -45,6 +46,7 @@ export function SkillChatShellPage({ skillId }: { skillId: string }) {
   const [initialMessages, setInitialMessages] = useState<ReturnType<typeof toInitialMessages>>([]);
   const [initialRunProgressByToolCall, setInitialRunProgressByToolCall] = useState<Record<string, RunProgressState>>({});
   const [models, setModels] = useState<ChatModel[]>([]);
+  const [modelCatalogNotice, setModelCatalogNotice] = useState<string | null>(null);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
   const chatViewRef = useRef<ChatViewHandle>(null);
@@ -60,14 +62,17 @@ export function SkillChatShellPage({ skillId }: { skillId: string }) {
       listSkills({ status: "published" }).catch(() => [] as SkillItem[]),
     ])
       .then(async ([runConfig, pinnedSession, skillList]) => {
-        const modelCatalog = await listChatModels({ sessionId: pinnedSession.session_id });
+        const modelResult = await listChatModels({ sessionId: pinnedSession.session_id })
+          .then((catalog) => ({ catalog, error: null as string | null }))
+          .catch((error) => ({ catalog: null, error: chatRuntimeErrorMessage(error) }));
         const sessionDetail = await getChatSession(pinnedSession.session_id);
         if (cancelled) return;
         setConfig(runConfig);
         setSession(sessionDetail);
         setInitialMessages(toInitialMessages(sessionDetail.messages));
         setInitialRunProgressByToolCall(sessionDetail.runProgressByToolCall ?? {});
-        setModels(modelCatalog.models);
+        setModels(modelResult.catalog?.models ?? []);
+        setModelCatalogNotice(modelResult.error);
         setSkills(skillList);
       })
       .catch((err) => {
@@ -173,6 +178,13 @@ export function SkillChatShellPage({ skillId }: { skillId: string }) {
             </section>
 
             <div className="min-h-0 overflow-hidden rounded-[12px] border border-faint bg-card">
+              {modelCatalogNotice ? (
+                <Alert className="m-3">
+                  <AlertDescription>
+                    {modelCatalogNotice}；固定 Skill 会话仍使用其专用执行路径。
+                  </AlertDescription>
+                </Alert>
+              ) : null}
               <ChatView
                 ref={chatViewRef}
                 key={session.session_id}

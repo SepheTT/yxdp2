@@ -31,14 +31,6 @@ REQUIRED_SHADOW_FAMILY_MIN_WORK_SAMPLES = {
 }
 MANAGED_BOOTSTRAP_WRITE_PATHS = (
     {
-        "symbol": "default_agent_chat_service.ensure_default_agent_chat_skill",
-        "selector": "fixed DEFAULT_AGENT_SKILL_ID + current DEFAULT_AGENT_VERSION_ID; v1 retained as history",
-        "write_semantics": "INSERT ON CONFLICT(skill_version_id) DO UPDATE",
-        "policy_semantics": "agent_policy_json overwritten from DEFAULT_AGENT_POLICY on every ensure",
-        "source_markers": "source_ref=platform_default_agent_chat + fixed runtime_adapter",
-        "migration_rule": "change bootstrap source before or with DB migration",
-    },
-    {
         "symbol": "bootstrap._ensure_ppi_single_agentic_skill",
         "selector": "skill_code + release_note=ppi_single_agentic_seed",
         "write_semantics": "existing skill_version_id updated in place",

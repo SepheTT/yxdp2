@@ -46,21 +46,48 @@ def _canonical_hash(value: Any) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def _allowlisted(user_id: str) -> bool:
-    raw = str(get_settings().default_agent_pi_v1_user_allowlist or "")
-    values = {item.strip() for item in raw.split(",") if item.strip()}
-    if "*" in values:
-        # Global activation is a Phase 6D action, not a Phase 6C canary.
-        raise AgentChatAdapterError("agent_default_global_selector_not_authorized", status_code=503)
-    return user_id in values
+def _turn_request_hash(content: str, request_identity: dict[str, Any] | None) -> str:
+    return _canonical_hash({
+        "content": content,
+        "request_identity": dict(request_identity or {}),
+    })
 
 
-def runtime_kind_for_new_session(user_id: str, *, require_ready: bool = True) -> str:
+def replay_accepted_turn(
+    conn,
+    *,
+    chat_session_id: str,
+    client_message_id: str,
+    content: str,
+    request_identity: dict[str, Any] | None = None,
+    lock_session: bool = False,
+) -> dict[str, Any] | None:
+    """Replay a first-acceptance snapshot before resolving mutable context."""
+
+    if not _CLIENT_ID_RE.fullmatch(str(client_message_id or "")):
+        raise AgentChatAdapterError("client_message_id_invalid", status_code=422)
+    if lock_session:
+        session = fetch_one(
+            conn,
+            "SELECT session_id FROM chat_sessions WHERE session_id=%s FOR UPDATE",
+            (chat_session_id,),
+        )
+        if session is None:
+            raise AgentChatAdapterError("chat_session_not_found", status_code=404)
+    existing = fetch_one(
+        conn,
+        "SELECT * FROM chat_agent_turns WHERE chat_session_id=%s AND client_message_id=%s",
+        (chat_session_id, client_message_id),
+    )
+    if existing is None:
+        return None
+    if str(existing.get("message_hash") or "") != _turn_request_hash(content, request_identity):
+        raise AgentChatAdapterError("client_message_id_conflict")
+    return {**existing, "deduplicated": True}
+
+
+def require_default_agent_runtime_ready(*, require_ready: bool = True) -> str:
     settings = get_settings()
-    if settings.default_agent_runtime_for_new_sessions == "legacy":
-        return "legacy"
-    if not _allowlisted(user_id):
-        return "legacy"
     if not settings.feature_default_agent_chat:
         raise AgentChatAdapterError("agent_default_chat_disabled", status_code=503)
     if require_ready:
@@ -81,7 +108,7 @@ def model_catalog(conn, *, user_id: str, session_id: str | None = None) -> dict[
             raise AgentChatAdapterError("chat_session_not_found", status_code=404)
         runtime_kind = str(session.get("runtime_kind") or "legacy")
     else:
-        runtime_kind = runtime_kind_for_new_session(user_id, require_ready=False)
+        runtime_kind = require_default_agent_runtime_ready()
         session = None
 
     if runtime_kind == "legacy":
@@ -246,12 +273,17 @@ def accept_turn(
     client_message_id: str,
     content: str,
     dispatch_context: dict[str, Any],
+    request_identity: dict[str, Any] | None = None,
     message_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if not _CLIENT_ID_RE.fullmatch(str(client_message_id or "")):
         raise AgentChatAdapterError("client_message_id_invalid", status_code=422)
     context = dict(dispatch_context)
-    turn_hash = _canonical_hash({"content": content, "context": context})
+    # Idempotency is bound only to fields the client can replay exactly.  The
+    # frozen dispatch context may contain inherited files or resolved KB scope;
+    # those are durable first-acceptance facts and must not make a later retry
+    # conflict merely because ambient session state changed.
+    turn_hash = _turn_request_hash(content, request_identity)
     session = fetch_one(
         conn,
         "SELECT * FROM chat_sessions WHERE session_id=%s FOR UPDATE",
@@ -261,15 +293,15 @@ def accept_turn(
         raise AgentChatAdapterError("chat_session_not_found", status_code=404)
     if session.get("runtime_kind") != "pi_v1" or session.get("runtime_lifecycle_state") != "open":
         raise AgentChatAdapterError("agent_chat_session_not_open")
-    existing = fetch_one(
+    existing = replay_accepted_turn(
         conn,
-        "SELECT * FROM chat_agent_turns WHERE chat_session_id=%s AND client_message_id=%s",
-        (chat_session_id, client_message_id),
+        chat_session_id=chat_session_id,
+        client_message_id=client_message_id,
+        content=content,
+        request_identity=request_identity,
     )
     if existing is not None:
-        if str(existing.get("message_hash") or "") != turn_hash:
-            raise AgentChatAdapterError("client_message_id_conflict")
-        return {**existing, "deduplicated": True}
+        return existing
 
     run_seed = f"{chat_session_id}\0{client_message_id}"
     runtime_run_id = "agent_run_" + hashlib.sha256(run_seed.encode("utf-8")).hexdigest()[:48]
@@ -428,18 +460,6 @@ def progress_events(node_payload: dict[str, Any]) -> list[dict[str, Any]]:
     return result
 
 
-def finalized_live_text(event: dict[str, Any]) -> str | None:
-    """Return only a post-commit host-finalized assistant observation."""
-
-    if event.get("kind") != "model_delta":
-        return None
-    payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
-    if payload.get("final") is not True:
-        return None
-    text = str(payload.get("text") or "")
-    return text or None
-
-
 def _all_committed_messages(node: AgentRuntimeNodeClient, runtime_session_id: str) -> tuple[int, list[dict[str, Any]]]:
     after = 0
     epoch = 1
@@ -455,6 +475,112 @@ def _all_committed_messages(node: AgentRuntimeNodeClient, runtime_session_id: st
     raise AgentChatAdapterError("agent_chat_committed_messages_unbounded")
 
 
+def _json_array(value: Any) -> list[Any]:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+    return list(value) if isinstance(value, list) else []
+
+
+def _existing_terminal_projection(
+    conn,
+    *,
+    chat_session_id: str,
+    runtime_run_id: str,
+) -> dict[str, Any]:
+    final = fetch_one(
+        conn,
+        "SELECT content FROM chat_messages WHERE session_id=%s AND runtime_ref_id=%s",
+        (chat_session_id, f"run:{runtime_run_id}:final"),
+    )
+    terminal = fetch_one(
+        conn,
+        "SELECT tool_result_json,content FROM chat_messages WHERE session_id=%s AND runtime_ref_id=%s",
+        (chat_session_id, f"run:{runtime_run_id}:terminal"),
+    )
+    payload: Any = (terminal or {}).get("tool_result_json") or (terminal or {}).get("content") or {}
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except json.JSONDecodeError:
+            payload = {}
+    safe_result = dict(payload) if isinstance(payload, dict) else {}
+    return {
+        "status": str(safe_result.get("status") or "failed"),
+        "final_text": str((final or {}).get("content") or ""),
+        "safe_result": safe_result,
+        "deduplicated": True,
+    }
+
+
+def _qualified_default_agent_projection(
+    conn,
+    *,
+    runtime_run_id: str,
+    committed: list[dict[str, Any]],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str]:
+    """Bind product text to the unique Python-qualified Completion receipt."""
+
+    completions = fetch_all(
+        conn,
+        """SELECT * FROM completion_receipts
+             WHERE run_id=%s AND completion_kind='default_agent_turn_v1' AND qualified=TRUE""",
+        (runtime_run_id,),
+    )
+    if len(completions) != 1:
+        return None, None, "agent_chat_completion_not_qualified"
+    completion = completions[0]
+    finalizations = fetch_all(
+        conn,
+        """SELECT * FROM assistant_finalization_receipts
+             WHERE run_id=%s
+               AND attempt_id=(SELECT attempt_id FROM agent_run_bindings WHERE run_id=%s)""",
+        (runtime_run_id, runtime_run_id),
+    )
+    if len(finalizations) != 1:
+        return None, completion, "agent_chat_finalization_receipt_invalid"
+    finalization = finalizations[0]
+    finalization_ref = f"assistant_finalization:{finalization['receipt_id']}"
+    business_refs = [str(item) for item in _json_array(completion.get("business_refs"))]
+    if (
+        len(business_refs) != 2
+        or business_refs[0] != finalization_ref
+        or not business_refs[1].startswith("entry:")
+    ):
+        return None, completion, "agent_chat_completion_business_ref_mismatch"
+    if (
+        _json_array(completion.get("tool_receipt_refs"))
+        != _json_array(finalization.get("tool_receipt_refs"))
+        or _json_array(completion.get("model_receipt_refs"))
+        != _json_array(finalization.get("model_receipt_refs"))
+    ):
+        return None, completion, "agent_chat_completion_receipt_ref_mismatch"
+    final_text = str(finalization.get("final_text") or "")
+    if hashlib.sha256(final_text.encode("utf-8")).hexdigest() != str(
+        finalization.get("final_text_hash") or ""
+    ):
+        return None, completion, "agent_chat_finalization_hash_mismatch"
+    entry_ref = business_refs[1]
+    matches: list[dict[str, Any]] = []
+    for item in committed:
+        if item.get("kind") != "assistant" or str(item.get("ref_id") or "") != entry_ref:
+            continue
+        message = item.get("message") if isinstance(item.get("message"), dict) else {}
+        content = message.get("content")
+        text = "".join(
+            str(part.get("text") or "")
+            for part in content or []
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+        if text == final_text:
+            matches.append(item)
+    if len(matches) != 1:
+        return None, completion, "agent_chat_final_message_not_committed"
+    return {**matches[0], "qualified_final_text": final_text, "finalization": finalization}, completion, ""
+
+
 def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRuntimeNodeClient) -> dict[str, Any]:
     with get_conn() as conn:
         turn = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s", (turn_id,))
@@ -463,57 +589,55 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
     outcome = str(lookup.get("terminal_outcome") or "failed")
     runtime_run_id = str(turn.get("runtime_run_id") or "")
     runtime_session_id = str(turn.get("runtime_session_id") or "")
+    if turn.get("state") == "terminal":
+        with get_conn() as conn:
+            return _existing_terminal_projection(
+                conn,
+                chat_session_id=str(turn["chat_session_id"]),
+                runtime_run_id=runtime_run_id,
+            )
     epoch, committed = _all_committed_messages(node, runtime_session_id)
-    receipt = None
+    final_item: dict[str, Any] | None = None
+    completion: dict[str, Any] | None = None
+    error_code = ""
     if outcome == "succeeded":
         with get_conn() as conn:
-            receipt = fetch_one(
-                conn,
-                "SELECT * FROM assistant_finalization_receipts WHERE run_id=%s ORDER BY created_at DESC LIMIT 1",
-                (runtime_run_id,),
+            final_item, completion, error_code = _qualified_default_agent_projection(
+                conn, runtime_run_id=runtime_run_id, committed=committed,
             )
-        if receipt is None:
-            raise AgentChatAdapterError("agent_chat_finalization_receipt_missing")
-    final_text = str((receipt or {}).get("final_text") or "")
-    final_item = None
-    if receipt is not None:
-        for item in committed:
-            if item.get("kind") != "assistant":
-                continue
-            message = item.get("message") if isinstance(item.get("message"), dict) else {}
-            content = message.get("content")
-            text = "".join(
-                str(part.get("text") or "")
-                for part in content or []
-                if isinstance(part, dict) and part.get("type") == "text"
-            )
-            if text == final_text:
-                final_item = item
-        if final_item is None:
-            raise AgentChatAdapterError("agent_chat_final_message_not_committed")
-
-    terminal_status = "success" if outcome == "succeeded" else ("cancelled" if outcome in {"cancelled", "aborted"} else "failed")
+    qualified = outcome == "succeeded" and final_item is not None and completion is not None
+    terminal_status = (
+        "success" if qualified
+        else "cancelled" if outcome in {"cancelled", "aborted"}
+        else "failed"
+    )
+    finalization = dict((final_item or {}).get("finalization") or {})
+    final_text = str((final_item or {}).get("qualified_final_text") or "") if qualified else ""
     safe_result = {
         "run_id": runtime_run_id,
         "status": terminal_status,
         "final_message_ref": final_item.get("ref_id") if final_item else None,
-        "finalization_receipt_id": (receipt or {}).get("receipt_id"),
-        "error_code": None if terminal_status == "success" else f"agent_run_{terminal_status}",
+        "finalization_receipt_id": finalization.get("receipt_id"),
+        "completion_receipt_id": (completion or {}).get("completion_receipt_id"),
+        "error_code": (
+            None if terminal_status == "success"
+            else error_code or f"agent_run_{terminal_status}"
+        ),
     }
     with get_conn() as conn:
         locked = fetch_one(conn, "SELECT * FROM chat_agent_turns WHERE turn_id=%s FOR UPDATE", (turn_id,))
         if locked is None:
             raise AgentChatAdapterError("agent_chat_turn_not_found", status_code=404)
         if locked.get("state") == "terminal":
-            existing = fetch_one(
+            result = _existing_terminal_projection(
                 conn,
-                """SELECT content FROM chat_messages WHERE session_id=%s AND runtime_ref_id=%s""",
-                (locked["chat_session_id"], f"run:{runtime_run_id}:final"),
+                chat_session_id=str(locked["chat_session_id"]),
+                runtime_run_id=runtime_run_id,
             )
             conn.commit()
-            return {"status": terminal_status, "final_text": str((existing or {}).get("content") or final_text), "deduplicated": True}
-        if final_item is not None and receipt is not None:
-            artifact = receipt.get("artifact_projection_json") or {}
+            return result
+        if qualified:
+            artifact = finalization.get("artifact_projection_json") or {}
             _insert_message(
                 conn,
                 message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-final:{runtime_run_id}")),

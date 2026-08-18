@@ -9,4 +9,5 @@ export interface PostgresTestDatabase {
 }
 export declare function createPostgresTestDatabase(options?: Omit<PostgresSessionRepositoryOptions, "pool" | "schema"> & {
     poolMax?: number;
+    schema?: string;
 }): Promise<PostgresTestDatabase>;

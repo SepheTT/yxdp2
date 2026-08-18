@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from app.core.config import get_settings
-from app.core.database import fetch_one, get_conn, loads_json
+from app.core.database import fetch_one, get_conn
 from app.services.agent_runtime_contracts import canonical_sha256, validate_contract
 from app.services.agent_runtime_phase6_host_service import (
     capability_state_from_json,
@@ -21,8 +21,11 @@ from app.services.deep_agent_tool_runtime_service import (
     LazySandboxSessionManager,
     build_tool_runtime_tool_set,
 )
-from app.services.default_agent_chat_service import DEFAULT_AGENT_POLICY
-from app.services.default_agent_constants import DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID
+from app.services.agent_default_policy import (
+    DEFAULT_AGENT_POLICY,
+    AgentDefaultPolicyError,
+    validate_synthetic_default_agent_version_metadata,
+)
 from app.services.tool_runtime.evidence_tokens import EvidenceTokenLedger
 from app.services.tool_runtime.run_tool_context import RunToolContext
 from app.services.tool_runtime.sandbox_dispatch_context import SandboxDispatchContext
@@ -186,21 +189,14 @@ def _suspend_job_and_block_host(
     )
 
 
-def _version_meta(conn) -> dict[str, Any]:
-    row = fetch_one(
-        conn,
-        """SELECT skill.skill_name,version.*
-             FROM skills skill JOIN skill_versions version ON version.skill_id=skill.skill_id
-            WHERE version.skill_id=%s AND version.skill_version_id=%s
-              AND version.is_published=1 AND version.runtime_adapter='default_chat_agent'""",
-        (DEFAULT_AGENT_SKILL_ID, DEFAULT_AGENT_VERSION_ID),
-    )
-    if row is None:
-        raise AgentDefaultToolExecutionError("agent_default_skill_substrate_missing", status_code=503)
-    value = dict(row)
-    for key in ("agent_policy_json", "tool_runtime_tools_json", "skill_config_json"):
-        value[key] = loads_json(value.get(key), {})
-    return value
+def _version_meta(
+    value: dict[str, Any],
+    tool_specs: list[dict[str, Any]],
+) -> dict[str, Any]:
+    try:
+        return validate_synthetic_default_agent_version_metadata(value, tool_specs=tool_specs)
+    except AgentDefaultPolicyError as exc:
+        raise AgentDefaultToolExecutionError(str(exc), status_code=503) from exc
 
 
 def _workspace(run_id: str) -> tuple[str, Path, Path]:
@@ -227,7 +223,16 @@ def _dispatch(invocation: dict[str, Any]) -> tuple[dict[str, Any], SandboxDispat
     orchestration = orchestration_state_from_json(dict(invocation["orchestration_state_json"]))
     counters = runtime_counters_from_json(dict(invocation["runtime_counters_json"]))
     with get_conn() as conn:
-        version = _version_meta(conn)
+        version_value = frozen.get("default_agent_version_metadata")
+        if not isinstance(version_value, dict):
+            raise AgentDefaultToolExecutionError(
+                "agent_default_policy_identity_invalid",
+                status_code=503,
+            )
+        version = _version_meta(
+            dict(version_value),
+            list(frozen.get("tool_specs") or []),
+        )
         workspace_ref, workspace_root, input_dir = _workspace(str(invocation["run_id"]))
         manager = LazySandboxSessionManager(
             image=str(DEFAULT_AGENT_POLICY.get("sandbox_image") or "skill-runtime:latest"),

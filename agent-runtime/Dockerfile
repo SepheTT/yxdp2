@@ -8,7 +8,7 @@ WORKDIR /workspace/agent-runtime
 RUN npm ci --ignore-scripts --offline --cache /npm-cache
 COPY agent-runtime/tsconfig.json ./tsconfig.json
 COPY agent-runtime/src ./src
-COPY contracts/agent-runtime/v1 /workspace/contracts/agent-runtime/v1
+COPY backend/app/contracts/agent-runtime/v1 /workspace/contracts/agent-runtime/v1
 RUN npm run build \
     && npm sbom --omit=dev --sbom-format cyclonedx > /workspace/agent-runtime-phase6.cdx.json \
     && npm prune --omit=dev --ignore-scripts \

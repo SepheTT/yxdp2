@@ -31,6 +31,6 @@ Rules:
 Verification:
 
 ```bash
-backend/.venv/bin/python contracts/agent-runtime/v1/verify_python.py
+backend/.venv/bin/python backend/app/contracts/agent-runtime/v1/verify_python.py
 cd agent-runtime && npm run check
 ```

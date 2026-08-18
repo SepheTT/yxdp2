@@ -13,7 +13,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 import rfc8785
 
-CONTRACT_ROOT = Path(__file__).resolve().parents[3] / "contracts" / "agent-runtime" / "v1"
+CONTRACT_ROOT = Path(__file__).resolve().parents[1] / "contracts" / "agent-runtime" / "v1"
 
 
 class AgentRuntimeContractError(ValueError):
@@ -131,3 +131,25 @@ def synthetic_model_id_for_runtime_profile(runtime_profile: str) -> str:
         return synthetic_model_ids_by_runtime_profile()[runtime_profile]
     except KeyError as exc:
         raise AgentRuntimeContractError("agent_runtime_profile_invalid") from exc
+
+
+@lru_cache(maxsize=1)
+def default_agent_system_prompt() -> str:
+    path = CONTRACT_ROOT / "default-agent-assets" / "system-prompt.md"
+    try:
+        content = path.read_bytes()
+    except OSError as exc:
+        raise AgentRuntimeContractError("agent_default_system_prompt_missing") from exc
+    constants = _read_json(CONTRACT_ROOT / "runtime-constants.json")
+    expected = str(constants.get("DEFAULT_AGENT_SYSTEM_PROMPT_SHA256") or "")
+    actual = hashlib.sha256(content).hexdigest()
+    if len(expected) != 64 or actual != expected:
+        raise AgentRuntimeContractError("agent_default_system_prompt_hash_mismatch")
+    return content.decode("utf-8")
+
+
+def default_agent_system_prompt_sha256() -> str:
+    # Force the content check before exposing the shared fingerprint.
+    default_agent_system_prompt()
+    constants = _read_json(CONTRACT_ROOT / "runtime-constants.json")
+    return str(constants["DEFAULT_AGENT_SYSTEM_PROMPT_SHA256"])

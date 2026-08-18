@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
-import { canonicalBytes, canonicalDomainHash, canonicalSha256, contractRoot, projectHashPreimage, readRuntimeConstants, uuidV5, validateContract, } from "../contracts.js";
+import { canonicalBytes, canonicalDomainHash, canonicalSha256, contractRoot, projectHashPreimage, readDefaultAgentSystemPrompt, readRuntimeConstants, uuidV5, validateContract, } from "../contracts.js";
 const corpus = JSON.parse(readFileSync(resolve(contractRoot, "golden", "corpus.json"), "utf8"));
 test("all golden schema cases match their expected verdict", () => {
     for (const schemaCase of corpus.schema_cases) {
@@ -40,5 +40,11 @@ test("resume request UUIDv5 matches the language-neutral corpus", () => {
     }
     const input = corpus.resume_request;
     assert.equal(uuidV5(namespace, `${input.run_id}:${input.attempt_id}:${input.parent_grant_id}`), input.expected_uuid);
+});
+test("default agent system prompt is packaged and hash-locked", () => {
+    const prompt = readDefaultAgentSystemPrompt();
+    assert.match(prompt, /only ordinary-Chat agent runtime/);
+    assert.match(prompt, /Python host receipts/);
+    assert.ok(prompt.length > 1_000);
 });
 //# sourceMappingURL=contracts.test.js.map

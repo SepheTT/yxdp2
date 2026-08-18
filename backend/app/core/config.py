@@ -212,8 +212,7 @@ class Settings:
     # Chat feature
     feature_chat: bool
     feature_chat_artifacts: bool  # interactive artifact rendering in chat
-    feature_default_agent_chat: bool  # route ordinary Chat turns through hidden Default Agent
-    feature_default_agent_preflight: bool  # bypass hidden Default Agent for high-confidence simple Chat turns
+    feature_default_agent_chat: bool  # fail-closed kill switch for Pi-only ordinary Chat
     feature_default_agent_kb_grounding_v2: bool  # evidence-extractive, terminal Default Agent KB answers
     chat_orchestration_v2: bool  # multi-skill orchestration enhancements
     chat_max_history_messages: int
@@ -233,8 +232,6 @@ class Settings:
     agent_runtime_reconcile_interval_ms: int
     agent_runtime_test_only_effect_probe_enabled: bool
     agent_runtime_experimental_authoring_enabled: bool
-    default_agent_runtime_for_new_sessions: str
-    default_agent_pi_v1_user_allowlist: str
     # Deep Agents
     deep_agent_planning: bool  # enable <<<PLAN>>> sentinel + multi-step execution
     deep_agent_context_compression: bool  # stdout offload + sliding window trim
@@ -750,7 +747,6 @@ def _get_settings_cached() -> Settings:
         feature_chat=os.getenv("FEATURE_CHAT", "false").lower() in {"1", "true", "yes", "on"},
         feature_chat_artifacts=os.getenv("FEATURE_CHAT_ARTIFACTS", "true").lower() in {"1", "true", "yes", "on"},
         feature_default_agent_chat=os.getenv("FEATURE_DEFAULT_AGENT_CHAT", "true").lower() in {"1", "true", "yes", "on"},
-        feature_default_agent_preflight=os.getenv("FEATURE_DEFAULT_AGENT_PREFLIGHT", "true").lower() in {"1", "true", "yes", "on"},
         feature_default_agent_kb_grounding_v2=_parse_bool_env(
             "FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2",
             True,
@@ -786,12 +782,6 @@ def _get_settings_cached() -> Settings:
             "AGENT_RUNTIME_EXPERIMENTAL_AUTHORING_ENABLED",
             False,
         ),
-        default_agent_runtime_for_new_sessions=os.getenv(
-            "DEFAULT_AGENT_RUNTIME_FOR_NEW_SESSIONS", "legacy"
-        ).strip().lower(),
-        default_agent_pi_v1_user_allowlist=os.getenv(
-            "DEFAULT_AGENT_PI_V1_USER_ALLOWLIST", ""
-        ).strip(),
         deep_agent_planning=os.getenv("DEEP_AGENT_PLANNING", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_context_compression=os.getenv("DEEP_AGENT_CONTEXT_COMPRESSION", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_tool_runtime_enabled=os.getenv("DEEP_AGENT_TOOL_RUNTIME_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
@@ -877,11 +867,6 @@ def _get_settings_cached() -> Settings:
         raise RuntimeError(
             f"SANDBOX_BACKEND='{s.sandbox_backend}' is not valid. "
             f"Must be 'docker' or 'nsjail'."
-        )
-
-    if s.default_agent_runtime_for_new_sessions not in {"legacy", "pi_v1"}:
-        raise RuntimeError(
-            "DEFAULT_AGENT_RUNTIME_FOR_NEW_SESSIONS must be 'legacy' or 'pi_v1'"
         )
 
     if s.agent_runtime_enabled:

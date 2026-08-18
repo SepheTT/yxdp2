@@ -12,7 +12,7 @@ import tarfile
 
 
 CONTRACT_ROOT = Path(__file__).resolve().parent
-REPOSITORY_ROOT = CONTRACT_ROOT.parents[2]
+REPOSITORY_ROOT = CONTRACT_ROOT.parents[4]
 RUNTIME_ROOT = REPOSITORY_ROOT / "agent-runtime"
 PACKAGE_KEYS = {
     "@earendil-works/pi-agent-core": "pi-agent-core",

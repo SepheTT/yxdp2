@@ -94,7 +94,7 @@ class ChatSessionResponse(BaseModel):
     document_context_json: Optional[str] = None
     runtime_kind: Literal["legacy", "pi_v1"] = "legacy"
     runtime_lifecycle_state: Literal[
-        "open", "resetting", "deleting", "legacy_readonly", "lifecycle_failed"
+        "open", "resetting", "deleting", "lifecycle_failed"
     ] = "open"
     runtime_assigned_at: Optional[str] = None
 

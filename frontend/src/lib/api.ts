@@ -7620,7 +7620,6 @@ export type FeatureFlags = {
   chat: boolean;
   chat_artifacts: boolean;
   default_agent_chat: boolean;
-  default_agent_preflight: boolean;
   default_agent_kb_grounding_v2: boolean;
   mcp: boolean;
   skill_studio: boolean;
@@ -7652,7 +7651,6 @@ const DEFAULT_FLAGS: FeatureFlags = {
   chat: AUDITED_FLAG_DEFAULTS.chat as boolean,
   chat_artifacts: AUDITED_FLAG_DEFAULTS.chat_artifacts as boolean,
   default_agent_chat: AUDITED_FLAG_DEFAULTS.default_agent_chat as boolean,
-  default_agent_preflight: AUDITED_FLAG_DEFAULTS.default_agent_preflight as boolean,
   default_agent_kb_grounding_v2: AUDITED_FLAG_DEFAULTS.default_agent_kb_grounding_v2 as boolean,
   mcp: AUDITED_FLAG_DEFAULTS.mcp as boolean,
   skill_studio: AUDITED_FLAG_DEFAULTS.skill_studio as boolean,
@@ -7840,7 +7838,7 @@ export type ChatSession = {
   default_skill_status?: "active" | "unavailable" | null;
   document_context_json?: string | null;
   runtime_kind?: "legacy" | "pi_v1";
-  runtime_lifecycle_state?: "open" | "resetting" | "deleting" | "legacy_readonly" | "lifecycle_failed";
+  runtime_lifecycle_state?: "open" | "resetting" | "deleting" | "lifecycle_failed";
   runtime_assigned_at?: string | null;
 };
 
@@ -8169,6 +8167,36 @@ export type ChatModelCatalog = {
   models: ChatModel[];
 };
 
+const CHAT_RUNTIME_ERROR_MESSAGES: Record<string, string> = {
+  agent_default_runtime_not_ready: "Agent Runtime 尚未就绪",
+  agent_default_chat_disabled: "普通 Agent 对话当前已停用",
+  agent_default_session_provision_failed: "Agent Runtime 暂时无法创建会话",
+  legacy_default_agent_removed: "这是本地旧测试会话，现为只读；历史内容仍可查看和管理",
+  chat_session_runtime_unsupported: "会话运行状态冲突，已阻止发送",
+  notification_session_user_send_forbidden: "定时任务通知会话不接受手动消息",
+};
+
+export function chatRuntimeErrorMessage(error: unknown, fallback = "Agent Runtime 暂不可用"): string {
+  const values = error instanceof ApiRequestError
+    ? [error.error_code, error.detail, error.message]
+    : [error instanceof Error ? error.message : String(error ?? "")];
+  const text = values.filter(Boolean).join(" ");
+  for (const [code, message] of Object.entries(CHAT_RUNTIME_ERROR_MESSAGES)) {
+    if (text.includes(code)) return message;
+  }
+  return text.trim() || fallback;
+}
+
+export function isResidualLegacyOrdinarySession(session: Pick<
+  ChatSession,
+  "runtime_kind" | "session_type" | "pinned_skill_id" | "document_context_json"
+>): boolean {
+  return session.runtime_kind === "legacy"
+    && (session.session_type == null || session.session_type === "chat")
+    && !session.pinned_skill_id
+    && !session.document_context_json;
+}
+
 export async function listChatModels(options?: { sessionId?: string }): Promise<ChatModelCatalog> {
   const query = options?.sessionId
     ? `?session_id=${encodeURIComponent(options.sessionId)}`
@@ -8176,7 +8204,7 @@ export async function listChatModels(options?: { sessionId?: string }): Promise<
   const resp = await fetch(`${API_BASE}/chat/models${query}`, {
     headers: userHeaders(),
   });
-  if (!resp.ok) return { runtime_kind: "legacy", selection_locked: false, models: [] };
+  if (!resp.ok) throw await buildApiError(resp);
   return resp.json();
 }
 

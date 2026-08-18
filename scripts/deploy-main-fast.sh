@@ -493,11 +493,17 @@ derive_work_from_scope() {
     esac
 
     case "$file" in
+      backend/app/contracts/agent-runtime/*)
+        BUILD_BACKEND=true
+        BUILD_WORKER=true
+        BUILD_AGENT_RUNTIME=true
+        add_backend_restart_set
+        service_enabled agent-runtime && add_restart_service agent-runtime ;;
       backend/*)
         BUILD_BACKEND=true
         BUILD_WORKER=true
         add_backend_restart_set ;;
-      agent-runtime/*|contracts/agent-runtime/*|third_party/pi/*)
+      agent-runtime/*|third_party/pi/*)
         BUILD_AGENT_RUNTIME=true
         service_enabled agent-runtime && add_restart_service agent-runtime ;;
       frontend/*)

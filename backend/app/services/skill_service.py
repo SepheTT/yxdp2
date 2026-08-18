@@ -26,10 +26,8 @@ from app.services.skill_config_service import (
     normalize_skill_config,
 )
 from app.services.data_table_service import delete_skill_data_tables
-from app.services.default_agent_chat_service import (
-    DEFAULT_AGENT_RUNTIME_ADAPTER,
-    default_agent_substrate_exclusion_sql,
-)
+from app.services.default_agent_constants import DEFAULT_AGENT_RUNTIME_ADAPTER
+from app.services.default_agent_substrate_marker import default_agent_substrate_exclusion_sql
 from app.services.external_operation_skill_tools import (
     AMBIGUOUS_OPERATION_ID_CODE,
     external_operations_runtime_eligible,

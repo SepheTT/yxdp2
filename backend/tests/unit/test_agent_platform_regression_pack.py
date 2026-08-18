@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parents[3]
 PACK_SCRIPT = ROOT / "scripts" / "run_agent_platform_regression_tests.sh"
 
 REQUIRED_TARGETS = [
-    "backend.tests.unit.test_default_agent_preflight_service",
     "backend.tests.unit.test_chat_reference_retrieval",
     "backend.tests.unit.test_tool_runtime_schema_golden",
     "backend.tests.unit.test_tool_runtime_orchestration_tools",
@@ -21,13 +20,9 @@ REQUIRED_TARGETS = [
 ]
 
 REQUIRED_TEST_METHODS = {
-    "backend/tests/unit/test_default_agent_preflight_service.py": [
-        "test_simple_short_question_routes_direct_chat",
-        "test_code_generation_request_routes_agent",
-    ],
     "backend/tests/unit/test_chat_reference_retrieval.py": [
-        "test_preflight_direct_chat_bypasses_default_agent",
-        "test_pinned_skill_bypasses_default_agent_even_when_flag_on",
+        "test_pi_turn_freezes_explicit_reference_scope",
+        "test_pinned_skill_uses_specialized_runtime_file_context",
     ],
     "backend/tests/unit/test_tool_runtime_network_tools.py": [
         "test_build_tool_set_hides_web_search_when_provider_disabled",

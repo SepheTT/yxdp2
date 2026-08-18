@@ -31,10 +31,10 @@ docker image inspect node:22.19.0-bookworm-slim >/dev/null 2>&1 \
 tmp_dir="$(mktemp -d)"
 cleanup() { rm -rf "$tmp_dir"; }
 trap cleanup EXIT
-mkdir -p "$tmp_dir/context/agent-runtime/.offline/npm-cache" "$tmp_dir/context/contracts/agent-runtime" "$tmp_dir/context/third_party/pi"
+mkdir -p "$tmp_dir/context/agent-runtime/.offline/npm-cache" "$tmp_dir/context/backend/app/contracts/agent-runtime" "$tmp_dir/context/third_party/pi"
 cp -R "$ROOT_DIR/agent-runtime/." "$tmp_dir/context/agent-runtime/"
 rm -rf "$tmp_dir/context/agent-runtime/node_modules" "$tmp_dir/context/agent-runtime/dist"
-cp -R "$ROOT_DIR/contracts/agent-runtime/v1" "$tmp_dir/context/contracts/agent-runtime/v1"
+cp -R "$ROOT_DIR/backend/app/contracts/agent-runtime/v1" "$tmp_dir/context/backend/app/contracts/agent-runtime/v1"
 cp -R "$ROOT_DIR/third_party/pi/0.84.1-yxdp.5" "$tmp_dir/context/third_party/pi/0.84.1-yxdp.5"
 
 effective_cache_dir="$CACHE_DIR"
@@ -96,7 +96,7 @@ expected_keys=$'HOME\nHOSTNAME\nNODE_ENV\nNODE_VERSION\nPATH\nYARN_VERSION'
 }
 
 docker_run --rm --entrypoint node "$IMAGE_TAG" -e \
-  "const fs=require('node:fs');const p='/app/contracts/agent-runtime/v1';for(const f of ['hash-preimages.json','runtime-constants.json','committed-messages.schema.json','assistant-finalization-receipt.schema.json']){if(!fs.statSync(p+'/'+f).isFile())process.exit(2)}"
+  "const fs=require('node:fs'),c=require('node:crypto');const p='/app/contracts/agent-runtime/v1';for(const f of ['hash-preimages.json','runtime-constants.json','committed-messages.schema.json','assistant-finalization-receipt.schema.json','default-agent-assets/system-prompt.md','default-agent-assets/scripts/spreadsheet_profile.py']){if(!fs.statSync(p+'/'+f).isFile())process.exit(2)}const k=JSON.parse(fs.readFileSync(p+'/runtime-constants.json','utf8'));const h=c.createHash('sha256').update(fs.readFileSync(p+'/default-agent-assets/system-prompt.md')).digest('hex');if(h!==k.DEFAULT_AGENT_SYSTEM_PROMPT_SHA256)process.exit(3)"
 
 mkdir -p "$REPORT_DIR"
 docker_run --rm --entrypoint cat "$IMAGE_TAG" /app/agent-runtime-phase6.cdx.json \

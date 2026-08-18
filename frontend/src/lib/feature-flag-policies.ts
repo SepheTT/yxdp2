@@ -2,7 +2,6 @@ export type AuditedFeatureFlagKey =
   | "chat"
   | "chat_artifacts"
   | "default_agent_chat"
-  | "default_agent_preflight"
   | "default_agent_kb_grounding_v2"
   | "mcp"
   | "skill_studio"
@@ -41,8 +40,7 @@ export type FeatureFlagPolicy = {
 export const FEATURE_FLAG_POLICIES: Record<AuditedFeatureFlagKey, FeatureFlagPolicy> = {
   chat: { failurePolicy: "last_known_good", safeDefault: false, fallbackRoute: "/", rationale: "存量能力；无缓存时采用后端默认并明确状态未知" },
   chat_artifacts: { failurePolicy: "last_known_good", safeDefault: true, rationale: "存量只读渲染能力" },
-  default_agent_chat: { failurePolicy: "fallback_legacy", safeDefault: false, fallbackRoute: "/chat", rationale: "失败时回到普通 Chat 路径" },
-  default_agent_preflight: { failurePolicy: "fallback_legacy", safeDefault: false, fallbackRoute: "/chat", rationale: "状态未知时不改变 Chat 路由" },
+  default_agent_chat: { failurePolicy: "disabled", safeDefault: false, fallbackRoute: "/chat", rationale: "状态未知时普通 Chat fail closed，不切换到旧 runtime" },
   default_agent_kb_grounding_v2: { failurePolicy: "disabled", safeDefault: false, rationale: "状态未知时不启用证据回答快路径" },
   mcp: { failurePolicy: "last_known_good", safeDefault: false, rationale: "存量集成能力；无缓存采用后端默认" },
   skill_studio: { failurePolicy: "last_known_good", safeDefault: false, fallbackRoute: "/skills", rationale: "存量创作能力保留旧管理入口" },

@@ -13,7 +13,6 @@ if [[ -z "$PYTHON_BIN" ]]; then
 fi
 
 TEST_TARGETS=(
-  backend.tests.unit.test_default_agent_preflight_service
   backend.tests.unit.test_chat_reference_retrieval
   backend.tests.unit.test_tool_runtime_schema_golden
   backend.tests.unit.test_tool_runtime_orchestration_tools

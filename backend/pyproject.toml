@@ -81,4 +81,10 @@ app = [
   "qc_rules/catalog/*.yaml",
   "skills_runtime/prescription_review_engine/data/*.yaml",
   "services/tool_runtime/assets/*.py",
+  "contracts/agent-runtime/v1/*.json",
+  "contracts/agent-runtime/v1/*.md",
+  "contracts/agent-runtime/v1/*.py",
+  "contracts/agent-runtime/v1/golden/*.json",
+  "contracts/agent-runtime/v1/default-agent-assets/*.md",
+  "contracts/agent-runtime/v1/default-agent-assets/scripts/*.py",
 ]

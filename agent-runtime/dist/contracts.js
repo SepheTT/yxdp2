@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020Module from "ajv/dist/2020.js";
@@ -33,7 +33,15 @@ export const CONTRACT_FILES = [
 ];
 const runtimeDirectory = dirname(fileURLToPath(import.meta.url));
 export const repositoryRoot = resolve(runtimeDirectory, "..", "..");
-export const contractRoot = resolve(repositoryRoot, "contracts", "agent-runtime", "v1");
+const contractRootCandidates = [
+    resolve(repositoryRoot, "backend", "app", "contracts", "agent-runtime", "v1"),
+    resolve(repositoryRoot, "contracts", "agent-runtime", "v1"),
+];
+const existingContractRoots = contractRootCandidates.filter((candidate) => existsSync(resolve(candidate, "runtime-constants.json")));
+if (existingContractRoots.length !== 1) {
+    throw new Error("agent_runtime_contract_root_invalid");
+}
+export const contractRoot = existingContractRoots[0];
 function readJson(path) {
     return JSON.parse(readFileSync(path, "utf8"));
 }
@@ -167,5 +175,24 @@ export function readRuntimeConstants() {
         throw new Error("agent_runtime_constants_invalid");
     }
     return value;
+}
+export function readDefaultAgentSystemPrompt() {
+    const constants = readRuntimeConstants();
+    const expected = constants.DEFAULT_AGENT_SYSTEM_PROMPT_SHA256;
+    if (typeof expected !== "string" || !/^[0-9a-f]{64}$/.test(expected)) {
+        throw new Error("agent_default_system_prompt_hash_invalid");
+    }
+    const path = resolve(contractRoot, "default-agent-assets", "system-prompt.md");
+    let content;
+    try {
+        content = readFileSync(path);
+    }
+    catch {
+        throw new Error("agent_default_system_prompt_missing");
+    }
+    const actual = createHash("sha256").update(content).digest("hex");
+    if (actual !== expected)
+        throw new Error("agent_default_system_prompt_hash_mismatch");
+    return content.toString("utf8");
 }
 //# sourceMappingURL=contracts.js.map

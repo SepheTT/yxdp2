@@ -27,7 +27,7 @@ The controlled Pi packages are repository-owned immutable tarballs under
 `../third_party/pi/0.84.1-yxdp.5/`. Their names intentionally retain the
 upstream-compatible `@earendil-works` scope, while the exact `-yxdp.4` version,
 fork commit, manifest hashes, and relative lock entries identify the fork.
-See `contracts/agent-runtime/v1/PI_PACKAGE_DISTRIBUTION.md` for the offline
+See `backend/app/contracts/agent-runtime/v1/PI_PACKAGE_DISTRIBUTION.md` for the offline
 release-cache procedure.
 
 Commands:

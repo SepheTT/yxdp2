@@ -850,13 +850,28 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertEqual([], answer["knowledge_citations"])
         self.assertNotIn("文档没有", answer["answer_markdown"])
 
-    def test_document_context_branch_precedes_pinned_and_default_agent_routes(self) -> None:
-        source = inspect.getsource(chat_api.api_send_message)
-        document_branch = source.index("if document_context:")
-        pinned_branch = source.index('session.get("session_type") == "pinned_skill"', document_branch + 1)
-        default_branch = source.index("_handle_default_agent_turn", pinned_branch + 1)
-        self.assertLess(document_branch, pinned_branch)
-        self.assertLess(document_branch, default_branch)
+    def test_document_context_has_one_specialized_owner_and_conflicts_fail_closed(self) -> None:
+        document = {
+            "runtime_kind": "legacy",
+            "session_type": "chat",
+            "document_context_json": json.dumps({
+                "context_type": "document_source_qa",
+                "source_document_id": "doc-1",
+            }),
+        }
+        self.assertEqual(chat_api._classify_chat_message_ingress(document), "document")
+        self.assertEqual(
+            chat_api._classify_chat_message_ingress({
+                **document,
+                "session_type": "pinned_skill",
+                "pinned_skill_id": "skill-1",
+            }),
+            "unsupported",
+        )
+        self.assertEqual(
+            chat_api._classify_chat_message_ingress({**document, "runtime_kind": "pi_v1"}),
+            "unsupported",
+        )
 
     def test_multi_document_context_has_an_independent_handler_and_no_feedback_gate(self) -> None:
         self.assertIsNone(chat_api._document_context({"document_context_json": json.dumps({"context_type": "distilled_document_set_qa"})}))

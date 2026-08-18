@@ -9,6 +9,7 @@ import {
   canonicalSha256,
   contractRoot,
   projectHashPreimage,
+  readDefaultAgentSystemPrompt,
   readRuntimeConstants,
   uuidV5,
   validateContract,
@@ -103,4 +104,11 @@ test("resume request UUIDv5 matches the language-neutral corpus", () => {
     uuidV5(namespace, `${input.run_id}:${input.attempt_id}:${input.parent_grant_id}`),
     input.expected_uuid,
   );
+});
+
+test("default agent system prompt is packaged and hash-locked", () => {
+  const prompt = readDefaultAgentSystemPrompt();
+  assert.match(prompt, /only ordinary-Chat agent runtime/);
+  assert.match(prompt, /Python host receipts/);
+  assert.ok(prompt.length > 1_000);
 });

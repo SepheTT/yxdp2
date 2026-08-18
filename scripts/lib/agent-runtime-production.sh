@@ -21,15 +21,6 @@ validate_agent_runtime_production_env() {
   local node_token="${AGENT_RUNTIME_NODE_SERVICE_TOKEN:-}"
   local python_token="${AGENT_RUNTIME_PYTHON_SERVICE_TOKEN:-}"
   local grant_key="${AGENT_RUNTIME_GRANT_DERIVATION_KEY:-}"
-  case "${DEFAULT_AGENT_RUNTIME_FOR_NEW_SESSIONS:-legacy}" in
-    legacy|pi_v1) ;;
-    *) return 20 ;;
-  esac
-  if [[ "${DEFAULT_AGENT_RUNTIME_FOR_NEW_SESSIONS:-legacy}" == "pi_v1" ]]; then
-    [[ -n "${DEFAULT_AGENT_PI_V1_USER_ALLOWLIST:-}" ]] || return 24
-    # Phase 6A-6C authorizes only explicit canary user ids. Global activation is 6D.
-    [[ "${DEFAULT_AGENT_PI_V1_USER_ALLOWLIST}" != "*" ]] || return 25
-  fi
   agent_runtime_enabled || return 0
 
   [[ ${#node_token} -ge 32 ]] || return 21

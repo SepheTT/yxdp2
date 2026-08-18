@@ -3379,7 +3379,7 @@ chat_sessions = Table(
     Column("updated_at", String, nullable=False),
     CheckConstraint("runtime_kind IN ('legacy','pi_v1')", name="ck_chat_session_runtime_kind"),
     CheckConstraint(
-        "runtime_lifecycle_state IN ('open','resetting','deleting','legacy_readonly','lifecycle_failed')",
+        "runtime_lifecycle_state IN ('open','resetting','deleting','lifecycle_failed')",
         name="ck_chat_session_runtime_lifecycle_state",
     ),
     Index("idx_chat_sessions_user", "user_id"),
@@ -3853,7 +3853,7 @@ def init_pg_tables() -> None:
                  AND conrelid = 'chat_sessions'::regclass
              ) THEN
                ALTER TABLE chat_sessions ADD CONSTRAINT ck_chat_session_runtime_lifecycle_state
-                 CHECK (runtime_lifecycle_state IN ('open','resetting','deleting','legacy_readonly','lifecycle_failed'));
+                 CHECK (runtime_lifecycle_state IN ('open','resetting','deleting','lifecycle_failed'));
              END IF;
            END $$""",
         """CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_messages_client_message

@@ -13,7 +13,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from app.services.agent_capability_grant_service import issue_grant
-from app.services.agent_completion_service import verify_completion
+from app.services.agent_completion_service import AgentCompletionError, verify_completion
 from app.services.agent_default_finalizer_service import finalize_default_agent_assistant
 from app.services.agent_default_finalizer_service import AgentAssistantFinalizationError
 from app.services.agent_default_tool_executor_service import (
@@ -30,6 +30,7 @@ from app.services.agent_runtime_async_tool_service import (
 from app.services.agent_runtime_contracts import canonical_domain_hash, canonical_sha256
 from app.services.agent_runtime_phase6_host_service import (
     AgentHostPolicyError,
+    create_default_host_run_from_binding,
     create_host_run,
     start_host_round,
 )
@@ -45,7 +46,11 @@ from app.services.agent_session_lifecycle_service import (
     purge_lifecycle_tombstones,
     reconcile_lifecycle_operations,
 )
-from app.services.agent_runtime_chat_adapter import AgentChatAdapterError, accept_turn
+from app.services.agent_runtime_chat_adapter import (
+    AgentChatAdapterError,
+    accept_turn,
+    project_terminal_turn,
+)
 from app.services.agent_runtime_node_client import AgentRuntimeNodeError
 
 
@@ -166,6 +171,22 @@ class _CursorFenceNode(_LifecycleNode):
 class _AlwaysFailNode(_LifecycleNode):
     def delete_session(self, *, session_id: str, request_id: str, expected_cursor_epoch: int) -> dict:
         raise AgentRuntimeNodeError("agent_runtime_node_server_error", status_code=503, reachable=True)
+
+
+class _ProjectionNode:
+    def __init__(self, items: list[dict]) -> None:
+        self.items = items
+
+    def committed_messages(self, *, session_id: str, after_seq: int, limit: int) -> dict:
+        items = [item for item in self.items if int(item.get("seq") or 0) > after_seq]
+        page = items[:limit]
+        return {
+            "session_id": session_id,
+            "cursor_epoch": 1,
+            "items": page,
+            "next_after_seq": int(page[-1]["seq"]) if page else after_seq,
+            "has_more": len(items) > len(page),
+        }
 
 
 @unittest.skipUnless(_available(), "PostgreSQL is required")
@@ -302,7 +323,6 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 self.grant["grant_id"], self.now + timedelta(minutes=5), f"cancel:{invocation_id}", self.now,
             ),
         )
-
         self.conn.execute(
             """INSERT INTO domain_tool_jobs (invocation_id,state,updated_at,terminal_at)
                VALUES (%s,'terminal',%s,%s)""",
@@ -319,6 +339,211 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             ),
         )
 
+    def _create_projection_turn(self, client_message_id: str) -> dict:
+        turn = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id=client_message_id,
+            content="project the qualified result",
+            dispatch_context={"caller_role": "member", "runtime_file_ids": [], "kb_scope": {}},
+            request_identity={},
+        )
+        self.conn.execute(
+            "UPDATE chat_agent_turns SET runtime_run_id='runtime-run-1',state='running' WHERE turn_id=%s",
+            (turn["turn_id"],),
+        )
+        return turn
+
+    def _create_generic_finalization(self) -> dict:
+        self._start_host()
+        self._insert_model_audit()
+        candidate = "qualified host result"
+        request = {
+            "schema_version": "agent-runtime.v1",
+            "request_id": "projection-finalize",
+            "request_hash": "",
+            "attempt_id": "attempt-1",
+            "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": [],
+            "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash(
+            "assistant_finalization_request_hash", request,
+        )
+        return finalize_default_agent_assistant(
+            self.conn,
+            run_id="runtime-run-1",
+            body=request,
+            now=self.now,
+            allow_default_agent=True,
+        )
+
+    @staticmethod
+    def _projection_item(*, entry_id: str, text: str) -> dict:
+        return {
+            "seq": 7,
+            "entry_id": entry_id,
+            "kind": "assistant",
+            "ref_id": f"entry:{entry_id}",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": text}],
+            },
+        }
+
+    def test_terminal_projection_requires_python_qualified_completion_and_is_exact_once(self) -> None:
+        turn = self._create_projection_turn("projection-qualified")
+        finalization = self._create_generic_finalization()
+        entry_id = "projection-entry-qualified"
+        item = self._projection_item(entry_id=entry_id, text=finalization["final_text"])
+        self.conn.execute(
+            sql.SQL(
+                "INSERT INTO {}.agent_entries (session_id,id,entry_type,payload) "
+                "VALUES (%s,%s,'message',%s::jsonb)"
+            ).format(sql.Identifier(self.schema)),
+            (
+                "runtime-session-1",
+                entry_id,
+                json.dumps({"message": item["message"]}, ensure_ascii=False),
+            ),
+        )
+        completion_request = {
+            "schema_version": "agent-runtime.v1",
+            "verification_id": "projection-verify-qualified",
+            "request_hash": "",
+            "run_id": "runtime-run-1",
+            "completion_kind": "default_agent_turn_v1",
+            "tool_receipt_refs": [],
+            "model_receipt_refs": ["audit-1"],
+            "business_refs": [
+                f"assistant_finalization:{finalization['receipt_id']}",
+                f"entry:{entry_id}",
+            ],
+        }
+        completion_request["request_hash"] = canonical_domain_hash(
+            "completion_request_hash", completion_request,
+        )
+        completion = verify_completion(
+            self.conn,
+            body=completion_request,
+            now=self.now,
+            allow_default_agent=True,
+        )
+        self.assertTrue(completion["qualified"])
+        self.conn.commit()
+
+        node = _ProjectionNode([item])
+        lookup = {"engine_state": "terminal", "terminal_outcome": "succeeded"}
+        first = project_terminal_turn(turn_id=turn["turn_id"], lookup=lookup, node=node)
+        repeated = project_terminal_turn(turn_id=turn["turn_id"], lookup=lookup, node=node)
+
+        self.assertEqual(first["status"], "success")
+        self.assertEqual(first["final_text"], finalization["final_text"])
+        self.assertEqual(
+            first["safe_result"]["completion_receipt_id"],
+            completion["completion_receipt_id"],
+        )
+        self.assertTrue(repeated["deduplicated"])
+        self.assertEqual(repeated["status"], "success")
+        counts = self.conn.execute(
+            """SELECT
+                 count(*) FILTER (WHERE runtime_ref_id='run:runtime-run-1:final') AS final_rows,
+                 count(*) FILTER (WHERE runtime_ref_id='run:runtime-run-1:terminal') AS terminal_rows
+               FROM chat_messages WHERE session_id='chat-1'"""
+        ).fetchone()
+        self.assertEqual(counts, {"final_rows": 1, "terminal_rows": 1})
+
+    def test_terminal_projection_blocks_false_completion_even_if_node_claims_success(self) -> None:
+        turn = self._create_projection_turn("projection-false")
+        finalization = self._create_generic_finalization()
+        entry_id = "projection-entry-not-durable"
+        item = self._projection_item(entry_id=entry_id, text=finalization["final_text"])
+        completion_request = {
+            "schema_version": "agent-runtime.v1",
+            "verification_id": "projection-verify-false",
+            "request_hash": "",
+            "run_id": "runtime-run-1",
+            "completion_kind": "default_agent_turn_v1",
+            "tool_receipt_refs": [],
+            "model_receipt_refs": ["audit-1"],
+            "business_refs": [
+                f"assistant_finalization:{finalization['receipt_id']}",
+                f"entry:{entry_id}",
+            ],
+        }
+        completion_request["request_hash"] = canonical_domain_hash(
+            "completion_request_hash", completion_request,
+        )
+        completion = verify_completion(
+            self.conn,
+            body=completion_request,
+            now=self.now,
+            allow_default_agent=True,
+        )
+        self.assertFalse(completion["qualified"])
+        self.conn.commit()
+
+        lookup = {"engine_state": "terminal", "terminal_outcome": "succeeded"}
+        first = project_terminal_turn(
+            turn_id=turn["turn_id"], lookup=lookup, node=_ProjectionNode([item]),
+        )
+        repeated = project_terminal_turn(
+            turn_id=turn["turn_id"], lookup=lookup, node=_ProjectionNode([item]),
+        )
+
+        self.assertEqual(first["status"], "failed")
+        self.assertEqual(first["final_text"], "")
+        self.assertEqual(
+            first["safe_result"]["error_code"], "agent_chat_completion_not_qualified",
+        )
+        self.assertEqual(repeated["final_text"], "")
+        counts = self.conn.execute(
+            """SELECT
+                 count(*) FILTER (WHERE runtime_ref_id='run:runtime-run-1:final') AS final_rows,
+                 count(*) FILTER (WHERE runtime_ref_id='run:runtime-run-1:terminal') AS terminal_rows
+               FROM chat_messages WHERE session_id='chat-1'"""
+        ).fetchone()
+        self.assertEqual(counts, {"final_rows": 0, "terminal_rows": 1})
+
+    def test_terminal_projection_blocks_completion_error_or_missing_receipt(self) -> None:
+        turn = self._create_projection_turn("projection-missing")
+        malformed = {
+            "schema_version": "agent-runtime.v1",
+            "verification_id": "projection-verify-error",
+            "request_hash": "0" * 64,
+            "run_id": "runtime-run-1",
+            "completion_kind": "default_agent_turn_v1",
+            "tool_receipt_refs": [],
+            "model_receipt_refs": [],
+            "business_refs": [],
+        }
+        with self.assertRaisesRegex(AgentCompletionError, "completion_request_hash_mismatch"):
+            verify_completion(
+                self.conn, body=malformed, now=self.now, allow_default_agent=True,
+            )
+        self.conn.commit()
+
+        lookup = {"engine_state": "terminal", "terminal_outcome": "succeeded"}
+        result = project_terminal_turn(
+            turn_id=turn["turn_id"],
+            lookup=lookup,
+            node=_ProjectionNode([
+                self._projection_item(entry_id="forged-entry", text="unsafe node text"),
+            ]),
+        )
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["final_text"], "")
+        counts = self.conn.execute(
+            """SELECT
+                 count(*) FILTER (WHERE runtime_ref_id='run:runtime-run-1:final') AS final_rows,
+                 count(*) FILTER (WHERE runtime_ref_id='run:runtime-run-1:terminal') AS terminal_rows
+               FROM chat_messages WHERE session_id='chat-1'"""
+        ).fetchone()
+        self.assertEqual(counts, {"final_rows": 0, "terminal_rows": 1})
+
     def test_chat_turn_ingress_is_idempotent_and_payload_conflicts_fail_closed(self) -> None:
         context = {
             "subject_user_id": "user-1",
@@ -334,14 +559,21 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             client_message_id="stable-client-1",
             content="hello durable agent",
             dispatch_context=context,
+            request_identity={"file_ids": ["file-1"]},
         )
+        changed_ambient_context = {
+            **context,
+            "runtime_file_ids": ["file-2"],
+            "kb_scope": {"mode": "changed-after-first-acceptance"},
+        }
         replay = accept_turn(
             self.conn,
             chat_session_id="chat-1",
             runtime_session_id="runtime-session-1",
             client_message_id="stable-client-1",
             content="hello durable agent",
-            dispatch_context=context,
+            dispatch_context=changed_ambient_context,
+            request_identity={"file_ids": ["file-1"]},
         )
         self.assertFalse(first["deduplicated"])
         self.assertTrue(replay["deduplicated"])
@@ -354,6 +586,17 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 client_message_id="stable-client-1",
                 content="changed payload",
                 dispatch_context=context,
+                request_identity={"file_ids": ["file-1"]},
+            )
+        with self.assertRaisesRegex(AgentChatAdapterError, "client_message_id_conflict"):
+            accept_turn(
+                self.conn,
+                chat_session_id="chat-1",
+                runtime_session_id="runtime-session-1",
+                client_message_id="stable-client-1",
+                content="hello durable agent",
+                dispatch_context=context,
+                request_identity={"file_ids": ["file-2"]},
             )
         counts = self.conn.execute(
             """SELECT COUNT(*) FILTER (WHERE client_message_id='stable-client-1') AS users,
@@ -363,6 +606,134 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(int(counts["users"]), 1)
         self.assertEqual(int(counts["parents"]), 1)
+
+    def test_default_host_snapshot_is_database_independent_and_preserves_structured_target(self) -> None:
+        from app.services.agent_default_policy import (
+            synthetic_default_agent_version_metadata,
+            validate_synthetic_default_agent_version_metadata,
+        )
+
+        structured_target = {
+            "skill_id": "skill-child",
+            "skill_version_id": "version-child",
+            "source": "requested",
+        }
+        turn = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id="host-snapshot-client",
+            content="use the requested child skill",
+            dispatch_context={
+                "caller_role": "member",
+                "runtime_file_ids": ["file-1"],
+                "kb_scope": {"doc_ids": ["doc-1"]},
+                "structured_skill_target": structured_target,
+            },
+            request_identity={"requested_skill_id": "skill-child"},
+        )
+        context = dict(turn["dispatch_context_json"])
+        context["runtime_run_id"] = "runtime-run-1"
+        self.conn.execute(
+            "UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id=%s",
+            (json.dumps(context), turn["turn_id"]),
+        )
+        self.conn.commit()
+
+        host = create_default_host_run_from_binding(
+            self.conn,
+            runtime_run_id="runtime-run-1",
+            attempt_id="attempt-1",
+            now=self.now,
+            allow_default_agent=True,
+        )
+        frozen = dict(host["frozen_target_json"])
+        tool_specs = get_default_agent_tool_specs()
+        expected = synthetic_default_agent_version_metadata(tool_specs=tool_specs)
+        self.assertEqual(frozen["default_agent_version_metadata"], expected)
+        self.assertEqual(frozen["structured_skill_target"], structured_target)
+        self.assertEqual(
+            dict(host["capability_state_json"])["frozen_target"],
+            structured_target,
+        )
+        self.assertEqual(
+            validate_synthetic_default_agent_version_metadata(
+                dict(frozen["default_agent_version_metadata"]),
+                tool_specs=tool_specs,
+            ),
+            expected,
+        )
+
+    def test_default_host_start_replays_after_mutable_state_advances_between_rounds(self) -> None:
+        turn = accept_turn(
+            self.conn,
+            chat_session_id="chat-1",
+            runtime_session_id="runtime-session-1",
+            client_message_id="host-multi-round-client",
+            content="continue for more than one model round",
+            dispatch_context={"caller_role": "member"},
+            request_identity={},
+        )
+        context = dict(turn["dispatch_context_json"])
+        context["runtime_run_id"] = "runtime-run-1"
+        self.conn.execute(
+            "UPDATE chat_agent_turns SET dispatch_context_json=%s::jsonb WHERE turn_id=%s",
+            (json.dumps(context), turn["turn_id"]),
+        )
+        self.conn.commit()
+
+        initial = create_default_host_run_from_binding(
+            self.conn,
+            runtime_run_id="runtime-run-1",
+            attempt_id="attempt-1",
+            now=self.now,
+            allow_default_agent=True,
+        )
+        round_one = start_host_round(
+            self.conn,
+            runtime_run_id="runtime-run-1",
+            attempt_id="attempt-1",
+            round_number=1,
+            request_hash=canonical_sha256({"round": 1}),
+            now=self.now + timedelta(seconds=1),
+        )
+
+        replay = create_default_host_run_from_binding(
+            self.conn,
+            runtime_run_id="runtime-run-1",
+            attempt_id="attempt-1",
+            now=self.now + timedelta(seconds=2),
+            allow_default_agent=True,
+        )
+
+        self.assertEqual(replay["runtime_run_id"], initial["runtime_run_id"])
+        self.assertEqual(replay["attempt_id"], "attempt-1")
+        self.assertEqual(replay["runtime_session_id"], "runtime-session-1")
+        self.assertEqual(replay["frozen_target_hash"], initial["frozen_target_hash"])
+        self.assertNotEqual(replay["capability_state_hash"], initial["capability_state_hash"])
+        self.assertEqual(int(replay["current_round"]), 1)
+        self.assertEqual(int(replay["state_version"]), int(round_one["state_version"]))
+
+        with self.assertRaisesRegex(AgentHostPolicyError, "agent_host_binding_invalid"):
+            create_default_host_run_from_binding(
+                self.conn,
+                runtime_run_id="runtime-run-1",
+                attempt_id="attempt-2",
+                now=self.now + timedelta(seconds=3),
+                allow_default_agent=True,
+            )
+        with self.assertRaisesRegex(AgentHostPolicyError, "agent_host_run_conflict"):
+            create_host_run(
+                self.conn,
+                runtime_run_id="runtime-run-1",
+                attempt_id="attempt-1",
+                capability_state=_capability_state(),
+                orchestration_state=_orchestration_state(),
+                runtime_counters=_runtime_counters(),
+                frozen_target={"chat_session_id": "different-target"},
+                now=self.now + timedelta(seconds=4),
+                allow_default_agent=True,
+            )
 
     def test_bulk_delete_uses_visible_snapshot_and_reaches_durable_terminal_state(self) -> None:
         self.conn.execute(
