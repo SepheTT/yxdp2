@@ -5,8 +5,10 @@ from unittest.mock import patch
 
 from app.services.document_dual_layer_rag_service import (
     DocumentRagGenerationError,
+    _json_answerability_retry_call,
     _normalize_hit,
     assess_answerability,
+    keep_retrieval_order,
     retrieve_dual_layer_candidates,
     run_dual_layer_rag,
 )
@@ -47,6 +49,77 @@ def _stable_rerank(_query, documents, *, top_k, text_key, score_key):
 
 
 class DocumentGroundedDualLayerRagTests(unittest.TestCase):
+    def test_keep_retrieval_order_skips_cross_encoder_scoring(self) -> None:
+        documents = [
+            {"candidate_id": "first", "_rerank_text": "第一条"},
+            {"candidate_id": "second", "_rerank_text": "第二条"},
+        ]
+
+        ranked = keep_retrieval_order(
+            "问题",
+            documents,
+            top_k=1,
+            text_key="_rerank_text",
+            score_key="_rerank_score",
+        )
+
+        self.assertEqual([item["candidate_id"] for item in ranked], ["first"])
+        self.assertNotIn("_rerank_score", ranked[0])
+
+    def test_retrieval_order_path_preserves_gateway_order_and_honest_telemetry(self) -> None:
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            return_value=_bundle(
+                [
+                    {
+                        "chunk_id": "first",
+                        "doc_id": "doc-1",
+                        "retrieval_tier": "canonical",
+                        "text": "第一条",
+                    },
+                    {
+                        "chunk_id": "second",
+                        "doc_id": "doc-1",
+                        "retrieval_tier": "canonical",
+                        "text": "第二条",
+                    },
+                ]
+            ),
+        ):
+            candidates, meta = retrieve_dual_layer_candidates(
+                object(),
+                query="问题",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                top_k=2,
+                rerank_fn=keep_retrieval_order,
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual([item["chunk_id"] for item in candidates], ["first", "second"])
+        self.assertFalse(meta["reranker_applied"])
+        self.assertTrue(
+            all("reranker" not in item["retrieval_scores"] for item in candidates)
+        )
+
+    @patch("app.services.document_dual_layer_rag_service.resolve_task_model", return_value="qwen3.6-27b")
+    @patch("app.services.document_dual_layer_rag_service.get_llm_client")
+    def test_json_retry_transport_does_not_send_internal_marker(
+        self,
+        mock_get_client,
+        _mock_resolve,
+    ) -> None:
+        mock_get_client.return_value.call_structured.return_value = ({}, {})
+
+        _json_answerability_retry_call(
+            {
+                "question": "问题",
+                "candidates": [],
+            }
+        )
+
+        kwargs = mock_get_client.return_value.call_structured.call_args.kwargs
+        self.assertIsNone(kwargs["response_json_schema"])
+
     def test_normalize_preserves_exact_gateway_candidate_identity(self) -> None:
         first = _normalize_hit(
             {
@@ -365,6 +438,8 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         )
         self.assertEqual(len(contexts[1]["candidates"]), 4)
         self.assertEqual(len(contexts[1]["candidates"][0]["text"]), 800)
+        self.assertNotIn("_structured_transport", contexts[0])
+        self.assertNotIn("_structured_transport", contexts[1])
         self.assertEqual(
             len(contexts[1]["candidates"][0]["parent_context"]["text"]),
             800,

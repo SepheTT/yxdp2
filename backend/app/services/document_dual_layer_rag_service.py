@@ -427,8 +427,11 @@ def retrieve_dual_layer_candidates(
     for candidate in reranked:
         candidate.pop("_rerank_text", None)
     reranker_applied = bool(reranked) and all("_rerank_score" in candidate for candidate in reranked)
-    for candidate in reranked:
-        candidate["retrieval_scores"]["reranker"] = float(candidate.get("_rerank_score") or 0.0)
+    if reranker_applied:
+        for candidate in reranked:
+            candidate["retrieval_scores"]["reranker"] = float(
+                candidate.get("_rerank_score") or 0.0
+            )
     attached_parent_context_count = _attach_model_parent_context(
         reranked,
         list(gateway_bundle.parent_contexts) if gateway_bundle else [],
@@ -484,15 +487,43 @@ def retrieve_dual_layer_candidates(
     }
 
 
-def _default_answerability_call(context: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def _call_answerability_model(
+    context: dict[str, Any],
+    *,
+    response_json_schema: dict[str, Any] | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     return get_llm_client().call_structured(
         task_name=ANSWERABILITY_TASK,
         context=context,
         output_model=DocumentRagAnswerabilityResult,
         model_override=resolve_task_model(ANSWERABILITY_TASK),
         deterministic=True,
+        response_json_schema=response_json_schema,
+    )
+
+
+def _default_answerability_call(context: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    return _call_answerability_model(
+        context,
         response_json_schema=DocumentRagAnswerabilityResult.model_json_schema(),
     )
+
+
+def _json_answerability_retry_call(context: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    return _call_answerability_model(context, response_json_schema=None)
+
+
+def keep_retrieval_order(
+    _query: str,
+    documents: list[dict[str, Any]],
+    *,
+    top_k: int,
+    text_key: str,
+    score_key: str,
+) -> list[dict[str, Any]]:
+    """Keep the gateway's ranking without invoking the CPU cross-encoder."""
+    del text_key, score_key
+    return [dict(document) for document in documents[: max(0, int(top_k))]]
 
 
 def assess_answerability(
@@ -500,6 +531,7 @@ def assess_answerability(
     question: str,
     candidates: list[dict[str, Any]],
     call_fn: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_call,
+    retry_call_fn: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     if not candidates:
         return DocumentRagAnswerabilityResult().model_dump(), {"llm_mode": "not_called"}
@@ -536,14 +568,14 @@ def assess_answerability(
             for candidate in candidates[:candidate_limit]
         ]
         try:
-            raw, current_meta = call_fn(
-                {
-                    "source_kind": "document_rag",
-                    "source_id": "document-rag-answerability",
-                    "question": str(question or "").strip(),
-                    "candidates": bounded,
-                }
-            )
+            call_context = {
+                "source_kind": "document_rag",
+                "source_id": "document-rag-answerability",
+                "question": str(question or "").strip(),
+                "candidates": bounded,
+            }
+            active_call_fn = call_fn if attempt_index == 0 else (retry_call_fn or call_fn)
+            raw, current_meta = active_call_fn(call_context)
             current_result = DocumentRagAnswerabilityResult.model_validate(
                 raw
             ).model_dump()
@@ -614,6 +646,11 @@ def run_dual_layer_rag(
         question=question,
         candidates=candidates,
         call_fn=answerability_call,
+        retry_call_fn=(
+            _json_answerability_retry_call
+            if answerability_call is _default_answerability_call
+            else answerability_call
+        ),
     )
     by_id = {candidate["candidate_id"]: candidate for candidate in candidates}
     selected = [by_id[value] for value in decision["selected_candidate_ids"] if value in by_id]

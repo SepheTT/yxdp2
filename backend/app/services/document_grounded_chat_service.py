@@ -15,7 +15,10 @@ from app.services.knowledge_item_service import (
     analyze_source_grounding_text,
     score_source_grounding_text,
 )
-from app.services.document_dual_layer_rag_service import run_dual_layer_rag
+from app.services.document_dual_layer_rag_service import (
+    keep_retrieval_order,
+    run_dual_layer_rag,
+)
 from app.services.document_source_retrieval_service import ensure_document_source_index
 from app.services.document_structural_qa_adapter import (
     STRUCTURAL_ANSWER_CONTRACT,
@@ -1336,6 +1339,11 @@ def build_document_grounded_answer(
         scope=scope,
         collection_id=str(context.get("collection_id") or ""),
         authorization_context=authorization_context,
+        **(
+            {"rerank_fn": keep_retrieval_order}
+            if context.get("context_type") == "document_source_qa"
+            else {}
+        ),
     )
     # Parsed table/figure text is intentionally excluded from prose RAG so it
     # cannot be rewritten as an unsupported structural claim.  If prose RAG
