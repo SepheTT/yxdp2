@@ -747,7 +747,21 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._json({"detail": {"code": "not_found"}}, 404)
         except Exception as exc:  # noqa: BLE001
-            self.owner.errors.append(f"POST {self.path}: {type(exc).__name__}: {exc}")
+            deadline_detail = ""
+            if parsed.path == "/internal/agent-runtime/v1/tools/invoke" and body.get("deadline_at"):
+                try:
+                    proposed = datetime.fromisoformat(
+                        str(body["deadline_at"]).replace("Z", "+00:00")
+                    )
+                    deadline_detail = (
+                        f" proposed_deadline_ms_from_server_now="
+                        f"{(proposed - datetime.now(timezone.utc)).total_seconds() * 1000:.3f}"
+                    )
+                except (TypeError, ValueError):
+                    deadline_detail = " proposed_deadline_invalid"
+            self.owner.errors.append(
+                f"POST {self.path}: {type(exc).__name__}: {exc}{deadline_detail}"
+            )
             self._json({"detail": {"code": str(exc)[:160] or type(exc).__name__}}, int(getattr(exc, "status_code", 500)))
 
 

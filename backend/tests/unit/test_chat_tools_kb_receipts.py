@@ -10,6 +10,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -38,10 +39,7 @@ def _conn_mock() -> MagicMock:
 
 class KbReceiptRegistrationTest(unittest.TestCase):
     def setUp(self) -> None:
-        for target in (
-            patch("app.core.database.get_conn", new=_conn_mock()),
-            patch("app.llm.chat_tools._get_readable_kb_doc_ids", return_value=["doc-1", "doc-2"]),
-        ):
+        for target in (patch("app.core.database.get_conn", new=_conn_mock()),):
             target.start()
             self.addCleanup(target.stop)
 
@@ -51,11 +49,34 @@ class KbReceiptRegistrationTest(unittest.TestCase):
         context = {"user_id": "u1"}
         if registry is not None:
             context["knowledge_receipt_registry"] = registry
-        with patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid") as mock_search:
+        with patch("app.services.document_retrieval_gateway.search") as mock_search:
             if isinstance(hits, Exception):
                 mock_search.side_effect = hits
             else:
-                mock_search.return_value = hits
+                candidates = []
+                for raw_hit in hits:
+                    hit = dict(raw_hit)
+                    # Production candidates receive this only after the gateway
+                    # validates the typed evidence scope. Tests that explicitly
+                    # provide raw pair fields exercise the fail-closed no-scope path.
+                    if (
+                        "exact_evidence_scope" not in hit
+                        and "parse_run_id" not in hit
+                        and "projection_id" not in hit
+                    ):
+                        hit["exact_evidence_scope"] = {
+                            "doc_id": str(hit.get("doc_id") or ""),
+                            "active_parse_run_id": "parse-1",
+                            "active_projection_id": "projection-1",
+                            "retrieval_tier": "canonical",
+                        }
+                    candidates.append(hit)
+                mock_search.return_value = SimpleNamespace(
+                    candidates=tuple(candidates),
+                    trace={"retrieval_contract_version": "document_retrieval_gateway/v3"},
+                    receipt={"receipt_version": "document_retrieval_receipt/v1"},
+                    limitations=(),
+                )
             return execute_search_kb(args or {"query": "PPI", "top_k": 2}, context=context)
 
     # -- access recording --------------------------------------------------
@@ -93,8 +114,43 @@ class KbReceiptRegistrationTest(unittest.TestCase):
         self.assertEqual(first.locator_kind, LOCATOR_KIND_CHUNK)
         self.assertEqual(first.usage, USAGE_CITATION)
         self.assertEqual(first.runtime_owner, RUNTIME_OWNER_CHAT)
+        self.assertEqual(first.parse_run_id, "parse-1")
+        self.assertEqual(first.projection_id, "projection-1")
         self.assertEqual(first.excerpt, "PPI 用法用量")
         self.assertEqual(second.chunk_id, "c-2")
+
+    def test_seed_and_approved_derived_hits_mint_typed_receipts_without_a_pair(self):
+        registry = _registry()
+        hits = []
+        for tier, identity, digest in (
+            ("approved_derived", "version-1", "sha256:approved"),
+            ("seed", "revision-1", "sha256:seed"),
+        ):
+            hits.append(
+                {
+                    "doc_id": f"doc-{tier}",
+                    "doc_title": tier,
+                    "chunk_id": f"chunk-{tier}",
+                    "text": f"{tier} evidence",
+                    "exact_evidence_scope": {
+                        "doc_id": f"doc-{tier}",
+                        "lifecycle_identity": identity,
+                        "lifecycle_hash": digest,
+                        "retrieval_tier": tier,
+                    },
+                }
+            )
+
+        self._search(hits, registry=registry)
+
+        self.assertEqual(len(registry.receipts), 2)
+        for receipt, hit in zip(registry.receipts, hits):
+            scope = hit["exact_evidence_scope"]
+            self.assertEqual(receipt.retrieval_tier, scope["retrieval_tier"])
+            self.assertEqual(receipt.lifecycle_identity, scope["lifecycle_identity"])
+            self.assertEqual(receipt.lifecycle_hash, scope["lifecycle_hash"])
+            self.assertIsNone(receipt.parse_run_id)
+            self.assertIsNone(receipt.projection_id)
 
     def test_empty_hits_record_empty_access_without_receipts(self):
         registry = _registry()
@@ -106,8 +162,7 @@ class KbReceiptRegistrationTest(unittest.TestCase):
 
     def test_no_readable_documents_records_empty_access(self):
         registry = _registry()
-        with patch("app.llm.chat_tools._get_readable_kb_doc_ids", return_value=[]):
-            result = json.loads(self._search([], registry=registry))
+        result = json.loads(self._search([], registry=registry))
 
         self.assertEqual(result["results"], [])
         self.assertEqual(registry.access_counts()["empty"], 1)
@@ -151,6 +206,31 @@ class KbReceiptRegistrationTest(unittest.TestCase):
         self.assertEqual(registry.receipts, ())
         self.assertEqual(registry.access_counts()["success"], 1)
 
+    def test_hits_without_exact_version_identity_are_skipped(self):
+        registry = _registry()
+        self._search(
+            [
+                {
+                    "doc_id": "doc-1",
+                    "doc_title": "缺 parse",
+                    "chunk_id": "c-1",
+                    "parse_run_id": "",
+                    "text": "x",
+                },
+                {
+                    "doc_id": "doc-2",
+                    "doc_title": "缺 projection",
+                    "chunk_id": "c-2",
+                    "projection_id": "",
+                    "text": "y",
+                },
+            ],
+            registry=registry,
+        )
+
+        self.assertEqual(registry.receipts, ())
+        self.assertEqual(registry.access_counts()["success"], 1)
+
     def test_excerpt_capped_at_600_chars(self):
         registry = _registry()
         self._search(
@@ -186,6 +266,13 @@ class KbReceiptRegistrationTest(unittest.TestCase):
                     {"doc_title": "指南", "page_no": 3, "content": "内容", "score": 0.8123}
                 ],
                 "total": 1,
+                "retrieval_trace": {
+                    "retrieval_contract_version": "document_retrieval_gateway/v3"
+                },
+                "retrieval_receipt": {
+                    "receipt_version": "document_retrieval_receipt/v1"
+                },
+                "limitations": [],
             },
         )
 
@@ -228,10 +315,22 @@ class KbReceiptRegistrationTest(unittest.TestCase):
     def test_non_registry_context_value_is_ignored(self):
         from app.llm.chat_tools import execute_search_kb
 
-        with patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid") as mock_search:
-            mock_search.return_value = [
-                {"doc_id": "doc-1", "doc_title": "指南", "chunk_id": "c-1", "text": "内容"}
-            ]
+        with patch("app.services.document_retrieval_gateway.search") as mock_search:
+            mock_search.return_value = SimpleNamespace(
+                candidates=(
+                    {
+                        "doc_id": "doc-1",
+                        "doc_title": "指南",
+                        "chunk_id": "c-1",
+                        "parse_run_id": "parse-1",
+                        "projection_id": "projection-1",
+                        "text": "内容",
+                    },
+                ),
+                trace={"retrieval_contract_version": "document_retrieval_gateway/v3"},
+                receipt={"receipt_version": "document_retrieval_receipt/v1"},
+                limitations=(),
+            )
             result = json.loads(
                 execute_search_kb(
                     {"query": "PPI", "top_k": 2},

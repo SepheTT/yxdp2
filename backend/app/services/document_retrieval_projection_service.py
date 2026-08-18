@@ -12,10 +12,23 @@ from __future__ import annotations
 
 import hashlib
 import re
+import secrets
 from typing import Any
 
 from app.services.document_distillation_scope import canonical_hash, canonical_json, sha256_uri
-from app.services.document_ingest_contract import RETRIEVAL_PROJECTION_SCHEMA_VERSION
+from app.services.document_ingest_contract import (
+    CHILD_TOKEN_CAP,
+    LEXICAL_ANALYZER_VERSION,
+    OVERSIZED_SENTENCE_OVERLAP_TOKENS,
+    PARENT_TOKEN_CAP,
+    RETRIEVAL_PROJECTION_SCHEMA_VERSION,
+    UNICODE_TOKENIZER_VERSION,
+    VNEXT_RETRIEVAL_PROJECTION_SCHEMA_VERSION,
+    analyze_search_text,
+    embedding_identity as contract_embedding_identity,
+    retrieval_projection_identity_hash,
+    unicode_tokenizer_v1,
+)
 
 MAX_CHUNK_CHARS = 1100
 
@@ -281,6 +294,29 @@ def build_document_retrieval_projection(
                 }
             )
             continue
+        source_ref_value = (
+            block.get("source_ref")
+            if isinstance(block.get("source_ref"), dict)
+            else {}
+        )
+        if (
+            str(source_ref_value.get("source_type") or "")
+            in {"mineru_document_block", "structured_page_text_fallback"}
+            and str(block.get("source_boundary_status") or "") != "verified"
+        ):
+            excluded.append(
+                {
+                    "unit_kind": "block",
+                    "unit_id": block_id,
+                    "page_no": _int_or_none(block.get("page_no")),
+                    "reason": "source_boundary_unresolved:"
+                    + str(
+                        block.get("source_boundary_reason")
+                        or "source_boundary_receipt_missing"
+                    ),
+                }
+            )
+            continue
         chunk_kind = _BLOCK_KIND_TO_CHUNK_KIND.get(
             block_kind, CHUNK_KIND_BODY
         )
@@ -533,5 +569,1118 @@ def retrieval_payload(chunk: dict[str, Any], *, projection_write_token: str, is_
         "file_id": chunk.get("file_id"),
         "folder_id": chunk.get("folder_id"),
         "lifecycle_status": "active",
+        "is_searchable": bool(is_searchable),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Retrieval Projection v3
+#
+# v2 above remains byte-for-byte compatible with the active ingest path.  The
+# v3 API is additive until the v3 schema/activation owner wires it in.
+
+RETRIEVAL_PROJECTION_V3_SCHEMA_VERSION = VNEXT_RETRIEVAL_PROJECTION_SCHEMA_VERSION
+DETERMINISTIC_UNICODE_TOKENIZER_VERSION = UNICODE_TOKENIZER_VERSION
+DEFAULT_V3_CHILD_MAX_TOKENS = CHILD_TOKEN_CAP
+DEFAULT_V3_TOKEN_OVERLAP = OVERSIZED_SENTENCE_OVERLAP_TOKENS
+DEFAULT_V3_PARENT_MAX_TOKENS = PARENT_TOKEN_CAP
+
+
+class ProjectionV3Error(ValueError):
+    """The v3 projection cannot be deterministically built or replayed."""
+
+
+def new_projection_id() -> str:
+    return "drp_" + secrets.token_hex(16)
+
+
+def deterministic_unicode_token_spans(text: str) -> list[dict[str, Any]]:
+    """Compatibility dict view over the one project-owned tokenizer."""
+    return [
+        {
+            "text": token.text,
+            "char_start": token.char_start,
+            "char_end": token.char_end,
+        }
+        for token in unicode_tokenizer_v1(text)
+    ]
+
+
+def lexical_analyze_unicode_v1(text: str) -> dict[str, Any]:
+    """Compatibility receipt exposing the frozen analyzer/tokenizer identity."""
+    tokens = deterministic_unicode_token_spans(text)
+    return {
+        "version": LEXICAL_ANALYZER_VERSION,
+        "tokenizer_version": DETERMINISTIC_UNICODE_TOKENIZER_VERSION,
+        "text": analyze_search_text(text),
+        "token_count": len(tokens),
+    }
+
+
+def _trimmed_span(text: str, start: int, end: int) -> tuple[int, int] | None:
+    while start < end and text[start].isspace():
+        start += 1
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    return (start, end) if start < end else None
+
+
+def _sentence_char_spans(text: str) -> list[tuple[int, int]]:
+    terminators = frozenset("。！？；!?;")
+    closers = frozenset("\"'”’」』】）)]}")
+    spans: list[tuple[int, int]] = []
+    start = 0
+    cursor = 0
+    while cursor < len(text):
+        cursor += 1
+        previous = text[cursor - 1]
+        period_boundary = previous == "." and (
+            cursor == len(text) or text[cursor].isspace()
+        )
+        if previous not in terminators and not period_boundary:
+            continue
+        while cursor < len(text) and text[cursor] in closers:
+            cursor += 1
+        span = _trimmed_span(text, start, cursor)
+        if span:
+            spans.append(span)
+        start = cursor
+    span = _trimmed_span(text, start, len(text))
+    if span:
+        spans.append(span)
+    return spans
+
+
+def source_unit_token_windows(
+    text: str,
+    *,
+    max_tokens: int = DEFAULT_V3_CHILD_MAX_TOKENS,
+    overlap_tokens: int = DEFAULT_V3_TOKEN_OVERLAP,
+) -> list[dict[str, Any]]:
+    """Split one exact source unit at sentence boundaries, then token windows.
+
+    A sentence is never split merely to fill a chunk.  Only a sentence that is
+    itself oversized falls back to overlapping token windows.
+    """
+    source = str(text or "")
+    if max_tokens <= 0:
+        raise ProjectionV3Error("child_max_tokens_invalid")
+    if overlap_tokens < 0 or overlap_tokens >= max_tokens:
+        raise ProjectionV3Error("token_overlap_invalid")
+    all_tokens = deterministic_unicode_token_spans(source)
+    if not all_tokens:
+        return []
+    if len(all_tokens) <= max_tokens:
+        return [
+            {
+                "char_start": 0,
+                "char_end": len(source),
+                "text": source,
+                "token_count": len(all_tokens),
+                "split_kind": "source_unit",
+                "window_index": 1,
+                "window_count": 1,
+            }
+        ]
+
+    sentence_spans = _sentence_char_spans(source)
+    windows: list[dict[str, Any]] = []
+    current_start: int | None = None
+    current_end: int | None = None
+    current_count = 0
+
+    def _flush() -> None:
+        nonlocal current_start, current_end, current_count
+        if current_start is not None and current_end is not None:
+            windows.append(
+                {
+                    "char_start": current_start,
+                    "char_end": current_end,
+                    "text": source[current_start:current_end],
+                    "token_count": current_count,
+                    "split_kind": "sentence_window",
+                }
+            )
+        current_start = current_end = None
+        current_count = 0
+
+    for sentence_start, sentence_end in sentence_spans:
+        sentence_tokens = [
+            token
+            for token in all_tokens
+            if token["char_start"] >= sentence_start and token["char_end"] <= sentence_end
+        ]
+        if len(sentence_tokens) > max_tokens:
+            _flush()
+            step = max_tokens - overlap_tokens
+            token_start = 0
+            while token_start < len(sentence_tokens):
+                token_slice = sentence_tokens[token_start : token_start + max_tokens]
+                char_start = int(token_slice[0]["char_start"])
+                char_end = int(token_slice[-1]["char_end"])
+                windows.append(
+                    {
+                        "char_start": char_start,
+                        "char_end": char_end,
+                        "text": source[char_start:char_end],
+                        "token_count": len(token_slice),
+                        "split_kind": "oversized_sentence_token_window",
+                    }
+                )
+                if token_start + max_tokens >= len(sentence_tokens):
+                    break
+                token_start += step
+            continue
+        if current_start is not None and current_count + len(sentence_tokens) > max_tokens:
+            _flush()
+        if current_start is None:
+            current_start = sentence_start
+        current_end = sentence_end
+        current_count += len(sentence_tokens)
+    _flush()
+    count = len(windows)
+    for index, window in enumerate(windows, start=1):
+        window["window_index"] = index
+        window["window_count"] = count
+    return windows
+
+
+def normalize_embedding_identity(value: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the exact embedding identity or fail closed for v3."""
+    identity = value if isinstance(value, dict) else {}
+    model = str(identity.get("model") or "").strip()
+    revision = str(identity.get("revision") or "").strip()
+    dimension = identity.get("dimension")
+    if (
+        not model
+        or not revision
+        or not isinstance(dimension, int)
+        or isinstance(dimension, bool)
+        or dimension <= 0
+    ):
+        raise ProjectionV3Error("embedding_identity_incomplete")
+    try:
+        return contract_embedding_identity(
+            model=model,
+            revision=revision,
+            dimension=dimension,
+        )
+    except ValueError as exc:
+        raise ProjectionV3Error(str(exc)) from exc
+
+
+def projection_v3_identity_hash(
+    *,
+    document_ir_hash: str,
+    annotation_hash: str,
+    chunk_policy: dict[str, Any],
+    lexical_analyzer_version: str,
+    embedding_identity: dict[str, Any],
+) -> str:
+    if not str(document_ir_hash or "").strip():
+        raise ProjectionV3Error("document_ir_hash_required")
+    if not str(annotation_hash or "").strip():
+        raise ProjectionV3Error("annotation_hash_required")
+    embedding = normalize_embedding_identity(embedding_identity)
+    return retrieval_projection_identity_hash(
+        document_ir_hash=str(document_ir_hash),
+        annotation_hash=str(annotation_hash),
+        embedding_model=embedding["model"],
+        embedding_revision=embedding["revision"],
+        embedding_dimension=embedding["dimension"],
+        projection_schema_version=RETRIEVAL_PROJECTION_V3_SCHEMA_VERSION,
+        tokenizer_version=str(chunk_policy.get("tokenizer_version") or ""),
+        lexical_analyzer_version=str(lexical_analyzer_version),
+        child_max_tokens=int(chunk_policy.get("child_max_tokens") or 0),
+        token_overlap=int(chunk_policy.get("token_overlap") or 0),
+        parent_max_tokens=int(chunk_policy.get("parent_max_tokens") or 0),
+        sentence_boundary_policy=str(chunk_policy.get("sentence_boundary_policy") or ""),
+    )
+
+
+def _v3_source_unit_id(kind: str, *values: Any) -> str:
+    return "dsu_" + hashlib.sha256(canonical_json([kind, *values]).encode("utf-8")).hexdigest()[:32]
+
+
+def _v3_chunk_id(projection_id: str, source_unit_id: str, window_index: int) -> str:
+    digest = hashlib.sha256(
+        canonical_json([projection_id, source_unit_id, int(window_index)]).encode("utf-8")
+    ).hexdigest()[:40]
+    return f"kbc_{digest}"
+
+
+def _v3_parent_id(projection_id: str, structure_identity: str, parent_window_index: int) -> str:
+    digest = hashlib.sha256(
+        canonical_json([projection_id, structure_identity, int(parent_window_index)]).encode("utf-8")
+    ).hexdigest()[:40]
+    return f"dsp_{digest}"
+
+
+def _search_context(section_path: list[Any], *extra: str) -> str:
+    pieces: list[str] = []
+    path = " > ".join(_compact(value) for value in section_path if _compact(value))
+    if path:
+        pieces.append("章节：" + path)
+    pieces.extend(_compact(value) for value in extra if _compact(value))
+    return "\n".join(pieces)
+
+
+def _combine_search_text(context: str, evidence_text: str) -> str:
+    return f"{context}\n{evidence_text}" if context else evidence_text
+
+
+def _projection_v3_hash_payload(projection: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema_version": projection.get("schema_version"),
+        "projection_id": projection.get("projection_id"),
+        "source_document_id": projection.get("source_document_id"),
+        "parse_run_id": projection.get("parse_run_id"),
+        "structure_annotation_id": projection.get("structure_annotation_id"),
+        "annotation_hash": projection.get("annotation_hash"),
+        "projection_identity_hash": projection.get("projection_identity_hash"),
+        "chunks": [
+            {
+                key: chunk.get(key)
+                for key in (
+                    "chunk_id",
+                    "chunk_kind",
+                    "retrieval_tier",
+                    "source_unit_id",
+                    "window_index",
+                    "window_count",
+                    "char_start",
+                    "char_end",
+                    "evidence_text_hash",
+                    "search_text_hash",
+                    "semantic_parent_id",
+                    "child_order_in_parent",
+                    "section_path_json",
+                    "structure_source_kind",
+                    "resolution_status",
+                    "source_ref",
+                    "evidence_segments",
+                )
+            }
+            for chunk in projection.get("chunks") or []
+        ],
+        "semantic_parents": projection.get("semantic_parents") or [],
+        "excluded_units": projection.get("excluded_units") or [],
+        "unit_coverage": projection.get("unit_coverage") or [],
+    }
+
+
+def build_document_retrieval_projection_v3(
+    document_ir: dict[str, Any],
+    structure_annotation: dict[str, Any],
+    *,
+    source_document_id: str,
+    parse_run_id: str,
+    projection_id: str,
+    embedding_identity: dict[str, Any] | None,
+    file_id: str = "",
+    visibility_scope: str = "user",
+    owner_user_id: str | None = None,
+    folder_id: str | None = None,
+    doc_title: str = "",
+    doc_version: str = "uploaded",
+    child_max_tokens: int = DEFAULT_V3_CHILD_MAX_TOKENS,
+    token_overlap: int = DEFAULT_V3_TOKEN_OVERLAP,
+    parent_max_tokens: int = DEFAULT_V3_PARENT_MAX_TOKENS,
+) -> dict[str, Any]:
+    """Build Projection v3 without writing local/PG/Qdrant state."""
+    from app.services.document_structure_annotation_service import (
+        validate_document_structure_annotation,
+    )
+
+    document_key = str(source_document_id or "").strip()
+    run_key = str(parse_run_id or "").strip()
+    version_id = str(projection_id or "").strip()
+    if not document_key:
+        raise ProjectionV3Error("projection_document_required")
+    if not run_key:
+        raise ProjectionV3Error("projection_parse_run_required")
+    if not version_id:
+        raise ProjectionV3Error("projection_id_required")
+    if str(document_ir.get("schema_version") or "") != "document_ir/v3":
+        raise ProjectionV3Error("document_ir_v3_required")
+    ir_hash = str(document_ir.get("ir_hash") or "").strip()
+    if not ir_hash:
+        raise ProjectionV3Error("document_ir_hash_required")
+    if parent_max_tokens < child_max_tokens:
+        raise ProjectionV3Error("parent_max_tokens_too_small")
+    try:
+        validate_document_structure_annotation(structure_annotation, document_ir=document_ir)
+    except ValueError as exc:
+        raise ProjectionV3Error(str(exc)) from exc
+    if str(structure_annotation.get("source_document_id") or "") != document_key:
+        raise ProjectionV3Error("annotation_document_scope_mismatch")
+    if str(structure_annotation.get("parse_run_id") or "") != run_key:
+        raise ProjectionV3Error("annotation_parse_run_scope_mismatch")
+
+    embedding = normalize_embedding_identity(embedding_identity)
+    chunk_policy = {
+        "tokenizer_version": DETERMINISTIC_UNICODE_TOKENIZER_VERSION,
+        "child_max_tokens": int(child_max_tokens),
+        "token_overlap": int(token_overlap),
+        "parent_max_tokens": int(parent_max_tokens),
+        "sentence_boundary_policy": "unicode_sentence_then_oversized_token_window/v1",
+    }
+    identity_hash = projection_v3_identity_hash(
+        document_ir_hash=ir_hash,
+        annotation_hash=str(structure_annotation["annotation_hash"]),
+        chunk_policy=chunk_policy,
+        lexical_analyzer_version=LEXICAL_ANALYZER_VERSION,
+        embedding_identity=embedding,
+    )
+    title = _compact(doc_title) or _compact(document_ir.get("source_title")) or "未命名文档"
+    annotations = {
+        (str(item.get("unit_kind") or ""), str(item.get("unit_id") or "")): item
+        for item in structure_annotation.get("unit_annotations") or []
+    }
+    staged: list[dict[str, Any]] = []
+    excluded: list[dict[str, Any]] = []
+    coverage: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def _requires_verified_source_boundary(block: dict[str, Any]) -> bool:
+        ref = block.get("source_ref") if isinstance(block.get("source_ref"), dict) else {}
+        source_type = str(ref.get("source_type") or "").strip()
+        role = str(block.get("role_hint") or "").strip().lower()
+        kind = str(block.get("block_kind") or "").strip().lower()
+        return (
+            source_type in {"mineru_document_block", "structured_page_text_fallback"}
+            and role not in {"header", "footer", "page_number"}
+            and kind not in VISUAL_BLOCK_KINDS
+        )
+
+    def _begin_coverage(unit_kind: str, unit_id: str, source_unit_id: str) -> None:
+        coverage[(unit_kind, unit_id)] = {
+            "unit_kind": unit_kind,
+            "unit_id": unit_id,
+            "source_unit_id": source_unit_id,
+            "status": "excluded_with_reason",
+            "reason": "no_retrievable_content",
+            "chunk_ids": [],
+        }
+
+    def _emit_windows(
+        *,
+        chunk_kind: str,
+        unit_kind: str,
+        unit_id: str,
+        source_unit_id: str,
+        page_no: Any,
+        page_order_index: Any,
+        paragraph_prefix: str,
+        source_sort_index: int,
+        evidence_source: str,
+        source_ref: dict[str, Any],
+        annotation: dict[str, Any] | None,
+        search_extra: tuple[str, ...] = (),
+        evidence_segments: list[dict[str, Any]] | None = None,
+    ) -> None:
+        windows = source_unit_token_windows(
+            evidence_source,
+            max_tokens=child_max_tokens,
+            overlap_tokens=token_overlap,
+        )
+        if not windows:
+            return
+        resolved = str((annotation or {}).get("resolution_status") or "") == "resolved"
+        section_path = list((annotation or {}).get("section_path_json") or []) if resolved else []
+        group_key = None
+        group_kind = None
+        if unit_kind == "table" and resolved:
+            # A referenced table keeps a table-local semantic parent instead of
+            # being folded into the owning prose section. Unresolved table
+            # relations remain parentless under the existing fail-closed rule.
+            group_key = f"table:{unit_id}"
+            group_kind = "table"
+        elif resolved:
+            group_key = str((annotation or {}).get("semantic_group_node_id") or "") or None
+            if (annotation or {}).get("list_group_node_id"):
+                group_kind = "list_group"
+            elif (
+                (annotation or {}).get("semantic_group_node_id")
+                and (annotation or {}).get("semantic_group_node_id")
+                != (annotation or {}).get("section_node_id")
+            ):
+                group_kind = "semantic_group"
+            else:
+                group_kind = "section"
+        context = _search_context(section_path, *search_extra)
+        for window in windows:
+            evidence_text = str(window["text"])
+            search_text = _combine_search_text(context, evidence_text)
+            evidence_hash = chunk_text_hash(evidence_text)
+            search_hash = chunk_text_hash(search_text)
+            window_index = int(window["window_index"])
+            chunk_id = _v3_chunk_id(version_id, source_unit_id, window_index)
+            ref = {
+                **source_ref,
+                "source_unit_id": source_unit_id,
+                "char_start": int(window["char_start"]),
+                "char_end": int(window["char_end"]),
+                "window_index": window_index,
+                "window_count": int(window["window_count"]),
+            }
+            staged.append(
+                {
+                    "chunk_id": chunk_id,
+                    "projection_id": version_id,
+                    "structure_annotation_id": structure_annotation["annotation_id"],
+                    "chunk_kind": chunk_kind,
+                    "retrieval_tier": "canonical",
+                    "source_scope": "kb",
+                    "run_id": run_key,
+                    "parse_run_id": run_key,
+                    "doc_id": document_key,
+                    "file_id": str(file_id or "") or None,
+                    "doc_title": title,
+                    "doc_version": str(doc_version or "uploaded"),
+                    "page_no": _int_or_none(page_no),
+                    "page_order_index": _int_or_none(page_order_index),
+                    "unit_index": window_index,
+                    "paragraph_id": f"{paragraph_prefix}:window:{window_index}",
+                    "source_unit_id": source_unit_id,
+                    "window_index": window_index,
+                    "window_count": int(window["window_count"]),
+                    "char_start": int(window["char_start"]),
+                    "char_end": int(window["char_end"]),
+                    "token_count": int(window["token_count"]),
+                    "split_kind": window["split_kind"],
+                    "evidence_text": evidence_text,
+                    "search_context": context,
+                    "search_text": search_text,
+                    "lexical_text": analyze_search_text(search_text),
+                    "evidence_text_hash": evidence_hash,
+                    "search_text_hash": search_hash,
+                    # Compatibility readers must see exact evidence, never the
+                    # structure-enriched search document.
+                    "text": evidence_text,
+                    "text_hash": evidence_hash,
+                    "section_path_json": section_path,
+                    "structure_source_kind": (annotation or {}).get("structure_source_kind") or "unresolved",
+                    "resolution_status": "resolved" if resolved else "unresolved",
+                    "semantic_parent_id": None,
+                    "child_order_in_parent": None,
+                    "source_ref": ref,
+                    "evidence_segments": list(evidence_segments or []),
+                    "visibility_scope": str(visibility_scope or "user"),
+                    "owner_user_id": owner_user_id,
+                    "folder_id": folder_id,
+                    "lifecycle_status": "staged",
+                    "_semantic_group_key": group_key,
+                    "_semantic_group_kind": group_kind,
+                    "_source_sort_index": int(source_sort_index),
+                }
+            )
+            coverage[(unit_kind, unit_id)]["chunk_ids"].append(chunk_id)
+        coverage[(unit_kind, unit_id)]["status"] = "returned"
+        coverage[(unit_kind, unit_id)]["reason"] = None
+
+    for block in document_ir.get("blocks") or []:
+        if not isinstance(block, dict):
+            continue
+        block_id = str(block.get("block_id") or "").strip()
+        if not block_id:
+            continue
+        annotation = annotations.get(("block", block_id))
+        source_unit_id = str((annotation or {}).get("source_unit_id") or _v3_source_unit_id("block", block_id))
+        _begin_coverage("block", block_id, source_unit_id)
+        role = str(block.get("role_hint") or block.get("source_role") or "").strip().lower()
+        block_kind = str(block.get("block_kind") or "").strip().lower()
+        if role in EXCLUDED_BLOCK_ROLES:
+            coverage[("block", block_id)]["reason"] = f"projection_policy_role_excluded:{role}"
+            excluded.append(dict(coverage[("block", block_id)]))
+            continue
+        if block_kind in VISUAL_BLOCK_KINDS:
+            coverage[("block", block_id)]["reason"] = f"projection_policy_visual_structure_excluded:{block_kind}"
+            excluded.append(dict(coverage[("block", block_id)]))
+            continue
+        if (
+            _requires_verified_source_boundary(block)
+            and str(block.get("source_boundary_status") or "") != "verified"
+        ):
+            boundary_reason = str(
+                block.get("source_boundary_reason")
+                or "source_boundary_receipt_missing"
+            )
+            coverage[("block", block_id)]["reason"] = (
+                f"source_boundary_unresolved:{boundary_reason}"
+            )
+            excluded.append(dict(coverage[("block", block_id)]))
+            continue
+        _emit_windows(
+            chunk_kind=_BLOCK_KIND_TO_CHUNK_KIND.get(block_kind, CHUNK_KIND_BODY),
+            unit_kind="block",
+            unit_id=block_id,
+            source_unit_id=source_unit_id,
+            page_no=block.get("page_no"),
+            page_order_index=block.get("page_order_index"),
+            paragraph_prefix=f"block:{block_id}",
+            source_sort_index=0,
+            evidence_source=str(block.get("text") or ""),
+            source_ref={
+                "unit_kind": "block",
+                "block_id": block_id,
+                "source_item_id": block.get("source_item_id"),
+                "block_kind": block.get("block_kind"),
+                "role_hint": block.get("role_hint"),
+                "page_no": _int_or_none(block.get("page_no")),
+                "page_order_index": _int_or_none(block.get("page_order_index")),
+                "locator": block.get("locator"),
+                "bbox": block.get("bbox"),
+                "source_fragment_coverage_status": block.get(
+                    "source_fragment_coverage_status"
+                ),
+                "source_boundary_receipt": block.get("source_boundary_receipt"),
+            },
+            annotation=annotation,
+        )
+        if coverage[("block", block_id)]["status"] != "returned":
+            coverage[("block", block_id)]["reason"] = "empty_source_unit"
+            excluded.append(dict(coverage[("block", block_id)]))
+
+    cells_by_id = {
+        str(cell.get("cell_id") or ""): cell
+        for cell in document_ir.get("table_cells") or []
+        if isinstance(cell, dict) and str(cell.get("cell_id") or "")
+    }
+    rows_by_table: dict[str, list[dict[str, Any]]] = {}
+    for row in document_ir.get("table_rows") or []:
+        if isinstance(row, dict):
+            rows_by_table.setdefault(str(row.get("table_id") or ""), []).append(row)
+    for table in document_ir.get("tables") or []:
+        if not isinstance(table, dict):
+            continue
+        table_id = str(table.get("table_id") or "").strip()
+        if not table_id:
+            continue
+        annotation = annotations.get(("table", table_id))
+        table_source_unit_id = str(
+            (annotation or {}).get("source_unit_id") or _v3_source_unit_id("table", table_id)
+        )
+        _begin_coverage("table", table_id, table_source_unit_id)
+        structure_status = str(table.get("structure_status") or "unknown")
+        emitted_before = len(staged)
+        table_unit_cursor = 0
+        for caption_index, caption in enumerate(table.get("caption") or [], start=1):
+            table_unit_cursor += 1
+            raw_caption = str(caption or "")
+            evidence = f"表题：{_compact(raw_caption)}" if _compact(raw_caption) else ""
+            unit_id = _v3_source_unit_id("table_caption", table_id, caption_index)
+            _emit_windows(
+                chunk_kind=CHUNK_KIND_TABLE_CAPTION,
+                unit_kind="table",
+                unit_id=table_id,
+                source_unit_id=unit_id,
+                page_no=table.get("page_no"),
+                page_order_index=table.get("page_order_index"),
+                paragraph_prefix=f"table:{table_id}:caption:{caption_index}",
+                source_sort_index=table_unit_cursor,
+                evidence_source=evidence,
+                source_ref={
+                    "unit_kind": "table_caption",
+                    "table_id": table_id,
+                    "caption_index": caption_index,
+                    "serialized_evidence_kind": "table_caption/v1",
+                    "page_no": _int_or_none(table.get("page_no")),
+                    "page_order_index": _int_or_none(table.get("page_order_index")),
+                },
+                annotation=annotation,
+                search_extra=(f"表格结构状态：{structure_status}",),
+                evidence_segments=[
+                    {"kind": "caption", "index": caption_index, "text_hash": chunk_text_hash(raw_caption)}
+                ],
+            )
+        for row in sorted(
+            rows_by_table.get(table_id, []),
+            key=lambda value: (
+                _int_or_none(value.get("page_no")) if _int_or_none(value.get("page_no")) is not None else 1 << 30,
+                _int_or_none(value.get("row_index")) or 0,
+                str(value.get("row_id") or ""),
+            ),
+        ):
+            row_id = str(row.get("row_id") or "").strip()
+            if not row_id:
+                continue
+            table_unit_cursor += 1
+            evidence = render_table_row(table, row, cells_by_id)
+            unit_id = _v3_source_unit_id("table_row", table_id, row_id)
+            row_segments: list[dict[str, Any]] = [
+                {
+                    "kind": "caption",
+                    "index": index,
+                    "text_hash": chunk_text_hash(str(value or "")),
+                }
+                for index, value in enumerate(table.get("caption") or [], start=1)
+                if _compact(value)
+            ]
+            for cell_id in row.get("cell_ids") or []:
+                cell = cells_by_id.get(str(cell_id))
+                if not cell or not _compact(cell.get("text")):
+                    continue
+                for header_index, header in enumerate(cell.get("header_path_json") or [], start=1):
+                    header_text = _header_label(header)
+                    if header_text:
+                        row_segments.append(
+                            {
+                                "kind": "header",
+                                "cell_id": str(cell_id),
+                                "header_index": header_index,
+                                "header_cell_id": (
+                                    str(header.get("cell_id") or header.get("header_cell_id") or "") or None
+                                    if isinstance(header, dict)
+                                    else None
+                                ),
+                                "text_hash": chunk_text_hash(header_text),
+                            }
+                        )
+                row_segments.append(
+                    {
+                        "kind": "cell",
+                        "cell_id": str(cell_id),
+                        "text_hash": chunk_text_hash(str(cell.get("text") or "")),
+                    }
+                )
+            row_segments.extend(
+                {
+                    "kind": "footnote",
+                    "index": index,
+                    "text_hash": chunk_text_hash(str(value or "")),
+                }
+                for index, value in enumerate(table.get("footnote") or [], start=1)
+                if _compact(value)
+            )
+            _emit_windows(
+                chunk_kind=CHUNK_KIND_TABLE_ROW,
+                unit_kind="table",
+                unit_id=table_id,
+                source_unit_id=unit_id,
+                page_no=row.get("page_no") or table.get("page_no"),
+                page_order_index=_anchor_for_row(table, row),
+                paragraph_prefix=f"table:{table_id}:row:{row_id}",
+                source_sort_index=table_unit_cursor,
+                evidence_source=evidence,
+                source_ref={
+                    "unit_kind": "table_row",
+                    "table_id": table_id,
+                    "row_id": row_id,
+                    "row_index": _int_or_none(row.get("row_index")),
+                    "cell_ids": [str(value) for value in row.get("cell_ids") or []],
+                    "serialized_evidence_kind": "table_row/v1",
+                    "page_no": _int_or_none(row.get("page_no") or table.get("page_no")),
+                    "page_order_index": _anchor_for_row(table, row),
+                    "bbox": table.get("bbox"),
+                },
+                annotation=annotation,
+                search_extra=(f"表格结构状态：{structure_status}",),
+                evidence_segments=row_segments,
+            )
+        for footnote_index, footnote in enumerate(table.get("footnote") or [], start=1):
+            table_unit_cursor += 1
+            raw_footnote = str(footnote or "")
+            evidence = f"表注：{_compact(raw_footnote)}" if _compact(raw_footnote) else ""
+            unit_id = _v3_source_unit_id("table_footnote", table_id, footnote_index)
+            page_numbers = table.get("page_numbers") or []
+            _emit_windows(
+                chunk_kind=CHUNK_KIND_TABLE_FOOTNOTE,
+                unit_kind="table",
+                unit_id=table_id,
+                source_unit_id=unit_id,
+                page_no=page_numbers[-1] if page_numbers else table.get("page_no"),
+                page_order_index=table.get("page_order_index"),
+                paragraph_prefix=f"table:{table_id}:footnote:{footnote_index}",
+                source_sort_index=table_unit_cursor,
+                evidence_source=evidence,
+                source_ref={
+                    "unit_kind": "table_footnote",
+                    "table_id": table_id,
+                    "footnote_index": footnote_index,
+                    "serialized_evidence_kind": "table_footnote/v1",
+                    "page_no": _int_or_none(page_numbers[-1] if page_numbers else table.get("page_no")),
+                    "page_order_index": _int_or_none(table.get("page_order_index")),
+                },
+                annotation=annotation,
+                search_extra=(f"表格结构状态：{structure_status}",),
+                evidence_segments=[
+                    {"kind": "footnote", "index": footnote_index, "text_hash": chunk_text_hash(raw_footnote)}
+                ],
+            )
+        if len(staged) == emitted_before:
+            coverage[("table", table_id)]["reason"] = "no_retrievable_table_content"
+            excluded.append(dict(coverage[("table", table_id)]))
+
+    ordered = sorted(
+        staged,
+        key=lambda chunk: (
+            chunk["page_no"] if chunk["page_no"] is not None else 1 << 30,
+            chunk["page_order_index"] if chunk["page_order_index"] is not None else 1 << 30,
+            chunk["_source_sort_index"],
+            chunk["paragraph_id"],
+            chunk["window_index"],
+            chunk["chunk_id"],
+        ),
+    )
+    if len(ordered) != len({chunk["chunk_id"] for chunk in ordered}):
+        raise ProjectionV3Error("projection_duplicate_chunk_ids")
+
+    parents: list[dict[str, Any]] = []
+    active_group: str | None = None
+    active_parent: dict[str, Any] | None = None
+    group_window_counts: dict[str, int] = {}
+    for chunk_order, chunk in enumerate(ordered):
+        chunk["chunk_order"] = chunk_order
+        chunk.pop("_source_sort_index")
+        group = chunk.pop("_semantic_group_key")
+        group_kind = chunk.pop("_semantic_group_kind")
+        if not group:
+            active_group = None
+            active_parent = None
+            continue
+        if (
+            active_group != group
+            or active_parent is None
+            or int(active_parent["token_count"]) + int(chunk["token_count"]) > parent_max_tokens
+        ):
+            window = group_window_counts.get(group, 0) + 1
+            group_window_counts[group] = window
+            active_parent = {
+                "semantic_parent_id": _v3_parent_id(version_id, group, window),
+                "projection_id": version_id,
+                "structure_identity": group,
+                "structure_kind": group_kind,
+                "parent_window_index": window,
+                "child_chunk_ids": [],
+                "token_count": 0,
+            }
+            parents.append(active_parent)
+            active_group = group
+        chunk["semantic_parent_id"] = active_parent["semantic_parent_id"]
+        chunk["child_order_in_parent"] = len(active_parent["child_chunk_ids"])
+        active_parent["child_chunk_ids"].append(chunk["chunk_id"])
+        active_parent["token_count"] += int(chunk["token_count"])
+
+    unit_coverage = sorted(
+        coverage.values(),
+        key=lambda item: (item["unit_kind"], item["unit_id"]),
+    )
+    projection = {
+        "schema_version": RETRIEVAL_PROJECTION_V3_SCHEMA_VERSION,
+        "projection_id": version_id,
+        "source_document_id": document_key,
+        "parse_run_id": run_key,
+        "structure_annotation_id": structure_annotation["annotation_id"],
+        "document_ir_hash": ir_hash,
+        "annotation_hash": structure_annotation["annotation_hash"],
+        "chunk_policy": chunk_policy,
+        "lexical_analyzer_version": LEXICAL_ANALYZER_VERSION,
+        "embedding_identity": embedding,
+        "projection_identity_hash": identity_hash,
+        "chunks": ordered,
+        "semantic_parents": parents,
+        "excluded_units": excluded,
+        "unit_coverage": unit_coverage,
+        "stats": {
+            "chunk_count": len(ordered),
+            "parent_count": len(parents),
+            "excluded_unit_count": len(excluded),
+            "resolved_chunk_count": sum(1 for chunk in ordered if chunk["resolution_status"] == "resolved"),
+            "unresolved_chunk_count": sum(1 for chunk in ordered if chunk["resolution_status"] == "unresolved"),
+        },
+    }
+    projection["projection_hash"] = canonical_hash(_projection_v3_hash_payload(projection))
+    return projection
+
+
+def build_document_retrieval_chunks_v3(
+    document_ir: dict[str, Any],
+    structure_annotation: dict[str, Any],
+    **kwargs: Any,
+) -> list[dict[str, Any]]:
+    return build_document_retrieval_projection_v3(
+        document_ir,
+        structure_annotation,
+        **kwargs,
+    )["chunks"]
+
+
+def rebuild_v3_evidence_text(document_ir: dict[str, Any], chunk: dict[str, Any]) -> str:
+    """Rebuild one child quote from exact IR plus its persisted char range."""
+    ref = chunk.get("source_ref") if isinstance(chunk.get("source_ref"), dict) else {}
+    unit_kind = str(ref.get("unit_kind") or "")
+    serialized = ""
+    if unit_kind == "block":
+        block_id = str(ref.get("block_id") or "")
+        block = next(
+            (value for value in document_ir.get("blocks") or [] if str(value.get("block_id") or "") == block_id),
+            None,
+        )
+        if not block:
+            raise ProjectionV3Error("evidence_source_unit_missing")
+        serialized = str(block.get("text") or "")
+    else:
+        table_id = str(ref.get("table_id") or "")
+        table = next(
+            (value for value in document_ir.get("tables") or [] if str(value.get("table_id") or "") == table_id),
+            None,
+        )
+        if not table:
+            raise ProjectionV3Error("evidence_source_unit_missing")
+        if unit_kind == "table_caption":
+            index = int(ref.get("caption_index") or 0)
+            values = table.get("caption") or []
+            if index <= 0 or index > len(values):
+                raise ProjectionV3Error("evidence_source_unit_missing")
+            serialized = f"表题：{_compact(values[index - 1])}"
+        elif unit_kind == "table_footnote":
+            index = int(ref.get("footnote_index") or 0)
+            values = table.get("footnote") or []
+            if index <= 0 or index > len(values):
+                raise ProjectionV3Error("evidence_source_unit_missing")
+            serialized = f"表注：{_compact(values[index - 1])}"
+        elif unit_kind == "table_row":
+            row_id = str(ref.get("row_id") or "")
+            row = next(
+                (value for value in document_ir.get("table_rows") or [] if str(value.get("row_id") or "") == row_id),
+                None,
+            )
+            if not row:
+                raise ProjectionV3Error("evidence_source_unit_missing")
+            cells = {
+                str(value.get("cell_id") or ""): value
+                for value in document_ir.get("table_cells") or []
+                if str(value.get("cell_id") or "")
+            }
+            serialized = render_table_row(table, row, cells)
+        else:
+            raise ProjectionV3Error("evidence_source_kind_unsupported")
+    start = ref.get("char_start")
+    end = ref.get("char_end")
+    if (
+        not isinstance(start, int)
+        or isinstance(start, bool)
+        or not isinstance(end, int)
+        or isinstance(end, bool)
+        or start < 0
+        or end < start
+        or end > len(serialized)
+    ):
+        raise ProjectionV3Error("evidence_char_range_invalid")
+    return serialized[start:end]
+
+
+def validate_document_retrieval_projection_v3(
+    projection: dict[str, Any],
+    *,
+    document_ir: dict[str, Any] | None = None,
+    structure_annotation: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if str(projection.get("schema_version") or "") != RETRIEVAL_PROJECTION_V3_SCHEMA_VERSION:
+        raise ProjectionV3Error("projection_schema_mismatch")
+    for field in (
+        "projection_id",
+        "source_document_id",
+        "parse_run_id",
+        "structure_annotation_id",
+        "document_ir_hash",
+        "annotation_hash",
+        "projection_identity_hash",
+        "projection_hash",
+    ):
+        if not str(projection.get(field) or "").strip():
+            raise ProjectionV3Error(f"projection_field_required:{field}")
+    expected_identity = projection_v3_identity_hash(
+        document_ir_hash=str(projection["document_ir_hash"]),
+        annotation_hash=str(projection["annotation_hash"]),
+        chunk_policy=dict(projection.get("chunk_policy") or {}),
+        lexical_analyzer_version=str(projection.get("lexical_analyzer_version") or ""),
+        embedding_identity=dict(projection.get("embedding_identity") or {}),
+    )
+    if str(projection["projection_identity_hash"]) != expected_identity:
+        raise ProjectionV3Error("projection_identity_mismatch")
+    if str(projection["projection_hash"]) != canonical_hash(_projection_v3_hash_payload(projection)):
+        raise ProjectionV3Error("projection_hash_mismatch")
+
+    chunks = list(projection.get("chunks") or [])
+    chunk_ids = [str(chunk.get("chunk_id") or "") for chunk in chunks]
+    if not all(chunk_ids) or len(chunk_ids) != len(set(chunk_ids)):
+        raise ProjectionV3Error("projection_duplicate_chunk_ids")
+    parents = list(projection.get("semantic_parents") or [])
+    parent_by_id = {str(parent.get("semantic_parent_id") or ""): parent for parent in parents}
+    if "" in parent_by_id or len(parent_by_id) != len(parents):
+        raise ProjectionV3Error("projection_duplicate_parent_ids")
+    stats = projection.get("stats") if isinstance(projection.get("stats"), dict) else {}
+    expected_stats = {
+        "chunk_count": len(chunks),
+        "parent_count": len(parents),
+        "excluded_unit_count": len(projection.get("excluded_units") or []),
+        "resolved_chunk_count": sum(
+            1 for chunk in chunks if chunk.get("resolution_status") == "resolved"
+        ),
+        "unresolved_chunk_count": sum(
+            1 for chunk in chunks if chunk.get("resolution_status") == "unresolved"
+        ),
+    }
+    if any(stats.get(key) != value for key, value in expected_stats.items()):
+        raise ProjectionV3Error("projection_stats_mismatch")
+    for chunk in chunks:
+        if str(chunk.get("retrieval_tier") or "") != "canonical":
+            raise ProjectionV3Error("projection_retrieval_tier_invalid")
+        evidence = str(chunk.get("evidence_text") or "")
+        search = str(chunk.get("search_text") or "")
+        context = str(chunk.get("search_context") or "")
+        if chunk.get("text") != evidence or chunk.get("text_hash") != chunk.get("evidence_text_hash"):
+            raise ProjectionV3Error("projection_evidence_compatibility_mismatch")
+        if chunk_text_hash(evidence) != str(chunk.get("evidence_text_hash") or ""):
+            raise ProjectionV3Error("projection_evidence_hash_mismatch")
+        if chunk_text_hash(search) != str(chunk.get("search_text_hash") or ""):
+            raise ProjectionV3Error("projection_search_hash_mismatch")
+        if search != _combine_search_text(context, evidence):
+            raise ProjectionV3Error("projection_search_text_mismatch")
+        if analyze_search_text(search) != str(chunk.get("lexical_text") or ""):
+            raise ProjectionV3Error("projection_lexical_text_mismatch")
+        parent_id = chunk.get("semantic_parent_id")
+        if str(chunk.get("resolution_status") or "") == "unresolved" and parent_id is not None:
+            raise ProjectionV3Error("unresolved_child_has_parent")
+        if parent_id and str(parent_id) not in parent_by_id:
+            raise ProjectionV3Error("projection_parent_missing")
+        if document_ir is not None:
+            rebuilt = rebuild_v3_evidence_text(document_ir, chunk)
+            if rebuilt != evidence:
+                raise ProjectionV3Error("projection_evidence_replay_mismatch")
+            ref = chunk.get("source_ref") if isinstance(chunk.get("source_ref"), dict) else {}
+            if str(ref.get("unit_kind") or "") == "block":
+                block_id = str(ref.get("block_id") or "")
+                block = next(
+                    (
+                        value
+                        for value in document_ir.get("blocks") or []
+                        if str(value.get("block_id") or "") == block_id
+                    ),
+                    None,
+                )
+                if not isinstance(block, dict):
+                    raise ProjectionV3Error("projection_source_block_missing")
+                boundary = (
+                    block.get("source_boundary_receipt")
+                    if isinstance(block.get("source_boundary_receipt"), dict)
+                    else None
+                )
+                chunk_boundary = (
+                    ref.get("source_boundary_receipt")
+                    if isinstance(ref.get("source_boundary_receipt"), dict)
+                    else None
+                )
+                source_type = str(
+                    (block.get("source_ref") or {}).get("source_type")
+                    if isinstance(block.get("source_ref"), dict)
+                    else ""
+                )
+                if source_type in {
+                    "mineru_document_block",
+                    "structured_page_text_fallback",
+                } and str(block.get("block_kind") or "").lower() not in VISUAL_BLOCK_KINDS:
+                    role = str(block.get("role_hint") or "").lower()
+                    if role not in {"header", "footer", "page_number"}:
+                        if (
+                            not boundary
+                            or boundary.get("status") != "verified"
+                            or chunk_boundary != boundary
+                            or boundary.get("page_no") != chunk.get("page_no")
+                            or block.get("page_no") != chunk.get("page_no")
+                            or boundary.get("bbox") != ref.get("bbox")
+                            or boundary.get("bbox") != block.get("bbox")
+                            or not str(
+                                boundary.get("source_page_text_hash") or ""
+                            ).startswith("sha256:")
+                            or not str(
+                                boundary.get("source_bbox_text_hash") or ""
+                            ).startswith("sha256:")
+                            or not str(
+                                boundary.get("verifier_engine") or ""
+                            ).startswith("pymupdf/")
+                            or boundary.get("source_file_sha256")
+                            != document_ir.get("source_file_sha256")
+                            or boundary.get("parser_text_hash")
+                            != chunk_text_hash(str(block.get("text") or ""))
+                        ):
+                            raise ProjectionV3Error(
+                                "projection_source_boundary_receipt_mismatch"
+                            )
+    for parent_id, parent in parent_by_id.items():
+        children = list(parent.get("child_chunk_ids") or [])
+        actual = [chunk["chunk_id"] for chunk in chunks if chunk.get("semantic_parent_id") == parent_id]
+        if children != actual:
+            raise ProjectionV3Error("projection_parent_membership_mismatch")
+        for index, child_id in enumerate(children):
+            child = next(chunk for chunk in chunks if chunk["chunk_id"] == child_id)
+            if child.get("child_order_in_parent") != index:
+                raise ProjectionV3Error("projection_parent_order_mismatch")
+        if int(parent.get("token_count") or 0) != sum(
+            int(next(chunk for chunk in chunks if chunk["chunk_id"] == child_id).get("token_count") or 0)
+            for child_id in children
+        ):
+            raise ProjectionV3Error("projection_parent_token_count_mismatch")
+    coverage = list(projection.get("unit_coverage") or [])
+    coverage_keys = [(str(item.get("unit_kind") or ""), str(item.get("unit_id") or "")) for item in coverage]
+    if not all(kind and unit_id for kind, unit_id in coverage_keys) or len(coverage_keys) != len(set(coverage_keys)):
+        raise ProjectionV3Error("projection_unit_coverage_invalid")
+    chunk_id_set = set(chunk_ids)
+    for item in coverage:
+        returned_ids = list(item.get("chunk_ids") or [])
+        if any(chunk_id not in chunk_id_set for chunk_id in returned_ids):
+            raise ProjectionV3Error("projection_unit_coverage_chunk_missing")
+        if item.get("status") == "returned" and not returned_ids:
+            raise ProjectionV3Error("projection_unit_coverage_silent_drop")
+        if item.get("status") == "excluded_with_reason" and not str(item.get("reason") or ""):
+            raise ProjectionV3Error("projection_unit_coverage_reason_missing")
+    if document_ir is not None and str(document_ir.get("ir_hash") or "") != str(projection["document_ir_hash"]):
+        raise ProjectionV3Error("projection_document_ir_hash_mismatch")
+    if structure_annotation is not None:
+        if str(structure_annotation.get("annotation_id") or "") != str(projection["structure_annotation_id"]):
+            raise ProjectionV3Error("projection_annotation_id_mismatch")
+        if str(structure_annotation.get("annotation_hash") or "") != str(projection["annotation_hash"]):
+            raise ProjectionV3Error("projection_annotation_hash_mismatch")
+    return projection
+
+
+def retrieval_payload_v3(
+    chunk: dict[str, Any],
+    *,
+    projection_write_token: str,
+    is_searchable: bool,
+) -> dict[str, Any]:
+    """Shape a v3 child for PG/Qdrant; parent rows are never emitted here."""
+    return {
+        "chunk_id": chunk["chunk_id"],
+        "retrieval_tier": chunk["retrieval_tier"],
+        "source_scope": "kb",
+        "run_id": chunk["parse_run_id"],
+        "parse_run_id": chunk["parse_run_id"],
+        "projection_id": chunk["projection_id"],
+        "structure_annotation_id": chunk["structure_annotation_id"],
+        "doc_id": chunk["doc_id"],
+        "doc_title": chunk.get("doc_title"),
+        "doc_version": chunk.get("doc_version"),
+        "page_no": chunk.get("page_no"),
+        "paragraph_id": chunk.get("paragraph_id"),
+        "source_unit_id": chunk.get("source_unit_id"),
+        "semantic_parent_id": chunk.get("semantic_parent_id"),
+        "child_order_in_parent": chunk.get("child_order_in_parent"),
+        "evidence_text": chunk["evidence_text"],
+        "search_text": chunk["search_text"],
+        "lexical_text": chunk["lexical_text"],
+        "evidence_text_hash": chunk["evidence_text_hash"],
+        "search_text_hash": chunk["search_text_hash"],
+        "text": chunk["evidence_text"],
+        "text_hash": chunk["evidence_text_hash"],
+        "source_ref": chunk.get("source_ref") or {},
+        "projection_write_token": projection_write_token,
+        "visibility_scope": chunk.get("visibility_scope") or "user",
+        "owner_user_id": chunk.get("owner_user_id"),
+        "file_id": chunk.get("file_id"),
+        "folder_id": chunk.get("folder_id"),
+        "lifecycle_status": "staged",
         "is_searchable": bool(is_searchable),
     }

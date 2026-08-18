@@ -24,7 +24,7 @@ import { LibraryManagementMenu } from "./LibraryManagementMenu";
 import type { LibraryDocumentProjection, LibraryFile, LibraryFileCategory } from "@/lib/api";
 import {
   ApiRequestError,
-  createCurrentDocumentChatSession,
+  createLibraryDocumentChatSession,
   getFeatureFlags,
   getLibraryFile,
   getUserId,
@@ -330,13 +330,21 @@ export default function LibraryPage() {
 
   /** 问答: the existing single-document chat session, opened in place. */
   const handleAskDocument = useCallback(
-    async (documentId: string) => {
+    async (fileId: string) => {
       setOpeningChat(true);
       try {
-        const session = await createCurrentDocumentChatSession(documentId);
+        const session = await createLibraryDocumentChatSession(fileId);
         router.push(`/chat/${session.session_id}`);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "打开原文问答失败。");
+        const status = error instanceof ApiRequestError ? error.status : 0;
+        const message = status === 403
+          ? "文档权限或状态已经变化，请重新从资料库打开。"
+          : status === 404
+            ? "文件已不存在或已移出当前资料库，请刷新后重试。"
+            : status === 409
+              ? "文档状态刚刚发生变化，请刷新后重试。"
+              : "暂时无法打开原文问答，请稍后再试。";
+        toast.error(message);
       } finally {
         setOpeningChat(false);
       }

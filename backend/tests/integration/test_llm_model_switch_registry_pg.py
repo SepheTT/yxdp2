@@ -271,8 +271,8 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(deepseek["status"], "archived")
 
-    def test_v2_route_provisioning_is_single_route_and_idempotent(self) -> None:
-        from app.services.llm_registry_service import ensure_default_agent_kb_v2_task_route
+    def test_document_answer_route_provisioning_is_single_route_and_idempotent(self) -> None:
+        from app.services.llm_registry_service import ensure_document_rag_answer_task_route
 
         before_routes = [
             dict(row)
@@ -293,7 +293,7 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
             "SELECT version FROM llm_config_version WHERE singleton = true"
         ).fetchone()["version"]
 
-        first = ensure_default_agent_kb_v2_task_route(self.conn)
+        first = ensure_document_rag_answer_task_route(self.conn)
         first_version = self.conn.execute(
             "SELECT version FROM llm_config_version WHERE singleton = true"
         ).fetchone()["version"]
@@ -302,11 +302,11 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
                 """
                 SELECT task_name, capability, model_id, description, is_bootstrap
                 FROM llm_task_routing
-                WHERE task_name = 'document_rag_answerability_v2'
+                WHERE task_name = 'document_rag_answerability'
                 """
             ).fetchone()
         )
-        second = ensure_default_agent_kb_v2_task_route(self.conn)
+        second = ensure_document_rag_answer_task_route(self.conn)
         second_version = self.conn.execute(
             "SELECT version FROM llm_config_version WHERE singleton = true"
         ).fetchone()["version"]
@@ -317,7 +317,7 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
                 """
                 SELECT task_name, capability, model_id, description, is_bootstrap
                 FROM llm_task_routing
-                WHERE task_name <> 'document_rag_answerability_v2'
+                WHERE task_name <> 'document_rag_answerability'
                 ORDER BY task_name
                 """
             ).fetchall()
@@ -328,17 +328,14 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
             ).fetchone()
         )
         route_count = self.conn.execute("SELECT count(*) AS c FROM llm_task_routing").fetchone()["c"]
-        legacy_count = self.conn.execute(
-            "SELECT count(*) AS c FROM llm_task_routing WHERE task_name = 'document_rag_answerability'"
-        ).fetchone()["c"]
 
         self.assertEqual(len(before_routes), 10)
         self.assertEqual(route_count, 11)
         self.assertEqual(first_route, {
-            "task_name": "document_rag_answerability_v2",
+            "task_name": "document_rag_answerability",
             "capability": "chat",
             "model_id": "model-qwen",
-            "description": "Default Agent KB answerability v2",
+            "description": "Ordinary document-grounded answer generation",
             "is_bootstrap": False,
         })
         self.assertTrue(first["changed"])
@@ -348,7 +345,6 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
         self.assertEqual(before_routes, after_routes)
         self.assertEqual(before_default, after_default)
         self.assertEqual(before_default["model_name"], "deepseek-v4-flash")
-        self.assertEqual(legacy_count, 0)
 
     def test_visual_route_upgrades_qwen_capability_and_is_idempotent(self) -> None:
         from app.services.llm_registry_service import ensure_document_visual_structure_task_route
@@ -454,8 +450,8 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
         self.assertEqual(after_version, before_version)
         self.assertEqual(qwen_capabilities, ["chat", "reasoning"])
 
-    def test_v2_route_migrates_only_legacy_minimax_route_and_is_idempotent(self) -> None:
-        from app.services.llm_registry_service import ensure_default_agent_kb_v2_task_route
+    def test_document_answer_route_preserves_existing_enabled_chat_model(self) -> None:
+        from app.services.llm_registry_service import ensure_document_rag_answer_task_route
 
         self.conn.execute(
             """
@@ -463,84 +459,8 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
                 task_name, capability, model_id, description, is_bootstrap
             )
             VALUES (
-                'document_rag_answerability_v2', 'chat', 'model-m2',
-                'Default Agent KB answerability v2', false
-            )
-            """
-        )
-        self.conn.commit()
-        before_routes = [
-            dict(row)
-            for row in self.conn.execute(
-                """
-                SELECT task_name, capability, model_id, description, is_bootstrap
-                FROM llm_task_routing
-                WHERE task_name <> 'document_rag_answerability_v2'
-                ORDER BY task_name
-                """
-            ).fetchall()
-        ]
-        before_default = dict(
-            self.conn.execute(
-                "SELECT model_id, model_name FROM llm_model_registry WHERE is_default_chat = true"
-            ).fetchone()
-        )
-        before_version = self.conn.execute(
-            "SELECT version FROM llm_config_version WHERE singleton = true"
-        ).fetchone()["version"]
-
-        first = ensure_default_agent_kb_v2_task_route(self.conn)
-        first_version = self.conn.execute(
-            "SELECT version FROM llm_config_version WHERE singleton = true"
-        ).fetchone()["version"]
-        second = ensure_default_agent_kb_v2_task_route(self.conn)
-        second_version = self.conn.execute(
-            "SELECT version FROM llm_config_version WHERE singleton = true"
-        ).fetchone()["version"]
-
-        after_routes = [
-            dict(row)
-            for row in self.conn.execute(
-                """
-                SELECT task_name, capability, model_id, description, is_bootstrap
-                FROM llm_task_routing
-                WHERE task_name <> 'document_rag_answerability_v2'
-                ORDER BY task_name
-                """
-            ).fetchall()
-        ]
-        after_default = dict(
-            self.conn.execute(
-                "SELECT model_id, model_name FROM llm_model_registry WHERE is_default_chat = true"
-            ).fetchone()
-        )
-
-        self.assertEqual(
-            self._model_for_task("document_rag_answerability_v2")["model_id"],
-            "model-qwen",
-        )
-        self.assertTrue(first["changed"])
-        self.assertFalse(second["changed"])
-        self.assertEqual(first_version, before_version + 1)
-        self.assertEqual(second_version, first_version)
-        self.assertEqual(before_routes, after_routes)
-        self.assertEqual(before_default, after_default)
-        self.assertEqual(
-            self.conn.execute("SELECT count(*) AS c FROM llm_task_routing").fetchone()["c"],
-            11,
-        )
-
-    def test_v2_route_migrates_previous_deepseek_target(self) -> None:
-        from app.services.llm_registry_service import ensure_default_agent_kb_v2_task_route
-
-        self.conn.execute(
-            """
-            INSERT INTO llm_task_routing (
-                task_name, capability, model_id, description, is_bootstrap
-            )
-            VALUES (
-                'document_rag_answerability_v2', 'chat', 'model-deepseek',
-                'Default Agent KB answerability v2', false
+                'document_rag_answerability', 'chat', 'model-deepseek',
+                'Ordinary document-grounded answer generation', false
             )
             """
         )
@@ -549,22 +469,22 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
             "SELECT version FROM llm_config_version WHERE singleton = true"
         ).fetchone()["version"]
 
-        result = ensure_default_agent_kb_v2_task_route(self.conn)
+        result = ensure_document_rag_answer_task_route(self.conn)
 
-        self.assertTrue(result["changed"])
+        self.assertFalse(result["changed"])
         self.assertEqual(
-            self._model_for_task("document_rag_answerability_v2")["model_id"],
-            "model-qwen",
+            self._model_for_task("document_rag_answerability")["model_id"],
+            "model-deepseek",
         )
         self.assertEqual(
             self.conn.execute(
                 "SELECT version FROM llm_config_version WHERE singleton = true"
             ).fetchone()["version"],
-            before_version + 1,
+            before_version,
         )
 
-    def test_v2_route_conflict_fails_closed_without_overwrite(self) -> None:
-        from app.services.llm_registry_service import ensure_default_agent_kb_v2_task_route
+    def test_document_answer_route_preserves_manual_operator_selection(self) -> None:
+        from app.services.llm_registry_service import ensure_document_rag_answer_task_route
 
         self.conn.execute(
             """
@@ -572,32 +492,33 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
                 task_name, capability, model_id, description, is_bootstrap
             )
             VALUES (
-                'document_rag_answerability_v2', 'chat', 'model-custom', 'manual route', false
+                'document_rag_answerability', 'chat', 'model-custom', 'manual route', false
             )
             """
         )
         self.conn.commit()
 
-        with self.assertRaisesRegex(RuntimeError, "default_agent_kb_v2_route_conflict"):
-            ensure_default_agent_kb_v2_task_route(self.conn)
+        result = ensure_document_rag_answer_task_route(self.conn)
 
+        self.assertFalse(result["changed"])
         self.assertEqual(
-            self._model_for_task("document_rag_answerability_v2")["model_id"],
+            self._model_for_task("document_rag_answerability")["model_id"],
             "model-custom",
         )
 
-    def test_v2_route_missing_enabled_target_fails_closed(self) -> None:
-        from app.services.llm_registry_service import ensure_default_agent_kb_v2_task_route
+    def test_document_answer_route_missing_bootstrap_target_uses_runtime_fallback(self) -> None:
+        from app.services.llm_registry_service import ensure_document_rag_answer_task_route
 
         self.conn.execute("UPDATE llm_model_registry SET status = 'disabled' WHERE model_id = 'model-qwen'")
         self.conn.commit()
 
-        with self.assertRaisesRegex(RuntimeError, "default_agent_kb_v2_model_unavailable"):
-            ensure_default_agent_kb_v2_task_route(self.conn)
+        result = ensure_document_rag_answer_task_route(self.conn)
 
+        self.assertFalse(result["changed"])
+        self.assertIsNone(result["model_id"])
         self.assertEqual(
             self.conn.execute(
-                "SELECT count(*) AS c FROM llm_task_routing WHERE task_name = 'document_rag_answerability_v2'"
+                "SELECT count(*) AS c FROM llm_task_routing WHERE task_name = 'document_rag_answerability'"
             ).fetchone()["c"],
             0,
         )
@@ -673,33 +594,6 @@ class LlmModelSwitchRegistryPgTests(unittest.TestCase):
             self.conn.execute("SELECT version FROM llm_config_version WHERE singleton = true").fetchone()["version"],
             before_version + 1,
         )
-
-    def test_batch_rejects_unsafe_document_rag_v2_model_without_partial_write(self) -> None:
-        from app.services.llm_registry_service import set_task_routes
-
-        before_version = self.conn.execute(
-            "SELECT version FROM llm_config_version WHERE singleton = true"
-        ).fetchone()["version"]
-        before_model = self._model_for_task("generate_report")["model_id"]
-        with self.assertRaisesRegex(ValueError, "default_agent_kb_v2_model_required"):
-            set_task_routes(
-                self.conn,
-                [
-                    {"task_name": "generate_report", "model_id": "model-custom", "capability": "chat"},
-                    {
-                        "task_name": "document_rag_answerability_v2",
-                        "model_id": "model-custom",
-                        "capability": "chat",
-                    },
-                ],
-            )
-
-        self.assertEqual(self._model_for_task("generate_report")["model_id"], before_model)
-        self.assertEqual(
-            self.conn.execute("SELECT version FROM llm_config_version WHERE singleton = true").fetchone()["version"],
-            before_version,
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

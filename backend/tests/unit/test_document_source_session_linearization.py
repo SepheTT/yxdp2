@@ -324,5 +324,255 @@ class DocumentSourceSessionLinearizationTest(unittest.TestCase):
         self.assertEqual(self.old_run_id, historical["source_run_id"])
 
 
+class LibraryDocumentPinnedContextPostgresTest(unittest.TestCase):
+    """The library-owned context contract must execute fail-closed in PostgreSQL."""
+
+    def setUp(self) -> None:
+        self.conn_ctx = get_conn()
+        self.conn = self.conn_ctx.__enter__()
+        self.token = uuid.uuid4().hex
+        self.file_id = f"library-file-{self.token}"
+        self.doc_id = f"library-doc-{self.token}"
+        self.parse_id = f"library-parse-{self.token}"
+        self.projection_id = f"library-projection-{self.token}"
+        self.annotation_id = f"library-annotation-{self.token}"
+        self.file_hash = f"sha256:library-{self.token}"
+        self._insert_file(self.file_id, self.file_hash)
+        self._insert_document()
+        self._insert_parse_annotation_projection(
+            parse_id=self.parse_id,
+            annotation_id=self.annotation_id,
+            projection_id=self.projection_id,
+            projection_status="active",
+        )
+        execute(
+            self.conn,
+            """UPDATE kb_documents
+                  SET active_parse_run_id=%s,
+                      active_retrieval_projection_id=%s,
+                      active_projection_hash=%s
+                WHERE doc_id=%s""",
+            (
+                self.parse_id,
+                self.projection_id,
+                f"sha256:projection-{self.projection_id}",
+                self.doc_id,
+            ),
+        )
+        indexed = upsert_retrieval_chunks(
+            [
+                {
+                    "chunk_id": f"library-chunk-{self.token}",
+                    "source_scope": "kb",
+                    "run_id": self.parse_id,
+                    "doc_id": self.doc_id,
+                    "doc_title": "Library contract",
+                    "page_no": 1,
+                    "paragraph_id": f"paragraph-{self.token}",
+                    "text": "exact canonical evidence",
+                    "visibility_scope": "user",
+                    "owner_user_id": "linearization-test",
+                    "file_id": self.file_id,
+                    "lifecycle_status": "active",
+                    "is_searchable": True,
+                    "projection_id": self.projection_id,
+                    "structure_annotation_id": self.annotation_id,
+                    "retrieval_tier": "canonical",
+                }
+            ],
+            conn=self.conn,
+            raise_on_error=True,
+        )
+        self.assertEqual(1, indexed)
+        self.context = {
+            "context_type": "document_source_qa",
+            "source_owner_type": "library_document",
+            "library_file_id": self.file_id,
+            "document_id": self.doc_id,
+            "source_document_id": self.doc_id,
+            "parse_run_id": self.parse_id,
+            "retrieval_projection_id": self.projection_id,
+            "document_ir_hash": f"sha256:ir-{self.parse_id}",
+            "source_file_id": self.file_id,
+            "source_file_sha256": self.file_hash,
+        }
+
+    def tearDown(self) -> None:
+        self.conn.rollback()
+        self.conn_ctx.__exit__(None, None, None)
+
+    def _insert_file(self, file_id: str, file_hash: str) -> None:
+        execute(
+            self.conn,
+            """INSERT INTO files(
+                 file_id,original_name,stored_path,storage_backend,storage_key,storage_status,
+                 file_sha256,file_size_bytes,uploaded_by,created_at,visibility_scope,
+                 owner_user_id,source_channel,lifecycle_status)
+               VALUES(%s,'library-contract.pdf',%s,'local',%s,'available',%s,10,
+                 'linearization-test',%s,'user','linearization-test','library_upload','active')""",
+            (
+                file_id,
+                f"/tmp/{file_id}.pdf",
+                f"tests/{file_id}.pdf",
+                file_hash,
+                utc_now_iso(),
+            ),
+        )
+
+    def _insert_document(self) -> None:
+        execute(
+            self.conn,
+            """INSERT INTO kb_documents(
+                 doc_id,doc_title,doc_type,source_file_id,upload_status,parse_status,
+                 index_status,created_at,visibility_scope,owner_user_id,source_channel,
+                 is_searchable,availability_state,retrieval_tier)
+               VALUES(%s,'Library contract','guideline',%s,'success','success','success',%s,
+                 'user','linearization-test','library_upload',true,'ready','canonical')""",
+            (self.doc_id, self.file_id, utc_now_iso()),
+        )
+
+    def _insert_parse_annotation_projection(
+        self,
+        *,
+        parse_id: str,
+        annotation_id: str,
+        projection_id: str,
+        projection_status: str,
+    ) -> None:
+        now = utc_now_iso()
+        execute(
+            self.conn,
+            """INSERT INTO document_parse_runs(
+                 parse_run_id,source_document_id,source_file_id,source_file_sha256,
+                 parse_strategy,parser_backend,parse_plan_hash,parse_status,document_ir_hash,
+                 artifact_paths_json,created_by,created_at,updated_at)
+               VALUES(%s,%s,%s,%s,'fast','pymupdf',%s,'success',%s,'{}',
+                 'linearization-test',%s,%s)""",
+            (
+                parse_id,
+                self.doc_id,
+                self.file_id,
+                self.file_hash,
+                f"sha256:plan-{parse_id}",
+                f"sha256:ir-{parse_id}",
+                now,
+                now,
+            ),
+        )
+        execute(
+            self.conn,
+            """INSERT INTO document_structure_annotations(
+                 annotation_id,source_document_id,parse_run_id,document_ir_hash,
+                 schema_version,ruleset_version,annotation_identity_hash,annotation_hash,
+                 status,artifact_path,created_at,updated_at,verified_at)
+               VALUES(%s,%s,%s,%s,'document_structure_annotation/v1','test-rules/v1',
+                 %s,%s,'verified',%s,%s,%s,%s)""",
+            (
+                annotation_id,
+                self.doc_id,
+                parse_id,
+                f"sha256:ir-{parse_id}",
+                f"sha256:annotation-identity-{annotation_id}",
+                f"sha256:annotation-{annotation_id}",
+                f"/tmp/{annotation_id}.json",
+                now,
+                now,
+                now,
+            ),
+        )
+        execute(
+            self.conn,
+            """INSERT INTO document_retrieval_projections(
+                 projection_id,source_document_id,parse_run_id,structure_annotation_id,
+                 schema_version,projection_identity_hash,projection_hash,status,write_token,
+                 chunk_count,parent_count,artifact_path,created_at,updated_at,verified_at,
+                 activated_at)
+               VALUES(%s,%s,%s,%s,'document_retrieval_projection/v3',%s,%s,%s,%s,
+                 1,0,%s,%s,%s,%s,%s)""",
+            (
+                projection_id,
+                self.doc_id,
+                parse_id,
+                annotation_id,
+                f"sha256:projection-identity-{projection_id}",
+                f"sha256:projection-{projection_id}",
+                projection_status,
+                f"write-{projection_id}",
+                f"/tmp/{projection_id}.json",
+                now,
+                now,
+                now,
+                now if projection_status == "active" else None,
+            ),
+        )
+
+    def _assert_context_mismatch_after(self, sql: str, params: tuple[Any, ...]) -> None:
+        execute(self.conn, "SAVEPOINT library_context_drift")
+        try:
+            execute(self.conn, sql, params)
+            with self.assertRaisesRegex(ValueError, "document_source_context_mismatch"):
+                validate_pinned_source_context(self.conn, self.context)
+        finally:
+            execute(self.conn, "ROLLBACK TO SAVEPOINT library_context_drift")
+            execute(self.conn, "RELEASE SAVEPOINT library_context_drift")
+
+    def test_library_context_rejects_all_active_identity_drift_in_postgres(self) -> None:
+        resolved = validate_pinned_source_context(self.conn, self.context)
+        self.assertEqual(self.projection_id, resolved["retrieval_projection_id"])
+
+        self._assert_context_mismatch_after(
+            "UPDATE files SET file_sha256=%s WHERE file_id=%s",
+            (f"sha256:drift-{self.token}", self.file_id),
+        )
+        self._assert_context_mismatch_after(
+            "UPDATE document_retrieval_projections SET status='superseded' WHERE projection_id=%s",
+            (self.projection_id,),
+        )
+        self._assert_context_mismatch_after(
+            "UPDATE files SET lifecycle_status='archived' WHERE file_id=%s",
+            (self.file_id,),
+        )
+
+        new_parse = f"library-parse-new-{self.token}"
+        new_annotation = f"library-annotation-new-{self.token}"
+        new_projection = f"library-projection-new-{self.token}"
+        self._insert_parse_annotation_projection(
+            parse_id=new_parse,
+            annotation_id=new_annotation,
+            projection_id=new_projection,
+            projection_status="verified",
+        )
+        execute(self.conn, "SAVEPOINT library_context_drift")
+        try:
+            execute(
+                self.conn,
+                "UPDATE document_retrieval_projections SET status='superseded' WHERE projection_id=%s",
+                (self.projection_id,),
+            )
+            execute(
+                self.conn,
+                "UPDATE document_retrieval_projections SET status='active',activated_at=%s WHERE projection_id=%s",
+                (utc_now_iso(), new_projection),
+            )
+            execute(
+                self.conn,
+                """UPDATE kb_documents
+                      SET active_parse_run_id=%s,active_retrieval_projection_id=%s,
+                          active_projection_hash=%s
+                    WHERE doc_id=%s""",
+                (
+                    new_parse,
+                    new_projection,
+                    f"sha256:projection-{new_projection}",
+                    self.doc_id,
+                ),
+            )
+            with self.assertRaisesRegex(ValueError, "document_source_context_mismatch"):
+                validate_pinned_source_context(self.conn, self.context)
+        finally:
+            execute(self.conn, "ROLLBACK TO SAVEPOINT library_context_drift")
+            execute(self.conn, "RELEASE SAVEPOINT library_context_drift")
+
+
 if __name__ == "__main__":
     unittest.main()

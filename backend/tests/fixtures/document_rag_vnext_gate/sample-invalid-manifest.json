@@ -1,0 +1,50 @@
+{
+  "schema_version": "document_rag_vnext_gate_manifest/v1",
+  "manifest_kind": "sample_invalid",
+  "manifest_id": "sample-invalid-do-not-use",
+  "test_only_synthetic": true,
+  "fixture_note": "Intentionally invalid. This is not human-reviewed gold and must never pass a release gate.",
+  "frozen_config": {
+    "config": {},
+    "digest": "sha256:intentionally-invalid"
+  },
+  "frozen_environment": {
+    "environment": {},
+    "digest": "sha256:intentionally-invalid"
+  },
+  "queries": [
+    {
+      "query_id": "invalid-001",
+      "query_text": "重复问题",
+      "primary_stratum": "ordinary",
+      "tags": [
+        "ordinary",
+        "lexical-hard",
+        "cross-paragraph",
+        "section-list",
+        "table",
+        "flow",
+        "negative-unresolved"
+      ],
+      "evaluation_mode": "point"
+    },
+    {
+      "query_id": "invalid-002",
+      "query_text": "  重复问题  ",
+      "primary_stratum": "ordinary",
+      "tags": [
+        "lexical-hard",
+        "table"
+      ],
+      "evaluation_mode": "point"
+    }
+  ],
+  "human_verification_receipt": {
+    "schema_version": "document_rag_vnext_human_verified_receipt/v1",
+    "status": "not_verified",
+    "verified_by": "synthetic",
+    "verification_method": "generated_fixture",
+    "reviewed_query_count": 0,
+    "manifest_hash": "sha256:intentionally-invalid"
+  }
+}

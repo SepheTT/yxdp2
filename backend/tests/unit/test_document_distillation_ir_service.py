@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import tempfile
 import unittest
 from copy import deepcopy
+from pathlib import Path
 from types import SimpleNamespace
 
 from app.services import document_distillation_ir_service as ir_service
@@ -48,6 +52,418 @@ def _parsed(structured: dict) -> SimpleNamespace:
 
 
 class DocumentDistillationIrServiceTests(unittest.TestCase):
+    def test_source_heading_label_records_proof_kind(self):
+        self.assertEqual(
+            mineru_ir._source_heading_label_fact(
+                "1.2.1\u2003儿童患者质子泵抑制剂的应用\u2003儿童处于生长发育阶段"
+            ),
+            ("1.2.1 儿童患者质子泵抑制剂的应用", "em_separator"),
+        )
+        self.assertEqual(
+            mineru_ir._source_heading_label_fact(
+                "5.7 共识意见：LPRD 和\nGERD 是两种独立的疾病"
+            ),
+            ("5.7 共识意见：LPRD 和", "first_visual_line"),
+        )
+
+    def test_page_order_normalizes_table_page_map_for_deterministic_json(self):
+        table = {
+            "table_id": "table-1",
+            "page_no": 2,
+            "bbox": [10, 100, 490, 300],
+            "page_order_index_by_page": {2: 7},
+        }
+        mineru_ir.assign_page_order_indices(
+            blocks=[], tables=[table], source_path=None
+        )
+        self.assertEqual(["2"], list(table["page_order_index_by_page"]))
+        json.dumps(table, ensure_ascii=False, sort_keys=True)
+
+    def test_pdf_bbox_alignment_rejects_non_monotonic_cross_column_and_accepts_single_column(self):
+        import fitz
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pdf_path = Path(tmpdir) / "two-column.pdf"
+            document = fitz.open()
+            page = document.new_page(width=600, height=800)
+            page.insert_text((60, 100), "5.7 Consensus independent conditions")
+            page.insert_text((330, 100), "6 Treatment right column")
+            page.insert_text((60, 220), "Validated single column body")
+            page2 = document.new_page(width=600, height=800)
+            page2.insert_text((60, 100), "next page continuation tail")
+            document.save(pdf_path)
+            document.close()
+            file_sha = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+            structured = {
+                "schema_version": "mineru_structured_content/v1",
+                "pages": [
+                    {
+                        "page_idx": 0,
+                        "items": [
+                            {
+                                "item_id": "left-polluted",
+                                "page_idx": 0,
+                                "order_index": 1,
+                                "type": "paragraph",
+                                "bbox": [80, 90, 480, 150],
+                                "content": {
+                                    "text": (
+                                        "5.7 Consensus independent conditions "
+                                        "next page continuation tail "
+                                        "6 Treatment right column"
+                                    )
+                                },
+                            },
+                            {
+                                "item_id": "single-valid",
+                                "page_idx": 0,
+                                "order_index": 2,
+                                "type": "paragraph",
+                                "bbox": [80, 235, 480, 275],
+                                "content": {
+                                    "text": "Validated single column body"
+                                },
+                            },
+                        ],
+                    },
+                    {"page_idx": 1, "items": []},
+                ],
+                "tables": [],
+            }
+            ir = ir_service.build_document_ir(
+                manifest={**_manifest(), "source_file_sha256": file_sha},
+                source_packet={"blocks": []},
+                parsed=_parsed(structured),
+                source_path=pdf_path,
+            )
+
+        polluted_fragments = [
+            block for block in ir["blocks"] if block["source_item_id"] == "left-polluted"
+        ]
+        blocks = {block["source_item_id"]: block for block in ir["blocks"]}
+        valid = blocks["single-valid"]
+        self.assertEqual(len(polluted_fragments), 2)
+        salvage, remainder = polluted_fragments
+        self.assertEqual(salvage["source_boundary_status"], "verified")
+        self.assertEqual(salvage["source_fragment_coverage_status"], "partial")
+        self.assertEqual(salvage["text"], "5.7 Consensus independent conditions")
+        self.assertEqual(remainder["source_boundary_status"], "unresolved")
+        self.assertEqual(remainder["block_kind"], "source_remainder")
+        self.assertEqual(remainder["source_fragment_coverage_status"], "discarded")
+        self.assertEqual(
+            remainder["source_boundary_reason"],
+            "source_fragment_partial_remainder",
+        )
+        self.assertEqual(valid["source_boundary_status"], "verified")
+        self.assertEqual(valid["source_boundary_receipt"]["page_no"], 1)
+        self.assertEqual(
+            valid["source_boundary_receipt"]["source_file_sha256"],
+            file_sha,
+        )
+
+    def test_pdf_fragment_repair_splits_monotonic_columns_and_next_page(self):
+        import fitz
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pdf_path = Path(tmpdir) / "two-column-continuation.pdf"
+            document = fitz.open()
+            page = document.new_page(width=600, height=800)
+            left_lines = [
+                "1.2.1 Left column heading",
+                "left column body line two",
+                "left column body line three",
+            ]
+            right_lines = [
+                "right column continuation one",
+                "right column continuation two",
+                "right column continuation three",
+            ]
+            for index, text in enumerate(left_lines):
+                page.insert_text((60, 100 + index * 20), text)
+            for index, text in enumerate(right_lines):
+                page.insert_text((330, 100 + index * 20), text)
+            page2 = document.new_page(width=600, height=800)
+            page2.insert_text((60, 100), "next page continuation tail")
+            document.save(pdf_path)
+            document.close()
+            file_sha = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+            parser_text = " ".join(
+                [*left_lines, *right_lines, "next page continuation tail"]
+            )
+            structured = {
+                "schema_version": "mineru_structured_content/v1",
+                "pages": [
+                    {
+                        "page_idx": 0,
+                        "items": [
+                            {
+                                "item_id": "repairable",
+                                "page_idx": 0,
+                                "order_index": 1,
+                                "type": "paragraph",
+                                "bbox": [80, 90, 480, 150],
+                                "content": {"text": parser_text},
+                            }
+                        ],
+                    },
+                    {"page_idx": 1, "items": []},
+                ],
+                "tables": [],
+            }
+            ir = ir_service.build_document_ir(
+                manifest={**_manifest(), "source_file_sha256": file_sha},
+                source_packet={"blocks": []},
+                parsed=_parsed(structured),
+                source_path=pdf_path,
+            )
+
+        fragments = [
+            block for block in ir["blocks"] if block["source_item_id"] == "repairable"
+        ]
+        self.assertEqual(len(fragments), 3)
+        self.assertEqual([block["page_no"] for block in fragments], [1, 1, 2])
+        self.assertTrue(
+            all(block["source_boundary_status"] == "verified" for block in fragments)
+        )
+        self.assertEqual(
+            [block["source_fragment_index"] for block in fragments],
+            [1, 2, 3],
+        )
+        self.assertEqual(
+            [
+                block["source_boundary_receipt"]["fragment_count"]
+                for block in fragments
+            ],
+            [3, 3, 3],
+        )
+        self.assertEqual(
+            "".join(mineru_ir._alignment_text_key(block["text"]) for block in fragments),
+            mineru_ir._alignment_text_key(parser_text),
+        )
+        self.assertEqual(
+            len({block["page_order_index"] for block in fragments if block["page_no"] == 1}),
+            2,
+        )
+        self.assertEqual(ir["source_alignment_contract_version"], "pdf_bbox_text_alignment/v3")
+        self.assertEqual(ir["source_fragment_repair_version"], "source_fragment_repair/v2")
+        self.assertEqual(ir["page_order_contract_version"], "pdf_reading_regions/v6")
+
+    def test_page_order_uses_verified_unit_bbox_gutter_when_native_blocks_are_sparse(self):
+        blocks = []
+        for index, (side, top) in enumerate(
+            [
+                ("left", 100),
+                ("right", 100),
+                ("left", 200),
+                ("right", 200),
+                ("left", 300),
+                ("right", 300),
+            ],
+            start=1,
+        ):
+            blocks.append(
+                {
+                    "block_id": f"{side}-{index}",
+                    "page_no": 1,
+                    "order_index": index,
+                    "bbox": (
+                        [100, top, 450, top + 50]
+                        if side == "left"
+                        else [550, top, 900, top + 50]
+                    ),
+                    "role_hint": "body",
+                }
+            )
+        mineru_ir.assign_page_order_indices(
+            blocks=blocks,
+            tables=[],
+            source_path=None,
+        )
+        ordered = [
+            block["block_id"]
+            for block in sorted(blocks, key=lambda value: value["page_order_index"])
+        ]
+        self.assertTrue(all(value.startswith("left-") for value in ordered[:3]))
+        self.assertTrue(all(value.startswith("right-") for value in ordered[3:]))
+        self.assertEqual(
+            [block["region_ordinal"] for block in sorted(blocks, key=lambda value: value["page_order_index"])],
+            [0, 0, 0, 1, 1, 1],
+        )
+
+    def test_page_order_interleaves_full_width_bands_between_column_regions(self):
+        blocks = [
+            {"block_id": "left-top", "page_no": 1, "order_index": 1, "bbox": [100, 100, 450, 180], "role_hint": "body"},
+            {"block_id": "right-top", "page_no": 1, "order_index": 2, "bbox": [550, 100, 900, 180], "role_hint": "body"},
+            {"block_id": "banner", "page_no": 1, "order_index": 3, "bbox": [250, 240, 750, 280], "role_hint": "heading"},
+            {"block_id": "left-bottom", "page_no": 1, "order_index": 4, "bbox": [100, 320, 450, 380], "role_hint": "body"},
+            {"block_id": "right-bottom", "page_no": 1, "order_index": 5, "bbox": [550, 320, 900, 380], "role_hint": "body"},
+        ]
+        mineru_ir.assign_page_order_indices(
+            blocks=blocks,
+            tables=[],
+            source_path=None,
+        )
+        ordered = [
+            block["block_id"]
+            for block in sorted(blocks, key=lambda value: value["page_order_index"])
+        ]
+        self.assertEqual(
+            ordered,
+            ["left-top", "right-top", "banner", "left-bottom", "right-bottom"],
+        )
+
+    def test_verified_column_assignment_is_not_reclassified_as_spanner(self):
+        blocks = [
+            {"block_id": "left-root", "page_no": 1, "order_index": 1, "bbox": [208, 784, 433, 800], "role_hint": "heading", "region_ordinal": 0},
+            {"block_id": "right-heading", "page_no": 1, "order_index": 2, "bbox": [554, 120, 764, 136], "role_hint": "heading", "region_ordinal": 1},
+            {"block_id": "left-body", "page_no": 1, "order_index": 3, "bbox": [206, 806, 539, 930], "role_hint": "body", "region_ordinal": 0},
+            {"block_id": "right-body", "page_no": 1, "order_index": 4, "bbox": [552, 142, 885, 350], "role_hint": "body", "region_ordinal": 1},
+        ]
+        mineru_ir.assign_page_order_indices(
+            blocks=blocks,
+            tables=[],
+            source_path=None,
+        )
+        ordered = [
+            block["block_id"]
+            for block in sorted(blocks, key=lambda value: value["page_order_index"])
+        ]
+        self.assertEqual(
+            ordered,
+            ["left-root", "left-body", "right-heading", "right-body"],
+        )
+
+    def test_small_gutter_protrusion_does_not_split_column_reading_order(self):
+        blocks = [
+            {"block_id": "left-lead", "page_no": 1, "order_index": 1, "bbox": [206, 120, 539, 650], "role_hint": "body"},
+            {"block_id": "left-root", "page_no": 1, "order_index": 2, "bbox": [208, 784, 433, 800], "role_hint": "heading", "region_ordinal": 0},
+            {"block_id": "right-child", "page_no": 1, "order_index": 3, "bbox": [554, 120, 764, 136], "role_hint": "heading", "region_ordinal": 1},
+        ]
+        with unittest.mock.patch.object(mineru_ir, "_pdf_text_geometry", return_value={}), unittest.mock.patch.object(
+            mineru_ir, "_unit_bbox_gutter", return_value=533.0
+        ):
+            mineru_ir.assign_page_order_indices(
+                blocks=blocks,
+                tables=[],
+                source_path=None,
+            )
+        ordered = [
+            block["block_id"]
+            for block in sorted(blocks, key=lambda value: value["page_order_index"])
+        ]
+        self.assertEqual(ordered, ["left-lead", "left-root", "right-child"])
+
+    def test_unassigned_column_boxes_near_gutter_use_their_centres(self):
+        blocks = [
+            {"block_id": "left-continuation", "page_no": 1, "order_index": 1, "bbox": [109, 122, 451, 391], "role_hint": "body"},
+            {"block_id": "left-heading", "page_no": 1, "order_index": 2, "bbox": [147, 397, 376, 413], "role_hint": "heading", "region_ordinal": 0},
+            {"block_id": "right-continuation", "page_no": 1, "order_index": 3, "bbox": [457, 120, 789, 201], "role_hint": "body"},
+            {"block_id": "right-heading", "page_no": 1, "order_index": 4, "bbox": [457, 462, 779, 479], "role_hint": "heading"},
+            {"block_id": "full-width-figure", "page_no": 1, "order_index": 5, "bbox": [117, 697, 905, 888], "role_hint": "body"},
+        ]
+        with unittest.mock.patch.object(mineru_ir, "_pdf_text_geometry", return_value={}), unittest.mock.patch.object(
+            mineru_ir, "_unit_bbox_gutter", return_value=470.0
+        ):
+            mineru_ir.assign_page_order_indices(
+                blocks=blocks,
+                tables=[],
+                source_path=None,
+            )
+        ordered = [
+            block["block_id"]
+            for block in sorted(blocks, key=lambda value: value["page_order_index"])
+        ]
+        self.assertEqual(
+            ordered,
+            [
+                "left-continuation",
+                "left-heading",
+                "right-continuation",
+                "right-heading",
+                "full-width-figure",
+            ],
+        )
+
+    def test_verified_compound_block_splits_at_native_numbered_heading_lines(self):
+        import fitz
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pdf_path = Path(tmpdir) / "compound-headings.pdf"
+            document = fitz.open()
+            page = document.new_page(width=600, height=800)
+            page.insert_text((60, 100), "4.3.2 Proton pump therapy")
+            page.insert_text((60, 120), "Therapy body continuation")
+            page.insert_text((60, 150), "4.4 Acute upper bleeding")
+            page.insert_text((60, 170), "Bleeding body continuation")
+            document.save(pdf_path)
+            document.close()
+            file_sha = hashlib.sha256(pdf_path.read_bytes()).hexdigest()
+            parser_text = (
+                "4.3.2 Proton pump therapy Therapy body continuation "
+                "4.4 Acute upper bleeding Bleeding body continuation"
+            )
+            structured = {
+                "schema_version": "mineru_structured_content/v1",
+                "pages": [
+                    {
+                        "page_idx": 0,
+                        "items": [
+                            {
+                                "item_id": "compound",
+                                "page_idx": 0,
+                                "order_index": 1,
+                                "type": "paragraph",
+                                "bbox": [80, 90, 600, 230],
+                                "content": {"text": parser_text},
+                            }
+                        ],
+                    }
+                ],
+                "tables": [],
+            }
+            ir = ir_service.build_document_ir(
+                manifest={**_manifest(), "source_file_sha256": file_sha},
+                source_packet={"blocks": []},
+                parsed=_parsed(structured),
+                source_path=pdf_path,
+            )
+
+        fragments = [
+            block for block in ir["blocks"] if block["source_item_id"] == "compound"
+        ]
+        self.assertEqual(len(fragments), 2)
+        self.assertEqual(
+            [block["source_heading_label"].split()[0] for block in fragments],
+            ["4.3.2", "4.4"],
+        )
+        self.assertTrue(
+            all(block["source_boundary_status"] == "verified" for block in fragments)
+        )
+        self.assertTrue(
+            all(
+                block["source_fragment_coverage_status"] == "complete"
+                for block in fragments
+            )
+        )
+        self.assertEqual(
+            "".join(mineru_ir._alignment_text_key(block["text"]) for block in fragments),
+            mineru_ir._alignment_text_key(parser_text),
+        )
+
+    def test_pdf_without_native_text_fails_closed(self):
+        receipt = mineru_ir.pdf_bbox_text_alignment_receipt(
+            parser_text="OCR-only body",
+            page_no=1,
+            bbox=[100, 100, 400, 200],
+            source_file_sha256="source-sha",
+            page_geometry=None,
+        )
+        self.assertEqual(receipt["status"], "unresolved")
+        self.assertEqual(
+            receipt["reason"],
+            "source_pdf_text_geometry_unavailable",
+        )
+
     def test_new_mineru_figure_persists_deterministic_padded_crop(self):
         transform = ir_service._padded_figure_crop_transform([366, 520, 895, 872])
         self.assertEqual(

@@ -24,6 +24,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.services import general_run_knowledge_source_service as svc
+from app.services.knowledge_source_projection_service import (
+    seal_persisted_source_receipt,
+)
 
 _SESSION_ID = "sess-1"
 _OTHER_SESSION_ID = "sess-2"
@@ -32,10 +35,13 @@ _DOC_ID = "doc-1"
 _FILE_ID = "file-1"
 _SOURCE_REF = "src1-abc123"
 _SHA = "b" * 64
+_PARSE_RUN_ID = "parse-1"
+_PROJECTION_ID = "projection-1"
+_EVIDENCE_HASH = "e" * 64
 
 
 def _source(**overrides) -> dict:
-    """One frozen-schema grounding source entry (all 11 keys, as minted)."""
+    """One server-sealed grounding source entry, as minted in production."""
     entry = {
         "source_ref": _SOURCE_REF,
         "source_kind": "kb",
@@ -43,14 +49,22 @@ def _source(**overrides) -> dict:
         "document_name": "PPI 临床应用指导原则",
         "chunk_id": "chunk-1",
         "page_no": 3,
+        "parse_run_id": _PARSE_RUN_ID,
+        "projection_id": _PROJECTION_ID,
+        "retrieval_tier": "canonical",
+        "lifecycle_identity": None,
+        "lifecycle_hash": None,
         "locator_kind": "chunk",
         "excerpt": "质子泵抑制剂的适应症……",
+        "evidence_text_hash": _EVIDENCE_HASH,
         "usage": "citation",
         "runtime_owner": "chat",
         "origin_run_id": None,
     }
     entry.update(overrides)
-    return entry
+    if entry["locator_kind"] == "reference_file":
+        entry["evidence_text_hash"] = None
+    return seal_persisted_source_receipt(entry)
 
 
 def _artifact_json(*sources: dict, status: str = "used", **extra) -> str:
@@ -94,18 +108,83 @@ class _FakeDb:
     def _match_chunk(self, sql: str, params):  # noqa: ANN001 - test double
         if "kb_chunk_id = %s" in sql:
             chunk_id, doc_id = params[0], params[1]
-            page_no = params[2] if len(params) > 2 else None
+            if "lifecycle_identity = %s" in sql:
+                tier, identity, digest = params[2], params[3], params[4]
+                page_no = params[5] if len(params) > 5 else None
+                for row in self.chunks:
+                    if row["kb_chunk_id"] != chunk_id or row["doc_id"] != doc_id:
+                        continue
+                    if row.get("retrieval_tier") != tier:
+                        continue
+                    if row.get("lifecycle_identity") != identity:
+                        continue
+                    if row.get("lifecycle_hash") != digest:
+                        continue
+                    if row.get("parse_run_id") is not None or row.get("projection_id") is not None:
+                        continue
+                    if page_no is not None and row.get("page_no") != page_no:
+                        continue
+                    if "evidence_text_hash = %s" in sql and row.get(
+                        "evidence_text_hash"
+                    ) != params[-1]:
+                        continue
+                    return {"evidence_text_hash": row.get("evidence_text_hash")}
+                return None
+            parse_run_id, projection_id = params[2], params[3]
+            next_index = 4
+            if "retrieval_tier = %s" in sql:
+                if params[next_index] != "canonical":
+                    return None
+                next_index += 1
+            page_no = params[next_index] if len(params) > next_index else None
             for row in self.chunks:
                 if row["kb_chunk_id"] != chunk_id or row["doc_id"] != doc_id:
                     continue
+                if row.get("parse_run_id") != parse_run_id:
+                    continue
+                if row.get("projection_id") != projection_id:
+                    continue
                 if page_no is not None and row.get("page_no") != page_no:
                     continue
-                return {"?column?": 1}
+                if "evidence_text_hash = %s" in sql and row.get(
+                    "evidence_text_hash"
+                ) != params[-1]:
+                    continue
+                return {"evidence_text_hash": row.get("evidence_text_hash")}
             return None
-        doc_id, page_no = params[0], params[1]
+        if "lifecycle_identity = %s" in sql:
+            doc_id, page_no, tier, identity, digest = params[:5]
+            for row in self.chunks:
+                if (
+                    row["doc_id"] == doc_id
+                    and row.get("page_no") == page_no
+                    and row.get("retrieval_tier") == tier
+                    and row.get("lifecycle_identity") == identity
+                    and row.get("lifecycle_hash") == digest
+                    and row.get("parse_run_id") is None
+                    and row.get("projection_id") is None
+                ):
+                    if "evidence_text_hash = %s" in sql and row.get(
+                        "evidence_text_hash"
+                    ) != params[-1]:
+                        continue
+                    return {"evidence_text_hash": row.get("evidence_text_hash")}
+            return None
+        doc_id, page_no, parse_run_id, projection_id = params[:4]
+        expected_tier = params[4] if len(params) > 4 else None
         for row in self.chunks:
-            if row["doc_id"] == doc_id and row.get("page_no") == page_no:
-                return {"?column?": 1}
+            if (
+                row["doc_id"] == doc_id
+                and row.get("page_no") == page_no
+                and row.get("parse_run_id") == parse_run_id
+                and row.get("projection_id") == projection_id
+                and (expected_tier is None or row.get("retrieval_tier") == expected_tier)
+            ):
+                if "evidence_text_hash = %s" in sql and row.get(
+                    "evidence_text_hash"
+                ) != params[-1]:
+                    continue
+                return {"evidence_text_hash": row.get("evidence_text_hash")}
         return None
 
 
@@ -122,8 +201,25 @@ class ChatMessageKnowledgeSourceResolverTest(unittest.TestCase):
             "doc_id": _DOC_ID,
             "doc_title": "PPI 临床应用指导原则",
             "source_file_id": _FILE_ID,
+            "active_parse_run_id": _PARSE_RUN_ID,
+            "active_retrieval_projection_id": _PROJECTION_ID,
+            "retrieval_tier": "canonical",
+            "lifecycle_identity": None,
+            "lifecycle_hash": None,
         }
-        self.db.chunks.append({"kb_chunk_id": "chunk-1", "doc_id": _DOC_ID, "page_no": 3})
+        self.db.chunks.append(
+            {
+                "kb_chunk_id": "chunk-1",
+                "doc_id": _DOC_ID,
+                "page_no": 3,
+                "parse_run_id": _PARSE_RUN_ID,
+                "projection_id": _PROJECTION_ID,
+                "retrieval_tier": "canonical",
+                "lifecycle_identity": None,
+                "lifecycle_hash": None,
+                "evidence_text_hash": _EVIDENCE_HASH,
+            }
+        )
         self.db.files[_FILE_ID] = {
             "file_id": _FILE_ID,
             "original_name": "PPI 指导原则.pdf",
@@ -176,6 +272,37 @@ class ChatMessageKnowledgeSourceResolverTest(unittest.TestCase):
             self._resolve(**kwargs)
         self.assertEqual(str(ctx.exception), expected_code)
 
+    def _set_lifecycle_source(self, tier: str) -> None:
+        identity = f"identity-{tier}"
+        digest = f"sha256:{tier}"
+        self.db.messages[(_SESSION_ID, _MESSAGE_ID)] = _artifact_json(
+            _source(
+                parse_run_id=None,
+                projection_id=None,
+                retrieval_tier=tier,
+                lifecycle_identity=identity,
+                lifecycle_hash=digest,
+            )
+        )
+        self.db.docs[_DOC_ID].update(
+            {
+                "active_parse_run_id": None,
+                "active_retrieval_projection_id": None,
+                "retrieval_tier": tier,
+                "lifecycle_identity": identity,
+                "lifecycle_hash": digest,
+            }
+        )
+        self.db.chunks[0].update(
+            {
+                "parse_run_id": None,
+                "projection_id": None,
+                "retrieval_tier": tier,
+                "lifecycle_identity": identity,
+                "lifecycle_hash": digest,
+            }
+        )
+
     # -- success -----------------------------------------------------------
 
     def test_resolves_verified_source_and_meta_hides_filesystem_path(self):
@@ -188,7 +315,7 @@ class ChatMessageKnowledgeSourceResolverTest(unittest.TestCase):
             {
                 "source_kind": "kb",
                 "source_id": _DOC_ID,
-                "original_name": "PPI 指导原则.pdf",
+                "original_name": "PPI 临床应用指导原则.pdf",
                 "content_type": "application/pdf",
                 "preview_supported": "pdf",
                 "etag": f'"kb-{_SOURCE_REF}-{_SHA[:12]}"',
@@ -199,6 +326,93 @@ class ChatMessageKnowledgeSourceResolverTest(unittest.TestCase):
         for value in meta.values():
             self.assertNotIn(str(self.file_path.parent), str(value))
             self.assertNotEqual(str(value), path_text)
+
+    def test_canonical_and_lifecycle_receipts_replay_in_chat_history(self):
+        self.db.messages[(_SESSION_ID, _MESSAGE_ID)] = _artifact_json(
+            _source(
+                retrieval_tier="canonical",
+                lifecycle_identity=None,
+                lifecycle_hash=None,
+            )
+        )
+        self.assertEqual(self._resolve().document_id, _DOC_ID)
+        for tier in ("approved_derived", "seed"):
+            with self.subTest(tier=tier):
+                self._set_lifecycle_source(tier)
+                self.assertEqual(self._resolve().document_id, _DOC_ID)
+
+    def test_same_pair_real_chunk_or_excerpt_substitution_breaks_the_seal(self):
+        self.db.chunks.append(
+            {
+                **self.db.chunks[0],
+                "kb_chunk_id": "chunk-2",
+                "evidence_text_hash": "f" * 64,
+            }
+        )
+        for mutation in (
+            {
+                "chunk_id": "chunk-2",
+                "excerpt": "同一页的另一段真实原文",
+                "evidence_text_hash": "f" * 64,
+            },
+            {"excerpt": "只改持久化摘录"},
+        ):
+            with self.subTest(mutation=mutation):
+                tampered = _source()
+                tampered.update(mutation)
+                self.db.messages[(_SESSION_ID, _MESSAGE_ID)] = _artifact_json(tampered)
+                self._assert_error(svc.ERR_SOURCE_UNAVAILABLE)
+
+    def test_source_ref_scope_page_and_document_name_tamper_fail_closed(self):
+        mutations = (
+            ({"source_ref": "src2-forged"}, "src2-forged"),
+            ({"projection_id": "projection-2"}, _SOURCE_REF),
+            ({"page_no": 4}, _SOURCE_REF),
+            ({"document_name": "伪造标题.pdf"}, _SOURCE_REF),
+        )
+        for mutation, requested_ref in mutations:
+            with self.subTest(mutation=mutation):
+                tampered = _source()
+                tampered.update(mutation)
+                self.db.messages[(_SESSION_ID, _MESSAGE_ID)] = _artifact_json(tampered)
+                self._assert_error(
+                    svc.ERR_SOURCE_UNAVAILABLE,
+                    source_ref=requested_ref,
+                )
+
+    def test_live_evidence_hash_drift_is_unavailable(self):
+        self.db.chunks[0]["evidence_text_hash"] = "f" * 64
+        self._assert_error(svc.ERR_SOURCE_UNAVAILABLE)
+
+    def test_rename_hydrates_current_title_without_changing_locator_identity(self):
+        self.db.docs[_DOC_ID]["doc_title"] = "当前权威标题"
+        resolved = self._resolve()
+        self.assertEqual(resolved.source_ref, _SOURCE_REF)
+        self.assertEqual(resolved.document_id, _DOC_ID)
+        self.assertEqual(resolved.document_name, "当前权威标题.pdf")
+        self.assertEqual(resolved.to_meta()["original_name"], "当前权威标题.pdf")
+
+    def test_lifecycle_hash_tamper_and_mixed_scope_are_rejected(self):
+        self._set_lifecycle_source("seed")
+        self.db.messages[(_SESSION_ID, _MESSAGE_ID)] = _artifact_json(
+            _source(
+                parse_run_id=None,
+                projection_id=None,
+                retrieval_tier="seed",
+                lifecycle_identity="identity-seed",
+                lifecycle_hash="sha256:forged",
+            )
+        )
+        self._assert_error(svc.ERR_SOURCE_UNAVAILABLE)
+
+        self.db.messages[(_SESSION_ID, _MESSAGE_ID)] = _artifact_json(
+            _source(
+                retrieval_tier="seed",
+                lifecycle_identity="identity-seed",
+                lifecycle_hash="sha256:seed",
+            )
+        )
+        self._assert_error(svc.ERR_SOURCE_NOT_FOUND)
 
     def test_only_artifact_json_of_the_addressed_row_is_read(self):
         self._resolve()
@@ -277,6 +491,28 @@ class ChatMessageKnowledgeSourceResolverTest(unittest.TestCase):
             _source(injected_path="/etc/passwd")
         )
         self._assert_error(svc.ERR_SOURCE_NOT_FOUND)
+
+    def test_legacy_unsealed_receipt_is_display_valid_but_not_openable(self):
+        from app.services.chat_artifact_service import validate_knowledge_grounding
+
+        legacy = _source()
+        for key in (
+            "retrieval_tier",
+            "lifecycle_identity",
+            "lifecycle_hash",
+            "evidence_text_hash",
+            "receipt_seal_version",
+            "receipt_seal",
+        ):
+            legacy.pop(key)
+        payload = {
+            "status": "used",
+            "scope": "system_kb",
+            "sources": [legacy],
+        }
+        self.assertIs(validate_knowledge_grounding(payload), payload)
+        self.db.messages[(_SESSION_ID, _MESSAGE_ID)] = _artifact_json(legacy)
+        self._assert_error(svc.ERR_SOURCE_UNAVAILABLE)
 
     # -- current KB permission --------------------------------------------
 

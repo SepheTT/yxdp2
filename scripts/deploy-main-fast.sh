@@ -594,26 +594,22 @@ with open('$sr_dir/sandbox-npm-packages.txt', 'w', encoding='utf-8') as f:
 build_backend_and_worker() {
   local -a args=()
   mapfile -t args < <(reranker_build_args)
-  if [[ "$BUILD_BACKEND" == "true" ]]; then
+  if [[ "$BUILD_BACKEND" == "true" || "$BUILD_WORKER" == "true" ]]; then
     log "building medai-backend:$SHA_SHORT"
     docker build "${args[@]}" -t "medai-backend:$SHA_SHORT" -f "$SOURCE_DIR/backend/Dockerfile" "$SOURCE_DIR/backend"
     tag_latest medai-backend
+    docker tag "medai-backend:$SHA_SHORT" "medai-worker:$SHA_SHORT"
+    docker tag "medai-backend:$SHA_SHORT" "medai-kb-worker:$SHA_SHORT"
+    docker tag "medai-backend:$SHA_SHORT" "medai-scheduler:$SHA_SHORT"
+    docker tag "medai-backend:$SHA_SHORT" "medai-external-worker:$SHA_SHORT"
     docker tag "medai-backend:$SHA_SHORT" "medai-scheduled-worker:$SHA_SHORT"
     docker tag "medai-backend:$SHA_SHORT" "medai-sandbox-build-worker:$SHA_SHORT"
-    tag_latest medai-scheduled-worker
-    tag_latest medai-sandbox-build-worker
-  fi
-
-  if [[ "$BUILD_WORKER" == "true" ]]; then
-    log "building medai-worker:$SHA_SHORT"
-    docker build "${args[@]}" -t "medai-worker:$SHA_SHORT" -f "$SOURCE_DIR/backend/Dockerfile.worker" "$SOURCE_DIR/backend"
     tag_latest medai-worker
-    docker tag "medai-worker:$SHA_SHORT" "medai-kb-worker:$SHA_SHORT"
-    docker tag "medai-worker:$SHA_SHORT" "medai-scheduler:$SHA_SHORT"
-    docker tag "medai-worker:$SHA_SHORT" "medai-external-worker:$SHA_SHORT"
     tag_latest medai-kb-worker
     tag_latest medai-scheduler
     tag_latest medai-external-worker
+    tag_latest medai-scheduled-worker
+    tag_latest medai-sandbox-build-worker
   fi
 }
 
@@ -697,14 +693,19 @@ ensure_target_image_tags() {
 
   log "ensuring target image tags exist"
   ensure_image_tag medai-backend "" required "$previous_tag"
-  ensure_image_tag medai-worker "" required "$previous_tag"
   ensure_image_tag medai-frontend "" required "$previous_tag"
   ensure_image_tag medai-ocr-adapter "" required "$previous_tag"
-  ensure_image_tag medai-kb-worker medai-worker required "$previous_tag"
-  ensure_image_tag medai-scheduler medai-worker required "$previous_tag"
-  ensure_image_tag medai-external-worker medai-worker required "$previous_tag"
-  ensure_image_tag medai-scheduled-worker medai-backend required "$previous_tag"
-  ensure_image_tag medai-sandbox-build-worker medai-backend required "$previous_tag"
+
+  # Do not merely fill missing aliases: overwrite any stale, separately-built
+  # worker tags so every service is guaranteed to use the same runtime image ID.
+  local alias
+  for alias in \
+    medai-worker medai-kb-worker medai-scheduler medai-external-worker \
+    medai-scheduled-worker medai-sandbox-build-worker; do
+    docker tag "medai-backend:$SHA_SHORT" "$alias:$SHA_SHORT"
+    tag_latest "$alias"
+  done
+
   if service_enabled agent-runtime; then
     ensure_image_tag medai-agent-runtime "" required "$previous_tag"
   fi
@@ -767,16 +768,16 @@ release = {
     "images": {
         "built": [
             "medai-backend",
-            "medai-worker",
             "medai-frontend",
             "medai-ocr-adapter",
             "medai-hmac-proxy",
             "medai-nanobot",
         ],
         "retagged": {
-            "medai-kb-worker": "medai-worker",
-            "medai-scheduler": "medai-worker",
-            "medai-external-worker": "medai-worker",
+            "medai-worker": "medai-backend",
+            "medai-kb-worker": "medai-backend",
+            "medai-scheduler": "medai-backend",
+            "medai-external-worker": "medai-backend",
             "medai-scheduled-worker": "medai-backend",
             "medai-sandbox-build-worker": "medai-backend",
         },
@@ -790,6 +791,7 @@ release = {
     },
     "reranker": {
         "package": "FlagEmbedding==1.4.0",
+        "transformers": "transformers==4.57.6",
         "model_repo": reranker_repo,
         "model_path": reranker_path,
         "llm_fallback_default": False,

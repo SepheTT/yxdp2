@@ -128,6 +128,23 @@ class TestSavedArtifactsRouteOrder(unittest.TestCase):
 
 
 class TestParsedContentRoutes(unittest.TestCase):
+    def test_file_reader_can_open_verified_document_structure(self):
+        app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+        payload = {"nodes": [{"label": "1.1"}], "units": [], "next_cursor": None}
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("member-1", doc_id="doc-1"),
+        ) as get_file, patch(
+            "app.api.v1.library.get_document_structure", return_value=payload
+        ):
+            response = client.get("/api/v1/library/files/f1/document-structure")
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(payload, response.json()["data"])
+        self.assertEqual("member-1", get_file.call_args.kwargs["user_id"])
+        self.assertFalse(get_file.call_args.kwargs["is_admin"])
+
     def test_file_reader_can_open_unified_parsed_content(self):
         app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
         client = TestClient(app, raise_server_exceptions=False)

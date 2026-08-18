@@ -270,6 +270,28 @@ class DocumentDistillationPipelineTests(unittest.TestCase):
         self.assertFalse(report["table_structure_proven"])
         self.assertEqual(report["packet_to_parse_reconstruction_rate"], 1.0)
 
+    def test_packet_builder_excludes_blank_physical_pages_from_content_coverage(self):
+        parsed = SimpleNamespace(
+            parse_status="success",
+            pages=[
+                {"page_no": 1, "text": "正文第一页", "source": "pymupdf"},
+                {"page_no": 2, "text": "", "source": "pymupdf"},
+                {"page_no": 3, "text": "正文第三页", "source": "pymupdf"},
+            ],
+            total_pages=3,
+            ocr_pages=0,
+            parse_failed_pages=0,
+            skipped_pages=0,
+            parse_sources=["pymupdf"],
+        )
+        manifest = json.loads((self.run_dir / "source_manifest.json").read_text())
+
+        _packet, report = pipeline.build_source_packet(manifest, parsed)
+
+        self.assertEqual(report["blank_page_count"], 1)
+        self.assertEqual(report["page_anchor_coverage"], 1.0)
+        self.assertEqual(report["packet_to_parse_reconstruction_rate"], 1.0)
+
     def test_source_ingest_worker_stops_after_parse_and_index(self):
         manifest = pipeline.load_manifest(self.run_dir)
         manifest["run_kind"] = "source_ingest"

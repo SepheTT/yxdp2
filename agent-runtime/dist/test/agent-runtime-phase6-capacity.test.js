@@ -508,7 +508,7 @@ async function productionWritesAndEvents(gateway) {
         const productionEvidence = await responseJson(await fetch(`${gateway.url}/fixture/evidence`));
         assert.deepEqual(Object.fromEntries([
             "invocations", "jobs", "receipts", "effects", "completions", "finalizations",
-        ].map((key) => [key, Number(productionEvidence[key])])), { invocations: 5, jobs: 5, receipts: 5, effects: 5, completions: 5, finalizations: 5 });
+        ].map((key) => [key, Number(productionEvidence[key])])), { invocations: 5, jobs: 5, receipts: 5, effects: 5, completions: 5, finalizations: 5 }, JSON.stringify(productionEvidence));
         assert.equal(Number(productionEvidence.pending_jobs), 0);
         assert.equal(Number(productionEvidence.active_hosts), 0);
         assert.equal(productionEvidence.crash_response_dropped, true);

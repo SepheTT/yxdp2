@@ -8,9 +8,20 @@ import psycopg
 from fastapi import Depends, Header, HTTPException
 
 from app.core.config import get_settings
-from app.core.database import get_pool
+from app.core.database import execute, get_pool, utc_now_iso
 from app.schemas.auth import CurrentUser
 from app.services.auth_service import normalize_access_profile
+
+
+# Keep the local no-token browser identity stable. Historical local chat
+# sessions already persist ``user_id='default'``; using the same identifier for
+# the DB-backed debug principal makes those sessions immediately compatible
+# without rewriting session ownership.
+DEBUG_PRINCIPAL_USER_ID = "default"
+DEBUG_PRINCIPAL_USERNAME = "__local_debug_principal__"
+_DEBUG_PRINCIPAL_PASSWORD_HASH = (
+    "$2b$12$jN52b4PKsj.m5pZtv2OfqefE9i4fqhXM6M1Xtv/oQy8F3nVGy7n3O"
+)
 
 
 def _user_to_current(user: dict, auth_method: str) -> CurrentUser:
@@ -75,6 +86,71 @@ def _parse_token_map(raw: str) -> dict[str, str]:
     return result
 
 
+def _ensure_debug_principal(conn) -> dict:
+    """Idempotently materialize the fixed local debug actor.
+
+    The row is created only from the ``AUTH_DEBUG_MODE`` branch below.  The
+    password hash has no corresponding credential in source or configuration,
+    so this principal cannot be used through the password-login route.  On an
+    existing reserved row, identity fields are preserved while the debug-only
+    contract restores the admin role and active state. A non-reserved row with
+    the same user ID is treated as an ownership conflict and never modified.
+    """
+    from app.services.auth_service import get_user_by_id
+
+    existing = get_user_by_id(conn, DEBUG_PRINCIPAL_USER_ID)
+    if existing and str(existing.get("username") or "") != DEBUG_PRINCIPAL_USERNAME:
+        # ``default`` predates this helper and may be a legitimate local user.
+        # The stable ID alone is not proof that we own the row, so never mutate
+        # a conflicting identity into an administrator.
+        raise HTTPException(503, "debug principal identity conflict")
+    if (
+        existing
+        and existing.get("is_active") is True
+        and str(existing.get("role") or "").strip().lower() == "admin"
+        and str(existing.get("access_profile") or "").strip().lower() == "standard"
+    ):
+        return existing
+
+    now = utc_now_iso()
+    execute(
+        conn,
+        """
+        INSERT INTO users(
+            user_id, username, display_name, email, password_hash, role,
+            access_profile, is_active, created_at, updated_at
+        )
+        VALUES (%s, %s, %s, NULL, %s, 'admin', 'standard', TRUE, %s, %s)
+        ON CONFLICT (user_id) DO UPDATE
+        SET role = 'admin',
+            access_profile = 'standard',
+            is_active = TRUE,
+            updated_at = EXCLUDED.updated_at
+        WHERE users.username = EXCLUDED.username
+        """,
+        (
+            DEBUG_PRINCIPAL_USER_ID,
+            DEBUG_PRINCIPAL_USERNAME,
+            "Local Debug Administrator",
+            _DEBUG_PRINCIPAL_PASSWORD_HASH,
+            now,
+            now,
+        ),
+    )
+    user = get_user_by_id(conn, DEBUG_PRINCIPAL_USER_ID)
+    if (
+        not user
+        or str(user.get("username") or "") != DEBUG_PRINCIPAL_USERNAME
+        or user.get("is_active") is not True
+        or str(user.get("role") or "").strip().lower() != "admin"
+        or str(user.get("access_profile") or "").strip().lower() != "standard"
+    ):
+        # Do not fall back to another synthetic identity: downstream services
+        # intentionally require the actor to exist in ``users``.
+        raise HTTPException(503, "debug principal provisioning failed")
+    return user
+
+
 def get_current_user(
     authorization: Optional[str] = Header(None),
     x_user_id: Optional[str] = Header(None, alias="X-User-Id"),
@@ -86,7 +162,7 @@ def get_current_user(
     1. JWT Token (Authorization: Bearer <jwt>)
     2. API Key (Authorization: Bearer <api_key> → hash lookup in user_api_tokens)
     3. Legacy static tokens (AUTH_USER_TOKENS config, deprecated)
-    4. AUTH_DEBUG_MODE=true → trust X-User-Id header (local dev only)
+    4. AUTH_DEBUG_MODE=true → persisted local debug actor / active DB user
     5. Otherwise → 401 Unauthorized
     """
     from app.services.auth_service import (
@@ -161,25 +237,20 @@ def get_current_user(
         # Token provided but none of the chains matched
         raise HTTPException(401, "invalid or expired token")
 
-    # 4. Debug mode: trust X-User-Id header (local dev only)
+    # 4. Debug mode: use a persisted actor (local dev only)
     if settings.auth_debug_mode:
-        uid = (x_user_id or "").strip() or "default"
-        user = get_user_by_id(conn, uid)
-        if user:
+        requested_uid = (x_user_id or "").strip()
+        if requested_uid and requested_uid != DEBUG_PRINCIPAL_USER_ID:
+            # Explicit local impersonation remains available only for an
+            # already-persisted, active user. Never synthesize arbitrary
+            # header identities that cannot pass downstream actor checks.
+            user = get_user_by_id(conn, requested_uid)
+            if not user or user.get("is_active") is not True:
+                raise HTTPException(401, "debug user not found or inactive")
             return _user_to_current(user, "debug")
-        # User not in DB → return synthetic CurrentUser without persisting.
-        # Debug mode is for local dev only; creating permanent admin rows
-        # from arbitrary headers would be a security regression.
-        # Endpoints requiring FK (e.g. POST /auth/api-tokens) should check
-        # user existence independently.
-        return CurrentUser(
-            user_id=uid,
-            role="admin",
-            display_name=uid,
-            auth_method="debug",
-            access_profile="standard",
-            is_clinical_reviewer=False,
-        )
+
+        user = _ensure_debug_principal(conn)
+        return _user_to_current(user, "debug")
 
     # 5. No auth → 401
     raise HTTPException(401, "authentication required")

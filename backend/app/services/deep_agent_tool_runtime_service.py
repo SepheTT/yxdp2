@@ -1621,9 +1621,9 @@ def _build_task_tools_prompt(tool_schemas: list[dict] | None) -> str:
 
 
 _DEFAULT_AGENT_KB_ABSENT_RUNTIME_PROMPT = (
-    "[系统] 当前会话未接入药学知识库；本轮不能使用 search_skill_kb，"
-    "也不能声称已检索知识库或编造知识库出处。需要药学依据时请明确提示："
-    "⚠️ 知识库中未找到相关资料，以下内容基于模型自身知识，请人工核实后使用。"
+    "[系统] 当前会话未接入知识库；本轮不能使用 search_skill_kb，"
+    "也不能声称已检索知识库或编造知识库出处。回答事实性问题时请明确提示："
+    "⚠️ 本回答未引用知识库资料，请结合实际情况核实。（当前会话未接入知识库）"
 )
 
 _DEFAULT_AGENT_DOCUMENT_CONTEXT_UNMAPPED_RUNTIME_PROMPT = (
@@ -1676,15 +1676,14 @@ def _append_generic_kb_marker_prompt(
     dispatch_ctx: SandboxDispatchContext,
     tool_schemas: list[dict] | None,
 ) -> str:
-    """Tell a generic runtime about private `[[source:<ref>]]` markers.
+    """Tell a tool runtime about private `[[source:<ref>]]` markers.
 
-    Only when there is something to cite against: the Default Agent substrate is
-    excluded (it cites by visible title), and both a run registry and a live
-    `search_skill_kb` tool must exist — otherwise the model would be taught a
-    grammar no ref can ever satisfy.
+    Only when there is something to cite against: both a run registry and a live
+    `search_skill_kb` tool must exist, otherwise the model would be taught a
+    grammar no ref can ever satisfy. The same host-owned receipt path is used by
+    the Default Agent and bound skills; visible title/page citations remain part
+    of the human-readable answer.
     """
-    if _is_default_agent_chat_substrate(version_meta):
-        return prompt
     if dispatch_ctx.knowledge_receipt_registry is None:
         return prompt
     if "search_skill_kb" not in _tool_names_from_schemas(tool_schemas):
@@ -1792,60 +1791,13 @@ def _build_default_agent_document_rag_prompt(
     if "search_skill_kb" not in _tool_names_from_schemas(tool_schemas):
         return ""
     return (
-        "- search_skill_kb 会同时检索可读的已审核知识与文献原文，并先判断证据是否真正回答问题。\n"
-        "- evidence_tier=approved_knowledge 时称为“已审核知识”；evidence_tier=source_document 时只能称为“文献原文”。\n"
-        "- weak/unrelated 的已审核结果不能压过直接相关的文献原文；工具返回 none、needs_clarification 或 conflict 时不得自行补出结论。\n"
-        "- 工具返回 direct 且已回答用户问题时立即据此作答；不要为了补充用户未问的项目继续探索性检索。\n"
-        "- 已有 direct/partial 文献依据时，不得笼统声称“知识库未检索到”；某个用户明确询问的子项无依据时，只说明该子项未获文献支持。\n"
+        "- search_skill_kb 返回当前可读正式文档中的原始候选片段，不替你生成答案。\n"
+        "- 对可能由组织文档回答的事实或知识问题，使用用户原问题检索一次；医疗和非医疗文档一视同仁。\n"
+        "- 询问某份文档写了什么属于只读知识问答，即使文档内容中出现任务、能力、报告、审查等词，也不要调用 list_skills。\n"
+        "- 有相关片段时，综合片段自然回答，不要逐段粘贴，也不要因为单条片段不完整就声称未找到。\n"
+        "- 只引用工具本轮真实返回的标题和页码；可以归纳和解释，但不要补充与片段冲突的事实。\n"
+        "- 没有相关片段时可以用模型知识继续回答，但必须先说明：⚠️ 本回答未引用知识库资料，请结合实际情况核实。\n"
     )
-
-
-def _default_agent_direct_rag_output(dispatch_ctx: SandboxDispatchContext) -> str | None:
-    outcomes = getattr(dispatch_ctx, "default_agent_document_rag_outcomes", None)
-    if (
-        getattr(dispatch_ctx, "default_agent_non_kb_tool_called", False)
-        or not isinstance(outcomes, list)
-    ):
-        return None
-    direct_outcomes = [
-        item
-        for item in outcomes
-        if isinstance(item, dict) and str(item.get("answerability") or "") == "direct"
-    ]
-    if len(direct_outcomes) != 1:
-        return None
-    outcome = direct_outcomes[0]
-    answer_text = str(outcome.get("answer_text") or "").strip()
-    results = [item for item in (outcome.get("results") or []) if isinstance(item, dict)]
-    if not answer_text or not results:
-        return None
-
-    evidence_tier = str(outcome.get("evidence_tier") or "")
-    heading = {
-        "approved_knowledge": "基于已审核知识",
-        "source_document": "基于文献原文",
-        "mixed": "基于已审核知识与文献原文",
-    }.get(evidence_tier, "基于文献依据")
-    citations: list[str] = []
-    seen: set[tuple[str, str, str]] = set()
-    for item in results:
-        title = str(item.get("doc_title") or "").strip()
-        if not title:
-            continue
-        page = str(item.get("page_no") or "").strip()
-        tier = str(item.get("evidence_tier") or "")
-        key = (tier, title, page)
-        if key in seen:
-            continue
-        seen.add(key)
-        label = "已审核知识" if tier == "approved_knowledge" else "文献原文"
-        citation = f"依据（{label}）：《{title}》"
-        if page:
-            citation += f"第 {page} 页"
-        citations.append(citation)
-    if not citations:
-        return None
-    return f"{heading}：\n\n{answer_text}\n\n" + "\n".join(citations)
 
 
 def _resolve_tool_runtime_max_steps(agent_policy: dict[str, Any] | None) -> int:
@@ -2224,9 +2176,9 @@ def _build_default_agent_kb_receipt_minter(
     locator therefore stays uncitable rather than half-identified — it remains a
     normal retrieval/audit result, it just cannot enter `knowledge_grounding`.
 
-    Always returns `None`: the Default Agent cites by visible title (audited in
-    `audit_kb_citations`), never by `source_ref`, so nothing is added to the tool
-    payload the model sees.
+    Returns the opaque `source_ref` so the Default Agent can mark exactly which
+    served passage it adopted. The marker is removed before display; visible
+    title/page citations are still audited independently.
     """
 
     def _mint(hit: dict[str, Any]) -> str | None:
@@ -2235,10 +2187,21 @@ def _build_default_agent_kb_receipt_minter(
         document_id = str(hit.get("doc_id") or "").strip()
         document_name = str(hit.get("doc_title") or "").strip()
         chunk_id = str(hit.get("source_chunk_id") or hit.get("chunk_id") or "").strip()
-        if not document_id or not document_name or not chunk_id:
+        parse_run_id = str(hit.get("parse_run_id") or hit.get("run_id") or "").strip()
+        projection_id = str(hit.get("projection_id") or "").strip()
+        exact_evidence_scope = hit.get("exact_evidence_scope")
+        if (
+            not document_id
+            or not document_name
+            or not chunk_id
+            or (
+                not isinstance(exact_evidence_scope, dict)
+                and (not parse_run_id or not projection_id)
+            )
+        ):
             return None
         try:
-            registry.mint(
+            receipt = registry.mint(
                 document_id=document_id,
                 document_name=document_name,
                 usage=USAGE_CITATION,
@@ -2246,13 +2209,24 @@ def _build_default_agent_kb_receipt_minter(
                 locator_kind=LOCATOR_KIND_CHUNK,
                 chunk_id=chunk_id,
                 page_no=hit.get("page_no"),
+                parse_run_id=parse_run_id,
+                projection_id=projection_id,
+                exact_evidence_scope=(
+                    exact_evidence_scope
+                    if isinstance(exact_evidence_scope, dict)
+                    else None
+                ),
                 excerpt=hit.get("text") or hit.get("chunk_text"),
+                evidence_text_hash=(
+                    hit.get("evidence_text_hash")
+                    or (hit.get("source_identity") or {}).get("evidence_text_hash")
+                ),
                 origin_run_id=registry.run_id,
                 channel="search_skill_kb",
             )
         except ValueError:
             return None
-        return None
+        return receipt.source_ref
 
     return _mint
 
@@ -2278,7 +2252,18 @@ def _build_generic_kb_receipt_minter(
         document_id = str(hit.get("doc_id") or "").strip()
         document_name = str(hit.get("doc_title") or "").strip()
         chunk_id = str(hit.get("source_chunk_id") or hit.get("chunk_id") or "").strip()
-        if not document_id or not document_name or not chunk_id:
+        parse_run_id = str(hit.get("parse_run_id") or hit.get("run_id") or "").strip()
+        projection_id = str(hit.get("projection_id") or "").strip()
+        exact_evidence_scope = hit.get("exact_evidence_scope")
+        if (
+            not document_id
+            or not document_name
+            or not chunk_id
+            or (
+                not isinstance(exact_evidence_scope, dict)
+                and (not parse_run_id or not projection_id)
+            )
+        ):
             return None
         try:
             receipt = registry.mint(
@@ -2289,7 +2274,18 @@ def _build_generic_kb_receipt_minter(
                 locator_kind=LOCATOR_KIND_CHUNK,
                 chunk_id=chunk_id,
                 page_no=hit.get("page_no"),
+                parse_run_id=parse_run_id,
+                projection_id=projection_id,
+                exact_evidence_scope=(
+                    exact_evidence_scope
+                    if isinstance(exact_evidence_scope, dict)
+                    else None
+                ),
                 excerpt=hit.get("text") or hit.get("chunk_text"),
+                evidence_text_hash=(
+                    hit.get("evidence_text_hash")
+                    or (hit.get("source_identity") or {}).get("evidence_text_hash")
+                ),
                 origin_run_id=registry.run_id,
                 channel="search_skill_kb",
             )
@@ -2371,7 +2367,6 @@ def _build_tool_runtime_tool_set(
                 linearrag_trace=dispatch_ctx.linearrag_trace,
                 bound_doc_ids=default_agent_doc_ids,
                 dual_layer_scope=default_agent_retrieval_scope,
-                answer_question=str(audit_ctx.get("current_user_message") or "").strip() or None,
                 receipt_minter=_build_default_agent_kb_receipt_minter(
                     dispatch_ctx.knowledge_receipt_registry
                 ),
@@ -2407,18 +2402,7 @@ def _build_tool_runtime_tool_set(
             evidence_tokens_enabled = bool(
                 getattr(get_settings(), "tool_runtime_evidence_tokens_enabled", False)
             )
-            default_agent_kb_v2_enabled = bool(
-                _is_default_agent_chat_substrate(dispatch_ctx.version_meta)
-                and getattr(
-                    get_settings(),
-                    "feature_default_agent_kb_grounding_v2",
-                    False,
-                )
-            )
-            if (
-                (evidence_tokens_enabled or default_agent_kb_v2_enabled)
-                and dispatch_ctx.evidence_ledger is None
-            ):
+            if evidence_tokens_enabled and dispatch_ctx.evidence_ledger is None:
                 dispatch_ctx.evidence_ledger = EvidenceTokenLedger(run_id=run_ctx.run_id)
             specs.append(
                 ToolSpec(
@@ -3822,8 +3806,6 @@ def run_tool_runtime_agent(
             terminal_status = "success"
             terminal_error = ""
             terminal_result_payload: dict[str, Any] | None = None
-            default_agent_kb_v2_terminal_projection: dict[str, Any] | None = None
-            default_agent_kb_v2_terminal_handled = False
             # Set only by the Default Agent citation-audit finalize block below.
             knowledge_grounding: dict[str, Any] | None = None
             knowledge_grounding_audit: dict[str, Any] | None = None
@@ -4910,45 +4892,6 @@ def run_tool_runtime_agent(
                             detail=(tool_payload.get("error") or "")[:200],
                             payload=event_payload,
                         )
-                    if (
-                        str(tool_payload.get("terminal_reason") or "")
-                        == "default_agent_kb_v2"
-                    ):
-                        default_agent_kb_v2_terminal_projection = (
-                            _project_default_agent_kb_v2_terminal(tool_payload)
-                        )
-                        if default_agent_kb_v2_terminal_projection is None:
-                            default_agent_kb_v2_terminal_projection = {
-                                "status": "failed",
-                                "error": "default_agent_kb_v2_contract_invalid",
-                                "output": "本轮证据判定失败。",
-                                "trace_step": {
-                                    "step": "default_agent_kb_grounding_v2_finalize",
-                                    "contract_version": "default_agent_kb_decision_v2",
-                                    "decision_status": "contract_invalid",
-                                    "answerability": None,
-                                    "validation_error_kind": "terminal_projection_missing",
-                                },
-                            }
-                        terminal_status = str(
-                            default_agent_kb_v2_terminal_projection["status"]
-                        )
-                        terminal_error = str(
-                            default_agent_kb_v2_terminal_projection["error"]
-                        )
-                        output_text = str(
-                            default_agent_kb_v2_terminal_projection["output"]
-                        )
-                        finalize_step = dict(
-                            default_agent_kb_v2_terminal_projection["trace_step"]
-                        )
-                        finalize_step.setdefault("timestamp", utc_now_iso())
-                        trace_steps.append(finalize_step)
-                        default_agent_kb_v2_terminal_handled = True
-                        break
-
-                if default_agent_kb_v2_terminal_handled:
-                    break
                 if capability_discovery_diverted_this_round:
                     capability_decision_retries += 1
                     if capability_decision_retries > 1:
@@ -5062,19 +5005,15 @@ def run_tool_runtime_agent(
                     partial_trace=_build_partial_trace(trace_steps, dispatch_ctx),
                 )
 
-            if (
-                _is_default_agent_chat_substrate(version_meta)
-                and not default_agent_kb_v2_terminal_handled
-            ):
-                normalized_rag_output = _default_agent_direct_rag_output(dispatch_ctx)
-                if normalized_rag_output:
-                    output_text = normalized_rag_output
-                    trace_steps.append(
-                        {
-                            "step": "default_agent_document_rag_finalize",
-                            "status": "direct",
-                            "timestamp": utc_now_iso(),
-                        }
+            if _is_default_agent_chat_substrate(version_meta):
+                registry = dispatch_ctx.knowledge_receipt_registry
+                marker_grounding = None
+                marker_trace = None
+                if registry is not None:
+                    record_kb_search_accesses(registry, dispatch_ctx.kb_search_audit)
+                    output_text, marker_grounding, marker_trace = project_marker_citations(
+                        registry,
+                        output_text,
                     )
                 kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit)
                 output_text = kb_audit_outcome.new_text
@@ -5087,13 +5026,21 @@ def run_tool_runtime_agent(
                 # that map onto a receipt for a hit the host actually returned
                 # this run. v2 terminal answers keep their own contract and never
                 # reach here, so their semantics are untouched.
-                if dispatch_ctx.knowledge_receipt_registry is not None:
+                if registry is not None:
                     kb_grounding = project_audited_kb_citations(
                         kb_audit_outcome,
-                        dispatch_ctx.knowledge_receipt_registry,
+                        registry,
                         dispatch_ctx.kb_search_audit,
                     )
-                    if kb_grounding is not None:
+                    if marker_grounding is not None and marker_grounding.get("sources"):
+                        knowledge_grounding = marker_grounding
+                        knowledge_grounding_audit = marker_trace
+                        if knowledge_grounding_audit is not None:
+                            knowledge_grounding_audit["step"] = "kb_source_marker_grounding"
+                            knowledge_grounding_audit["visible_citation_audit"] = (
+                                kb_audit_outcome.trace_step
+                            )
+                    elif kb_grounding is not None:
                         knowledge_grounding = kb_grounding.knowledge_grounding
                         knowledge_grounding_audit = kb_grounding.trace
             if (
@@ -5661,15 +5608,6 @@ def run_tool_runtime_agent(
         # Host-only diagnostics (served-but-unadopted receipts, rejected
         # citations, access counts). Never merged into the display projection.
         result["trace"]["knowledge_grounding_audit"] = knowledge_grounding_audit
-    if (
-        evidence_token_summary is None
-        and default_agent_kb_v2_terminal_handled
-        and isinstance(dispatch_ctx.evidence_ledger, EvidenceTokenLedger)
-    ):
-        evidence_token_summary = {
-            "status": "host_validated",
-            **dispatch_ctx.evidence_ledger.public_trace_summary(),
-        }
     if evidence_token_summary is not None:
         result["trace"]["evidence_tokens"] = evidence_token_summary
     if required_coverage_summary is not None:

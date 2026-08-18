@@ -50,6 +50,15 @@ class LeaseLost(Exception):
         super().__init__(f"{reason}:{request_id}")
 
 
+class RequestIdentityConflict(Exception):
+    """A leased request is already pinned to a different layer identity."""
+
+    def __init__(self, request_id: str, field: str):
+        self.request_id = request_id
+        self.field = field
+        super().__init__(f"request_identity_conflict:{request_id}:{field}")
+
+
 # ── Creation ─────────────────────────────────────────────────────────
 
 
@@ -61,6 +70,11 @@ def create_ingest_request(
     created_by: str = "system",
     target_parse_run_id: str | None = None,
     requested_identity_hash: str | None = None,
+    requested_parse_fact_identity_hash: str | None = None,
+    requested_annotation_identity_hash: str | None = None,
+    requested_projection_identity_hash: str | None = None,
+    target_structure_annotation_id: str | None = None,
+    target_projection_id: str | None = None,
     queue_job_id: str | None = None,
     reuse_existing_ensure: bool = True,
 ) -> dict[str, Any]:
@@ -71,9 +85,23 @@ def create_ingest_request(
     """
     if operation_kind not in contract.OPERATION_KINDS:
         raise ValueError(f"invalid_operation_kind:{operation_kind}")
+    for field, value in (
+        ("requested_parse_fact_identity_hash", requested_parse_fact_identity_hash),
+        ("requested_annotation_identity_hash", requested_annotation_identity_hash),
+        ("requested_projection_identity_hash", requested_projection_identity_hash),
+        ("target_structure_annotation_id", target_structure_annotation_id),
+        ("target_projection_id", target_projection_id),
+    ):
+        if value is not None and not str(value).strip():
+            raise ValueError(f"empty_request_field:{field}")
+    if requested_projection_identity_hash is not None and requested_annotation_identity_hash is None:
+        raise ValueError("annotation_identity_required")
+    if requested_annotation_identity_hash is not None and requested_parse_fact_identity_hash is None:
+        raise ValueError("parse_fact_identity_required")
     document = fetch_one(
         conn,
-        """SELECT doc_id, source_file_id, active_parse_run_id, current_ingest_request_id
+        """SELECT doc_id, source_file_id, active_parse_run_id,
+                  active_retrieval_projection_id, current_ingest_request_id
              FROM kb_documents WHERE doc_id = %s FOR UPDATE""",
         (doc_id,),
     )
@@ -92,6 +120,23 @@ def create_ingest_request(
                 reuse_existing_ensure
                 and operation_kind == contract.OPERATION_ENSURE
                 and str(current.get("operation_kind")) == contract.OPERATION_ENSURE
+                and all(
+                    requested is None or str(current.get(field) or "") == str(requested)
+                    for field, requested in (
+                        (
+                            "requested_parse_fact_identity_hash",
+                            requested_parse_fact_identity_hash,
+                        ),
+                        (
+                            "requested_annotation_identity_hash",
+                            requested_annotation_identity_hash,
+                        ),
+                        (
+                            "requested_projection_identity_hash",
+                            requested_projection_identity_hash,
+                        ),
+                    )
+                )
             )
             if same_ensure:
                 return dict(current)
@@ -112,16 +157,48 @@ def create_ingest_request(
         (document.get("source_file_id"),),
     ) if document.get("source_file_id") else None
 
+    if operation_kind == contract.OPERATION_PROJECTION_REPAIR:
+        target = str(target_parse_run_id or "").strip()
+        if not target:
+            raise ValueError("projection_repair_target_required")
+        if target != str(document.get("active_parse_run_id") or "").strip():
+            raise ValueError("projection_repair_target_not_active")
+
     now = utc_now_iso()
     request_id = contract.new_request_id()
+    request_created_receipt = contract.stage_receipt(
+        stage=contract.STAGE_REQUEST_CREATED,
+        request_id=request_id,
+        lease_owner_token="",
+        lease_epoch=0,
+        inputs={
+            "source_document_id": doc_id,
+            "source_file_id": document.get("source_file_id"),
+            "source_file_sha256": (file_row or {}).get("file_sha256"),
+            "operation_kind": operation_kind,
+            "requested_parse_fact_identity_hash": requested_parse_fact_identity_hash,
+            "requested_annotation_identity_hash": requested_annotation_identity_hash,
+            "requested_projection_identity_hash": requested_projection_identity_hash,
+            "target_parse_run_id": target_parse_run_id,
+            "target_structure_annotation_id": target_structure_annotation_id,
+            "target_projection_id": target_projection_id,
+        },
+        outputs={"request_id": request_id, "outcome": "created"},
+        completed_at=now,
+    )
     execute(
         conn,
         """INSERT INTO document_ingest_requests(
              request_id, source_document_id, source_file_id, source_file_sha256,
-             operation_kind, requested_identity_hash, target_parse_run_id,
-             expected_old_active_parse_run_id, request_status, last_completed_stage,
+             operation_kind, requested_identity_hash,
+             requested_parse_fact_identity_hash, requested_annotation_identity_hash,
+             requested_projection_identity_hash, target_parse_run_id,
+             target_structure_annotation_id, target_projection_id,
+             expected_old_active_parse_run_id,
+             expected_old_active_retrieval_projection_id,
+             request_status, last_completed_stage,
              stage_receipts_json, queue_job_id, lease_epoch, created_by, created_at, updated_at)
-           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+           VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             request_id,
             doc_id,
@@ -129,11 +206,17 @@ def create_ingest_request(
             (file_row or {}).get("file_sha256"),
             operation_kind,
             requested_identity_hash,
+            requested_parse_fact_identity_hash,
+            requested_annotation_identity_hash,
+            requested_projection_identity_hash,
             target_parse_run_id,
+            target_structure_annotation_id,
+            target_projection_id,
             document.get("active_parse_run_id"),
+            document.get("active_retrieval_projection_id"),
             contract.REQUEST_QUEUED,
             contract.STAGE_REQUEST_CREATED,
-            dumps_json({}),
+            dumps_json({contract.STAGE_REQUEST_CREATED: request_created_receipt}),
             queue_job_id,
             0,
             created_by,
@@ -238,7 +321,8 @@ def assert_lease(conn: Any, *, request_id: str, lease_owner_token: str, lease_ep
     row = fetch_one(
         conn,
         """SELECT * FROM document_ingest_requests
-            WHERE request_id = %s AND lease_owner_token = %s AND lease_epoch = %s""",
+            WHERE request_id = %s AND lease_owner_token = %s AND lease_epoch = %s
+              AND (lease_expires_at IS NULL OR lease_expires_at >= NOW())""",
         (request_id, lease_owner_token, int(lease_epoch)),
     )
     if not row:
@@ -363,6 +447,88 @@ def load_stage_receipts(request_row: dict[str, Any]) -> dict[str, Any]:
     return receipts if isinstance(receipts, dict) else {}
 
 
+def record_incremental_request_identity(
+    conn: Any,
+    *,
+    request_id: str,
+    lease_owner_token: str,
+    lease_epoch: int,
+    requested_parse_fact_identity_hash: str | None = None,
+    requested_annotation_identity_hash: str | None = None,
+    requested_projection_identity_hash: str | None = None,
+    target_parse_run_id: str | None = None,
+    target_structure_annotation_id: str | None = None,
+    target_projection_id: str | None = None,
+) -> dict[str, Any]:
+    """Pin newly available identities without allowing an earlier pin to move."""
+    updates = {
+        "requested_parse_fact_identity_hash": requested_parse_fact_identity_hash,
+        "requested_annotation_identity_hash": requested_annotation_identity_hash,
+        "requested_projection_identity_hash": requested_projection_identity_hash,
+        "target_parse_run_id": target_parse_run_id,
+        "target_structure_annotation_id": target_structure_annotation_id,
+        "target_projection_id": target_projection_id,
+    }
+    requested = {key: str(value).strip() for key, value in updates.items() if value is not None}
+    empty_field = next((field for field, value in requested.items() if not value), None)
+    if empty_field:
+        raise ValueError(f"empty_request_field:{empty_field}")
+    if not requested:
+        return assert_lease(
+            conn,
+            request_id=request_id,
+            lease_owner_token=lease_owner_token,
+            lease_epoch=lease_epoch,
+        )
+
+    current = assert_lease(
+        conn,
+        request_id=request_id,
+        lease_owner_token=lease_owner_token,
+        lease_epoch=lease_epoch,
+    )
+    for field, value in requested.items():
+        existing = str(current.get(field) or "").strip()
+        if existing and existing != value:
+            raise RequestIdentityConflict(request_id, field)
+    resulting_parse_identity = requested.get(
+        "requested_parse_fact_identity_hash",
+        str(current.get("requested_parse_fact_identity_hash") or "").strip(),
+    )
+    resulting_annotation_identity = requested.get(
+        "requested_annotation_identity_hash",
+        str(current.get("requested_annotation_identity_hash") or "").strip(),
+    )
+    resulting_projection_identity = requested.get(
+        "requested_projection_identity_hash",
+        str(current.get("requested_projection_identity_hash") or "").strip(),
+    )
+    if resulting_projection_identity and not resulting_annotation_identity:
+        raise ValueError("annotation_identity_required")
+    if resulting_annotation_identity and not resulting_parse_identity:
+        raise ValueError("parse_fact_identity_required")
+
+    assignments = ", ".join(f"{field} = COALESCE({field}, %s)" for field in requested)
+    params = [*requested.values(), utc_now_iso(), request_id, lease_owner_token, int(lease_epoch)]
+    row = fetch_one(
+        conn,
+        f"""UPDATE document_ingest_requests
+                SET {assignments}, updated_at = %s
+              WHERE request_id = %s AND lease_owner_token = %s AND lease_epoch = %s
+                AND request_status = 'running'
+                AND (lease_expires_at IS NULL OR lease_expires_at >= NOW())
+          RETURNING *""",
+        tuple(params),
+    )
+    if not row:
+        raise LeaseLost(request_id)
+    return dict(row)
+
+
+# Alias used by callers that think in terms of gradually materialized layers.
+record_incremental_request_identities = record_incremental_request_identity
+
+
 def record_stage(
     conn: Any,
     *,
@@ -393,6 +559,8 @@ def record_stage(
         """UPDATE document_ingest_requests
                SET stage_receipts_json = %s, last_completed_stage = %s, updated_at = %s
              WHERE request_id = %s AND lease_owner_token = %s AND lease_epoch = %s
+               AND request_status = 'running'
+               AND (lease_expires_at IS NULL OR lease_expires_at >= NOW())
          RETURNING request_id""",
         (
             dumps_json(receipts),
@@ -432,6 +600,25 @@ def reusable_stage_receipt(
     return None
 
 
+def replay_request_stage_receipts(
+    request_row: dict[str, Any],
+    *,
+    expected: dict[str, tuple[dict[str, Any], dict[str, Any]]],
+) -> tuple[dict[str, Any], ...]:
+    """Replay exact persisted receipts for the current request attempt."""
+    return contract.replay_stage_ledger(
+        load_stage_receipts(request_row),
+        request_id=str(request_row.get("request_id") or ""),
+        # A linear ledger may contain request_created at epoch 0 and reused
+        # immutable layers from an earlier attempt.  Each persisted receipt
+        # replays its own epoch/write token; callers that need the current-attempt
+        # fence use contract.replay_stage_receipt directly with exact tokens.
+        lease_owner_token=None,
+        lease_epoch=None,
+        expected=expected,
+    )
+
+
 # ── Termination ──────────────────────────────────────────────────────
 
 
@@ -444,24 +631,59 @@ def finish_request(
     failure_code: str | None = None,
     failure_detail: str | None = None,
     clear_document_pointer: bool = True,
+    lease_owner_token: str | None = None,
+    lease_epoch: int | None = None,
 ) -> None:
+    """Finish a request, using the strict lease fence when supplied.
+
+    Gate 1 keeps the no-token branch solely for the live v2 canonical caller;
+    every vNext caller must pass both fields (or call
+    :func:`finish_request_fenced`).  Supplying only one is always an error.
+    """
     if status not in contract.TERMINAL_REQUEST_STATUSES:
         raise ValueError(f"non_terminal_status:{status}")
-    execute(
-        conn,
-        """UPDATE document_ingest_requests
+    if (lease_owner_token is None) != (lease_epoch is None):
+        raise ValueError("incomplete_lease_fence")
+    if lease_owner_token is None:
+        # Compatibility only: the current v2 worker predates the strict method.
+        execute(
+            conn,
+            """UPDATE document_ingest_requests
               SET request_status = %s, failure_stage = %s, failure_code = %s,
                   failure_detail = %s, updated_at = %s
-            WHERE request_id = %s""",
-        (
-            status,
-            failure_stage,
-            failure_code,
-            (str(failure_detail)[:1000] if failure_detail else None),
-            utc_now_iso(),
-            request_id,
-        ),
-    )
+            WHERE request_id = %s AND request_status IN ('queued','running')""",
+            (
+                status,
+                failure_stage,
+                failure_code,
+                (str(failure_detail)[:1000] if failure_detail else None),
+                utc_now_iso(),
+                request_id,
+            ),
+        )
+    else:
+        row = fetch_one(
+            conn,
+            """UPDATE document_ingest_requests
+                  SET request_status = %s, failure_stage = %s, failure_code = %s,
+                      failure_detail = %s, updated_at = %s
+                WHERE request_id = %s AND lease_owner_token = %s AND lease_epoch = %s
+                  AND request_status = 'running'
+                  AND (lease_expires_at IS NULL OR lease_expires_at >= NOW())
+            RETURNING request_id""",
+            (
+                status,
+                failure_stage,
+                failure_code,
+                (str(failure_detail)[:1000] if failure_detail else None),
+                utc_now_iso(),
+                request_id,
+                lease_owner_token,
+                int(lease_epoch),
+            ),
+        )
+        if not row:
+            raise LeaseLost(request_id)
     if clear_document_pointer:
         execute(
             conn,
@@ -469,6 +691,32 @@ def finish_request(
                 WHERE current_ingest_request_id = %s""",
             (request_id,),
         )
+
+
+def finish_request_fenced(
+    conn: Any,
+    *,
+    request_id: str,
+    lease_owner_token: str,
+    lease_epoch: int,
+    status: str,
+    failure_stage: str | None = None,
+    failure_code: str | None = None,
+    failure_detail: str | None = None,
+    clear_document_pointer: bool = True,
+) -> None:
+    """Strict terminal transition for vNext workers."""
+    finish_request(
+        conn,
+        request_id=request_id,
+        status=status,
+        failure_stage=failure_stage,
+        failure_code=failure_code,
+        failure_detail=failure_detail,
+        clear_document_pointer=clear_document_pointer,
+        lease_owner_token=lease_owner_token,
+        lease_epoch=lease_epoch,
+    )
 
 
 def find_recoverable_requests(conn: Any, *, limit: int = 50) -> list[dict[str, Any]]:

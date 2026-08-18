@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import os
 import sys
 import unittest
 from pathlib import Path
@@ -14,51 +12,23 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestLlmModelSwitchSettings(unittest.TestCase):
-    def test_released_default_agent_kb_v2_flag_defaults_on(self):
-        from app.core import config as config_mod
-
-        previous = os.environ.pop("FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2", None)
-        try:
-            with patch.object(config_mod, "_load_env_file"):
-                config_mod.reset_runtime_caches()
-                self.assertTrue(
-                    config_mod.get_settings().feature_default_agent_kb_grounding_v2
-                )
-        finally:
-            if previous is not None:
-                os.environ["FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2"] = previous
-            config_mod.reset_runtime_caches()
-
-    def test_v2_task_has_independent_model_and_token_budget(self):
+    def test_document_answer_task_uses_reliable_chat_model(self):
         from app.llm.client import _task_max_tokens
         from app.llm.model_router import default_task_model_map
 
         self.assertEqual(
-            default_task_model_map()["document_rag_answerability_v2"],
+            default_task_model_map()["document_rag_answerability"],
             "qwen3.6-27b",
         )
-        self.assertEqual(_task_max_tokens("document_rag_answerability_v2", 2000), 2400)
+        self.assertEqual(_task_max_tokens("document_rag_answerability", 2000), 900)
 
-    def test_legacy_prompt_fixture_is_unchanged_and_v2_is_separate(self):
+    def test_document_answer_prompt_is_normal_rag_not_extractive_gate(self):
         prompt_dir = _BACKEND_DIR / "app" / "llm" / "prompts" / "tasks"
-        legacy = (prompt_dir / "document_rag_answerability.md").read_bytes()
-        v2 = (prompt_dir / "document_rag_answerability_v2.md").read_bytes()
-        v2_system = (
-            _BACKEND_DIR
-            / "app"
-            / "llm"
-            / "prompts"
-            / "system"
-            / "document_rag_answerability_v2.md"
-        ).read_bytes()
+        prompt = (prompt_dir / "document_rag_answerability.md").read_text(encoding="utf-8")
 
-        self.assertEqual(
-            hashlib.sha256(legacy).hexdigest(),
-            "c119372ac0184678a86d7c0b7f229142b52d071fc899dd0dd810581a42b2fa37",
-        )
-        self.assertNotEqual(hashlib.sha256(legacy).digest(), hashlib.sha256(v2).digest())
-        self.assertIn(b"default_agent_kb_decision_v2", v2)
-        self.assertIn("证据状态与原文摘录选择器".encode(), v2_system)
+        self.assertIn("可以归纳、改写和组织语言", prompt)
+        self.assertIn("普通文档问答任务", prompt)
+        self.assertNotIn("exact_quote", prompt)
 
     def test_force_default_model_for_tasks_overrides_legacy_hardcoded_task_default(self):
         from app.llm.model_router import resolve_task_model
@@ -124,6 +94,20 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
                 llm_registry._require_tls(request)
 
         self.assertEqual(raised.exception.status_code, 426)
+
+    def test_inner_nginx_preserves_trusted_https_forwarding(self):
+        from pathlib import Path
+
+        config_path = Path(__file__).resolve().parents[3] / "infra" / "nginx" / "conf.d" / "default.conf"
+        config = config_path.read_text(encoding="utf-8")
+
+        self.assertIn("map $http_x_forwarded_proto $client_request_scheme", config)
+        self.assertIn("https https;", config)
+        self.assertEqual(
+            config.count("proxy_set_header X-Forwarded-Proto $client_request_scheme;"),
+            3,
+        )
+        self.assertNotIn("proxy_set_header X-Forwarded-Proto $scheme;", config)
 
     def test_sync_registry_models_adds_deepseek_to_existing_provider(self):
         from app.services import llm_registry_service as service
@@ -439,28 +423,6 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
         write.assert_not_called()
         bump.assert_not_called()
 
-    def test_task_route_batch_rejects_unsafe_document_rag_v2_model_before_writes(self):
-        from app.services import llm_registry_service as service
-
-        routes = [{
-            "task_name": service.DEFAULT_AGENT_KB_V2_TASK,
-            "model_id": "model-fast",
-            "capability": "chat",
-        }]
-        with patch.object(service, "_require_active_model"), patch.object(
-            service,
-            "_require_default_agent_kb_v2_model",
-            side_effect=ValueError("default_agent_kb_v2_model_required"),
-        ), patch.object(service, "_upsert_task_route_without_version") as write, patch.object(
-            service,
-            "_bump_config_version",
-        ) as bump:
-            with self.assertRaisesRegex(ValueError, "default_agent_kb_v2_model_required"):
-                service.set_task_routes(object(), routes)
-
-        write.assert_not_called()
-        bump.assert_not_called()
-
     def test_non_chat_models_are_not_auto_imported(self):
         from app.services import llm_registry_service as service
 
@@ -595,38 +557,36 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
 
         write_snapshot.assert_not_called()
 
-    def test_existing_kb_v2_route_is_pinned_when_seeded_as_bootstrap(self):
+    def test_existing_document_answer_route_is_preserved_as_operator_configuration(self):
         from app.services import llm_registry_service as service
 
         existing = {
-            "task_name": service.DEFAULT_AGENT_KB_V2_TASK,
+            "task_name": service.DOCUMENT_RAG_ANSWER_TASK,
             "capability": "chat",
             "model_id": "model-qwen",
-            "model_name": service.DEFAULT_AGENT_KB_V2_MODEL,
+            "model_name": service.DOCUMENT_RAG_ANSWER_MODEL,
             "capabilities": ["chat"],
             "model_status": "enabled",
             "provider_status": "enabled",
             "is_bootstrap": True,
         }
-        with patch.object(service, "fetch_one", return_value=existing), patch.object(
+        with patch.object(service, "fetch_one", side_effect=[existing, None]), patch.object(
             service,
             "fetch_all",
         ) as fetch_targets, patch.object(
             service,
+            "execute",
+        ) as execute, patch.object(
+            service,
             "upsert_task_route",
-            return_value={"task_name": service.DEFAULT_AGENT_KB_V2_TASK, "global_config_version": 25},
-        ) as upsert:
-            result = service.ensure_default_agent_kb_v2_task_route(object())
+            return_value={"task_name": service.DOCUMENT_RAG_ANSWER_TASK, "global_config_version": 25},
+        ) as upsert, patch.object(service, "get_config_version", return_value=24):
+            result = service.ensure_document_rag_answer_task_route(object())
 
-        self.assertTrue(result["changed"])
+        self.assertFalse(result["changed"])
         fetch_targets.assert_not_called()
-        upsert.assert_called_once_with(
-            ANY,
-            task_name=service.DEFAULT_AGENT_KB_V2_TASK,
-            model_id="model-qwen",
-            capability="chat",
-            description=service.DEFAULT_AGENT_KB_V2_ROUTE_DESCRIPTION,
-        )
+        upsert.assert_not_called()
+        execute.assert_not_called()
 
     def test_connect_provider_persists_discovered_models_with_one_version_bump(self):
         from app.core.forbidden_models import ForbiddenModelError

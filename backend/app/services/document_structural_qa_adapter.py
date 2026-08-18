@@ -16,8 +16,16 @@ from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Any
 
-from app.core.database import fetch_all
+from app.core.database import fetch_all, fetch_one
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir
+from app.services.document_retrieval_projection_repository_service import (
+    RetrievalProjectionRepositoryError,
+    load_retrieval_projection,
+)
+from app.services.document_structure_annotation_repository_service import (
+    StructureAnnotationRepositoryError,
+    load_structure_annotation,
+)
 from app.services.document_structure_contract import (
     CELL_MERGED_INHERITED,
     CELL_PARSE_UNKNOWN,
@@ -26,6 +34,23 @@ from app.services.document_structure_contract import (
     GRAPH_REVIEWABLE_STATUSES,
     TABLE_MATRIX_SAFE,
     validate_figure_graph,
+)
+from app.services.document_structural_receipt_service import (
+    StructuralReceiptError,
+    canonical_structural_scope,
+    issue_structural_lookup_receipt,
+    issue_structural_receipt,
+    structural_limitation,
+    structural_result,
+)
+from app.services.document_structural_exhaustive_service import (
+    exact_anchor_selector_from_question,
+    execute_section_or_list_exhaustive,
+)
+from app.services.document_structural_qa_guard import (
+    StructuralAnswerGuardError,
+    assert_structural_completeness_language,
+    classify_structural_question,
 )
 
 
@@ -415,8 +440,10 @@ def _direct(
     *,
     kind: str,
     absence_proven: bool = False,
+    exhaustive_sources: list[dict[str, Any]] | None = None,
+    exhaustive_predicate: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return {
+    answer = {
         "contract_version": STRUCTURAL_ANSWER_CONTRACT,
         "answer_status": "answered",
         "answerability": "direct",
@@ -435,6 +462,13 @@ def _direct(
         "retrieval_mode": "not_called",
         "reranker_applied": False,
     }
+    if exhaustive_sources is not None:
+        answer["_structural_execution"] = {
+            "mode": "exhaustive",
+            "sources": [dict(item) for item in exhaustive_sources],
+            "predicate": dict(exhaustive_predicate or {}),
+        }
+    return answer
 
 
 def _load_exact_ir(conn: Any, context: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -465,6 +499,120 @@ def _load_exact_ir(conn: Any, context: dict[str, Any]) -> tuple[dict[str, Any] |
             kind="unknown",
         )
     return ir, None
+
+
+def _load_active_structural_artifacts(
+    conn: Any,
+    context: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Load and verify the exact annotation/projection owned by active pointers."""
+    source_document_id = str(context.get("source_document_id") or "").strip()
+    parse_run_id = str(context.get("parse_run_id") or "").strip()
+    if not source_document_id or not parse_run_id:
+        return None, _limitation(
+            "structural_source_identity_missing",
+            "当前会话没有绑定到同一活动解析版本，不能安全执行结构问答。",
+            kind="unknown",
+        )
+    try:
+        row = fetch_one(
+            conn,
+            """SELECT d.doc_id AS source_document_id,
+                      d.active_parse_run_id AS parse_run_id,
+                      d.active_retrieval_projection_id AS projection_id,
+                      a.document_ir_hash,
+                      p.structure_annotation_id,
+                      p.projection_hash,
+                      p.artifact_path AS projection_artifact_path,
+                      a.annotation_hash,
+                      a.artifact_path AS annotation_artifact_path
+                 FROM kb_documents d
+                 JOIN document_retrieval_projections p
+                   ON p.projection_id=d.active_retrieval_projection_id
+                  AND p.source_document_id=d.doc_id
+                  AND p.parse_run_id=d.active_parse_run_id
+                  AND p.status='active'
+                 JOIN document_structure_annotations a
+                   ON a.annotation_id=p.structure_annotation_id
+                  AND a.source_document_id=d.doc_id
+                  AND a.parse_run_id=d.active_parse_run_id
+                  AND a.status='verified'
+                WHERE d.doc_id=%s AND d.active_parse_run_id=%s""",
+            (source_document_id, parse_run_id),
+        )
+    except Exception:  # noqa: BLE001 - missing/unavailable active v3 schema fails closed
+        row = None
+    if not row:
+        return None, _limitation(
+            "structural_active_scope_unavailable",
+            "当前文档没有可验证的活动结构投影，不能发布结构答案。",
+            kind="unknown",
+        )
+    ir, ir_error = _load_exact_ir(
+        conn,
+        {"source_document_id": source_document_id, "parse_run_id": parse_run_id},
+    )
+    if ir_error is not None or ir is None:
+        return None, ir_error
+    try:
+        annotation = load_structure_annotation(
+            {
+                "annotation_id": row.get("structure_annotation_id"),
+                "annotation_hash": row.get("annotation_hash"),
+                "artifact_path": row.get("annotation_artifact_path"),
+            },
+            document_ir=ir,
+        )
+        projection = load_retrieval_projection(
+            {
+                "projection_id": row.get("projection_id"),
+                "projection_hash": row.get("projection_hash"),
+                "artifact_path": row.get("projection_artifact_path"),
+            },
+            document_ir=ir,
+            structure_annotation=annotation,
+        )
+        scope = canonical_structural_scope(
+            {
+                "source_document_id": row.get("source_document_id"),
+                "parse_run_id": row.get("parse_run_id"),
+                "document_ir_hash": row.get("document_ir_hash"),
+                "structure_annotation_id": row.get("structure_annotation_id"),
+                "annotation_hash": row.get("annotation_hash"),
+                "projection_id": row.get("projection_id"),
+            }
+        )
+    except (
+        RetrievalProjectionRepositoryError,
+        StructureAnnotationRepositoryError,
+        StructuralReceiptError,
+        ValueError,
+    ):
+        return None, _limitation(
+            "structural_artifact_verification_failed",
+            "当前活动结构产物未通过一致性校验，不能发布结构答案。",
+            kind="unknown",
+        )
+    if (
+        scope["source_document_id"] != source_document_id
+        or scope["parse_run_id"] != parse_run_id
+        or scope["document_ir_hash"] != str(ir.get("ir_hash") or "")
+        or scope["structure_annotation_id"]
+        != str(annotation.get("annotation_id") or "")
+        or scope["annotation_hash"] != str(annotation.get("annotation_hash") or "")
+        or scope["projection_id"] != str(projection.get("projection_id") or "")
+    ):
+        return None, _limitation(
+            "structural_active_scope_mismatch",
+            "活动结构版本在读取时发生变化，不能使用旧结构证据回答。",
+            kind="unknown",
+        )
+    return {
+        "document_ir": ir,
+        "structure_annotation": annotation,
+        "retrieval_projection": projection,
+        "exact_document_scope": scope,
+    }, None
 
 
 def _load_document_ir_cached(conn: Any, parse_run_id: str) -> dict[str, Any]:
@@ -771,6 +919,7 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
 
     answers: list[str] = []
     sources: list[dict[str, Any]] = []
+    traversed_sources: list[dict[str, Any]] = []
     reverse = bool(_REVERSE_RE.search(question_text))
     intersection = reverse and bool(_INTERSECTION_RE.search(question_text))
 
@@ -834,6 +983,8 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
                 common_sources or exhaustive_sources,
                 kind="table",
                 absence_proven=not bool(common_labels),
+                exhaustive_sources=exhaustive_sources,
+                exhaustive_predicate={"operation": "table_column_intersection"},
             )
 
     for match in selected:
@@ -848,7 +999,7 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
         if reverse and column_coordinates and not row_coordinates:
             for column in column_coordinates:
                 column_label = str(column_labels[column].get("text") or "")
-                positive, _criterion_sources, error = _positive_rows_for_column(
+                positive, criterion_sources, error = _positive_rows_for_column(
                     ir=ir,
                     table=table,
                     row_labels=row_labels,
@@ -860,6 +1011,7 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
                     return error
                 positive_labels = [item[0] for item in positive.values()]
                 sources.extend(item[1] for item in positive.values())
+                traversed_sources.extend(criterion_sources)
                 answers.append(f"{caption}中，{column_label}列有明确标示的项目：{'、'.join(positive_labels) if positive_labels else '没有源值标示'}。")
             continue
 
@@ -910,9 +1062,16 @@ def _answer_table(ir: dict[str, Any], question_text: str) -> dict[str, Any] | No
                         claim_kind=claim_kind,
                     )
                 )
-    if not answers or not sources:
+    if not answers or (not sources and not traversed_sources):
         return _limitation("table_evidence_missing", "没有形成可核验的表格槽位证据。", kind="table")
-    return _direct("\n".join(answers), sources, kind="table")
+    return _direct(
+        "\n".join(answers),
+        sources or traversed_sources,
+        kind="table",
+        absence_proven=bool(reverse and not sources),
+        exhaustive_sources=traversed_sources if reverse else None,
+        exhaustive_predicate={"operation": "table_column_scan"} if reverse else None,
+    )
 
 
 def _latest_graph_reviews(conn: Any, parse_run_id: str, figure_ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -1222,6 +1381,7 @@ def _answer_flow(conn: Any, ir: dict[str, Any], question_text: str) -> dict[str,
 
     selected_edges: list[dict[str, Any]] = []
     answer_text = ""
+    exhaustive_operation: str | None = None
     if _PATH_RE.search(question_text) and len(mentioned_nodes) >= 2:
         start = str(mentioned_nodes[0].get("node_id") or "")
         end = str(mentioned_nodes[-1].get("node_id") or "")
@@ -1231,6 +1391,7 @@ def _answer_flow(conn: Any, ir: dict[str, Any], question_text: str) -> dict[str,
         if len(paths) > 1:
             return _limitation("flow_path_ambiguous", "已核对的流程图中存在多条路径；请补充分支条件。", kind="flow")
         selected_edges = paths[0]
+        exhaustive_operation = "accepted_graph_unique_path"
         parts = [str(nodes[start].get("text") or start)]
         for edge in selected_edges:
             condition = str(edge.get("condition_label") or "").strip()
@@ -1248,6 +1409,7 @@ def _answer_flow(conn: Any, ir: dict[str, Any], question_text: str) -> dict[str,
             target = nodes[str(edge.get("to_node_id") or "")]
             pieces.append((f"{condition} → " if condition else "") + str(target.get("text") or target.get("node_id")))
         answer_text = f"“{nodes[start].get('text') or start}”的下一步/分支：" + "；".join(pieces) + "。"
+        exhaustive_operation = "accepted_graph_outgoing_edges"
     else:
         return _limitation(
             "flow_question_ambiguous",
@@ -1255,7 +1417,13 @@ def _answer_flow(conn: Any, ir: dict[str, Any], question_text: str) -> dict[str,
             kind="flow",
         )
     sources = [_flow_source(ir=ir, figure=figure, edge=edge, nodes=nodes) for edge in selected_edges]
-    return _direct(answer_text, sources, kind="flow")
+    return _direct(
+        answer_text,
+        sources,
+        kind="flow",
+        exhaustive_sources=sources if exhaustive_operation else None,
+        exhaustive_predicate={"operation": exhaustive_operation} if exhaustive_operation else None,
+    )
 
 
 def resolve_structural_question(conn: Any, context: dict[str, Any], question: str) -> dict[str, Any] | None:
@@ -1278,6 +1446,285 @@ def resolve_structural_question(conn: Any, context: dict[str, Any], question: st
     if table is not None:
         return table
     return _answer_flow(conn, ir, question)
+
+
+def _receipt_record(source: dict[str, Any], scope: dict[str, str]) -> dict[str, Any]:
+    evidence = str(source.get("quote_text") or "")
+    return {
+        **dict(source),
+        "unit_id": str(source.get("source_key") or ""),
+        **scope,
+        "evidence_text": evidence,
+        "quote_text": evidence,
+        "matched_excerpt": evidence,
+        "evidence_text_hash": str(source.get("raw_text_hash") or ""),
+    }
+
+
+def wrap_structural_answer_result(
+    answer: dict[str, Any],
+    *,
+    exact_document_scope: dict[str, Any],
+) -> dict[str, Any]:
+    """Wrap the trusted matrix/accepted-graph result without changing its core."""
+    if str(answer.get("answer_status") or "") != "answered":
+        return structural_limitation(
+            str(answer.get("missing_information") or "structural_answer_unavailable")
+        )
+    try:
+        scope = canonical_structural_scope(exact_document_scope)
+    except StructuralReceiptError:
+        return structural_limitation("structural_scope_requires_exact_canonical_document")
+    kind = "flow" if str(answer.get("retrieval_path") or "").startswith("flow_") else "table"
+    answer_sources = [
+        item for item in answer.get("raw_block_matches") or [] if isinstance(item, dict)
+    ]
+    execution = answer.get("_structural_execution")
+    exhaustive = isinstance(execution, dict) and execution.get("mode") == "exhaustive"
+    selected_sources = (
+        [item for item in execution.get("sources") or [] if isinstance(item, dict)]
+        if exhaustive
+        else answer_sources
+    )
+    # One matrix slot/graph edge is one replay unit even if the executor touched
+    # it through two predicates.
+    sources_by_id: dict[str, dict[str, Any]] = {}
+    for source in selected_sources:
+        source_id = str(source.get("source_key") or "").strip()
+        if source_id:
+            sources_by_id.setdefault(source_id, source)
+    sources = list(sources_by_id.values())
+    if not sources:
+        return structural_limitation("structural_receipt_source_missing")
+    if any(
+        str(source.get("source_document_id") or "") != scope["source_document_id"]
+        or str(source.get("parse_run_id") or "") != scope["parse_run_id"]
+        or str(source.get("document_ir_hash") or "") != scope["document_ir_hash"]
+        for source in sources
+    ):
+        return structural_limitation("structural_receipt_scope_mismatch")
+    ids = [str(source["source_key"]) for source in sources]
+    hashes = {str(source["source_key"]): str(source.get("raw_text_hash") or "") for source in sources}
+    if any(not value for value in hashes.values()):
+        return structural_limitation("structural_receipt_source_hash_missing")
+    anchor_identity = {
+        "table_ids": list(
+            dict.fromkeys(str(item.get("table_id")) for item in sources if item.get("table_id"))
+        ),
+        "figure_ids": list(
+            dict.fromkeys(str(item.get("figure_id")) for item in sources if item.get("figure_id"))
+        ),
+    }
+    if exhaustive:
+        empty_ids = [
+            str(item["source_key"])
+            for item in sources
+            if str(item.get("cell_value_state") or "") == CELL_SOURCE_BLANK
+        ]
+        returned_ids = [unit_id for unit_id in ids if unit_id not in set(empty_ids)]
+        receipt = issue_structural_receipt(
+            kind=kind,
+            exact_document_scope=scope,
+            anchor_identity=anchor_identity,
+            predicate=dict(execution.get("predicate") or {}),
+            expected_unit_ids=ids,
+            returned_unit_ids=returned_ids,
+            empty_observed_unit_ids=empty_ids,
+            unit_hashes=hashes,
+            traversal_ledger=[{"unit_id": unit_id, "state": "empty_observed" if unit_id in set(empty_ids) else "returned"} for unit_id in ids],
+        )
+    else:
+        receipt = issue_structural_lookup_receipt(
+            kind=kind,
+            exact_document_scope=scope,
+            anchor_identity=anchor_identity,
+            predicate={"operation": "exact_structural_lookup"},
+            returned_unit_ids=ids,
+            unit_hashes=hashes,
+        )
+    result = structural_result(
+        receipt=receipt,
+        records=[_receipt_record(source, scope) for source in sources],
+    )
+    result["answer_text"] = str(answer.get("answer_text") or "")
+    result["answer_markdown"] = str(answer.get("answer_markdown") or "")
+    result["structural_answer"] = {
+        key: value for key, value in answer.items() if key != "_structural_execution"
+    }
+    return result
+
+
+def resolve_structural_question_v3(
+    conn: Any,
+    context: dict[str, Any],
+    question: str,
+) -> dict[str, Any] | None:
+    """Production structural entry over one exact active canonical scope."""
+
+    def _with_result(
+        answer: dict[str, Any],
+        result: dict[str, Any],
+    ) -> dict[str, Any]:
+        published = dict(answer)
+        published["structural_result"] = result
+        published["structural_receipt"] = result.get("receipt")
+        published["complete"] = bool(result.get("complete"))
+        try:
+            assert_structural_completeness_language(
+                "\n".join(
+                    str(published.get(key) or "")
+                    for key in ("answer_text", "answer_markdown")
+                ),
+                result,
+            )
+        except StructuralAnswerGuardError:
+            blocked = _limitation(
+                "structural_completeness_receipt_required",
+                "该结构答案包含完整性表述，但没有可验证的完整遍历回执。",
+                kind=str(result.get("kind") or "unknown"),
+            )
+            blocked["structural_result"] = structural_limitation(
+                "structural_completeness_receipt_required"
+            )
+            return blocked
+        return published
+
+    def _limitation_from_result(
+        result: dict[str, Any],
+        *,
+        kind: str,
+    ) -> dict[str, Any]:
+        code = str(result.get("limitation") or "structural_answer_unavailable")
+        messages = {
+            "structural_anchor_not_found": "没有找到与问题精确对应的结构锚点；请引用章节标题或列表所属章节。",
+            "structural_anchor_ambiguous": "存在多个同名结构锚点；请补充完整章节路径。",
+            "structural_anchor_unresolved": "该结构锚点处于未解析范围，不能声称完整遍历。",
+            "structural_span_unresolved": "该结构范围含未解析单元，不能声称完整遍历。",
+            "structural_artifact_verification_failed": "当前活动结构产物未通过一致性校验。",
+        }
+        answer = _limitation(
+            code,
+            messages.get(code, "当前结构范围不能形成可验证的完整答案。"),
+            kind=kind,
+        )
+        answer["structural_result"] = result
+        answer["structural_receipt"] = result.get("receipt")
+        answer["complete"] = False
+        return answer
+
+    intent = classify_structural_question(question)
+    if intent in {"section_enumeration", "list_enumeration"}:
+        active, active_error = _load_active_structural_artifacts(conn, context)
+        if active_error is not None or active is None:
+            assert active_error is not None
+            active_error["structural_result"] = structural_limitation(
+                str(active_error.get("missing_information") or "structural_active_scope_unavailable")
+            )
+            return active_error
+        kind = "section" if intent == "section_enumeration" else "list"
+        explicit_selector = context.get("structural_anchor_selector")
+        selector = (
+            dict(explicit_selector)
+            if isinstance(explicit_selector, dict)
+            else exact_anchor_selector_from_question(
+                active["structure_annotation"],
+                kind=kind,
+                question=question,
+            )
+        )
+        result = execute_section_or_list_exhaustive(
+            document_ir=active["document_ir"],
+            structure_annotation=active["structure_annotation"],
+            retrieval_projection=active["retrieval_projection"],
+            kind=kind,
+            anchor_selector=selector,
+            document_scope_count=1,
+        )
+        if not result.get("receipt"):
+            return _limitation_from_result(result, kind=kind)
+        if not bool(result.get("complete")):
+            partial = _limitation(
+                "structural_exhaustive_partial",
+                "已遍历精确结构范围，但其中存在空缺、未知或部分解析单元，不能声称结果完整。",
+                kind=kind,
+            )
+            partial["structural_result"] = result
+            partial["structural_receipt"] = result.get("receipt")
+            partial["complete"] = False
+            return partial
+        sources: list[dict[str, Any]] = []
+        for record in result.get("records") or []:
+            if not isinstance(record, dict):
+                continue
+            identity = {
+                "source_document_id": record.get("source_document_id"),
+                "parse_run_id": record.get("parse_run_id"),
+                "document_ir_hash": record.get("document_ir_hash"),
+                "structure_annotation_id": record.get("structure_annotation_id"),
+                "annotation_hash": record.get("annotation_hash"),
+                "unit_kind": "projection_chunk",
+                "projection_id": record.get("projection_id"),
+                "chunk_id": record.get("chunk_id"),
+                "evidence_text_hash": record.get("evidence_text_hash"),
+            }
+            sources.append(
+                {
+                    **dict(record),
+                    "unit_kind": "projection_chunk",
+                    "source_key": _source_key(identity),
+                    "raw_text_hash": str(record.get("evidence_text_hash") or ""),
+                    "source_role": "source_document",
+                    "source_type": "paragraph",
+                }
+            )
+        if str(result.get("status") or "") == "empty":
+            answer_text = "已完整遍历该结构范围；原文中没有可返回的证据单元。"
+        else:
+            evidence_lines = [str(item.get("evidence_text") or "") for item in sources]
+            answer_text = "该结构范围内的全部原文片段：\n" + "\n".join(
+                f"- {line}" for line in evidence_lines if line
+            )
+        answer = _direct(
+            answer_text,
+            sources,
+            kind=kind,
+            absence_proven=str(result.get("status") or "") == "empty",
+        )
+        return _with_result(answer, result)
+
+    answer = resolve_structural_question(conn, context, question)
+    if answer is None:
+        return None
+    if str(answer.get("answer_status") or "") != "answered":
+        limitation = structural_limitation(
+            str(answer.get("missing_information") or "structural_answer_unavailable")
+        )
+        answer["structural_result"] = limitation
+        answer["structural_receipt"] = None
+        answer["complete"] = False
+        return answer
+    active, active_error = _load_active_structural_artifacts(conn, context)
+    if active_error is not None or active is None:
+        assert active_error is not None
+        active_error["structural_result"] = structural_limitation(
+            str(active_error.get("missing_information") or "structural_active_scope_unavailable")
+        )
+        return active_error
+    wrapped = wrap_structural_answer_result(
+        answer,
+        exact_document_scope=active["exact_document_scope"],
+    )
+    if not wrapped.get("receipt"):
+        return _limitation_from_result(
+            wrapped,
+            kind=(
+                "flow"
+                if str(answer.get("retrieval_path") or "").startswith("flow_")
+                else "table"
+            ),
+        )
+    structural_answer = dict(wrapped.get("structural_answer") or answer)
+    return _with_result(structural_answer, wrapped)
 
 
 def fail_closed_if_prose_used_structure(answer: dict[str, Any]) -> dict[str, Any]:
@@ -1310,7 +1757,12 @@ def validate_structural_source(
         "source_document_id",
         "parse_run_id",
         "document_ir_hash",
+        "structure_annotation_id",
+        "annotation_hash",
         "unit_kind",
+        "projection_id",
+        "chunk_id",
+        "evidence_text_hash",
         "table_id",
         "slot_id",
         "origin_cell_id",
@@ -1345,6 +1797,47 @@ def validate_structural_source(
     source_text = str(source.get("quote_text") or "")
     if not source_text or _raw_hash(source_text) != str(source.get("raw_text_hash") or ""):
         raise ValueError("document_source_hash_mismatch")
+    if str(source.get("unit_kind") or "") == "projection_chunk":
+        active, active_error = _load_active_structural_artifacts(conn, owners[0])
+        if active_error is not None or active is None:
+            raise ValueError("document_source_identity_mismatch")
+        scope = active["exact_document_scope"]
+        if (
+            str(source.get("projection_id") or "") != scope["projection_id"]
+            or str(source.get("document_ir_hash") or "") != scope["document_ir_hash"]
+            or str(source.get("structure_annotation_id") or "")
+            != scope["structure_annotation_id"]
+            or str(source.get("annotation_hash") or "") != scope["annotation_hash"]
+        ):
+            raise ValueError("document_source_identity_mismatch")
+        chunk = next(
+            (
+                item
+                for item in active["retrieval_projection"].get("chunks") or []
+                if isinstance(item, dict)
+                and str(item.get("chunk_id") or "") == str(source.get("chunk_id") or "")
+            ),
+            None,
+        )
+        if (
+            not chunk
+            or str(chunk.get("evidence_text") or "") != source_text
+            or str(chunk.get("evidence_text_hash") or "")
+            != str(source.get("evidence_text_hash") or "")
+        ):
+            raise ValueError("document_source_hash_mismatch")
+        return {
+            "source_key": source.get("source_key"),
+            "source_kind": "document_structure",
+            "trust_label": "已校验结构证据",
+            "source_text": source_text,
+            "complete_block_available": True,
+            "page_no": source.get("page_no"),
+            "locator": source.get("locator"),
+            "source_role": source.get("source_role"),
+            "raw_text_hash": source.get("raw_text_hash"),
+            "matched_excerpt": source.get("matched_excerpt"),
+        }
     if str(source.get("unit_kind") or "") == "table_slot":
         table = next(
             (item for item in ir.get("tables") or [] if str(item.get("table_id") or "") == str(source.get("table_id") or "")),
@@ -1463,6 +1956,8 @@ __all__ = [
     "build_structural_limitation",
     "fail_closed_if_prose_used_structure",
     "resolve_structural_question",
+    "resolve_structural_question_v3",
     "select_structural_visual_page",
     "validate_structural_source",
+    "wrap_structural_answer_result",
 ]

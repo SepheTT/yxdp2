@@ -29,20 +29,20 @@ class RerankerOfflineDeploymentTests(unittest.TestCase):
     def test_backend_dependency_declares_flag_embedding(self) -> None:
         pyproject = _read("backend/pyproject.toml")
         self.assertIn('"FlagEmbedding==1.4.0"', pyproject)
+        self.assertIn('"transformers==4.57.6"', pyproject)
         self.assertIn('"huggingface-hub>=0.23.0"', pyproject)
 
-    def test_backend_and_worker_images_prefetch_bge_model(self) -> None:
-        for dockerfile_path in ("backend/Dockerfile", "backend/Dockerfile.worker"):
-            dockerfile = _read(dockerfile_path)
-            with self.subTest(dockerfile=dockerfile_path):
-                self.assertIn("ARG RERANKER_MODEL_REPO=BAAI/bge-reranker-v2-m3", dockerfile)
-                self.assertIn('RERANKER_MODEL_REPO="$RERANKER_MODEL_REPO"', dockerfile)
-                self.assertIn('RERANKER_MODEL_LOCAL_PATH="$RERANKER_MODEL_LOCAL_PATH"', dockerfile)
-                self.assertIn("snapshot_download(repo_id=repo", dockerfile)
-                self.assertIn("COPY --from=deps /opt/medai /opt/medai", dockerfile)
-                self.assertIn("RERANKER_MODEL_NAME=/opt/medai/models/bge-reranker-v2-m3", dockerfile)
-                self.assertIn("RERANKER_USE_FP16=false", dockerfile)
-                self.assertIn("EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false", dockerfile)
+    def test_shared_backend_runtime_image_prefetches_bge_model(self) -> None:
+        dockerfile = _read("backend/Dockerfile")
+        self.assertIn("ARG RERANKER_MODEL_REPO=BAAI/bge-reranker-v2-m3", dockerfile)
+        self.assertIn('RERANKER_MODEL_REPO="$RERANKER_MODEL_REPO"', dockerfile)
+        self.assertIn('RERANKER_MODEL_LOCAL_PATH="$RERANKER_MODEL_LOCAL_PATH"', dockerfile)
+        self.assertIn("snapshot_download(repo_id=repo", dockerfile)
+        self.assertIn("COPY --from=deps /opt/medai /opt/medai", dockerfile)
+        self.assertIn("RERANKER_MODEL_NAME=/opt/medai/models/bge-reranker-v2-m3", dockerfile)
+        self.assertIn("RERANKER_USE_FP16=false", dockerfile)
+        self.assertIn("EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false", dockerfile)
+        self.assertFalse((REPO_ROOT / "backend/Dockerfile.worker").exists())
 
     def test_prod_compose_uses_baked_model_and_disables_llm_fallback(self) -> None:
         compose = _read("docker-compose.prod.yml")
@@ -72,7 +72,8 @@ class RerankerOfflineDeploymentTests(unittest.TestCase):
         build = _read("scripts/build.sh")
         self.assertIn("verify_reranker_image", build)
         self.assertIn("python -m app.cli.reranker_check --load-model", build)
-        self.assertIn('"medai-backend:$tag" "medai-worker:$tag"', build)
+        self.assertIn('docker run --rm "medai-backend:$tag"', build)
+        self.assertIn('docker tag "medai-backend:$tag" "medai-worker:$tag"', build)
         self.assertIn("prepare-reranker-offline-assets.sh install-reranker-offline-assets.sh", build)
 
         deploy = _read("scripts/deploy.sh")
@@ -100,14 +101,17 @@ class RerankerOfflineDeploymentTests(unittest.TestCase):
         self.assertIn("RERANKER_MODEL_NAME=BAAI/bge-reranker-v2-m3", env_example)
         self.assertNotIn("RERANKER_MODEL_NAME=/opt/medai/models/bge-reranker-v2-m3", env_example)
         prepare = _read("scripts/prepare-reranker-offline-assets.sh")
+        self.assertIn("transformers==4.57.6", prepare)
         self.assertIn("--platform \"$RERANKER_TARGET_PLATFORM\"", prepare)
         self.assertIn("--only-binary=:all:", prepare)
         install = _read("scripts/install-reranker-offline-assets.sh")
+        self.assertIn('"transformers==4.57.6"', install)
         self.assertIn("validate_target_model_dir", install)
         self.assertIn("bge-reranker", install)
         self.assertIn("unsafe TARGET_MODEL_DIR", install)
         doc = _read("docs/RERANKER_OFFLINE_DEPLOYMENT.md")
         self.assertIn("FlagEmbedding==1.4.0", doc)
+        self.assertIn("transformers==4.57.6", doc)
         self.assertIn("BAAI/bge-reranker-v2-m3", doc)
         self.assertIn("EVIDENCE_RERANK_LLM_FALLBACK_ENABLED=false", doc)
         self.assertIn("RERANKER_TARGET_PLATFORM=manylinux2014_x86_64", doc)
@@ -243,6 +247,58 @@ class RerankerStatusTests(unittest.TestCase):
         with patch("app.retrieval.reranker._get_reranker", return_value=None):
             self._mod._reranker_last_error = "ImportError: broken"
             with self.assertRaisesRegex(RuntimeError, "ImportError: broken"):
+                self._mod.assert_reranker_ready(load_model=True)
+
+    @patch("app.retrieval.reranker.importlib_util.find_spec", return_value=object())
+    @patch("app.retrieval.reranker.get_settings")
+    def test_assert_ready_runs_real_scoring_probe(self, mock_settings, _mock_find_spec) -> None:
+        from types import SimpleNamespace
+
+        class FakeReranker:
+            def compute_score(self, pairs, *, normalize):
+                self.pairs = pairs
+                self.normalize = normalize
+                return [0.75]
+
+        fake = FakeReranker()
+        mock_settings.return_value = SimpleNamespace(
+            reranker_enabled=True,
+            reranker_model_name="BAAI/bge-reranker-v2-m3",
+            reranker_use_fp16=False,
+        )
+        with patch("app.retrieval.reranker._get_reranker", return_value=fake):
+            status = self._mod.assert_reranker_ready(load_model=True)
+
+        self.assertTrue(status["scoring_checked"])
+        self.assertTrue(status["scoring_ready"])
+        self.assertEqual(status["scoring_probe_score"], 0.75)
+        self.assertTrue(fake.normalize)
+        self.assertEqual(len(fake.pairs), 1)
+
+    @patch("app.retrieval.reranker.importlib_util.find_spec", return_value=object())
+    @patch("app.retrieval.reranker.get_settings")
+    def test_assert_ready_fails_when_scoring_api_is_incompatible(
+        self,
+        mock_settings,
+        _mock_find_spec,
+    ) -> None:
+        from types import SimpleNamespace
+
+        class BrokenReranker:
+            def compute_score(self, _pairs, *, normalize):
+                del normalize
+                raise AttributeError("prepare_for_model")
+
+        mock_settings.return_value = SimpleNamespace(
+            reranker_enabled=True,
+            reranker_model_name="BAAI/bge-reranker-v2-m3",
+            reranker_use_fp16=False,
+        )
+        with patch(
+            "app.retrieval.reranker._get_reranker",
+            return_value=BrokenReranker(),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "prepare_for_model"):
                 self._mod.assert_reranker_ready(load_model=True)
 
 

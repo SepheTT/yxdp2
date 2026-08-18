@@ -8,6 +8,12 @@ x-backend-env: &backend-env
   APP_ENV: ${APP_ENV:-production}
   CONTENT_ENVIRONMENT_KEY: ${CONTENT_ENVIRONMENT_KEY:-hospital-default}
   STORAGE_ROOT: /data/storage
+  # Canonical document artifacts must live on the shared durable volume.  Keep
+  # these explicit instead of relying on the image/repository fallback
+  # (/storage), which is container-local in production.
+  DOCUMENT_IR_STORAGE_ROOT: ${DOCUMENT_IR_STORAGE_ROOT:-/data/storage/document-ir}
+  DOCUMENT_STRUCTURE_ANNOTATION_STORAGE_ROOT: ${DOCUMENT_STRUCTURE_ANNOTATION_STORAGE_ROOT:-/data/storage/document-structure-annotations}
+  DOCUMENT_RETRIEVAL_PROJECTION_STORAGE_ROOT: ${DOCUMENT_RETRIEVAL_PROJECTION_STORAGE_ROOT:-/data/storage/document-retrieval-projections}
   RETRIEVAL_STACK: ${RETRIEVAL_STACK:-pg_qdrant}
   RETRIEVAL_STRICT: ${RETRIEVAL_STRICT:-true}
   PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/pharmacy_review
@@ -115,7 +121,6 @@ x-backend-env: &backend-env
   FEATURE_CHAT: ${FEATURE_CHAT:-false}
   FEATURE_CHAT_ARTIFACTS: ${FEATURE_CHAT_ARTIFACTS:-true}
   FEATURE_DEFAULT_AGENT_CHAT: ${FEATURE_DEFAULT_AGENT_CHAT:-true}
-  FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2: ${FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2:-true}
   AGENT_RUNTIME_ENABLED: ${AGENT_RUNTIME_ENABLED:-false}
   AGENT_RUNTIME_NODE_URL: http://127.0.0.1:8091
   AGENT_RUNTIME_NODE_SERVICE_TOKEN: ${AGENT_RUNTIME_NODE_SERVICE_TOKEN:-}
@@ -165,7 +170,7 @@ x-backend-env: &backend-env
   OCR_ADAPTER_READY_URL: ${OCR_ADAPTER_READY_URL:-http://ocr-adapter:8090/ready}
   VLM_OCR_INTERNAL_TOKEN: ${ADAPTER_INTERNAL_TOKEN:-}
   VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
-  VLM_OCR_MAX_PAGES: ${VLM_OCR_MAX_PAGES:-100}
+  VLM_OCR_MAX_PAGES: ${VLM_OCR_MAX_PAGES:-240}
   VLM_OCR_BATCH_MAX_PAGES: ${VLM_OCR_BATCH_MAX_PAGES:-24}
   VLM_OCR_BATCH_MAX_SIZE_MB: ${VLM_OCR_BATCH_MAX_SIZE_MB:-8}
   VLM_OCR_TIMEOUT_SECONDS: ${VLM_OCR_TIMEOUT_SECONDS:-180}
@@ -301,6 +306,9 @@ services:
       <<: *backend-env
     volumes:
       - storage_data:/data/storage
+      # Backward-compatible alias for DB-pinned artifacts written by older
+      # workers before the canonical roots were explicit.
+      - storage_data:/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./infra/nanobot/config:/etc/nanobot_config:ro
     healthcheck:
@@ -392,6 +400,7 @@ services:
       AGENT_RUNTIME_ENABLED: "false"
     volumes:
       - storage_data:/data/storage
+      - storage_data:/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
   external-worker:
@@ -411,6 +420,7 @@ services:
       AGENT_RUNTIME_ENABLED: "false"
     volumes:
       - storage_data:/data/storage
+      - storage_data:/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
   kb-worker:
@@ -432,6 +442,7 @@ services:
       AGENT_RUNTIME_ENABLED: "false"
     volumes:
       - storage_data:/data/storage
+      - storage_data:/storage
 
   frontend:
     image: medai-frontend:${IMAGE_TAG:-latest}
@@ -457,6 +468,9 @@ services:
     environment:
       <<: *backend-env
       AGENT_RUNTIME_ENABLED: "false"
+    volumes:
+      - storage_data:/data/storage
+      - storage_data:/storage
 
   scheduled-worker:
     image: medai-scheduled-worker:${IMAGE_TAG:-latest}
@@ -475,6 +489,7 @@ services:
       AGENT_RUNTIME_ENABLED: "false"
     volumes:
       - storage_data:/data/storage
+      - storage_data:/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
   sandbox-build-worker:
@@ -494,6 +509,7 @@ services:
       AGENT_RUNTIME_ENABLED: "false"
     volumes:
       - storage_data:/data/storage
+      - storage_data:/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
   hmac-proxy:

@@ -11,13 +11,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.core.config import get_settings
+from app.graph.retrieval_context_budget import (
+    MAX_RETRIEVAL_CANDIDATES,
+    bound_parent_contexts,
+)
 from app.graph.state import GraphState
-from app.retrieval.pg_qdrant_stack import choose_retrieval_path, search_kb_hybrid, stack_enabled
 from app.retrieval.reranker import rerank as cross_encoder_rerank
-from app.services.kb_service import list_bound_doc_ids_for_skills, list_retrieval_chunks_for_skills
-from app.services.library_access_service import resolve_readable_doc_ids
-from app.tools.search_chunks import search_chunks
+from app.services.kb_service import list_bound_doc_ids_for_skills
+from app.services.document_retrieval_gateway import (
+    AuthorizationContext,
+    DocumentRetrievalGatewayError,
+    RequestedScope,
+    search as search_documents,
+)
 
 # Fallback queries when rules are not available
 _REVIEW_TYPE_QUERIES: dict[str, str] = {
@@ -88,54 +94,65 @@ def pre_retrieve_kb(state: GraphState, conn: Any) -> GraphState:
     skill_ids = state.get("skill_ids_used", [])
     review_types = state.get("review_types", [])
     gated_rules: list[dict[str, Any]] = state.get("gated_rules") or []
-    retrieval_path = choose_retrieval_path()
-    user_id = state.get("user_id", "system")
+    runtime_options = state.get("runtime_options") or {}
+    user_id = str(state.get("user_id") or runtime_options.get("_user_id") or "").strip()
+    run_id = str(state.get("run_id") or "").strip()
 
     if not review_types or not skill_ids:
         state["kb_evidence_context"] = {}
         state["per_rule_evidence"] = {}
+        state["per_rule_parent_contexts"] = {}
         return state
 
-    # PR5: resolve user-readable doc set for visibility gating
-    # Prefer pre-computed set from runtime_options (injected by review_service)
-    accessible = state.get("runtime_options", {}).get("_accessible_kb_doc_ids")
-    if accessible is not None:
-        readable_set = set(accessible)
-    else:
-        readable_set = set(resolve_readable_doc_ids(conn, user_id=user_id))
+    if not user_id or not run_id:
+        state.setdefault("errors", []).append({
+            "node": "pre_retrieve_kb",
+            "message": "persisted_review_identity_required",
+        })
+        state.setdefault("flags", {})["blocked"] = True
+        state["kb_evidence_context"] = {}
+        state["per_rule_evidence"] = {}
+        state["per_rule_parent_contexts"] = {}
+        return state
 
-    # Resolve KB doc scope once — intersect with readable set
+    # Requested bindings narrow the persisted run scope. The gateway performs
+    # the authoritative readable/run-snapshot intersection.
     kb_doc_ids: list[str] = []
-    kb_source_chunks: list[dict] = []
-
-    if retrieval_path == "pg_qdrant":
+    bound = list_bound_doc_ids_for_skills(
+        conn, skill_ids, include_all_bound=False, require_searchable=True,
+    )
+    kb_doc_ids = list(dict.fromkeys(str(value) for value in bound if str(value or "").strip()))
+    if not kb_doc_ids:
         bound = list_bound_doc_ids_for_skills(
-            conn, skill_ids, include_all_bound=False, require_searchable=True,
+            conn, skill_ids, include_all_bound=True, require_searchable=True,
         )
-        kb_doc_ids = [d for d in bound if d in readable_set]
-        if not kb_doc_ids:
-            bound = list_bound_doc_ids_for_skills(
-                conn, skill_ids, include_all_bound=True, require_searchable=True,
-            )
-            kb_doc_ids = [d for d in bound if d in readable_set]
-    elif retrieval_path != "blocked":
-        kb_source_chunks = list_retrieval_chunks_for_skills(conn, skill_ids, query="", limit=800)
-        if not kb_source_chunks:
-            kb_source_chunks = list_retrieval_chunks_for_skills(
-                conn, skill_ids, query="", limit=800, include_all_bound=True,
-            )
+        kb_doc_ids = list(dict.fromkeys(str(value) for value in bound if str(value or "").strip()))
 
-    def _search(query: str, top_k: int = 30) -> list[dict]:
-        if retrieval_path == "pg_qdrant" and kb_doc_ids:
-            return search_kb_hybrid(
+    authorization_context = AuthorizationContext(
+        kind="review_run",
+        actor_user_id=user_id,
+        persisted_run_id=run_id,
+    )
+    gateway_traces: list[dict[str, Any]] = []
+
+    def _search(
+        query: str,
+        top_k: int = 30,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        if kb_doc_ids:
+            bundle = search_documents(
+                conn,
                 query=query,
-                doc_ids=kb_doc_ids,
-                top_k=top_k,
-                conn=conn,
+                authorization_context=authorization_context,
+                requested_scope=RequestedScope(
+                    requested_doc_ids=tuple(kb_doc_ids),
+                ),
+                candidate_budget=top_k,
+                context_token_budget=800,
             )
-        elif retrieval_path != "blocked" and kb_source_chunks:
-            return search_chunks(query=query, chunks=kb_source_chunks, filters=None, top_k=top_k)
-        return []
+            gateway_traces.append(dict(bundle.trace))
+            return list(bundle.candidates), [dict(item) for item in bundle.parent_contexts]
+        return [], []
 
     def _rerank(query: str, hits: list[dict], top_k: int = 15) -> list[dict]:
         if not hits:
@@ -147,6 +164,7 @@ def pre_retrieve_kb(state: GraphState, conn: Any) -> GraphState:
 
     # --- Per-rule retrieval using retrieval_query_template ---
     per_rule_evidence: dict[str, list[dict[str, Any]]] = {}
+    per_rule_parent_contexts: dict[str, list[dict[str, Any]]] = {}
     all_rule_chunks: list[dict[str, Any]] = []
 
     for rule in gated_rules:
@@ -161,12 +179,25 @@ def pre_retrieve_kb(state: GraphState, conn: Any) -> GraphState:
 
         if not query.strip():
             per_rule_evidence[rule_id] = []
+            per_rule_parent_contexts[rule_id] = []
             continue
 
         is_high = rule.get("severity") == "high"
         top_k = 5 if is_high else 3  # Fewer but more focused
 
-        hits = _search(query, top_k=top_k + 10)
+        try:
+            hits, parent_contexts = _search(query, top_k=top_k + 10)
+        except DocumentRetrievalGatewayError as exc:
+            state.setdefault("errors", []).append({
+                "node": "pre_retrieve_kb",
+                "message": str(exc),
+            })
+            state.setdefault("flags", {})["blocked"] = True
+            state["kb_evidence_context"] = {}
+            state["per_rule_evidence"] = {}
+            state["per_rule_parent_contexts"] = {}
+            state["pre_retrieval_trace"] = gateway_traces
+            return state
         if hits:
             hits = _rerank(query, hits, top_k=top_k)
 
@@ -180,10 +211,21 @@ def pre_retrieve_kb(state: GraphState, conn: Any) -> GraphState:
             for h in hits[:top_k]
         ]
         per_rule_evidence[rule_id] = rule_chunks
+        per_rule_parent_contexts[rule_id] = [
+            {
+                "semantic_parent_id": item.get("semantic_parent_id"),
+                "context_text": str(item.get("context_text") or "")[:4800],
+                "hit_child_ids": list(item.get("hit_child_ids") or []),
+                "context_is_evidence": False,
+            }
+            for item in parent_contexts[:4]
+            if str(item.get("context_text") or "").strip()
+        ]
         all_rule_chunks.extend(rule_chunks)
 
     # Store per-rule evidence for direct use by skill_reasoning
     state["per_rule_evidence"] = per_rule_evidence
+    state["per_rule_parent_contexts"] = per_rule_parent_contexts
 
     # Backward-compat: also store in kb_evidence_context
     kb_context: dict[str, Any] = {}
@@ -192,8 +234,14 @@ def pre_retrieve_kb(state: GraphState, conn: Any) -> GraphState:
         rt_per_rule = {r.get("id", ""): per_rule_evidence.get(r.get("id", ""), []) for r in rt_rules}
         merged = _dedupe_chunks(all_rule_chunks)
         kb_context[review_type] = {
-            "chunks": merged[:40],
+            "chunks": merged[:MAX_RETRIEVAL_CANDIDATES],
             "per_rule": rt_per_rule,
+            "parent_contexts": bound_parent_contexts(
+                item
+                for rule in rt_rules
+                for item in per_rule_parent_contexts.get(rule.get("id", ""), [])
+            ),
         }
     state["kb_evidence_context"] = kb_context
+    state["pre_retrieval_trace"] = gateway_traces
     return state

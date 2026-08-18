@@ -12,6 +12,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from fastapi import Request
@@ -29,15 +30,34 @@ def _dummy_request() -> Request:
 class TestSearchKbPrioritization(unittest.TestCase):
     """Tests for execute_search_kb with referenced_doc_ids context."""
 
-    @patch("app.llm.chat_tools._get_readable_kb_doc_ids")
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
-    def test_no_references_uses_all_docs(self, mock_search, mock_readable):
+    @staticmethod
+    def _bundle(hits):
+        return SimpleNamespace(
+            candidates=tuple(hits),
+            trace={
+                "retrieval_contract_version": "document_retrieval_gateway/v3",
+                "authorization_scope_hash": "sha256:test",
+            },
+            receipt={"receipt_version": "document_retrieval_receipt/v1"},
+            limitations=(),
+        )
+
+    @staticmethod
+    def _conn(mock_get_conn):
+        conn = MagicMock()
+        mock_get_conn.return_value.__enter__ = MagicMock(return_value=conn)
+        mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        return conn
+
+    @patch("app.services.document_retrieval_gateway.search")
+    @patch("app.core.database.get_conn")
+    def test_no_references_requests_all_readable_once(self, mock_get_conn, mock_search):
         from app.llm.chat_tools import execute_search_kb
 
-        mock_readable.return_value = ["doc1", "doc2"]
-        mock_search.return_value = [
+        conn = self._conn(mock_get_conn)
+        mock_search.return_value = self._bundle([
             {"doc_title": "T1", "text": "content", "retrieval_score": 0.9}
-        ]
+        ])
 
         result = json.loads(execute_search_kb(
             {"query": "test", "top_k": 5},
@@ -45,21 +65,23 @@ class TestSearchKbPrioritization(unittest.TestCase):
         ))
         self.assertEqual(len(result["results"]), 1)
         mock_search.assert_called_once()
-        call_kwargs = mock_search.call_args
-        self.assertEqual(set(call_kwargs[1]["doc_ids"]), {"doc1", "doc2"})
+        self.assertIs(mock_search.call_args.args[0], conn)
+        requested = mock_search.call_args.kwargs["requested_scope"]
+        self.assertTrue(requested.all_readable)
+        self.assertEqual(requested.requested_doc_ids, ())
 
-    @patch("app.llm.chat_tools._get_readable_kb_doc_ids")
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
-    def test_referenced_docs_searched_first(self, mock_search, mock_readable):
+    @patch("app.services.document_retrieval_gateway.search")
+    @patch("app.core.database.get_conn")
+    def test_referenced_docs_are_the_only_requested_scope(self, mock_get_conn, mock_search):
         from app.llm.chat_tools import execute_search_kb
 
-        mock_readable.return_value = ["doc1", "doc2", "ref_doc"]
+        self._conn(mock_get_conn)
 
         ref_hits = [
             {"doc_title": f"Ref{i}", "text": f"content{i}", "retrieval_score": 0.9, "chunk_id": f"c{i}"}
             for i in range(5)
         ]
-        mock_search.return_value = ref_hits
+        mock_search.return_value = self._bundle(ref_hits)
 
         result = json.loads(execute_search_kb(
             {"query": "test", "top_k": 5},
@@ -67,52 +89,47 @@ class TestSearchKbPrioritization(unittest.TestCase):
         ))
 
         self.assertEqual(len(result["results"]), 5)
-        first_call = mock_search.call_args_list[0]
-        self.assertEqual(first_call[1]["doc_ids"], ["ref_doc"])
+        requested = mock_search.call_args.kwargs["requested_scope"]
+        self.assertEqual(requested.requested_doc_ids, ("ref_doc",))
+        self.assertFalse(requested.all_readable)
 
-    @patch("app.llm.chat_tools._get_readable_kb_doc_ids")
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
-    def test_falls_back_to_broader_when_insufficient(self, mock_search, mock_readable):
+    @patch("app.services.document_retrieval_gateway.search")
+    @patch("app.core.database.get_conn")
+    def test_referenced_scope_is_not_widened_when_insufficient(self, mock_get_conn, mock_search):
         from app.llm.chat_tools import execute_search_kb
 
-        mock_readable.return_value = ["doc1", "doc2", "ref_doc"]
-
+        self._conn(mock_get_conn)
         ref_hits = [
             {"doc_title": "Ref1", "text": "c1", "retrieval_score": 0.95, "chunk_id": "rc1"},
             {"doc_title": "Ref2", "text": "c2", "retrieval_score": 0.90, "chunk_id": "rc2"},
         ]
-        broader_hits = [
-            {"doc_title": "Ref1", "text": "c1", "retrieval_score": 0.95, "chunk_id": "rc1"},
-            {"doc_title": "Broad1", "text": "b1", "retrieval_score": 0.80, "chunk_id": "bc1"},
-            {"doc_title": "Broad2", "text": "b2", "retrieval_score": 0.70, "chunk_id": "bc2"},
-        ]
-        mock_search.side_effect = [ref_hits, broader_hits]
+        mock_search.return_value = self._bundle(ref_hits)
 
         result = json.loads(execute_search_kb(
             {"query": "test", "top_k": 5},
             context={"user_id": "u1", "referenced_doc_ids": ["ref_doc"]},
         ))
 
-        self.assertEqual(len(result["results"]), 4)
-        self.assertEqual(mock_search.call_count, 2)
+        self.assertEqual(len(result["results"]), 2)
+        mock_search.assert_called_once()
 
-    @patch("app.llm.chat_tools._get_readable_kb_doc_ids")
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
-    def test_referenced_doc_not_in_readable_filtered(self, mock_search, mock_readable):
-        """Referenced doc_ids not in readable list are filtered out."""
+    @patch("app.services.document_retrieval_gateway.search")
+    @patch("app.core.database.get_conn")
+    def test_gateway_owns_referenced_doc_acl_intersection(self, mock_get_conn, mock_search):
+        """The chat caller requests IDs; only the gateway may authorize them."""
         from app.llm.chat_tools import execute_search_kb
 
-        mock_readable.return_value = ["doc1"]
-        mock_search.return_value = []
+        self._conn(mock_get_conn)
+        mock_search.return_value = self._bundle([])
 
         result = json.loads(execute_search_kb(
             {"query": "test", "top_k": 5},
             context={"user_id": "u1", "referenced_doc_ids": ["ref_doc"]},
         ))
 
-        self.assertEqual(mock_search.call_count, 1)
-        call_kwargs = mock_search.call_args[1]
-        self.assertEqual(call_kwargs["doc_ids"], ["doc1"])
+        self.assertEqual(result["results"], [])
+        requested = mock_search.call_args.kwargs["requested_scope"]
+        self.assertEqual(requested.requested_doc_ids, ("ref_doc",))
 
 
 class TestPiAndSpecializedIngress(unittest.TestCase):

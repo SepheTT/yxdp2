@@ -99,7 +99,7 @@ KNOWLEDGE_GROUNDING_KEY = "knowledge_grounding"
 # dropped rather than shown, so a malformed/tampered row can never render as an
 # auditable-looking citation.
 _GROUNDING_TOP_KEYS = frozenset({"status", "scope", "sources"})
-_GROUNDING_SOURCE_KEYS = frozenset(
+_LEGACY_GROUNDING_SOURCE_KEYS = frozenset(
     {
         "source_ref",
         "source_kind",
@@ -113,6 +113,22 @@ _GROUNDING_SOURCE_KEYS = frozenset(
         "runtime_owner",
         "origin_run_id",
     }
+)
+_GROUNDING_SOURCE_KEYS = _LEGACY_GROUNDING_SOURCE_KEYS | frozenset(
+    {"parse_run_id", "projection_id"}
+)
+_TYPED_GROUNDING_SOURCE_KEYS = _GROUNDING_SOURCE_KEYS | frozenset(
+    {"retrieval_tier", "lifecycle_identity", "lifecycle_hash"}
+)
+_SEALED_SOURCE_KEYS = frozenset(
+    {"evidence_text_hash", "receipt_seal_version", "receipt_seal"}
+)
+_SEALED_LEGACY_GROUNDING_SOURCE_KEYS = (
+    _LEGACY_GROUNDING_SOURCE_KEYS | _SEALED_SOURCE_KEYS
+)
+_SEALED_GROUNDING_SOURCE_KEYS = _GROUNDING_SOURCE_KEYS | _SEALED_SOURCE_KEYS
+_SEALED_TYPED_GROUNDING_SOURCE_KEYS = (
+    _TYPED_GROUNDING_SOURCE_KEYS | _SEALED_SOURCE_KEYS
 )
 
 
@@ -136,7 +152,15 @@ def _valid_grounding_source(source: Any) -> bool:
         USAGES,
     )
 
-    if not isinstance(source, dict) or set(source.keys()) != _GROUNDING_SOURCE_KEYS:
+    source_keys = set(source.keys()) if isinstance(source, dict) else set()
+    if not isinstance(source, dict) or source_keys not in {
+        _LEGACY_GROUNDING_SOURCE_KEYS,
+        _GROUNDING_SOURCE_KEYS,
+        _TYPED_GROUNDING_SOURCE_KEYS,
+        _SEALED_LEGACY_GROUNDING_SOURCE_KEYS,
+        _SEALED_GROUNDING_SOURCE_KEYS,
+        _SEALED_TYPED_GROUNDING_SOURCE_KEYS,
+    }:
         return False
     if not (isinstance(source["source_ref"], str) and source["source_ref"]):
         return False
@@ -154,6 +178,56 @@ def _valid_grounding_source(source: Any) -> bool:
         return False
     if not _opt_str(source["chunk_id"]) or not _opt_str(source["origin_run_id"]):
         return False
+    has_pair_fields = source_keys in {
+        _GROUNDING_SOURCE_KEYS,
+        _TYPED_GROUNDING_SOURCE_KEYS,
+        _SEALED_GROUNDING_SOURCE_KEYS,
+        _SEALED_TYPED_GROUNDING_SOURCE_KEYS,
+    }
+    has_typed_fields = source_keys in {
+        _TYPED_GROUNDING_SOURCE_KEYS,
+        _SEALED_TYPED_GROUNDING_SOURCE_KEYS,
+    }
+    has_seal_fields = source_keys in {
+        _SEALED_LEGACY_GROUNDING_SOURCE_KEYS,
+        _SEALED_GROUNDING_SOURCE_KEYS,
+        _SEALED_TYPED_GROUNDING_SOURCE_KEYS,
+    }
+    if has_pair_fields:
+        if not _opt_str(source["parse_run_id"]) or not _opt_str(source["projection_id"]):
+            return False
+        if (source["parse_run_id"] is None) != (source["projection_id"] is None):
+            return False
+    if has_typed_fields:
+        if not _opt_str(source["retrieval_tier"]):
+            return False
+        if not _opt_str(source["lifecycle_identity"]) or not _opt_str(
+            source["lifecycle_hash"]
+        ):
+            return False
+        tier = source["retrieval_tier"]
+        has_pair = source["parse_run_id"] is not None
+        has_lifecycle = source["lifecycle_identity"] is not None
+        if tier == "canonical":
+            if not has_pair or has_lifecycle or source["lifecycle_hash"] is not None:
+                return False
+        elif tier in {"approved_derived", "seed"}:
+            if has_pair or not has_lifecycle or source["lifecycle_hash"] is None:
+                return False
+        else:
+            return False
+    if has_seal_fields:
+        from app.services.knowledge_source_projection_service import (
+            RECEIPT_SEAL_VERSION,
+        )
+
+        if not _opt_str(source["evidence_text_hash"], max_chars=200):
+            return False
+        if source["receipt_seal_version"] != RECEIPT_SEAL_VERSION:
+            return False
+        seal = source["receipt_seal"]
+        if not isinstance(seal, str) or not re.fullmatch(r"[0-9a-f]{64}", seal):
+            return False
     if not _opt_str(source["excerpt"], max_chars=EXCERPT_MAX_CHARS):
         return False
     page_no = source["page_no"]

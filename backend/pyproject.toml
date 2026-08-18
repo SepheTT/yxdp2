@@ -44,6 +44,9 @@ dependencies = [
   "prometheus-client>=0.20.0",
   "cryptography>=46.0.7,<51",
   "FlagEmbedding==1.4.0",
+  # FlagEmbedding 1.4.0 still calls PreTrainedTokenizer.prepare_for_model;
+  # transformers 5.x removed that API and makes scoring fail after model load.
+  "transformers==4.57.6",
   "huggingface-hub>=0.23.0",
   "firecrawl-anydoc==0.1.8",
   "langextract==1.6.0",

@@ -29,21 +29,21 @@ class ExternalWorkerDeploymentWiringTests(unittest.TestCase):
         self.assertIn("medai-external-worker:${IMAGE_TAG:-latest}", compose)
         self.assertIn('"python", "-m", "app.external.worker"', compose)
 
-    def test_build_script_retags_external_worker_from_worker(self) -> None:
+    def test_build_script_retags_external_worker_from_shared_backend_runtime(self) -> None:
         build = _read("scripts/build.sh")
-        self.assertIn('docker tag "medai-worker:$tag"  "medai-external-worker:$tag"', build)
+        self.assertIn('docker tag "medai-backend:$tag" "medai-external-worker:$tag"', build)
         self.assertIn("medai-external-worker medai-scheduled-worker", build)
-        self.assertIn('"medai-external-worker": "medai-worker"', build)
+        self.assertIn('"medai-external-worker": "medai-backend"', build)
 
     def test_deploy_script_includes_external_worker_in_all_service_lists(self) -> None:
         deploy = _read("scripts/deploy.sh")
         # runtime / application_layer / expected_services arrays
         self.assertIn("services=(frontend worker kb-worker external-worker)", deploy)
         self.assertIn(
-            "services=(backend frontend worker kb-worker external-worker nginx)", deploy
+            "services=(ocr-adapter backend frontend worker kb-worker external-worker nginx)", deploy
         )
         self.assertIn(
-            "services=(postgres redis qdrant backend frontend worker kb-worker external-worker nginx)",
+            "services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)",
             deploy,
         )
         # image_ref_for_service mapping
@@ -63,14 +63,14 @@ class ExternalWorkerDeploymentWiringTests(unittest.TestCase):
     def test_healthcheck_script_expects_external_worker(self) -> None:
         healthcheck = _read("scripts/healthcheck.sh")
         self.assertIn(
-            "services=(postgres redis qdrant backend frontend worker kb-worker external-worker nginx)",
+            "services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)",
             healthcheck,
         )
 
     def test_post_deploy_check_expects_external_worker_and_fails_on_stuck_accepted(self) -> None:
         post_deploy = _read("scripts/post-deploy-check.sh")
         self.assertIn(
-            "services=(postgres redis qdrant backend frontend worker kb-worker external-worker nginx)",
+            "services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)",
             post_deploy,
         )
         self.assertIn(
@@ -86,7 +86,7 @@ class ExternalWorkerDeploymentWiringTests(unittest.TestCase):
     def test_smoke_test_expects_external_worker(self) -> None:
         smoke = _read("scripts/smoke-test.sh")
         self.assertIn(
-            "services=(postgres redis qdrant backend frontend worker kb-worker external-worker nginx)",
+            "services=(postgres redis qdrant ocr-adapter backend frontend worker kb-worker external-worker nginx)",
             smoke,
         )
 

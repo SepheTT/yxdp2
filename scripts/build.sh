@@ -149,12 +149,10 @@ build_images() {
     reranker_build_args+=(--build-arg "HF_ENDPOINT=$HF_ENDPOINT")
   fi
 
-  # --- 6 个独立镜像 ---
+  # backend 与所有 worker 服务运行同一份代码和依赖，只构建一次；
+  # 各服务的启动命令由 compose command 覆盖。
   log "构建 medai-backend:$tag ..."
   docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" "${reranker_build_args[@]}" -t "medai-backend:$tag" -f "$ROOT_DIR/backend/Dockerfile" "$ROOT_DIR/backend"
-
-  log "构建 medai-worker:$tag ..."
-  docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" "${reranker_build_args[@]}" -t "medai-worker:$tag" -f "$ROOT_DIR/backend/Dockerfile.worker" "$ROOT_DIR/backend"
 
   log "构建 medai-frontend:$tag ..."
   docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "medai-frontend:$tag" \
@@ -192,12 +190,12 @@ build_images() {
       --image-tag "medai-agent-runtime:$tag"
 
   # --- retag: 同镜像复用的服务别名 ---
-  # external-worker 是无 HTTP 入口的常驻 worker（python -m app.external.worker），
-  # 与 worker/kb-worker/scheduler 一类，所以从 medai-worker retag。
+  # 保留既有服务镜像名以兼容 compose；所有 worker 别名都指向同一 backend image ID。
   log "创建 retag 别名..."
-  docker tag "medai-worker:$tag"  "medai-kb-worker:$tag"
-  docker tag "medai-worker:$tag"  "medai-scheduler:$tag"
-  docker tag "medai-worker:$tag"  "medai-external-worker:$tag"
+  docker tag "medai-backend:$tag" "medai-worker:$tag"
+  docker tag "medai-backend:$tag" "medai-kb-worker:$tag"
+  docker tag "medai-backend:$tag" "medai-scheduler:$tag"
+  docker tag "medai-backend:$tag" "medai-external-worker:$tag"
   docker tag "medai-backend:$tag" "medai-scheduled-worker:$tag"
   docker tag "medai-backend:$tag" "medai-sandbox-build-worker:$tag"
 
@@ -223,14 +221,11 @@ build_images() {
 verify_reranker_image() {
   local tag="$SHA_SHORT"
   if [[ "${PREFETCH_RERANKER_MODEL:-1}" != "1" ]]; then
-    warn "PREFETCH_RERANKER_MODEL=${PREFETCH_RERANKER_MODEL}，跳过 worker 镜像内 BGE 模型加载校验"
+    warn "PREFETCH_RERANKER_MODEL=${PREFETCH_RERANKER_MODEL}，跳过统一 backend runtime 镜像内 BGE 模型加载校验"
     return 0
   fi
-  local image
-  for image in "medai-backend:$tag" "medai-worker:$tag"; do
-    log "校验 $image 内 BGE reranker 可加载..."
-    docker run --rm "$image" python -m app.cli.reranker_check --load-model
-  done
+  log "校验 medai-backend:$tag 内 BGE reranker 可加载..."
+  docker run --rm "medai-backend:$tag" python -m app.cli.reranker_check --load-model
   log "BGE reranker 镜像校验通过"
 }
 
@@ -276,7 +271,7 @@ save_images() {
   local img
   for img in \
     medai-backend medai-worker medai-frontend \
-    medai-ocr-adapter \
+    medai-ocr-adapter medai-agent-runtime \
     medai-kb-worker medai-scheduler medai-external-worker medai-scheduled-worker medai-sandbox-build-worker \
     medai-hmac-proxy medai-nanobot; do
     docker image inspect "$img:$tag" >/dev/null 2>&1 \
@@ -299,7 +294,88 @@ save_images() {
 }
 
 # ---------------------------------------------------------------------------
-# 8. generate_release_json — 生成 RELEASE.json
+# 8. generate_image_size_report — 记录归档实测大小，并按 image ID 去重别名
+# ---------------------------------------------------------------------------
+generate_image_size_report() {
+  local output="$1"
+  local archive="$2"
+  local tag="$SHA_SHORT"
+  local -a image_refs=(
+    "medai-backend:$tag"
+    "medai-worker:$tag"
+    "medai-frontend:$tag"
+    "medai-ocr-adapter:$tag"
+    "medai-agent-runtime:$tag"
+    "medai-kb-worker:$tag"
+    "medai-scheduler:$tag"
+    "medai-external-worker:$tag"
+    "medai-scheduled-worker:$tag"
+    "medai-sandbox-build-worker:$tag"
+    "medai-hmac-proxy:$tag"
+    "medai-nanobot:$tag"
+    "${INFRA_IMAGES[@]}"
+    "skill-runtime:latest"
+  )
+
+  python3 - "$output" "$archive" "$OFFLINE_IMAGE_PLATFORM" "${image_refs[@]}" <<'PY'
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+output_path = Path(sys.argv[1])
+archive_path = Path(sys.argv[2])
+platform = sys.argv[3]
+refs = sys.argv[4:]
+
+by_id = {}
+for ref in refs:
+    raw = subprocess.check_output(
+        ["docker", "image", "inspect", ref],
+        text=True,
+    )
+    inspected = json.loads(raw)[0]
+    image_id = inspected["Id"]
+    entry = by_id.setdefault(
+        image_id,
+        {
+            "image_id": image_id,
+            "logical_size_bytes": int(inspected.get("Size") or 0),
+            "aliases": [],
+        },
+    )
+    entry["aliases"].append(ref)
+
+images = sorted(by_id.values(), key=lambda item: item["aliases"][0])
+for image in images:
+    image["aliases"].sort()
+
+report = {
+    "schema_version": "yxdp2_image_size_report/v1",
+    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "platform": platform,
+    "archive": {
+        "name": archive_path.name,
+        "size_bytes": archive_path.stat().st_size,
+    },
+    "requested_tag_count": len(refs),
+    "unique_image_count": len(images),
+    "logical_size_bytes_sum_by_unique_image_id": sum(
+        item["logical_size_bytes"] for item in images
+    ),
+    "images": images,
+}
+output_path.write_text(
+    json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+    encoding="utf-8",
+)
+PY
+  log "镜像体积报告已生成: $(basename "$output")"
+}
+
+# ---------------------------------------------------------------------------
+# 9. generate_release_json — 生成 RELEASE.json
 # ---------------------------------------------------------------------------
 generate_release_json() {
   local output="$1"
@@ -325,7 +401,7 @@ has_nanobot = sys.argv[7] == "true"
 reranker_model_repo = sys.argv[8]
 reranker_model_path = sys.argv[9]
 
-built = ["medai-backend", "medai-worker", "medai-frontend", "medai-ocr-adapter"]
+built = ["medai-backend", "medai-frontend", "medai-ocr-adapter"]
 built.append("medai-agent-runtime")
 if has_hmac:
     built.append("medai-hmac-proxy")
@@ -333,9 +409,10 @@ if has_nanobot:
     built.append("medai-nanobot")
 
 retagged = {
-    "medai-kb-worker": "medai-worker",
-    "medai-scheduler": "medai-worker",
-    "medai-external-worker": "medai-worker",
+    "medai-worker": "medai-backend",
+    "medai-kb-worker": "medai-backend",
+    "medai-scheduler": "medai-backend",
+    "medai-external-worker": "medai-backend",
     "medai-scheduled-worker": "medai-backend",
     "medai-sandbox-build-worker": "medai-backend",
 }
@@ -363,6 +440,7 @@ release = {
     },
     "reranker": {
         "package": "FlagEmbedding==1.4.0",
+        "transformers": "transformers==4.57.6",
         "model_repo": reranker_model_repo,
         "model_path": reranker_model_path,
         "llm_fallback_default": False,
@@ -377,7 +455,7 @@ PY
 }
 
 # ---------------------------------------------------------------------------
-# 9. assemble_package — 组装发布包 tar.gz
+# 10. assemble_package — 组装发布包 tar.gz
 # ---------------------------------------------------------------------------
 assemble_package() {
   TMPDIR_BUILD="$(mktemp -d)"
@@ -391,6 +469,9 @@ assemble_package() {
 
   # RELEASE.json
   generate_release_json "$pkg_dir/RELEASE.json"
+
+  # IMAGE_SIZE_REPORT.json — images.tar 实测大小与镜像别名去重视图
+  generate_image_size_report "$pkg_dir/IMAGE_SIZE_REPORT.json" "$pkg_dir/images.tar"
 
   # docker-compose.prod.yml
   cp "$ROOT_DIR/docker-compose.prod.yml" "$pkg_dir/"
@@ -468,15 +549,19 @@ assemble_package() {
   # decompressing the multi-GB tarball to reach the in-package RELEASE.json.
   # prepare_hospital_offline_delivery.sh reads "<tarball-without-.tar.gz>.RELEASE.json".
   cp "$pkg_dir/RELEASE.json" "${tarball%.tar.gz}.RELEASE.json"
+  # Keep the measured image-size report beside the multi-GB archive so operators
+  # can compare releases without extracting the package first.
+  cp "$pkg_dir/IMAGE_SIZE_REPORT.json" "${tarball%.tar.gz}.IMAGE_SIZE_REPORT.json"
 
   local size_mb
   size_mb="$(du -m "$tarball" | cut -f1)"
   log "发布包已生成: $tarball (${size_mb}MB)"
   log "  provenance sidecar: ${tarball%.tar.gz}.RELEASE.json"
+  log "  image size sidecar: ${tarball%.tar.gz}.IMAGE_SIZE_REPORT.json"
 }
 
 # ---------------------------------------------------------------------------
-# 10. main — 编排全流程
+# 11. main — 编排全流程
 # ---------------------------------------------------------------------------
 main() {
   local git_ref="${1:-HEAD}"

@@ -15,7 +15,10 @@ from app.services.knowledge_item_service import (
     analyze_source_grounding_text,
     score_source_grounding_text,
 )
-from app.services.document_dual_layer_rag_service import run_dual_layer_rag
+from app.services.document_dual_layer_rag_service import (
+    keep_retrieval_order,
+    run_dual_layer_rag,
+)
 from app.services.document_source_retrieval_service import ensure_document_source_index
 from app.services.document_structural_qa_adapter import (
     STRUCTURAL_ANSWER_CONTRACT,
@@ -88,6 +91,7 @@ def _raw_source_match(match: dict[str, Any]) -> dict[str, Any]:
         "raw",
         {
             "run_id": str(match.get("run_id") or ""),
+            "projection_id": str(match.get("projection_id") or ""),
             "file_id": str(match.get("file_id") or ""),
             "block_id": str(match.get("block_id") or ""),
             "paragraph_id": str(match.get("paragraph_id") or ""),
@@ -516,6 +520,72 @@ def _context_document_title(context: dict[str, Any]) -> str:
     return str(context.get("document_title") or context.get("source_title") or "")
 
 
+def _v2_canonical_candidate_identity(
+    candidate: dict[str, Any],
+) -> tuple[str, str, str]:
+    """Validate and return one gateway-owned canonical child identity.
+
+    The answerability model can select only ``candidate_id`` plus an exact
+    quote; it never owns source identity.  This host-side check makes sure the
+    normalized candidate still carries the same child/source/scope triple that
+    the v3 retrieval gateway validated before a document view can bind it.
+    """
+
+    doc_id = str(candidate.get("doc_id") or "")
+    parse_run_id = str(candidate.get("parse_run_id") or "")
+    projection_id = str(candidate.get("projection_id") or "")
+    exact_scope = candidate.get("exact_evidence_scope")
+    expected_scope = {
+        "doc_id": doc_id,
+        "active_parse_run_id": parse_run_id,
+        "active_projection_id": projection_id,
+        "retrieval_tier": "canonical",
+    }
+    if (
+        not doc_id
+        or not parse_run_id
+        or not projection_id
+        or str(candidate.get("retrieval_tier") or "") != "canonical"
+        or not isinstance(exact_scope, dict)
+        or exact_scope != expected_scope
+    ):
+        raise DocumentViewProjectionError("document_view_source_owner_invalid")
+
+    child_id = str(candidate.get("chunk_id") or "")
+    child_identity = candidate.get("child_identity")
+    if (
+        not child_id
+        or not isinstance(child_identity, dict)
+        or str(child_identity.get("child_id") or "") != child_id
+        or child_identity.get("semantic_parent_id")
+        != candidate.get("semantic_parent_id")
+        or child_identity.get("child_order_in_parent")
+        != candidate.get("child_order_in_parent")
+    ):
+        raise DocumentViewProjectionError("document_view_source_owner_invalid")
+
+    source_identity = candidate.get("source_identity")
+    source_unit_id = str(candidate.get("source_unit_id") or "")
+    evidence_text_hash = str(candidate.get("evidence_text_hash") or "")
+    snapshot = str(candidate.get("text") or "")
+    snapshot_hash = "sha256:" + hashlib.sha256(snapshot.encode("utf-8")).hexdigest()
+    if (
+        not isinstance(source_identity, dict)
+        or not source_unit_id
+        or not re.fullmatch(r"sha256:[0-9a-f]{64}", evidence_text_hash)
+        or snapshot_hash != evidence_text_hash
+        or source_identity.get("exact_evidence_scope") != exact_scope
+        or str(source_identity.get("doc_id") or "") != doc_id
+        or str(source_identity.get("source_unit_id") or "") != source_unit_id
+        or source_identity.get("page_no") != candidate.get("page_no")
+        or source_identity.get("paragraph_id") != candidate.get("paragraph_id")
+        or str(source_identity.get("evidence_text_hash") or "")
+        != evidence_text_hash
+    ):
+        raise DocumentViewProjectionError("document_view_source_owner_invalid")
+    return doc_id, parse_run_id, projection_id
+
+
 def _v2_owner_context(
     candidate: dict[str, Any],
     document_contexts: list[dict[str, Any]],
@@ -560,13 +630,25 @@ def _v2_owner_context(
                 owners.append((context, "raw_document_source"))
             continue
         if bucket == "ordinary_kb":
+            (
+                canonical_doc_id,
+                canonical_parse_run_id,
+                canonical_projection_id,
+            ) = _v2_canonical_candidate_identity(candidate)
             source_document_id = str(context.get("source_document_id") or "")
             parse_run_id = str(context.get("parse_run_id") or "")
+            pinned_projection_id = str(
+                context.get("retrieval_projection_id") or ""
+            )
             if (
                 source_document_id
                 and parse_run_id
-                and candidate_doc_id == source_document_id
-                and candidate_run_id == parse_run_id
+                and canonical_doc_id == source_document_id
+                and canonical_parse_run_id == parse_run_id
+                and (
+                    not pinned_projection_id
+                    or canonical_projection_id == pinned_projection_id
+                )
             ):
                 owners.append((context, "raw_canonical_source"))
             continue
@@ -640,15 +722,30 @@ def _v2_bound_source(
         raise DocumentViewProjectionError("document_view_raw_snapshot_invalid")
     if _normalized_source_text(exact_quote) not in _normalized_source_text(snapshot):
         raise DocumentViewProjectionError("document_view_raw_excerpt_invalid")
+    if owner_kind == "raw_canonical_source":
+        canonical_doc_id, canonical_parse_run_id, canonical_projection_id = (
+            _v2_canonical_candidate_identity(candidate)
+        )
+    else:
+        canonical_doc_id = str(candidate.get("doc_id") or "")
+        canonical_parse_run_id = str(candidate.get("run_id") or "")
+        canonical_projection_id = str(candidate.get("projection_id") or "")
     entry = {
         "document_id": document_id,
         "document_title": document_title,
         "source_bucket": str(candidate.get("source_bucket") or ""),
-        "doc_id": str(candidate.get("doc_id") or ""),
-        "doc_title": str(candidate.get("doc_title") or ""),
-        "run_id": str(candidate.get("run_id") or ""),
+        "doc_id": canonical_doc_id,
+        "doc_title": str(candidate.get("doc_title") or document_title),
+        # Canonical source loading historically calls this public field
+        # ``run_id``; for v3 candidates it is exactly the gateway's active
+        # parse identity, never the absent legacy hit.run_id alias.
+        "run_id": canonical_parse_run_id,
+        "parse_run_id": canonical_parse_run_id,
+        "projection_id": canonical_projection_id,
         "file_id": str(candidate.get("file_id") or ""),
         "chunk_id": str(candidate.get("chunk_id") or ""),
+        "source_unit_id": str(candidate.get("source_unit_id") or ""),
+        "evidence_text_hash": str(candidate.get("evidence_text_hash") or ""),
         "block_id": "",
         "paragraph_id": str(candidate.get("paragraph_id") or ""),
         "page_no": candidate.get("page_no"),
@@ -1092,13 +1189,97 @@ def resolve_canonical_source_scope(
     )
 
 
+def _require_direct_document_access(
+    conn: Any,
+    *,
+    authorization_context: Any,
+    requested_doc_ids: list[str],
+    requested_source_run_ids: list[str],
+    pinned_doc_pairs: list[tuple[str, str]],
+) -> None:
+    """Re-resolve ACL and active identity before any direct source reader.
+
+    Prose retrieval already crosses the gateway. Structural and visual routes
+    can return source evidence before prose retrieval begins, so they must
+    establish the same authenticated, readable scope first. Caller context is
+    never accepted as an authorization grant.
+    """
+    from app.services.document_retrieval_gateway import (
+        RequestedScope,
+        resolve_retrieval_scope,
+    )
+
+    exact_doc_ids = list(
+        dict.fromkeys(
+            str(value or "").strip()
+            for value in requested_doc_ids
+            if str(value or "").strip()
+        )
+    )
+    exact_run_ids = list(
+        dict.fromkeys(
+            str(value or "").strip()
+            for value in requested_source_run_ids
+            if str(value or "").strip()
+        )
+    )
+    resolved = resolve_retrieval_scope(
+        conn,
+        authorization_context,
+        RequestedScope(
+            requested_doc_ids=tuple(exact_doc_ids),
+            document_source_run_ids=tuple(exact_run_ids),
+        ),
+    )
+    canonical_by_doc = {
+        item.doc_id: (item.active_parse_run_id, item.active_projection_id)
+        for item in resolved.canonical_scopes
+    }
+    readable_doc_ids = set(canonical_by_doc)
+    readable_doc_ids.update(item.doc_id for item in resolved.approved_derived_scopes)
+    readable_doc_ids.update(item.doc_id for item in resolved.seed_scopes)
+    if set(exact_doc_ids) - readable_doc_ids:
+        raise ValueError("document_retrieval_authorization_required")
+    for doc_id, parse_run_id in pinned_doc_pairs:
+        active_identity = canonical_by_doc.get(str(doc_id or "").strip())
+        if (
+            active_identity is None
+            or active_identity[0] != str(parse_run_id or "").strip()
+            or not active_identity[1]
+        ):
+            raise ValueError("document_retrieval_authorization_required")
+    readable_run_ids = {item.run_id for item in resolved.document_source_scopes}
+    if set(exact_run_ids) - readable_run_ids:
+        raise ValueError("document_retrieval_authorization_required")
+
+
 def build_document_grounded_answer(
     conn: Any,
     context: dict[str, Any],
     question: str,
     run_dir: Path | None = None,
+    *,
+    actor_user_id: str = "",
+    session_id: str = "",
 ) -> dict[str, Any]:
     del run_dir
+    actor = str(actor_user_id or "").strip()
+    session_key = str(session_id or "").strip()
+    session_row = fetch_one(
+        conn,
+        "SELECT user_id FROM chat_sessions WHERE session_id=%s",
+        (session_key,),
+    ) if session_key else None
+    if not actor or not session_row or str(session_row.get("user_id") or "") != actor:
+        raise ValueError("document_retrieval_authorization_required")
+    from app.services.document_retrieval_gateway import AuthorizationContext
+
+    authorization_context = AuthorizationContext(
+        kind="user_chat",
+        actor_user_id=actor,
+        session_id=session_key,
+    )
+
     source_run_id = str(context.get("source_run_id") or "").strip()
     source_document_id = str(context.get("source_document_id") or "").strip()
     pinned_parse_run_id = str(context.get("parse_run_id") or "").strip()
@@ -1111,10 +1292,34 @@ def build_document_grounded_answer(
             conn, [source_run_id] if source_run_id else []
         )
         canonical_doc_pairs = []
+    direct_doc_ids = list(canonical_doc_ids)
+    kb_doc_id = str(context.get("kb_doc_id") or "").strip()
+    if kb_doc_id:
+        direct_doc_ids.append(kb_doc_id)
+    direct_access_checked = False
+
+    def require_direct_access() -> None:
+        nonlocal direct_access_checked
+        if direct_access_checked:
+            return
+        _require_direct_document_access(
+            conn,
+            authorization_context=authorization_context,
+            requested_doc_ids=direct_doc_ids,
+            requested_source_run_ids=source_run_ids,
+            pinned_doc_pairs=canonical_doc_pairs,
+        )
+        direct_access_checked = True
+
     # Flow diagrams are answered by re-reading original PDF pixels (prefer the
     # figure region, otherwise the full page). Parsed nodes/edges only locate
     # the asset and are never sent to the vision model, so they cannot anchor it.
     flow_visual_attempted = is_flow_visual_question(question)
+    # The resolver is attempted before prose RAG, and a prose miss may later
+    # fall back to an original-page visual. Freeze direct-source authorization
+    # once up front so neither path becomes an ACL exception merely because the
+    # question classifier returned ``None``.
+    require_direct_access()
     if flow_visual_attempted:
         visual_answer = resolve_visual_page_question(
             conn,
@@ -1166,6 +1371,12 @@ def build_document_grounded_answer(
         question=question,
         scope=scope,
         collection_id=str(context.get("collection_id") or ""),
+        authorization_context=authorization_context,
+        **(
+            {"rerank_fn": keep_retrieval_order}
+            if context.get("context_type") == "document_source_qa"
+            else {}
+        ),
     )
     # Parsed table/figure text is intentionally excluded from prose RAG so it
     # cannot be rewritten as an unsupported structural claim.  If prose RAG
@@ -1181,6 +1392,7 @@ def build_document_grounded_answer(
         else True
     )
     if rag_answerability == "none" and rag_decision_ok:
+        require_direct_access()
         for visual_kind in ("flow", "table"):
             visual_answer = resolve_visual_page_question(
                 conn,
@@ -1203,7 +1415,25 @@ def build_multi_document_grounded_answer(
     *,
     per_document_limit: int = 3,
     total_limit: int = 10,
+    actor_user_id: str = "",
+    session_id: str = "",
 ) -> dict[str, Any]:
+    actor = str(actor_user_id or "").strip()
+    session_key = str(session_id or "").strip()
+    session_row = fetch_one(
+        conn,
+        "SELECT user_id FROM chat_sessions WHERE session_id=%s",
+        (session_key,),
+    ) if session_key else None
+    if not actor or not session_row or str(session_row.get("user_id") or "") != actor:
+        raise ValueError("document_retrieval_authorization_required")
+    from app.services.document_retrieval_gateway import AuthorizationContext
+
+    authorization_context = AuthorizationContext(
+        kind="user_chat",
+        actor_user_id=actor,
+        session_id=session_key,
+    )
     documents = context.get("documents")
     if context.get("context_type") != "distilled_document_set_qa" or not isinstance(documents, list):
         raise ValueError("document_set_context_invalid")
@@ -1211,6 +1441,7 @@ def build_multi_document_grounded_answer(
     ordinary_doc_ids: list[str] = []
     ordinary_doc_pairs: list[tuple[str, str]] = []
     source_run_ids: list[str] = []
+    legacy_source_run_ids: list[str] = []
     legacy_collection_ids: list[str] = []
     for document in documents:
         if not isinstance(document, dict):
@@ -1230,8 +1461,37 @@ def build_multi_document_grounded_answer(
         if source_run_id:
             source_run_ids.append(source_run_id)
             continue
-        run_dir = _workbench_run_dir(document.get("run_id"))
-        if run_dir is not None:
+        legacy_run_id = str(document.get("run_id") or "").strip()
+        if (
+            re.fullmatch(r"[A-Za-z0-9._-]+", legacy_run_id)
+            and legacy_run_id not in {".", ".."}
+        ):
+            legacy_source_run_ids.append(legacy_run_id)
+
+    # Legacy ensure may read workbench artifacts, build/write Document IR,
+    # embed, and mutate both PG and Qdrant.  Authorize the complete frozen set
+    # first through the same trusted gateway used by retrieval; a stale session
+    # whose library ACL was revoked must stop before even resolving a workbench
+    # path.
+    if legacy_source_run_ids:
+        from app.services.document_retrieval_gateway import (
+            RequestedScope,
+            authorize_document_source_index_runs,
+        )
+
+        authorized_legacy_runs = authorize_document_source_index_runs(
+            conn,
+            authorization_context=authorization_context,
+            requested_scope=RequestedScope(
+                document_source_run_ids=tuple(
+                    dict.fromkeys(legacy_source_run_ids)
+                ),
+            ),
+        )
+        for legacy_run_id in authorized_legacy_runs:
+            run_dir = _workbench_run_dir(legacy_run_id)
+            if run_dir is None:
+                continue
             try:
                 receipt = ensure_document_source_index(run_dir)
             except Exception:  # noqa: BLE001 - legacy selected documents remain usable
@@ -1258,6 +1518,7 @@ def build_multi_document_grounded_answer(
             "exclude_raw_structural_candidates": True,
         },
         top_k=max(1, min(int(total_limit), max(1, int(per_document_limit)) * len(documents))),
+        authorization_context=authorization_context,
     )
     return fail_closed_if_prose_used_structure(
         _format_dual_layer_answer(
@@ -1370,6 +1631,7 @@ def _canonical_source_chunk(
     *,
     doc_id: str,
     run_id: str,
+    projection_id: str,
     chunk_id: str,
 ) -> dict[str, Any] | None:
     from app.retrieval.pg_fts import get_retrieval_chunks_table
@@ -1379,12 +1641,17 @@ def _canonical_source_chunk(
         conn,
         # Same record contract as `_document_source_record`: alias the stored
         # `chunk_text` column to `text`.
-        f"""SELECT chunk_id,doc_id,run_id,page_no,paragraph_id,chunk_text AS text
-            FROM {table_name}
-            WHERE source_scope='kb' AND doc_id=%s AND run_id=%s AND chunk_id=%s
-              AND is_searchable IS TRUE AND lifecycle_status='active'
+        f"""SELECT c.chunk_id,c.doc_id,c.run_id,c.projection_id,c.page_no,
+                   c.paragraph_id,c.chunk_text AS text
+            FROM {table_name} c
+            JOIN kb_documents d ON d.doc_id=c.doc_id
+            WHERE c.source_scope='kb' AND c.doc_id=%s AND c.run_id=%s
+              AND c.projection_id=%s AND c.chunk_id=%s
+              AND d.active_parse_run_id=c.run_id
+              AND d.active_retrieval_projection_id=c.projection_id
+              AND c.is_searchable IS TRUE AND c.lifecycle_status='active'
             LIMIT 1""",
-        (doc_id, run_id, chunk_id),
+        (doc_id, run_id, projection_id, chunk_id),
     )
 
 
@@ -1473,10 +1740,13 @@ def _load_v2_answer_source(
                 context.get("source_document_id") or ""
             ) or str(match.get("run_id") or "") != str(context.get("parse_run_id") or ""):
                 raise ValueError("document_source_identity_mismatch")
+            if not str(match.get("projection_id") or "").strip():
+                raise ValueError("document_source_identity_mismatch")
             record = _canonical_source_chunk(
                 conn,
                 doc_id=str(match.get("doc_id") or ""),
                 run_id=str(match.get("run_id") or ""),
+                projection_id=str(match.get("projection_id") or ""),
                 chunk_id=str(match.get("chunk_id") or ""),
             )
         else:

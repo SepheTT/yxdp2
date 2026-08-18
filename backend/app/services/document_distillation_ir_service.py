@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from pathlib import Path
 from typing import Any
 
 from app.services import document_mineru_ir_service as mineru_ir
@@ -81,6 +82,7 @@ def build_document_ir(
     source_packet: dict[str, Any],
     parsed: Any | None = None,
     native_table_packet: dict[str, Any] | None = None,
+    source_path: str | Path | None = None,
 ) -> dict[str, Any]:
     parse_strategy = _effective_parse_strategy(manifest, parsed)
     native_document_packet = _native_document_packet_from_parse(parsed)
@@ -92,6 +94,7 @@ def build_document_ir(
             manifest=manifest,
             source_packet=source_packet,
             structured_content=structured,
+            source_path=source_path,
         )
     else:
         blocks = _blocks_from_source_packet(manifest, source_packet)
@@ -109,6 +112,12 @@ def build_document_ir(
     if not tables:
         table_candidates = _table_placeholders_from_blocks(manifest, blocks)
         tables.extend(table_candidates)
+    if structured is not None:
+        mineru_ir.assign_page_order_indices(
+            blocks=blocks,
+            tables=tables,
+            source_path=source_path,
+        )
     table_rows = _build_table_rows(tables, table_cells)
     for table in tables:
         apply_table_matrix_contract(table, table_cells)
@@ -139,6 +148,9 @@ def build_document_ir(
             or ""
         ),
         "parser_sources": list(getattr(parsed, "parse_sources", None) or []),
+        "source_alignment_contract_version": mineru_ir.PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+        "source_fragment_repair_version": mineru_ir.SOURCE_FRAGMENT_REPAIR_VERSION,
+        "page_order_contract_version": mineru_ir.PDF_READING_ORDER_VERSION,
         "blocks": blocks,
         "tables": tables,
         "table_rows": table_rows,
@@ -189,6 +201,10 @@ def build_document_ir(
                         "page_order_index",
                         "block_kind",
                         "role_hint",
+                        "source_boundary_status",
+                        "source_boundary_reason",
+                        "source_boundary_receipt",
+                        "source_heading_label",
                         "block_hash",
                     )
                 }
@@ -247,6 +263,9 @@ def build_document_ir(
             "figures": figures,
             "figure_nodes": figure_nodes,
             "figure_edges": figure_edges,
+            "source_alignment_contract_version": ir["source_alignment_contract_version"],
+            "source_fragment_repair_version": ir["source_fragment_repair_version"],
+            "page_order_contract_version": ir["page_order_contract_version"],
         }
     )
     return ir
@@ -365,11 +384,13 @@ def _merge_structured_source_blocks(
     manifest: dict[str, Any],
     source_packet: dict[str, Any],
     structured_content: dict[str, Any],
+    source_path: str | Path | None = None,
 ) -> list[dict[str, Any]]:
     """Deduplicate only proven source fragments and retain every unmatched source block."""
     structured_blocks = mineru_ir.normalize_mineru_blocks(
         manifest=manifest,
         structured_content=structured_content,
+        source_path=source_path,
     )
     structured_pages = {
         int(block.get("page_no") or 0)
@@ -409,11 +430,32 @@ def _merge_structured_source_blocks(
             "source_block_id": block.get("source_block_id") or block.get("block_id"),
             "page_no": page_no,
         }
+        fallback["source_boundary_status"] = "unresolved"
+        fallback["source_boundary_reason"] = "structured_source_text_unmapped"
+        fallback["source_boundary_receipt"] = {
+            "contract_version": mineru_ir.PDF_BBOX_TEXT_ALIGNMENT_VERSION,
+            "status": "unresolved",
+            "reason": "structured_source_text_unmapped",
+            "page_no": page_no,
+            "bbox": None,
+            "bbox_space": "unknown",
+            "source_file_sha256": str(manifest.get("source_file_sha256") or ""),
+            "parser_text_hash": sha256_uri(str(block.get("text") or "")),
+            "source_page_text_hash": None,
+            "source_bbox_text_hash": None,
+            "normalized_similarity": None,
+            "normalized_length_ratio": None,
+            "verifier_engine": None,
+        }
+        fallback["source_ref"]["source_boundary_receipt"] = fallback[
+            "source_boundary_receipt"
+        ]
         fallback["block_hash"] = canonical_hash(
             {
                 "source_block_hash": block.get("block_hash"),
                 "block_kind": fallback["block_kind"],
                 "role_hint": fallback["role_hint"],
+                "source_boundary_receipt": fallback["source_boundary_receipt"],
             }
         )
         flat_blocks.append(fallback)

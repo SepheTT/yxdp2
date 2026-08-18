@@ -92,6 +92,20 @@ require.cache[authPath] = {
   exports: { useAuth: () => ({ user: { role: "admin", user_id: "owner-1" } }) },
 } as never;
 
+const toastErrors: string[] = [];
+const sonnerPath = require.resolve("sonner");
+require.cache[sonnerPath] = {
+  id: sonnerPath,
+  filename: sonnerPath,
+  loaded: true,
+  exports: {
+    toast: {
+      error: (message: string) => { toastErrors.push(message); },
+      success: () => {},
+    },
+  },
+} as never;
+
 // The page header drags in the sidebar context, which has nothing to do with the
 // 文档知识 entry under test.
 const headerPath = require.resolve("../../../components/layout/header");
@@ -133,6 +147,8 @@ const NO_RUN_ARTIFACT: Refs = {
 
 let currentRefs: Refs = UNLINKED;
 const intakeCalls: { url: string; body: Record<string, unknown> }[] = [];
+let chatFailureStatus: number | null = null;
+let chatCalls = 0;
 /** Held open so the in-flight window can be observed before the reply lands. */
 let releaseIntake: (() => void) | null = null;
 /** What the backend returns when recovery lands on the original document. */
@@ -164,6 +180,7 @@ const libraryFile = {
   availability_state: "ready",
   graph_status: null,
   stored_file_exists: true,
+  document_source_qa_summary: { state: "available", limitations: [], reason: null },
 };
 
 Object.defineProperty(globalThis, "fetch", {
@@ -179,6 +196,23 @@ Object.defineProperty(globalThis, "fetch", {
       intakeCalls.push({ url, body: JSON.parse(String(init?.body || "{}")) });
       await new Promise<void>((resolve) => { releaseIntake = resolve; });
       return ok(intakeResponse);
+    }
+    if (url.endsWith("/library/files/file-1/chat-session")) {
+      chatCalls += 1;
+      if (chatFailureStatus !== null) {
+        const detail = chatFailureStatus === 403
+          ? "DOCUMENT_SOURCE_QA_FORBIDDEN"
+          : chatFailureStatus === 404
+            ? "FILE_NOT_FOUND"
+            : "DOCUMENT_SOURCE_QA_NOT_READY";
+        return {
+          ok: false,
+          status: chatFailureStatus,
+          statusText: "request failed",
+          json: async () => ({ detail }),
+        } as unknown as Response;
+      }
+      return ok({ session_id: "source-chat-1" });
     }
     if (url.includes("/references")) {
       return ok({ file_id: "file-1", skill_count: 0, chat_count: 0, review_count: 0, ...currentRefs });
@@ -208,6 +242,9 @@ async function run() {
     routerPushes.length = 0;
     releaseIntake = null;
     intakeResponse = { ...RECOVERED_RESPONSE };
+    chatFailureStatus = null;
+    chatCalls = 0;
+    toastErrors.length = 0;
     const view = render(<LibraryPage />);
     await waitFor(() => assert.ok(view.getByTestId("document-knowledge-action")));
     return view;
@@ -468,6 +505,26 @@ async function run() {
     await waitFor(() => assert.ok(view.getByTestId("document-source-run-pending")));
     assert.equal(intakeCalls.length, 0, "an exact retryable run must not be recovered through file intake");
     assert.equal(routerPushes.length, 0, "the retry waits in place; it does not navigate");
+    cleanup();
+  }
+
+  // ── 9. 原文问答失败只显示管理员可理解的状态，不泄漏内部错误码 ─────
+  for (const [status, expected] of [
+    [403, "文档权限或状态已经变化，请重新从资料库打开。"],
+    [404, "文件已不存在或已移出当前资料库，请刷新后重试。"],
+    [409, "文档状态刚刚发生变化，请刷新后重试。"],
+  ] as const) {
+    const view = await mount(UNLINKED);
+    chatFailureStatus = status;
+    await act(async () => {
+      fireEvent.click(view.getByTestId("library-document-ask-primary"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => assert.equal(toastErrors.length, 1));
+    assert.equal(chatCalls, 1);
+    assert.equal(toastErrors[0], expected);
+    assert.doesNotMatch(toastErrors[0], /[A-Z_]{4,}/, "internal error codes must stay server-side");
     cleanup();
   }
 

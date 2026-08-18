@@ -596,6 +596,7 @@ async function productionWritesAndEvents(gateway: PythonGatewayHandle): Promise<
         "invocations", "jobs", "receipts", "effects", "completions", "finalizations",
       ].map((key) => [key, Number(productionEvidence[key])])),
       { invocations: 5, jobs: 5, receipts: 5, effects: 5, completions: 5, finalizations: 5 },
+      JSON.stringify(productionEvidence),
     );
     assert.equal(Number(productionEvidence.pending_jobs), 0);
     assert.equal(Number(productionEvidence.active_hosts), 0);

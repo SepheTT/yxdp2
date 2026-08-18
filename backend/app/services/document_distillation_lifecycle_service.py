@@ -549,17 +549,22 @@ def _source_parse_context(conn: Any, parse_row: dict[str, Any]) -> dict[str, Any
     parse_run_id = str(parse_row.get("parse_run_id") or "")
     source_document_id = str(parse_row.get("source_document_id") or "")
     canonical_active_parse_run_id = ""
+    canonical_active_retrieval_projection_id = ""
     canonical_index_status = ""
     canonical_searchable = False
     canonical_chunk_count = 0
     if source_document_id:
         doc_row = fetch_one(
             conn,
-            """SELECT active_parse_run_id,index_status,is_searchable
+            """SELECT active_parse_run_id,active_retrieval_projection_id,
+                      index_status,is_searchable
                FROM kb_documents WHERE doc_id=%s""",
             (source_document_id,),
         )
         canonical_active_parse_run_id = str((doc_row or {}).get("active_parse_run_id") or "")
+        canonical_active_retrieval_projection_id = str(
+            (doc_row or {}).get("active_retrieval_projection_id") or ""
+        )
         canonical_index_status = str((doc_row or {}).get("index_status") or "")
         canonical_searchable = bool((doc_row or {}).get("is_searchable"))
         canonical_chunk_count = int(
@@ -568,9 +573,14 @@ def _source_parse_context(conn: Any, parse_row: dict[str, Any]) -> dict[str, Any
                     conn,
                     f"""SELECT COUNT(*) AS n FROM {table_name}
                         WHERE source_scope='kb' AND doc_id=%s AND run_id=%s
+                          AND projection_id=%s
                           AND is_searchable IS TRUE
                           AND lifecycle_status='active'""",
-                    (source_document_id, parse_run_id),
+                    (
+                        source_document_id,
+                        parse_run_id,
+                        canonical_active_retrieval_projection_id,
+                    ),
                 )
                 or {}
             ).get("n")
@@ -580,6 +590,7 @@ def _source_parse_context(conn: Any, parse_row: dict[str, Any]) -> dict[str, Any
         source_document_id
         and canonical_active_parse_run_id
         and canonical_active_parse_run_id == parse_run_id
+        and canonical_active_retrieval_projection_id
         and canonical_index_status == "success"
         and canonical_searchable
         and canonical_chunk_count > 0
@@ -594,6 +605,10 @@ def _source_parse_context(conn: Any, parse_row: dict[str, Any]) -> dict[str, Any
         "parse_run_id": parse_run_id,
         "source_document_id": source_document_id or None,
         "canonical_active_parse_run_id": canonical_active_parse_run_id or None,
+        "canonical_active_retrieval_projection_id": (
+            canonical_active_retrieval_projection_id or None
+        ),
+        "retrieval_projection_id": canonical_active_retrieval_projection_id or None,
         "canonical_source_ready": canonical_ready,
         "canonical_index_status": canonical_index_status or None,
         "canonical_searchable": canonical_searchable,
@@ -915,49 +930,97 @@ def validate_pinned_source_context(conn: Any, context: dict[str, Any]) -> dict[s
     if context.get("context_type") != "document_source_qa":
         raise ValueError("document_source_context_invalid")
     document_id = str(context.get("document_id") or "")
-    document = get_document(conn, document_id)
     source_document_id = str(context.get("source_document_id") or "").strip()
-    if source_document_id and source_document_id != str(document.get("source_document_id") or ""):
-        raise ValueError("document_source_context_mismatch")
-    if source_document_id:
+    source_owner_type = str(context.get("source_owner_type") or "").strip()
+    if source_owner_type not in {"", "library_document"}:
+        raise ValueError("document_source_context_invalid")
+    if source_owner_type == "library_document":
+        library_file_id = str(context.get("library_file_id") or "").strip()
+        pinned_projection_id = str(context.get("retrieval_projection_id") or "").strip()
+        if (
+            not document_id
+            or document_id != source_document_id
+            or not library_file_id
+            or library_file_id != str(context.get("source_file_id") or "").strip()
+            or not pinned_projection_id
+        ):
+            raise ValueError("document_source_context_invalid")
         parse_row = fetch_one(
             conn,
             """SELECT p.* FROM document_parse_runs p
                JOIN files f ON f.file_id=p.source_file_id
                JOIN kb_documents k ON k.doc_id=p.source_document_id
+               JOIN document_retrieval_projections rp
+                 ON rp.projection_id=k.active_retrieval_projection_id
+                AND rp.source_document_id=k.doc_id
+                AND rp.parse_run_id=k.active_parse_run_id
               WHERE p.parse_run_id=%s AND p.source_document_id=%s
                 AND k.active_parse_run_id=p.parse_run_id
+                AND k.active_retrieval_projection_id=%s
+                AND rp.status='active'
+                AND k.index_status='success' AND k.is_searchable IS TRUE
                 AND p.parse_status='success'
-                AND f.file_id=%s AND f.file_sha256=%s""",
+                AND f.file_id=%s AND f.file_sha256=%s
+                AND f.lifecycle_status='active'""",
             (
                 str(context.get("parse_run_id") or ""),
                 source_document_id,
+                pinned_projection_id,
                 str(context.get("source_file_id") or ""),
                 str(context.get("source_file_sha256") or ""),
             ),
         )
     else:
-        parse_row = fetch_one(
-            conn,
-            """SELECT p.* FROM document_parse_runs p
-               JOIN files f ON f.file_id=p.source_file_id
-              WHERE p.parse_run_id=%s AND p.distillation_run_id=%s
-                AND p.document_id=%s AND p.parse_status='success'
-                AND f.file_id=%s AND f.file_sha256=%s""",
-            (
-                str(context.get("parse_run_id") or ""),
-                str(context.get("source_run_id") or ""),
-                document_id,
-                str(context.get("source_file_id") or ""),
-                str(context.get("source_file_sha256") or ""),
-            ),
-        )
+        document = get_document(conn, document_id)
+        if source_document_id and source_document_id != str(document.get("source_document_id") or ""):
+            raise ValueError("document_source_context_mismatch")
+        if source_document_id:
+            parse_row = fetch_one(
+                conn,
+                """SELECT p.* FROM document_parse_runs p
+                   JOIN files f ON f.file_id=p.source_file_id
+                   JOIN kb_documents k ON k.doc_id=p.source_document_id
+                  WHERE p.parse_run_id=%s AND p.source_document_id=%s
+                    AND k.active_parse_run_id=p.parse_run_id
+                    AND p.parse_status='success'
+                    AND f.file_id=%s AND f.file_sha256=%s""",
+                (
+                    str(context.get("parse_run_id") or ""),
+                    source_document_id,
+                    str(context.get("source_file_id") or ""),
+                    str(context.get("source_file_sha256") or ""),
+                ),
+            )
+        else:
+            parse_row = fetch_one(
+                conn,
+                """SELECT p.* FROM document_parse_runs p
+                   JOIN files f ON f.file_id=p.source_file_id
+                  WHERE p.parse_run_id=%s AND p.distillation_run_id=%s
+                    AND p.document_id=%s AND p.parse_status='success'
+                    AND f.file_id=%s AND f.file_sha256=%s""",
+                (
+                    str(context.get("parse_run_id") or ""),
+                    str(context.get("source_run_id") or ""),
+                    document_id,
+                    str(context.get("source_file_id") or ""),
+                    str(context.get("source_file_sha256") or ""),
+                ),
+            )
     if not parse_row:
         raise ValueError("document_source_context_mismatch")
     if str(parse_row.get("document_ir_hash") or "") != str(context.get("document_ir_hash") or ""):
         raise ValueError("document_source_context_mismatch")
     resolved = _source_parse_context(conn, parse_row)
     resolved["document_id"] = document_id
+    if source_owner_type == "library_document":
+        resolved["source_owner_type"] = source_owner_type
+        resolved["library_file_id"] = str(context.get("library_file_id") or "")
+    pinned_projection_id = str(context.get("retrieval_projection_id") or "").strip()
+    if pinned_projection_id and pinned_projection_id != str(
+        resolved.get("retrieval_projection_id") or ""
+    ):
+        raise ValueError("document_source_context_mismatch")
     if not _source_context_is_answerable(resolved):
         raise ValueError("document_source_index_unavailable")
     return resolved
@@ -1041,6 +1104,12 @@ def document_set_entry_type(entry: dict[str, Any]) -> str:
     if not isinstance(entry, dict):
         raise ValueError("document_set_context_invalid")
     declared = str(entry.get("context_type") or "").strip()
+    # A library-owned canonical context uses ``document_id`` as its KB identity,
+    # not as a distilled-document identity.  Multi-document/legacy upgrade
+    # paths still assume distilled ownership, so this additive single-document
+    # context must never enter them implicitly.
+    if _entry_value(entry, "source_owner_type") == "library_document":
+        raise ValueError("document_set_context_invalid")
     if declared and declared not in DOCUMENT_SET_ENTRY_TYPES:
         raise ValueError("document_set_context_invalid")
     if declared == "distilled_document_validation":
@@ -1065,7 +1134,13 @@ def document_set_entry_type(entry: dict[str, Any]) -> str:
     raise ValueError("document_set_context_invalid")
 
 
-def resolve_document_set_chat_context(conn: Any, document_ids: list[str]) -> dict[str, Any]:
+def resolve_document_set_chat_context(
+    conn: Any,
+    document_ids: list[str],
+    *,
+    user_id: str,
+    is_admin: bool = False,
+) -> dict[str, Any]:
     normalized = [str(value or "").strip() for value in document_ids]
     if not 1 <= len(normalized) <= 5 or any(not value for value in normalized):
         raise ValueError("distilled_document_set_size_invalid")
@@ -1076,6 +1151,22 @@ def resolve_document_set_chat_context(conn: Any, document_ids: list[str]) -> dic
         # Keep the inner context_type: a source-only document and a validated
         # distilled version need different pinned-identity validation.
         documents.append(dict(resolve_chat_context(conn, document_id)))
+    if not is_admin:
+        from app.services.library_access_service import resolve_readable_doc_ids
+
+        readable = set(
+            str(value)
+            for value in resolve_readable_doc_ids(conn, user_id=str(user_id), is_admin=False)
+        )
+        denied: list[str] = []
+        for entry in documents:
+            evidence_doc_id = str(
+                entry.get("kb_doc_id") or entry.get("source_document_id") or ""
+            ).strip()
+            if not evidence_doc_id or evidence_doc_id not in readable:
+                denied.append(str(entry.get("document_id") or ""))
+        if denied:
+            raise ValueError("document_set_not_readable")
     return {
         "context_type": "distilled_document_set_qa",
         "documents": documents,

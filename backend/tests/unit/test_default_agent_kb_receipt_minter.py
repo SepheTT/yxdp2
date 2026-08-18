@@ -16,6 +16,7 @@ from app.services.deep_agent_tool_runtime_service import (
 from app.services.knowledge_source_projection_service import (
     SCOPE_SYSTEM_KB,
     HostReceiptRegistry,
+    project_marker_citations,
 )
 from app.services.tool_runtime.kb_citation_audit import (
     AuditOutcome,
@@ -39,8 +40,11 @@ def _hit(**overrides) -> dict:
         "doc_id": "doc-1",
         "doc_title": _TITLE,
         "source_chunk_id": "chunk-1",
+        "parse_run_id": "parse-1",
+        "projection_id": "projection-1",
         "page_no": 3,
         "text": "质子泵抑制剂的适应症……",
+        "evidence_text_hash": "e" * 64,
     }
     hit.update(overrides)
     return hit
@@ -134,7 +138,8 @@ class DefaultAgentKbReceiptMinterTest(unittest.TestCase):
         registry = _registry()
         mint = _build_default_agent_kb_receipt_minter(registry)
         hit = _hit()
-        self.assertIsNone(mint(hit))  # no source_ref leaks into the model payload
+        source_ref = mint(hit)
+        self.assertTrue(source_ref)
 
         outcome = audit_kb_citations(_answer(), _audit_events(hit))
         self.assertEqual(outcome.warnings, [])
@@ -153,6 +158,25 @@ class DefaultAgentKbReceiptMinterTest(unittest.TestCase):
         self.assertEqual(source["usage"], "citation")
         self.assertEqual(source["runtime_owner"], "tool_runtime")
         self.assertEqual(source["origin_run_id"], "run-minter")
+        self.assertEqual(source["evidence_text_hash"], "e" * 64)
+
+        display_text, marker_payload, _trace = project_marker_citations(
+            registry,
+            f"建议按指南给药。[[source:{source_ref}]]",
+        )
+        self.assertEqual(display_text, "建议按指南给药。")
+        self.assertEqual(marker_payload["status"], "used")
+        self.assertEqual(marker_payload["sources"][0]["source_ref"], source_ref)
+
+    def test_unicode_equivalent_visible_title_is_verified(self):
+        hit = _hit(doc_title="质子泵抑制剂临床应用指导原则(2020年版).pdf")
+        outcome = audit_kb_citations(
+            "根据《质子泵抑制剂临床应用指导原则（2020年版）》可知。",
+            _audit_events(hit),
+        )
+
+        self.assertEqual(outcome.warnings, [])
+        self.assertEqual(len(outcome.verified), 1)
 
 
 if __name__ == "__main__":

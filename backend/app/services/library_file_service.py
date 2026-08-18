@@ -258,6 +258,12 @@ def list_library_files(
 
     items = [_serialize_library_file_row(row, include_probe=False) for row in rows]
     _attach_document_knowledge_summary(items, knowledge_map)
+    _attach_document_source_qa_summary(
+        conn,
+        items,
+        user_id=user_id,
+        is_admin=is_admin,
+    )
 
     return {
         "items": items,
@@ -292,6 +298,32 @@ def _attach_document_knowledge_summary(
             "chat_status": entry.get("chat_status"),
             "document_id": entry.get("document_id"),
         }
+
+
+def _attach_document_source_qa_summary(
+    conn: Any,
+    items: list[dict[str, Any]],
+    *,
+    user_id: str,
+    is_admin: bool,
+) -> None:
+    """Attach canonical original-QA state once for the whole response page."""
+
+    from app.services.library_document_chat_service import (
+        build_library_document_source_qa_summaries,
+    )
+
+    summary_by_file = build_library_document_source_qa_summaries(
+        conn,
+        [item.get("file_id") for item in items],
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+    for item in items:
+        item["document_source_qa_summary"] = summary_by_file.get(
+            str(item.get("file_id") or ""),
+            {"state": "none", "limitations": [], "reason": "document_not_indexed"},
+        )
 
 
 def _attach_latest_ingest_request_fields(conn, rows: list[dict[str, Any]]) -> None:

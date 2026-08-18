@@ -130,42 +130,46 @@ class CaseRunnerResourceContextTests(unittest.TestCase):
         )
 
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents")
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_retrieve_evidence_prefers_resolved_reference_scope_doc_ids(
         self,
         mock_get_settings,
-        mock_choose_path,
         _mock_index_case_chunks,
         mock_check_kb_ready,
         mock_list_bound_doc_ids,
         mock_search_case,
-        mock_search_kb,
+        mock_search_documents,
         mock_rerank,
     ) -> None:
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
+        from app.services.document_retrieval_gateway import RetrievedContextBundle
 
         mock_get_settings.return_value = SimpleNamespace(vector_backend="qdrant", feature_linearrag=False)
-        mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.return_value = ["doc-bound-fallback"]
         mock_search_case.return_value = []
-        mock_search_kb.return_value = [
-            {
-                "chunk_id": "kb-1",
-                "source_scope": "kb",
-                "doc_title": "指南A",
-                "page_no": 1,
-                "paragraph_id": "p1",
-                "text": "指南推荐继续规范抗栓。",
-                "retrieval_score": 0.9,
-            }
-        ]
+        mock_search_documents.return_value = RetrievedContextBundle(
+            candidates=(
+                {
+                    "chunk_id": "kb-1",
+                    "source_scope": "kb",
+                    "doc_title": "指南A",
+                    "page_no": 1,
+                    "paragraph_id": "p1",
+                    "text": "指南推荐继续规范抗栓。",
+                    "retrieval_score": 0.9,
+                },
+            ),
+            parent_contexts=(),
+            resolved_scope=None,
+            trace={"provider": {"provider": "pg_qdrant"}},
+            receipt={"contract_version": "document_retrieval_receipt/v1"},
+        )
         mock_rerank.return_value = (
             {"selected_chunk_ids": ["kb-1"], "rationale": "ok"},
             {"task": "rerank"},
@@ -201,27 +205,26 @@ class CaseRunnerResourceContextTests(unittest.TestCase):
 
         out = retrieve_evidence(state, MagicMock())
 
-        mock_search_kb.assert_called_once()
-        self.assertEqual(mock_search_kb.call_args.kwargs["doc_ids"], ["doc-selected"])
+        mock_search_documents.assert_called_once()
+        requested_scope = mock_search_documents.call_args.kwargs["requested_scope"]
+        self.assertEqual(requested_scope.requested_doc_ids, ("doc-selected",))
         trace = (out.get("retrieval_trace") or [{}])[0]
         self.assertEqual(trace.get("kb_scope"), "resolved_reference_scope")
 
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents")
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_retrieve_evidence_uses_case_only_fast_path_for_skill_run_mock_mode(
         self,
         mock_get_settings,
-        mock_choose_path,
         mock_index_case_chunks,
         mock_check_kb_ready,
         mock_list_bound_doc_ids,
         mock_search_case,
-        mock_search_kb,
+        mock_search_documents,
     ) -> None:
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
@@ -230,7 +233,6 @@ class CaseRunnerResourceContextTests(unittest.TestCase):
             feature_linearrag=False,
             llm_mock_mode=True,
         )
-        mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.return_value = ["doc-selected"]
 
@@ -280,27 +282,25 @@ class CaseRunnerResourceContextTests(unittest.TestCase):
 
         mock_index_case_chunks.assert_not_called()
         mock_search_case.assert_not_called()
-        mock_search_kb.assert_not_called()
+        mock_search_documents.assert_not_called()
         trace = (out.get("retrieval_trace") or [{}])[0]
         self.assertEqual(trace.get("retrieval_path"), "mock_case_fast_path")
         self.assertGreaterEqual(len(out["findings"][0].get("_evidence_candidates") or []), 1)
 
-    @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
+    @patch("app.graph.nodes.retrieve_evidence.search_documents")
     @patch("app.graph.nodes.retrieve_evidence.search_case_hybrid")
     @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
     @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness")
     @patch("app.graph.nodes.retrieve_evidence.index_case_chunks")
-    @patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path")
     @patch("app.graph.nodes.retrieve_evidence.get_settings")
     def test_retrieve_evidence_uses_case_only_fast_path_for_sandbox_mock_mode(
         self,
         mock_get_settings,
-        mock_choose_path,
         mock_index_case_chunks,
         mock_check_kb_ready,
         mock_list_bound_doc_ids,
         mock_search_case,
-        mock_search_kb,
+        mock_search_documents,
     ) -> None:
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
@@ -309,7 +309,6 @@ class CaseRunnerResourceContextTests(unittest.TestCase):
             feature_linearrag=False,
             llm_mock_mode=True,
         )
-        mock_choose_path.return_value = "pg_qdrant"
         mock_check_kb_ready.return_value = {"ready": True, "reason": "ok", "detail": "ready"}
         mock_list_bound_doc_ids.return_value = ["doc-selected"]
 
@@ -353,7 +352,7 @@ class CaseRunnerResourceContextTests(unittest.TestCase):
 
         mock_index_case_chunks.assert_not_called()
         mock_search_case.assert_not_called()
-        mock_search_kb.assert_not_called()
+        mock_search_documents.assert_not_called()
         trace = (out.get("retrieval_trace") or [{}])[0]
         self.assertEqual(trace.get("retrieval_path"), "mock_case_fast_path")
         self.assertGreaterEqual(len(out["findings"][0].get("_evidence_candidates") or []), 1)

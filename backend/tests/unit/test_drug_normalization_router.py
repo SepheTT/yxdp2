@@ -440,6 +440,7 @@ class TestQueryCanonicalMatching(unittest.TestCase):
     def test_canonical_term_added_to_query(self, mock_fetch):
         """When query has '拜阿司匹灵' (brand name), canonical '阿司匹林' is also searched."""
         from app.retrieval.linearrag.entity_activation import activate_entities
+        from app.services.document_version_scope_service import DocumentVersionScope
 
         # exact match returns a hit; propagation returns empty
         def side_effect(conn, sql, params=()):
@@ -452,7 +453,12 @@ class TestQueryCanonicalMatching(unittest.TestCase):
         conn = MagicMock()
         # '拜阿司匹灵' is in the drug dictionary, NER extracts it as DRUG
         # drug_normalizer maps it to canonical '阿司匹林'
-        activated, _ = activate_entities(conn, query="拜阿司匹灵的禁忌", doc_ids=["d1"])
+        activated, _ = activate_entities(
+            conn,
+            query="拜阿司匹灵的禁忌",
+            doc_ids=["d1"],
+            resolved_scope=DocumentVersionScope(legacy_doc_ids=("d1",)),
+        )
 
         # Verify that queries included canonical term '阿司匹林'
         all_calls = mock_fetch.call_args_list
@@ -468,6 +474,7 @@ class TestQueryCanonicalMatching(unittest.TestCase):
         """When query has '诺欣妥' (alias-only, not in NER dict), canonical term is still searched."""
         from app.retrieval.linearrag.entity_activation import activate_entities
         from app.retrieval.linearrag.drug_normalizer import normalize_drug_name
+        from app.services.document_version_scope_service import DocumentVersionScope
 
         # Verify 诺欣妥 has a canonical mapping
         canonical = normalize_drug_name("诺欣妥")
@@ -481,7 +488,12 @@ class TestQueryCanonicalMatching(unittest.TestCase):
         mock_fetch.side_effect = side_effect
 
         conn = MagicMock()
-        activated, _ = activate_entities(conn, query="诺欣妥联合用药", doc_ids=["d1"])
+        activated, _ = activate_entities(
+            conn,
+            query="诺欣妥联合用药",
+            doc_ids=["d1"],
+            resolved_scope=DocumentVersionScope(legacy_doc_ids=("d1",)),
+        )
 
         # Verify canonical term reached fetch_all params
         all_calls = mock_fetch.call_args_list

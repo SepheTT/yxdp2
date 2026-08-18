@@ -21,6 +21,7 @@
 import type {
   DocumentKnowledgeAvailability,
   DocumentKnowledgeTask,
+  DocumentSourceQaState,
   LibraryDocumentProjection,
 } from "@/lib/api";
 import { documentKnowledgeQueueReasonLabel } from "@/lib/document-distillation-workbench";
@@ -48,6 +49,8 @@ export type LibraryDocumentKnowledgeCell = {
 
 export type LibraryDocumentKnowledgeInput = {
   availability: DocumentKnowledgeAvailability | null | undefined;
+  /** Canonical original-QA state resolved directly from the library source. */
+  sourceQaState?: DocumentSourceQaState | null;
   /** This row's projection, once the page's one request has resolved. */
   projection: LibraryDocumentProjection | null | undefined;
   /** Whether a projection is ever requested at all (admin only). */
@@ -172,11 +175,11 @@ export function resolveLibraryDocumentKnowledgeCell(
     ? input.projection.source_qa?.state
     : null;
   const availability = String(
-    sourceQaState === "processing"
+    input.sourceQaState === "processing" || sourceQaState === "processing"
       ? "building"
-      : sourceQaState === "available_with_limits"
+      : input.sourceQaState === "available_with_limits" || sourceQaState === "available_with_limits"
         ? "available_with_limits"
-        : sourceQaState || input.availability || "none",
+        : input.sourceQaState || sourceQaState || input.availability || "none",
   ) as DocumentKnowledgeAvailability | "available_with_limits";
   const target = resolveTargetState(input);
   const sourceTask = input.projection?.source_task ?? null;
@@ -192,7 +195,7 @@ export function resolveLibraryDocumentKnowledgeCell(
 
   if (availability === "building") {
     const primary = {
-      label: "构建中",
+      label: input.sourceQaState ? "正在准备问答" : "构建中",
       tone: "building" as const,
       progressPercent: taskProgress(sourceTask),
     };
@@ -214,7 +217,7 @@ export function resolveLibraryDocumentKnowledgeCell(
   }
 
   if (availability === "failed") {
-    const primary = { label: "需要处理", tone: "failed" as const, progressPercent: null };
+    const primary = { label: input.sourceQaState ? "暂不可用" : "需要处理", tone: "failed" as const, progressPercent: null };
     const reason = sourceTask ? documentKnowledgeQueueReasonLabel(sourceTask.queue_reason) : "";
     const suffix = targetSuffix(target);
     const unknown = unknownSecondary(target);
@@ -230,7 +233,9 @@ export function resolveLibraryDocumentKnowledgeCell(
 
   // available: 原文 stays answerable no matter what the targets are doing.
   const primary = {
-    label: availability === "available_with_limits" ? "部分可用" : "可用",
+    label: input.sourceQaState
+      ? availability === "available_with_limits" ? "可问答，需核对" : "可问答"
+      : availability === "available_with_limits" ? "部分可用" : "可用",
     tone: "available" as const,
     progressPercent: null,
   };

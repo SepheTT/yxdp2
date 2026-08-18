@@ -64,7 +64,7 @@ def _stub_builder() -> ToolBuilder:
 
 
 class TestDefaultAgentKbScopeWiring(unittest.TestCase):
-    def test_default_agent_rag_prompt_stops_after_a_direct_answer(self):
+    def test_default_agent_rag_prompt_requests_one_normal_document_search(self):
         from app.services.deep_agent_tool_runtime_service import _build_default_agent_document_rag_prompt
 
         prompt = _build_default_agent_document_rag_prompt(
@@ -72,32 +72,10 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
             _default_agent_version_meta(),
         )
 
-        self.assertIn("返回 direct 且已回答用户问题时立即据此作答", prompt)
-        self.assertIn("不得笼统声称“知识库未检索到”", prompt)
-        self.assertIn("evidence_tier=source_document 时只能称为“文献原文”", prompt)
-
-    def test_single_direct_rag_result_has_a_deterministic_tier_accurate_answer(self):
-        from app.services.deep_agent_tool_runtime_service import _default_agent_direct_rag_output
-
-        ctx = _dispatch_ctx(_default_agent_version_meta())
-        ctx.default_agent_document_rag_outcomes = [{
-            "answerability": "direct",
-            "answer_text": "推荐进行心电图和心脏超声检查。",
-            "missing_information": "",
-            "evidence_tier": "source_document",
-            "results": [{
-                "evidence_tier": "source_document",
-                "doc_title": "抗癫痫发作药物不良反应管理指南（2023）",
-                "page_no": 5,
-            }],
-        }]
-
-        output = _default_agent_direct_rag_output(ctx)
-
-        self.assertIn("基于文献原文", output)
-        self.assertIn("推荐进行心电图和心脏超声检查", output)
-        self.assertIn("依据（文献原文）：《抗癫痫发作药物不良反应管理指南（2023）》第 5 页", output)
-        self.assertNotIn("知识库未检索到", output)
+        self.assertIn("原始候选片段，不替你生成答案", prompt)
+        self.assertIn("使用用户原问题检索一次", prompt)
+        self.assertIn("医疗和非医疗文档一视同仁", prompt)
+        self.assertIn("不要调用 list_skills", prompt)
 
     def test_default_agent_resolves_scope_and_passes_bound_doc_ids(self):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set
@@ -125,7 +103,7 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
         # resolved doc ids passed as explicit bound_doc_ids
         self.assertEqual(mock_build.call_args.kwargs["bound_doc_ids"], ["doc-1", "doc-2"])
         self.assertEqual(mock_build.call_args.kwargs["dual_layer_scope"]["document_source_run_ids"], ["run-2"])
-        self.assertIsNone(mock_build.call_args.kwargs["answer_question"])
+        self.assertNotIn("answer_question", mock_build.call_args.kwargs)
         # scope summary stored for the trace
         self.assertEqual(ctx.default_agent_kb_scope, scope_summary)
 
@@ -152,7 +130,7 @@ class TestDefaultAgentKbScopeWiring(unittest.TestCase):
             _build_tool_runtime_tool_set(run_ctx=run_ctx, dispatch_ctx=ctx)
 
         self.assertEqual(mock_resolve.call_args.kwargs["chat_session_id"], "sess-9")
-        self.assertEqual(mock_build.call_args.kwargs["answer_question"], "用户原始问题")
+        self.assertNotIn("answer_question", mock_build.call_args.kwargs)
 
     def test_default_agent_empty_scope_hides_tool_and_keeps_warning(self):
         from app.services.deep_agent_tool_runtime_service import _build_tool_runtime_tool_set

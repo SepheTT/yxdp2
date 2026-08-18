@@ -14,6 +14,7 @@ from app.services.agent_runtime_phase6_host_service import AgentHostPolicyError,
 from app.services.agent_tool_gateway_service import get_tool_receipt
 
 
+_DEADLINE_CLOCK_SKEW_TOLERANCE = timedelta(seconds=1)
 _ALL_DEFAULT_AGENT_TOOL_SPECS = {
     str(item["name"]): item
     for item in get_default_agent_tool_specs(include_web_search=True)
@@ -100,8 +101,13 @@ def accept_async_tool(
     deadline = _parse_iso(str(body["deadline_at"]))
     if deadline <= current:
         raise AgentAsyncToolError("agent_tool_deadline_expired", status_code=409)
-    if deadline > current + timedelta(milliseconds=int(tool_spec["timeout_ms"])):
+    maximum_deadline = current + timedelta(milliseconds=int(tool_spec["timeout_ms"]))
+    if deadline > maximum_deadline + _DEADLINE_CLOCK_SKEW_TOLERANCE:
         raise AgentAsyncToolError("agent_tool_deadline_exceeds_spec")
+    # The absolute deadline originates in Node, while Python owns the frozen
+    # ToolSpec ceiling. A small positive clock skew must not reject a valid
+    # request, but it must never enlarge the server-owned execution budget.
+    deadline = min(deadline, maximum_deadline)
     fetch_one(
         conn,
         "SELECT pg_advisory_xact_lock(hashtextextended(%s,73024)) AS locked",

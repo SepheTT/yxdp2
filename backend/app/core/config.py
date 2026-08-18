@@ -213,7 +213,6 @@ class Settings:
     feature_chat: bool
     feature_chat_artifacts: bool  # interactive artifact rendering in chat
     feature_default_agent_chat: bool  # fail-closed kill switch for Pi-only ordinary Chat
-    feature_default_agent_kb_grounding_v2: bool  # evidence-extractive, terminal Default Agent KB answers
     chat_orchestration_v2: bool  # multi-skill orchestration enhancements
     chat_max_history_messages: int
     chat_max_tool_rounds: int
@@ -747,10 +746,6 @@ def _get_settings_cached() -> Settings:
         feature_chat=os.getenv("FEATURE_CHAT", "false").lower() in {"1", "true", "yes", "on"},
         feature_chat_artifacts=os.getenv("FEATURE_CHAT_ARTIFACTS", "true").lower() in {"1", "true", "yes", "on"},
         feature_default_agent_chat=os.getenv("FEATURE_DEFAULT_AGENT_CHAT", "true").lower() in {"1", "true", "yes", "on"},
-        feature_default_agent_kb_grounding_v2=_parse_bool_env(
-            "FEATURE_DEFAULT_AGENT_KB_GROUNDING_V2",
-            True,
-        ),
         chat_orchestration_v2=os.getenv("CHAT_ORCHESTRATION_V2", "true").lower() in {"1", "true", "yes", "on"},
         chat_max_history_messages=int(os.getenv("CHAT_MAX_HISTORY_MESSAGES", "20")),
         chat_max_tool_rounds=int(os.getenv("CHAT_MAX_TOOL_ROUNDS", "5")),
@@ -843,7 +838,10 @@ def _get_settings_cached() -> Settings:
         ocr_adapter_ready_url=os.getenv("OCR_ADAPTER_READY_URL", "").strip(),
         vlm_ocr_internal_token=os.getenv("VLM_OCR_INTERNAL_TOKEN", "").strip(),
         vlm_ocr_model=os.getenv("VLM_OCR_MODEL", "glm-ocr").strip(),
-        vlm_ocr_max_pages=int(os.getenv("VLM_OCR_MAX_PAGES", "100")),
+        # The parser already splits OCR work into bounded batches.  Keep a
+        # document-level guard, but allow ordinary long clinical documents
+        # (for example a 175-page national formulary) to complete.
+        vlm_ocr_max_pages=int(os.getenv("VLM_OCR_MAX_PAGES", "240")),
         vlm_ocr_timeout_seconds=int(os.getenv("VLM_OCR_TIMEOUT_SECONDS", "180")),
         vlm_ocr_retry_local_timeout=_parse_bool_env("VLM_OCR_RETRY_LOCAL_TIMEOUT", True),
         evidence_convergence_enabled=_parse_bool_env("EVIDENCE_CONVERGENCE_ENABLED", False),

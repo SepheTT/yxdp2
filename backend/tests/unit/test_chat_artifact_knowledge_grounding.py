@@ -57,6 +57,33 @@ def _artifact_json(**extra):
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _typed_grounding(tier: str):
+    registry = HostReceiptRegistry(request_id=f"typed-{tier}", scope="system_kb")
+    if tier == "canonical":
+        scope = {
+            "doc_id": "doc-typed",
+            "active_parse_run_id": "parse-typed",
+            "active_projection_id": "projection-typed",
+            "retrieval_tier": "canonical",
+        }
+    else:
+        scope = {
+            "doc_id": "doc-typed",
+            "lifecycle_identity": f"identity-{tier}",
+            "lifecycle_hash": f"sha256:{tier}",
+            "retrieval_tier": tier,
+        }
+    receipt = registry.mint(
+        document_id="doc-typed",
+        document_name="typed source",
+        usage="citation",
+        runtime_owner="chat",
+        chunk_id="chunk-typed",
+        exact_evidence_scope=scope,
+    )
+    return project_model_citations(registry, [receipt.source_ref])
+
+
 class TestValidateKnowledgeGrounding(unittest.TestCase):
     def test_accepts_projection_output(self):
         payload = _grounding()
@@ -81,6 +108,29 @@ class TestValidateKnowledgeGrounding(unittest.TestCase):
         )
         payload = project_model_citations(registry, [{"source_ref": receipt.source_ref}])
         self.assertIsNotNone(validate_knowledge_grounding(payload))
+
+    def test_accepts_canonical_approved_derived_and_seed_typed_receipts(self):
+        for tier in ("canonical", "approved_derived", "seed"):
+            with self.subTest(tier=tier):
+                payload = _typed_grounding(tier)
+                self.assertIsNotNone(validate_knowledge_grounding(payload))
+                self.assertEqual(payload["sources"][0]["retrieval_tier"], tier)
+
+    def test_rejects_mixed_missing_and_tampered_typed_receipt_identity(self):
+        cases = []
+        mixed = _typed_grounding("seed")
+        mixed["sources"][0]["parse_run_id"] = "parse-forged"
+        mixed["sources"][0]["projection_id"] = "projection-forged"
+        cases.append(mixed)
+        missing_hash = _typed_grounding("approved_derived")
+        missing_hash["sources"][0]["lifecycle_hash"] = None
+        cases.append(missing_hash)
+        wrong_tier = _typed_grounding("canonical")
+        wrong_tier["sources"][0]["retrieval_tier"] = "seed"
+        cases.append(wrong_tier)
+        for payload in cases:
+            with self.subTest(source=payload["sources"][0]):
+                self.assertIsNone(validate_knowledge_grounding(payload))
 
     def test_rejects_non_dict_and_missing_keys(self):
         for bad in (None, "used", [], {}, {"status": "used", "scope": "system_kb"}):

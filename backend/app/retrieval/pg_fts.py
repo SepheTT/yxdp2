@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import time
 from typing import Any, Optional
@@ -14,8 +15,27 @@ except Exception:  # pragma: no cover - optional runtime dependency
 import logging
 
 from app.core.config import get_settings
+from app.services.document_ingest_contract import (
+    LEXICAL_ANALYZER_VERSION,
+    analyze_search_text,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def lexical_terms(text: str, *, limit: int | None = None) -> list[str]:
+    """Return the deterministic lexical contract shared by writes and queries."""
+    terms = analyze_search_text(text).split()
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for term in terms:
+        if not term or term in seen:
+            continue
+        seen.add(term)
+        deduped.append(term)
+        if limit is not None and len(deduped) >= max(0, int(limit)):
+            break
+    return deduped
 
 
 def pg_available() -> bool:
@@ -107,7 +127,28 @@ def ensure_pg_schema(conn: Any | None = None) -> bool:
     -- truncated chunk_text) plus the lease-epoch token that owns the write.
     ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS text_hash TEXT;
     ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS projection_write_token TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS projection_id TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS structure_annotation_id TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS source_unit_id TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS semantic_parent_id TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS child_order_in_parent INTEGER;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS window_index INTEGER;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS window_count INTEGER;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS evidence_text TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS search_text TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS evidence_text_hash TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS search_text_hash TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS section_path_json JSONB;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS structure_source_kind TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS source_ref_json JSONB;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS retrieval_tier TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lifecycle_identity TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lifecycle_hash TEXT;
+    ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lexical_analyzer_version TEXT;
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_doc_run ON {table_name}(source_scope, doc_id, run_id);
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_doc_run_projection ON {table_name}(source_scope, doc_id, run_id, projection_id);
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_parent ON {table_name}(projection_id, semantic_parent_id, child_order_in_parent);
+    CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_tier_lifecycle ON {table_name}(retrieval_tier, lifecycle_identity, lifecycle_hash);
     CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_run_token ON {table_name}(run_id, projection_write_token);
     """
 
@@ -129,25 +170,7 @@ def ensure_pg_schema(conn: Any | None = None) -> bool:
 
 
 def _tokenize_query(query: str) -> list[str]:
-    text = (query or "").lower()
-    latin = re.findall(r"[a-z0-9]+", text)
-    cjk_chars = re.findall(r"[\u4e00-\u9fff]", text)
-    cjk_bigrams = [f"{cjk_chars[idx]}{cjk_chars[idx + 1]}" for idx in range(len(cjk_chars) - 1)]
-    terms: list[str] = []
-    terms.extend(token for token in latin if token)
-    terms.extend(token for token in cjk_bigrams if token)
-    terms.extend(token for token in cjk_chars if token)
-
-    deduped: list[str] = []
-    seen: set[str] = set()
-    for term in terms:
-        if term in seen:
-            continue
-        seen.add(term)
-        deduped.append(term)
-        if len(deduped) >= 24:
-            break
-    return deduped
+    return lexical_terms(query, limit=24)
 
 
 def _build_tsquery(query: str) -> str:
@@ -184,16 +207,42 @@ def upsert_retrieval_chunks(
       chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
       page_no, paragraph_id, chunk_text, chunk_tsv, created_at, updated_at,
       visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable,
-      text_hash, projection_write_token
+      text_hash, projection_write_token, projection_id, structure_annotation_id,
+      source_unit_id, semantic_parent_id, child_order_in_parent, window_index, window_count,
+      evidence_text, search_text, evidence_text_hash, search_text_hash, section_path_json,
+      structure_source_kind, retrieval_tier, lifecycle_identity, lifecycle_hash,
+      lexical_analyzer_version, source_ref_json
     ) VALUES (
       %(chunk_id)s, %(source_scope)s, %(run_id)s, %(case_id)s, %(case_version)s, %(doc_id)s, %(doc_title)s, %(doc_version)s,
-      %(page_no)s, %(paragraph_id)s, %(chunk_text)s, to_tsvector('simple', %(chunk_text)s), now(), now(),
+      %(page_no)s, %(paragraph_id)s, %(chunk_text)s, to_tsvector('simple', %(lexical_document)s), now(), now(),
       %(visibility_scope)s, %(owner_user_id)s, %(file_id)s, %(folder_id)s, %(lifecycle_status)s, %(is_searchable)s,
-      %(text_hash)s, %(projection_write_token)s
+      %(text_hash)s, %(projection_write_token)s, %(projection_id)s, %(structure_annotation_id)s,
+      %(source_unit_id)s, %(semantic_parent_id)s, %(child_order_in_parent)s, %(window_index)s, %(window_count)s,
+      %(evidence_text)s, %(search_text)s, %(evidence_text_hash)s, %(search_text_hash)s, %(section_path_json)s::jsonb,
+      %(structure_source_kind)s, %(retrieval_tier)s, %(lifecycle_identity)s, %(lifecycle_hash)s,
+      %(lexical_analyzer_version)s, %(source_ref_json)s::jsonb
     )
     ON CONFLICT(chunk_id) DO UPDATE SET
       text_hash = EXCLUDED.text_hash,
       projection_write_token = EXCLUDED.projection_write_token,
+      projection_id = EXCLUDED.projection_id,
+      structure_annotation_id = EXCLUDED.structure_annotation_id,
+      source_unit_id = EXCLUDED.source_unit_id,
+      semantic_parent_id = EXCLUDED.semantic_parent_id,
+      child_order_in_parent = EXCLUDED.child_order_in_parent,
+      window_index = EXCLUDED.window_index,
+      window_count = EXCLUDED.window_count,
+      evidence_text = EXCLUDED.evidence_text,
+      search_text = EXCLUDED.search_text,
+      evidence_text_hash = EXCLUDED.evidence_text_hash,
+      search_text_hash = EXCLUDED.search_text_hash,
+      section_path_json = EXCLUDED.section_path_json,
+      structure_source_kind = EXCLUDED.structure_source_kind,
+      source_ref_json = EXCLUDED.source_ref_json,
+      retrieval_tier = EXCLUDED.retrieval_tier,
+      lifecycle_identity = EXCLUDED.lifecycle_identity,
+      lifecycle_hash = EXCLUDED.lifecycle_hash,
+      lexical_analyzer_version = EXCLUDED.lexical_analyzer_version,
       source_scope = EXCLUDED.source_scope,
       run_id = EXCLUDED.run_id,
       case_id = EXCLUDED.case_id,
@@ -204,7 +253,7 @@ def upsert_retrieval_chunks(
       page_no = EXCLUDED.page_no,
       paragraph_id = EXCLUDED.paragraph_id,
       chunk_text = EXCLUDED.chunk_text,
-      chunk_tsv = to_tsvector('simple', EXCLUDED.chunk_text),
+      chunk_tsv = EXCLUDED.chunk_tsv,
       visibility_scope = EXCLUDED.visibility_scope,
       owner_user_id = EXCLUDED.owner_user_id,
       file_id = EXCLUDED.file_id,
@@ -217,9 +266,10 @@ def upsert_retrieval_chunks(
     payload: list[dict[str, Any]] = []
     for item in chunks:
         chunk_id = str(item.get("chunk_id") or "").strip()
-        text = str(item.get("text") or "").strip()
+        evidence_text = str(item.get("evidence_text") or item.get("text") or "").strip()
+        search_text = str(item.get("search_text") or evidence_text).strip()
         scope = str(item.get("source_scope") or "").strip().lower()
-        if not chunk_id or not text or scope not in {"kb", "case", "document_source"}:
+        if not chunk_id or not evidence_text or not search_text or scope not in {"kb", "case", "document_source"}:
             continue
         payload.append(
             {
@@ -233,7 +283,7 @@ def upsert_retrieval_chunks(
                 "doc_version": str(item.get("doc_version") or "").strip() or None,
                 "page_no": int(item.get("page_no")) if item.get("page_no") is not None else None,
                 "paragraph_id": str(item.get("paragraph_id") or "").strip() or None,
-                "chunk_text": text[:6000],
+                "chunk_text": evidence_text[:6000],
                 "visibility_scope": str(item.get("visibility_scope") or "user"),
                 "owner_user_id": item.get("owner_user_id") or None,
                 "file_id": item.get("file_id") or None,
@@ -243,8 +293,32 @@ def upsert_retrieval_chunks(
                 # Computed by the canonical builder over the *full* chunk text;
                 # chunk_text above is truncated for display/transport only, so a
                 # three-way consistency gate must never re-derive it from there.
-                "text_hash": str(item.get("text_hash") or "").strip() or None,
+                "text_hash": str(item.get("text_hash") or item.get("evidence_text_hash") or "").strip() or None,
                 "projection_write_token": str(item.get("projection_write_token") or "").strip() or None,
+                "projection_id": str(item.get("projection_id") or "").strip() or None,
+                "structure_annotation_id": str(item.get("structure_annotation_id") or "").strip() or None,
+                "source_unit_id": str(item.get("source_unit_id") or "").strip() or None,
+                "semantic_parent_id": str(item.get("semantic_parent_id") or "").strip() or None,
+                "child_order_in_parent": int(item.get("child_order_in_parent")) if item.get("child_order_in_parent") is not None else None,
+                "window_index": int(item.get("window_index")) if item.get("window_index") is not None else None,
+                "window_count": int(item.get("window_count")) if item.get("window_count") is not None else None,
+                "evidence_text": evidence_text[:6000],
+                "search_text": search_text[:12000],
+                "lexical_document": analyze_search_text(search_text[:12000]),
+                "evidence_text_hash": str(item.get("evidence_text_hash") or item.get("text_hash") or "").strip() or None,
+                "search_text_hash": str(item.get("search_text_hash") or "").strip() or None,
+                "section_path_json": json.dumps(item.get("section_path_json"), ensure_ascii=False, separators=(",", ":")) if isinstance(item.get("section_path_json"), (dict, list)) else None,
+                "structure_source_kind": str(item.get("structure_source_kind") or "").strip() or None,
+                "source_ref_json": json.dumps(
+                    item.get("source_ref") or item.get("source_ref_json"),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ) if isinstance(item.get("source_ref") or item.get("source_ref_json"), (dict, list)) else None,
+                "retrieval_tier": str(item.get("retrieval_tier") or "").strip() or None,
+                "lifecycle_identity": str(item.get("lifecycle_identity") or "").strip() or None,
+                "lifecycle_hash": str(item.get("lifecycle_hash") or "").strip() or None,
+                "lexical_analyzer_version": str(item.get("lexical_analyzer_version") or LEXICAL_ANALYZER_VERSION),
             }
         )
 
@@ -278,6 +352,8 @@ def search_retrieval_chunks_fts(
     case_version: Optional[int] = None,
     doc_ids: Optional[list[str]] = None,
     doc_run_pairs: Optional[list[tuple[str, str]]] = None,
+    doc_projection_triples: Optional[list[tuple[str, str, str]]] = None,
+    lifecycle_scopes: Optional[list[tuple[str, str, str, str]]] = None,
     legacy_doc_ids: Optional[list[str]] = None,
     limit: int = 40,
     require_searchable: bool = False,
@@ -288,7 +364,9 @@ def search_retrieval_chunks_fts(
 
     KB scope has three mutually exclusive version filters (D9):
 
-    * ``doc_run_pairs`` — canonical documents, matched as exact
+    * ``doc_projection_triples`` — v3 canonical documents, matched as exact
+      ``(doc_id, run_id, projection_id)`` triples.
+    * ``doc_run_pairs`` — v2 canonical documents, matched as exact
       ``(doc_id, run_id)`` pairs. Passing two independent ``ANY`` sets instead
       would cross-match one document's id with another document's active run.
     * ``legacy_doc_ids`` — documents with no canonical active pointer yet; they
@@ -297,6 +375,8 @@ def search_retrieval_chunks_fts(
     * ``doc_ids`` — legacy all-versions call shape, retained only for
       non-canonical callers; the static consumer gate keeps production KB code
       off it.
+    * ``lifecycle_scopes`` — approved-derived/seed documents, matched as exact
+      ``(doc_id, retrieval_tier, lifecycle_identity, lifecycle_hash)`` tuples.
     """
     if limit <= 0 or not pg_available():
         return []
@@ -318,7 +398,7 @@ def search_retrieval_chunks_fts(
             for term in _tokenize_query(query)
             if len(term) >= 2
         ][:24]
-        if source_scope == "document_source"
+        if source_scope in {"document_source", "kb"}
         else []
     )
 
@@ -351,6 +431,26 @@ def search_retrieval_chunks_fts(
         where_clauses.append("run_id = ANY(%s)")
         params.append(exact_run_ids)
     if source_scope == "kb":
+        exact_lifecycle_scopes = [
+            (
+                str(doc).strip(),
+                str(tier).strip(),
+                str(identity).strip(),
+                str(lifecycle_hash).strip(),
+            )
+            for doc, tier, identity, lifecycle_hash in (lifecycle_scopes or [])
+            if str(doc).strip()
+            and str(tier).strip()
+            and str(identity).strip()
+            and str(lifecycle_hash).strip()
+        ]
+        exact_lifecycle_scopes = list(dict.fromkeys(exact_lifecycle_scopes))
+        canonical_triples = [
+            (str(doc).strip(), str(run).strip(), str(projection).strip())
+            for doc, run, projection in (doc_projection_triples or [])
+            if str(doc).strip() and str(run).strip() and str(projection).strip()
+        ]
+        canonical_triples = list(dict.fromkeys(canonical_triples))
         canonical_pairs = [
             (str(doc).strip(), str(run).strip())
             for doc, run in (doc_run_pairs or [])
@@ -363,9 +463,23 @@ def search_retrieval_chunks_fts(
         all_version_ids = list(
             dict.fromkeys(str(item).strip() for item in (doc_ids or []) if str(item).strip())
         )
-        if not canonical_pairs and not legacy_ids and not all_version_ids:
+        if (
+            not canonical_triples
+            and not canonical_pairs
+            and not exact_lifecycle_scopes
+            and not legacy_ids
+            and not all_version_ids
+        ):
             return []
         group_clauses: list[str] = []
+        if canonical_triples:
+            group_clauses.append(
+                "(doc_id, run_id, projection_id) IN "
+                "(SELECT * FROM unnest(%s::text[], %s::text[], %s::text[]))"
+            )
+            params.append([item[0] for item in canonical_triples])
+            params.append([item[1] for item in canonical_triples])
+            params.append([item[2] for item in canonical_triples])
         if canonical_pairs:
             # (doc_id, run_id) as one composite predicate — never two ANY sets.
             group_clauses.append(
@@ -373,6 +487,16 @@ def search_retrieval_chunks_fts(
             )
             params.append([pair[0] for pair in canonical_pairs])
             params.append([pair[1] for pair in canonical_pairs])
+        if exact_lifecycle_scopes:
+            group_clauses.append(
+                "(run_id IS NULL AND projection_id IS NULL AND "
+                "(doc_id, retrieval_tier, lifecycle_identity, lifecycle_hash) IN "
+                "(SELECT * FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[])))"
+            )
+            params.append([item[0] for item in exact_lifecycle_scopes])
+            params.append([item[1] for item in exact_lifecycle_scopes])
+            params.append([item[2] for item in exact_lifecycle_scopes])
+            params.append([item[3] for item in exact_lifecycle_scopes])
         if legacy_ids:
             group_clauses.append("(doc_id = ANY(%s) AND run_id IS NULL)")
             params.append(legacy_ids)
@@ -392,28 +516,84 @@ def search_retrieval_chunks_fts(
     if tsquery:
         if like_patterns:
             sql = f"""
+            WITH scored AS (
             SELECT
               chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
-              page_no, paragraph_id, file_id, chunk_text, text_hash, updated_at,
+              page_no, paragraph_id, file_id, chunk_text, evidence_text, search_text,
+              text_hash, evidence_text_hash, search_text_hash, projection_id,
+              structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
+              window_index, window_count, section_path_json, structure_source_kind,
+              source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
               GREATEST(
                 ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32),
-                CASE WHEN lower(chunk_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
-              ) AS lexical_score
+                CASE WHEN lower(chunk_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END,
+                CASE WHEN lower(search_text) LIKE ANY(%s) THEN 0.08 ELSE 0.0 END
+              ) AS content_score,
+              lower(doc_title) LIKE ANY(%s) AS title_matches,
+              length(
+                regexp_replace(lower(COALESCE(doc_title, '')), '[.](pdf|docx?|md|txt)$', '', 'i')
+              ) >= 4
+              AND position(
+                regexp_replace(lower(COALESCE(doc_title, '')), '[.](pdf|docx?|md|txt)$', '', 'i')
+                IN %s
+              ) > 0 AS strong_title_match
             FROM {table_name}
             WHERE ({where_sql})
               AND (
                 chunk_tsv @@ to_tsquery('simple', %s)
                 OR lower(chunk_text) LIKE ANY(%s)
+                OR lower(search_text) LIKE ANY(%s)
+                OR lower(doc_title) LIKE ANY(%s)
               )
+            ), ranked AS (
+              SELECT scored.*,
+                     ROW_NUMBER() OVER (
+                       PARTITION BY doc_id
+                       ORDER BY content_score DESC, updated_at DESC, chunk_id ASC
+                     ) AS title_fallback_rank
+              FROM scored
+            )
+            SELECT
+              chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
+              page_no, paragraph_id, file_id, chunk_text, evidence_text, search_text,
+              text_hash, evidence_text_hash, search_text_hash, projection_id,
+              structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
+              window_index, window_count, section_path_json, structure_source_kind,
+              source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
+              content_score
+                + CASE
+                    WHEN strong_title_match AND title_fallback_rank <= 2 THEN 1.0
+                    WHEN title_matches AND title_fallback_rank <= 2 THEN 0.02
+                    ELSE 0.0
+                  END AS lexical_score
+            FROM ranked
+            WHERE content_score > 0
+               OR (title_matches AND title_fallback_rank <= 2)
             ORDER BY lexical_score DESC, updated_at DESC, chunk_id ASC
             LIMIT %s
             """
-            params_with_query = [tsquery, like_patterns, *params, tsquery, like_patterns, int(limit)]
+            params_with_query = [
+                tsquery,
+                like_patterns,
+                like_patterns,
+                like_patterns,
+                lowered,
+                *params,
+                tsquery,
+                like_patterns,
+                like_patterns,
+                like_patterns,
+                int(limit),
+            ]
         else:
             sql = f"""
             SELECT
               chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
-              page_no, paragraph_id, file_id, chunk_text, text_hash, updated_at,
+              page_no, paragraph_id, file_id, chunk_text, evidence_text, search_text,
+              text_hash, evidence_text_hash, search_text_hash, projection_id,
+              structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
+              window_index, window_count, section_path_json, structure_source_kind,
+              source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
               ts_rank_cd(chunk_tsv, to_tsquery('simple', %s), 32) AS lexical_score
             FROM {table_name}
             WHERE ({where_sql}) AND chunk_tsv @@ to_tsquery('simple', %s)
@@ -425,9 +605,13 @@ def search_retrieval_chunks_fts(
         sql = f"""
         SELECT
           chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
-          page_no, paragraph_id, file_id, chunk_text, text_hash, updated_at,
+          page_no, paragraph_id, file_id, chunk_text, evidence_text, search_text,
+          text_hash, evidence_text_hash, search_text_hash, projection_id,
+          structure_annotation_id, source_unit_id, semantic_parent_id, child_order_in_parent,
+          window_index, window_count, section_path_json, structure_source_kind,
+          source_ref_json, retrieval_tier, lifecycle_identity, lifecycle_hash, updated_at,
           CASE
-            WHEN position(lower(%s) in lower(chunk_text)) > 0 THEN 0.35
+            WHEN position(lower(%s) in lower(COALESCE(search_text, chunk_text))) > 0 THEN 0.35
             ELSE 0.05
           END AS lexical_score
         FROM {table_name}
@@ -454,7 +638,7 @@ def search_retrieval_chunks_fts(
 
     output: list[dict[str, Any]] = []
     for row in rows:
-        text = str(row.get("chunk_text") or "").strip()
+        text = str(row.get("evidence_text") or row.get("chunk_text") or "").strip()
         if not text:
             continue
         if lowered and lowered not in text.lower() and tsquery == "":
@@ -475,6 +659,22 @@ def search_retrieval_chunks_fts(
                 "paragraph_id": row.get("paragraph_id"),
                 "text": text,
                 "text_hash": row.get("text_hash"),
+                "evidence_text": text,
+                "search_text_hash": row.get("search_text_hash"),
+                "evidence_text_hash": row.get("evidence_text_hash") or row.get("text_hash"),
+                "projection_id": row.get("projection_id"),
+                "structure_annotation_id": row.get("structure_annotation_id"),
+                "source_unit_id": row.get("source_unit_id"),
+                "semantic_parent_id": row.get("semantic_parent_id"),
+                "child_order_in_parent": row.get("child_order_in_parent"),
+                "window_index": row.get("window_index"),
+                "window_count": row.get("window_count"),
+                "section_path_json": row.get("section_path_json"),
+                "structure_source_kind": row.get("structure_source_kind"),
+                "source_ref": row.get("source_ref_json"),
+                "retrieval_tier": row.get("retrieval_tier"),
+                "lifecycle_identity": row.get("lifecycle_identity"),
+                "lifecycle_hash": row.get("lifecycle_hash"),
                 # D15: the union of several pair batches has to be truncated by
                 # the same total key the SQL LIMIT used, or ties get cut apart.
                 "_updated_at": row.get("updated_at"),
@@ -565,6 +765,7 @@ def delete_retrieval_chunks_by_run(
     run_id: str,
     *,
     source_scope: str = "kb",
+    projection_id: str | None = None,
     projection_write_token: str | None = None,
     exclude_token: bool = False,
     conn: Any | None = None,
@@ -583,6 +784,10 @@ def delete_retrieval_chunks_by_run(
     table_name = _table_name()
     sql = f"DELETE FROM {table_name} WHERE run_id = %s AND source_scope = %s"
     params: list[Any] = [run_key, str(source_scope or "kb")]
+    projection_key = str(projection_id or "").strip()
+    if projection_key:
+        sql += " AND projection_id = %s"
+        params.append(projection_key)
     token = str(projection_write_token or "").strip()
     if token and exclude_token:
         sql += " AND (projection_write_token IS DISTINCT FROM %s)"
@@ -608,6 +813,7 @@ def list_retrieval_chunk_identities_by_run(
     run_id: str,
     *,
     source_scope: str = "kb",
+    projection_id: str | None = None,
     projection_write_token: str | None = None,
     conn: Any | None = None,
 ) -> list[dict[str, Any]]:
@@ -623,10 +829,17 @@ def list_retrieval_chunk_identities_by_run(
         return []
     table_name = _table_name()
     sql = (
-        f"SELECT chunk_id, text_hash, projection_write_token, is_searchable "
+        f"SELECT chunk_id, text_hash, evidence_text_hash, search_text_hash, "
+        f"source_unit_id, semantic_parent_id, child_order_in_parent, projection_id, "
+        f"source_ref_json, "
+        f"projection_write_token, is_searchable "
         f"FROM {table_name} WHERE run_id = %s AND source_scope = %s"
     )
     params: list[Any] = [run_key, str(source_scope or "kb")]
+    projection_key = str(projection_id or "").strip()
+    if projection_key:
+        sql += " AND projection_id = %s"
+        params.append(projection_key)
     token = str(projection_write_token or "").strip()
     if token:
         sql += " AND projection_write_token = %s"
@@ -647,23 +860,50 @@ def set_retrieval_chunks_searchable_by_run(
     run_id: str,
     *,
     projection_write_token: str,
+    projection_id: str | None = None,
     source_scope: str = "kb",
     searchable: bool = True,
+    lifecycle_status: str | None = None,
     conn: Any | None = None,
 ) -> int:
-    """Flip one run's staged rows to searchable inside the activation txn (D9)."""
+    """Transition one fenced projection's PG rows inside the caller's transaction.
+
+    The historical ``searchable=False`` path deliberately remains ``staged`` for
+    failed/incomplete staging cleanup. Replacement and rollback callers must
+    request ``superseded`` explicitly and provide the exact projection id.
+    """
     run_key = str(run_id or "").strip()
     token = str(projection_write_token or "").strip()
     if not run_key or not token:
         raise ValueError("retrieval_activation_scope_required")
+    projection_key = str(projection_id or "").strip()
+    requested_lifecycle = str(lifecycle_status or "").strip().lower()
+    if requested_lifecycle:
+        if requested_lifecycle not in {"staged", "active", "superseded"}:
+            raise ValueError("retrieval_lifecycle_status_invalid")
+        if bool(searchable) != (requested_lifecycle == "active"):
+            raise ValueError("retrieval_lifecycle_searchability_mismatch")
+        if requested_lifecycle == "superseded" and not projection_key:
+            raise ValueError("retrieval_projection_scope_required")
     if not pg_available() or not ensure_pg_schema(conn):
         return 0
     table_name = _table_name()
+    target_lifecycle = requested_lifecycle or ("active" if searchable else "staged")
     sql = (
-        f"UPDATE {table_name} SET is_searchable = %s, updated_at = now() "
+        f"UPDATE {table_name} "
+        f"SET is_searchable = %s, lifecycle_status = %s, updated_at = now() "
         f"WHERE run_id = %s AND source_scope = %s AND projection_write_token = %s"
     )
-    params = (bool(searchable), run_key, str(source_scope or "kb"), token)
+    params = (
+        bool(searchable),
+        target_lifecycle,
+        run_key,
+        str(source_scope or "kb"),
+        token,
+    )
+    if projection_key:
+        sql += " AND projection_id = %s"
+        params = (*params, projection_key)
 
     def _run(cursor_conn: Any) -> int:
         with cursor_conn.cursor() as cur:

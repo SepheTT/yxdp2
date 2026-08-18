@@ -6151,6 +6151,56 @@ export interface KbChunksResponse {
   chunks: KbChunkItem[];
 }
 
+export type KbRetrievalDiagnosticsView = "summary" | "children" | "parents" | "excluded";
+
+export interface KbRetrievalDiagnostics {
+  contract_version: string;
+  source_document_id: string;
+  parse_run_id: string;
+  annotation_id: string;
+  projection_id: string;
+  document_ir_hash: string;
+  annotation_hash: string;
+  projection_hash: string;
+  doc_title: string;
+  schema_versions: Record<string, string | null>;
+  view: KbRetrievalDiagnosticsView;
+  metrics?: {
+    structure?: Record<string, unknown>;
+    projection?: Record<string, unknown>;
+  };
+  parity?: {
+    status: string;
+    local_count?: number | null;
+    pg_count?: number | null;
+    qdrant_count?: number | null;
+    qdrant_enabled?: boolean | null;
+  };
+  total?: number;
+  items?: Array<Record<string, unknown>>;
+  next_cursor: string | null;
+}
+
+export interface KbRetrievalPreview {
+  contract_version: string;
+  source_document_id: string;
+  parse_run_id: string;
+  annotation_id: string;
+  projection_id: string;
+  query: string;
+  query_embedding_status: string;
+  semantic_enabled: boolean;
+  candidate_budget: number;
+  context_token_budget: number;
+  display_limit: number;
+  total_candidates: number;
+  candidates: Array<Record<string, unknown>>;
+  parents: Array<Record<string, unknown>>;
+  trace: Record<string, unknown>;
+  limitations: string[];
+  context_truncated: boolean;
+}
+
 export async function getKbDocumentChunks(
   docId: string,
   page?: number,
@@ -6161,6 +6211,42 @@ export async function getKbDocumentChunks(
       page: page ? String(page) : undefined,
       page_size: pageSize ? String(pageSize) : undefined,
     }),
+  );
+}
+
+export async function getKbRetrievalDiagnostics(
+  docId: string,
+  options: {
+    view?: KbRetrievalDiagnosticsView;
+    cursor?: string | null;
+    limit?: number;
+    section?: string;
+    nodeId?: string;
+  } = {},
+): Promise<KbRetrievalDiagnostics> {
+  return requestJson<KbRetrievalDiagnostics>(
+    withQuery(`/kb/documents/${encodeURIComponent(docId)}/retrieval-diagnostics`, {
+      view: options.view ?? "summary",
+      cursor: options.cursor || undefined,
+      limit: String(options.limit ?? 50),
+      section: options.section || undefined,
+      node_id: options.nodeId || undefined,
+    }),
+  );
+}
+
+export async function previewKbRetrieval(
+  docId: string,
+  query: string,
+  displayLimit = 12,
+): Promise<KbRetrievalPreview> {
+  return requestJson<KbRetrievalPreview>(
+    `/kb/documents/${encodeURIComponent(docId)}/retrieval-diagnostics/preview`,
+    {
+      method: "POST",
+      headers: userHeaders(),
+      body: JSON.stringify({ query, display_limit: displayLimit }),
+    },
   );
 }
 
@@ -7620,7 +7706,6 @@ export type FeatureFlags = {
   chat: boolean;
   chat_artifacts: boolean;
   default_agent_chat: boolean;
-  default_agent_kb_grounding_v2: boolean;
   mcp: boolean;
   skill_studio: boolean;
   studio_max_files: number;
@@ -7651,7 +7736,6 @@ const DEFAULT_FLAGS: FeatureFlags = {
   chat: AUDITED_FLAG_DEFAULTS.chat as boolean,
   chat_artifacts: AUDITED_FLAG_DEFAULTS.chat_artifacts as boolean,
   default_agent_chat: AUDITED_FLAG_DEFAULTS.default_agent_chat as boolean,
-  default_agent_kb_grounding_v2: AUDITED_FLAG_DEFAULTS.default_agent_kb_grounding_v2 as boolean,
   mcp: AUDITED_FLAG_DEFAULTS.mcp as boolean,
   skill_studio: AUDITED_FLAG_DEFAULTS.skill_studio as boolean,
   studio_max_files: 8,
@@ -8410,6 +8494,8 @@ export type LibraryFile = {
   lifecycle_status: "active" | "archived" | "deleted";
   /** Server-resolved; the row must not infer 文档知识 state from other fields. */
   document_knowledge_summary?: DocumentKnowledgeSummary;
+  /** Server-resolved canonical original-QA state, independent from 整理结果. */
+  document_source_qa_summary?: DocumentSourceQaSummary;
   created_at: string;
   doc_id: string | null;
   doc_type: string | null;
@@ -8470,6 +8556,10 @@ export type LibraryParsedContentItem = {
   bbox_space?: string | null;
   source_kind?: "canonical_ir" | "generic_kb";
   source_ref?: Record<string, unknown>;
+  role_hint?: string | null;
+  source_boundary_status?: string | null;
+  source_boundary_reason?: string | null;
+  source_fragment_coverage_status?: "complete" | "partial" | "discarded" | string | null;
   caption?: string[];
   footnote?: string[];
   structure_status?: string | null;
@@ -8490,6 +8580,77 @@ export type LibraryParsedContentItem = {
   node_count?: number;
   edge_count?: number;
   asset_url?: string;
+};
+
+export type LibraryDocumentStructureNode = {
+  display_type: "node";
+  structure_node_id: string;
+  node_kind: string;
+  parent_node_id?: string | null;
+  label?: string | null;
+  numbering?: string | null;
+  level?: number | null;
+  path: string[];
+  eligibility?: string | null;
+  source_kind?: string | null;
+  start_page_no?: number | null;
+  end_page_no?: number | null;
+  child_count: number;
+  span_conflicts: string[];
+};
+
+export type LibraryDocumentStructureUnit = {
+  display_type: "unit";
+  source_unit_id: string;
+  unit_kind: string;
+  unit_id: string;
+  unit_order: number;
+  section_node_id?: string | null;
+  list_group_node_id?: string | null;
+  semantic_group_node_id?: string | null;
+  path: string[];
+  resolution_status: string;
+  unresolved_reason?: string | null;
+  page_no?: number | null;
+  role_hint?: string | null;
+  source_boundary_status?: string | null;
+  source_boundary_reason?: string | null;
+  source_fragment_coverage_status?: "complete" | "partial" | "discarded" | string | null;
+  retrieval_status?: string | null;
+  retrieval_reason?: string | null;
+  retrieval_chunk_count?: number;
+  text_preview?: string | null;
+  caption?: string[];
+  matrix_status?: string | null;
+};
+
+export type LibraryDocumentStructurePage = {
+  source_document_id: string;
+  parse_run_id: string;
+  annotation_id: string;
+  projection_id: string;
+  schema_versions: Record<string, string | null>;
+  document_ir_hash: string;
+  annotation_hash: string;
+  projection_hash: string;
+  metrics: Record<string, unknown>;
+  evidence_state: "ready" | "partial_with_limits" | string;
+  projection_summary: {
+    child_chunk_count: number;
+    semantic_parent_count: number;
+    returned_unit_count: number;
+    excluded_unit_count: number;
+    partial_source_unit_count: number;
+    chunk_policy: Record<string, unknown>;
+    lexical_analyzer_version?: string | null;
+  };
+  total_nodes: number;
+  total_units: number;
+  nodes: LibraryDocumentStructureNode[];
+  units: LibraryDocumentStructureUnit[];
+  unresolved: LibraryDocumentStructureUnit[];
+  next_cursor: string | null;
+  generated_at: string;
 };
 
 export type LibraryParsedContentPage = {
@@ -8591,6 +8752,19 @@ export type LibraryFileQuery = {
 export type DocumentKnowledgeFilter = "all" | "available" | "none";
 
 export type DocumentKnowledgeAvailability = "none" | "building" | "available" | "failed";
+
+export type DocumentSourceQaState =
+  | "none"
+  | "processing"
+  | "available"
+  | "available_with_limits"
+  | "failed";
+
+export type DocumentSourceQaSummary = {
+  state: DocumentSourceQaState;
+  limitations: string[];
+  reason?: string | null;
+};
 
 /** Payload-free per-file knowledge state. Never carries `result_items_json`. */
 export type DocumentKnowledgeSummary = {
@@ -8837,6 +9011,13 @@ export async function getFileReferences(fileId: string): Promise<FileReferences>
   });
 }
 
+export async function createLibraryDocumentChatSession(fileId: string): Promise<ChatSession> {
+  return requestJson<ChatSession>(
+    `/library/files/${encodeURIComponent(fileId)}/chat-session`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+}
+
 export async function getLibraryParsedContent(
   fileId: string,
   options: {
@@ -8852,6 +9033,18 @@ export async function getLibraryParsedContent(
     kind: options.kind ?? "all",
     page_no: options.pageNo != null && options.pageNo >= 1 ? String(options.pageNo) : undefined,
   }));
+}
+
+export async function getLibraryDocumentStructure(
+  fileId: string,
+  options: { cursor?: string | null; limit?: number } = {},
+): Promise<LibraryDocumentStructurePage> {
+  return requestJson<LibraryDocumentStructurePage>(
+    withQuery(`/library/files/${encodeURIComponent(fileId)}/document-structure`, {
+      cursor: options.cursor || undefined,
+      limit: String(options.limit ?? 50),
+    }),
+  );
 }
 
 export async function getLibraryParsedTable(fileId: string, tableId: string): Promise<LibraryParsedTable> {

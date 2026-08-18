@@ -20,6 +20,7 @@ def build_trigraph_for_document(
     doc_id: str,
     domain: str = "medical",
     parse_run_id: str | None = None,
+    projection_id: str | None = None,
     projection_write_token: str | None = None,
 ) -> dict[str, int]:
     """Build Tri-Graph for a single KB document.
@@ -29,47 +30,59 @@ def build_trigraph_for_document(
         parse_run_id: canonical version this graph projects. When given, both the
             delete and the read are scoped to that run, so a new version cannot
             wipe the graph the currently active version is still serving (D14).
+        projection_id: exact retrieval projection owning the graph. Canonical
+            v3 graph builds require it; a parse-only graph is not citeable.
         projection_write_token: lease-epoch token stamped on every graph row.
 
     Idempotent within its scope.
     Returns: {"entities": N, "contain_edges": M, "mention_edges": K}
     """
     run_key = str(parse_run_id or "").strip()
+    projection_key = str(projection_id or "").strip()
+    if projection_key and not run_key:
+        raise ValueError("projection_scope_requires_parse_run")
     if run_key:
-        # Run-scoped rebuild: only this version's graph rows are replaced.
+        if not projection_key:
+            raise ValueError("projection_scope_missing")
+        # Projection-scoped rebuild: a repair of the same parse run must not
+        # delete the active projection's graph while the new graph is staged.
         execute(
             conn,
-            "DELETE FROM trigraph_edges WHERE doc_id = %s AND parse_run_id = %s",
-            (doc_id, run_key),
+            "DELETE FROM trigraph_edges WHERE doc_id = %s AND parse_run_id = %s AND projection_id = %s",
+            (doc_id, run_key, projection_key),
         )
         execute(
             conn,
-            "DELETE FROM trigraph_entities WHERE doc_id = %s AND parse_run_id = %s",
-            (doc_id, run_key),
+            "DELETE FROM trigraph_entities WHERE doc_id = %s AND parse_run_id = %s AND projection_id = %s",
+            (doc_id, run_key, projection_key),
         )
         chunks = fetch_all(
             conn,
-            """SELECT kb_chunk_id, chunk_text, chunk_order FROM kb_chunks
-                WHERE doc_id = %s AND parse_run_id = %s ORDER BY chunk_order""",
-            (doc_id, run_key),
+            """SELECT kb_chunk_id, COALESCE(evidence_text, chunk_text) AS chunk_text, chunk_order
+                 FROM kb_chunks
+                WHERE doc_id = %s AND parse_run_id = %s AND projection_id = %s
+                ORDER BY chunk_order""",
+            (doc_id, run_key, projection_key),
         )
     else:
         # Legacy/derived document with no canonical parse run: its graph rows are
         # the null-run rows, and only those may be replaced.
         execute(
             conn,
-            "DELETE FROM trigraph_edges WHERE doc_id = %s AND parse_run_id IS NULL",
+            "DELETE FROM trigraph_edges WHERE doc_id = %s AND parse_run_id IS NULL AND projection_id IS NULL",
             (doc_id,),
         )
         execute(
             conn,
-            "DELETE FROM trigraph_entities WHERE doc_id = %s AND parse_run_id IS NULL",
+            "DELETE FROM trigraph_entities WHERE doc_id = %s AND parse_run_id IS NULL AND projection_id IS NULL",
             (doc_id,),
         )
         chunks = fetch_all(
             conn,
-            """SELECT kb_chunk_id, chunk_text, chunk_order FROM kb_chunks
-                WHERE doc_id = %s AND parse_run_id IS NULL ORDER BY chunk_order""",
+            """SELECT kb_chunk_id, COALESCE(evidence_text, chunk_text) AS chunk_text, chunk_order
+                 FROM kb_chunks
+                WHERE doc_id = %s AND parse_run_id IS NULL AND projection_id IS NULL
+                ORDER BY chunk_order""",
             (doc_id,),
         )
     if not chunks:
@@ -117,9 +130,9 @@ def build_trigraph_for_document(
         execute(
             conn,
             """INSERT INTO trigraph_entities(entity_id, entity_text, entity_type, doc_id, canonical_name,
-                 parse_run_id, projection_write_token, created_at)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-            (entity_id, ent_text, ent_type, doc_id, canonical, run_key or None,
+                 parse_run_id, projection_id, projection_write_token, created_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (entity_id, ent_text, ent_type, doc_id, canonical, run_key or None, projection_key or None,
              str(projection_write_token or "") or None, now_iso),
         )
 
@@ -136,9 +149,9 @@ def build_trigraph_for_document(
             execute(
                 conn,
                 """INSERT INTO trigraph_edges(edge_id, source_id, entity_id, edge_type, doc_id, weight,
-                     parse_run_id, projection_write_token, created_at)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                (edge_id, chunk_id, entity_id, "contain", doc_id, 1.0, run_key or None,
+                     parse_run_id, projection_id, projection_write_token, created_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (edge_id, chunk_id, entity_id, "contain", doc_id, 1.0, run_key or None, projection_key or None,
                  str(projection_write_token or "") or None, now_iso),
             )
             contain_count += 1
@@ -168,9 +181,9 @@ def build_trigraph_for_document(
                 execute(
                     conn,
                     """INSERT INTO trigraph_edges(edge_id, source_id, entity_id, edge_type, doc_id, weight,
-                         parse_run_id, projection_write_token, created_at)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                    (edge_id, sentence_id, entity_id, "mention", doc_id, 1.0, run_key or None,
+                         parse_run_id, projection_id, projection_write_token, created_at)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                    (edge_id, sentence_id, entity_id, "mention", doc_id, 1.0, run_key or None, projection_key or None,
                      str(projection_write_token or "") or None, now_iso),
                 )
                 mention_count += 1

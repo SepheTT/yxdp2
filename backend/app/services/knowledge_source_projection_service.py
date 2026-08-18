@@ -25,14 +25,23 @@ Public schema (frozen)
   "sources": [{
       "source_ref", "source_kind": "kb", "document_id", "document_name",
       "chunk_id": str|None, "page_no": int|None,
+      "retrieval_tier": "canonical"|"approved_derived"|"seed"|None,
+      "parse_run_id": str|None, "projection_id": str|None,
+      "lifecycle_identity": str|None, "lifecycle_hash": str|None,
       "locator_kind": "chunk"|"page"|"reference_file",
       "excerpt": str|None,          # host text, <= 600 chars
+      "evidence_text_hash": str|None,
       "usage": "citation"|"formal_evidence"|"deterministic",
-      "runtime_owner": "chat"|"general_prompt"|"tool_runtime"|"clinical_graph",
+      "runtime_owner": "chat"|"general_prompt"|"tool_runtime"|"clinical_graph"|"workflow",
       "origin_run_id": str|None,
+      "receipt_seal_version": "hmac-sha256:v1",
+      "receipt_seal": str,          # server HMAC over the immutable receipt
   }]
 }
 ```
+
+Historical source shapes remain valid for display. Opening a persisted source is
+stricter: only the versioned sealed shape is replayable.
 
 Status semantics — resolved in this order, first match wins:
 
@@ -49,12 +58,22 @@ fields, served-but-unadopted counts) are host-only and live in
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import re
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
+from app.core.config import get_settings
 from app.graph.evidence_utils import is_valid_evidence_item, normalize_evidence_source_scope
+from app.services.document_version_scope_service import (
+    ApprovedDerivedScope,
+    CanonicalDocumentScope,
+    ExactEvidenceScope,
+    SeedScope,
+)
 
 STATUS_USED = "used"
 STATUS_NOT_USED = "not_used"
@@ -103,6 +122,15 @@ RUNTIME_OWNERS = frozenset(
 )
 
 EXCERPT_MAX_CHARS = 600
+
+# Persisted source receipts are later used to authorize the stronger act of
+# opening document bytes.  The projection stays display-compatible with old
+# rows, but every newly minted receipt carries a server-only seal.  The domain
+# and version are deliberately independent from JWT/cursor formats even though
+# they derive key material from the same deployment-stable secret.
+RECEIPT_SEAL_VERSION = "hmac-sha256:v1"
+_RECEIPT_SEAL_DOMAIN = b"yxdp2:knowledge-source-receipt:hmac-sha256:v1\x00"
+_RECEIPT_SEAL_HEX_CHARS = 64
 
 ACCESS_STATUS_SUCCESS = "success"
 ACCESS_STATUS_EMPTY = "empty"
@@ -155,6 +183,189 @@ def _normalize_name(value: Any) -> str:
     return _text(value, max_chars=200).casefold()
 
 
+def _receipt_seal_secret() -> bytes:
+    secret = str(get_settings().jwt_secret or "").strip()
+    if not secret:
+        raise ValueError("host_receipt_seal_secret_unavailable")
+    return secret.encode("utf-8")
+
+
+def _persisted_exact_scope(source: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Canonicalize only the typed scope fields persisted in the receipt."""
+    tier = source.get("retrieval_tier")
+    if tier == "canonical":
+        return {
+            "retrieval_tier": "canonical",
+            "doc_id": source.get("document_id"),
+            "active_parse_run_id": source.get("parse_run_id"),
+            "active_projection_id": source.get("projection_id"),
+        }
+    if tier in {"approved_derived", "seed"}:
+        return {
+            "retrieval_tier": tier,
+            "doc_id": source.get("document_id"),
+            "lifecycle_identity": source.get("lifecycle_identity"),
+            "lifecycle_hash": source.get("lifecycle_hash"),
+        }
+    if source.get("parse_run_id") is not None or source.get("projection_id") is not None:
+        return {
+            "retrieval_tier": "canonical",
+            "doc_id": source.get("document_id"),
+            "active_parse_run_id": source.get("parse_run_id"),
+            "active_projection_id": source.get("projection_id"),
+        }
+    return None
+
+
+def _receipt_seal_body(source: Mapping[str, Any]) -> bytes:
+    """Serialize every persisted host-owned immutable field deterministically.
+
+    ``document_name`` is sealed as the historical display value, but resolvers
+    never treat it as the current title.  They hydrate the live name from the
+    current KB document/file row after the seal and ACL checks succeed.
+    """
+    body = {
+        "source_ref": source.get("source_ref"),
+        "source_kind": source.get("source_kind"),
+        "document_id": source.get("document_id"),
+        "document_name": source.get("document_name"),
+        "exact_evidence_scope": _persisted_exact_scope(source),
+        "locator_kind": source.get("locator_kind"),
+        "chunk_id": source.get("chunk_id"),
+        "page_no": source.get("page_no"),
+        "excerpt": source.get("excerpt"),
+        "evidence_text_hash": source.get("evidence_text_hash"),
+        "usage": source.get("usage"),
+        "runtime_owner": source.get("runtime_owner"),
+        "origin_run_id": source.get("origin_run_id"),
+    }
+    return json.dumps(
+        body,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def seal_persisted_source_receipt(source: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a copy carrying the current versioned server HMAC seal."""
+    payload = dict(source)
+    payload["receipt_seal_version"] = RECEIPT_SEAL_VERSION
+    payload["receipt_seal"] = hmac.new(
+        _receipt_seal_secret(),
+        _RECEIPT_SEAL_DOMAIN + _receipt_seal_body(payload),
+        hashlib.sha256,
+    ).hexdigest()
+    return payload
+
+
+def verify_persisted_source_receipt_seal(source: Mapping[str, Any]) -> bool:
+    """True only for a current, server-sealed receipt with unchanged fields."""
+    if source.get("receipt_seal_version") != RECEIPT_SEAL_VERSION:
+        return False
+    provided = source.get("receipt_seal")
+    if not isinstance(provided, str) or len(provided) != _RECEIPT_SEAL_HEX_CHARS:
+        return False
+    expected = hmac.new(
+        _receipt_seal_secret(),
+        _RECEIPT_SEAL_DOMAIN + _receipt_seal_body(source),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(provided, expected)
+
+
+def _normalize_exact_evidence_scope(
+    *,
+    document_id: str,
+    exact_evidence_scope: Mapping[str, Any] | ExactEvidenceScope | None,
+    parse_run_id: Any,
+    projection_id: Any,
+) -> ExactEvidenceScope | None:
+    """Validate the gateway's typed evidence identity without widening it.
+
+    Gateway candidates already carry the exact scope that passed retrieval ACL
+    and lifecycle validation. Receipt minters forward that object verbatim to
+    this boundary; they must not reconstruct a canonical pair from unrelated
+    hit fields. The legacy ``parse_run_id``/``projection_id`` parameters remain
+    for non-gateway callers and are normalized to a canonical scope.
+    """
+    clean_parse_run_id = _text(parse_run_id, max_chars=200) or None
+    clean_projection_id = _text(projection_id, max_chars=200) or None
+    if (clean_parse_run_id is None) != (clean_projection_id is None):
+        raise ValueError("host_receipt_projection_pair_required")
+
+    if exact_evidence_scope is None:
+        if clean_parse_run_id is None:
+            return None
+        return CanonicalDocumentScope(
+            doc_id=document_id,
+            active_parse_run_id=clean_parse_run_id,
+            active_projection_id=clean_projection_id or "",
+        )
+
+    if clean_parse_run_id is not None or clean_projection_id is not None:
+        raise ValueError("host_receipt_mixed_evidence_scope")
+
+    if isinstance(
+        exact_evidence_scope,
+        (CanonicalDocumentScope, ApprovedDerivedScope, SeedScope),
+    ):
+        raw = {
+            key: value
+            for key, value in vars(exact_evidence_scope).items()
+        }
+    elif isinstance(exact_evidence_scope, Mapping):
+        raw = dict(exact_evidence_scope)
+    else:
+        raise ValueError("host_receipt_exact_evidence_scope_invalid")
+
+    tier = _text(raw.get("retrieval_tier"), max_chars=40).lower().replace("-", "_")
+    scope_doc_id = _text(raw.get("doc_id"), max_chars=200)
+    if not scope_doc_id or scope_doc_id != document_id:
+        raise ValueError("host_receipt_scope_document_mismatch")
+
+    if tier == "canonical":
+        allowed = {
+            "doc_id",
+            "active_parse_run_id",
+            "active_projection_id",
+            "retrieval_tier",
+        }
+        if set(raw) != allowed:
+            raise ValueError("host_receipt_canonical_scope_invalid")
+        active_parse_run_id = _text(raw.get("active_parse_run_id"), max_chars=200)
+        active_projection_id = _text(raw.get("active_projection_id"), max_chars=200)
+        if not active_parse_run_id or not active_projection_id:
+            raise ValueError("host_receipt_canonical_scope_invalid")
+        return CanonicalDocumentScope(
+            doc_id=document_id,
+            active_parse_run_id=active_parse_run_id,
+            active_projection_id=active_projection_id,
+        )
+
+    if tier in {"approved_derived", "seed"}:
+        allowed = {
+            "doc_id",
+            "lifecycle_identity",
+            "lifecycle_hash",
+            "retrieval_tier",
+        }
+        if set(raw) != allowed:
+            raise ValueError("host_receipt_lifecycle_scope_invalid")
+        lifecycle_identity = _text(raw.get("lifecycle_identity"), max_chars=300)
+        lifecycle_hash = _text(raw.get("lifecycle_hash"), max_chars=300)
+        if not lifecycle_identity or not lifecycle_hash:
+            raise ValueError("host_receipt_lifecycle_scope_invalid")
+        scope_type = ApprovedDerivedScope if tier == "approved_derived" else SeedScope
+        return scope_type(
+            doc_id=document_id,
+            lifecycle_identity=lifecycle_identity,
+            lifecycle_hash=lifecycle_hash,
+        )
+
+    raise ValueError("host_receipt_evidence_tier_invalid")
+
+
 @dataclass(frozen=True)
 class SourceReceipt:
     """Proof that the host served this exact source+locator in this request/run."""
@@ -168,25 +379,83 @@ class SourceReceipt:
     runtime_owner: str
     chunk_id: str | None = None
     page_no: int | None = None
+    exact_evidence_scope: ExactEvidenceScope | None = None
     excerpt: str | None = None
+    evidence_text_hash: str | None = None
     origin_run_id: str | None = None
     channel: str = ""
 
+    @property
+    def retrieval_tier(self) -> str | None:
+        return (
+            str(self.exact_evidence_scope.retrieval_tier)
+            if self.exact_evidence_scope is not None
+            else None
+        )
+
+    @property
+    def parse_run_id(self) -> str | None:
+        scope = self.exact_evidence_scope
+        return (
+            scope.active_parse_run_id
+            if isinstance(scope, CanonicalDocumentScope)
+            else None
+        )
+
+    @property
+    def projection_id(self) -> str | None:
+        scope = self.exact_evidence_scope
+        return (
+            scope.active_projection_id
+            if isinstance(scope, CanonicalDocumentScope)
+            else None
+        )
+
+    @property
+    def lifecycle_identity(self) -> str | None:
+        scope = self.exact_evidence_scope
+        return (
+            scope.lifecycle_identity
+            if isinstance(scope, (ApprovedDerivedScope, SeedScope))
+            else None
+        )
+
+    @property
+    def lifecycle_hash(self) -> str | None:
+        scope = self.exact_evidence_scope
+        return (
+            scope.lifecycle_hash
+            if isinstance(scope, (ApprovedDerivedScope, SeedScope))
+            else None
+        )
+
     def to_public(self) -> dict[str, Any]:
         """The frozen display shape. Every value is host-owned."""
-        return {
+        payload = {
             "source_ref": self.source_ref,
             "source_kind": SOURCE_KIND_KB,
             "document_id": self.document_id,
             "document_name": self.document_name,
             "chunk_id": self.chunk_id,
             "page_no": self.page_no,
+            "parse_run_id": self.parse_run_id,
+            "projection_id": self.projection_id,
             "locator_kind": self.locator_kind,
             "excerpt": self.excerpt,
+            "evidence_text_hash": self.evidence_text_hash,
             "usage": self.usage,
             "runtime_owner": self.runtime_owner,
             "origin_run_id": self.origin_run_id,
         }
+        if self.exact_evidence_scope is not None:
+            payload.update(
+                {
+                    "retrieval_tier": self.retrieval_tier,
+                    "lifecycle_identity": self.lifecycle_identity,
+                    "lifecycle_hash": self.lifecycle_hash,
+                }
+            )
+        return seal_persisted_source_receipt(payload)
 
 
 @dataclass(frozen=True)
@@ -261,7 +530,11 @@ class HostReceiptRegistry:
         locator_kind: str = LOCATOR_KIND_CHUNK,
         chunk_id: Any = None,
         page_no: Any = None,
+        parse_run_id: Any = None,
+        projection_id: Any = None,
+        exact_evidence_scope: Mapping[str, Any] | ExactEvidenceScope | None = None,
         excerpt: Any = None,
+        evidence_text_hash: Any = None,
         origin_run_id: Any = None,
         channel: str = "",
     ) -> SourceReceipt:
@@ -291,6 +564,13 @@ class HostReceiptRegistry:
         clean_chunk_id = _text(chunk_id, max_chars=120) or None
         clean_page_no = _page_no(page_no)
         clean_excerpt = _text(excerpt, max_chars=EXCERPT_MAX_CHARS) or None
+        clean_evidence_text_hash = _text(evidence_text_hash, max_chars=200) or None
+        clean_exact_scope = _normalize_exact_evidence_scope(
+            document_id=clean_document_id,
+            exact_evidence_scope=exact_evidence_scope,
+            parse_run_id=parse_run_id,
+            projection_id=projection_id,
+        )
 
         if clean_locator_kind == LOCATOR_KIND_REFERENCE_FILE:
             # A reference file is a whole-document handle. It has no pinpoint, so
@@ -298,6 +578,7 @@ class HostReceiptRegistry:
             clean_chunk_id = None
             clean_page_no = None
             clean_excerpt = None
+            clean_evidence_text_hash = None
         elif clean_locator_kind == LOCATOR_KIND_CHUNK and clean_chunk_id is None:
             raise ValueError("host_receipt_chunk_id_required")
         elif clean_locator_kind == LOCATOR_KIND_PAGE:
@@ -305,7 +586,13 @@ class HostReceiptRegistry:
                 raise ValueError("host_receipt_page_no_required")
             clean_chunk_id = None
 
-        identity = (clean_document_id, clean_locator_kind, clean_chunk_id, clean_page_no)
+        identity = (
+            clean_document_id,
+            clean_locator_kind,
+            clean_chunk_id,
+            clean_page_no,
+            clean_exact_scope,
+        )
         existing_ref = self._identity_index.get(identity)
         if existing_ref is not None:
             return self._receipts[existing_ref]
@@ -321,7 +608,9 @@ class HostReceiptRegistry:
             runtime_owner=clean_owner,
             chunk_id=clean_chunk_id,
             page_no=clean_page_no,
+            exact_evidence_scope=clean_exact_scope,
             excerpt=clean_excerpt,
+            evidence_text_hash=clean_evidence_text_hash,
             origin_run_id=_text(origin_run_id, max_chars=120) or None,
             channel=_text(channel, max_chars=60),
         )
@@ -691,6 +980,12 @@ def project_receipt_refs_with_usage(
             continue
         public = receipt.to_public()
         public["usage"] = clean_usage
+        # ``usage`` is part of the immutable canonical seal body.  This path
+        # deliberately upgrades the receipt's original adoption strength, so
+        # the complete payload must be sealed again after that final value is
+        # known; otherwise the persisted source is displayable but cannot be
+        # replayed by the fail-closed source resolver.
+        public = seal_persisted_source_receipt(public)
         position = position_by_ref.get(receipt.source_ref)
         if position is not None:
             # Same served source, stronger evidence of adoption: overwrite in
@@ -823,6 +1118,16 @@ def project_clinical_evidence_grounding(
                 item.get("kb_chunk_id"), max_chars=120
             )
             page_no = _page_no(item.get("page_no"))
+            parse_run_id = _text(
+                item.get("source_parse_run_id") or item.get("parse_run_id"),
+                max_chars=200,
+            )
+            projection_id = _text(
+                item.get("source_projection_id") or item.get("projection_id"),
+                max_chars=200,
+            )
+            if not parse_run_id or not projection_id:
+                continue
             if chunk_id:
                 locator_kind = LOCATOR_KIND_CHUNK
             elif page_no is not None:
@@ -837,7 +1142,10 @@ def project_clinical_evidence_grounding(
                 locator_kind=locator_kind,
                 chunk_id=chunk_id or None,
                 page_no=page_no,
+                parse_run_id=parse_run_id,
+                projection_id=projection_id,
                 excerpt=item.get("quote_text"),
+                evidence_text_hash=item.get("evidence_text_hash") or item.get("text_hash"),
                 origin_run_id=clean_run_id or None,
                 channel="clinical_evidence",
             )

@@ -24,6 +24,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     MetaData,
@@ -556,11 +557,20 @@ kb_documents = Table(
     # A failed reparse must never clear the version users are still searching.
     Column("latest_parse_run_id", String),
     Column("active_parse_run_id", String),
+    # Gate 1 is additive: the v2 reader still resolves active_parse_run_id.
+    # v3 readers must later resolve the exact (doc, parse, projection) triple.
+    Column("active_retrieval_projection_id", String),
     Column("active_projection_hash", String),
     Column("last_ingest_stage", String),
     Column("current_ingest_request_id", String),
     Column("availability_state", String, server_default="processing"),
     Column("ingest_warning_codes_json", Text),
+    # Document-level typed retrieval authority.  Nullable through Gate 1 so
+    # legacy rows can be classified and reported before v3 fail-closed reads.
+    Column("retrieval_tier", String),
+    Column("lifecycle_identity", String),
+    Column("lifecycle_hash", String),
+    Index("idx_kb_documents_retrieval_lifecycle", "retrieval_tier", "lifecycle_identity"),
 )
 
 system_settings = Table(
@@ -643,10 +653,37 @@ kb_chunks = Table(
     Column("projection_hash", String),
     Column("projection_status", String),  # staged | verified
     Column("projection_write_token", String),
+    # Document retrieval projection v3 (nullable during the additive gate).
+    Column("projection_id", String, ForeignKey("document_retrieval_projections.projection_id")),
+    Column(
+        "structure_annotation_id",
+        String,
+        ForeignKey("document_structure_annotations.annotation_id"),
+    ),
+    Column("source_unit_id", String),
+    Column("semantic_parent_id", String),
+    Column("child_order_in_parent", Integer),
+    Column("window_index", Integer),
+    Column("window_count", Integer),
+    Column("evidence_text", Text),
+    Column("search_text", Text),
+    Column("evidence_text_hash", String),
+    Column("search_text_hash", String),
+    Column("section_path_json", JSONB),
+    Column("structure_source_kind", String),
+    Column("lexical_analyzer_version", String),
+    # Typed non-canonical evidence identity.  Legacy rows remain NULL until the
+    # unclassified=0 backfill gate; Gate 1 must not change v2 visibility.
+    Column("retrieval_tier", String),
+    Column("lifecycle_identity", String),
+    Column("lifecycle_hash", String),
     Index("idx_kb_chunks_doc_id", "doc_id"),
     Index("idx_kb_chunks_doc_order", "doc_id", "chunk_order"),
     Index("idx_kb_chunks_doc_run_order", "doc_id", "parse_run_id", "chunk_order"),
     Index("idx_kb_chunks_run_chunk", "parse_run_id", "kb_chunk_id"),
+    Index("idx_kb_chunks_projection_order", "doc_id", "parse_run_id", "projection_id", "chunk_order"),
+    Index("idx_kb_chunks_projection_parent", "projection_id", "semantic_parent_id", "child_order_in_parent"),
+    Index("idx_kb_chunks_tier_lifecycle", "retrieval_tier", "lifecycle_identity", "lifecycle_hash"),
 )
 
 skill_kb_bindings = Table(
@@ -1289,9 +1326,17 @@ document_ingest_requests = Table(
     Column("source_file_sha256", String),
     Column("operation_kind", String, nullable=False),
     Column("requested_identity_hash", String),
+    # vNext identities are layer-specific.  requested_identity_hash remains a
+    # read-only compatibility field for v2 requests.
+    Column("requested_parse_fact_identity_hash", String),
+    Column("requested_annotation_identity_hash", String),
+    Column("requested_projection_identity_hash", String),
     # FK added by migration after document_parse_runs exists (avoids create-order deadlock).
     Column("target_parse_run_id", String),
+    Column("target_structure_annotation_id", String),
+    Column("target_projection_id", String),
     Column("expected_old_active_parse_run_id", String),
+    Column("expected_old_active_retrieval_projection_id", String),
     Column("request_status", String, nullable=False, server_default="queued"),
     Column("last_completed_stage", String),
     Column("stage_receipts_json", Text),
@@ -1313,6 +1358,18 @@ document_ingest_requests = Table(
         "request_status IN ('queued','running','success','partial','failed')",
         name="ck_document_ingest_requests_status",
     ),
+    CheckConstraint(
+        "operation_kind <> 'projection_repair' OR target_parse_run_id IS NOT NULL",
+        name="ck_document_ingest_requests_repair_target",
+    ),
+    CheckConstraint(
+        "requested_projection_identity_hash IS NULL OR requested_annotation_identity_hash IS NOT NULL",
+        name="ck_document_ingest_requests_projection_identity_parent",
+    ),
+    CheckConstraint(
+        "requested_annotation_identity_hash IS NULL OR requested_parse_fact_identity_hash IS NOT NULL",
+        name="ck_document_ingest_requests_annotation_identity_parent",
+    ),
     Index("idx_document_ingest_requests_document", "source_document_id", "created_at"),
     Index("idx_document_ingest_requests_status", "request_status", "lease_expires_at"),
 )
@@ -1327,6 +1384,9 @@ document_parse_runs = Table(
     Column("source_document_id", String),
     Column("origin_ingest_request_id", String),
     Column("parse_input_identity_hash", String),
+    # Identity of parse facts only; legacy parse_input_identity_hash is not
+    # rewritten because it included the v2 projection schema version.
+    Column("parse_fact_identity_hash", String),
     Column("parse_policy_snapshot_json", Text),
     Column("graph_status", String, server_default="not_applicable"),
     Column("graph_error_code", String),
@@ -1358,6 +1418,166 @@ document_parse_runs = Table(
     Index("idx_document_parse_runs_source_file", "source_file_id", "created_at"),
     Index("idx_document_parse_runs_source_document", "source_document_id", "created_at"),
     Index("idx_document_parse_runs_identity", "parse_input_identity_hash"),
+    Index("idx_document_parse_runs_fact_identity", "source_document_id", "parse_fact_identity_hash", "created_at"),
+)
+
+
+document_structure_annotations = Table(
+    "document_structure_annotations", metadata,
+    Column("annotation_id", String, primary_key=True),
+    Column("source_document_id", String, ForeignKey("kb_documents.doc_id"), nullable=False),
+    Column(
+        "parse_run_id",
+        String,
+        ForeignKey("document_parse_runs.parse_run_id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("document_ir_hash", String, nullable=False),
+    Column("schema_version", String, nullable=False),
+    Column("ruleset_version", String, nullable=False),
+    Column("annotation_identity_hash", String, nullable=False),
+    Column("annotation_hash", String),
+    Column("status", String, nullable=False, server_default="staged"),
+    Column("artifact_path", Text),
+    Column("metrics_json", Text),
+    Column("failure_code", String),
+    Column("failure_detail", Text),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Column("verified_at", String),
+    Column("failed_at", String),
+    CheckConstraint(
+        "status IN ('staged','verified','failed')",
+        name="ck_document_structure_annotations_status",
+    ),
+    UniqueConstraint(
+        "annotation_id", "source_document_id", "parse_run_id",
+        name="uq_document_structure_annotations_scope",
+    ),
+    Index(
+        "uq_document_structure_annotations_verified_identity",
+        "parse_run_id", "annotation_identity_hash",
+        unique=True,
+        postgresql_where=text("status = 'verified'"),
+    ),
+    Index(
+        "idx_document_structure_annotations_document",
+        "source_document_id", "parse_run_id", "created_at",
+    ),
+)
+
+
+document_structure_nodes = Table(
+    "document_structure_nodes", metadata,
+    Column("structure_node_id", String, primary_key=True),
+    Column(
+        "annotation_id",
+        String,
+        ForeignKey("document_structure_annotations.annotation_id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("node_kind", String, nullable=False),
+    Column("parent_node_id", String),
+    Column("label", Text),
+    Column("level", Integer),
+    Column("path_json", JSONB, nullable=False, server_default="[]"),
+    Column("source_kind", String, nullable=False),
+    Column("source_provenance_json", Text, nullable=False, server_default="[]"),
+    Column("eligibility", String, nullable=False),
+    Column("heading_block_id", String),
+    Column("start_page_number", Integer, nullable=False),
+    Column("end_page_number", Integer, nullable=False),
+    Column("start_page_order_index", Integer, nullable=False),
+    Column("end_page_order_index", Integer, nullable=False),
+    Column("start_source_unit_id", String, nullable=False),
+    Column("end_source_unit_id", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    CheckConstraint(
+        "node_kind IN ('section','semantic_group','list_group')",
+        name="ck_document_structure_nodes_kind",
+    ),
+    CheckConstraint(
+        "eligibility IN ('parent_expandable','exhaustive_eligible','unresolved')",
+        name="ck_document_structure_nodes_eligibility",
+    ),
+    CheckConstraint(
+        "end_page_number > start_page_number OR "
+        "(end_page_number = start_page_number AND end_page_order_index >= start_page_order_index)",
+        name="ck_document_structure_nodes_range_v2",
+    ),
+    UniqueConstraint(
+        "annotation_id", "structure_node_id",
+        name="uq_document_structure_nodes_annotation_node",
+    ),
+    ForeignKeyConstraint(
+        ["annotation_id", "parent_node_id"],
+        ["document_structure_nodes.annotation_id", "document_structure_nodes.structure_node_id"],
+        name="fk_document_structure_nodes_scoped_parent",
+    ),
+    Index("idx_document_structure_nodes_annotation", "annotation_id", "start_page_order_index"),
+    Index("idx_document_structure_nodes_parent", "annotation_id", "parent_node_id"),
+)
+
+
+document_retrieval_projections = Table(
+    "document_retrieval_projections", metadata,
+    Column("projection_id", String, primary_key=True),
+    Column("source_document_id", String, ForeignKey("kb_documents.doc_id"), nullable=False),
+    Column(
+        "parse_run_id",
+        String,
+        ForeignKey("document_parse_runs.parse_run_id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column("structure_annotation_id", String, nullable=False),
+    Column("schema_version", String, nullable=False),
+    Column("projection_identity_hash", String, nullable=False),
+    Column("projection_hash", String),
+    Column("status", String, nullable=False, server_default="staged"),
+    Column("write_token", String, nullable=False),
+    Column("chunk_count", Integer, nullable=False, server_default="0"),
+    Column("parent_count", Integer, nullable=False, server_default="0"),
+    Column("stats_json", Text),
+    Column("artifact_path", Text),
+    Column("failure_code", String),
+    Column("failure_detail", Text),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Column("verified_at", String),
+    Column("activated_at", String),
+    Column("superseded_at", String),
+    Column("failed_at", String),
+    CheckConstraint(
+        "status IN ('staged','verified','active','superseded','failed')",
+        name="ck_document_retrieval_projections_status",
+    ),
+    CheckConstraint(
+        "chunk_count >= 0 AND parent_count >= 0",
+        name="ck_document_retrieval_projections_counts",
+    ),
+    UniqueConstraint(
+        "projection_id", "source_document_id", "parse_run_id",
+        name="uq_document_retrieval_projections_scope",
+    ),
+    ForeignKeyConstraint(
+        ["structure_annotation_id", "source_document_id", "parse_run_id"],
+        [
+            "document_structure_annotations.annotation_id",
+            "document_structure_annotations.source_document_id",
+            "document_structure_annotations.parse_run_id",
+        ],
+        name="fk_document_retrieval_projections_annotation_scope",
+    ),
+    Index(
+        "idx_document_retrieval_projections_identity_status",
+        "source_document_id", "parse_run_id", "projection_identity_hash", "status",
+    ),
+    Index(
+        "uq_document_retrieval_projections_one_active",
+        "source_document_id",
+        unique=True,
+        postgresql_where=text("status = 'active'"),
+    ),
 )
 
 document_blocks = Table(
@@ -2890,10 +3110,12 @@ trigraph_entities = Table(
     # D14: the graph is a projection of one parse run, fenced by the same token
     # as every other projection of that run.
     Column("parse_run_id", Text),
+    Column("projection_id", Text),
     Column("projection_write_token", Text),
     Column("created_at", DateTime(timezone=True)),
     Index("idx_tg_entities_doc", "doc_id"),
     Index("idx_tg_entities_doc_run", "doc_id", "parse_run_id"),
+    Index("idx_tg_entities_projection", "doc_id", "parse_run_id", "projection_id"),
 )
 
 trigraph_edges = Table(
@@ -2906,10 +3128,12 @@ trigraph_edges = Table(
     Column("doc_id", Text, nullable=False),
     Column("weight", Float, server_default="1.0"),
     Column("parse_run_id", Text),
+    Column("projection_id", Text),
     Column("projection_write_token", Text),
     Column("created_at", DateTime(timezone=True)),
     Index("idx_tg_edges_doc", "doc_id"),
     Index("idx_tg_edges_doc_run", "doc_id", "parse_run_id"),
+    Index("idx_tg_edges_projection", "doc_id", "parse_run_id", "projection_id"),
 )
 
 # ─── Departments ──────────────────────────────────────────────────
@@ -3820,6 +4044,63 @@ def _seed_default_pdf_parse_strategy_setting(conn, *, default_strategy: str) -> 
           AND setting_value_json IN ('"vlm_ocr"', 'vlm_ocr')
           AND updated_by IS NULL
     """), {"val": json.dumps("force_vlm_ocr")})
+
+
+def _document_rag_retrieval_schema_migrations(schema_name: str) -> tuple[str, ...]:
+    """Add v3 projection columns to the configured PG retrieval index.
+
+    ``retrieval_chunks`` is owned by the retrieval adapter rather than
+    SQLAlchemy metadata.  Keeping this helper here lets ``init_pg_tables``
+    migrate both a fresh and an existing configured schema without importing
+    or changing the live v2 reader/writer.
+    """
+    normalized = str(schema_name or "public").strip() or "public"
+    if not (
+        (normalized[0].isalpha() or normalized[0] == "_")
+        and all(char.isalnum() or char == "_" for char in normalized)
+    ):
+        normalized = "public"
+    quoted_schema = '"' + normalized.replace('"', '""') + '"'
+    table_name = f"{quoted_schema}.retrieval_chunks"
+    return (
+        f"CREATE SCHEMA IF NOT EXISTS {quoted_schema}",
+        f"""CREATE TABLE IF NOT EXISTS {table_name} (
+          chunk_id TEXT PRIMARY KEY,
+          source_scope TEXT NOT NULL,
+          run_id TEXT,
+          case_id TEXT,
+          case_version INTEGER,
+          doc_id TEXT,
+          doc_title TEXT,
+          doc_version TEXT,
+          page_no INTEGER,
+          paragraph_id TEXT,
+          chunk_text TEXT NOT NULL,
+          chunk_tsv tsvector NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )""",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS projection_id TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS structure_annotation_id TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS source_unit_id TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS semantic_parent_id TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS child_order_in_parent INTEGER",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS window_index INTEGER",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS window_count INTEGER",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS evidence_text TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS search_text TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS evidence_text_hash TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS search_text_hash TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS section_path_json JSONB",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS structure_source_kind TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lexical_analyzer_version TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS retrieval_tier TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lifecycle_identity TEXT",
+        f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS lifecycle_hash TEXT",
+        f"CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_doc_run_projection ON {table_name}(source_scope,doc_id,run_id,projection_id)",
+        f"CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_parent ON {table_name}(projection_id,semantic_parent_id,child_order_in_parent)",
+        f"CREATE INDEX IF NOT EXISTS idx_retrieval_chunks_tier_lifecycle ON {table_name}(retrieval_tier,lifecycle_identity,lifecycle_hash)",
+    )
 
 
 def init_pg_tables() -> None:
@@ -5239,10 +5520,33 @@ def init_pg_tables() -> None:
            END $$""",
         "CREATE INDEX IF NOT EXISTS idx_document_ingest_requests_document ON document_ingest_requests(source_document_id,created_at)",
         "CREATE INDEX IF NOT EXISTS idx_document_ingest_requests_status ON document_ingest_requests(request_status,lease_expires_at)",
+        # Gate 1: layer-specific request identities and exact expected-old pair.
+        # All columns stay nullable so installing schema cannot change v2 flow.
+        "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS requested_parse_fact_identity_hash TEXT",
+        "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS requested_annotation_identity_hash TEXT",
+        "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS requested_projection_identity_hash TEXT",
+        "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS target_structure_annotation_id TEXT",
+        "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS target_projection_id TEXT",
+        "ALTER TABLE document_ingest_requests ADD COLUMN IF NOT EXISTS expected_old_active_retrieval_projection_id TEXT",
+        """DO $$ BEGIN
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_ingest_requests_repair_target') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT ck_document_ingest_requests_repair_target
+                 CHECK (operation_kind <> 'projection_repair' OR target_parse_run_id IS NOT NULL) NOT VALID;
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_ingest_requests_projection_identity_parent') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT ck_document_ingest_requests_projection_identity_parent
+                 CHECK (requested_projection_identity_hash IS NULL OR requested_annotation_identity_hash IS NOT NULL) NOT VALID;
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='ck_document_ingest_requests_annotation_identity_parent') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT ck_document_ingest_requests_annotation_identity_parent
+                 CHECK (requested_annotation_identity_hash IS NULL OR requested_parse_fact_identity_hash IS NOT NULL) NOT VALID;
+             END IF;
+           END $$""",
         # document_parse_runs: canonical ownership columns + constraint relaxation.
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS source_document_id TEXT",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS origin_ingest_request_id TEXT",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS parse_input_identity_hash TEXT",
+        "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS parse_fact_identity_hash TEXT",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS parse_policy_snapshot_json TEXT",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS graph_status TEXT DEFAULT 'not_applicable'",
         "ALTER TABLE document_parse_runs ADD COLUMN IF NOT EXISTS graph_error_code TEXT",
@@ -5278,6 +5582,7 @@ def init_pg_tables() -> None:
            ON document_parse_runs(origin_ingest_request_id) WHERE origin_ingest_request_id IS NOT NULL""",
         "CREATE INDEX IF NOT EXISTS idx_document_parse_runs_source_document ON document_parse_runs(source_document_id,created_at)",
         "CREATE INDEX IF NOT EXISTS idx_document_parse_runs_identity ON document_parse_runs(parse_input_identity_hash)",
+        "CREATE INDEX IF NOT EXISTS idx_document_parse_runs_fact_identity ON document_parse_runs(source_document_id,parse_fact_identity_hash,created_at)",
         # Bidirectional nullable FKs, added after both tables exist.
         """DO $$ BEGIN
              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_target_parse_run') THEN
@@ -5314,16 +5619,40 @@ def init_pg_tables() -> None:
         "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS projection_hash TEXT",
         "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS projection_status TEXT",
         "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS projection_write_token TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS projection_id TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS structure_annotation_id TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS source_unit_id TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS semantic_parent_id TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS child_order_in_parent INTEGER",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS window_index INTEGER",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS window_count INTEGER",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS evidence_text TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS search_text TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS evidence_text_hash TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS search_text_hash TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS section_path_json JSONB",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS structure_source_kind TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS lexical_analyzer_version TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS retrieval_tier TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS lifecycle_identity TEXT",
+        "ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS lifecycle_hash TEXT",
         "CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc_run_order ON kb_chunks(doc_id,parse_run_id,chunk_order)",
         "CREATE INDEX IF NOT EXISTS idx_kb_chunks_run_chunk ON kb_chunks(parse_run_id,kb_chunk_id)",
+        "CREATE INDEX IF NOT EXISTS idx_kb_chunks_projection_order ON kb_chunks(doc_id,parse_run_id,projection_id,chunk_order)",
+        "CREATE INDEX IF NOT EXISTS idx_kb_chunks_projection_parent ON kb_chunks(projection_id,semantic_parent_id,child_order_in_parent)",
+        "CREATE INDEX IF NOT EXISTS idx_kb_chunks_tier_lifecycle ON kb_chunks(retrieval_tier,lifecycle_identity,lifecycle_hash)",
         # kb_documents: latest/active pointers + availability (D8).
         "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS latest_parse_run_id TEXT",
         "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS active_parse_run_id TEXT",
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS active_retrieval_projection_id TEXT",
         "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS active_projection_hash TEXT",
         "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS last_ingest_stage TEXT",
         "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS current_ingest_request_id TEXT",
         "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS availability_state TEXT DEFAULT 'processing'",
         "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS ingest_warning_codes_json TEXT",
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS retrieval_tier TEXT",
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS lifecycle_identity TEXT",
+        "ALTER TABLE kb_documents ADD COLUMN IF NOT EXISTS lifecycle_hash TEXT",
         """DO $$ BEGIN
              IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_documents_active_parse_run') THEN
                ALTER TABLE kb_documents ADD CONSTRAINT fk_kb_documents_active_parse_run
@@ -5338,7 +5667,190 @@ def init_pg_tables() -> None:
                  FOREIGN KEY (current_ingest_request_id) REFERENCES document_ingest_requests(request_id);
              END IF;
            END $$""",
+        # Exact v3 scope FKs.  Composite keys prevent a projection or
+        # annotation from being attached to a different document/parse run.
+        """DO $$ BEGIN
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_documents_active_retrieval_projection') THEN
+               ALTER TABLE kb_documents ADD CONSTRAINT fk_kb_documents_active_retrieval_projection
+                 FOREIGN KEY (active_retrieval_projection_id, doc_id, active_parse_run_id)
+                 REFERENCES document_retrieval_projections(projection_id, source_document_id, parse_run_id);
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_chunks_projection_scope') THEN
+               ALTER TABLE kb_chunks ADD CONSTRAINT fk_kb_chunks_projection_scope
+                 FOREIGN KEY (projection_id, doc_id, parse_run_id)
+                 REFERENCES document_retrieval_projections(projection_id, source_document_id, parse_run_id);
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_kb_chunks_annotation_scope') THEN
+               ALTER TABLE kb_chunks ADD CONSTRAINT fk_kb_chunks_annotation_scope
+                 FOREIGN KEY (structure_annotation_id, doc_id, parse_run_id)
+                 REFERENCES document_structure_annotations(annotation_id, source_document_id, parse_run_id);
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_target_annotation_scope') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT fk_document_ingest_requests_target_annotation_scope
+                 FOREIGN KEY (target_structure_annotation_id, source_document_id, target_parse_run_id)
+                 REFERENCES document_structure_annotations(annotation_id, source_document_id, parse_run_id);
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_target_projection_scope') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT fk_document_ingest_requests_target_projection_scope
+                 FOREIGN KEY (target_projection_id, source_document_id, target_parse_run_id)
+                 REFERENCES document_retrieval_projections(projection_id, source_document_id, parse_run_id);
+             END IF;
+             IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_document_ingest_requests_expected_projection_scope') THEN
+               ALTER TABLE document_ingest_requests ADD CONSTRAINT fk_document_ingest_requests_expected_projection_scope
+                 FOREIGN KEY (expected_old_active_retrieval_projection_id, source_document_id, expected_old_active_parse_run_id)
+                 REFERENCES document_retrieval_projections(projection_id, source_document_id, parse_run_id);
+             END IF;
+           END $$""",
+        "CREATE INDEX IF NOT EXISTS idx_document_structure_annotations_document ON document_structure_annotations(source_document_id,parse_run_id,created_at)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_document_structure_annotations_verified_identity ON document_structure_annotations(parse_run_id,annotation_identity_hash) WHERE status='verified'",
+        # v2 annotations add non-exhaustive semantic groups nested within a
+        # numbered section. Existing databases retain the original check
+        # constraint, so replace it explicitly and idempotently.
+        """DO $$ BEGIN
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname='ck_document_structure_nodes_kind'
+                 AND conrelid='document_structure_nodes'::regclass
+                 AND pg_get_constraintdef(oid) LIKE '%semantic_group%'
+             ) THEN
+               IF EXISTS (
+                 SELECT 1 FROM pg_constraint
+                 WHERE conname='ck_document_structure_nodes_kind'
+                   AND conrelid='document_structure_nodes'::regclass
+               ) THEN
+                 ALTER TABLE document_structure_nodes
+                   DROP CONSTRAINT ck_document_structure_nodes_kind;
+               END IF;
+               ALTER TABLE document_structure_nodes
+                 ADD CONSTRAINT ck_document_structure_nodes_kind
+                 CHECK (node_kind IN ('section','semantic_group','list_group'));
+             END IF;
+           END $$""",
+        # The first vNext draft compared page-local order indexes even when a
+        # node crossed pages.  Existing databases can therefore retain an old
+        # constraint that rejects a valid span such as page 1/order 2 through
+        # page 10/order 1.  Give the corrected lexicographic constraint a new
+        # name so the migration is both detectable and idempotent.
+        """DO $$ BEGIN
+             IF EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname='ck_document_structure_nodes_range'
+                 AND conrelid='document_structure_nodes'::regclass
+             ) THEN
+               ALTER TABLE document_structure_nodes
+                 DROP CONSTRAINT ck_document_structure_nodes_range;
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM pg_constraint
+               WHERE conname='ck_document_structure_nodes_range_v2'
+                 AND conrelid='document_structure_nodes'::regclass
+             ) THEN
+               ALTER TABLE document_structure_nodes
+                 ADD CONSTRAINT ck_document_structure_nodes_range_v2 CHECK (
+                   end_page_number > start_page_number OR
+                   (end_page_number = start_page_number AND
+                    end_page_order_index >= start_page_order_index)
+                 );
+             END IF;
+           END $$""",
+        "CREATE INDEX IF NOT EXISTS idx_document_structure_nodes_annotation ON document_structure_nodes(annotation_id,start_page_order_index)",
+        "CREATE INDEX IF NOT EXISTS idx_document_structure_nodes_parent ON document_structure_nodes(annotation_id,parent_node_id)",
+        "CREATE INDEX IF NOT EXISTS idx_document_retrieval_projections_identity_status ON document_retrieval_projections(source_document_id,parse_run_id,projection_identity_hash,status)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_document_retrieval_projections_one_active ON document_retrieval_projections(source_document_id) WHERE status='active'",
+        # State-machine and immutable-artifact guards from D15.  These triggers
+        # are additive: no v2 row references the new tables yet.
+        """CREATE OR REPLACE FUNCTION enforce_document_structure_annotation_transition()
+           RETURNS trigger AS $$
+           BEGIN
+             IF OLD.status = 'verified' THEN
+               IF NEW.status <> 'verified'
+                  OR NEW.annotation_identity_hash IS DISTINCT FROM OLD.annotation_identity_hash
+                  OR NEW.annotation_hash IS DISTINCT FROM OLD.annotation_hash
+                  OR NEW.document_ir_hash IS DISTINCT FROM OLD.document_ir_hash
+                  OR NEW.artifact_path IS DISTINCT FROM OLD.artifact_path
+                  OR NEW.verified_at IS DISTINCT FROM OLD.verified_at THEN
+                 RAISE EXCEPTION 'annotation_verified_immutable';
+               END IF;
+             ELSIF OLD.status = 'failed' AND NEW IS DISTINCT FROM OLD THEN
+               RAISE EXCEPTION 'annotation_failed_terminal';
+             ELSIF OLD.status = 'staged' AND NEW.status NOT IN ('staged','verified','failed') THEN
+               RAISE EXCEPTION 'annotation_invalid_transition';
+             END IF;
+             IF NEW.status = 'verified' AND (NEW.annotation_hash IS NULL OR NEW.artifact_path IS NULL OR NEW.verified_at IS NULL) THEN
+               RAISE EXCEPTION 'annotation_verification_incomplete';
+             END IF;
+             RETURN NEW;
+           END;
+           $$ LANGUAGE plpgsql""",
+        "DROP TRIGGER IF EXISTS trg_document_structure_annotation_transition ON document_structure_annotations",
+        """CREATE TRIGGER trg_document_structure_annotation_transition
+           BEFORE UPDATE ON document_structure_annotations
+           FOR EACH ROW EXECUTE FUNCTION enforce_document_structure_annotation_transition()""",
+        """CREATE OR REPLACE FUNCTION enforce_document_retrieval_projection_transition()
+           RETURNS trigger AS $$
+           BEGIN
+             IF OLD.status IN ('verified','active','superseded') THEN
+               IF NEW.projection_identity_hash IS DISTINCT FROM OLD.projection_identity_hash
+                  OR NEW.projection_hash IS DISTINCT FROM OLD.projection_hash
+                  OR NEW.structure_annotation_id IS DISTINCT FROM OLD.structure_annotation_id
+                  OR NEW.write_token IS DISTINCT FROM OLD.write_token
+                  OR NEW.chunk_count IS DISTINCT FROM OLD.chunk_count
+                  OR NEW.parent_count IS DISTINCT FROM OLD.parent_count
+                  OR NEW.stats_json IS DISTINCT FROM OLD.stats_json
+                  OR NEW.artifact_path IS DISTINCT FROM OLD.artifact_path
+                  OR NEW.verified_at IS DISTINCT FROM OLD.verified_at THEN
+                 RAISE EXCEPTION 'projection_verified_immutable';
+               END IF;
+             END IF;
+             IF OLD.status = 'staged' AND NEW.status NOT IN ('staged','verified','failed')
+                OR OLD.status = 'verified' AND NEW.status NOT IN ('verified','active','failed')
+                OR OLD.status = 'active' AND NEW.status NOT IN ('active','superseded')
+                OR OLD.status = 'superseded' AND (
+                     NEW.status NOT IN ('superseded','active')
+                     OR NEW.status = 'active' AND
+                        current_setting(
+                          'yxdp2.allow_projection_rollback_reactivation', true
+                        ) IS DISTINCT FROM 'on'
+                   )
+                OR OLD.status = 'failed' AND NEW IS DISTINCT FROM OLD THEN
+               RAISE EXCEPTION 'projection_invalid_transition';
+             END IF;
+             IF NEW.status IN ('verified','active','superseded')
+                AND (NEW.projection_hash IS NULL OR NEW.artifact_path IS NULL OR NEW.verified_at IS NULL) THEN
+               RAISE EXCEPTION 'projection_verification_incomplete';
+             END IF;
+             RETURN NEW;
+           END;
+           $$ LANGUAGE plpgsql""",
+        "DROP TRIGGER IF EXISTS trg_document_retrieval_projection_transition ON document_retrieval_projections",
+        """CREATE TRIGGER trg_document_retrieval_projection_transition
+           BEFORE UPDATE ON document_retrieval_projections
+           FOR EACH ROW EXECUTE FUNCTION enforce_document_retrieval_projection_transition()""",
+        """CREATE OR REPLACE FUNCTION enforce_kb_document_active_projection()
+           RETURNS trigger AS $$
+           BEGIN
+             IF NEW.active_retrieval_projection_id IS NULL THEN
+               RETURN NEW;
+             END IF;
+             IF NOT EXISTS (
+               SELECT 1 FROM document_retrieval_projections p
+                WHERE p.projection_id = NEW.active_retrieval_projection_id
+                  AND p.source_document_id = NEW.doc_id
+                  AND p.parse_run_id = NEW.active_parse_run_id
+                  AND p.status IN ('verified','active')
+             ) THEN
+               RAISE EXCEPTION 'active_projection_scope_or_status_invalid';
+             END IF;
+             RETURN NEW;
+           END;
+           $$ LANGUAGE plpgsql""",
+        "DROP TRIGGER IF EXISTS trg_kb_document_active_projection ON kb_documents",
+        """CREATE TRIGGER trg_kb_document_active_projection
+           BEFORE INSERT OR UPDATE OF active_retrieval_projection_id, active_parse_run_id
+           ON kb_documents FOR EACH ROW EXECUTE FUNCTION enforce_kb_document_active_projection()""",
         "CREATE INDEX IF NOT EXISTS idx_kb_documents_active_parse_run ON kb_documents(active_parse_run_id)",
+        "CREATE INDEX IF NOT EXISTS idx_kb_documents_active_retrieval_projection ON kb_documents(active_retrieval_projection_id)",
+        "CREATE INDEX IF NOT EXISTS idx_kb_documents_retrieval_lifecycle ON kb_documents(retrieval_tier,lifecycle_identity)",
         "CREATE INDEX IF NOT EXISTS idx_kb_documents_availability ON kb_documents(availability_state)",
         """UPDATE kb_documents
               SET availability_state = CASE
@@ -5348,11 +5860,15 @@ def init_pg_tables() -> None:
             WHERE availability_state IS NULL""",
         # Tri-Graph: version the graph projection with the same run + token (D14).
         "ALTER TABLE trigraph_entities ADD COLUMN IF NOT EXISTS parse_run_id TEXT",
+        "ALTER TABLE trigraph_entities ADD COLUMN IF NOT EXISTS projection_id TEXT",
         "ALTER TABLE trigraph_entities ADD COLUMN IF NOT EXISTS projection_write_token TEXT",
         "ALTER TABLE trigraph_edges ADD COLUMN IF NOT EXISTS parse_run_id TEXT",
+        "ALTER TABLE trigraph_edges ADD COLUMN IF NOT EXISTS projection_id TEXT",
         "ALTER TABLE trigraph_edges ADD COLUMN IF NOT EXISTS projection_write_token TEXT",
         "CREATE INDEX IF NOT EXISTS idx_tg_entities_doc_run ON trigraph_entities(doc_id,parse_run_id)",
         "CREATE INDEX IF NOT EXISTS idx_tg_edges_doc_run ON trigraph_edges(doc_id,parse_run_id)",
+        "CREATE INDEX IF NOT EXISTS idx_tg_entities_projection ON trigraph_entities(doc_id,parse_run_id,projection_id)",
+        "CREATE INDEX IF NOT EXISTS idx_tg_edges_projection ON trigraph_edges(doc_id,parse_run_id,projection_id)",
         # Evidence version anchor (D11).
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_parse_run_id VARCHAR",
         "ALTER TABLE qc_evidence ADD COLUMN IF NOT EXISTS source_parse_run_id VARCHAR",
@@ -5385,6 +5901,9 @@ def init_pg_tables() -> None:
         """))
 
         for sql in _migrations:
+            conn.execute(text(sql))
+
+        for sql in _document_rag_retrieval_schema_migrations(get_settings().pg_schema):
             conn.execute(text(sql))
 
         # PR1-RBAC: rename role 'reviewer' → 'member' in im_user_bindings

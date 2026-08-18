@@ -111,6 +111,26 @@ def _pair_batches(pairs: tuple[tuple[str, str], ...]) -> list[list[tuple[str, st
     ] or []
 
 
+def _triple_batches(
+    triples: tuple[tuple[str, str, str], ...],
+) -> list[list[tuple[str, str, str]]]:
+    items = list(triples)
+    return [
+        items[index : index + KB_VERSION_PAIR_BATCH_SIZE]
+        for index in range(0, len(items), KB_VERSION_PAIR_BATCH_SIZE)
+    ] or []
+
+
+def _lifecycle_batches(
+    scopes: tuple[tuple[str, str, str, str], ...],
+) -> list[list[tuple[str, str, str, str]]]:
+    items = list(scopes)
+    return [
+        items[index : index + KB_VERSION_PAIR_BATCH_SIZE]
+        for index in range(0, len(items), KB_VERSION_PAIR_BATCH_SIZE)
+    ] or []
+
+
 def _dedupe_by_chunk_id(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     merged: dict[str, dict[str, Any]] = {}
     for hit in hits:
@@ -136,7 +156,36 @@ def _grouped_lexical_candidates(
     if scope.is_empty():
         return []
     collected: list[dict[str, Any]] = []
-    for batch in _pair_batches(scope.canonical_pairs):
+    for batch in _triple_batches(scope.canonical_triples):
+        collected.extend(
+            search_retrieval_chunks_fts(
+                query,
+                source_scope="kb",
+                doc_projection_triples=batch,
+                limit=candidate_limit,
+                require_searchable=require_searchable,
+                conn=conn,
+                deadline_monotonic=deadline_monotonic,
+            )
+        )
+    for batch in _lifecycle_batches(scope.lifecycle_scopes):
+        collected.extend(
+            search_retrieval_chunks_fts(
+                query,
+                source_scope="kb",
+                lifecycle_scopes=batch,
+                limit=candidate_limit,
+                require_searchable=require_searchable,
+                conn=conn,
+                deadline_monotonic=deadline_monotonic,
+            )
+        )
+    projected_pairs = {
+        (doc_id, run_id) for doc_id, run_id, _projection_id in scope.canonical_triples
+    }
+    for batch in _pair_batches(
+        tuple(pair for pair in scope.canonical_pairs if pair not in projected_pairs)
+    ):
         collected.extend(
             search_retrieval_chunks_fts(
                 query,
@@ -188,7 +237,16 @@ def _grouped_semantic_candidates(
     }
     if query_vector_is_authoritative:
         base_kwargs.update({"query_vector": query_vector, "query_vector_is_authoritative": True})
-    for batch in _pair_batches(scope.canonical_pairs):
+    for batch in _triple_batches(scope.canonical_triples):
+        collected.extend(search_semantic_remote(**base_kwargs, doc_projection_triples=batch))
+    for batch in _lifecycle_batches(scope.lifecycle_scopes):
+        collected.extend(search_semantic_remote(**base_kwargs, lifecycle_scopes=batch))
+    projected_pairs = {
+        (doc_id, run_id) for doc_id, run_id, _projection_id in scope.canonical_triples
+    }
+    for batch in _pair_batches(
+        tuple(pair for pair in scope.canonical_pairs if pair not in projected_pairs)
+    ):
         collected.extend(search_semantic_remote(**base_kwargs, doc_run_pairs=batch))
     if scope.legacy_doc_ids:
         collected.extend(
@@ -374,6 +432,8 @@ def search_kb_hybrid(
     query: str,
     doc_ids: list[str],
     doc_run_pairs: list[tuple[str, str]] | None = None,
+    doc_projection_triples: list[tuple[str, str, str]] | None = None,
+    lifecycle_scopes: list[tuple[str, str, str, str]] | None = None,
     top_k: int = 40,
     require_searchable: bool = True,
     conn: Any | None = None,
@@ -387,17 +447,58 @@ def search_kb_hybrid(
     deadline_monotonic: float | None = None,
     semantic_enabled: bool = True,
 ) -> list[dict[str, Any]]:
+    requested_lifecycle_scopes = list(lifecycle_scopes or [])
+    exact_lifecycle_scopes = list(
+        dict.fromkeys(
+            (
+                str(doc).strip(),
+                str(tier).strip().lower().replace("-", "_"),
+                str(identity).strip(),
+                str(lifecycle_hash).strip(),
+            )
+            for doc, tier, identity, lifecycle_hash in requested_lifecycle_scopes
+            if str(doc).strip()
+            and str(tier).strip().lower().replace("-", "_")
+            in {"approved_derived", "seed"}
+            and str(identity).strip()
+            and str(lifecycle_hash).strip()
+        )
+    )
+    if requested_lifecycle_scopes and len(exact_lifecycle_scopes) != len(
+        dict.fromkeys(tuple(item) for item in requested_lifecycle_scopes)
+    ):
+        return []
+    requested_triples = list(doc_projection_triples or [])
+    exact_triples = list(
+        dict.fromkeys(
+            (str(doc).strip(), str(run).strip(), str(projection).strip())
+            for doc, run, projection in requested_triples
+            if str(doc).strip() and str(run).strip() and str(projection).strip()
+        )
+    )
+    if requested_triples and len(exact_triples) != len(
+        dict.fromkeys(tuple(item) for item in requested_triples)
+    ):
+        return []
+    requested_pairs = list(doc_run_pairs or [])
     exact_pairs = list(
         dict.fromkeys(
             (str(doc).strip(), str(run).strip())
-            for doc, run in (doc_run_pairs or [])
+            for doc, run in requested_pairs
             if str(doc).strip() and str(run).strip()
         )
     )
-    clean_doc_ids = (
-        list(dict.fromkeys(doc_id for doc_id, _run_id in exact_pairs))
-        if exact_pairs
-        else [str(item).strip() for item in doc_ids if str(item).strip()]
+    if requested_pairs and len(exact_pairs) != len(
+        dict.fromkeys(tuple(item) for item in requested_pairs)
+    ):
+        return []
+    exact_doc_ids = [doc_id for doc_id, _run_id, _projection_id in exact_triples]
+    exact_doc_ids.extend(doc_id for doc_id, _run_id in exact_pairs)
+    exact_doc_ids.extend(
+        doc_id for doc_id, _tier, _identity, _lifecycle_hash in exact_lifecycle_scopes
+    )
+    clean_doc_ids = list(dict.fromkeys(exact_doc_ids)) if exact_doc_ids else list(
+        dict.fromkeys(str(item).strip() for item in doc_ids if str(item).strip())
     )
     if not clean_doc_ids:
         return []
@@ -410,12 +511,36 @@ def search_kb_hybrid(
     version_by_doc: dict[str, dict[str, Any]] = {}
     strict_meta: dict[str, Any] | None = None
     exact_scope = None
-    if exact_pairs:
-        from app.services.document_version_scope_service import DocumentVersionScope
+    if exact_triples or exact_pairs or exact_lifecycle_scopes:
+        from app.services.document_version_scope_service import (
+            ApprovedDerivedScope,
+            CanonicalDocumentScope,
+            DocumentVersionScope,
+            SeedScope,
+        )
 
         # Targeted derivation and pinned raw-document chat pass an immutable
         # source pair. Do not resolve a newer active pointer a second time.
-        exact_scope = DocumentVersionScope(canonical_pairs=tuple(exact_pairs))
+        exact_scope = DocumentVersionScope(
+            canonical_pairs=tuple(
+                exact_pairs
+                or [(doc_id, run_id) for doc_id, run_id, _projection_id in exact_triples]
+            ),
+            canonical_scopes=tuple(
+                CanonicalDocumentScope(doc_id, run_id, projection_id)
+                for doc_id, run_id, projection_id in exact_triples
+            ),
+            approved_derived_scopes=tuple(
+                ApprovedDerivedScope(doc_id, identity, lifecycle_hash)
+                for doc_id, tier, identity, lifecycle_hash in exact_lifecycle_scopes
+                if tier == "approved_derived"
+            ),
+            seed_scopes=tuple(
+                SeedScope(doc_id, identity, lifecycle_hash)
+                for doc_id, tier, identity, lifecycle_hash in exact_lifecycle_scopes
+                if tier == "seed"
+            ),
+        )
     elif (
         conn is not None
         and (
@@ -555,6 +680,11 @@ def search_kb_hybrid(
             for hit in ranked
             if str(hit.get("doc_id") or "") not in distilled_set
         ]
+    if exact_lifecycle_scopes:
+        # Exact typed lifecycle rows have already been constrained in both
+        # readers. The legacy distillation hydrator uses a different version /
+        # projection-asset contract and must not reclassify these rows.
+        return ranked
     return enrich_kb_search_hits(
         conn,
         ranked,
@@ -691,26 +821,118 @@ def search_kb_linearrag_with_meta(
     domain: str = "medical",
     mode: str = "live",
     conn: Any = None,
+    resolved_scope: Any = None,
+    deadline_monotonic: float | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """LinearRAG KB retrieval with metadata.
 
     Args:
         domain: 'medical' (default) or 'general'.
         mode: 'live' (default), 'shadow' (run graph but return hybrid only), 'off'.
-        conn: optional DB connection. If None, a fresh connection is opened.
+        conn: optional DB connection. If None, one connection owns the whole request.
+        resolved_scope: optional immutable scope already resolved by the v3
+            gateway. Supplying it prevents graph readers and hybrid rescue from
+            observing a different active projection mid-request.
+        deadline_monotonic: optional absolute request deadline. Legacy callers
+            that omit it retain the prior unbounded wrapper behavior.
 
     Returns: (hits, meta) where meta = {"fallback_reason": str | None, ...}
     """
     import time as _time
 
+    # Open once and recurse with the owned connection. In particular, the
+    # general router must not open one connection for graph readiness and a
+    # second connection for activation after an activation pointer switch.
+    if conn is None:
+        from app.core.database import get_conn as _get_conn
+
+        with _get_conn() as owned:
+            return search_kb_linearrag_with_meta(
+                query=query,
+                doc_ids=doc_ids,
+                top_k=top_k,
+                domain=domain,
+                mode=mode,
+                conn=owned,
+                resolved_scope=resolved_scope,
+                deadline_monotonic=deadline_monotonic,
+            )
+
     from app.retrieval.linearrag.entity_activation import activate_entities
     from app.retrieval.linearrag.passage_retrieval import retrieve_passages
     from app.retrieval.linearrag.query_router import should_use_linearrag
 
+    def _deadline_expired() -> bool:
+        return (
+            deadline_monotonic is not None
+            and _time.monotonic() >= deadline_monotonic
+        )
+
+    def _deadline_result() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        return [], {
+            "fallback_reason": "retrieval_deadline_exceeded",
+            "deadline_exceeded": True,
+        }
+
+    if _deadline_expired():
+        return _deadline_result()
     if not doc_ids:
         return [], {"fallback_reason": "no_doc_ids"}
 
+    # This is the only active-pointer resolution in the wrapper. A gateway
+    # request supplies its already-frozen scope; legacy direct callers receive
+    # the v2-compatible resolver result here.
+    scope = resolved_scope or _resolve_kb_version_scope(conn, doc_ids)
+    if _deadline_expired():
+        return _deadline_result()
+
+    def _hybrid_fallback() -> list[dict[str, Any]]:
+        if _deadline_expired():
+            return []
+        exact_triples = list(getattr(scope, "canonical_triples", ()) or ())
+        exact_pairs = list(getattr(scope, "canonical_pairs", ()) or ())
+        exact_lifecycle_scopes = list(getattr(scope, "lifecycle_scopes", ()) or ())
+        exact_doc_ids = list(getattr(scope, "legacy_doc_ids", ()) or ())
+        if exact_triples or exact_lifecycle_scopes:
+            return search_kb_hybrid(
+                query=query,
+                doc_ids=[
+                    *[doc_id for doc_id, _run_id, _projection_id in exact_triples],
+                    *[
+                        doc_id
+                        for doc_id, _tier, _identity, _lifecycle_hash
+                        in exact_lifecycle_scopes
+                    ],
+                ],
+                doc_run_pairs=exact_pairs,
+                doc_projection_triples=exact_triples,
+                lifecycle_scopes=exact_lifecycle_scopes,
+                top_k=top_k,
+                conn=conn,
+                deadline_monotonic=deadline_monotonic,
+            )
+        if exact_pairs:
+            return search_kb_hybrid(
+                query=query,
+                doc_ids=[doc_id for doc_id, _run_id in exact_pairs],
+                doc_run_pairs=exact_pairs,
+                top_k=top_k,
+                conn=conn,
+                deadline_monotonic=deadline_monotonic,
+            )
+        # Legacy direct callers remain compatible. v3 gateway scopes never use
+        # this branch because projection-less/null-run evidence fails closed.
+        return search_kb_hybrid(
+            query=query,
+            doc_ids=exact_doc_ids or doc_ids,
+            top_k=top_k,
+            conn=conn,
+            deadline_monotonic=deadline_monotonic,
+        )
+
     # ── Domain-aware NER + routing ──
+    if _deadline_expired():
+        return _deadline_result()
     if domain == "medical":
         from app.retrieval.linearrag.medical_ner import extract_entities
         query_entities = extract_entities(query)
@@ -720,26 +942,36 @@ def search_kb_linearrag_with_meta(
         _ner = get_ner_strategy(domain)
         query_entities = _ner.extract_entities(query)
         # For general, check if any doc has a ready trigraph
-        has_trigraph = _has_trigraph_data(conn, doc_ids, domain) if conn else False
+        has_trigraph = _has_trigraph_data(
+            conn, doc_ids, domain, resolved_scope=scope
+        )
         router_decision = should_use_linearrag(
             query, query_entities, domain="general", has_trigraph_data=has_trigraph,
         )
+    if _deadline_expired():
+        return _deadline_result()
 
     if not router_decision.use_linearrag:
-        hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=conn)
+        hybrid_hits = _hybrid_fallback()
+        if _deadline_expired():
+            return _deadline_result()
         return hybrid_hits, {
             "fallback_reason": f"router_rejected:{router_decision.reason}",
         }
 
     # ── Graph retrieval ──
-    from app.core.database import get_conn as _get_conn
-
     def _do_graph(c: Any) -> tuple[list[dict], dict]:
         t0 = _time.monotonic()
         try:
+            if _deadline_expired():
+                return _deadline_result()
             activated, embed_status = activate_entities(
                 c, query=query, doc_ids=doc_ids, domain=domain,
+                resolved_scope=scope,
+                deadline_monotonic=deadline_monotonic,
             )
+            if embed_status == "deadline_timeout" or _deadline_expired():
+                return _deadline_result()
 
             if not activated:
                 if embed_status == "timeout":
@@ -748,30 +980,66 @@ def search_kb_linearrag_with_meta(
                     reason = "activation_error"
                 else:
                     reason = "no_activated_entities"
-                return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c), {"fallback_reason": reason}
+                fallback_hits = _hybrid_fallback()
+                if _deadline_expired():
+                    return _deadline_result()
+                return fallback_hits, {"fallback_reason": reason}
 
-            hits = retrieve_passages(c, activated_entities=activated, doc_ids=doc_ids, top_k=top_k)
+            if _deadline_expired():
+                return _deadline_result()
+            hits = retrieve_passages(
+                c,
+                activated_entities=activated,
+                doc_ids=doc_ids,
+                top_k=top_k,
+                resolved_scope=scope,
+            )
+            if _deadline_expired():
+                return _deadline_result()
             if not hits:
-                return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c), {"fallback_reason": "empty_passages"}
-            hits = enrich_kb_search_hits(c, hits)
+                fallback_hits = _hybrid_fallback()
+                if _deadline_expired():
+                    return _deadline_result()
+                return fallback_hits, {"fallback_reason": "empty_passages"}
+            hits = enrich_kb_search_hits(
+                c,
+                hits,
+                deadline_monotonic=deadline_monotonic,
+            )
+            if _deadline_expired():
+                return _deadline_result()
             if not hits:
-                return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c), {"fallback_reason": "strict_filter_empty"}
+                fallback_hits = _hybrid_fallback()
+                if _deadline_expired():
+                    return _deadline_result()
+                return fallback_hits, {"fallback_reason": "strict_filter_empty"}
 
             # General domain: merge graph + hybrid results
             if domain == "general":
-                hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c)
+                hybrid_hits = _hybrid_fallback()
+                if _deadline_expired():
+                    return _deadline_result()
                 merged = _dedupe_merge_graph_hybrid(hits, hybrid_hits, max_total=top_k)
                 return merged, {"fallback_reason": None}
 
             return hits, {"fallback_reason": None}
 
         except Exception:
-            return search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=c), {"fallback_reason": "activation_error"}
+            if _deadline_expired():
+                return _deadline_result()
+            fallback_hits = _hybrid_fallback()
+            if _deadline_expired():
+                return _deadline_result()
+            return fallback_hits, {"fallback_reason": "activation_error"}
 
     # Shadow mode: run graph path but return hybrid results, record comparison
     if mode == "shadow" and domain == "general":
+        if _deadline_expired():
+            return _deadline_result()
         t0 = _time.monotonic()
-        hybrid_hits = search_kb_hybrid(query=query, doc_ids=doc_ids, top_k=top_k, conn=conn)
+        hybrid_hits = _hybrid_fallback()
+        if _deadline_expired():
+            return _deadline_result()
         hybrid_ms = (_time.monotonic() - t0) * 1000
 
         shadow_meta: dict[str, Any] = {
@@ -786,11 +1054,9 @@ def search_kb_linearrag_with_meta(
         # Run graph path in background for comparison
         try:
             t1 = _time.monotonic()
-            if conn:
-                graph_hits, _ = _do_graph(conn)
-            else:
-                with _get_conn() as c:
-                    graph_hits, _ = _do_graph(c)
+            graph_hits, _ = _do_graph(conn)
+            if _deadline_expired():
+                return _deadline_result()
             graph_ms = (_time.monotonic() - t1) * 1000
 
             hybrid_ids = {h.get("chunk_id") for h in hybrid_hits if h.get("chunk_id")}
@@ -814,13 +1080,19 @@ def search_kb_linearrag_with_meta(
         }
 
     # Live mode
-    if conn:
-        return _do_graph(conn)
-    with _get_conn() as c:
-        return _do_graph(c)
+    result = _do_graph(conn)
+    if _deadline_expired():
+        return _deadline_result()
+    return result
 
 
-def _has_trigraph_data(conn: Any, doc_ids: list[str], domain: str) -> bool:
+def _has_trigraph_data(
+    conn: Any,
+    doc_ids: list[str],
+    domain: str,
+    *,
+    resolved_scope: Any = None,
+) -> bool:
     """Check if any doc in the set has a non-empty graph matching the domain.
 
     Accepts an optional open connection. When absent, the helper opens a short-lived
@@ -831,6 +1103,10 @@ def _has_trigraph_data(conn: Any, doc_ids: list[str], domain: str) -> bool:
     from app.core.database import fetch_one, get_conn
     from app.services.trigraph_orchestrator import _normalize_domain
 
+    from app.services.document_version_scope_service import linearrag_projection_filter
+
+    scope = resolved_scope or _resolve_kb_version_scope(conn, doc_ids)
+    graph_filter, graph_params = linearrag_projection_filter(scope, alias="te")
     placeholders = ",".join(["%s"] * len(doc_ids))
 
     def _query(c: Any) -> bool:
@@ -847,13 +1123,10 @@ def _has_trigraph_data(conn: Any, doc_ids: list[str], domain: str) -> bool:
                    AND EXISTS (
                          SELECT 1 FROM trigraph_entities te
                           WHERE te.doc_id = d.doc_id
-                            AND ((d.active_parse_run_id IS NOT NULL
-                                  AND te.parse_run_id = d.active_parse_run_id)
-                                 OR (d.active_parse_run_id IS NULL
-                                     AND te.parse_run_id IS NULL))
+                            AND {graph_filter}
                        )
                  LIMIT 1""",
-            (*doc_ids, _normalize_domain(domain)),
+            (*doc_ids, _normalize_domain(domain), *graph_params),
         )
         return bool(row)
 
@@ -892,9 +1165,20 @@ def _dedupe_merge_graph_hybrid(
     return merged[:max_total]
 
 
-def search_kb_linearrag(*, query: str, doc_ids: list[str], top_k: int = 40) -> list[dict[str, Any]]:
+def search_kb_linearrag(
+    *,
+    query: str,
+    doc_ids: list[str],
+    top_k: int = 40,
+    deadline_monotonic: float | None = None,
+) -> list[dict[str, Any]]:
     """LinearRAG KB retrieval (simple interface). Output compatible with search_kb_hybrid()."""
-    hits, _ = search_kb_linearrag_with_meta(query=query, doc_ids=doc_ids, top_k=top_k)
+    hits, _ = search_kb_linearrag_with_meta(
+        query=query,
+        doc_ids=doc_ids,
+        top_k=top_k,
+        deadline_monotonic=deadline_monotonic,
+    )
     return hits
 
 

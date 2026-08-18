@@ -6,6 +6,7 @@ then propagates activation through mention co-occurrence edges.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 from app.core.database import fetch_all
@@ -13,7 +14,8 @@ from app.retrieval.linearrag import BACKFILL_EMPTY_SENTINEL
 from app.retrieval.linearrag.drug_normalizer import extract_drug_aliases_from_query, normalize_query_drug_terms
 from app.retrieval.linearrag.medical_ner import extract_entities
 from app.services.document_version_scope_service import (
-    kb_chunk_version_filter,
+    DocumentVersionScope,
+    linearrag_projection_filter,
     resolve_document_version_scope,
 )
 
@@ -24,6 +26,24 @@ _SEMANTIC_CANDIDATE_LIMIT = 32
 _EMBEDDING_TIMEOUT_SECONDS = 2.0
 
 
+def _deadline_expired(deadline_monotonic: float | None) -> bool:
+    return (
+        deadline_monotonic is not None
+        and time.monotonic() >= deadline_monotonic
+    )
+
+
+def _embedding_timeout_seconds(
+    deadline_monotonic: float | None,
+) -> float | None:
+    if deadline_monotonic is None:
+        return _EMBEDDING_TIMEOUT_SECONDS
+    remaining = deadline_monotonic - time.monotonic()
+    if remaining <= 0:
+        return None
+    return min(_EMBEDDING_TIMEOUT_SECONDS, remaining)
+
+
 def activate_entities(
     conn,
     *,
@@ -32,6 +52,8 @@ def activate_entities(
     max_rounds: int = 4,
     activation_threshold: float = 0.5,
     domain: str = "medical",
+    resolved_scope: DocumentVersionScope | None = None,
+    deadline_monotonic: float | None = None,
 ) -> tuple[dict[str, float], str | None]:
     """Activate trigraph entities matching the query.
 
@@ -40,8 +62,10 @@ def activate_entities(
                 'general' uses GeneralNerStrategy and skips drug normalisation.
 
     Returns: (activated_entities {entity_id: score}, embed_status)
-    embed_status: None=normal | "timeout" | "error"
+    embed_status: None=normal | "timeout" | "deadline_timeout" | "error"
     """
+    if _deadline_expired(deadline_monotonic):
+        return {}, "deadline_timeout"
     if not query or not query.strip() or not doc_ids:
         return {}, None
 
@@ -51,6 +75,8 @@ def activate_entities(
     else:
         from app.retrieval.linearrag.ner_strategy import get_ner_strategy
         query_entities = get_ner_strategy(domain).extract_entities(query)
+    if _deadline_expired(deadline_monotonic):
+        return {}, "deadline_timeout"
 
     query_terms = list({ent.text.lower() for ent in query_entities})
 
@@ -70,17 +96,25 @@ def activate_entities(
     if not query_terms:
         # Use raw query tokens as fallback
         query_terms = [query.strip().lower()]
+    if _deadline_expired(deadline_monotonic):
+        return {}, "deadline_timeout"
 
     # D14: entities are read from each document's *active* parse run only, so a
     # staged rebuild cannot activate entities that no reader can cite yet.
-    scope = resolve_document_version_scope(conn, doc_ids)
+    scope = resolved_scope or resolve_document_version_scope(conn, doc_ids)
+    if _deadline_expired(deadline_monotonic):
+        return {}, "deadline_timeout"
     if scope.is_empty():
         return {}, None
-    version_filter, version_params = kb_chunk_version_filter(scope, alias="trigraph_entities")
+    version_filter, version_params = linearrag_projection_filter(
+        scope, alias="trigraph_entities"
+    )
 
     # Step 2: Exact match (on entity_text AND canonical_name)
     activated: dict[str, float] = {}
     for term in query_terms:
+        if _deadline_expired(deadline_monotonic):
+            return {}, "deadline_timeout"
         rows = fetch_all(
             conn,
             f"""SELECT entity_id, entity_text, entity_type
@@ -92,10 +126,14 @@ def activate_entities(
         for row in rows:
             eid = str(row["entity_id"])
             activated[eid] = max(activated.get(eid, 0.0), 1.0)
+        if _deadline_expired(deadline_monotonic):
+            return {}, "deadline_timeout"
 
     # Step 3: Substring match (if exact match found nothing)
     if not activated:
         for term in query_terms:
+            if _deadline_expired(deadline_monotonic):
+                return {}, "deadline_timeout"
             like_pattern = f"%{term}%"
             rows = fetch_all(
                 conn,
@@ -108,20 +146,32 @@ def activate_entities(
             for row in rows:
                 eid = str(row["entity_id"])
                 activated[eid] = max(activated.get(eid, 0.0), 0.8)
+            if _deadline_expired(deadline_monotonic):
+                return {}, "deadline_timeout"
 
     # Step 4: Semantic fallback (if still nothing)
     embed_status: str | None = None
     if not activated:
         embed_status = _semantic_activation(
-            conn, query=query, doc_ids=doc_ids, activated=activated, scope=scope
+            conn,
+            query=query,
+            doc_ids=doc_ids,
+            activated=activated,
+            scope=scope,
+            deadline_monotonic=deadline_monotonic,
         )
+        if embed_status == "deadline_timeout" or _deadline_expired(deadline_monotonic):
+            return {}, "deadline_timeout"
 
     # Step 5: Iterative propagation through mention co-occurrence
     if activated:
         activated = _propagate_activation(
             conn, activated=activated, doc_ids=doc_ids,
             max_rounds=max_rounds, decay=0.6, scope=scope,
+            deadline_monotonic=deadline_monotonic,
         )
+        if _deadline_expired(deadline_monotonic):
+            return {}, "deadline_timeout"
 
     # Filter by threshold
     result = {eid: score for eid, score in activated.items() if score >= activation_threshold}
@@ -135,6 +185,7 @@ def _semantic_activation(
     doc_ids: list[str],
     activated: dict[str, float],
     scope: Any | None = None,
+    deadline_monotonic: float | None = None,
 ) -> str | None:
     """Try semantic matching via embeddings. Returns embed_status.
 
@@ -143,10 +194,16 @@ def _semantic_activation(
     Hash-embedding detection: if embed_texts silently fell back to _hash_embed,
     we detect it and skip activation (avoids false semantic matches).
     """
+    if _deadline_expired(deadline_monotonic):
+        return "deadline_timeout"
     scope = scope if scope is not None else resolve_document_version_scope(conn, doc_ids)
+    if _deadline_expired(deadline_monotonic):
+        return "deadline_timeout"
     if scope.is_empty():
         return None
-    version_filter, version_params = kb_chunk_version_filter(scope, alias="trigraph_entities")
+    version_filter, version_params = linearrag_projection_filter(
+        scope, alias="trigraph_entities"
+    )
 
     # Fetch candidate entities (limited, exclude backfill sentinels)
     candidates = fetch_all(
@@ -158,6 +215,8 @@ def _semantic_activation(
             LIMIT %s""",
         (*version_params, BACKFILL_EMPTY_SENTINEL, _SEMANTIC_CANDIDATE_LIMIT),
     )
+    if _deadline_expired(deadline_monotonic):
+        return "deadline_timeout"
     if not candidates:
         return None
 
@@ -167,19 +226,31 @@ def _semantic_activation(
         candidate_texts = [str(c["entity_text"]) for c in candidates]
         all_texts = [query] + candidate_texts
 
-        # Pass hard 2s timeout directly to the HTTP layer via embed_texts.
+        # Pass the smaller of LinearRAG's 2s cap and the request's current
+        # remaining budget directly to the HTTP layer.
         # This cancels the request at the socket level — no background thread,
         # no lingering connection, no resource leak.
+        embedding_timeout = _embedding_timeout_seconds(deadline_monotonic)
+        if embedding_timeout is None:
+            return "deadline_timeout"
         try:
-            embeddings = embed_texts(all_texts, timeout=_EMBEDDING_TIMEOUT_SECONDS)
+            embeddings = embed_texts(all_texts, timeout=embedding_timeout)
         except Exception as exc:
             # httpx.TimeoutException (or subclass) → "timeout"
             import httpx
             if isinstance(exc, httpx.TimeoutException):
                 logger.debug("Embedding HTTP timeout (%.1fs budget), skipping semantic activation",
-                             _EMBEDDING_TIMEOUT_SECONDS)
-                return "timeout"
+                             embedding_timeout)
+                return (
+                    "deadline_timeout"
+                    if deadline_monotonic is not None
+                    and embedding_timeout < _EMBEDDING_TIMEOUT_SECONDS
+                    else "timeout"
+                )
             raise
+
+        if _deadline_expired(deadline_monotonic):
+            return "deadline_timeout"
 
         if len(embeddings) != len(all_texts):
             return "error"
@@ -198,6 +269,10 @@ def _semantic_activation(
             if sim >= 0.6:
                 eid = str(candidate["entity_id"])
                 activated[eid] = max(activated.get(eid, 0.0), sim)
+
+        if _deadline_expired(deadline_monotonic):
+            activated.clear()
+            return "deadline_timeout"
 
         return None
 
@@ -232,14 +307,21 @@ def _propagate_activation(
     max_rounds: int,
     decay: float,
     scope: Any | None = None,
+    deadline_monotonic: float | None = None,
 ) -> dict[str, float]:
     """Propagate activation through mention co-occurrence edges."""
+    if _deadline_expired(deadline_monotonic):
+        return activated
     scope = scope if scope is not None else resolve_document_version_scope(conn, doc_ids)
+    if _deadline_expired(deadline_monotonic):
+        return activated
     if scope.is_empty():
         return activated
-    version_filter, version_params = kb_chunk_version_filter(scope, alias="e1")
+    version_filter, version_params = linearrag_projection_filter(scope, alias="e1")
 
     for round_idx in range(max_rounds):
+        if _deadline_expired(deadline_monotonic):
+            break
         round_decay = decay ** (round_idx + 1)
         new_activations: dict[str, float] = {}
 
@@ -257,10 +339,15 @@ def _propagate_activation(
                 JOIN trigraph_edges e2 ON e1.source_id = e2.source_id
                     AND e1.edge_type = 'mention' AND e2.edge_type = 'mention'
                     AND e1.entity_id != e2.entity_id
+                    AND e2.doc_id = e1.doc_id
+                    AND e2.parse_run_id IS NOT DISTINCT FROM e1.parse_run_id
+                    AND e2.projection_id IS NOT DISTINCT FROM e1.projection_id
                 WHERE {version_filter}
                     AND e1.entity_id IN ({eid_placeholders})""",
             (*version_params, *current_ids),
         )
+        if _deadline_expired(deadline_monotonic):
+            break
 
         for row in rows:
             neighbor_id = str(row["entity_id"])

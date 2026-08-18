@@ -2175,8 +2175,20 @@ def _document_run_dir(context: dict[str, Any]) -> Path | None:
     return run_dir
 
 
-def _document_context_error_text(detail: Any) -> str:
+def _document_context_error_text(
+    detail: Any,
+    context: dict[str, Any] | None = None,
+) -> str:
     code = str(detail or "")
+    library_owned = str((context or {}).get("source_owner_type") or "") == "library_document"
+    if code == "document_retrieval_authorization_required":
+        return "你对这份文档的权限或文档状态已经变化，请重新从资料库打开。"
+    if library_owned and code in {
+        "document_source_context_invalid",
+        "document_source_context_mismatch",
+        "document_source_index_unavailable",
+    }:
+        return "这份文档已有新版本或索引状态已经变化，请重新从资料库打开。"
     if code == "document_version_superseded":
         return "这份文档已有新版本，请从文档页重新开始问答。"
     if code in {"document_context_content_hash_mismatch", "document_knowledge_updated_new_session_required"}:
@@ -2196,6 +2208,7 @@ def _is_document_context_error(detail: Any) -> bool:
         "document_source_context_invalid",
         "document_source_context_mismatch",
         "document_source_index_unavailable",
+        "document_retrieval_authorization_required",
         "document_set_context_invalid",
     }
 
@@ -2271,7 +2284,14 @@ async def _handle_document_grounded_turn(
                 yield format_text_delta("文档上下文已变化，已阻止本次回答。")
                 yield format_finish(finish_reason="error")
                 return
-            result = build_document_grounded_answer(conn, context, user_message, run_dir)
+            result = build_document_grounded_answer(
+                conn,
+                context,
+                user_message,
+                run_dir,
+                actor_user_id=user_id,
+                session_id=session_id,
+            )
             assistant = append_message(
                 conn,
                 session_id,
@@ -2282,7 +2302,7 @@ async def _handle_document_grounded_turn(
     except ValueError as exc:
         if _is_document_context_error(exc):
             logger.info("document_grounded_context_rejected session=%s code=%s", session_id, exc)
-            error_text = _document_context_error_text(exc)
+            error_text = _document_context_error_text(exc, context)
         else:
             logger.exception("document_grounded_turn_failed session=%s", session_id)
             error_text = "生成回答时出错，请重试。"
@@ -2320,7 +2340,13 @@ async def _handle_multi_document_grounded_turn(
                 yield format_text_delta("所选文档上下文已变化，已阻止本次回答。")
                 yield format_finish(finish_reason="error")
                 return
-            result = build_multi_document_grounded_answer(conn, context, user_message)
+            result = build_multi_document_grounded_answer(
+                conn,
+                context,
+                user_message,
+                actor_user_id=user_id,
+                session_id=session_id,
+            )
             assistant = append_message(
                 conn,
                 session_id,
@@ -2331,7 +2357,7 @@ async def _handle_multi_document_grounded_turn(
     except ValueError as exc:
         if _is_document_context_error(exc):
             logger.info("multi_document_grounded_context_rejected session=%s code=%s", session_id, exc)
-            error_text = _document_context_error_text(exc)
+            error_text = _document_context_error_text(exc, context)
         else:
             logger.exception("multi_document_grounded_turn_failed session=%s", session_id)
             error_text = "生成回答时出错，请重试。"

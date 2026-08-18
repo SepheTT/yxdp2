@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import unittest
 
 from app.services.knowledge_source_projection_service import (
@@ -37,7 +39,9 @@ from app.services.knowledge_source_projection_service import (
     project_knowledge_grounding,
     project_model_citations,
     project_visible_citations,
+    RECEIPT_SEAL_VERSION,
     validate_citation_claims,
+    verify_persisted_source_receipt_seal,
 )
 
 PUBLIC_SOURCE_KEYS = {
@@ -47,11 +51,16 @@ PUBLIC_SOURCE_KEYS = {
     "document_name",
     "chunk_id",
     "page_no",
+    "parse_run_id",
+    "projection_id",
     "locator_kind",
     "excerpt",
     "usage",
     "runtime_owner",
     "origin_run_id",
+    "evidence_text_hash",
+    "receipt_seal_version",
+    "receipt_seal",
 }
 
 # Anything the display projection must never leak.
@@ -127,6 +136,19 @@ class PublicSchemaTests(unittest.TestCase):
         self.assertEqual(source["usage"], USAGE_FORMAL_EVIDENCE)
         self.assertEqual(source["runtime_owner"], RUNTIME_OWNER_CLINICAL_GRAPH)
         self.assertEqual(source["origin_run_id"], "run-1")
+        self.assertEqual(source["receipt_seal_version"], RECEIPT_SEAL_VERSION)
+        self.assertTrue(verify_persisted_source_receipt_seal(source))
+
+    def test_plain_recomputable_digest_cannot_replace_the_server_hmac(self) -> None:
+        registry = _registry()
+        receipt = _mint_kb(registry)
+        source = receipt.to_public()
+        source["excerpt"] = "被替换的摘录"
+        source["receipt_seal"] = hashlib.sha256(
+            json.dumps(source, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+
+        self.assertFalse(verify_persisted_source_receipt_seal(source))
 
     def test_display_projection_carries_no_diagnostics(self) -> None:
         registry = _registry()
@@ -507,6 +529,109 @@ class RegistryGuardTests(unittest.TestCase):
             registry.mint(**base)
         with self.assertRaises(ValueError):
             registry.mint(**{**base, "locator_kind": LOCATOR_KIND_PAGE})
+
+    def test_typed_canonical_and_lifecycle_scopes_are_preserved_exactly(self) -> None:
+        scopes = (
+            (
+                {
+                    "doc_id": "doc-canonical",
+                    "active_parse_run_id": "parse-1",
+                    "active_projection_id": "projection-1",
+                    "retrieval_tier": "canonical",
+                },
+                ("canonical", "parse-1", "projection-1", None, None),
+            ),
+            (
+                {
+                    "doc_id": "doc-approved",
+                    "lifecycle_identity": "version-1",
+                    "lifecycle_hash": "sha256:approved",
+                    "retrieval_tier": "approved_derived",
+                },
+                ("approved_derived", None, None, "version-1", "sha256:approved"),
+            ),
+            (
+                {
+                    "doc_id": "doc-seed",
+                    "lifecycle_identity": "revision-1",
+                    "lifecycle_hash": "sha256:seed",
+                    "retrieval_tier": "seed",
+                },
+                ("seed", None, None, "revision-1", "sha256:seed"),
+            ),
+        )
+        for index, (scope, expected) in enumerate(scopes, start=1):
+            with self.subTest(tier=scope["retrieval_tier"]):
+                registry = _registry(request_id=f"typed-{index}")
+                receipt = registry.mint(
+                    document_id=scope["doc_id"],
+                    document_name=f"文档 {index}",
+                    usage=USAGE_CITATION,
+                    runtime_owner=RUNTIME_OWNER_CHAT,
+                    chunk_id=f"chunk-{index}",
+                    exact_evidence_scope=scope,
+                )
+                self.assertEqual(
+                    (
+                        receipt.retrieval_tier,
+                        receipt.parse_run_id,
+                        receipt.projection_id,
+                        receipt.lifecycle_identity,
+                        receipt.lifecycle_hash,
+                    ),
+                    expected,
+                )
+                public = project_model_citations(registry, [receipt.source_ref])["sources"][0]
+                self.assertEqual(public["retrieval_tier"], expected[0])
+                self.assertEqual(public["lifecycle_identity"], expected[3])
+                self.assertEqual(public["lifecycle_hash"], expected[4])
+
+    def test_typed_scope_missing_mixed_or_tampered_identity_fails_closed(self) -> None:
+        registry = _registry()
+        base = {
+            "document_id": "doc-1",
+            "document_name": "指南",
+            "usage": USAGE_CITATION,
+            "runtime_owner": RUNTIME_OWNER_CHAT,
+            "chunk_id": "chunk-1",
+        }
+        invalid_scopes = (
+            {
+                "doc_id": "doc-other",
+                "active_parse_run_id": "parse-1",
+                "active_projection_id": "projection-1",
+                "retrieval_tier": "canonical",
+            },
+            {
+                "doc_id": "doc-1",
+                "lifecycle_identity": "version-1",
+                "lifecycle_hash": "",
+                "retrieval_tier": "approved_derived",
+            },
+            {
+                "doc_id": "doc-1",
+                "lifecycle_identity": "version-1",
+                "lifecycle_hash": "sha256:x",
+                "retrieval_tier": "approved_derived",
+                "active_parse_run_id": "parse-forged",
+            },
+        )
+        for scope in invalid_scopes:
+            with self.subTest(scope=scope):
+                with self.assertRaises(ValueError):
+                    registry.mint(**base, exact_evidence_scope=scope)
+        with self.assertRaisesRegex(ValueError, "mixed_evidence_scope"):
+            registry.mint(
+                **base,
+                parse_run_id="parse-1",
+                projection_id="projection-1",
+                exact_evidence_scope={
+                    "doc_id": "doc-1",
+                    "lifecycle_identity": "version-1",
+                    "lifecycle_hash": "sha256:x",
+                    "retrieval_tier": "approved_derived",
+                },
+            )
 
 
 if __name__ == "__main__":

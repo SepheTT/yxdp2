@@ -208,6 +208,15 @@ async function run() {
     assert.equal(cell.secondary.kind, "empty", "未建立 has no second line and no skeleton");
   }
   {
+    const cell = resolveLibraryDocumentKnowledgeCell({
+      ...base,
+      availability: "none",
+      sourceQaState: "available_with_limits",
+      projection: null,
+    });
+    assert.equal(cell.primary.label, "可问答，需核对");
+  }
+  {
     // building + an unfinished target: real 原文 progress on line 1, the target
     // note on line 2.
     const cell = resolveLibraryDocumentKnowledgeCell({

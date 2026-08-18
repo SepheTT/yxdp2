@@ -1,0 +1,1959 @@
+"""Document RAG vNext retrieval gateway.
+
+This module owns authorization-to-scope resolution, one immutable scope
+snapshot per request, exact evidence-tier validation, child retrieval, and
+bounded parent context expansion. It intentionally does not perform LLM
+answerability or relax the runtime's one-child evidence validator.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
+import hashlib
+import json
+import math
+import re
+import time
+from typing import Any, Iterator, Literal
+
+import psycopg
+
+from app.core.database import fetch_all, fetch_one
+from app.services.document_version_scope_service import (
+    ApprovedDerivedScope,
+    CanonicalDocumentScope,
+    DocumentScopeError,
+    DocumentVersionScope,
+    ExactEvidenceScope,
+    SeedScope,
+    resolve_document_version_scope,
+)
+from app.services.library_access_service import (
+    resolve_readable_doc_ids,
+    resolve_readable_doc_ids_for_skill,
+)
+from app.services.document_ingest_contract import unicode_tokenizer_v1
+
+
+RETRIEVAL_CONTRACT_VERSION = "document_retrieval_gateway/v3"
+RETRIEVAL_RECEIPT_VERSION = "document_retrieval_receipt/v1"
+MAX_CANDIDATE_BUDGET = 36
+MAX_CONTEXT_TOKEN_BUDGET = 3200
+MAX_RETRIEVAL_DEADLINE_SECONDS = 3.5
+# Lazy provider imports and analyzer initialization are synchronous. A caller
+# deadline below this floor cannot safely start any ranked provider, so fail
+# closed before doing work that cannot be cancelled. Normal requests retain
+# the full hybrid/LinearRAG routes.
+MIN_PROVIDER_START_BUDGET_SECONDS = 1.9
+# A host-declared lexical-only fallback performs no embedding and never enters
+# LinearRAG, so it can safely use the remaining request budget after a slow or
+# failed primary embedding attempt.
+MIN_LEXICAL_PROVIDER_START_BUDGET_SECONDS = 0.1
+_AUTH_KINDS = {
+    "user_chat",
+    "mcp_user",
+    "skill_run",
+    "review_run",
+    "content_validation",
+    "admin_diagnostic",
+}
+_INTENTS = {
+    "semantic",
+    "section_enumeration",
+    "list_enumeration",
+    "table_lookup",
+    "table_matrix",
+    "flow_path",
+    "mixed",
+    "unknown",
+}
+_RESOLVED_SCOPE_SEAL = object()
+_CLAUSE_CONTEXT_PATTERN = re.compile(
+    r"(?:共识意见|共识建议|意见|建议|推荐|条款|章节|"
+    r"statement|section|clause)\s*[:：#第]?\s*(\d+(?:\.\d+)+)",
+    re.IGNORECASE,
+)
+_CLAUSE_PREFIX_PATTERN = re.compile(
+    r"(?:第\s*)?(\d+(?:\.\d+)+)\s*(?:条|节|章节|章|款|项)",
+    re.IGNORECASE,
+)
+_CLAUSE_LEADING_DEEP_PATTERN = re.compile(
+    r"^\s*(\d+(?:\.\d+){2,})\s*(?=[\u3400-\u9fff])",
+    re.IGNORECASE,
+)
+
+
+class DocumentRetrievalGatewayError(ValueError):
+    """Stable fail-closed gateway error."""
+
+
+class _RetrievalDeadlineExceeded(RuntimeError):
+    def __init__(self, stage: str):
+        super().__init__("retrieval_deadline_exceeded")
+        self.stage = str(stage or "unknown")
+
+
+@dataclass
+class _DeadlineBudget:
+    deadline_monotonic: float
+    stage: str = "initialization"
+    resolved_scope: ResolvedRetrievalScope | None = None
+    cancelled_stage: str | None = None
+
+    def check(self, stage: str | None = None) -> None:
+        effective_stage = str(stage or self.cancelled_stage or self.stage or "unknown")
+        if self.cancelled_stage is not None:
+            raise _RetrievalDeadlineExceeded(self.cancelled_stage)
+        if time.monotonic() >= self.deadline_monotonic:
+            raise _RetrievalDeadlineExceeded(effective_stage)
+
+    def remaining_statement_ms(self) -> int:
+        self.check()
+        remaining_ms = int((self.deadline_monotonic - time.monotonic()) * 1000)
+        # PostgreSQL interprets zero as "no timeout". Sacrifice the final
+        # sub-millisecond rather than accidentally disabling cancellation.
+        if remaining_ms < 1:
+            raise _RetrievalDeadlineExceeded(self.stage)
+        return remaining_ms
+
+    @contextmanager
+    def in_stage(self, stage: str) -> Iterator[None]:
+        previous = self.stage
+        self.stage = str(stage or "unknown")
+        try:
+            self.check()
+            yield
+            self.check()
+        finally:
+            self.stage = previous
+
+
+_PG_TIMEOUT_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(ms|s|min|h|d)?\s*$", re.I)
+
+
+def _postgres_timeout_ms(value: Any) -> int | None:
+    match = _PG_TIMEOUT_RE.match(str(value or ""))
+    if not match:
+        return None
+    amount = float(match.group(1))
+    unit = str(match.group(2) or "ms").lower()
+    multiplier = {"ms": 1, "s": 1000, "min": 60_000, "h": 3_600_000, "d": 86_400_000}[unit]
+    timeout_ms = int(amount * multiplier)
+    return timeout_ms if timeout_ms > 0 else None
+
+
+class _PostgresDeadlineCursor:
+    def __init__(self, owner: "_PostgresDeadlineConnection", cursor: Any):
+        self._owner = owner
+        self._cursor = cursor
+
+    def __enter__(self) -> "_PostgresDeadlineCursor":
+        entered = self._cursor.__enter__()
+        if entered is not None:
+            self._cursor = entered
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> Any:
+        return self._cursor.__exit__(exc_type, exc, traceback)
+
+    def execute(self, query: Any, params: Any = None, **kwargs: Any) -> "_PostgresDeadlineCursor":
+        self._owner._run_statement(
+            lambda: self._cursor.execute(query, params, **kwargs)
+        )
+        return self
+
+    def __iter__(self):
+        return iter(self._cursor)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._cursor, name)
+
+
+class _PostgresDeadlineConnection:
+    """Read-only connection proxy enforcing one absolute gateway deadline.
+
+    Every SQL statement receives the *current* remaining budget. A savepoint
+    contains PostgreSQL's transaction-aborted state after QueryCanceled, and
+    rolling back to it also restores the caller's prior transaction-local
+    statement_timeout. The gateway never commits or rolls back the outer
+    transaction.
+    """
+
+    def __init__(self, conn: Any, budget: _DeadlineBudget):
+        self._conn = conn
+        self._budget = budget
+        self._savepoint_counter = 0
+
+    def _current_statement_timeout_ms(self) -> int | None:
+        self._budget.check()
+        row = self._conn.execute(
+            "SELECT current_setting('statement_timeout') AS statement_timeout"
+        ).fetchone()
+        self._budget.check()
+        if isinstance(row, dict):
+            value = row.get("statement_timeout")
+        elif isinstance(row, (tuple, list)) and row:
+            value = row[0]
+        else:
+            value = None
+        return _postgres_timeout_ms(value)
+
+    def _inside_savepoint(self, operation: Any) -> Any:
+        self._budget.check()
+        self._savepoint_counter += 1
+        savepoint = f"document_retrieval_deadline_{self._savepoint_counter}"
+        self._conn.execute(f"SAVEPOINT {savepoint}")
+        try:
+            # Read the caller's configuration *inside* the recovery boundary:
+            # even an unusually small pre-existing timeout cannot leave the
+            # outer transaction aborted while we inspect it.
+            existing_timeout_ms = self._current_statement_timeout_ms()
+            gateway_timeout_ms = self._budget.remaining_statement_ms()
+            effective_timeout_ms = min(
+                gateway_timeout_ms,
+                existing_timeout_ms
+                if existing_timeout_ms is not None
+                else gateway_timeout_ms,
+            )
+            self._conn.execute(
+                "SELECT set_config('statement_timeout', %s, true)",
+                (f"{effective_timeout_ms}ms",),
+            )
+            result = operation()
+        except psycopg.errors.QueryCanceled as exc:
+            self._budget.cancelled_stage = self._budget.stage
+            self._conn.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            self._conn.execute(f"RELEASE SAVEPOINT {savepoint}")
+            raise _RetrievalDeadlineExceeded(self._budget.stage) from exc
+        except BaseException:
+            self._conn.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            self._conn.execute(f"RELEASE SAVEPOINT {savepoint}")
+            raise
+        else:
+            # All gateway SQL is read-only. Rolling back the savepoint restores
+            # the exact prior SET/SET LOCAL value without touching outer work.
+            self._conn.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            self._conn.execute(f"RELEASE SAVEPOINT {savepoint}")
+            self._budget.check()
+            return result
+
+    def _run_statement(self, operation: Any) -> Any:
+        if bool(getattr(self._conn, "autocommit", False)):
+            # There is no caller transaction to preserve in autocommit mode;
+            # create one only for SET LOCAL/savepoint lifetime.
+            with self._conn.transaction():
+                return self._inside_savepoint(operation)
+        return self._inside_savepoint(operation)
+
+    def execute(self, query: Any, params: Any = None, **kwargs: Any) -> Any:
+        return self._run_statement(
+            lambda: self._conn.execute(query, params, **kwargs)
+        )
+
+    def cursor(self, *args: Any, **kwargs: Any) -> _PostgresDeadlineCursor:
+        return _PostgresDeadlineCursor(self, self._conn.cursor(*args, **kwargs))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._conn, name)
+
+
+def _deadline_connection(conn: Any, budget: _DeadlineBudget) -> Any:
+    return (
+        _PostgresDeadlineConnection(conn, budget)
+        if isinstance(conn, psycopg.Connection)
+        else conn
+    )
+
+
+@dataclass(frozen=True)
+class AuthorizationContext:
+    kind: Literal[
+        "user_chat",
+        "mcp_user",
+        "skill_run",
+        "review_run",
+        "content_validation",
+        "admin_diagnostic",
+    ]
+    actor_user_id: str = ""
+    persisted_run_id: str | None = None
+    skill_version_id: str | None = None
+    deployment_id: str | None = None
+    generation: int | None = None
+    owner_token: str | None = None
+    session_id: str | None = None
+
+
+@dataclass(frozen=True)
+class RequestedScope:
+    requested_doc_ids: tuple[str, ...] = ()
+    folder_ids: tuple[str, ...] = ()
+    all_readable: bool = False
+    document_source_run_ids: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DocumentSourceRunScope:
+    run_id: str
+    retrieval_tier: Literal["document_source"] = "document_source"
+
+
+@dataclass(frozen=True)
+class _DocumentDisplayMetadata:
+    """Mutable library display data frozen beside an immutable evidence scope.
+
+    A document title is deliberately not part of evidence identity: renaming a
+    library file must not invalidate its parse/projection or lifecycle hashes.
+    It is nevertheless authoritative presentation data, so retrieval results
+    must read it from ``kb_documents`` for every request instead of trusting a
+    stale title copied into a projection or search index.
+    """
+
+    doc_id: str
+    doc_title: str
+
+
+@dataclass(frozen=True)
+class ResolvedRetrievalScope:
+    authorization_scope_hash: str
+    authorization_kind: str
+    actor_user_id: str
+    canonical_scopes: tuple[CanonicalDocumentScope, ...]
+    approved_derived_scopes: tuple[ApprovedDerivedScope, ...]
+    seed_scopes: tuple[SeedScope, ...]
+    document_source_scopes: tuple[DocumentSourceRunScope, ...]
+    denied_requested_ids: tuple[str, ...]
+    denied_source_run_ids: tuple[str, ...]
+    persisted_run_id: str | None = None
+    skill_version_id: str | None = None
+    deployment_id: str | None = None
+    generation: int | None = None
+    _version_scope: DocumentVersionScope = field(repr=False, compare=False, default_factory=DocumentVersionScope)
+    _display_metadata: tuple[_DocumentDisplayMetadata, ...] = field(
+        repr=False,
+        compare=False,
+        default=(),
+    )
+    _seal: object = field(repr=False, compare=False, default=None)
+
+    @property
+    def document_version_scope(self) -> DocumentVersionScope:
+        if self._seal is not _RESOLVED_SCOPE_SEAL:
+            raise DocumentRetrievalGatewayError("untrusted_resolved_scope")
+        return self._version_scope
+
+    def authoritative_doc_title(self, doc_id: str) -> str:
+        if self._seal is not _RESOLVED_SCOPE_SEAL:
+            raise DocumentRetrievalGatewayError("untrusted_resolved_scope")
+        key = str(doc_id or "").strip()
+        matches = [
+            item.doc_title for item in self._display_metadata if item.doc_id == key
+        ]
+        if len(matches) != 1:
+            raise DocumentRetrievalGatewayError("document_display_metadata_missing")
+        return matches[0]
+
+    @property
+    def doc_ids(self) -> tuple[str, ...]:
+        return tuple(
+            item.doc_id
+            for item in (
+                *self.canonical_scopes,
+                *self.approved_derived_scopes,
+                *self.seed_scopes,
+            )
+        )
+
+    def is_empty(self) -> bool:
+        return not self.doc_ids and not self.document_source_scopes
+
+
+@dataclass(frozen=True)
+class RetrievedContextBundle:
+    candidates: tuple[dict[str, Any], ...]
+    parent_contexts: tuple[dict[str, Any], ...]
+    resolved_scope: ResolvedRetrievalScope | None
+    trace: dict[str, Any]
+    receipt: dict[str, Any]
+    limitations: tuple[str, ...] = ()
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "contract_version": RETRIEVAL_CONTRACT_VERSION,
+            "candidates": [dict(item) for item in self.candidates],
+            "parent_contexts": [dict(item) for item in self.parent_contexts],
+            "resolved_scope": _public_scope(self.resolved_scope),
+            "trace": dict(self.trace),
+            "receipt": dict(self.receipt),
+            "limitations": list(self.limitations),
+        }
+
+
+def _clean_ids(values: Any) -> list[str]:
+    return list(
+        dict.fromkeys(
+            str(value or "").strip()
+            for value in (values or [])
+            if str(value or "").strip()
+        )
+    )
+
+
+def _v3_only_version_scope(scope: DocumentVersionScope) -> DocumentVersionScope:
+    """Keep only complete typed identities from an implicit scope."""
+    canonical_scopes = scope.canonical_scopes
+    return DocumentVersionScope(
+        canonical_pairs=tuple(
+            (item.doc_id, item.active_parse_run_id) for item in canonical_scopes
+        ),
+        canonical_scopes=canonical_scopes,
+        approved_derived_scopes=scope.approved_derived_scopes,
+        seed_scopes=scope.seed_scopes,
+    )
+
+
+def _assert_explicit_v3_complete(
+    scope: DocumentVersionScope,
+    explicit_doc_ids: set[str],
+) -> None:
+    """Retain fail-closed errors for explicit members of an implicit scope."""
+    if not explicit_doc_ids:
+        return
+    DocumentVersionScope(
+        unknown_doc_ids=tuple(
+            doc_id for doc_id in scope.unknown_doc_ids if doc_id in explicit_doc_ids
+        ),
+        missing_projection_doc_ids=tuple(
+            doc_id
+            for doc_id in scope.missing_projection_doc_ids
+            if doc_id in explicit_doc_ids
+        ),
+        unclassified_doc_ids=tuple(
+            doc_id
+            for doc_id in scope.unclassified_doc_ids
+            if doc_id in explicit_doc_ids
+        ),
+        legacy_doc_ids=tuple(
+            doc_id for doc_id in scope.legacy_doc_ids if doc_id in explicit_doc_ids
+        ),
+    ).assert_v3_complete()
+
+
+def _normalized_retrieval_tier(value: Any) -> str:
+    tier = str(value or "").strip().lower().replace("-", "_")
+    return {
+        "canonical_document": "canonical",
+        "approved": "approved_derived",
+        "approved_knowledge": "approved_derived",
+        "derived": "approved_derived",
+    }.get(tier, tier)
+
+
+def _resolve_authoritative_display_metadata(
+    conn: Any,
+    version_scope: DocumentVersionScope,
+) -> tuple[_DocumentDisplayMetadata, ...]:
+    """Freeze current DB titles without adding presentation data to identity.
+
+    The second read repeats every exact identity column and compares it with the
+    already-resolved scope. Under PostgreSQL READ COMMITTED this prevents a
+    title from a newer document version being paired with an older frozen
+    parse/projection (or lifecycle) identity if activation races this request.
+    """
+
+    exact_scopes = version_scope.exact_evidence_scopes
+    if not exact_scopes:
+        return ()
+    doc_ids = [item.doc_id for item in exact_scopes]
+    rows = fetch_all(
+        conn,
+        """SELECT doc_id,doc_title,active_parse_run_id,
+                  active_retrieval_projection_id,retrieval_tier,
+                  lifecycle_identity,lifecycle_hash
+             FROM kb_documents
+            WHERE doc_id=ANY(%s)
+            ORDER BY doc_id""",
+        (doc_ids,),
+    )
+    row_by_doc = {
+        str(row.get("doc_id") or "").strip(): row
+        for row in rows
+        if str(row.get("doc_id") or "").strip()
+    }
+    metadata: list[_DocumentDisplayMetadata] = []
+    for exact_scope in exact_scopes:
+        row = row_by_doc.get(exact_scope.doc_id)
+        title = str((row or {}).get("doc_title") or "").strip()
+        if not row or not title:
+            raise DocumentRetrievalGatewayError("document_display_metadata_missing")
+        tier = _normalized_retrieval_tier(row.get("retrieval_tier"))
+        if isinstance(exact_scope, CanonicalDocumentScope):
+            identity_matches = (
+                tier == "canonical"
+                and str(row.get("active_parse_run_id") or "").strip()
+                == exact_scope.active_parse_run_id
+                and str(row.get("active_retrieval_projection_id") or "").strip()
+                == exact_scope.active_projection_id
+            )
+        else:
+            identity_matches = (
+                tier == exact_scope.retrieval_tier
+                and not str(row.get("active_parse_run_id") or "").strip()
+                and not str(row.get("active_retrieval_projection_id") or "").strip()
+                and str(row.get("lifecycle_identity") or "").strip()
+                == exact_scope.lifecycle_identity
+                and str(row.get("lifecycle_hash") or "").strip()
+                == exact_scope.lifecycle_hash
+            )
+        if not identity_matches:
+            raise DocumentRetrievalGatewayError(
+                "document_scope_changed_during_resolution"
+            )
+        metadata.append(_DocumentDisplayMetadata(exact_scope.doc_id, title))
+    return tuple(metadata)
+
+
+def _json_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if not value:
+        return {}
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _stable_hash(payload: Any) -> str:
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _explicit_clause_references(query: str) -> tuple[str, ...]:
+    """Return contextual, dotted clause references without guessing decimals."""
+    text = str(query or "")
+    references: list[str] = []
+    for pattern in (
+        _CLAUSE_CONTEXT_PATTERN,
+        _CLAUSE_PREFIX_PATTERN,
+        _CLAUSE_LEADING_DEEP_PATTERN,
+    ):
+        references.extend(match.group(1) for match in pattern.finditer(text))
+    return tuple(dict.fromkeys(references))
+
+
+def _normalized_section_path(value: Any) -> list[str]:
+    parsed = value
+    if isinstance(parsed, str):
+        try:
+            parsed = json.loads(parsed)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return []
+    if not isinstance(parsed, (list, tuple)):
+        return []
+    return [str(item) for item in parsed if str(item or "").strip()]
+
+
+def _is_exact_clause_prefix(text: Any, reference: str) -> bool:
+    # A requested 6.3 must not match 6.3.1 or 6.30. The prefix is accepted
+    # only when the next character cannot continue a numbered/alphanumeric ID.
+    return bool(
+        re.match(
+            rf"^\s*{re.escape(reference)}(?![\dA-Za-z.])",
+            str(text or ""),
+            flags=re.IGNORECASE,
+        )
+    )
+
+
+def _explicit_clause_anchor_hits(
+    conn: Any,
+    *,
+    query: str,
+    scope: ResolvedRetrievalScope,
+    limit: int,
+) -> tuple[list[dict[str, Any]], tuple[str, ...]]:
+    """Load exact current-projection children for explicit clause references."""
+    references = _explicit_clause_references(query)
+    if not references or not scope.canonical_scopes or limit <= 0:
+        return [], references
+    triples = [
+        (item.doc_id, item.active_parse_run_id, item.active_projection_id)
+        for item in scope.canonical_scopes
+    ]
+    rows = fetch_all(
+        conn,
+        """SELECT kb_chunk_id AS chunk_id,doc_id,parse_run_id,projection_id,
+                  retrieval_tier,semantic_parent_id,child_order_in_parent,
+                  COALESCE(evidence_text,chunk_text) AS evidence_text,
+                  source_unit_id,page_no,paragraph_id,evidence_text_hash,
+                  section_path_json
+             FROM kb_chunks
+            WHERE (doc_id,parse_run_id,projection_id) IN
+                  (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))
+              AND BTRIM(COALESCE(evidence_text,chunk_text)) LIKE ANY(%s)
+            ORDER BY doc_id,page_no,child_order_in_parent,kb_chunk_id
+            LIMIT %s""",
+        (
+            [item[0] for item in triples],
+            [item[1] for item in triples],
+            [item[2] for item in triples],
+            [f"{reference}%" for reference in references],
+            max(1, int(limit) * 2),
+        ),
+    )
+    anchors: list[dict[str, Any]] = []
+    for row in rows:
+        evidence_text = str(row.get("evidence_text") or "")
+        matched = next(
+            (
+                reference
+                for reference in references
+                if _is_exact_clause_prefix(evidence_text, reference)
+            ),
+            None,
+        )
+        if not matched:
+            continue
+        anchors.append(
+            {
+                **row,
+                "retrieval_score": 1.0,
+                "exact_clause_anchor": True,
+                "matched_clause_reference": matched,
+            }
+        )
+        if len(anchors) >= limit:
+            break
+    return anchors, references
+
+
+def _public_scope(scope: ResolvedRetrievalScope | None) -> dict[str, Any] | None:
+    if scope is None:
+        return None
+    return {
+        "authorization_scope_hash": scope.authorization_scope_hash,
+        "canonical_scopes": [asdict(item) for item in scope.canonical_scopes],
+        "approved_derived_scopes": [asdict(item) for item in scope.approved_derived_scopes],
+        "seed_scopes": [asdict(item) for item in scope.seed_scopes],
+        "document_source_scopes": [asdict(item) for item in scope.document_source_scopes],
+        "denied_requested_ids": list(scope.denied_requested_ids),
+        "denied_source_run_ids": list(scope.denied_source_run_ids),
+    }
+
+
+def _authenticated_actor(conn: Any, context: AuthorizationContext) -> tuple[str, bool]:
+    kind = str(context.kind or "").strip()
+    if kind not in _AUTH_KINDS:
+        raise DocumentRetrievalGatewayError("authorization_context_invalid")
+    if kind == "content_validation":
+        deployment_id = str(context.deployment_id or "").strip()
+        owner_token = str(context.owner_token or "").strip()
+        try:
+            generation = int(context.generation) if context.generation is not None else -1
+        except (TypeError, ValueError):
+            generation = -1
+        if not deployment_id or not owner_token or generation < 0:
+            raise DocumentRetrievalGatewayError("content_validation_identity_invalid")
+        deployment = fetch_one(
+            conn,
+            """SELECT import_id,status,job_generation,job_id,created_by
+                 FROM skill_asset_imports
+                WHERE import_id=%s""",
+            (deployment_id,),
+        )
+        if not deployment:
+            raise DocumentRetrievalGatewayError("content_validation_deployment_not_found")
+        if int(deployment.get("job_generation") or 0) != generation:
+            raise DocumentRetrievalGatewayError("content_validation_generation_mismatch")
+        if str(deployment.get("job_id") or "") != owner_token:
+            raise DocumentRetrievalGatewayError("content_validation_owner_mismatch")
+        if str(deployment.get("status") or "") not in {
+            "indexing",
+            "validation_required",
+            "validation_failed",
+            "ready_to_activate",
+        }:
+            raise DocumentRetrievalGatewayError("content_validation_state_invalid")
+        # The deployment row, not a worker payload, owns actor identity.
+        actor_user_id = str(deployment.get("created_by") or "").strip()
+    else:
+        actor_user_id = str(context.actor_user_id or "").strip()
+    if not actor_user_id:
+        raise DocumentRetrievalGatewayError("authorization_context_invalid")
+    row = fetch_one(
+        conn,
+        "SELECT user_id, role, is_active FROM users WHERE user_id=%s",
+        (actor_user_id,),
+    )
+    if not row or row.get("is_active") is not True:
+        raise DocumentRetrievalGatewayError("actor_not_authenticated")
+    is_admin = str(row.get("role") or "").strip().lower() == "admin"
+    if kind == "admin_diagnostic" and not is_admin:
+        raise DocumentRetrievalGatewayError("admin_diagnostic_forbidden")
+    session_id = str(context.session_id or "").strip()
+    if session_id:
+        if kind != "user_chat":
+            raise DocumentRetrievalGatewayError("unexpected_session_identity")
+        session = fetch_one(
+            conn,
+            "SELECT user_id FROM chat_sessions WHERE session_id=%s",
+            (session_id,),
+        )
+        if not session or str(session.get("user_id") or "").strip() != actor_user_id:
+            raise DocumentRetrievalGatewayError("persisted_session_actor_mismatch")
+    return actor_user_id, is_admin
+
+
+def _persisted_session_source_runs(conn: Any, session_id: str) -> set[str]:
+    if not session_id:
+        return set()
+    row = fetch_one(
+        conn,
+        "SELECT document_context_json FROM chat_sessions WHERE session_id=%s",
+        (session_id,),
+    )
+    payload = _json_dict((row or {}).get("document_context_json"))
+    runs: list[str] = []
+    source_run_id = payload.get("source_run_id")
+    if isinstance(source_run_id, str) and source_run_id.strip():
+        runs.append(source_run_id.strip())
+    # Pre-projection document sessions stored the source workbench identity as
+    # ``run_id``.  It is trusted only because this payload was reloaded from the
+    # persisted session after actor/session ownership was checked above.
+    legacy_run_id = payload.get("run_id")
+    if isinstance(legacy_run_id, str) and legacy_run_id.strip():
+        runs.append(legacy_run_id.strip())
+    documents = payload.get("documents")
+    for document in documents if isinstance(documents, list) else []:
+        if not isinstance(document, dict):
+            continue
+        value = document.get("source_run_id")
+        if isinstance(value, str) and value.strip():
+            runs.append(value.strip())
+        legacy_value = document.get("run_id")
+        if isinstance(legacy_value, str) and legacy_value.strip():
+            runs.append(legacy_value.strip())
+    return set(runs)
+
+
+def _document_source_associated_doc_ids(
+    conn: Any,
+    requested_run_ids: set[str],
+) -> dict[str, set[str]]:
+    """Resolve durable KB owners for legacy source runs.
+
+    A persisted chat-session membership is sufficient only for temporary
+    source runs which have no KB owner.  Once a run is associated with a
+    library document, current library ACL must also authorize that document;
+    otherwise an old session could repair/read an index after access was
+    revoked.
+    """
+    if not requested_run_ids:
+        return {}
+    associated: dict[str, set[str]] = {
+        run_id: set() for run_id in requested_run_ids
+    }
+    parse_rows = fetch_all(
+        conn,
+        """SELECT distillation_run_id,source_document_id
+             FROM document_parse_runs
+            WHERE distillation_run_id=ANY(%s)
+              AND NULLIF(BTRIM(source_document_id),'') IS NOT NULL""",
+        (sorted(requested_run_ids),),
+    )
+    for row in parse_rows:
+        run_id = str(row.get("distillation_run_id") or "").strip()
+        doc_id = str(row.get("source_document_id") or "").strip()
+        if run_id in associated and doc_id:
+            associated[run_id].add(doc_id)
+
+    # Distilled source runs may be authorized through their projected,
+    # currently readable KB document.  Keep this mapping independent from the
+    # mutable lifecycle status; unreadable/superseded projections are removed
+    # by the current readable-doc intersection below.
+    from app.services.document_distillation_lifecycle_service import projected_kb_doc_id
+
+    version_rows = fetch_all(
+        conn,
+        """SELECT version_id,run_id
+             FROM distilled_document_versions
+            WHERE run_id=ANY(%s)""",
+        (sorted(requested_run_ids),),
+    )
+    for row in version_rows:
+        run_id = str(row.get("run_id") or "").strip()
+        version_id = str(row.get("version_id") or "").strip()
+        if run_id in associated and version_id:
+            associated[run_id].add(projected_kb_doc_id(version_id))
+    return associated
+
+
+def _resolve_document_source_scopes(
+    conn: Any,
+    context: AuthorizationContext,
+    *,
+    requested_run_ids: set[str],
+    readable_doc_ids: set[str],
+    effective_doc_ids: set[str],
+    is_admin: bool,
+) -> tuple[tuple[DocumentSourceRunScope, ...], tuple[str, ...]]:
+    if not requested_run_ids:
+        return (), ()
+    allowed: set[str] = set()
+    associated_doc_ids = _document_source_associated_doc_ids(
+        conn, requested_run_ids
+    )
+    if context.kind == "user_chat" and context.session_id:
+        persisted_members = (
+            requested_run_ids
+            & _persisted_session_source_runs(conn, str(context.session_id))
+        )
+        for run_id in persisted_members:
+            owners = associated_doc_ids.get(run_id) or set()
+            # A run with a durable library owner inherits current library ACL.
+            # Only a truly temporary/unmapped source may rely on frozen-session
+            # membership alone.
+            if not owners or owners & readable_doc_ids:
+                allowed.add(run_id)
+
+    # Default-agent source runs are owned by the current approved-derived
+    # version. The projected KB document must already be inside the frozen,
+    # readable run scope before its source run can be consumed.
+    if effective_doc_ids and not (
+        context.kind == "user_chat" and context.session_id
+    ):
+        allowed.update(
+            run_id
+            for run_id, owners in associated_doc_ids.items()
+            if owners & effective_doc_ids
+        )
+
+    # The targeted-scope preview is admin-only at its API boundary. The
+    # gateway re-resolves that role from PostgreSQL and accepts only successful
+    # persisted parse runs; a caller-provided admin boolean is never trusted.
+    if is_admin and (
+        context.kind == "admin_diagnostic"
+        or (context.kind == "user_chat" and not context.session_id)
+    ):
+        rows = fetch_all(
+            conn,
+            """SELECT DISTINCT distillation_run_id
+                 FROM document_parse_runs
+                WHERE distillation_run_id=ANY(%s)
+                  AND parse_status='success'
+                  AND NULLIF(BTRIM(document_ir_hash),'') IS NOT NULL""",
+            (sorted(requested_run_ids),),
+        )
+        allowed.update(
+            str(row.get("distillation_run_id") or "").strip()
+            for row in rows
+        )
+    exact = tuple(
+        DocumentSourceRunScope(run_id)
+        for run_id in sorted(requested_run_ids & allowed)
+    )
+    denied = tuple(sorted(requested_run_ids - allowed))
+    return exact, denied
+
+
+def _folder_doc_ids(conn: Any, folder_ids: tuple[str, ...]) -> list[str]:
+    clean = _clean_ids(folder_ids)
+    if not clean:
+        return []
+    rows = fetch_all(
+        conn,
+        """SELECT DISTINCT d.doc_id
+             FROM kb_documents d
+             JOIN files f ON f.file_id=d.source_file_id
+            WHERE f.folder_id=ANY(%s)""",
+        (clean,),
+    )
+    return _clean_ids(row.get("doc_id") for row in rows)
+
+
+def _nested_kb_scope(payload: dict[str, Any]) -> dict[str, Any]:
+    direct = payload.get("kb_scope")
+    if isinstance(direct, dict):
+        return direct
+    run_context = payload.get("skill_run_context")
+    if isinstance(run_context, dict) and isinstance(run_context.get("kb_scope"), dict):
+        return run_context["kb_scope"]
+    return {}
+
+
+def _strict_persisted_doc_ids(value: Any, *, error: str) -> set[str]:
+    if not isinstance(value, list):
+        raise DocumentRetrievalGatewayError(error)
+    output: list[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            raise DocumentRetrievalGatewayError(error)
+        doc_id = item.strip()
+        if not doc_id or len(doc_id) > 256 or any(ord(char) < 32 for char in doc_id):
+            raise DocumentRetrievalGatewayError(error)
+        output.append(doc_id)
+    if len(output) != len(set(output)):
+        raise DocumentRetrievalGatewayError(error)
+    return set(output)
+
+
+def _resolve_run_constraints(
+    conn: Any,
+    context: AuthorizationContext,
+    *,
+    actor_user_id: str,
+    is_admin: bool,
+) -> tuple[set[str] | None, str | None]:
+    """Return (pinned doc ids, DB-authoritative skill version id)."""
+    run_id = str(context.persisted_run_id or "").strip()
+    if context.kind not in {"skill_run", "review_run"}:
+        if run_id:
+            raise DocumentRetrievalGatewayError("unexpected_persisted_run")
+        return None, None
+    if not run_id:
+        raise DocumentRetrievalGatewayError("persisted_run_required")
+
+    if context.kind == "skill_run":
+        raw = fetch_one(
+            conn,
+            "SELECT to_jsonb(gr) AS run_state FROM general_runs gr WHERE gr.run_id=%s",
+            (run_id,),
+        )
+        run = (raw or {}).get("run_state") if isinstance((raw or {}).get("run_state"), dict) else (raw or {})
+        if not run:
+            raise DocumentRetrievalGatewayError("persisted_run_not_found")
+        if str(run.get("user_id") or "").strip() != actor_user_id and not is_admin:
+            raise DocumentRetrievalGatewayError("persisted_run_actor_mismatch")
+        db_skill_version_id = str(run.get("skill_version_id") or "").strip() or None
+        skill_id = str(run.get("skill_id") or "").strip()
+        if not db_skill_version_id or not skill_id:
+            raise DocumentRetrievalGatewayError("skill_version_identity_unavailable")
+        if context.skill_version_id and str(context.skill_version_id) != str(db_skill_version_id or ""):
+            raise DocumentRetrievalGatewayError("skill_version_identity_mismatch")
+        version = fetch_one(
+            conn,
+            """SELECT skill_version_id,skill_id,is_published
+                 FROM skill_versions WHERE skill_version_id=%s""",
+            (db_skill_version_id,),
+        )
+        if (
+            not version
+            or str(version.get("skill_id") or "").strip() != skill_id
+            or int(version.get("is_published") or 0) != 1
+        ):
+            raise DocumentRetrievalGatewayError("published_skill_version_required")
+        payload = {
+            **_json_dict(run.get("inputs_json")),
+            **_json_dict(run.get("options_json")),
+        }
+        frozen_scope = _nested_kb_scope(payload)
+        if not frozen_scope or "doc_ids" not in frozen_scope:
+            raise DocumentRetrievalGatewayError("run_scope_unavailable")
+        pinned = _strict_persisted_doc_ids(
+            frozen_scope.get("doc_ids"),
+            error="run_scope_malformed",
+        )
+        readable_bound = set(
+            resolve_readable_doc_ids_for_skill(
+                conn,
+                user_id=actor_user_id,
+                is_admin=is_admin,
+                skill_id=skill_id,
+            )
+        ) if skill_id else set()
+        return pinned & readable_bound, db_skill_version_id
+
+    raw = fetch_one(
+        conn,
+        "SELECT to_jsonb(rr) AS run_state FROM review_runs rr WHERE rr.run_id=%s",
+        (run_id,),
+    )
+    run = (raw or {}).get("run_state") if isinstance((raw or {}).get("run_state"), dict) else (raw or {})
+    if not run:
+        raise DocumentRetrievalGatewayError("persisted_run_not_found")
+    owner = str(run.get("owner_user_id") or "").strip()
+    if not owner:
+        raise DocumentRetrievalGatewayError("persisted_run_actor_unavailable")
+    if owner != actor_user_id and not is_admin:
+        raise DocumentRetrievalGatewayError("persisted_run_actor_mismatch")
+    payload = _json_dict(run.get("runtime_options_json"))
+    frozen_scope = _nested_kb_scope(payload)
+    current_ids: set[str] | None = None
+    if frozen_scope:
+        if "doc_ids" not in frozen_scope:
+            raise DocumentRetrievalGatewayError("run_scope_malformed")
+        current_ids = _strict_persisted_doc_ids(
+            frozen_scope.get("doc_ids"),
+            error="run_scope_malformed",
+        )
+    legacy_ids: set[str] | None = None
+    if "_accessible_kb_doc_ids" in payload:
+        legacy_ids = _strict_persisted_doc_ids(
+            payload.get("_accessible_kb_doc_ids"),
+            error="legacy_run_scope_malformed",
+        )
+    if current_ids is not None and legacy_ids is not None and current_ids != legacy_ids:
+        raise DocumentRetrievalGatewayError("persisted_run_scope_conflict")
+    if current_ids is None and legacy_ids is None:
+        raise DocumentRetrievalGatewayError("run_scope_unavailable")
+    pinned = current_ids if current_ids is not None else legacy_ids
+    assert pinned is not None
+    # Review runs may use multiple frozen skill snapshots. Their already-frozen
+    # KB scope is authoritative; do not re-expand it from today's bindings or
+    # trust an unverified caller field as a version identity.
+    return pinned, None
+
+
+def resolve_retrieval_scope(
+    conn: Any,
+    authorization_context: AuthorizationContext,
+    requested_scope: RequestedScope,
+) -> ResolvedRetrievalScope:
+    """Resolve ACL and exact evidence identities exactly once for one request."""
+    actor_user_id, is_admin = _authenticated_actor(conn, authorization_context)
+    readable = set(
+        _clean_ids(
+            resolve_readable_doc_ids(
+                conn,
+                user_id=actor_user_id,
+                is_admin=is_admin,
+            )
+        )
+    )
+    explicit_requested = set(_clean_ids(requested_scope.requested_doc_ids))
+    strict_requested = set(explicit_requested)
+    strict_requested.update(_folder_doc_ids(conn, requested_scope.folder_ids))
+    requested_ids = set(strict_requested)
+    if requested_scope.all_readable:
+        requested_ids.update(readable)
+    run_pins, db_skill_version_id = _resolve_run_constraints(
+        conn,
+        authorization_context,
+        actor_user_id=actor_user_id,
+        is_admin=is_admin,
+    )
+    effective = requested_ids & readable
+    if run_pins is not None:
+        effective &= run_pins
+    strict_requested &= effective
+    # Folder expansion may discover unreadable documents. Never echo those
+    # identities; only report denied IDs the caller explicitly supplied.
+    denied = tuple(sorted(explicit_requested - effective))
+    requested_source_run_ids = _strict_persisted_doc_ids(
+        list(requested_scope.document_source_run_ids),
+        error="document_source_scope_malformed",
+    )
+    document_source_scopes, denied_source_run_ids = _resolve_document_source_scopes(
+        conn,
+        authorization_context,
+        requested_run_ids=requested_source_run_ids,
+        readable_doc_ids=readable,
+        effective_doc_ids=effective,
+        is_admin=is_admin,
+    )
+
+    try:
+        if requested_scope.all_readable:
+            # Explicit document/folder selections retain the strict v3
+            # contract. The implicit all-readable remainder is best-effort:
+            # historical/unclassified rows are not frozen into the request,
+            # while every retained row still carries one complete typed v3
+            # identity. Run pins have already constrained both sets above.
+            candidate_scope = resolve_document_version_scope(
+                conn,
+                sorted(effective),
+                require_projection=False,
+            )
+            _assert_explicit_v3_complete(candidate_scope, strict_requested)
+            version_scope = _v3_only_version_scope(candidate_scope)
+        else:
+            version_scope = resolve_document_version_scope(
+                conn,
+                sorted(effective),
+                require_projection=True,
+            )
+    except DocumentScopeError as exc:
+        raise DocumentRetrievalGatewayError(str(exc)) from exc
+    display_metadata = _resolve_authoritative_display_metadata(conn, version_scope)
+    scope_payload = {
+        "contract_version": RETRIEVAL_CONTRACT_VERSION,
+        "authorization_kind": authorization_context.kind,
+        "actor_user_id": actor_user_id,
+        "persisted_run_id": authorization_context.persisted_run_id,
+        "skill_version_id": db_skill_version_id,
+        "deployment_id": authorization_context.deployment_id,
+        "generation": authorization_context.generation,
+        "owner_token_hash": (
+            _stable_hash(str(authorization_context.owner_token))
+            if authorization_context.owner_token
+            else None
+        ),
+        "session_id": str(authorization_context.session_id or "") or None,
+        "canonical": [asdict(item) for item in version_scope.canonical_scopes],
+        "approved_derived": [asdict(item) for item in version_scope.approved_derived_scopes],
+        "seed": [asdict(item) for item in version_scope.seed_scopes],
+        "document_source": [asdict(item) for item in document_source_scopes],
+        "denied_requested_ids": denied,
+        "denied_source_run_ids": denied_source_run_ids,
+    }
+    return ResolvedRetrievalScope(
+        authorization_scope_hash=_stable_hash(scope_payload),
+        authorization_kind=str(authorization_context.kind),
+        actor_user_id=actor_user_id,
+        canonical_scopes=version_scope.canonical_scopes,
+        approved_derived_scopes=version_scope.approved_derived_scopes,
+        seed_scopes=version_scope.seed_scopes,
+        document_source_scopes=document_source_scopes,
+        denied_requested_ids=denied,
+        denied_source_run_ids=denied_source_run_ids,
+        persisted_run_id=str(authorization_context.persisted_run_id or "") or None,
+        skill_version_id=db_skill_version_id,
+        deployment_id=str(authorization_context.deployment_id or "") or None,
+        generation=(
+            int(authorization_context.generation)
+            if authorization_context.generation is not None
+            else None
+        ),
+        _version_scope=version_scope,
+        _display_metadata=display_metadata,
+        _seal=_RESOLVED_SCOPE_SEAL,
+    )
+
+
+def authorize_document_source_index_runs(
+    conn: Any,
+    *,
+    authorization_context: AuthorizationContext,
+    requested_scope: RequestedScope,
+) -> tuple[str, ...]:
+    """Authorize every requested legacy index mutation before artifact access.
+
+    This is deliberately an all-or-nothing side-effect gate.  It delegates all
+    actor, persisted session/run, current readable/binding, and source-owner
+    resolution to the same gateway contract used by retrieval.  Callers may
+    invoke legacy ``ensure_*`` only with the returned run IDs.
+    """
+    requested_run_ids = tuple(_clean_ids(requested_scope.document_source_run_ids))
+    _strict_persisted_doc_ids(
+        list(requested_run_ids),
+        error="document_source_scope_malformed",
+    )
+    if not requested_run_ids:
+        return ()
+    resolved = resolve_retrieval_scope(
+        conn,
+        authorization_context,
+        requested_scope,
+    )
+    authorized = {item.run_id for item in resolved.document_source_scopes}
+    if set(requested_run_ids) != authorized:
+        raise DocumentRetrievalGatewayError(
+            "document_source_index_authorization_required"
+        )
+    return tuple(run_id for run_id in requested_run_ids if run_id in authorized)
+
+
+def _scope_for_hit(hit: dict[str, Any], scope: ResolvedRetrievalScope) -> ExactEvidenceScope:
+    doc_id = str(hit.get("doc_id") or "").strip()
+    parse_run_id = str(hit.get("parse_run_id") or hit.get("run_id") or "").strip()
+    projection_id = str(hit.get("projection_id") or "").strip()
+    tier = str(hit.get("retrieval_tier") or "").strip().lower().replace("-", "_")
+    matches: list[ExactEvidenceScope] = []
+    for item in scope.canonical_scopes:
+        if (
+            doc_id == item.doc_id
+            and parse_run_id == item.active_parse_run_id
+            and projection_id == item.active_projection_id
+            and tier in {"canonical", "canonical_document"}
+        ):
+            matches.append(item)
+    for item in (*scope.approved_derived_scopes, *scope.seed_scopes):
+        expected_tier = item.retrieval_tier
+        if tier == "approved_knowledge":
+            tier = "approved_derived"
+        if (
+            doc_id == item.doc_id
+            and not parse_run_id
+            and not projection_id
+            and tier == expected_tier
+            and str(hit.get("lifecycle_identity") or "") == item.lifecycle_identity
+            and str(hit.get("lifecycle_hash") or "") == item.lifecycle_hash
+        ):
+            matches.append(item)
+    if len(matches) != 1:
+        if projection_id and tier in {"approved_derived", "approved_knowledge", "seed"}:
+            raise DocumentRetrievalGatewayError("unexpected_projection_for_noncanonical")
+        if tier in {"approved_derived", "approved_knowledge", "seed"}:
+            raise DocumentRetrievalGatewayError("lifecycle_identity_mismatch")
+        if not tier and not projection_id:
+            raise DocumentRetrievalGatewayError("unclassified_evidence_tier")
+        raise DocumentRetrievalGatewayError("tier_scope_mismatch")
+    return matches[0]
+
+
+def _trusted_structural_ref(hit: dict[str, Any]) -> dict[str, Any]:
+    """Bind only projection-owned table row identity to an immutable child."""
+
+    raw = hit.get("source_ref")
+    if not isinstance(raw, dict):
+        return {}
+    unit_kind = str(raw.get("unit_kind") or "").strip()
+    if unit_kind != "table_row":
+        return {}
+    table_id = str(raw.get("table_id") or "").strip()
+    row_id = str(raw.get("row_id") or "").strip()
+    cell_ids = [
+        str(value).strip()
+        for value in raw.get("cell_ids") or []
+        if str(value or "").strip()
+    ][:128]
+    paragraph_id = str(hit.get("paragraph_id") or "")
+    expected_prefix = f"table:{table_id}:row:{row_id}:"
+    if (
+        not table_id
+        or not row_id
+        or not cell_ids
+        or not paragraph_id.startswith(expected_prefix)
+        or raw.get("page_no") != hit.get("page_no")
+    ):
+        return {}
+    return {
+        "unit_kind": unit_kind,
+        "table_id": table_id,
+        "row_id": row_id,
+        "cell_ids": cell_ids,
+        "row_index": raw.get("row_index"),
+        "page_no": raw.get("page_no"),
+    }
+
+
+def _validated_candidates(
+    hits: list[dict[str, Any]],
+    scope: ResolvedRetrievalScope,
+    *,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    seen_child_ids: set[str] = set()
+    for hit in hits:
+        exact_scope = _scope_for_hit(hit, scope)
+        child_id = str(hit.get("chunk_id") or hit.get("source_chunk_id") or "").strip()
+        evidence_text = str(hit.get("evidence_text") or hit.get("text") or "")
+        if not child_id or not evidence_text or child_id in seen_child_ids:
+            continue
+        seen_child_ids.add(child_id)
+        exact_scope_dict = asdict(exact_scope)
+        structural_ref = _trusted_structural_ref(hit)
+        candidates.append(
+            {
+                **hit,
+                # Index/projection titles are denormalized retrieval data and
+                # may predate a library rename. Presentation always comes from
+                # the DB snapshot frozen with this exact evidence scope.
+                "doc_title": scope.authoritative_doc_title(exact_scope.doc_id),
+                "chunk_id": child_id,
+                "child_id": child_id,
+                "text": evidence_text,
+                "evidence_text": evidence_text,
+                "retrieval_score": float(hit.get("retrieval_score") or hit.get("score") or 0.0),
+                "retrieval_tier": exact_scope.retrieval_tier,
+                "section_path_json": _normalized_section_path(
+                    hit.get("section_path_json")
+                ),
+                **({"structural_ref": structural_ref} if structural_ref else {}),
+                "source_type": (
+                    structural_ref.get("unit_kind")
+                    or hit.get("source_type")
+                    or "paragraph"
+                ),
+                "child_identity": {
+                    "child_id": child_id,
+                    "semantic_parent_id": str(hit.get("semantic_parent_id") or "") or None,
+                    "child_order_in_parent": hit.get("child_order_in_parent"),
+                },
+                "source_identity": {
+                    "doc_id": exact_scope.doc_id,
+                    "source_unit_id": str(hit.get("source_unit_id") or "") or None,
+                    "page_no": hit.get("page_no"),
+                    "paragraph_id": hit.get("paragraph_id"),
+                    "evidence_text_hash": hit.get("evidence_text_hash"),
+                    "section_path_json": _normalized_section_path(
+                        hit.get("section_path_json")
+                    ),
+                    **({"structural_ref": structural_ref} if structural_ref else {}),
+                    "exact_evidence_scope": exact_scope_dict,
+                },
+                "exact_evidence_scope": exact_scope_dict,
+            }
+        )
+    candidates.sort(
+        key=lambda item: (
+            0 if item.get("exact_clause_anchor") else 1,
+            -float(item.get("retrieval_score") or 0.0),
+            str(item.get("child_id") or ""),
+        )
+    )
+    return candidates[: max(0, int(limit))] if limit is not None else candidates
+
+
+def _validated_document_source_candidates(
+    hits: list[dict[str, Any]],
+    scope: ResolvedRetrievalScope,
+) -> list[dict[str, Any]]:
+    allowed_runs = {item.run_id for item in scope.document_source_scopes}
+    candidates: list[dict[str, Any]] = []
+    seen_child_ids: set[str] = set()
+    for hit in hits:
+        run_id = str(hit.get("run_id") or "").strip()
+        if run_id not in allowed_runs:
+            raise DocumentRetrievalGatewayError("document_source_scope_mismatch")
+        child_id = str(hit.get("chunk_id") or hit.get("source_chunk_id") or "").strip()
+        evidence_text = str(hit.get("evidence_text") or hit.get("text") or "")
+        if not child_id or not evidence_text or child_id in seen_child_ids:
+            continue
+        seen_child_ids.add(child_id)
+        exact_scope = asdict(DocumentSourceRunScope(run_id))
+        candidates.append(
+            {
+                **hit,
+                "chunk_id": child_id,
+                "child_id": child_id,
+                "text": evidence_text,
+                "evidence_text": evidence_text,
+                "retrieval_score": float(
+                    hit.get("retrieval_score") or hit.get("score") or 0.0
+                ),
+                "retrieval_tier": "document_source",
+                "child_identity": {
+                    "child_id": child_id,
+                    "semantic_parent_id": None,
+                    "child_order_in_parent": None,
+                },
+                "source_identity": {
+                    "run_id": run_id,
+                    "file_id": str(hit.get("file_id") or "") or None,
+                    "block_id": str(hit.get("block_id") or "") or None,
+                    "page_no": hit.get("page_no"),
+                    "paragraph_id": hit.get("paragraph_id"),
+                    "raw_text_hash": hit.get("raw_text_hash"),
+                    "exact_evidence_scope": exact_scope,
+                },
+                "exact_evidence_scope": exact_scope,
+            }
+        )
+    return candidates
+
+
+def _token_count(text: Any) -> int:
+    return len(unicode_tokenizer_v1(str(text or "")))
+
+
+def _expand_parent_contexts(
+    conn: Any,
+    candidates: list[dict[str, Any]],
+    scope: ResolvedRetrievalScope,
+    *,
+    context_token_budget: int,
+    deadline_monotonic: float | None = None,
+    max_expanded_parents: int = 4,
+) -> tuple[list[dict[str, Any]], bool, list[str]]:
+    budget = max(0, int(context_token_budget))
+    parent_ids = _clean_ids(item.get("semantic_parent_id") for item in candidates)
+    if not parent_ids or budget <= 0 or not scope.canonical_scopes:
+        omitted = parent_ids if parent_ids and budget <= 0 else []
+        return [], bool(omitted), omitted
+    parent_limit = max(0, int(max_expanded_parents))
+    omitted_parent_ids = parent_ids[parent_limit:]
+    parent_ids = parent_ids[:parent_limit]
+    triples = [
+        (item.doc_id, item.active_parse_run_id, item.active_projection_id)
+        for item in scope.canonical_scopes
+    ]
+    rows = fetch_all(
+        conn,
+        """SELECT kb_chunk_id,doc_id,parse_run_id,projection_id,semantic_parent_id,
+                  child_order_in_parent,COALESCE(evidence_text,chunk_text) AS evidence_text
+             FROM kb_chunks
+            WHERE semantic_parent_id=ANY(%s)
+              AND (doc_id,parse_run_id,projection_id) IN
+                  (SELECT * FROM unnest(%s::text[],%s::text[],%s::text[]))
+            ORDER BY semantic_parent_id,child_order_in_parent,kb_chunk_id""",
+        (
+            parent_ids,
+            [item[0] for item in triples],
+            [item[1] for item in triples],
+            [item[2] for item in triples],
+        ),
+    )
+    by_parent: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_parent.setdefault(str(row.get("semantic_parent_id") or ""), []).append(row)
+    hit_by_parent: dict[str, list[str]] = {}
+    for candidate in candidates:
+        parent_id = str(candidate.get("semantic_parent_id") or "")
+        if parent_id:
+            hit_by_parent.setdefault(parent_id, []).append(str(candidate["chunk_id"]))
+
+    result: list[dict[str, Any]] = []
+    truncated_any = False
+    consumed = 0
+    for parent_index, parent_id in enumerate(parent_ids):
+        if deadline_monotonic is not None and time.monotonic() >= deadline_monotonic:
+            omitted_parent_ids.extend(parent_ids[parent_index:])
+            truncated_any = True
+            break
+        siblings = by_parent.get(parent_id) or []
+        if not siblings:
+            continue
+        remaining = max(0, budget - consumed)
+        token_costs = [_token_count(item.get("evidence_text")) for item in siblings]
+        included_indexes: set[int] = set()
+        if sum(token_costs) <= remaining:
+            included_indexes.update(range(len(siblings)))
+        else:
+            # Parent overflow returns a deterministic structural window around
+            # the hit child, never an unrelated prefix of the parent.
+            hit_ids = set(hit_by_parent.get(parent_id, []))
+            hit_indexes = [
+                index
+                for index, item in enumerate(siblings)
+                if str(item.get("kb_chunk_id") or "") in hit_ids
+            ]
+            center = hit_indexes[0] if hit_indexes else 0
+            order = sorted(range(len(siblings)), key=lambda index: (abs(index - center), index))
+            for index in order:
+                cost = token_costs[index]
+                if cost <= remaining:
+                    included_indexes.add(index)
+                    remaining -= cost
+        included = [item for index, item in enumerate(siblings) if index in included_indexes]
+        consumed += sum(token_costs[index] for index in included_indexes)
+        omitted_ids = [
+            str(item.get("kb_chunk_id") or "")
+            for index, item in enumerate(siblings)
+            if index not in included_indexes
+        ]
+        context_truncated = bool(omitted_ids)
+        truncated_any = truncated_any or context_truncated
+        result.append(
+            {
+                "semantic_parent_id": parent_id,
+                "context_text": "\n".join(str(item.get("evidence_text") or "") for item in included),
+                "included_child_ids": [str(item.get("kb_chunk_id") or "") for item in included],
+                "omitted_child_ids": omitted_ids,
+                "hit_child_ids": hit_by_parent.get(parent_id, []),
+                "context_truncated": context_truncated,
+                "context_is_evidence": False,
+            }
+        )
+        if consumed >= budget:
+            # Parent contexts not yet visited are omitted by the same global
+            # budget and must be reflected in the receipt limitation.
+            truncated_any = truncated_any or parent_index < len(parent_ids) - 1
+            omitted_parent_ids.extend(parent_ids[parent_index + 1 :])
+            break
+    omitted_parent_ids = list(dict.fromkeys(omitted_parent_ids))
+    return result, truncated_any or bool(omitted_parent_ids), omitted_parent_ids
+
+
+def _empty_bundle(
+    *,
+    scope: ResolvedRetrievalScope | None,
+    limitation: str,
+    started: float,
+) -> RetrievedContextBundle:
+    trace = {
+        "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
+        "authorization_scope_hash": scope.authorization_scope_hash if scope else None,
+        "candidate_count": 0,
+        "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
+    }
+    receipt = {
+        "contract_version": RETRIEVAL_RECEIPT_VERSION,
+        "authorization_scope_hash": trace["authorization_scope_hash"],
+        "candidate_ids": [],
+        "complete": False,
+        "limitation": limitation,
+    }
+    receipt["receipt_hash"] = _stable_hash(receipt)
+    return RetrievedContextBundle((), (), scope, trace, receipt, (limitation,))
+
+
+def _deadline_bundle(
+    *,
+    scope: ResolvedRetrievalScope | None,
+    started: float,
+    effective_deadline: float,
+    stage: str,
+) -> RetrievedContextBundle:
+    limitation = "retrieval_deadline_exceeded"
+    trace = {
+        "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
+        "authorization_scope_hash": scope.authorization_scope_hash if scope else None,
+        "candidate_count": 0,
+        "parent_context_count": 0,
+        "deadline_ms": max(0, int((effective_deadline - started) * 1000)),
+        "deadline_exceeded": True,
+        "deadline_stage": str(stage or "unknown"),
+        "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
+    }
+    receipt = {
+        "contract_version": RETRIEVAL_RECEIPT_VERSION,
+        "authorization_scope_hash": trace["authorization_scope_hash"],
+        "candidate_ids": [],
+        "complete": False,
+        "deadline_exceeded": True,
+        "deadline_stage": trace["deadline_stage"],
+        "limitations": [limitation],
+    }
+    receipt["receipt_hash"] = _stable_hash(receipt)
+    return RetrievedContextBundle((), (), scope, trace, receipt, (limitation,))
+
+
+def search(
+    conn: Any,
+    *,
+    query: str,
+    authorization_context: AuthorizationContext,
+    requested_scope: RequestedScope,
+    intent: str = "semantic",
+    candidate_budget: int = 36,
+    context_token_budget: int = 3200,
+    deadline_monotonic: float | None = None,
+    query_vector: list[float] | None = None,
+    query_embedding_status: str | None = None,
+    semantic_enabled: bool = True,
+) -> RetrievedContextBundle:
+    """Retrieve evidence children and optional parent context under one scope."""
+    started = time.monotonic()
+    default_deadline = started + MAX_RETRIEVAL_DEADLINE_SECONDS
+    if deadline_monotonic is None:
+        effective_deadline = default_deadline
+    else:
+        try:
+            requested_deadline = float(deadline_monotonic)
+        except (TypeError, ValueError):
+            requested_deadline = started
+        if math.isfinite(requested_deadline):
+            effective_deadline = min(requested_deadline, default_deadline)
+        else:
+            # Positive infinity means "no caller cap" and is still clamped to
+            # 3.5s. NaN / negative infinity are invalid and fail closed now.
+            effective_deadline = (
+                default_deadline if requested_deadline > 0 else started
+            )
+    deadline_budget = _DeadlineBudget(effective_deadline)
+    guarded_conn = _deadline_connection(conn, deadline_budget)
+    normalized_intent = str(intent or "unknown").strip().lower()
+    if normalized_intent not in _INTENTS:
+        normalized_intent = "unknown"
+    try:
+        with deadline_budget.in_stage("scope_acl_sql"):
+            scope = resolve_retrieval_scope(
+                guarded_conn, authorization_context, requested_scope
+            )
+            deadline_budget.resolved_scope = scope
+    except _RetrievalDeadlineExceeded as exc:
+        return _deadline_bundle(
+            scope=deadline_budget.resolved_scope,
+            started=started,
+            effective_deadline=effective_deadline,
+            stage=exc.stage,
+        )
+    if scope.is_empty():
+        return _empty_bundle(scope=scope, limitation="no_readable_scope", started=started)
+
+    candidate_limit = max(1, min(int(candidate_budget), MAX_CANDIDATE_BUDGET))
+    context_budget = max(
+        0,
+        min(int(context_token_budget), MAX_CONTEXT_TOKEN_BUDGET),
+    )
+    canonical_doc_ids = [item.doc_id for item in scope.canonical_scopes]
+    lifecycle_doc_ids = [
+        item.doc_id for item in (*scope.approved_derived_scopes, *scope.seed_scopes)
+    ]
+    document_source_run_ids = [item.run_id for item in scope.document_source_scopes]
+    limitations: list[str] = []
+    hits: list[dict[str, Any]] = []
+    source_hits: list[dict[str, Any]] = []
+    provider_meta: dict[str, Any] = {"provider": "none"}
+
+    try:
+        with deadline_budget.in_stage("exact_clause_anchor_sql"):
+            clause_anchor_hits, clause_references = _explicit_clause_anchor_hits(
+                guarded_conn,
+                query=query,
+                scope=scope,
+                limit=candidate_limit,
+            )
+        provider_start_floor = (
+            MIN_LEXICAL_PROVIDER_START_BUDGET_SECONDS
+            if not semantic_enabled and query_embedding_status is not None
+            else MIN_PROVIDER_START_BUDGET_SECONDS
+        )
+        if (
+            canonical_doc_ids
+            or lifecycle_doc_ids
+            or document_source_run_ids
+        ) and (
+            effective_deadline - time.monotonic()
+            < provider_start_floor
+        ):
+            raise _RetrievalDeadlineExceeded("provider_retrieval")
+        with deadline_budget.in_stage("provider_retrieval"):
+            if canonical_doc_ids or lifecycle_doc_ids or document_source_run_ids:
+                from app.core.config import get_settings
+                from app.retrieval.pg_qdrant_stack import (
+                    search_document_source_hybrid,
+                    search_kb_hybrid,
+                    search_kb_linearrag_with_meta,
+                )
+
+                settings = get_settings()
+                authoritative_query_embedding = query_embedding_status is not None
+                # LinearRAG activation owns a separate embedding call. Interactive
+                # dual-layer retrieval supplies one already-attempted query embedding,
+                # so it must stay on the hybrid provider to preserve one-embedding and
+                # one-deadline semantics. Lexical-only supplemental passes also never
+                # enter semantic graph activation.
+                use_linearrag = (
+                    bool(getattr(settings, "feature_linearrag", False))
+                    and not authoritative_query_embedding
+                    and bool(semantic_enabled)
+                )
+                hybrid_embedding_kwargs = {
+                    "query_vector": query_vector,
+                    "query_vector_is_authoritative": authoritative_query_embedding,
+                    "query_embedding_status": query_embedding_status,
+                    "semantic_enabled": bool(semantic_enabled),
+                }
+                if use_linearrag and (canonical_doc_ids or lifecycle_doc_ids):
+                    linearrag_meta: dict[str, Any] = {}
+                    if canonical_doc_ids:
+                        hits, linearrag_meta = search_kb_linearrag_with_meta(
+                            query=query,
+                            doc_ids=canonical_doc_ids,
+                            top_k=candidate_limit,
+                            domain="medical",
+                            mode="live",
+                            conn=guarded_conn,
+                            resolved_scope=scope.document_version_scope,
+                            deadline_monotonic=effective_deadline,
+                        )
+                        if bool(linearrag_meta.get("deadline_exceeded")):
+                            raise _RetrievalDeadlineExceeded("provider_retrieval")
+                    if lifecycle_doc_ids and not linearrag_meta.get("fallback_reason"):
+                        hits.extend(
+                            search_kb_hybrid(
+                                query=query,
+                                doc_ids=lifecycle_doc_ids,
+                                lifecycle_scopes=list(
+                                    scope.document_version_scope.lifecycle_scopes
+                                ),
+                                top_k=candidate_limit,
+                                conn=guarded_conn,
+                                deadline_monotonic=effective_deadline,
+                                **hybrid_embedding_kwargs,
+                            )
+                        )
+                    provider_meta = {
+                        "provider": (
+                            "linearrag+hybrid"
+                            if canonical_doc_ids and lifecycle_doc_ids
+                            else "linearrag"
+                            if canonical_doc_ids
+                            else "hybrid"
+                        ),
+                        **linearrag_meta,
+                    }
+                elif canonical_doc_ids or lifecycle_doc_ids:
+                    hits = search_kb_hybrid(
+                        query=query,
+                        doc_ids=canonical_doc_ids + lifecycle_doc_ids,
+                        doc_projection_triples=list(
+                            scope.document_version_scope.canonical_triples
+                        ),
+                        lifecycle_scopes=list(
+                            scope.document_version_scope.lifecycle_scopes
+                        ),
+                        top_k=candidate_limit,
+                        conn=guarded_conn,
+                        deadline_monotonic=effective_deadline,
+                        **hybrid_embedding_kwargs,
+                    )
+                    provider_meta = {"provider": "hybrid"}
+                if document_source_run_ids:
+                    source_hits, source_meta = search_document_source_hybrid(
+                        run_ids=document_source_run_ids,
+                        query=query,
+                        top_k=candidate_limit,
+                        conn=guarded_conn,
+                        query_vector=query_vector,
+                        query_vector_is_authoritative=authoritative_query_embedding,
+                        query_embedding_status=query_embedding_status,
+                        deadline_monotonic=effective_deadline,
+                        semantic_enabled=bool(semantic_enabled),
+                    )
+                    provider_meta = {
+                        **provider_meta,
+                        "provider": (
+                            f"{provider_meta.get('provider')}+document_source"
+                            if provider_meta.get("provider") not in {None, "none"}
+                            else "document_source"
+                        ),
+                        "document_source": dict(source_meta),
+                    }
+    except _RetrievalDeadlineExceeded as exc:
+        return _deadline_bundle(
+            scope=scope,
+            started=started,
+            effective_deadline=effective_deadline,
+            stage=exc.stage,
+        )
+
+    candidates = [
+        *_validated_candidates([*clause_anchor_hits, *hits], scope),
+        *_validated_document_source_candidates(source_hits, scope),
+    ]
+    candidates.sort(
+        key=lambda item: (
+            0 if item.get("exact_clause_anchor") else 1,
+            -float(item.get("retrieval_score") or 0.0),
+            str(item.get("child_id") or ""),
+        )
+    )
+    candidates = candidates[:candidate_limit]
+    try:
+        with deadline_budget.in_stage("parent_hydration_sql"):
+            parent_contexts, context_truncated, omitted_parent_ids = _expand_parent_contexts(
+                guarded_conn,
+                candidates,
+                scope,
+                context_token_budget=context_budget,
+                deadline_monotonic=effective_deadline,
+                max_expanded_parents=4,
+            )
+    except _RetrievalDeadlineExceeded as exc:
+        return _deadline_bundle(
+            scope=scope,
+            started=started,
+            effective_deadline=effective_deadline,
+            stage=exc.stage,
+        )
+    if context_truncated:
+        limitations.append("context_truncated")
+    deadline_exceeded = False
+
+    trace = {
+        "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
+        "authorization_scope_hash": scope.authorization_scope_hash,
+        "intent": normalized_intent,
+        "candidate_budget": candidate_limit,
+        "context_token_budget": context_budget,
+        "candidate_count": len(candidates),
+        "parent_context_count": len(parent_contexts),
+        "context_truncated": context_truncated,
+        "omitted_parent_ids": omitted_parent_ids,
+        "deadline_ms": int(MAX_RETRIEVAL_DEADLINE_SECONDS * 1000) if deadline_monotonic is None else max(
+            0, int((effective_deadline - started) * 1000)
+        ),
+        "deadline_exceeded": deadline_exceeded,
+        "provider": provider_meta,
+        "explicit_clause_references": list(clause_references),
+        "explicit_clause_anchor_count": len(clause_anchor_hits),
+        "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
+    }
+    receipt = {
+        "contract_version": RETRIEVAL_RECEIPT_VERSION,
+        "authorization_scope_hash": scope.authorization_scope_hash,
+        "query_hash": _stable_hash(str(query or "")),
+        "candidate_ids": [str(item["chunk_id"]) for item in candidates],
+        "candidate_scope_hashes": [
+            _stable_hash(item["exact_evidence_scope"]) for item in candidates
+        ],
+        # This is a replayable retrieval receipt, never a structural
+        # completeness claim.
+        "complete": False,
+        "context_truncated": context_truncated,
+        "omitted_parent_ids": omitted_parent_ids,
+        "deadline_exceeded": deadline_exceeded,
+        "limitations": list(dict.fromkeys(limitations)),
+    }
+    receipt["receipt_hash"] = _stable_hash(receipt)
+    return RetrievedContextBundle(
+        tuple(candidates),
+        tuple(parent_contexts),
+        scope,
+        trace,
+        receipt,
+        tuple(dict.fromkeys(limitations)),
+    )
+
+
+def fetch_evidence(
+    conn: Any,
+    *,
+    exact_chunk_ids: list[str],
+    exact_evidence_scope: ExactEvidenceScope,
+) -> list[dict[str, Any]]:
+    """Reload exact evidence text under one typed lifecycle identity."""
+    chunk_ids = _clean_ids(exact_chunk_ids)
+    if not chunk_ids:
+        return []
+    params: list[Any] = [chunk_ids, exact_evidence_scope.doc_id]
+    if isinstance(exact_evidence_scope, CanonicalDocumentScope):
+        predicate = "parse_run_id=%s AND projection_id=%s"
+        params.extend(
+            [
+                exact_evidence_scope.active_parse_run_id,
+                exact_evidence_scope.active_projection_id,
+            ]
+        )
+    elif isinstance(exact_evidence_scope, ApprovedDerivedScope):
+        predicate = (
+            "parse_run_id IS NULL AND projection_id IS NULL "
+            "AND retrieval_tier='approved_derived' AND lifecycle_identity=%s AND lifecycle_hash=%s"
+        )
+        params.extend(
+            [exact_evidence_scope.lifecycle_identity, exact_evidence_scope.lifecycle_hash]
+        )
+    elif isinstance(exact_evidence_scope, SeedScope):
+        predicate = (
+            "parse_run_id IS NULL AND projection_id IS NULL "
+            "AND retrieval_tier='seed' AND lifecycle_identity=%s AND lifecycle_hash=%s"
+        )
+        params.extend(
+            [exact_evidence_scope.lifecycle_identity, exact_evidence_scope.lifecycle_hash]
+        )
+    else:
+        raise DocumentRetrievalGatewayError("exact_evidence_scope_invalid")
+    rows = fetch_all(
+        conn,
+        f"""SELECT kb_chunk_id,doc_id,parse_run_id,projection_id,retrieval_tier,
+                  lifecycle_identity,lifecycle_hash,source_unit_id,page_no,paragraph_id,
+                  evidence_text,evidence_text_hash,section_path_json
+             FROM kb_chunks
+            WHERE kb_chunk_id=ANY(%s) AND doc_id=%s AND {predicate}""",
+        tuple(params),
+    )
+    by_id = {str(row.get("kb_chunk_id") or ""): row for row in rows}
+    return [
+        {
+            **by_id[chunk_id],
+            "chunk_id": chunk_id,
+            "child_id": chunk_id,
+            "text": str(by_id[chunk_id].get("evidence_text") or ""),
+            "child_identity": {"child_id": chunk_id},
+            "source_identity": {
+                "doc_id": exact_evidence_scope.doc_id,
+                "source_unit_id": by_id[chunk_id].get("source_unit_id"),
+                "page_no": by_id[chunk_id].get("page_no"),
+                "paragraph_id": by_id[chunk_id].get("paragraph_id"),
+                "evidence_text_hash": by_id[chunk_id].get("evidence_text_hash"),
+                "exact_evidence_scope": asdict(exact_evidence_scope),
+            },
+            "exact_evidence_scope": asdict(exact_evidence_scope),
+        }
+        for chunk_id in chunk_ids
+        if chunk_id in by_id and str(by_id[chunk_id].get("evidence_text") or "")
+    ]
+
+
+def traverse_structure(
+    conn: Any,
+    *,
+    selector: dict[str, Any],
+    exact_document_scope: CanonicalDocumentScope,
+) -> dict[str, Any]:
+    """Traverse one exact canonical section/list without issuing a completeness claim."""
+    if not isinstance(exact_document_scope, CanonicalDocumentScope):
+        raise DocumentRetrievalGatewayError("structural_scope_requires_canonical_document")
+    node_id = str(selector.get("structure_node_id") or "").strip()
+    kind = str(selector.get("kind") or "").strip()
+    if kind not in {"section", "list_group"}:
+        raise DocumentRetrievalGatewayError("structural_selector_invalid")
+    projection = fetch_one(
+        conn,
+        """SELECT projection_id,structure_annotation_id
+             FROM document_retrieval_projections
+            WHERE source_document_id=%s AND parse_run_id=%s AND projection_id=%s
+              AND status='active'""",
+        (
+            exact_document_scope.doc_id,
+            exact_document_scope.active_parse_run_id,
+            exact_document_scope.active_projection_id,
+        ),
+    )
+    annotation_id = str((projection or {}).get("structure_annotation_id") or "")
+    if not annotation_id:
+        raise DocumentRetrievalGatewayError("projection_scope_mismatch")
+    clauses = [
+        "annotation_id=%s",
+        "node_kind=%s",
+        "eligibility IN ('parent_expandable','exhaustive_eligible')",
+    ]
+    params: list[Any] = [annotation_id, kind]
+    if node_id:
+        clauses.append("structure_node_id=%s")
+        params.append(node_id)
+    else:
+        label = str(selector.get("label") or "").strip()
+        if not label:
+            raise DocumentRetrievalGatewayError("structural_selector_invalid")
+        clauses.append("label=%s")
+        params.append(label)
+    nodes = fetch_all(
+        conn,
+        "SELECT * FROM document_structure_nodes WHERE " + " AND ".join(clauses),
+        tuple(params),
+    )
+    if len(nodes) != 1:
+        return {
+            "contract_version": "document_structural_traversal/v1",
+            "status": "needs_clarification" if len(nodes) > 1 else "unresolved",
+            "limitation": "ambiguous_structure_anchor" if len(nodes) > 1 else "structure_anchor_not_found",
+            "complete": False,
+            "records": [],
+        }
+    node = nodes[0]
+    node_id = str(node.get("structure_node_id") or "")
+    rows = fetch_all(
+        conn,
+        """SELECT kb_chunk_id,doc_id,parse_run_id,projection_id,source_unit_id,
+                  child_order_in_parent,evidence_text,evidence_text_hash,page_no,
+                  page_order_index,paragraph_id
+             FROM kb_chunks
+            WHERE doc_id=%s AND parse_run_id=%s AND projection_id=%s
+              AND page_order_index BETWEEN %s AND %s
+            ORDER BY page_order_index,unit_index,window_index,kb_chunk_id""",
+        (
+            exact_document_scope.doc_id,
+            exact_document_scope.active_parse_run_id,
+            exact_document_scope.active_projection_id,
+            int(node["start_page_order_index"]),
+            int(node["end_page_order_index"]),
+        ),
+    )
+    records = [
+        {
+            **row,
+            "chunk_id": str(row.get("kb_chunk_id") or ""),
+            "child_id": str(row.get("kb_chunk_id") or ""),
+            "text": str(row.get("evidence_text") or ""),
+            "exact_evidence_scope": asdict(exact_document_scope),
+        }
+        for row in rows
+        if str(row.get("kb_chunk_id") or "") and str(row.get("evidence_text") or "")
+    ]
+    return {
+        "contract_version": "document_structural_traversal/v1",
+        "status": "ok",
+        "structure_node_id": node_id,
+        "records": records,
+        # The Phase-5 replay service owns complete=true receipts. This gateway
+        # never upgrades a traversal result into completeness by itself.
+        "complete": False,
+        "limitation": "completeness_receipt_not_requested",
+    }

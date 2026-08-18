@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.core.database import close_pool, execute, fetch_one, get_conn, utc_now_iso
@@ -299,14 +300,19 @@ class TestAssetBindingResolver(unittest.TestCase):
             "app.services.skill_service.list_skill_versions",
             return_value=[{"clinical_intent": "PPI", "rule_templates": [{"condition": "PPI"}]}],
         ), patch(
-            "app.services.kb_service.search_retrieval_chunks_fts",
-            return_value=[
+            "app.services.document_retrieval_gateway.search",
+            return_value=SimpleNamespace(candidates=(
                 {"doc_id": asset_doc_id, "doc_title": "asset", "_lexical_score": 3.0},
                 {"doc_id": reference_doc_id, "doc_title": "reference", "_lexical_score": 2.0},
-            ],
+            ), trace={
+                "retrieval_contract_version": "document_retrieval_gateway/v3",
+                "authorization_scope_hash": "sha256:test-scope",
+            }),
         ):
             with get_conn() as conn:
-                results = recommend_kb_docs_for_skill(conn, self.skill_id)
+                results = recommend_kb_docs_for_skill(
+                    conn, self.skill_id, user_id=self.user_id, is_admin=False
+                )
 
         by_doc = {item["doc_id"]: item for item in results}
         self.assertFalse(by_doc[asset_doc_id]["already_bound"])

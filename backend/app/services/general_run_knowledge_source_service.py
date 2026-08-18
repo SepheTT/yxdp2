@@ -12,14 +12,18 @@ pointer to bytes is re-checked against live state:
 2. The pointer must be a member of that run's own persisted, schema-valid
    grounding payload, matched on an **exact** `source_ref`. Zero matches and more
    than one match both fail — an ambiguous pointer names no single source.
+   The entry must also carry a valid server HMAC seal; old unsealed entries are
+   display-only, and any persisted-field substitution fails before byte access.
 3. When the entry was inherited from another run (`origin_run_id`), that run's
    ACL is checked too, so a source cannot be laundered through a parent run.
 4. The document must be in the caller's **currently** readable set — the ACL that
    holds at read time, not the one that held when the run executed.
 5. The locator must still resolve exactly as it was served: a chunk id under the
    same document (and the same page when the receipt pinned one), or a page that
-   still exists. A stale locator means the document changed under the citation,
-   and serving different bytes under an old citation is worse than refusing.
+   still exists. When the served candidate carried an evidence hash, the live
+   chunk/page must match it too. A stale locator means the document changed under
+   the citation, and serving different bytes under an old citation is worse than
+   refusing.
 
 Only then is the backing file resolved, through the central storage resolver.
 Every failure is closed (raise, never degrade), and no value this module returns
@@ -54,6 +58,7 @@ from app.services.knowledge_source_projection_service import (
     LOCATOR_KIND_PAGE,
     LOCATOR_KIND_REFERENCE_FILE,
     SOURCE_KIND_KB,
+    verify_persisted_source_receipt_seal,
 )
 from app.services.library_access_service import resolve_readable_doc_ids
 from app.services.object_access_policy import check_object_read_access
@@ -133,6 +138,7 @@ def resolve_general_run_knowledge_source(
 
     _require_general_run_read_access(conn, run_id=clean_run_id, user_id=user_id, role=role)
     source = _find_grounding_source(conn, run_id=clean_run_id, source_ref=clean_ref)
+    _require_receipt_seal(source)
 
     # An inherited entry is only openable if the run it came from is also
     # readable: the parent run's ACL must not widen the child's.
@@ -187,6 +193,7 @@ def resolve_chat_message_knowledge_source(
         message_id=clean_message_id,
         source_ref=clean_ref,
     )
+    _require_receipt_seal(source)
     return _resolve_live_document(
         conn, source=source, source_ref=clean_ref, user_id=user_id, is_admin=bool(is_admin)
     )
@@ -213,25 +220,34 @@ def _resolve_live_document(
 
     doc_row = fetch_one(
         conn,
-        "SELECT doc_id, doc_title, source_file_id FROM kb_documents WHERE doc_id = %s",
+        """SELECT doc_id, doc_title, source_file_id, active_parse_run_id,
+                  active_retrieval_projection_id,retrieval_tier,
+                  lifecycle_identity,lifecycle_hash
+             FROM kb_documents WHERE doc_id = %s""",
         (document_id,),
     )
     if not doc_row or str(doc_row.get("doc_id") or "") != document_id:
         raise ValueError(ERR_SOURCE_UNAVAILABLE)
 
-    _require_live_locator(conn, document_id=document_id, source=source)
+    _require_live_locator(
+        conn, document_id=document_id, source=source, doc_row=doc_row
+    )
 
     file_row = _require_backing_file(conn, doc_row=doc_row)
     file_path = _require_local_file(file_row)
 
     original_name = _display_name(file_row, doc_row)
-    content_type = mimetypes.guess_type(original_name)[0] or _DEFAULT_CONTENT_TYPE
+    content_type = (
+        mimetypes.guess_type(str(file_row.get("original_name") or ""))[0]
+        or mimetypes.guess_type(original_name)[0]
+        or _DEFAULT_CONTENT_TYPE
+    )
     content_length = file_path.stat().st_size
 
     return ResolvedKnowledgeSource(
         source_ref=source_ref,
         document_id=document_id,
-        document_name=str(source.get("document_name") or "").strip(),
+        document_name=original_name,
         original_name=original_name,
         content_type=content_type,
         preview_supported=(
@@ -257,6 +273,16 @@ def _require_general_run_read_access(conn, *, run_id: str, user_id: str, role: s
         raise ValueError(ERR_RUN_NOT_FOUND)
     if acl_error:
         raise ValueError(ERR_RUN_ACCESS_DENIED)
+
+
+def _require_receipt_seal(source: dict[str, Any]) -> None:
+    """Old receipts remain display-only; opening requires an intact server seal."""
+    try:
+        valid = verify_persisted_source_receipt_seal(source)
+    except (TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise ValueError(ERR_SOURCE_UNAVAILABLE)
 
 
 def _find_grounding_source(conn, *, run_id: str, source_ref: str) -> dict[str, Any]:
@@ -322,16 +348,72 @@ def _find_chat_message_grounding_source(
     return matches[0]
 
 
-def _require_live_locator(conn, *, document_id: str, source: dict[str, Any]) -> None:
+def _require_live_locator(
+    conn,
+    *,
+    document_id: str,
+    source: dict[str, Any],
+    doc_row: dict[str, Any],
+) -> None:
     """Fail unless the served locator still exists under this exact document."""
     locator_kind = str(source.get("locator_kind") or "")
     chunk_id = str(source.get("chunk_id") or "").strip()
+    parse_run_id = str(source.get("parse_run_id") or "").strip()
+    projection_id = str(source.get("projection_id") or "").strip()
+    retrieval_tier = str(source.get("retrieval_tier") or "").strip()
+    lifecycle_identity = str(source.get("lifecycle_identity") or "").strip()
+    lifecycle_hash = str(source.get("lifecycle_hash") or "").strip()
+    evidence_text_hash = str(source.get("evidence_text_hash") or "").strip()
     page_no = source.get("page_no")
     page_no = None if isinstance(page_no, bool) or not isinstance(page_no, int) else page_no
 
+    # Whole-file handles have no chunk/page, but still need a typed exact scope:
+    # the HMAC proves what was persisted, while the scope proves which document
+    # version was read.
+
+    lifecycle_scope = retrieval_tier in {"approved_derived", "seed"}
+    if lifecycle_scope:
+        # Lifecycle evidence deliberately has no canonical pair. Tier, identity
+        # and hash are one atomic scope; any missing/mixed/drifted value closes.
+        if (
+            parse_run_id
+            or projection_id
+            or not lifecycle_identity
+            or not lifecycle_hash
+        ):
+            raise ValueError(ERR_SOURCE_UNAVAILABLE)
+        if (
+            str(doc_row.get("retrieval_tier") or "").strip() != retrieval_tier
+            or str(doc_row.get("lifecycle_identity") or "").strip()
+            != lifecycle_identity
+            or str(doc_row.get("lifecycle_hash") or "").strip() != lifecycle_hash
+        ):
+            raise ValueError(ERR_SOURCE_UNAVAILABLE)
+    else:
+        # Persisted receipts created before projection-pair identity existed
+        # remain displayable, but cannot open projected bytes. Never infer their
+        # identity from whichever version happens to be active now.
+        if retrieval_tier not in {"", "canonical"}:
+            raise ValueError(ERR_SOURCE_UNAVAILABLE)
+        if (
+            lifecycle_identity
+            or lifecycle_hash
+            or not parse_run_id
+            or not projection_id
+        ):
+            raise ValueError(ERR_SOURCE_UNAVAILABLE)
+        if (
+            str(doc_row.get("active_parse_run_id") or "").strip() != parse_run_id
+            or str(doc_row.get("active_retrieval_projection_id") or "").strip()
+            != projection_id
+        ):
+            raise ValueError(ERR_SOURCE_UNAVAILABLE)
+        if retrieval_tier == "canonical" and str(
+            doc_row.get("retrieval_tier") or ""
+        ).strip() != "canonical":
+            raise ValueError(ERR_SOURCE_UNAVAILABLE)
+
     if locator_kind == LOCATOR_KIND_REFERENCE_FILE:
-        # A whole-document handle has no pinpoint to re-verify; the document row
-        # already checked out above.
         return
 
     if locator_kind == LOCATOR_KIND_CHUNK:
@@ -339,13 +421,35 @@ def _require_live_locator(conn, *, document_id: str, source: dict[str, Any]) -> 
             raise ValueError(ERR_SOURCE_UNAVAILABLE)
         clauses = ["kb_chunk_id = %s", "doc_id = %s"]
         params: list[Any] = [chunk_id, document_id]
+        if lifecycle_scope:
+            clauses.extend(
+                [
+                    "retrieval_tier = %s",
+                    "lifecycle_identity = %s",
+                    "lifecycle_hash = %s",
+                    "parse_run_id IS NULL",
+                    "projection_id IS NULL",
+                ]
+            )
+            params.extend([retrieval_tier, lifecycle_identity, lifecycle_hash])
+        else:
+            clauses.extend(["parse_run_id = %s", "projection_id = %s"])
+            params.extend([parse_run_id, projection_id])
+            if retrieval_tier == "canonical":
+                clauses.append("retrieval_tier = %s")
+                params.append("canonical")
         if page_no is not None:
             # The receipt pinned a page, so the chunk must still be on it.
             clauses.append("page_no = %s")
             params.append(page_no)
+        if evidence_text_hash:
+            clauses.append("evidence_text_hash = %s")
+            params.append(evidence_text_hash)
         hit = fetch_one(
             conn,
-            "SELECT 1 FROM kb_chunks WHERE " + " AND ".join(clauses) + " LIMIT 1",
+            "SELECT evidence_text_hash FROM kb_chunks WHERE "
+            + " AND ".join(clauses)
+            + " LIMIT 1",
             tuple(params),
         )
         if not hit:
@@ -355,11 +459,47 @@ def _require_live_locator(conn, *, document_id: str, source: dict[str, Any]) -> 
     if locator_kind == LOCATOR_KIND_PAGE:
         if page_no is None:
             raise ValueError(ERR_SOURCE_UNAVAILABLE)
-        hit = fetch_one(
-            conn,
-            "SELECT 1 FROM kb_chunks WHERE doc_id = %s AND page_no = %s LIMIT 1",
-            (document_id, page_no),
-        )
+        if lifecycle_scope:
+            hash_clause = " AND evidence_text_hash = %s" if evidence_text_hash else ""
+            params = [
+                document_id,
+                page_no,
+                retrieval_tier,
+                lifecycle_identity,
+                lifecycle_hash,
+            ]
+            if evidence_text_hash:
+                params.append(evidence_text_hash)
+            hit = fetch_one(
+                conn,
+                """SELECT evidence_text_hash FROM kb_chunks
+                    WHERE doc_id = %s AND page_no = %s
+                      AND retrieval_tier = %s
+                      AND lifecycle_identity = %s AND lifecycle_hash = %s
+                      AND parse_run_id IS NULL AND projection_id IS NULL
+                """ + hash_clause + " LIMIT 1",
+                tuple(params),
+            )
+        else:
+            tier_clause = (
+                " AND retrieval_tier = %s"
+                if retrieval_tier == "canonical"
+                else ""
+            )
+            params = [document_id, page_no, parse_run_id, projection_id]
+            if retrieval_tier == "canonical":
+                params.append("canonical")
+            hash_clause = " AND evidence_text_hash = %s" if evidence_text_hash else ""
+            if evidence_text_hash:
+                params.append(evidence_text_hash)
+            hit = fetch_one(
+                conn,
+                """SELECT evidence_text_hash FROM kb_chunks
+                    WHERE doc_id = %s AND page_no = %s
+                      AND parse_run_id = %s AND projection_id = %s
+                """ + tier_clause + hash_clause + " LIMIT 1",
+                tuple(params),
+            )
         if not hit:
             raise ValueError(ERR_SOURCE_UNAVAILABLE)
         return
@@ -404,9 +544,16 @@ def _display_name(file_row: dict[str, Any], doc_row: dict[str, Any]) -> str:
     more meaningful to the reader.
     """
     original_name = Path(str(file_row.get("original_name") or "").strip()).name
+    document_name = Path(str(doc_row.get("doc_title") or "").strip()).name
+    if document_name and document_name not in {".", ".."}:
+        # Keep the live KB title authoritative while retaining the backing
+        # format when a title-only rename omitted the extension.
+        if not Path(document_name).suffix and original_name not in {"", ".", ".."}:
+            document_name += Path(original_name).suffix
+        return document_name
     if original_name and original_name not in {".", ".."}:
         return original_name
-    return str(doc_row.get("doc_title") or "").strip() or "document"
+    return "document"
 
 
 def _etag(file_row: dict[str, Any], *, source_ref: str, content_length: int) -> str:

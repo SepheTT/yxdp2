@@ -16,7 +16,6 @@ assert.equal(defaults.agent_catalog_v1, false);
 assert.equal(defaults.clinical_table_batch, false);
 assert.equal(defaults.model_registry_enabled, "false");
 assert.equal(FEATURE_FLAG_POLICIES.default_agent_chat.failurePolicy, "disabled");
-assert.equal(FEATURE_FLAG_POLICIES.default_agent_kb_grounding_v2.failurePolicy, "disabled");
 assert.equal(FEATURE_FLAG_POLICIES.product_shell_v1.failurePolicy, "fallback_legacy");
 assert.equal(FEATURE_FLAG_POLICIES.agent_catalog_v1.fallbackRoute, "/my-skills");
 assert.equal(FEATURE_FLAG_POLICIES.skill_studio.failurePolicy, "last_known_good");

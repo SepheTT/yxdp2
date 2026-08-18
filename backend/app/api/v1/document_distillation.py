@@ -1300,15 +1300,15 @@ def api_list_document_source_chunks(
 def api_preview_targeted_scope(
     document_id: str,
     payload: TargetedScopePreviewRequest,
-    _current_user: CurrentUser = Depends(require_role("admin")),
+    current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
-    del _current_user
     try:
         with get_conn() as conn:
             result = preview_targeted_scope(
                 conn,
                 document_id=document_id,
                 objective_text=payload.objective_text,
+                actor_user_id=current_user.user_id,
             )
             conn.rollback()
         return _ok(result)
@@ -2763,7 +2763,12 @@ def api_create_document_set_chat(
 ) -> dict[str, Any]:
     try:
         with get_conn() as conn:
-            context = resolve_document_set_chat_context(conn, payload.document_ids)
+            context = resolve_document_set_chat_context(
+                conn,
+                payload.document_ids,
+                user_id=current_user.user_id,
+                is_admin=current_user.role == "admin",
+            )
             titles = [str(value.get("document_title") or "") for value in context["documents"]]
             summary = "、".join(value for value in titles[:2] if value)
             if len(titles) > 2:

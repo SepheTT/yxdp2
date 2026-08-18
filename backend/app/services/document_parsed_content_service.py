@@ -21,15 +21,17 @@ from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path
 from app.services.document_ir_repository_service import DocumentIrRepositoryError, load_document_ir
 from app.services.document_parse_orchestrator_service import load_document_table_preview
+from app.services.document_retrieval_diagnostics_service import (
+    DocumentRetrievalDiagnosticsError,
+    load_active_structural_snapshot,
+)
 from app.services.document_structure_contract import GRAPH_REVIEWABLE_STATUSES, graph_qa_eligible
+from app.services.document_version_scope_service import active_version_predicate
 
 
 MAX_CONTENT_LIMIT = 100
 CONTENT_KINDS = frozenset({"all", "text", "table", "figure"})
-_ACTIVE_CHUNK_VERSION = (
-    "kc.parse_run_id IS NOT DISTINCT FROM "
-    "(SELECT kd.active_parse_run_id FROM kb_documents kd WHERE kd.doc_id = kc.doc_id)"
-)
+_ACTIVE_CHUNK_VERSION = active_version_predicate(alias="kc")
 
 
 class ParsedContentError(ValueError):
@@ -147,6 +149,12 @@ def _canonical_items(document_ir: dict[str, Any], conn: Any = None) -> list[dict
                 "bbox": block.get("bbox"),
                 "source_ref": block.get("source_ref") or {},
                 "text_hash": block.get("text_hash"),
+                "role_hint": block.get("role_hint"),
+                "source_boundary_status": block.get("source_boundary_status"),
+                "source_boundary_reason": block.get("source_boundary_reason"),
+                "source_fragment_coverage_status": block.get(
+                    "source_fragment_coverage_status"
+                ),
             }
         )
     for table in document_ir.get("tables") or []:
@@ -385,6 +393,207 @@ def list_parsed_content(
         "limitations": limitations,
         "total": len(filtered),
         "items": page_items,
+        "next_cursor": next_cursor,
+        "generated_at": utc_now_iso(),
+    }
+
+
+def get_document_structure(
+    conn: Any,
+    row: dict[str, Any],
+    *,
+    cursor: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Return a safe, paginated view of the verified active structure tuple."""
+    if limit < 1 or limit > MAX_CONTENT_LIMIT:
+        raise ParsedContentError("parsed_content_limit_invalid", status=422)
+    doc_id = str(row.get("doc_id") or "").strip()
+    if not doc_id:
+        raise ParsedContentError("document_structure_unavailable", status=409)
+    try:
+        snapshot = load_active_structural_snapshot(conn, doc_id, verify_index=False)
+    except DocumentRetrievalDiagnosticsError as exc:
+        raise ParsedContentError(exc.code, status=exc.status) from exc
+    active = snapshot["row"]
+    document_ir = snapshot["document_ir"]
+    annotation = snapshot["annotation"]
+    projection = snapshot["projection"]
+    projection_coverage = {
+        (str(item.get("unit_kind") or ""), str(item.get("unit_id") or "")): item
+        for item in projection.get("unit_coverage") or []
+        if isinstance(item, dict)
+    }
+    identity = ":".join(
+        str(active.get(field) or "")
+        for field in (
+            "source_document_id",
+            "parse_run_id",
+            "annotation_id",
+            "annotation_hash",
+            "projection_id",
+            "projection_hash",
+        )
+    )
+    if cursor:
+        payload = _decode_cursor(cursor)
+        if str(payload.get("identity") or "") != identity or payload.get("kind") != "structure":
+            raise ParsedContentError("parsed_content_version_changed", status=409)
+        offset = max(0, int(payload.get("offset") or 0))
+    else:
+        offset = 0
+
+    child_counts: dict[str, int] = {}
+    for node in annotation.get("structure_nodes") or []:
+        parent_id = str(node.get("parent_node_id") or "")
+        if parent_id:
+            child_counts[parent_id] = child_counts.get(parent_id, 0) + 1
+    nodes = [
+        {
+            "display_type": "node",
+            "structure_node_id": node.get("structure_node_id"),
+            "node_kind": node.get("node_kind"),
+            "parent_node_id": node.get("parent_node_id"),
+            "label": node.get("label"),
+            "numbering": node.get("numbering"),
+            "level": node.get("level"),
+            "path": list(node.get("path_json") or []),
+            "eligibility": node.get("eligibility"),
+            "source_kind": node.get("source_kind"),
+            "start_page_no": node.get("start_page_number"),
+            "end_page_no": node.get("end_page_number"),
+            "start_page_order": node.get("start_page_order"),
+            "end_page_order": node.get("end_page_order"),
+            "start_unit_order": node.get("start_unit_order"),
+            "child_count": child_counts.get(str(node.get("structure_node_id") or ""), 0),
+            "span_conflicts": list(node.get("span_conflict_reasons") or []),
+        }
+        for node in sorted(
+            annotation.get("structure_nodes") or [],
+            key=lambda item: (
+                int(item.get("start_unit_order") or 0),
+                str(item.get("structure_node_id") or ""),
+            ),
+        )
+    ]
+    blocks = {
+        str(item.get("block_id") or ""): item
+        for item in document_ir.get("blocks") or []
+    }
+    tables = {
+        str(item.get("table_id") or ""): item
+        for item in document_ir.get("tables") or []
+    }
+    units: list[dict[str, Any]] = []
+    for item in sorted(
+        annotation.get("unit_annotations") or [],
+        key=lambda value: (
+            int(value.get("unit_order") or 0),
+            str(value.get("source_unit_id") or ""),
+        ),
+    ):
+        unit_kind = str(item.get("unit_kind") or "")
+        unit_id = str(item.get("unit_id") or "")
+        source = blocks.get(unit_id) if unit_kind == "block" else tables.get(unit_id)
+        source = source or {}
+        text = str(source.get("text") or "")
+        coverage = projection_coverage.get((unit_kind, unit_id), {})
+        units.append(
+            {
+                "display_type": "unit",
+                "source_unit_id": item.get("source_unit_id"),
+                "unit_kind": unit_kind,
+                "unit_id": unit_id,
+                "unit_order": item.get("unit_order"),
+                "section_node_id": item.get("section_node_id"),
+                "list_group_node_id": item.get("list_group_node_id"),
+                "semantic_group_node_id": item.get("semantic_group_node_id"),
+                "path": list(item.get("section_path_json") or []),
+                "resolution_status": item.get("resolution_status"),
+                "unresolved_reason": item.get("unresolved_reason"),
+                "structure_source_kind": item.get("structure_source_kind"),
+                "reference_owner_section_id": item.get("reference_owner_section_id"),
+                "page_no": source.get("page_no"),
+                "page_order_index": source.get("page_order_index"),
+                "locator": source.get("locator"),
+                "bbox": source.get("bbox"),
+                "role_hint": source.get("role_hint"),
+                "source_boundary_status": source.get("source_boundary_status"),
+                "source_boundary_reason": source.get("source_boundary_reason"),
+                "source_fragment_coverage_status": source.get(
+                    "source_fragment_coverage_status"
+                )
+                or item.get("source_fragment_coverage_status"),
+                "retrieval_status": coverage.get("status"),
+                "retrieval_reason": coverage.get("reason"),
+                "retrieval_chunk_count": len(coverage.get("chunk_ids") or []),
+                "text_preview": text[:500] if text else None,
+                "caption": list(source.get("caption") or []),
+                "matrix_status": source.get("matrix_status"),
+                "structure_status": source.get("structure_status"),
+            }
+        )
+    combined = [*nodes, *units]
+    page_entries = combined[offset : offset + limit]
+    next_cursor = None
+    if offset + len(page_entries) < len(combined):
+        next_cursor = _encode_cursor(
+            {
+                "identity": identity,
+                "kind": "structure",
+                "offset": offset + len(page_entries),
+            }
+        )
+    page_nodes = [item for item in page_entries if item["display_type"] == "node"]
+    page_units = [item for item in page_entries if item["display_type"] == "unit"]
+    partial_source_unit_count = sum(
+        1
+        for item in units
+        if item.get("source_fragment_coverage_status") == "partial"
+    )
+    unresolved_unit_count = sum(
+        1 for item in units if item.get("resolution_status") == "unresolved"
+    )
+    return {
+        "source_document_id": doc_id,
+        "parse_run_id": active.get("parse_run_id"),
+        "annotation_id": active.get("annotation_id"),
+        "projection_id": active.get("projection_id"),
+        "schema_versions": {
+            "document_ir": document_ir.get("schema_version"),
+            "annotation": annotation.get("schema_version"),
+            "ruleset": annotation.get("ruleset_version"),
+            "projection": projection.get("schema_version"),
+        },
+        "document_ir_hash": document_ir.get("ir_hash"),
+        "annotation_hash": annotation.get("annotation_hash"),
+        "projection_hash": projection.get("projection_hash"),
+        "metrics": dict(annotation.get("metrics") or {}),
+        "evidence_state": (
+            "partial_with_limits"
+            if partial_source_unit_count or unresolved_unit_count
+            else "ready"
+        ),
+        "projection_summary": {
+            "child_chunk_count": len(projection.get("chunks") or []),
+            "semantic_parent_count": len(projection.get("semantic_parents") or []),
+            "returned_unit_count": sum(
+                1
+                for item in projection_coverage.values()
+                if item.get("status") == "returned"
+            ),
+            "excluded_unit_count": len(projection.get("excluded_units") or []),
+            "partial_source_unit_count": partial_source_unit_count,
+            "chunk_policy": dict(projection.get("chunk_policy") or {}),
+            "lexical_analyzer_version": projection.get("lexical_analyzer_version"),
+        },
+        "total_nodes": len(nodes),
+        "total_units": len(units),
+        "nodes": page_nodes,
+        "units": page_units,
+        "unresolved": [
+            item for item in page_units if item.get("resolution_status") == "unresolved"
+        ],
         "next_cursor": next_cursor,
         "generated_at": utc_now_iso(),
     }

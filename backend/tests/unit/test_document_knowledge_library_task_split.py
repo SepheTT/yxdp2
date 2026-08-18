@@ -262,6 +262,23 @@ class LibraryProjectionTests(unittest.TestCase):
         self.assertEqual("not_started", projected["organization"]["headline_state"])
         self.assertEqual(0, projected["organization"]["target_summary"]["target_count"])
 
+    def test_projection_reads_current_version_from_versions_table(self):
+        queries: list[str] = []
+
+        def _fetch_all(_conn, query, _params=()):
+            queries.append(query)
+            return []
+
+        with patch.object(workspace, "_scan_runs", return_value=[]), \
+             patch.object(workspace, "fetch_all", side_effect=_fetch_all), \
+             patch.object(workspace, "list_all_target_results", return_value={}):
+            workspace.build_library_projection(MagicMock(), Path("/unused"), [])
+
+        document_query = next(query for query in queries if "FROM distilled_documents d" in query)
+        self.assertIn("v.version_id AS current_version_id", document_query)
+        self.assertIn("LEFT JOIN distilled_document_versions v", document_query)
+        self.assertNotIn("d.current_version_id", document_query)
+
     def test_source_limits_do_not_change_organization_state(self):
         document = dict(
             self._DOCUMENTS[0],

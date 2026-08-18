@@ -182,15 +182,6 @@ def _escape_like(s: str) -> str:
 
 # ─── Tool Executors ─────────────────────────────────────────────────
 
-def _get_readable_kb_doc_ids(user_id: str) -> List[str]:
-    """Get doc_ids readable by the given user via the library access resolver."""
-    from app.core.database import get_conn
-    from app.services.library_access_service import resolve_readable_doc_ids
-
-    with get_conn() as conn:
-        return resolve_readable_doc_ids(conn, user_id=user_id)
-
-
 _KB_SEARCH_CHANNEL = "chat.search_knowledge_base"
 
 
@@ -247,6 +238,12 @@ def _mint_kb_receipts(registry: Any, hits: List[Dict[str, Any]]) -> None:
             locator_kind = LOCATOR_KIND_PAGE
         else:
             continue
+        # This is the exact typed identity already validated and attached by the
+        # retrieval gateway. Never reconstruct a canonical pair from other hit
+        # fields: seed/approved-derived evidence intentionally has no pair.
+        exact_evidence_scope = hit.get("exact_evidence_scope")
+        if not isinstance(exact_evidence_scope, dict):
+            continue
         try:
             registry.mint(
                 document_id=document_id,
@@ -256,7 +253,12 @@ def _mint_kb_receipts(registry: Any, hits: List[Dict[str, Any]]) -> None:
                 locator_kind=locator_kind,
                 chunk_id=chunk_id or None,
                 page_no=page_no,
+                exact_evidence_scope=exact_evidence_scope,
                 excerpt=hit.get("text") or hit.get("chunk_text") or "",
+                evidence_text_hash=(
+                    hit.get("evidence_text_hash")
+                    or (hit.get("source_identity") or {}).get("evidence_text_hash")
+                ),
                 channel=_KB_SEARCH_CHANNEL,
             )
         except ValueError:
@@ -279,48 +281,39 @@ def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
     if not query.strip():
         return json.dumps({"results": [], "message": "查询词为空"}, ensure_ascii=False)
 
-    user_id = (context or {}).get("user_id", "system")
+    user_id = str((context or {}).get("user_id") or "").strip()
+    if not user_id:
+        return json.dumps(
+            {"error": "搜索失败: authenticated_user_required"},
+            ensure_ascii=False,
+        )
     referenced_doc_ids: List[str] = (context or {}).get("referenced_doc_ids", [])
     registry = _host_receipt_registry(context)
 
-    all_doc_ids = _get_readable_kb_doc_ids(user_id)
-    if not all_doc_ids and not referenced_doc_ids:
-        _record_kb_access(registry, "empty", detail="no_readable_documents")
-        return json.dumps(
-            {"results": [], "message": "知识库中暂无已索引文档"},
-            ensure_ascii=False,
-        )
-
     try:
         from app.core.database import get_conn
-        from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+        from app.services.document_retrieval_gateway import (
+            AuthorizationContext,
+            RequestedScope,
+            search as search_documents,
+        )
 
-        hits: list = []
         with get_conn() as conn:
-            # Phase 1: Search within referenced docs first (priority)
-            if referenced_doc_ids:
-                # Intersect with readable docs to enforce visibility
-                valid_ref_ids = [d for d in referenced_doc_ids if d in set(all_doc_ids)]
-                if valid_ref_ids:
-                    hits = search_kb_hybrid(query=query, doc_ids=valid_ref_ids, top_k=top_k, conn=conn)
-
-            # Phase 2: If referenced docs didn't fill top_k, search broader
-            if len(hits) < top_k and all_doc_ids:
-                seen_chunks = {h.get("chunk_id") or h.get("text", "")[:50] for h in hits}
-                remaining = top_k - len(hits)
-                broader_hits = search_kb_hybrid(
-                    query=query,
-                    doc_ids=all_doc_ids,
-                    top_k=remaining + len(hits),
-                    conn=conn,
-                )
-                for bh in broader_hits:
-                    if len(hits) >= top_k:
-                        break
-                    chunk_key = bh.get("chunk_id") or bh.get("text", "")[:50]
-                    if chunk_key not in seen_chunks:
-                        hits.append(bh)
-                        seen_chunks.add(chunk_key)
+            bundle = search_documents(
+                conn,
+                query=query,
+                authorization_context=AuthorizationContext(
+                    kind="user_chat",
+                    actor_user_id=user_id,
+                ),
+                requested_scope=RequestedScope(
+                    requested_doc_ids=tuple(str(value) for value in referenced_doc_ids),
+                    all_readable=not bool(referenced_doc_ids),
+                ),
+                candidate_budget=min(max(1, int(top_k)), 36),
+                context_token_budget=0,
+            )
+        hits = list(bundle.candidates)
 
     except Exception as exc:
         logger.exception("KB search failed for query=%s", query)
@@ -343,7 +336,14 @@ def execute_search_kb(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
         })
 
     return json.dumps(
-        {"query": query, "results": results, "total": len(results)},
+        {
+            "query": query,
+            "results": results,
+            "total": len(results),
+            "retrieval_trace": bundle.trace,
+            "retrieval_receipt": bundle.receipt,
+            "limitations": list(bundle.limitations),
+        },
         ensure_ascii=False,
     )
 

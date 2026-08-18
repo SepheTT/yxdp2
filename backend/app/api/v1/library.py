@@ -74,6 +74,7 @@ from app.services.library_file_service import (
     reprocess_file,
     refresh_storage_status_for_rows,
     _attach_document_knowledge_summary,
+    _attach_document_source_qa_summary,
     _attach_latest_ingest_request_fields,
     _serialize_library_file_row,
     soft_delete_file,
@@ -83,6 +84,7 @@ from app.services.document_knowledge_availability_service import (
 )
 from app.services.document_parsed_content_service import (
     ParsedContentError,
+    get_document_structure,
     get_figure_content,
     get_table_content,
     list_parsed_content,
@@ -111,6 +113,10 @@ from app.services.upload_service import (
     reject_structured_runtime_documents,
     resolve_uploaded_file_id,
     save_uploaded_files,
+)
+from app.services.chat_service import create_session
+from app.services.library_document_chat_service import (
+    resolve_library_document_chat_context,
 )
 
 router = APIRouter(prefix="/library", tags=["library"])
@@ -999,6 +1005,51 @@ def get_saved_artifacts(
 # These routes intentionally appear before the generic ``/files/{file_id}``
 # route.  They are the single user-facing parsed-content entry point for both
 # canonical Document IR files and legacy generic KB projections.
+class CreateLibraryDocumentChatBody(BaseModel):
+    model_name: Optional[str] = None
+
+
+@router.post("/files/{file_id}/chat-session")
+def create_library_document_chat_session(
+    file_id: str,
+    body: CreateLibraryDocumentChatBody,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        # File visibility locates file -> doc.  The chat resolver then applies
+        # the KB-readable intersection and freezes the active parse/projection.
+        get_file_or_raise(
+            conn,
+            file_id=file_id,
+            user_id=current_user.user_id,
+            is_admin=True,
+        )
+        context = resolve_library_document_chat_context(
+            conn,
+            file_id=file_id,
+            user_id=current_user.user_id,
+            is_admin=True,
+        )
+        session = create_session(
+            conn,
+            user_id=current_user.user_id,
+            title=f"问文档：{context['document_title']}",
+            model_name=body.model_name,
+            document_context=context,
+        )
+        return ok(session)
+    except ValueError as exc:
+        code = str(exc)
+        if code == "FILE_NOT_FOUND":
+            raise HTTPException(status_code=404, detail=code) from exc
+        if code == "DOCUMENT_SOURCE_QA_FORBIDDEN":
+            raise HTTPException(status_code=403, detail=code) from exc
+        if code == "DOCUMENT_SOURCE_QA_NOT_READY":
+            raise HTTPException(status_code=409, detail=code) from exc
+        raise
+
+
 @router.get("/files/{file_id}/parsed-content")
 def get_parsed_content(
     file_id: str,
@@ -1013,6 +1064,24 @@ def get_parsed_content(
     try:
         row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
         return ok(list_parsed_content(conn, row, cursor=cursor, limit=limit, kind=kind, page_no=page_no))
+    except ValueError as exc:
+        if isinstance(exc, ParsedContentError):
+            _raise_parsed_content_http_error(exc)
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
+
+
+@router.get("/files/{file_id}/document-structure")
+def get_document_structure_api(
+    file_id: str,
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+        return ok(get_document_structure(conn, row, cursor=cursor, limit=limit))
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
             _raise_parsed_content_http_error(exc)
@@ -1172,6 +1241,12 @@ def get_file(
     # panel would fall back to offering 问答 on a document that cannot answer.
     # Resolved through the same map the list uses, so the two cannot disagree.
     _attach_document_knowledge_summary([item], resolve_document_knowledge_availability(conn))
+    _attach_document_source_qa_summary(
+        conn,
+        [item],
+        user_id=user_id,
+        is_admin=is_admin,
+    )
     return ok(item)
 
 

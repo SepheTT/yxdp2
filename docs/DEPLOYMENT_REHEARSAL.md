@@ -47,7 +47,10 @@
 
 ## 本次发现并修复的问题
 
-### 1. `backend/Dockerfile.worker` 在当前 Debian 基础镜像下无法稳定构建
+### 1. 历史问题：原 `backend/Dockerfile.worker` 在 Debian 基础镜像下无法稳定构建
+
+> 当前发布链路已统一使用 `backend/Dockerfile`，不再单独构建 worker 镜像；
+> 以下内容仅保留为当时演练记录。
 
 问题：
 - `openjdk-11-jre-headless` 在当前基础镜像仓库中不可用。

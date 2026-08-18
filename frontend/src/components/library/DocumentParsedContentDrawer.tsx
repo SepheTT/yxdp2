@@ -1,16 +1,28 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, FileText, Loader2 } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronRight,
+  FileText,
+  Info,
+  ListTree,
+  Loader2,
+  MessageCircleQuestion,
+  Search,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import {
   getLibraryParsedContent,
+  getLibraryDocumentStructure,
   getLibraryParsedFigure,
   getLibraryParsedTable,
   fetchLibraryParsedFigureAsset,
   reviewLibraryParsedFigure,
   type LibraryFile,
+  type LibraryDocumentStructurePage,
   type LibraryParsedContentItem,
   type LibraryParsedContentPage,
   type LibraryParsedFigure,
@@ -25,27 +37,35 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   file: LibraryFile;
+  onAskDocument?: () => void;
+  askDocumentBusy?: boolean;
 };
 
-export function DocumentParsedContentDrawer({ open, onOpenChange, file }: Props) {
+export function DocumentParsedContentDrawer({ open, onOpenChange, file, onAskDocument, askDocumentBusy = false }: Props) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="!w-full !max-w-3xl overflow-y-auto">
-        {open ? <DocumentParsedContentDrawerInner key={file.file_id} file={file} /> : null}
+      <SheetContent side="right" className="!w-full !max-w-5xl overflow-hidden">
+        {open ? <DocumentParsedContentDrawerInner key={file.file_id} file={file} onAskDocument={onAskDocument} askDocumentBusy={askDocumentBusy} /> : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function DocumentParsedContentDrawerInner({ file }: { file: LibraryFile }) {
+function DocumentParsedContentDrawerInner({ file, onAskDocument, askDocumentBusy }: { file: LibraryFile; onAskDocument?: () => void; askDocumentBusy: boolean }) {
+  const [activeTab, setActiveTab] = useState<"structure" | "raw">("structure");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState<LibraryParsedContentPage | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [structure, setStructure] = useState<LibraryDocumentStructurePage | null>(null);
+  const [structureUnavailable, setStructureUnavailable] = useState<string | null>(null);
+  const [showDecorations, setShowDecorations] = useState(false);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [structureQuery, setStructureQuery] = useState("");
+  const [rawKind, setRawKind] = useState<"all" | "text" | "table" | "figure">("all");
   const requestId = useRef(0);
 
-  const load = useCallback(async (nextCursor: string | null, append: boolean) => {
+  const loadRaw = useCallback(async (nextCursor: string | null, append: boolean) => {
     const token = ++requestId.current;
     setError(null);
     append ? setLoadingMore(true) : setLoading(true);
@@ -53,7 +73,6 @@ function DocumentParsedContentDrawerInner({ file }: { file: LibraryFile }) {
       const result = await getLibraryParsedContent(file.file_id, { cursor: nextCursor, limit: 50 });
       if (requestId.current !== token) return;
       setPage((previous) => append && previous ? { ...result, items: [...previous.items, ...result.items] } : result);
-      setCursor(result.next_cursor);
     } catch (err) {
       if (requestId.current !== token) return;
       setError(err instanceof Error ? err.message : "加载解析内容失败");
@@ -65,55 +84,250 @@ function DocumentParsedContentDrawerInner({ file }: { file: LibraryFile }) {
     }
   }, [file.file_id]);
 
+  const loadStructure = useCallback(async (nextCursor: string | null, append: boolean) => {
+    const token = ++requestId.current;
+    setError(null);
+    append ? setLoadingMore(true) : setLoading(true);
+    try {
+      const result = await getLibraryDocumentStructure(file.file_id, { cursor: nextCursor, limit: 50 });
+      if (requestId.current !== token) return;
+      setStructure((previous) => append && previous ? {
+        ...result,
+        nodes: [...previous.nodes, ...result.nodes],
+        units: [...previous.units, ...result.units],
+        unresolved: [...previous.unresolved, ...result.unresolved],
+      } : result);
+      setSelectedNodeId((current) => current ?? result.nodes[0]?.structure_node_id ?? null);
+      setStructureUnavailable(null);
+    } catch (err) {
+      if (requestId.current !== token) return;
+      const message = err instanceof Error ? err.message : "结构视图暂不可用";
+      setStructureUnavailable(message);
+      setActiveTab("raw");
+      await loadRaw(null, false);
+    } finally {
+      if (requestId.current === token) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
+  }, [file.file_id, loadRaw]);
+
   useEffect(() => {
-    void load(null, false);
+    void loadStructure(null, false);
     return () => { requestId.current = -1; };
-  }, [load]);
+  }, [loadStructure]);
+
+  const changeTab = (value: string) => {
+    const next = value === "raw" ? "raw" : "structure";
+    setActiveTab(next);
+    if (next === "raw" && !page) void loadRaw(null, false);
+    if (next === "structure" && !structure && !structureUnavailable) void loadStructure(null, false);
+  };
 
   return (
-    <div data-testid="document-parsed-content-drawer">
-      <SheetHeader>
-        <SheetTitle className="flex items-center gap-2">
-          <FileText className="h-4 w-4 text-muted-foreground" />
-          <span className="truncate">查看解析内容 · {file.original_name}</span>
-        </SheetTitle>
-        <SheetDescription>
-          这里展示当前活动解析版本的正文、完整表格矩阵和图形结构状态；未验证结构不会被当作可问答事实。
-        </SheetDescription>
+    <div className="flex h-full min-h-0 flex-col" data-testid="document-parsed-content-drawer">
+      <SheetHeader className="shrink-0 border-b border-faint pb-4 pe-12">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <SheetTitle className="flex items-center gap-2">
+              <FileText className="h-5 w-5 shrink-0 text-primary" />
+              <span className="truncate">文档内容 · {file.original_name}</span>
+            </SheetTitle>
+            <SheetDescription className="mt-1">
+              查看章节层级或按页核对原文。文档整理不是原文问答的前置条件。
+            </SheetDescription>
+          </div>
+          {onAskDocument ? (
+            <Button className="shrink-0" size="sm" disabled={askDocumentBusy} data-testid="parsed-content-ask-document" onClick={onAskDocument}>
+              {askDocumentBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <MessageCircleQuestion className="mr-2 h-4 w-4" />}
+              问原文
+            </Button>
+          ) : null}
+        </div>
       </SheetHeader>
 
-      <div className="space-y-3 px-4 pb-8">
-        {page ? <CapabilitySummary page={page} /> : null}
-        {loading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div> : null}
-        {!loading && error ? (
-          <div className="space-y-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">
-            <div className="flex items-center gap-2 font-medium"><AlertTriangle className="h-3.5 w-3.5" />无法加载解析内容</div>
-            <p>{error}</p>
-            <Button variant="outline" size="sm" onClick={() => void load(cursor, Boolean(cursor))}>重试</Button>
-          </div>
-        ) : null}
-        {!loading && !error && page?.items.length === 0 ? <div className="py-12 text-center text-sm text-muted-foreground">当前解析版本没有可展示内容。</div> : null}
-        {page?.items.map((item) => <ParsedItem key={`${item.kind}:${item.id}`} fileId={file.file_id} item={item} />)}
-        {page?.next_cursor ? <Button variant="outline" className="w-full" disabled={loadingMore} onClick={() => void load(page.next_cursor, true)}>{loadingMore ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}加载更多</Button> : null}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4">
+        <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2" role="tablist" aria-label="解析内容视图">
+          <ViewTab
+            active={activeTab === "structure"}
+            icon={<ListTree className="h-5 w-5" />}
+            label="文档结构"
+            description="按章节查看层级、页码与可核对内容"
+            controls="document-structure-panel"
+            onClick={() => changeTab("structure")}
+          />
+          <ViewTab
+            active={activeTab === "raw"}
+            icon={<FileText className="h-5 w-5" />}
+            label="原文内容"
+            description="按页连续查看正文、表格和图形"
+            controls="document-raw-panel"
+            onClick={() => changeTab("raw")}
+          />
+        </div>
+        {activeTab === "structure" ? <div id="document-structure-panel" className="mt-4 space-y-4" role="tabpanel" aria-label="文档结构">
+            {structure ? <StructureSummary page={structure} /> : null}
+            {loading ? <LoadingState /> : null}
+            {!loading && error ? <LoadError message={error} onRetry={() => void loadStructure(null, false)} /> : null}
+            {!loading && structure && structure.nodes.length === 0 && structure.units.length === 0 ? <EmptyState /> : null}
+            {structure?.nodes.length ? <StructureExplorer nodes={structure.nodes} selectedNodeId={selectedNodeId} query={structureQuery} onQueryChange={setStructureQuery} onSelect={setSelectedNodeId} /> : null}
+            {structure?.units.length ? <details className="rounded-xl border border-border bg-card shadow-sm"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold"><span>高级信息（技术）</span><span className="text-xs font-normal text-muted-foreground">来源单元 {structure.units.length} 个</span></summary><div className="space-y-2 border-t border-faint p-3">{structure.units.map((unit) => <StructureUnit key={unit.source_unit_id} unit={unit} />)}</div></details> : null}
+            {structure?.next_cursor ? <Button variant="outline" className="w-full" disabled={loadingMore} onClick={() => void loadStructure(structure.next_cursor, true)}>{loadingMore ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}加载更多结构</Button> : null}
+          </div> : null}
+        {activeTab === "raw" ? <div id="document-raw-panel" className="mt-4 space-y-4" role="tabpanel" aria-label="原文内容">
+            {structureUnavailable ? <p className="text-xs text-muted-foreground">结构视图暂不可用，已回退到解析原文：{structureUnavailable}</p> : null}
+            {page ? <CapabilitySummary page={page} /> : null}
+            {loading ? <LoadingState /> : null}
+            {!loading && error ? <LoadError message={error} onRetry={() => void loadRaw(null, false)} /> : null}
+            {!loading && !error && page?.items.length === 0 ? <EmptyState /> : null}
+            {page ? <RawContentBrowser fileId={file.file_id} items={page.items} kind={rawKind} showDecorations={showDecorations} onKindChange={setRawKind} onToggleDecorations={() => setShowDecorations((value) => !value)} /> : null}
+            {page?.next_cursor ? <Button variant="outline" className="w-full" disabled={loadingMore} onClick={() => void loadRaw(page.next_cursor, true)}>{loadingMore ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}加载更多原文</Button> : null}
+          </div> : null}
       </div>
     </div>
   );
+}
+
+function ViewTab({ active, icon, label, description, controls, onClick }: { active: boolean; icon: ReactNode; label: string; description: string; controls: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-label={label}
+      aria-selected={active}
+      aria-controls={controls}
+      className={`group flex min-h-20 items-center gap-3 rounded-xl border p-4 text-start shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(43,184,206,0.28)] ${active ? "border-primary bg-primary text-primary-foreground shadow-md" : "border-border bg-card text-foreground hover:border-primary/50 hover:bg-surface-subtle"}`}
+      onClick={onClick}
+    >
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${active ? "bg-white/15 text-white" : "bg-secondary text-primary"}`}>{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 text-sm font-semibold"><span>{label}</span>{active ? <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium">当前视图</span> : null}</span>
+        <span className={`mt-1 block text-xs leading-relaxed ${active ? "text-primary-foreground/80" : "text-muted-foreground"}`}>{description}</span>
+      </span>
+      <ChevronRight className={`h-4 w-4 shrink-0 transition-transform ${active ? "rotate-90 text-white" : "text-muted-foreground group-hover:translate-x-0.5"}`} />
+    </button>
+  );
+}
+
+function LoadingState() {
+  return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
+}
+
+function EmptyState() {
+  return <div className="py-12 text-center text-sm text-muted-foreground">当前活动版本没有可展示内容。</div>;
+}
+
+function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return <div className="space-y-2 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg"><div className="flex items-center gap-2 font-medium"><AlertTriangle className="h-3.5 w-3.5" />加载失败</div><p>{message}</p><Button variant="outline" size="sm" onClick={onRetry}>重试</Button></div>;
+}
+
+function StructureSummary({ page }: { page: LibraryDocumentStructurePage }) {
+  const resolvedRatio = Number(
+    page.metrics.structure_resolved_coverage
+      ?? page.metrics.resolved_unit_ratio
+      ?? page.metrics.structure_coverage_ratio
+      ?? 0,
+  );
+  const unresolvedCount = Number(
+    page.metrics.unresolved_unit_count ?? page.unresolved.length,
+  );
+  return (
+    <section className="rounded-xl border border-border bg-card p-4 shadow-sm" aria-labelledby="structure-summary-title">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h3 id="structure-summary-title" className="text-sm font-semibold">文档结构概览</h3><p className="mt-1 text-xs text-muted-foreground">按文档章节查看内容归属；有疑问的边界不会被当作完整章节。</p></div>
+        <div className="flex flex-wrap gap-1.5"><Badge variant="outline">已识别 {page.total_nodes} 个章节</Badge>{unresolvedCount ? <Badge variant="warning">{unresolvedCount} 处需核对</Badge> : <Badge variant="success">结构已确认</Badge>}</div>
+      </div>
+      <div className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs ${page.evidence_state === "partial_with_limits" ? "border-warning-border bg-warning-bg text-warning-fg" : "border-success-border bg-success-bg text-success-fg"}`}>
+        {page.evidence_state === "partial_with_limits" ? <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> : <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+        <p>{page.evidence_state === "partial_with_limits" ? "部分章节仍有来源边界或结构限制。已验证片段仍可检索，但系统不会把这些章节说成“完整内容”。" : "当前活动版本的章节归属和来源边界已经闭合，可按结构进行检索。"}</p>
+      </div>
+      <details className="mt-3 text-xs"><summary className="inline-flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground"><Info className="h-3.5 w-3.5" />高级信息（技术）</summary><div className="mt-2 grid gap-2 rounded-lg bg-surface-subtle px-3 py-2 text-muted-foreground sm:grid-cols-2"><p>检索子切片：{page.projection_summary.child_chunk_count}</p><p>父级上下文：{page.projection_summary.semantic_parent_count}</p><p>来源单元：{page.total_units}</p><p>结构覆盖：{Math.round(resolvedRatio * 100)}%</p><p>结构规则：{page.schema_versions.ruleset || "未知"}</p><p className="break-all">活动投影：{page.projection_id}</p></div></details>
+    </section>
+  );
+}
+
+function StructureExplorer({ nodes, selectedNodeId, query, onQueryChange, onSelect }: { nodes: LibraryDocumentStructurePage["nodes"]; selectedNodeId: string | null; query: string; onQueryChange: (value: string) => void; onSelect: (value: string) => void }) {
+  const selectedNode = nodes.find((node) => node.structure_node_id === selectedNodeId) ?? nodes[0];
+  return (
+    <section className="overflow-hidden rounded-xl border border-border bg-card shadow-sm" aria-labelledby="structure-explorer-title">
+      <div className="border-b border-faint px-4 py-3"><h3 id="structure-explorer-title" className="text-sm font-semibold">章节结构</h3><p className="mt-1 text-xs text-muted-foreground">左侧选择章节，右侧查看层级、页码和完整性状态。</p></div>
+      <div className="grid min-h-[420px] lg:grid-cols-[minmax(280px,0.9fr)_minmax(0,1.35fr)]">
+        <div className="border-b border-faint bg-surface-subtle/60 p-3 lg:border-b-0 lg:border-e">
+          <label className="relative block"><Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><span className="sr-only">搜索章节</span><input value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="搜索章节标题" className="h-9 w-full rounded-md border border-border bg-card ps-9 pe-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-[rgba(43,184,206,0.18)]" /></label>
+          <div className="mt-3 max-h-[54vh] space-y-1 overflow-y-auto pe-1" role="tree" aria-label="章节目录"><StructureTree nodes={nodes} selectedNodeId={selectedNode?.structure_node_id ?? null} query={query} onSelect={onSelect} /></div>
+        </div>
+        <div className="min-w-0 p-4">{selectedNode ? <StructureNodeDetail node={selectedNode} /> : <p className="text-sm text-muted-foreground">请选择一个章节查看详情。</p>}</div>
+      </div>
+    </section>
+  );
+}
+
+function StructureTree({ nodes, selectedNodeId, query, onSelect }: { nodes: LibraryDocumentStructurePage["nodes"]; selectedNodeId: string | null; query: string; onSelect: (value: string) => void }) {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  if (normalizedQuery) {
+    const matches = nodes.filter((node) => `${node.label || ""} ${node.numbering || ""} ${node.path.join(" ")}`.toLocaleLowerCase().includes(normalizedQuery));
+    return <>{matches.length ? matches.map((node) => <StructureNodeButton key={node.structure_node_id} node={node} depth={Math.max(0, node.path.length - 1)} selected={node.structure_node_id === selectedNodeId} onSelect={onSelect} />) : <p className="px-2 py-8 text-center text-xs text-muted-foreground">没有匹配的章节</p>}</>;
+  }
+  const ids = new Set(nodes.map((node) => node.structure_node_id));
+  const children = new Map<string, typeof nodes>();
+  for (const node of nodes) {
+    const key = node.parent_node_id && ids.has(node.parent_node_id) ? node.parent_node_id : "__root__";
+    children.set(key, [...(children.get(key) || []), node]);
+  }
+  const renderBranch = (parentId: string, depth: number): ReactNode => (children.get(parentId) || []).map((node) => <div key={node.structure_node_id}><StructureNodeButton node={node} depth={depth} selected={node.structure_node_id === selectedNodeId} onSelect={onSelect} />{renderBranch(node.structure_node_id, depth + 1)}</div>);
+  return <>{renderBranch("__root__", 0)}</>;
+}
+
+function StructureNodeButton({ node, depth, selected, onSelect }: { node: LibraryDocumentStructurePage["nodes"][number]; depth: number; selected: boolean; onSelect: (value: string) => void }) {
+  const eligible = node.eligibility === "exhaustive_eligible";
+  return <button type="button" role="treeitem" aria-selected={selected} className={`flex w-full items-start gap-2 rounded-lg py-2 pe-2 text-start transition-colors ${selected ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-secondary"}`} style={{ paddingInlineStart: 8 + Math.min(depth, 5) * 14 }} onClick={() => onSelect(node.structure_node_id)}><span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${selected ? "bg-white" : eligible ? "bg-emerald-500" : node.eligibility === "unresolved" ? "bg-amber-500" : "bg-slate-400"}`} /><span className="min-w-0 flex-1"><span className="line-clamp-2 text-xs font-medium leading-relaxed">{node.label || node.numbering || "未命名节点"}</span><span className={`mt-0.5 block text-[10px] ${selected ? "text-primary-foreground/75" : "text-muted-foreground"}`}>第 {node.start_page_no ?? "?"}–{node.end_page_no ?? "?"} 页 · {node.child_count} 个子节点</span></span><ChevronRight className={`mt-1 h-3.5 w-3.5 shrink-0 ${selected ? "text-white" : "text-muted-foreground"}`} /></button>;
+}
+
+function StructureNodeDetail({ node }: { node: LibraryDocumentStructurePage["nodes"][number] }) {
+  const kindLabel = node.node_kind === "semantic_group" ? "语义组" : node.node_kind === "list_group" ? "列表组" : "章节";
+  const eligibilityLabel = node.eligibility === "exhaustive_eligible" ? "可完整遍历" : node.eligibility === "parent_expandable" ? "可展开上下文" : "结构未确认";
+  const friendlyLimits = uniqueFriendlyLimits(node.span_conflicts);
+  return <div data-testid="document-structure-node"><div className="flex flex-wrap items-center gap-1.5"><Badge variant="secondary">{kindLabel}</Badge><Badge variant={node.eligibility === "exhaustive_eligible" ? "success" : node.eligibility === "unresolved" ? "warning" : "outline"}>{eligibilityLabel}</Badge><span className="text-xs text-muted-foreground">{node.child_count} 个子节点</span></div><h4 className="mt-4 text-base font-semibold leading-relaxed">{node.label || node.numbering || "未命名节点"}</h4><div className="mt-4 space-y-3 text-sm"><div><p className="text-xs font-medium text-muted-foreground">层级路径</p><div className="mt-1 flex flex-wrap items-center gap-1 text-xs">{(node.path.length ? node.path : ["根节点"]).map((part, index) => <span key={`${part}-${index}`} className="inline-flex items-center gap-1"><span className="rounded bg-secondary px-2 py-1">{part}</span>{index < node.path.length - 1 ? <ChevronRight className="h-3 w-3 text-muted-foreground" /> : null}</span>)}</div></div><div className="grid grid-cols-2 gap-3"><div className="rounded-lg bg-surface-subtle px-3 py-2"><p className="text-xs text-muted-foreground">原文页码</p><p className="mt-1 font-medium">第 {node.start_page_no ?? "?"}–{node.end_page_no ?? "?"} 页</p></div><div className="rounded-lg bg-surface-subtle px-3 py-2"><p className="text-xs text-muted-foreground">检索能力</p><p className="mt-1 font-medium">{eligibilityLabel}</p></div></div>{friendlyLimits.length ? <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-warning-fg"><div className="flex items-center gap-2 text-xs font-semibold"><AlertTriangle className="h-3.5 w-3.5" />为什么不是完整章节</div><ul className="mt-2 space-y-1 text-xs">{friendlyLimits.map((limit) => <li key={limit}>· {limit}</li>)}</ul><details className="mt-2"><summary className="cursor-pointer text-[11px] underline underline-offset-2">查看技术原因</summary><div className="mt-1 space-y-1 break-all font-mono text-[10px] opacity-80">{node.span_conflicts.map((conflict) => <p key={conflict}>{conflict}</p>)}</div></details></div> : <div className="flex items-start gap-2 rounded-lg border border-success-border bg-success-bg px-3 py-2.5 text-xs text-success-fg"><Check className="mt-0.5 h-3.5 w-3.5 shrink-0" /><p>{node.eligibility === "exhaustive_eligible" ? "该章节边界已经闭合，可以回答“全部内容”一类问题。" : "该节点可用于检索和补充上下文，但不会单独声明为完整章节。"}</p></div>}</div></div>;
+}
+
+function StructureUnit({ unit }: { unit: LibraryDocumentStructurePage["units"][number] }) {
+  const excluded = unit.retrieval_status ? unit.retrieval_status !== "returned" : unit.resolution_status === "unresolved" || unit.source_boundary_status === "unresolved";
+  const partial = unit.source_fragment_coverage_status === "partial";
+  const reason = unit.retrieval_reason || unit.unresolved_reason || unit.source_boundary_reason;
+  return <div className="rounded-lg border border-faint bg-card p-3" data-testid="document-structure-unit"><div className="flex flex-wrap items-center gap-1.5"><Badge variant="outline">第 {unit.page_no ?? "?"} 页</Badge><Badge variant="secondary">{unitKindLabel(unit.unit_kind)}</Badge><Badge variant={excluded ? "warning" : "success"}>{excluded ? "不进入检索" : `检索子切片 ${unit.retrieval_chunk_count ?? 0}`}</Badge>{partial ? <Badge variant="warning">局部原文已挽救</Badge> : null}</div><p className="mt-2 text-xs text-muted-foreground">{unit.path.join(" › ") || "未归属章节"}</p>{unit.text_preview ? <p className="mt-2 line-clamp-4 whitespace-pre-wrap break-words text-sm leading-relaxed">{unit.text_preview}</p> : null}{unit.caption?.length ? <p className="mt-2 text-sm font-medium">{unit.caption.join("；")}</p> : null}{partial ? <p className="mt-2 text-xs text-warning-fg">只保留经原 PDF 边界验证的片段，不参与“全部内容”声明。</p> : null}{excluded ? <div className="mt-2 text-xs text-warning-fg"><p>原因：{describeLimit(reason)}</p>{reason ? <details className="mt-1"><summary className="cursor-pointer text-[11px] underline underline-offset-2">查看技术原因</summary><p className="mt-1 break-all font-mono text-[10px]">{reason}</p></details> : null}</div> : null}</div>;
 }
 
 function CapabilitySummary({ page }: { page: LibraryParsedContentPage }) {
+  const friendlyLimitations = uniqueFriendlyLimits(page.limitations);
   return (
-    <div className="space-y-2 rounded-lg border border-faint bg-secondary/40 px-3 py-2 text-xs">
-      <div className="flex flex-wrap gap-1.5">
-        <Badge variant="outline">正文：{page.capabilities.text}</Badge>
-        <Badge variant={page.capabilities.tables === "matrix_safe" ? "success" : "warning"}>表格：{page.capabilities.tables}</Badge>
-        <Badge variant={page.capabilities.figures === "qa_eligible" ? "success" : "warning"}>图形：{page.capabilities.figures}</Badge>
-      </div>
-      {page.limitations.length ? <p className="text-muted-foreground">限制：{page.limitations.join("、")}</p> : null}
-    </div>
+    <section className="rounded-xl border border-border bg-card p-4 shadow-sm" aria-labelledby="raw-summary-title">
+      <div><h3 id="raw-summary-title" className="text-sm font-semibold">原文内容</h3><p className="mt-1 text-xs text-muted-foreground">按原始页码连续查看系统识别到的正文、表格和图形。</p></div>
+      {friendlyLimitations.length ? <div className="mt-3 rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg"><p className="font-semibold">部分内容需核对</p><ul className="mt-1 space-y-1">{friendlyLimitations.map((limitation) => <li key={limitation}>· {limitation}</li>)}</ul></div> : null}
+      <details className="mt-3 text-xs"><summary className="inline-flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground"><Info className="h-3.5 w-3.5" />高级信息（技术）</summary><div className="mt-2 grid gap-2 sm:grid-cols-3"><CapabilityCard label="正文" value={capabilityLabel("text", page.capabilities.text)} ready={page.capabilities.text === "available"} /><CapabilityCard label="表格" value={capabilityLabel("table", page.capabilities.tables)} ready={page.capabilities.tables === "matrix_safe"} /><CapabilityCard label="图形" value={capabilityLabel("figure", page.capabilities.figures)} ready={page.capabilities.figures === "qa_eligible"} /></div>{page.limitations.length ? <div className="mt-2 space-y-1 break-all font-mono text-[10px] text-muted-foreground">{page.limitations.map((limitation) => <p key={limitation}>{limitation}</p>)}</div> : null}</details>
+    </section>
   );
 }
 
-function ParsedItem({ fileId, item }: { fileId: string; item: LibraryParsedContentItem }) {
+function CapabilityCard({ label, value, ready }: { label: string; value: string; ready: boolean }) {
+  return <div className={`rounded-lg border px-3 py-2.5 ${ready ? "border-success-border bg-success-bg" : "border-warning-border bg-warning-bg"}`}><div className={`flex items-center gap-1.5 text-xs font-semibold ${ready ? "text-success-fg" : "text-warning-fg"}`}>{ready ? <Check className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}{label}</div><p className="mt-1 text-xs text-foreground">{value}</p></div>;
+}
+
+function RawContentBrowser({ fileId, items, kind, showDecorations, onKindChange, onToggleDecorations }: { fileId: string; items: LibraryParsedContentItem[]; kind: "all" | "text" | "table" | "figure"; showDecorations: boolean; onKindChange: (value: "all" | "text" | "table" | "figure") => void; onToggleDecorations: () => void }) {
+  const visibleItems = useMemo(() => items.filter((item) => (showDecorations || item.kind !== "text" || !["header", "footer", "page_number"].includes(item.role_hint || "")) && (kind === "all" || item.kind === kind)), [items, kind, showDecorations]);
+  const groups = useMemo(() => {
+    const result = new Map<string, LibraryParsedContentItem[]>();
+    for (const item of visibleItems) {
+      const key = item.page_no == null ? "unknown" : String(item.page_no);
+      result.set(key, [...(result.get(key) || []), item]);
+    }
+    return [...result.entries()];
+  }, [visibleItems]);
+  const filters: Array<{ value: "all" | "text" | "table" | "figure"; label: string }> = [{ value: "all", label: "全部" }, { value: "text", label: "正文" }, { value: "table", label: "表格" }, { value: "figure", label: "图形" }];
+  return <section className="space-y-3" aria-labelledby="raw-content-title"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 id="raw-content-title" className="text-sm font-semibold">按页查看</h3><p className="mt-1 text-xs text-muted-foreground">共显示 {visibleItems.length} 个解析单元</p></div><Button variant="outline" size="sm" onClick={onToggleDecorations}>{showDecorations ? "隐藏页眉页脚" : "显示页眉页脚"}</Button></div><div className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg border border-border bg-surface-subtle p-1" role="group" aria-label="原文内容类型">{filters.map((filter) => <button key={filter.value} type="button" aria-pressed={kind === filter.value} className={`h-8 shrink-0 rounded-md px-3 text-xs font-medium transition-colors ${kind === filter.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`} onClick={() => onKindChange(filter.value)}>{filter.label}</button>)}</div>{groups.length ? groups.map(([pageNo, groupItems]) => <section key={pageNo} className="overflow-hidden rounded-xl border border-border bg-card shadow-sm" aria-label={pageNo === "unknown" ? "页码未知" : `第 ${pageNo} 页`}><div className="flex items-center justify-between border-b border-faint bg-surface-subtle px-4 py-2.5"><div className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-md bg-secondary text-xs font-semibold text-primary">{pageNo === "unknown" ? "?" : pageNo}</span><h4 className="text-sm font-semibold">{pageNo === "unknown" ? "页码未知" : `第 ${pageNo} 页`}</h4></div><span className="text-xs text-muted-foreground">{groupItems.length} 个解析单元</span></div><div className="divide-y divide-faint">{groupItems.map((item) => <ParsedItem key={`${item.kind}:${item.id}`} fileId={fileId} item={item} grouped />)}</div></section>) : <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">当前筛选条件下没有内容。</div>}</section>;
+}
+
+function ParsedItem({ fileId, item, grouped = false }: { fileId: string; item: LibraryParsedContentItem; grouped?: boolean }) {
   const [detail, setDetail] = useState<LibraryParsedTable | LibraryParsedFigure | null>(null);
   const [loading, setLoading] = useState(false);
   const loadDetail = async () => {
@@ -128,12 +342,14 @@ function ParsedItem({ fileId, item }: { fileId: string; item: LibraryParsedConte
     }
   };
   return (
-    <div className="rounded-lg border border-faint bg-card p-3" data-testid={`parsed-content-${item.kind}`}>
+    <div className={grouped ? "p-4" : "rounded-lg border border-faint bg-card p-3"} data-testid={`parsed-content-${item.kind}`}>
       <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
-        <Badge variant="outline">{item.page_no != null ? `第 ${item.page_no} 页` : "页码未知"}</Badge>
+        {!grouped ? <Badge variant="outline">{item.page_no != null ? `第 ${item.page_no} 页` : "页码未知"}</Badge> : null}
         <Badge variant="secondary">{item.kind === "text" ? "正文" : item.kind === "table" ? "表格" : "图形"}</Badge>
         {item.kind === "table" ? <Badge variant={item.matrix_status === "matrix_safe" ? "success" : "warning"}>{item.matrix_status}</Badge> : null}
         {item.kind === "figure" ? <Badge variant="warning">{item.graph_extraction_status} / {item.graph_review_status}</Badge> : null}
+        {item.kind === "text" && (["header", "footer"].includes(item.role_hint || "") || item.source_boundary_status === "unresolved") ? <Badge variant="warning">不进入检索</Badge> : null}
+        {item.kind === "text" && item.source_fragment_coverage_status === "partial" ? <Badge variant="warning">局部挽救</Badge> : null}
       </div>
       {item.kind === "text" ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{item.text}</p> : null}
       {item.kind === "table" ? <TableItem item={item} detail={detail as LibraryParsedTable | null} loading={loading} onLoad={loadDetail} /> : null}
@@ -142,14 +358,45 @@ function ParsedItem({ fileId, item }: { fileId: string; item: LibraryParsedConte
   );
 }
 
+function unitKindLabel(kind: string) {
+  if (kind === "table") return "表格";
+  if (kind === "figure") return "图形";
+  if (kind === "list_item") return "列表项";
+  return "正文";
+}
+
+function capabilityLabel(kind: "text" | "table" | "figure", value: string) {
+  if (kind === "text") return value === "available" ? "正文可核对" : "正文存在解析限制";
+  if (kind === "table") return value === "matrix_safe" ? "表格结构完整" : "部分表格需要人工核对";
+  return value === "qa_eligible" ? "图形结构可用于问答" : "图形仅供查看，暂不用于结构问答";
+}
+
+function describeLimit(value?: string | null) {
+  const limitation = value || "";
+  if (limitation.includes("table_reference_unresolved")) return "关联表格未能可靠归入当前章节";
+  if (limitation.includes("source_pdf_bbox_text_mismatch")) return "解析文字与 PDF 版面边界不完全一致";
+  if (limitation.includes("structured_source_text_unmapped")) return "结构化内容尚未定位到可验证原文";
+  if (limitation.includes("source_fragment_partial")) return "仅部分原文边界可以可靠验证";
+  if (limitation.includes("numbered_child_parent_prefix_conflict")) return "章节编号与候选父级不一致";
+  if (limitation.includes("source_boundary_unresolved")) return "原文边界尚未确认";
+  if (limitation.includes("matrix") || limitation.includes("table")) return "部分表格结构需要人工核对";
+  if (limitation.includes("figure") || limitation.includes("graph")) return "部分图形尚未通过结构核对";
+  return limitation ? "存在待确认的解析或结构边界" : "结构或来源边界尚未验证";
+}
+
+function uniqueFriendlyLimits(values: string[]) {
+  return [...new Set(values.map((value) => describeLimit(value)))];
+}
+
 function TableItem({ item, detail, loading, onLoad }: { item: LibraryParsedContentItem; detail: LibraryParsedTable | null; loading: boolean; onLoad: () => void }) {
   const slots = detail?.slot_map ?? [];
   const legacyCells = detail?.cells ?? [];
+  const footnotes = detail?.footnote?.length ? detail.footnote : item.footnote ?? [];
   const rows = detail ? Array.from({ length: detail.row_count ?? 0 }, (_, index) => index + 1) : [];
   const columnCount = detail?.column_count ?? 0;
   const dimensionsKnown = rows.length > 0 && columnCount > 0;
   const matrixButtonLabel = item.matrix_status === "matrix_safe" ? "完整矩阵" : "矩阵状态";
-  return <div className="space-y-2"><p className="text-sm font-medium">{item.caption?.join("；") || "未命名表格"}</p><p className="text-xs text-muted-foreground">{item.row_count ?? 0} 行 × {item.column_count ?? 0} 列 · {item.structure_status || "结构未知"}</p><Button variant="outline" size="sm" onClick={onLoad} disabled={loading}>{loading ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}{detail ? `已展开${matrixButtonLabel}` : `查看${matrixButtonLabel}`}</Button>{detail && !dimensionsKnown ? <p className="text-xs text-warning-fg">矩阵维度未知{detail.slot_map_unknown_reasons?.length ? `：${detail.slot_map_unknown_reasons.join("、")}` : ""}</p> : null}{detail && dimensionsKnown ? <div className="overflow-x-auto"><table className="w-full border-collapse text-xs"><tbody>{rows.map((row) => <tr key={row}>{Array.from({ length: columnCount }, (_, index) => index + 1).map((column) => { const slot = slots.find((value) => value.row_index === row && value.column_index === column); const legacyCell = !slot ? legacyCells.find((value) => value.row_index === row && value.column_index === column) : null; return <td key={column} className="border border-faint px-2 py-1 align-top">{slot?.cell_value_state === "merged_inherited" ? <span className="text-muted-foreground">↳ {slot.text || "合并"}</span> : slot && slot.cell_value_state !== "parse_unknown" ? slot.text || <span className="text-muted-foreground">[源为空]</span> : legacyCell?.text && legacyCell.cell_value_state !== "parse_unknown" ? <span className="text-warning-fg">[未验证] {legacyCell.text}</span> : <span className="text-warning-fg">[未知]</span>}</td>; })}</tr>)}</tbody></table></div> : null}</div>;
+  return <div className="space-y-2"><p className="text-sm font-medium">{item.caption?.join("；") || "未命名表格"}</p><p className="text-xs text-muted-foreground">{item.row_count ?? 0} 行 × {item.column_count ?? 0} 列 · {item.structure_status || "结构未知"}</p>{footnotes.length ? <div className="rounded-lg bg-surface-subtle px-3 py-2 text-xs leading-relaxed"><p className="font-medium text-foreground">表注</p>{footnotes.map((footnote, index) => <p key={`${index}:${footnote}`} className="mt-1 whitespace-pre-wrap break-words text-muted-foreground">{footnote}</p>)}</div> : null}<Button variant="outline" size="sm" onClick={onLoad} disabled={loading}>{loading ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : null}{detail ? `已展开${matrixButtonLabel}` : `查看${matrixButtonLabel}`}</Button>{detail && !dimensionsKnown ? <p className="text-xs text-warning-fg">矩阵维度未知{detail.slot_map_unknown_reasons?.length ? `：${detail.slot_map_unknown_reasons.join("、")}` : ""}</p> : null}{detail && dimensionsKnown ? <div className="overflow-x-auto"><table className="w-full border-collapse text-xs"><tbody>{rows.map((row) => <tr key={row}>{Array.from({ length: columnCount }, (_, index) => index + 1).map((column) => { const slot = slots.find((value) => value.row_index === row && value.column_index === column); const legacyCell = !slot ? legacyCells.find((value) => value.row_index === row && value.column_index === column) : null; return <td key={column} className="border border-faint px-2 py-1 align-top">{slot?.cell_value_state === "merged_inherited" ? <span className="text-muted-foreground">↳ {slot.text || "合并"}</span> : slot && slot.cell_value_state !== "parse_unknown" ? slot.text || <span className="text-muted-foreground">[源为空]</span> : legacyCell?.text && legacyCell.cell_value_state !== "parse_unknown" ? <span className="text-warning-fg">[未验证] {legacyCell.text}</span> : <span className="text-warning-fg">[未知]</span>}</td>; })}</tr>)}</tbody></table></div> : null}</div>;
 }
 
 function FigureItem({ fileId, item, detail, loading, onLoad }: { fileId: string; item: LibraryParsedContentItem; detail: LibraryParsedFigure | null; loading: boolean; onLoad: () => void }) {

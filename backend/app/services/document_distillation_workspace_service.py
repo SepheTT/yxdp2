@@ -482,6 +482,26 @@ def _batch_structure_limitations(conn: Any, parse_run_ids: list[str]) -> dict[st
     return {run_id: sorted(values) for run_id, values in limitations.items()}
 
 
+def batch_structure_limitations(conn: Any, parse_run_ids: list[str]) -> dict[str, list[str]]:
+    """Resolve structure limits once for a whole library/workspace request."""
+
+    return _batch_structure_limitations(conn, parse_run_ids)
+
+
+def source_qa_state_for_availability(
+    availability_state: str,
+    structural_limitations: list[str],
+) -> str:
+    """Map served-source lifecycle to the shared source-QA state vocabulary."""
+
+    state = str(availability_state or "failed")
+    if state == "available":
+        return "available_with_limits" if structural_limitations else "available"
+    if state == "building":
+        return "processing"
+    return "failed"
+
+
 QUEUE_TAB_RUNNING = "running"
 QUEUE_TAB_REVIEW = "review"
 QUEUE_TAB_ATTENTION = "attention"
@@ -692,9 +712,12 @@ def _workspace_snapshot(
 
     documents = fetch_all(
         conn,
-        """SELECT d.document_id,d.title,d.source_authority,d.current_version_id,
+        """SELECT d.document_id,d.title,d.source_authority,
+                  v.version_id AS current_version_id,
                   d.source_document_id,d.created_at,d.updated_at,k.active_parse_run_id
              FROM distilled_documents d
+             LEFT JOIN distilled_document_versions v
+               ON v.document_id=d.document_id AND v.lifecycle_status='current'
              LEFT JOIN kb_documents k ON k.doc_id=d.source_document_id
             WHERE d.status='active'
             ORDER BY d.updated_at DESC,d.document_id""",
@@ -747,14 +770,9 @@ def _workspace_snapshot(
                 else ["structure_capabilities_unknown"]
             )
             availability_state = str(snapshot.get("availability_state") or "failed")
-            source_state = (
-                "available_with_limits"
-                if availability_state == "available" and structural_limitations
-                else "available"
-                if availability_state == "available"
-                else "processing"
-                if availability_state == "building"
-                else "failed"
+            source_state = source_qa_state_for_availability(
+                availability_state,
+                structural_limitations,
             )
             projections[document_id] = {
                 "target_summary": target_summary,

@@ -13,15 +13,13 @@ def _read(path: str) -> str:
 
 
 class DockerCliArchitecturePackagingTests(unittest.TestCase):
-    def test_backend_images_download_the_target_architecture_cli(self) -> None:
-        for path in ("backend/Dockerfile", "backend/Dockerfile.worker"):
-            with self.subTest(dockerfile=path):
-                content = _read(path)
-                self.assertIn("ARG TARGETARCH", content)
-                self.assertIn("amd64) echo x86_64", content)
-                self.assertIn("arm64) echo aarch64", content)
-                self.assertIn("docker-27.5.1.tgz", content)
-                self.assertNotIn("COPY docker-cli-bin", content)
+    def test_shared_backend_runtime_downloads_the_target_architecture_cli(self) -> None:
+        content = _read("backend/Dockerfile")
+        self.assertIn("ARG TARGETARCH", content)
+        self.assertIn("amd64) echo x86_64", content)
+        self.assertIn("arm64) echo aarch64", content)
+        self.assertIn("docker-29.7.2.tgz", content)
+        self.assertNotIn("COPY docker-cli-bin", content)
 
     def test_build_paths_do_not_copy_the_builder_docker_cli(self) -> None:
         for path in ("scripts/build.sh", "scripts/deploy-main-fast.sh"):
@@ -34,8 +32,8 @@ class DockerCliArchitecturePackagingTests(unittest.TestCase):
         build = _read("scripts/build.sh")
         # Docker on an ARM builder otherwise stores an attested manifest list;
         # docker save then cannot produce the single-architecture offline tar.
-        # Seven business/sandbox images plus the platform-leaf materializer
-        # used for each infrastructure image.
+        # Six business/sandbox images, the pinned Agent Runtime Node base, and
+        # the platform-leaf materializer used for each infrastructure image.
         self.assertEqual(build.count("--provenance=false"), 8)
 
     def test_offline_build_selects_one_target_platform_for_every_saved_image(self) -> None:
@@ -44,7 +42,9 @@ class DockerCliArchitecturePackagingTests(unittest.TestCase):
             'OFFLINE_IMAGE_PLATFORM="${OFFLINE_IMAGE_PLATFORM:-${DOCKER_DEFAULT_PLATFORM:-linux/amd64}}"',
             build,
         )
-        self.assertEqual(build.count('--platform "$OFFLINE_IMAGE_PLATFORM"'), 8)
+        # The eight build/materialization sites plus the platform forwarded to
+        # the Agent Runtime offline validation/image builder.
+        self.assertEqual(build.count('--platform "$OFFLINE_IMAGE_PLATFORM"'), 9)
         self.assertIn(
             'docker build --provenance=false --platform "$OFFLINE_IMAGE_PLATFORM" -t "$img" -f - "$context"',
             build,

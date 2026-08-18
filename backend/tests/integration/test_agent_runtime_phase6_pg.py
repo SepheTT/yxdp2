@@ -1085,6 +1085,65 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
                 derivation_key=self.key, allow_async=True,
             )
 
+    def test_async_acceptance_clamps_small_clock_skew_and_rejects_excess(self) -> None:
+        self._start_host()
+        tool_spec = next(
+            item
+            for item in get_default_agent_tool_specs()
+            if item["name"] == "search_skill_kb"
+        )
+        maximum_deadline = self.now + timedelta(milliseconds=int(tool_spec["timeout_ms"]))
+
+        def body_for(invocation_id: str, deadline: datetime) -> dict:
+            body = {
+                "schema_version": "agent-runtime.v1",
+                "invocation_id": invocation_id,
+                "run_id": "runtime-run-1",
+                "attempt_id": "attempt-1",
+                "tool_batch_id": f"batch-{invocation_id}",
+                "tool_batch_size": 1,
+                "tool_batch_index": 0,
+                "tool_name": "search_skill_kb",
+                "args": {"query": "safe fixture"},
+                "args_hash": "0" * 64,
+                "grant_id": self.grant["grant_id"],
+                "grant_token": self.grant["grant_token"],
+                "deadline_at": deadline.isoformat(timespec="microseconds").replace("+00:00", "Z"),
+                "cancellation_id": f"cancel-{invocation_id}",
+                "replay_policy": "safe",
+            }
+            body["args_hash"] = canonical_domain_hash("tool_args_hash", body)
+            return body
+
+        accepted = accept_async_tool(
+            self.conn,
+            body=body_for(
+                "018f3d2e-8f00-7abc-8def-0123456789b6",
+                maximum_deadline + timedelta(milliseconds=500),
+            ),
+            grant_token=self.grant["grant_token"],
+            now=self.now,
+            derivation_key=self.key,
+            allow_async=True,
+        )
+        self.assertEqual(
+            accepted["deadline_at"],
+            maximum_deadline.isoformat(timespec="microseconds").replace("+00:00", "Z"),
+        )
+
+        with self.assertRaisesRegex(AgentAsyncToolError, "agent_tool_deadline_exceeds_spec"):
+            accept_async_tool(
+                self.conn,
+                body=body_for(
+                    "018f3d2e-8f00-7abc-8def-0123456789b7",
+                    maximum_deadline + timedelta(seconds=2),
+                ),
+                grant_token=self.grant["grant_token"],
+                now=self.now,
+                derivation_key=self.key,
+                allow_async=True,
+            )
+
     def test_running_tool_cancel_does_not_fabricate_prestart_receipt_and_lease_covers_deadline(self) -> None:
         self._start_host()
         invocation_id = "018f3d2e-8f00-7abc-8def-0123456789b4"

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 from app.services.document_parsed_content_service import (
     ParsedContentError,
+    get_document_structure,
     get_table_content,
     render_figure_asset,
     review_figure_structure,
@@ -14,6 +15,93 @@ from app.services.document_parsed_content_service import (
 
 
 class DocumentParsedContentServiceTests(unittest.TestCase):
+    def test_structure_view_exposes_verified_nodes_and_unresolved_units(self) -> None:
+        snapshot = {
+            "row": {
+                "source_document_id": "doc-1",
+                "parse_run_id": "parse-1",
+                "annotation_id": "ann-1",
+                "annotation_hash": "sha256:ann",
+                "projection_id": "proj-1",
+                "projection_hash": "sha256:proj",
+            },
+            "document_ir": {
+                "schema_version": "document_ir/v3",
+                "ir_hash": "sha256:ir",
+                "blocks": [{
+                    "block_id": "block-1",
+                    "text": "1.1 heading",
+                    "page_no": 2,
+                    "page_order_index": 3,
+                    "role_hint": "heading",
+                    "source_boundary_status": "verified",
+                    "source_fragment_coverage_status": "partial",
+                }],
+                "tables": [],
+            },
+            "annotation": {
+                "schema_version": "document_structure_annotation/v3",
+                "ruleset_version": "document_structure_rules/v5",
+                "annotation_hash": "sha256:ann",
+                "metrics": {"resolved_unit_ratio": 0.9},
+                "structure_nodes": [{
+                    "structure_node_id": "node-1",
+                    "node_kind": "section",
+                    "label": "1.1 heading",
+                    "numbering": "1.1",
+                    "level": 2,
+                    "path_json": ["1", "1.1 heading"],
+                    "eligibility": "parent_expandable",
+                    "start_unit_order": 0,
+                    "start_page_number": 2,
+                    "end_page_number": 2,
+                }],
+                "unit_annotations": [{
+                    "source_unit_id": "block:block-1",
+                    "unit_kind": "block",
+                    "unit_id": "block-1",
+                    "unit_order": 0,
+                    "section_node_id": "node-1",
+                    "section_path_json": ["1", "1.1 heading"],
+                    "resolution_status": "unresolved",
+                    "unresolved_reason": "source_boundary_unresolved",
+                }],
+            },
+            "projection": {
+                "schema_version": "document_retrieval_projection/v3",
+                "projection_hash": "sha256:proj",
+                "chunk_policy": {"child_max_tokens": 384},
+                "chunks": [{"chunk_id": "chunk-1"}],
+                "semantic_parents": [{"semantic_parent_id": "parent-1"}],
+                "unit_coverage": [{
+                    "unit_kind": "block",
+                    "unit_id": "block-1",
+                    "status": "returned",
+                    "reason": None,
+                    "chunk_ids": ["chunk-1"],
+                }],
+                "excluded_units": [],
+            },
+        }
+        with patch(
+            "app.services.document_parsed_content_service.load_active_structural_snapshot",
+            return_value=snapshot,
+        ):
+            result = get_document_structure(
+                MagicMock(), {"doc_id": "doc-1"}, limit=10
+            )
+
+        self.assertEqual("document_structure_rules/v5", result["schema_versions"]["ruleset"])
+        self.assertEqual("1.1 heading", result["nodes"][0]["label"])
+        self.assertEqual("heading", result["units"][0]["role_hint"])
+        self.assertEqual("verified", result["units"][0]["source_boundary_status"])
+        self.assertEqual("partial", result["units"][0]["source_fragment_coverage_status"])
+        self.assertEqual(1, result["units"][0]["retrieval_chunk_count"])
+        self.assertEqual("partial_with_limits", result["evidence_state"])
+        self.assertEqual(1, result["projection_summary"]["child_chunk_count"])
+        self.assertEqual(1, result["projection_summary"]["semantic_parent_count"])
+        self.assertEqual("source_boundary_unresolved", result["unresolved"][0]["unresolved_reason"])
+
     def test_table_content_reuses_the_already_verified_ir_for_hydration(self) -> None:
         document_ir = {
             "ir_hash": "sha256:ir",

@@ -24,6 +24,7 @@ from app.services.knowledge_source_projection_service import (
     HostReceiptRegistry,
     project_marker_citations,
     project_receipt_refs_with_usage,
+    verify_persisted_source_receipt_seal,
 )
 from app.services.tool_runtime.evidence_contract import (
     finalize_result_json_evidence_contract,
@@ -123,6 +124,21 @@ class TestFormalEvidenceProjection(unittest.TestCase):
         self.assertEqual(source["chunk_id"], "chunk-指南A")
         self.assertEqual(source["page_no"], 3)
         self.assertEqual(source["excerpt"], "host owned excerpt")
+        self.assertTrue(verify_persisted_source_receipt_seal(source))
+
+    def test_tampering_upgraded_usage_breaks_the_receipt_seal(self):
+        registry = _registry()
+        ref = _mint_receipt(registry, doc="指南A", chunk="chunk-指南A", page=3)
+        source = project_receipt_refs_with_usage(
+            registry,
+            [ref],
+            usage=USAGE_FORMAL_EVIDENCE,
+        )["sources"][0]
+        self.assertTrue(verify_persisted_source_receipt_seal(source))
+
+        tampered = dict(source)
+        tampered["usage"] = USAGE_CITATION
+        self.assertFalse(verify_persisted_source_receipt_seal(tampered))
 
     def test_minted_but_unreferenced_token_is_not_projected(self):
         registry = _registry()
@@ -236,6 +252,16 @@ class TestFormalEvidenceProjection(unittest.TestCase):
         self.assertEqual(upgraded["document_id"], "doc-指南B")
         self.assertEqual(upgraded["chunk_id"], "chunk-指南B")
         self.assertEqual(upgraded["page_no"], 7)
+        self.assertEqual(
+            merged["sources"][0]["receipt_seal"],
+            base["sources"][0]["receipt_seal"],
+        )
+        self.assertTrue(
+            all(
+                verify_persisted_source_receipt_seal(source)
+                for source in merged["sources"]
+            )
+        )
         self.assertEqual(merged["status"], "used")
 
     def test_unknown_token_still_fails_validation_and_projects_nothing(self):

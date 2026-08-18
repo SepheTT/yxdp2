@@ -26,6 +26,8 @@ def _kb_evidence(**overrides):
         "doc_title": "抗菌药物临床应用指导原则",
         "source_chunk_id": "chunk-11",
         "kb_chunk_id": "chunk-11",
+        "source_parse_run_id": "parse-1",
+        "source_projection_id": "projection-1",
         "page_no": 42,
         "quote_text": "肌酐清除率 <30 mL/min 时应下调给药剂量。",
         "is_cross_domain": False,

@@ -51,8 +51,11 @@ def _hit(**overrides) -> dict:
         "doc_id": "doc-1",
         "doc_title": _TITLE,
         "source_chunk_id": "chunk-1",
+        "parse_run_id": "parse-1",
+        "projection_id": "projection-1",
         "page_no": 7,
         "text": "围术期预防用药疗程一般不超过 24 小时。",
+        "evidence_text_hash": "e" * 64,
     }
     hit.update(overrides)
     return hit
@@ -87,6 +90,29 @@ class GenericKbMarkerGroundingTest(unittest.TestCase):
         self.assertNotIn("doc-1", ref)
         self.assertNotIn("chunk-1", ref)
         self.assertEqual(len(registry.receipts), 1)
+
+    def test_seed_hit_uses_gateway_exact_scope_without_inventing_parse_identity(self):
+        registry = _registry()
+        hit = _hit(
+            doc_id="seed-doc",
+            source_chunk_id="seed-chunk",
+            parse_run_id="",
+            projection_id="",
+            exact_evidence_scope={
+                "doc_id": "seed-doc",
+                "retrieval_tier": "seed",
+                "lifecycle_identity": "seed-v1",
+                "lifecycle_hash": "sha256:" + "f" * 64,
+            },
+        )
+
+        ref = _build_generic_kb_receipt_minter(registry)(hit)
+
+        self.assertTrue(ref)
+        receipt = registry.receipts[0]
+        self.assertEqual(receipt.retrieval_tier, "seed")
+        self.assertIsNone(receipt.parse_run_id)
+        self.assertIsNone(receipt.projection_id)
 
     def test_incomplete_hit_stays_uncitable(self):
         registry = _registry()
@@ -125,6 +151,7 @@ class GenericKbMarkerGroundingTest(unittest.TestCase):
         self.assertEqual(source["chunk_id"], "chunk-1")
         self.assertEqual(source["page_no"], 7)
         self.assertEqual(source["runtime_owner"], "tool_runtime")
+        self.assertEqual(source["evidence_text_hash"], "e" * 64)
         self.assertEqual(trace["adopted_source_count"], 1)
         self.assertEqual(trace["rejected_citations"], [])
 

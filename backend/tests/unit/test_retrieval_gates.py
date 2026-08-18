@@ -11,6 +11,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
@@ -20,48 +21,72 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 
 class TestChatSearchKbUsesResolver(unittest.TestCase):
-    """Chat execute_search_kb must call resolve_readable_doc_ids, not raw SQL."""
+    """Chat search delegates identity and requested scope to the gateway."""
 
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[])
-    @patch("app.llm.chat_tools._get_readable_kb_doc_ids", return_value=["doc-1", "doc-2"])
-    def test_passes_user_id_to_resolver(self, mock_resolver, mock_search):
+    @staticmethod
+    def _setup_conn(mock_get_conn):
+        conn = MagicMock()
+        mock_get_conn.return_value.__enter__ = MagicMock(return_value=conn)
+        mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        return conn
+
+    @staticmethod
+    def _bundle(candidates=()):
+        return SimpleNamespace(
+            candidates=tuple(candidates),
+            trace={"retrieval_contract_version": "document_retrieval_gateway/v3"},
+            receipt={"receipt_version": "document_retrieval_receipt/v1"},
+            limitations=(),
+        )
+
+    @patch("app.services.document_retrieval_gateway.search")
+    @patch("app.core.database.get_conn")
+    def test_passes_authenticated_user_to_gateway(self, mock_get_conn, mock_search):
         from app.llm.chat_tools import execute_search_kb
 
+        self._setup_conn(mock_get_conn)
+        mock_search.return_value = self._bundle()
         execute_search_kb(
             {"query": "阿司匹林"},
             context={"user_id": "alice"},
         )
-        mock_resolver.assert_called_once_with("alice")
+        auth = mock_search.call_args.kwargs["authorization_context"]
+        self.assertEqual(auth.kind, "user_chat")
+        self.assertEqual(auth.actor_user_id, "alice")
 
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[])
-    @patch("app.llm.chat_tools._get_readable_kb_doc_ids", return_value=["doc-1"])
-    def test_search_receives_resolver_doc_ids(self, mock_resolver, mock_search):
+    @patch("app.services.document_retrieval_gateway.search")
+    @patch("app.core.database.get_conn")
+    def test_search_requests_all_readable_without_caller_doc_ids(self, mock_get_conn, mock_search):
         from app.llm.chat_tools import execute_search_kb
 
+        self._setup_conn(mock_get_conn)
+        mock_search.return_value = self._bundle()
         execute_search_kb(
             {"query": "阿司匹林", "top_k": 3},
             context={"user_id": "alice"},
         )
-        mock_search.assert_called_once_with(query="阿司匹林", doc_ids=["doc-1"], top_k=3, conn=ANY)
+        requested = mock_search.call_args.kwargs["requested_scope"]
+        self.assertTrue(requested.all_readable)
+        self.assertEqual(mock_search.call_args.kwargs["candidate_budget"], 3)
 
-    @patch("app.llm.chat_tools._get_readable_kb_doc_ids", return_value=[])
-    def test_empty_readable_returns_no_docs_message(self, mock_resolver):
+    @patch("app.services.document_retrieval_gateway.search")
+    @patch("app.core.database.get_conn")
+    def test_empty_gateway_bundle_returns_empty_results(self, mock_get_conn, mock_search):
         from app.llm.chat_tools import execute_search_kb
 
+        self._setup_conn(mock_get_conn)
+        mock_search.return_value = self._bundle()
         result = json.loads(execute_search_kb(
             {"query": "test"},
             context={"user_id": "alice"},
         ))
         self.assertEqual(result["results"], [])
-        self.assertIn("暂无", result["message"])
 
-    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid", return_value=[])
-    @patch("app.llm.chat_tools._get_readable_kb_doc_ids", return_value=["doc-1"])
-    def test_defaults_to_system_user_id(self, mock_resolver, mock_search):
+    def test_missing_identity_fails_closed_without_system_default(self):
         from app.llm.chat_tools import execute_search_kb
 
-        execute_search_kb({"query": "test"})  # no context
-        mock_resolver.assert_called_once_with("system")
+        result = json.loads(execute_search_kb({"query": "test"}))
+        self.assertEqual(result["error"], "搜索失败: authenticated_user_required")
 
 
 # ─── 2. MCP search_kb gates through resolver ───────────────────────
@@ -179,6 +204,39 @@ class TestPgFtsRequireSearchable(unittest.TestCase):
         executed_sql = mock_cursor.execute.call_args[0][0]
         self.assertNotIn("lifecycle_status = 'active'", executed_sql)
         self.assertNotIn("is_searchable = TRUE", executed_sql)
+
+    @patch("app.retrieval.pg_fts.ensure_pg_schema", return_value=True)
+    @patch("app.retrieval.pg_fts.pg_available", return_value=True)
+    @patch("app.retrieval.pg_fts._connect")
+    def test_kb_search_matches_named_document_title(self, mock_connect, mock_avail, mock_schema):
+        from app.retrieval.pg_fts import search_retrieval_chunks_fts
+
+        mock_cursor = MagicMock()
+        mock_cursor.fetchall.return_value = []
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = lambda s: s
+        mock_conn.__exit__ = MagicMock(return_value=False)
+        mock_conn.cursor.return_value.__enter__ = lambda s: mock_cursor
+        mock_conn.cursor.return_value.__exit__ = MagicMock(return_value=False)
+        mock_connect.return_value = mock_conn
+
+        search_retrieval_chunks_fts(
+            "Case 平台样板参考依据中列出了哪三类任务？",
+            source_scope="kb",
+            doc_ids=["doc-1"],
+        )
+
+        executed_sql, executed_params = mock_cursor.execute.call_args[0]
+        self.assertIn("lower(doc_title) LIKE ANY", executed_sql)
+        self.assertIn("title_fallback_rank <= 2", executed_sql)
+        self.assertIn("WHEN strong_title_match AND title_fallback_rank <= 2 THEN 1.0", executed_sql)
+        self.assertIn("WHEN title_matches AND title_fallback_rank <= 2 THEN 0.02", executed_sql)
+        self.assertNotIn("CASE WHEN lower(doc_title) LIKE ANY(%s) THEN 1.0", executed_sql)
+        self.assertIn("Case 平台样板参考依据中列出了哪三类任务？".lower(), executed_params)
+        title_patterns = next(
+            item for item in executed_params if isinstance(item, list) and "%平台%" in item
+        )
+        self.assertIn("%样板%", title_patterns)
 
 
 # ─── 4. Qdrant doc_id query-time filter ────────────────────────────
@@ -347,127 +405,287 @@ class TestQdrantRetrievalDeadline(unittest.TestCase):
 
 
 class TestPreRetrieveKbVisibilityGate(unittest.TestCase):
-    """pre_retrieve_kb must intersect bound doc_ids with user-readable set."""
+    """pre_retrieve_kb delegates persisted identity and bindings to the gateway."""
 
     @patch("app.graph.nodes.pre_retrieve_kb.cross_encoder_rerank", side_effect=lambda query, documents, **kw: documents)
-    @patch("app.graph.nodes.pre_retrieve_kb.search_kb_hybrid", return_value=[])
-    @patch("app.graph.nodes.pre_retrieve_kb.choose_retrieval_path", return_value="pg_qdrant")
-    @patch("app.graph.nodes.pre_retrieve_kb.resolve_readable_doc_ids")
+    @patch("app.graph.nodes.pre_retrieve_kb.search_documents")
     @patch("app.graph.nodes.pre_retrieve_kb.list_bound_doc_ids_for_skills")
-    def test_intersects_bound_with_readable(self, mock_list_bound, mock_resolve, mock_path, mock_search, mock_rerank):
+    def test_passes_frozen_review_identity_and_bound_scope(self, mock_list_bound, mock_search, _mock_rerank):
         from app.graph.nodes.pre_retrieve_kb import pre_retrieve_kb
 
-        # Bound docs include alice's private doc and a system doc
         mock_list_bound.return_value = ["sys-doc", "alice-private", "bob-private"]
-        # But bob can only read system docs and his own
-        mock_resolve.return_value = ["sys-doc", "bob-private"]
-        conn = MagicMock()
+        mock_search.return_value = SimpleNamespace(candidates=(), parent_contexts=(), trace={})
         state = {
             "user_id": "bob",
+            "run_id": "run-1",
             "skill_ids_used": ["skill-1"],
             "review_types": ["stroke_medication_review"],
-            "gated_rules": [],
+            "gated_rules": [{"id": "r1", "review_type": "stroke_medication_review", "checkpoint": "阿司匹林"}],
         }
 
-        pre_retrieve_kb(state, conn)
+        pre_retrieve_kb(state, MagicMock())
 
-        # Resolver should be called with bob's user_id
-        mock_resolve.assert_called_once_with(conn, user_id="bob")
-        # search_kb_hybrid should NOT receive alice-private
-        if mock_search.called:
-            search_doc_ids = mock_search.call_args.kwargs.get("doc_ids", [])
-            self.assertNotIn("alice-private", search_doc_ids)
+        auth = mock_search.call_args.kwargs["authorization_context"]
+        requested = mock_search.call_args.kwargs["requested_scope"]
+        self.assertEqual((auth.kind, auth.actor_user_id, auth.persisted_run_id), ("review_run", "bob", "run-1"))
+        self.assertEqual(requested.requested_doc_ids, ("sys-doc", "alice-private", "bob-private"))
+        self.assertEqual(mock_search.call_args.kwargs["context_token_budget"], 800)
 
     @patch("app.graph.nodes.pre_retrieve_kb.cross_encoder_rerank", side_effect=lambda query, documents, **kw: documents)
-    @patch("app.graph.nodes.pre_retrieve_kb.search_kb_hybrid", return_value=[])
-    @patch("app.graph.nodes.pre_retrieve_kb.choose_retrieval_path", return_value="pg_qdrant")
-    @patch("app.graph.nodes.pre_retrieve_kb.resolve_readable_doc_ids")
+    @patch("app.graph.nodes.pre_retrieve_kb.search_documents")
     @patch("app.graph.nodes.pre_retrieve_kb.list_bound_doc_ids_for_skills")
-    def test_fallback_also_intersects(self, mock_list_bound, mock_resolve, mock_path, mock_search, mock_rerank):
+    def test_fallback_binding_still_uses_gateway(self, mock_list_bound, mock_search, _mock_rerank):
         from app.graph.nodes.pre_retrieve_kb import pre_retrieve_kb
 
-        # First call returns empty (triggers fallback), second returns docs
         mock_list_bound.side_effect = [[], ["sys-doc", "alice-private"]]
-        mock_resolve.return_value = ["sys-doc"]  # user cannot read alice-private
-        conn = MagicMock()
+        mock_search.return_value = SimpleNamespace(candidates=(), parent_contexts=(), trace={})
         state = {
             "user_id": "bob",
+            "run_id": "run-1",
             "skill_ids_used": ["skill-1"],
             "review_types": ["stroke_medication_review"],
-            "gated_rules": [],
+            "gated_rules": [{"id": "r1", "review_type": "stroke_medication_review", "checkpoint": "阿司匹林"}],
         }
 
-        pre_retrieve_kb(state, conn)
+        pre_retrieve_kb(state, MagicMock())
 
-        # Both bound calls should have require_searchable=True
         self.assertEqual(len(mock_list_bound.call_args_list), 2)
-        for c in mock_list_bound.call_args_list:
-            self.assertTrue(c.kwargs.get("require_searchable", False))
+        for call in mock_list_bound.call_args_list:
+            self.assertTrue(call.kwargs.get("require_searchable", False))
+        self.assertEqual(
+            mock_search.call_args.kwargs["requested_scope"].requested_doc_ids,
+            ("sys-doc", "alice-private"),
+        )
 
     @patch("app.graph.nodes.pre_retrieve_kb.cross_encoder_rerank", side_effect=lambda query, documents, **kw: documents)
-    @patch("app.graph.nodes.pre_retrieve_kb.search_kb_hybrid", return_value=[])
-    @patch("app.graph.nodes.pre_retrieve_kb.choose_retrieval_path", return_value="pg_qdrant")
-    @patch("app.graph.nodes.pre_retrieve_kb.resolve_readable_doc_ids")
-    @patch("app.graph.nodes.pre_retrieve_kb.list_bound_doc_ids_for_skills")
-    def test_defaults_to_system_user_id(self, mock_list_bound, mock_resolve, mock_path, mock_search, mock_rerank):
+    @patch("app.graph.nodes.pre_retrieve_kb.search_documents")
+    @patch("app.graph.nodes.pre_retrieve_kb.list_bound_doc_ids_for_skills", return_value=["doc-1"])
+    def test_parent_context_reaches_reasoning_as_context_only(
+        self,
+        _mock_bound,
+        mock_search,
+        _mock_rerank,
+    ):
+        from app.graph.nodes.pre_retrieve_kb import pre_retrieve_kb
+        from app.graph.nodes.run_skill_reasoning import _build_runtime_context
+
+        mock_search.return_value = SimpleNamespace(
+            candidates=(
+                {
+                    "chunk_id": "child-1",
+                    "text": "可引用证据",
+                    "doc_title": "指南",
+                    "page_no": 3,
+                },
+            ),
+            parent_contexts=(
+                {
+                    "semantic_parent_id": "parent-1",
+                    "context_text": "仅用于理解的章节上下文",
+                    "hit_child_ids": ["child-1"],
+                    "context_is_evidence": False,
+                },
+            ),
+            trace={},
+        )
+        state = {
+            "user_id": "bob",
+            "run_id": "run-1",
+            "skill_ids_used": ["skill-1"],
+            "review_types": ["stroke_medication_review"],
+            "gated_rules": [{
+                "id": "r1",
+                "review_type": "stroke_medication_review",
+                "checkpoint": "阿司匹林",
+            }],
+        }
+
+        pre_retrieve_kb(state, MagicMock())
+        runtime = _build_runtime_context(state, "stroke_medication_review")
+
+        self.assertEqual(
+            runtime["kb_evidence_context"]["parent_contexts"][0]["context_text"],
+            "仅用于理解的章节上下文",
+        )
+        self.assertFalse(
+            runtime["kb_evidence_context"]["parent_contexts"][0]["context_is_evidence"]
+        )
+        self.assertEqual(
+            runtime["kb_evidence_context"]["chunks"][0]["chunk_id"],
+            "child-1",
+        )
+
+    @patch(
+        "app.graph.nodes.pre_retrieve_kb.cross_encoder_rerank",
+        side_effect=lambda query, documents, **kw: documents,
+    )
+    @patch("app.graph.nodes.pre_retrieve_kb.search_documents")
+    @patch(
+        "app.graph.nodes.pre_retrieve_kb.list_bound_doc_ids_for_skills",
+        return_value=["doc-1"],
+    )
+    def test_review_merge_retains_at_most_thirty_six_candidates(
+        self,
+        _mock_bound,
+        mock_search,
+        _mock_rerank,
+    ):
         from app.graph.nodes.pre_retrieve_kb import pre_retrieve_kb
 
-        mock_list_bound.return_value = ["doc-1"]
-        mock_resolve.return_value = ["doc-1"]
-        conn = MagicMock()
+        call_index = {"value": 0}
+
+        def search_side_effect(*_args, **_kwargs):
+            index = call_index["value"]
+            call_index["value"] += 1
+            return SimpleNamespace(
+                candidates=tuple(
+                    {
+                        "chunk_id": f"child-{index}-{offset}",
+                        "text": f"证据 {index}-{offset}",
+                        "doc_title": "指南",
+                        "page_no": offset + 1,
+                    }
+                    for offset in range(5)
+                ),
+                parent_contexts=(),
+                trace={},
+            )
+
+        mock_search.side_effect = search_side_effect
+        review_type = "stroke_medication_review"
+        state = {
+            "user_id": "bob",
+            "run_id": "run-candidate-budget",
+            "skill_ids_used": ["skill-1"],
+            "review_types": [review_type],
+            "gated_rules": [
+                {
+                    "id": f"rule-{index}",
+                    "review_type": review_type,
+                    "checkpoint": f"检查 {index}",
+                    "severity": "high",
+                }
+                for index in range(8)
+            ],
+        }
+
+        pre_retrieve_kb(state, MagicMock())
+
+        self.assertEqual(len(state["kb_evidence_context"][review_type]["chunks"]), 36)
+
+    def test_reasoning_reapplies_one_global_parent_budget_after_rule_merge(self):
+        from app.graph.nodes.run_skill_reasoning import _build_runtime_context
+        from app.services.document_ingest_contract import unicode_tokenizer_v1
+
+        review_type = "stroke_medication_review"
+        parents = [
+            {
+                "semantic_parent_id": f"parent-{index}",
+                "context_text": chr(0x4E00 + index) * 800,
+                "hit_child_ids": [f"child-{index}"],
+                # Consumer must never trust an upstream evidence flag.
+                "context_is_evidence": True,
+            }
+            for index in range(8)
+        ]
+        state = {
+            "run_id": "run-parent-budget",
+            "kb_evidence_context": {
+                review_type: {"chunks": [], "parent_contexts": parents}
+            },
+        }
+
+        runtime = _build_runtime_context(state, review_type)
+        bounded = runtime["kb_evidence_context"]["parent_contexts"]
+
+        self.assertEqual([item["semantic_parent_id"] for item in bounded], [
+            "parent-0",
+            "parent-1",
+            "parent-2",
+            "parent-3",
+        ])
+        self.assertLessEqual(
+            sum(len(unicode_tokenizer_v1(item["context_text"])) for item in bounded),
+            3200,
+        )
+        self.assertTrue(all(item["context_is_evidence"] is False for item in bounded))
+
+    def test_reasoning_limits_merged_child_evidence_to_twelve(self):
+        from app.graph.nodes.run_skill_reasoning import _build_runtime_context
+
+        review_type = "stroke_medication_review"
+        state = {
+            "run_id": "run-child-budget",
+            "kb_evidence_context": {
+                review_type: {
+                    "chunks": [
+                        {
+                            "chunk_id": f"child-{index}",
+                            "doc_title": "指南",
+                            "page_no": index + 1,
+                            "text": f"证据 {index}",
+                        }
+                        for index in range(40)
+                    ],
+                    "parent_contexts": [],
+                }
+            },
+        }
+
+        runtime = _build_runtime_context(state, review_type)
+        children = runtime["kb_evidence_context"]["chunks"]
+
+        self.assertEqual(len(children), 12)
+        self.assertEqual(children[-1]["chunk_id"], "child-11")
+
+    def test_parent_budget_deduplicates_before_reasoning(self):
+        from app.graph.retrieval_context_budget import bound_parent_contexts
+
+        bounded = bound_parent_contexts(
+            [
+                {
+                    "semantic_parent_id": "parent-1",
+                    "context_text": "第一份上下文",
+                    "hit_child_ids": ["child-1"],
+                },
+                {
+                    "semantic_parent_id": "parent-1",
+                    "context_text": "同一父节点的重复上下文",
+                    "hit_child_ids": ["child-2"],
+                },
+            ]
+        )
+
+        self.assertEqual(len(bounded), 1)
+        self.assertEqual(bounded[0]["context_text"], "第一份上下文")
+
+    def test_missing_persisted_identity_fails_closed(self):
+        from app.graph.nodes.pre_retrieve_kb import pre_retrieve_kb
+
         state = {
             "skill_ids_used": ["skill-1"],
             "review_types": ["stroke_medication_review"],
             "gated_rules": [],
-            # no user_id → defaults to "system"
         }
-
-        pre_retrieve_kb(state, conn)
-        mock_resolve.assert_called_once_with(conn, user_id="system")
+        pre_retrieve_kb(state, MagicMock())
+        self.assertTrue(state["flags"]["blocked"])
+        self.assertEqual(state["errors"][0]["message"], "persisted_review_identity_required")
 
 
 # ─── 6. Review retrieval (retrieve_evidence) gates via resolver ─────
 
 
 class TestRetrieveEvidenceVisibilityGate(unittest.TestCase):
-    """retrieve_evidence must intersect bound doc_ids with user-readable set."""
+    """Review retrieval fails closed before any identity-less KB query."""
 
-    @patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids")
-    @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
-    def test_intersects_bound_with_readable(self, mock_list_bound, mock_resolve):
-        """Verify bound doc_ids are intersected with readable set."""
-        mock_list_bound.return_value = ["sys-doc", "alice-private", "bob-private"]
-        mock_resolve.return_value = ["sys-doc", "bob-private"]
-        conn = MagicMock()
+    @patch("app.graph.nodes.retrieve_evidence.check_kb_readiness", return_value={"ready": True})
+    def test_missing_persisted_review_identity_fails_closed(self, _mock_readiness):
+        from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
-        # Simulate the intersection logic directly
-        from app.graph.nodes import retrieve_evidence
-        readable_set = set(retrieve_evidence.resolve_readable_doc_ids(conn, user_id="bob"))
-        raw_bound = retrieve_evidence.list_bound_doc_ids_for_skills(
-            conn, ["skill-1"], include_all_bound=False, require_searchable=True,
-        )
-        filtered = [d for d in raw_bound if d in readable_set]
-
-        self.assertIn("sys-doc", filtered)
-        self.assertIn("bob-private", filtered)
-        self.assertNotIn("alice-private", filtered)
-
-    @patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids")
-    @patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills")
-    def test_empty_readable_blocks_all_bound(self, mock_list_bound, mock_resolve):
-        """If user has no readable docs, all bound docs are filtered out."""
-        mock_list_bound.return_value = ["doc-1", "doc-2"]
-        mock_resolve.return_value = []
-        conn = MagicMock()
-
-        from app.graph.nodes import retrieve_evidence
-        readable_set = set(retrieve_evidence.resolve_readable_doc_ids(conn, user_id="nobody"))
-        raw_bound = retrieve_evidence.list_bound_doc_ids_for_skills(
-            conn, ["skill-1"], include_all_bound=False, require_searchable=True,
-        )
-        filtered = [d for d in raw_bound if d in readable_set]
-
-        self.assertEqual(filtered, [])
+        state = {"skill_ids_used": ["skill-1"], "findings": []}
+        retrieve_evidence(state, MagicMock())
+        self.assertTrue(state["flags"]["blocked"])
+        self.assertEqual(state["errors"][0]["message"], "persisted_review_identity_required")
 
 
 # ─── 7. list_bound_doc_ids_for_skills lifecycle filter ──────────────
@@ -613,12 +831,12 @@ class TestPgQdrantStackPassthrough(unittest.TestCase):
 # ─── 9. _get_readable_kb_doc_ids integration ───────────────────────
 
 
-class TestGetReadableKbDocIds(unittest.TestCase):
+class LegacyGetReadableKbDocIdsTests(unittest.TestCase):
     """_get_readable_kb_doc_ids must call resolve_readable_doc_ids."""
 
     @patch("app.services.library_access_service.resolve_readable_doc_ids", return_value=["d1", "d2"])
     @patch("app.core.database.get_conn")
-    def test_calls_resolver_with_user_id(self, mock_get_conn, mock_resolve):
+    def _legacy_test_calls_resolver_with_user_id(self, mock_get_conn, mock_resolve):
         from app.llm.chat_tools import _get_readable_kb_doc_ids
 
         mock_conn = MagicMock()

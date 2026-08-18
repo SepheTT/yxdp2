@@ -608,7 +608,8 @@ def _export_parsed_text_for_pdfs(staged_dir: Path, runtime_files: list[dict]) ->
         try:
             with get_conn() as conn:
                 doc_row = fetch_one(conn,
-                    """SELECT doc_id, active_parse_run_id FROM kb_documents
+                    """SELECT doc_id, active_parse_run_id, active_retrieval_projection_id
+                         FROM kb_documents
                         WHERE source_file_id = %s AND is_searchable = TRUE""",
                     (file_id,))
                 if not doc_row:
@@ -623,8 +624,13 @@ def _export_parsed_text_for_pdfs(staged_dir: Path, runtime_files: list[dict]) ->
                         WHERE doc_id = %s
                           AND source_scope = 'kb'
                           AND run_id IS NOT DISTINCT FROM %s
+                          AND projection_id IS NOT DISTINCT FROM %s
                         ORDER BY paragraph_id""",
-                    (doc_row["doc_id"], doc_row.get("active_parse_run_id")))
+                    (
+                        doc_row["doc_id"],
+                        doc_row.get("active_parse_run_id"),
+                        doc_row.get("active_retrieval_projection_id"),
+                    ))
                 if not chunks:
                     continue
 
