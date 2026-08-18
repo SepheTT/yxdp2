@@ -1180,7 +1180,7 @@ def post_parsed_structure_repair(
         )
         return ok(result)
     except DocumentStructureRepairError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+        raise HTTPException(status_code=exc.status, detail=exc.detail or exc.code) from exc
     except ValueError as exc:
         if isinstance(exc, ParsedContentError):
             _raise_parsed_content_http_error(exc)
@@ -1208,7 +1208,7 @@ def get_parsed_structure_repair(
             raise HTTPException(status_code=403, detail="STRUCTURE_REPAIR_FORBIDDEN")
         return ok(get_structure_repair(conn, row, repair_id=repair_id))
     except DocumentStructureRepairError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+        raise HTTPException(status_code=exc.status, detail=exc.detail or exc.code) from exc
     except ValueError as exc:
         raise HTTPException(status_code=404, detail="FILE_NOT_FOUND") from exc
 

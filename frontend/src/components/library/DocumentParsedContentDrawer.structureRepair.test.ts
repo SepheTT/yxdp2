@@ -1,27 +1,10 @@
 import assert from "node:assert/strict";
 
+import { structureCandidateOriginalText } from "./DocumentParsedContentDrawer";
 import {
-  parseTableRepairTsv,
-  structureCandidateOriginalText,
-} from "./DocumentParsedContentDrawer";
-
-const parsed = parseTableRepairTsv(
-  "危险因素\t预防建议\n呼吸衰竭\t使用PPIs\n凝血功能障碍\t^",
-);
-assert.equal(parsed.error, null);
-assert.equal(parsed.rowCount, 3);
-assert.equal(parsed.columnCount, 2);
-assert.equal(parsed.inheritedCount, 1);
-assert.deepEqual(parsed.matrix[2], ["凝血功能障碍", "^"]);
-
-assert.match(
-  parseTableRepairTsv("危险因素\t预防建议\n呼吸衰竭").error || "",
-  /列数必须一致/,
-);
-assert.match(
-  parseTableRepairTsv("危险因素\t^\n呼吸衰竭\t建议").error || "",
-  /表头不能为空/,
-);
+  ApiRequestError,
+  getLibraryStructureRepairSourceLocation,
+} from "../../lib/api";
 
 assert.equal(
   structureCandidateOriginalText({
@@ -47,4 +30,18 @@ assert.equal(
   "完整 MinerU source item 文本",
 );
 
-console.log("DocumentParsedContentDrawer structure repair TSV tests passed");
+assert.deepEqual(
+  getLibraryStructureRepairSourceLocation(new ApiRequestError(
+    422,
+    "source_text_not_verified",
+    "source_text_not_verified",
+    "source_text_not_verified",
+    {
+      code: "source_text_not_verified",
+      location: { field: "matrix", row: 3, column: 2 },
+    },
+  )),
+  { field: "matrix", index: undefined, row: 3, column: 2 },
+);
+
+console.log("DocumentParsedContentDrawer structure repair tests passed");

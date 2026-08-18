@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 from app.core.database import dumps_json
@@ -10,6 +12,8 @@ from app.services.document_retrieval_projection_service import render_table_row
 from app.services.document_structure_repair_service import (
     DocumentStructureRepairError,
     _manual_table,
+    _page_word_receipts,
+    _source_fragments,
     build_repaired_ir_bundle,
     create_table_structure_repair,
     get_structure_repair,
@@ -92,6 +96,86 @@ def _base_ir() -> tuple[dict, dict, dict]:
 
 
 class DocumentStructureRepairServiceTests(unittest.TestCase):
+    def test_source_receipts_keep_success_shape_and_report_failure_location(self) -> None:
+        import fitz
+
+        with TemporaryDirectory() as temp_dir:
+            source_path = Path(temp_dir) / "source.pdf"
+            document = fitz.open()
+            page = document.new_page()
+            page.insert_text(
+                (72, 72),
+                "Caption HeaderA HeaderB CellA CellB Footnote",
+                fontname="helv",
+            )
+            document.save(source_path)
+            document.close()
+
+            payload = {
+                "caption": ["Caption"],
+                "matrix": [
+                    ["HeaderA", "HeaderB"],
+                    ["CellA", "CellB"],
+                    ["CellA", "^"],
+                    ["", "^"],
+                ],
+                "footnote": ["Footnote"],
+            }
+            receipts = _page_word_receipts(
+                source_path,
+                page_no=1,
+                fragments=_source_fragments(payload),
+            )
+            self.assertEqual(6, len(receipts))
+            self.assertEqual(
+                {
+                    "page_no",
+                    "native_word_span",
+                    "source_page_text_hash",
+                    "normalized_fragment_hash",
+                    "fragment_text_hash",
+                },
+                set(receipts[0]),
+            )
+            self.assertNotIn("location", receipts[0])
+
+            cases = [
+                (
+                    {**payload, "caption": ["MissingCaption"]},
+                    {"field": "caption", "index": 1},
+                ),
+                (
+                    {
+                        **payload,
+                        "matrix": [
+                            ["HeaderA", "HeaderB"],
+                            ["MissingCell", "CellB"],
+                        ],
+                    },
+                    {"field": "matrix", "row": 2, "column": 1},
+                ),
+                (
+                    {**payload, "footnote": ["MissingFootnote"]},
+                    {"field": "footnote", "index": 1},
+                ),
+            ]
+            for bad_payload, expected_location in cases:
+                with self.subTest(location=expected_location):
+                    with self.assertRaises(DocumentStructureRepairError) as caught:
+                        _page_word_receipts(
+                            source_path,
+                            page_no=1,
+                            fragments=_source_fragments(bad_payload),
+                        )
+                    self.assertEqual("source_text_not_verified", str(caught.exception))
+                    self.assertEqual(
+                        {
+                            "code": "source_text_not_verified",
+                            "location": expected_location,
+                        },
+                        caught.exception.detail,
+                    )
+
     def test_ingest_conflict_returns_retryable_terminal_api_error(self) -> None:
         from app.services.document_ingest_request_service import IngestRequestConflict
 

@@ -325,6 +325,45 @@ class TestParsedContentRoutes(unittest.TestCase):
         self.assertEqual(404, candidate_gone.status_code)
         self.assertEqual("structure_candidate_not_found", candidate_gone.json()["detail"])
 
+    def test_structure_repair_returns_source_location_detail(self):
+        from app.services.document_structure_repair_service import (
+            DocumentStructureRepairError,
+        )
+
+        body = {
+            "source_item_id": "mineru_p4_i22",
+            "expected_parse_run_id": "parse-1",
+            "expected_document_ir_hash": "sha256:ir",
+            "expected_raw_artifact_hash": "sha256:raw",
+            "expected_candidate_hash": "sha256:candidate",
+            "caption": [],
+            "matrix": [["危险因素", "建议"], ["呼吸衰竭", "使用PPIs"]],
+            "footnote": [],
+        }
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+        detail = {
+            "code": "source_text_not_verified",
+            "location": {"field": "matrix", "row": 2, "column": 1},
+        }
+        with patch(
+            "app.api.v1.library.get_file_or_raise",
+            return_value=_user_file("admin-1", doc_id="doc-1"),
+        ), patch(
+            "app.api.v1.library.create_table_structure_repair",
+            side_effect=DocumentStructureRepairError(
+                "source_text_not_verified",
+                detail=detail,
+            ),
+        ):
+            response = client.post(
+                "/api/v1/library/files/f1/parsed-content/structure-repairs",
+                json=body,
+            )
+
+        self.assertEqual(422, response.status_code)
+        self.assertEqual(detail, response.json()["detail"])
+
     def test_only_admin_exact_owner_can_review_figure(self):
         body = {
             "expected_parse_run_id": "parse-1",

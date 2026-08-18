@@ -8774,6 +8774,36 @@ export type LibraryStructureRepair = {
   created_at: string;
 };
 
+export type LibraryStructureRepairSourceLocation = {
+  field: "caption" | "matrix" | "footnote";
+  index?: number;
+  row?: number;
+  column?: number;
+};
+
+export function getLibraryStructureRepairSourceLocation(
+  error: unknown,
+): LibraryStructureRepairSourceLocation | null {
+  if (!(error instanceof ApiRequestError) || !isObjectRecord(error.raw_detail)) return null;
+  if (error.raw_detail.code !== "source_text_not_verified") return null;
+  const location = error.raw_detail.location;
+  if (!isObjectRecord(location)) return null;
+  const field = location.field;
+  if (field !== "caption" && field !== "matrix" && field !== "footnote") return null;
+  const positiveInteger = (value: unknown) => (
+    typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined
+  );
+  const parsed: LibraryStructureRepairSourceLocation = {
+    field,
+    index: positiveInteger(location.index),
+    row: positiveInteger(location.row),
+    column: positiveInteger(location.column),
+  };
+  if (field === "matrix" && (!parsed.row || !parsed.column)) return null;
+  if (field !== "matrix" && !parsed.index) return null;
+  return parsed;
+}
+
 export type LibraryFileCategory = "my_files" | "chat_attachments" | "ai_generated" | "system_knowledge_base";
 
 export type LibraryFileQuery = {

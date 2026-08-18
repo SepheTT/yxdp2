@@ -31,10 +31,17 @@ INHERIT_MARKER = "^"
 
 
 class DocumentStructureRepairError(ValueError):
-    def __init__(self, code: str, *, status: int = 422):
+    def __init__(
+        self,
+        code: str,
+        *,
+        status: int = 422,
+        detail: dict[str, Any] | None = None,
+    ):
         super().__init__(code)
         self.code = code
         self.status = status
+        self.detail = detail
 
 
 def _normalize_text(value: Any) -> str:
@@ -92,7 +99,12 @@ def normalize_table_repair_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return normalized
 
 
-def _page_word_receipts(source_path: Path, *, page_no: int, fragments: list[str]) -> list[dict[str, Any]]:
+def _page_word_receipts(
+    source_path: Path,
+    *,
+    page_no: int,
+    fragments: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     try:
         import fitz  # type: ignore
 
@@ -121,7 +133,8 @@ def _page_word_receipts(source_path: Path, *, page_no: int, fragments: list[str]
     source_page_text_hash = sha256_uri(source_page_text)
     receipts: list[dict[str, Any]] = []
     seen_keys: set[str] = set()
-    for fragment in fragments:
+    for source_fragment in fragments:
+        fragment = str(source_fragment.get("text") or "")
         key = _alignment_key(fragment)
         if not key or key in seen_keys:
             continue
@@ -139,7 +152,13 @@ def _page_word_receipts(source_path: Path, *, page_no: int, fragments: list[str]
             if match is not None:
                 break
         if match is None:
-            raise DocumentStructureRepairError("source_text_not_verified")
+            raise DocumentStructureRepairError(
+                "source_text_not_verified",
+                detail={
+                    "code": "source_text_not_verified",
+                    "location": dict(source_fragment.get("location") or {}),
+                },
+            )
         start_word, end_word = words[match[0]], words[match[1]]
         receipts.append(
             {
@@ -156,15 +175,34 @@ def _page_word_receipts(source_path: Path, *, page_no: int, fragments: list[str]
     return receipts
 
 
-def _source_fragments(payload: dict[str, Any]) -> list[str]:
-    values = [*payload.get("caption", [])]
+def _source_fragments(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    values = [
+        {
+            "text": value,
+            "location": {"field": "caption", "index": index},
+        }
+        for index, value in enumerate(payload.get("caption") or [], start=1)
+    ]
     values.extend(
-        value
-        for row in payload.get("matrix") or []
-        for value in row
+        {
+            "text": value,
+            "location": {
+                "field": "matrix",
+                "row": row_index,
+                "column": column_index,
+            },
+        }
+        for row_index, row in enumerate(payload.get("matrix") or [], start=1)
+        for column_index, value in enumerate(row, start=1)
         if value and value != INHERIT_MARKER
     )
-    values.extend(payload.get("footnote", []))
+    values.extend(
+        {
+            "text": value,
+            "location": {"field": "footnote", "index": index},
+        }
+        for index, value in enumerate(payload.get("footnote") or [], start=1)
+    )
     return values
 
 
