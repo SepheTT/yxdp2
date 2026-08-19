@@ -86,6 +86,30 @@ class PiChatActivityProjectionTests(TestCase):
         self.assertEqual(result["actions"][0]["summary"], "知识库检索")
         self.assertNotIn("0 条", repr(result))
 
+    def test_retrieval_status_overrides_successful_receipt_transport(self) -> None:
+        degraded = invocation("inv-degraded", "玛巴洛沙韦 用法用量", total=1)
+        degraded["result_json"].update({"ok": True, "retrieval_status": "degraded"})
+        failed = invocation("inv-failed", "玛巴洛沙韦 体重 剂量", total=0, offset=4)
+        failed["result_json"] = {
+            "ok": False,
+            "retrieval_status": "failed",
+            "error_code": "retrieval_deadline_exceeded",
+        }
+        with patch(
+            "app.services.agent_runtime_chat_activity_service.fetch_one",
+            side_effect=[host(), None, None],
+        ), patch(
+            "app.services.agent_runtime_chat_activity_service.fetch_all",
+            return_value=[degraded, failed],
+        ):
+            result = project_pi_chat_activity(MagicMock(), run_id="run-1")
+
+        self.assertEqual(result["actions"][0]["status"], "degraded")
+        self.assertIn("已使用词法结果", result["actions"][0]["summary"])
+        self.assertEqual(result["actions"][1]["status"], "failed")
+        self.assertEqual(result["actions"][1]["summary"], "知识库检索超时")
+        self.assertNotIn("0 条结果", result["actions"][1]["summary"])
+
     def test_admin_projection_is_server_selected_and_completion_is_terminal(self) -> None:
         grounding = {
             "status": "used",

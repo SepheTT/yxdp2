@@ -233,17 +233,47 @@ def _record_kb_search_audit(args: dict[str, Any], payload: dict[str, Any], dispa
     if not isinstance(audit, list):
         return
     query = str(args.get("query") or "").strip()[:200]
-    if "error" in payload:
-        audit.append({"query": query, "status": "error", "error": "search_error"})
+    error_code = str(payload.get("error_code") or "").strip()
+    if payload.get("ok") is False or error_code or "error" in payload:
+        audit.append({
+            "query": query,
+            "status": "error",
+            "error": "search_error",
+            **({"error_code": error_code} if error_code else {}),
+            **(
+                {"retrieval_status": str(payload.get("retrieval_status"))}
+                if payload.get("retrieval_status")
+                else {}
+            ),
+        })
         return
     results = payload.get("results")
     if not isinstance(results, list) or not results:
-        audit.append({"query": query, "status": "empty", "total": 0})
+        audit.append({
+            "query": query,
+            "status": "empty",
+            "total": 0,
+            **(
+                {"retrieval_status": str(payload.get("retrieval_status"))}
+                if payload.get("retrieval_status")
+                else {}
+            ),
+        })
         return
     audit.append(
         {
             "query": query,
             "status": "success",
+            **(
+                {"retrieval_status": str(payload.get("retrieval_status"))}
+                if payload.get("retrieval_status")
+                else {}
+            ),
+            **(
+                {"limitations": list(payload.get("limitations") or [])}
+                if payload.get("limitations")
+                else {}
+            ),
             "results": [
                 {
                     "doc_title": str((item or {}).get("doc_title") or "").strip(),
@@ -267,7 +297,19 @@ def display_document_rag_search(
     _args: dict[str, Any],
     payload: dict[str, Any] | None = None,
 ) -> dict[str, str]:
-    results = (payload or {}).get("results") if isinstance(payload, dict) else None
+    safe_payload = payload if isinstance(payload, dict) else {}
+    retrieval_status = str(safe_payload.get("retrieval_status") or "")
+    if safe_payload.get("ok") is False or retrieval_status == "failed":
+        return {
+            "display_title": "检索文献依据",
+            "display_summary": "知识库检索超时",
+        }
+    if retrieval_status == "degraded":
+        return {
+            "display_title": "检索文献依据",
+            "display_summary": "语义检索超时，已使用词法结果",
+        }
+    results = safe_payload.get("results")
     tiers = {
         str(item.get("evidence_tier") or "")
         for item in results or []
@@ -349,6 +391,18 @@ def build_search_skill_kb_payload_executor(
                     authorization_context=authorization_context,
                 )
                 returned_candidates = returned_candidates[: min(top_k, _MAX_MODEL_VISIBLE_EVIDENCE)]
+                retrieval_status = str(
+                    retrieval_meta.get("retrieval_status") or "complete"
+                )
+                if retrieval_status == "failed" and not returned_candidates:
+                    return {
+                        "ok": False,
+                        "error": "知识库检索超时，请稍后重新提问。",
+                        "error_code": "retrieval_deadline_exceeded",
+                        "retrieval_status": "failed",
+                        "limitations": list(retrieval_meta.get("limitations") or []),
+                        "retrieval_meta": retrieval_meta,
+                    }
                 results = [
                     {
                         "evidence_tier": candidate.get("evidence_tier"),
@@ -359,7 +413,11 @@ def build_search_skill_kb_payload_executor(
                         "doc_title": candidate.get("doc_title", ""),
                         "page_no": candidate.get("page_no"),
                         "content": str(candidate.get("text") or "")[:800],
-                        "score": round(float((candidate.get("retrieval_scores") or {}).get("reranker") or 0.0), 4),
+                        "score": round(float(
+                            (candidate.get("retrieval_scores") or {}).get("reranker")
+                            or (candidate.get("retrieval_scores") or {}).get("lexical")
+                            or 0.0
+                        ), 4),
                         "retrieval_mode": retrieval_meta.get("retrieval_mode"),
                         "source_chunk_id": candidate.get("source_chunk_id") or candidate.get("chunk_id"),
                         "ref_id": candidate.get("ref_id"),
@@ -389,6 +447,8 @@ def build_search_skill_kb_payload_executor(
                 return {
                     "results": results,
                     "total": len(results),
+                    "retrieval_status": retrieval_status,
+                    "limitations": list(retrieval_meta.get("limitations") or []),
                     "retrieval_mode": retrieval_meta.get("retrieval_mode"),
                     "reranker_applied": bool(retrieval_meta.get("reranker_applied")),
                     "retrieval_meta": retrieval_meta,
@@ -415,6 +475,19 @@ def build_search_skill_kb_payload_executor(
             # never become model-visible evidence by a downstream side path.
             model_visible_limit = min(top_k, _MAX_MODEL_VISIBLE_EVIDENCE)
             hits = list(bundle.candidates)[:model_visible_limit]
+            retrieval_status = str(
+                bundle.receipt.get("retrieval_status") or "complete"
+            )
+            if retrieval_status == "failed" and not hits:
+                return {
+                    "ok": False,
+                    "error": "知识库检索超时，请稍后重新提问。",
+                    "error_code": "retrieval_deadline_exceeded",
+                    "retrieval_status": "failed",
+                    "retrieval_trace": bundle.trace,
+                    "retrieval_receipt": bundle.receipt,
+                    "limitations": list(bundle.limitations),
+                }
 
             results = [
                 {
@@ -440,6 +513,7 @@ def build_search_skill_kb_payload_executor(
             return {
                 "results": results,
                 "total": len(results),
+                "retrieval_status": retrieval_status,
                 "retrieval_mode": (bundle.trace.get("provider") or {}).get("provider"),
                 "retrieval_trace": bundle.trace,
                 "retrieval_receipt": bundle.receipt,

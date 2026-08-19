@@ -19,6 +19,7 @@ from typing import Any, Iterator, Literal
 import psycopg
 
 from app.core.database import fetch_all, fetch_one
+from app.retrieval.deadline import RetrievalDeadlineExceeded
 from app.services.document_version_scope_service import (
     ApprovedDerivedScope,
     CanonicalDocumentScope,
@@ -87,10 +88,7 @@ class DocumentRetrievalGatewayError(ValueError):
     """Stable fail-closed gateway error."""
 
 
-class _RetrievalDeadlineExceeded(RuntimeError):
-    def __init__(self, stage: str):
-        super().__init__("retrieval_deadline_exceeded")
-        self.stage = str(stage or "unknown")
+_RetrievalDeadlineExceeded = RetrievalDeadlineExceeded
 
 
 @dataclass
@@ -1497,6 +1495,7 @@ def _deadline_bundle(
         "deadline_ms": max(0, int((effective_deadline - started) * 1000)),
         "deadline_exceeded": True,
         "deadline_stage": str(stage or "unknown"),
+        "retrieval_status": "failed",
         "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
     }
     receipt = {
@@ -1506,10 +1505,64 @@ def _deadline_bundle(
         "complete": False,
         "deadline_exceeded": True,
         "deadline_stage": trace["deadline_stage"],
+        "retrieval_status": "failed",
         "limitations": [limitation],
     }
     receipt["receipt_hash"] = _stable_hash(receipt)
     return RetrievedContextBundle((), (), scope, trace, receipt, (limitation,))
+
+
+def _degraded_deadline_bundle(
+    *,
+    scope: ResolvedRetrievalScope,
+    candidates: list[dict[str, Any]],
+    started: float,
+    effective_deadline: float,
+    stage: str,
+    provider_meta: dict[str, Any],
+    candidate_budget: int,
+    context_token_budget: int,
+    explicit_clause_references: tuple[str, ...],
+    explicit_clause_anchor_count: int,
+) -> RetrievedContextBundle:
+    limitations = ("retrieval_deadline_exceeded", "semantic_timeout_degraded")
+    trace = {
+        "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
+        "authorization_scope_hash": scope.authorization_scope_hash,
+        "candidate_budget": candidate_budget,
+        "context_token_budget": context_token_budget,
+        "candidate_count": len(candidates),
+        "parent_context_count": 0,
+        "context_truncated": False,
+        "omitted_parent_ids": [],
+        "deadline_ms": max(0, int((effective_deadline - started) * 1000)),
+        "deadline_exceeded": True,
+        "deadline_stage": str(stage or "unknown"),
+        "retrieval_status": "degraded",
+        "provider": dict(provider_meta),
+        "explicit_clause_references": list(explicit_clause_references),
+        "explicit_clause_anchor_count": explicit_clause_anchor_count,
+        "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
+    }
+    receipt = {
+        "contract_version": RETRIEVAL_RECEIPT_VERSION,
+        "authorization_scope_hash": scope.authorization_scope_hash,
+        "candidate_ids": [str(item["chunk_id"]) for item in candidates],
+        "candidate_scope_hashes": [
+            _stable_hash(item["exact_evidence_scope"]) for item in candidates
+        ],
+        "complete": False,
+        "context_truncated": False,
+        "omitted_parent_ids": [],
+        "deadline_exceeded": True,
+        "deadline_stage": trace["deadline_stage"],
+        "retrieval_status": "degraded",
+        "limitations": list(limitations),
+    }
+    receipt["receipt_hash"] = _stable_hash(receipt)
+    return RetrievedContextBundle(
+        tuple(candidates), (), scope, trace, receipt, limitations
+    )
 
 
 def search(
@@ -1578,6 +1631,8 @@ def search(
     limitations: list[str] = []
     hits: list[dict[str, Any]] = []
     source_hits: list[dict[str, Any]] = []
+    clause_anchor_hits: list[dict[str, Any]] = []
+    clause_references: tuple[str, ...] = ()
     provider_meta: dict[str, Any] = {"provider": "none"}
 
     try:
@@ -1643,6 +1698,7 @@ def search(
                             deadline_monotonic=effective_deadline,
                         )
                         if bool(linearrag_meta.get("deadline_exceeded")):
+                            provider_meta = {"provider": "linearrag", **linearrag_meta}
                             raise _RetrievalDeadlineExceeded("provider_retrieval")
                     if lifecycle_doc_ids and not linearrag_meta.get("fallback_reason"):
                         hits.extend(
@@ -1706,6 +1762,32 @@ def search(
                         "document_source": dict(source_meta),
                     }
     except _RetrievalDeadlineExceeded as exc:
+        if authorization_context.kind in {"user_chat", "admin_diagnostic"}:
+            candidates = [
+                *_validated_candidates([*clause_anchor_hits, *hits], scope),
+                *_validated_document_source_candidates(source_hits, scope),
+            ]
+            candidates.sort(
+                key=lambda item: (
+                    0 if item.get("exact_clause_anchor") else 1,
+                    -float(item.get("retrieval_score") or 0.0),
+                    str(item.get("child_id") or ""),
+                )
+            )
+            candidates = candidates[:candidate_limit]
+            if candidates:
+                return _degraded_deadline_bundle(
+                    scope=scope,
+                    candidates=candidates,
+                    started=started,
+                    effective_deadline=effective_deadline,
+                    stage=exc.stage,
+                    provider_meta=provider_meta,
+                    candidate_budget=candidate_limit,
+                    context_token_budget=context_budget,
+                    explicit_clause_references=clause_references,
+                    explicit_clause_anchor_count=len(clause_anchor_hits),
+                )
         return _deadline_bundle(
             scope=scope,
             started=started,
@@ -1736,6 +1818,22 @@ def search(
                 max_expanded_parents=4,
             )
     except _RetrievalDeadlineExceeded as exc:
+        if (
+            authorization_context.kind in {"user_chat", "admin_diagnostic"}
+            and candidates
+        ):
+            return _degraded_deadline_bundle(
+                scope=scope,
+                candidates=candidates,
+                started=started,
+                effective_deadline=effective_deadline,
+                stage=exc.stage,
+                provider_meta=provider_meta,
+                candidate_budget=candidate_limit,
+                context_token_budget=context_budget,
+                explicit_clause_references=clause_references,
+                explicit_clause_anchor_count=len(clause_anchor_hits),
+            )
         return _deadline_bundle(
             scope=scope,
             started=started,
@@ -1760,6 +1858,7 @@ def search(
             0, int((effective_deadline - started) * 1000)
         ),
         "deadline_exceeded": deadline_exceeded,
+        "retrieval_status": "complete",
         "provider": provider_meta,
         "explicit_clause_references": list(clause_references),
         "explicit_clause_anchor_count": len(clause_anchor_hits),
@@ -1779,6 +1878,7 @@ def search(
         "context_truncated": context_truncated,
         "omitted_parent_ids": omitted_parent_ids,
         "deadline_exceeded": deadline_exceeded,
+        "retrieval_status": "complete",
         "limitations": list(dict.fromkeys(limitations)),
     }
     receipt["receipt_hash"] = _stable_hash(receipt)

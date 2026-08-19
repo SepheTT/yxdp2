@@ -1,6 +1,6 @@
 export const PI_CHAT_ACTIVITY_VERSION = "pi_chat_activity/v1" as const;
 
-export type PiChatActivityStatus = "running" | "success" | "failed" | "cancelled";
+export type PiChatActivityStatus = "running" | "success" | "degraded" | "failed" | "cancelled";
 
 export type PiChatActivityAction = {
   action_id: string;
@@ -37,7 +37,7 @@ export type PiChatActivity = {
   };
 };
 
-const STATUSES = new Set(["running", "success", "failed", "cancelled"]);
+const STATUSES = new Set(["running", "success", "degraded", "failed", "cancelled"]);
 const KINDS = new Set([
   "knowledge_search", "skill_call", "file_work", "artifact_work",
   "web_lookup", "other_tool", "finalization",
