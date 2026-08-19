@@ -315,8 +315,11 @@ def _verify_default_agent_completion(
                  WHERE session_id=%s AND id=%s AND entry_type='message'""",
             (host["runtime_session_id"], entry_id),
         )
-        if entry is None or _assistant_text(entry.get("message")) != str(finalizer["final_text"]):
+        message = entry.get("message") if entry is not None else None
+        if entry is None or _assistant_text(message) != str(finalizer["final_text"]):
             failures.append("completion_default_committed_message_mismatch")
+        elif not isinstance(message, dict) or message.get("stopReason") != "stop":
+            failures.append("completion_default_committed_message_not_complete")
         else:
             validation_refs.append(entry_refs[0])
         task_state = fetch_one(

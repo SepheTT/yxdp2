@@ -81,10 +81,11 @@ function gatewayContext(context) {
             }),
     });
 }
-function gatewayOptions(options) {
+function gatewayOptions(options, defaultMaxTokens) {
+    const maxTokens = options?.maxTokens ?? defaultMaxTokens;
     return cloneJson({
         ...(options?.temperature === undefined ? {} : { temperature: options.temperature }),
-        ...(options?.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
+        ...(maxTokens === undefined ? {} : { maxTokens }),
         ...(options?.cacheRetention === undefined ? {} : { cacheRetention: options.cacheRetention }),
         ...(options !== undefined && "reasoning" in options && options.reasoning !== undefined
             ? { reasoning: options.reasoning }
@@ -110,7 +111,7 @@ function buildRequest(model, context, options, authorization, expectedModelId, l
             api: YXDP_GATEWAY_API,
         },
         context: gatewayContext(context),
-        options: gatewayOptions(options),
+        options: gatewayOptions(options, expectedModelId === "default_agent_turn_v1" ? model.maxTokens : undefined),
         grant_id: authorization.grantId,
     };
     const validation = validateContract("model-gateway-request.schema.json", request);

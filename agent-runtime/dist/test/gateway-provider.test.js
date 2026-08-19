@@ -10,7 +10,7 @@ const authorization = {
     grantToken: "grant-token-transport-only",
 };
 const serviceToken = "python-service-token-32-characters-minimum";
-function receipt(logicalCallId) {
+function receipt(logicalCallId, taskName = modelId) {
     return {
         schema_version: "agent-runtime.v1",
         logical_call_id: logicalCallId,
@@ -20,7 +20,7 @@ function receipt(logicalCallId) {
         model_id: "model-qualified",
         model_name: "qualified-model",
         config_version: 7,
-        task_name: modelId,
+        task_name: taskName,
         route_binding_id: "route-gateway-test",
         route_binding_epoch: 1,
         retry_index: 0,
@@ -80,6 +80,30 @@ test("custom provider exposes one synthetic identity and maps audit receipt to r
     assert.equal(JSON.stringify(capturedBody).includes(authorization.grantToken), false);
     assert.equal("provider_base" in (capturedBody ?? {}), false);
     assert.equal("api_key" in (capturedBody ?? {}), false);
+});
+test("default-agent requests carry the synthetic model output budget", async () => {
+    const defaultAgentModelId = "default_agent_turn_v1";
+    let capturedBody;
+    const gateway = createYxdpPythonGateway({
+        baseUrl: "http://127.0.0.1:8000",
+        serviceToken,
+        modelId: defaultAgentModelId,
+        authorization: () => authorization,
+        fetch: async (_input, init) => {
+            capturedBody = JSON.parse(String(init?.body));
+            const logicalCallId = String(capturedBody.logical_call_id);
+            return streamResponse([{
+                    schema_version: "agent-runtime.v1",
+                    event: "model.terminal",
+                    logical_call_id: logicalCallId,
+                    stop_reason: "stop",
+                    error_code: null,
+                    receipt: receipt(logicalCallId, defaultAgentModelId),
+                }]);
+        },
+    });
+    await gateway.models.completeSimple(gateway.model, requestContext());
+    assert.deepEqual(capturedBody?.options, { maxTokens: 16_384 });
 });
 test("deferred handle remains stable until one fetch and cancel use the same request identity", async () => {
     let mode = "deferred";

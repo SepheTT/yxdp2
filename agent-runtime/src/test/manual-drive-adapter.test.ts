@@ -213,6 +213,72 @@ test("critical finalizer failure never commits the raw assistant candidate", asy
   }
 });
 
+test("length-truncated assistant output fails before host finalization or commit", async () => {
+  const repository = new MemorySessionRepo();
+  const session = await repository.create({ id: "session-phase6-length-truncated" });
+  const faux = fauxProvider();
+  faux.setResponses([
+    fauxAssistantMessage("truncated candidate must not commit", { stopReason: "length" }),
+  ]);
+  const models = createModels();
+  models.setProvider(faux.provider);
+  let finalizationCalls = 0;
+  const adapter = await Phase2ManualDriveAdapter.create({
+    session,
+    models,
+    model: faux.getModel(),
+    hostFinalizer: {
+      beforeModelRequest: async () => undefined,
+      finalizeAssistant: async () => {
+        finalizationCalls += 1;
+        throw new Error("host finalization must not run");
+      },
+      persistedFinalization: async () => undefined,
+      verifyCompletion: async () => {
+        throw new Error("completion verification must not run");
+      },
+      terminalMessage: () => {
+        throw new Error("terminal projection must not run");
+      },
+    },
+  });
+  try {
+    const prepared = await adapter.prepare({
+      body: {
+        run_id: "run-phase6-length-truncated",
+        session_id: session.metadata.id,
+        initial_messages: [{ role: "user", content: "finish completely", timestamp: 1 }],
+        initial_grant_id: "grant-phase6-length-truncated",
+        prepare_request_id: "prepare-phase6-length-truncated",
+      },
+      grantExpiresAt: GRANT_EXPIRES_AT,
+    });
+    await assert.rejects(
+      adapter.drivePrepared(prepared.operation_id),
+      /AgentHarness storage or invariant fault/,
+    );
+    assert.equal(finalizationCalls, 0);
+    const messages = await session.findEntries({ type: "message", order: "asc" });
+    assert.equal(
+      messages.some((entry) => entry.type === "message" && entry.message.role === "assistant"),
+      false,
+    );
+    assert.equal(JSON.stringify(messages).includes("truncated candidate must not commit"), false);
+    const terminals = await session.findEntries({
+      type: "custom",
+      customType: "yxdp.run-terminal.v1",
+      order: "asc",
+    });
+    assert.equal(terminals.length, 1);
+    assert.equal(terminals[0]?.type, "custom");
+    if (terminals[0]?.type !== "custom") throw new Error("expected terminal entry");
+    assert.equal((terminals[0].data as Record<string, unknown>).terminal_outcome, "failed");
+  } finally {
+    await adapter.close();
+    await repository.close();
+  }
+});
+
 test("post-Harness finalization failures persist one failed terminal and clear durable ownership", async () => {
   for (const failurePoint of ["persistedFinalization", "verifyCompletion"] as const) {
     const repository = new MemorySessionRepo();

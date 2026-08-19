@@ -8,6 +8,7 @@ from unittest.mock import patch
 from app.services.agent_model_gateway_service import (
     AgentModelGatewayError,
     _handle_id,
+    _request_max_tokens,
     preflight_model_request,
     stream_model,
 )
@@ -33,10 +34,23 @@ def _request() -> dict:
 
 
 class AgentModelGatewayTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_agent_uses_full_synthetic_output_budget_when_unspecified(self) -> None:
+        request = _request()
+        request["task_name"] = "default_agent_turn_v1"
+        request["model"]["id"] = "default_agent_turn_v1"
+        self.assertEqual(_request_max_tokens(request), 16_384)
+        request["options"] = {"maxTokens": 4096}
+        self.assertEqual(_request_max_tokens(request), 4096)
+        self.assertEqual(_request_max_tokens(_request()), 2000)
+
     async def test_full_route_fingerprint_is_rechecked_before_provider_dispatch(self) -> None:
         request = _request()
-        resolved = SimpleNamespace(provider_id="provider-1")
-        target = SimpleNamespace(resolved=resolved)
+        resolved = SimpleNamespace(
+            provider_id="provider-1",
+            model_name="model-1",
+            api_base="https://provider.invalid/v1",
+            api_key="test-key",
+        )
         binding = {
             "route_binding_id": "route-1",
             "binding_epoch": 1,
@@ -47,11 +61,15 @@ class AgentModelGatewayTests(unittest.IsolatedAsyncioTestCase):
             "binding": binding,
             "route": resolved,
         }
-        with patch(
-            "app.services.agent_model_gateway_service.resolve_exact_chat_completion_target", return_value=target
-        ), patch("app.services.agent_model_gateway_service.get_conn", return_value=nullcontext(object())), patch(
-            "app.services.agent_model_gateway_service.route_identity",
-            return_value={"route_fingerprint": "c" * 64},
+        with patch("app.services.agent_model_gateway_service.get_conn", return_value=nullcontext(object())), patch(
+            "app.services.agent_model_gateway_service._resolve_current",
+            return_value=(resolved, {"route_fingerprint": "c" * 64}, True),
+        ), patch(
+            "app.services.agent_model_gateway_service.get_settings",
+            return_value=SimpleNamespace(),
+        ), patch(
+            "app.services.system_settings_service.get_effective_qwen36_thinking_mode",
+            return_value=("disabled", "test"),
         ), patch("app.services.agent_model_gateway_service.stream_chat_completion_to_target") as dispatch:
             with self.assertRaisesRegex(AgentModelGatewayError, "agent_model_route_changed_before_dispatch"):
                 _events = [

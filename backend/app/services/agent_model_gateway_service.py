@@ -47,6 +47,19 @@ class AgentModelGatewayError(ValueError):
         self.status_code = status_code
 
 
+DEFAULT_AGENT_MAX_TOKENS = 16_384
+
+
+def _request_max_tokens(request: dict[str, Any]) -> int:
+    options = request.get("options") or {}
+    configured = options.get("maxTokens")
+    if configured is not None:
+        return int(configured)
+    if request.get("task_name") == "default_agent_turn_v1":
+        return DEFAULT_AGENT_MAX_TOKENS
+    return 2000
+
+
 def _iso_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
@@ -354,7 +367,7 @@ async def stream_model(
         messages=_openai_messages(request["context"]),
         tools=_openai_tools(request["context"]),
         temperature=options.get("temperature"),
-        max_tokens=int(options.get("maxTokens") or 2000),
+        max_tokens=_request_max_tokens(request),
         logical_call_id=request["logical_call_id"],
         emit_terminal_receipt=True,
     ):
