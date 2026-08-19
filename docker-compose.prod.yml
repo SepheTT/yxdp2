@@ -328,6 +328,10 @@ services:
     profiles: ["agent-runtime"]
     image: medai-agent-runtime:${IMAGE_TAG:-latest}
     pull_policy: never
+    # Bypass the upstream Node shell entrypoint: it exports PWD, while the
+    # runtime intentionally accepts only its audited production env allowlist.
+    entrypoint: ["node"]
+    command: ["dist/server.js"]
     restart: unless-stopped
     depends_on:
       backend:
