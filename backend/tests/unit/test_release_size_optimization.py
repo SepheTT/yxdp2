@@ -27,6 +27,7 @@ class ReleaseSizeOptimizationTests(unittest.TestCase):
     def test_backend_and_all_worker_aliases_share_one_built_image(self) -> None:
         build = _read("scripts/build.sh")
         fast_deploy = _read("scripts/deploy-main-fast.sh")
+        self.assertIn('done <<<"$CHANGED_FILES"\n  return 0\n}', fast_deploy)
         compose = _read("docker-compose.yml")
 
         self.assertEqual(

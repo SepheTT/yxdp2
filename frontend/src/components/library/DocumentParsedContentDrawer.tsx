@@ -22,6 +22,7 @@ import {
   fetchLibraryParsedFigureAsset,
   fetchLibraryStructureCandidateAsset,
   createLibraryStructureRepair,
+  getLibraryStructureRepairSourceLocation,
   getLibraryStructureRepair,
   reviewLibraryParsedFigure,
   type LibraryFile,
@@ -31,12 +32,22 @@ import {
   type LibraryParsedFigure,
   type LibraryStructureCandidate,
   type LibraryStructureRepair,
+  type LibraryStructureRepairSourceLocation,
   type LibraryParsedTable,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { DocumentTableMatrixEditor } from "./DocumentTableMatrixEditor";
+import {
+  TABLE_MAX_PAYLOAD_BYTES,
+  createEmptyTableMatrix,
+  normalizeRepairList,
+  normalizeRepairMatrix,
+  tableRepairPayloadByteLength,
+  validateTableMatrix,
+} from "./document-table-matrix-editor";
 
 type Props = {
   open: boolean;
@@ -381,36 +392,6 @@ function ParsedItem({ fileId, item, grouped = false, canRepairStructure = false,
   );
 }
 
-export function parseTableRepairTsv(value: string): {
-  matrix: string[][];
-  rowCount: number;
-  columnCount: number;
-  inheritedCount: number;
-  error: string | null;
-} {
-  const normalized = value.replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "");
-  if (!normalized.trim()) return { matrix: [], rowCount: 0, columnCount: 0, inheritedCount: 0, error: "请粘贴至少两行、两列的 TSV 表格。" };
-  if (new TextEncoder().encode(normalized).byteLength > 256 * 1024) return { matrix: [], rowCount: 0, columnCount: 0, inheritedCount: 0, error: "表格内容超过 256 KiB。" };
-  const matrix = normalized.split("\n").map((line) => line.split("\t").map((cell) => cell.trim()));
-  const rowCount = matrix.length;
-  const columnCount = matrix[0]?.length ?? 0;
-  if (rowCount < 2 || rowCount > 200 || columnCount < 2 || columnCount > 20) return { matrix, rowCount, columnCount, inheritedCount: 0, error: "表格需为 2–200 行、2–20 列。" };
-  if (matrix.some((row) => row.length !== columnCount)) return { matrix, rowCount, columnCount, inheritedCount: 0, error: "每一行的列数必须一致；请检查制表符。" };
-  if (matrix.some((row) => row.some((cell) => cell.length > 4000))) return { matrix, rowCount, columnCount, inheritedCount: 0, error: "单个单元格不能超过 4,000 字。" };
-  if (matrix[0].some((cell) => !cell || cell === "^")) return { matrix, rowCount, columnCount, inheritedCount: 0, error: "表头不能为空，也不能使用 ^。" };
-  let inheritedCount = 0;
-  for (let row = 1; row < rowCount; row += 1) {
-    for (let column = 0; column < columnCount; column += 1) {
-      if (matrix[row][column] !== "^") continue;
-      inheritedCount += 1;
-      let origin = row - 1;
-      while (origin >= 0 && matrix[origin][column] === "^") origin -= 1;
-      if (origin < 0 || !matrix[origin][column]) return { matrix, rowCount, columnCount, inheritedCount, error: `第 ${row + 1} 行第 ${column + 1} 列的 ^ 没有可继承的上方内容。` };
-    }
-  }
-  return { matrix, rowCount, columnCount, inheritedCount, error: null };
-}
-
 export function structureCandidateOriginalText(item: LibraryParsedContentItem): string {
   return item.structure_candidate?.text || item.text || "";
 }
@@ -423,17 +404,38 @@ function repairFailureMessage(repair: LibraryStructureRepair): string {
   return `生成新版本失败：${code}`;
 }
 
-function TableStructureRepairSheet({ fileId, candidate, originalText, open, onOpenChange, onRepaired }: { fileId: string; candidate: LibraryStructureCandidate; originalText: string; open: boolean; onOpenChange: (open: boolean) => void; onRepaired: () => Promise<void> }) {
+export function TableStructureRepairSheet({ fileId, candidate, originalText, open, onOpenChange, onRepaired }: { fileId: string; candidate: LibraryStructureCandidate; originalText: string; open: boolean; onOpenChange: (open: boolean) => void; onRepaired: () => Promise<void> }) {
   const [caption, setCaption] = useState("");
-  const [tsv, setTsv] = useState("");
+  const [matrix, setMatrix] = useState<string[][]>(() => createEmptyTableMatrix());
   const [footnote, setFootnote] = useState("");
   const [assetUrl, setAssetUrl] = useState<string | null>(null);
   const [assetError, setAssetError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [repair, setRepair] = useState<LibraryStructureRepair | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sourceLocation, setSourceLocation] = useState<LibraryStructureRepairSourceLocation | null>(null);
   const pollGeneration = useRef(0);
-  const parsed = useMemo(() => parseTableRepairTsv(tsv), [tsv]);
+  const captionRef = useRef<HTMLTextAreaElement | null>(null);
+  const footnoteRef = useRef<HTMLTextAreaElement | null>(null);
+  const matrixValidation = useMemo(() => validateTableMatrix(matrix), [matrix]);
+  const payloadBytes = useMemo(
+    () => tableRepairPayloadByteLength(caption, matrix, footnote),
+    [caption, footnote, matrix],
+  );
+  const payloadTooLarge = payloadBytes > TABLE_MAX_PAYLOAD_BYTES;
+  const cellError = sourceLocation?.field === "matrix" && sourceLocation.row && sourceLocation.column
+    ? {
+        row: sourceLocation.row,
+        column: sourceLocation.column,
+        message: "此内容未能在 PDF 文本层中验证",
+      }
+    : matrixValidation.position
+      ? {
+          row: matrixValidation.position.row + 1,
+          column: matrixValidation.position.column + 1,
+          message: matrixValidation.error || "单元格内容无效",
+        }
+      : null;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -457,7 +459,7 @@ function TableStructureRepairSheet({ fileId, candidate, originalText, open, onOp
   };
 
   const submit = async () => {
-    if (parsed.error || submitting) return;
+    if (matrixValidation.error || payloadTooLarge || submitting) return;
     if (!window.confirm("将基于当前核对内容生成新的解析和检索版本。原 PDF、MinerU 原始结果和旧版本不会被修改，是否继续？")) return;
     const generation = ++pollGeneration.current;
     setSubmitting(true);
@@ -470,9 +472,9 @@ function TableStructureRepairSheet({ fileId, candidate, originalText, open, onOp
         expected_document_ir_hash: candidate.document_ir_hash,
         expected_raw_artifact_hash: candidate.raw_artifact_hash,
         expected_candidate_hash: candidate.candidate_hash,
-        caption: caption.split("\n").map((value) => value.trim()).filter(Boolean),
-        matrix: parsed.matrix,
-        footnote: footnote.split("\n").map((value) => value.trim()).filter(Boolean),
+        caption: normalizeRepairList(caption),
+        matrix: normalizeRepairMatrix(matrix),
+        footnote: normalizeRepairList(footnote),
       });
       setRepair(current);
       for (let attempt = 0; attempt < 120 && ["queued", "running"].includes(current.status); attempt += 1) {
@@ -492,8 +494,20 @@ function TableStructureRepairSheet({ fileId, candidate, originalText, open, onOp
         setError("处理仍在继续，请稍后重新打开文档查看状态。");
       }
     } catch (err) {
+      const location = getLibraryStructureRepairSourceLocation(err);
+      setSourceLocation(location);
+      if (location?.field === "caption") captionRef.current?.focus();
+      if (location?.field === "footnote") footnoteRef.current?.focus();
       const message = err instanceof Error ? err.message : "生成新解析版本失败";
-      setError(message.includes("parsed_content_version_changed") ? "解析版本已经变化，请刷新后重新核对。" : message);
+      if (location?.field === "matrix") {
+        setError(`第 ${location.row} 行第 ${location.column} 列未能在 PDF 文本层中验证，请按左侧原文修正。`);
+      } else if (location?.field === "caption" || location?.field === "footnote") {
+        setError(`${location.field === "caption" ? "表题" : "表下注释"}第 ${location.index} 项未能在 PDF 文本层中验证。`);
+      } else if (message.includes("source_text_not_verified")) {
+        setError("输入内容无法在原 PDF 文本层中逐项验证，请按原文修正后重试。");
+      } else {
+        setError(message.includes("parsed_content_version_changed") ? "解析版本已经变化，请刷新后重新核对。" : message);
+      }
     } finally {
       if (pollGeneration.current === generation) setSubmitting(false);
     }
@@ -501,28 +515,35 @@ function TableStructureRepairSheet({ fileId, candidate, originalText, open, onOp
 
   return (
     <Sheet open={open} onOpenChange={changeOpen}>
-      <SheetContent side="right" className="!w-full !max-w-4xl overflow-y-auto">
-        <SheetHeader className="pe-10">
+      <SheetContent side="right" className="!w-[96vw] !max-w-[1440px] overflow-hidden p-0">
+        <div className="flex h-full min-h-0 flex-col">
+        <SheetHeader className="shrink-0 border-b border-faint px-6 py-5 pe-14">
           <SheetTitle>核对并修复疑似表格</SheetTitle>
           <SheetDescription>仅修复当前候选区域；不会覆盖原 PDF、MinerU 原始载荷或旧解析版本。</SheetDescription>
         </SheetHeader>
-        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="grid gap-6 xl:grid-cols-[minmax(360px,0.78fr)_minmax(660px,1.35fr)]">
           <section className="space-y-3">
             <div><h3 className="text-sm font-semibold">原 PDF 区域 · 第 {candidate.page_no ?? "?"} 页</h3><p className="mt-1 text-xs text-muted-foreground">系统仅允许修复这个已定位区域。</p></div>
-            {assetUrl ? <img src={assetUrl} alt="疑似表格的原 PDF 区域" className="max-h-[46vh] w-full rounded-lg border border-border bg-white object-contain" /> : assetError ? <div className="rounded-lg border border-danger-border bg-danger-bg p-3 text-xs text-danger-fg">{assetError}</div> : <LoadingState />}
+            {assetUrl ? <img src={assetUrl} alt="疑似表格的原 PDF 区域" className="max-h-[66vh] w-full rounded-lg border border-border bg-white object-contain" /> : assetError ? <div className="rounded-lg border border-danger-border bg-danger-bg p-3 text-xs text-danger-fg">{assetError}</div> : <LoadingState />}
             <details className="rounded-lg border border-faint bg-surface-subtle p-3 text-xs"><summary className="cursor-pointer font-medium">查看 MinerU 原解析文本</summary><pre className="mt-2 max-h-52 overflow-auto whitespace-pre-wrap break-words font-sans text-muted-foreground">{originalText}</pre></details>
           </section>
           <section className="space-y-4">
-            <label className="block text-sm font-medium">表题（可选，每行一项）<textarea value={caption} onChange={(event) => setCaption(event.target.value)} rows={2} className="mt-1.5 w-full rounded-md border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-[rgba(43,184,206,0.18)]" placeholder="表4 应激性溃疡的危险因素及预防用药建议" /></label>
-            <label className="block text-sm font-medium">TSV 表格<textarea value={tsv} onChange={(event) => setTsv(event.target.value)} rows={12} className="mt-1.5 w-full rounded-md border border-border bg-card px-3 py-2 font-mono text-xs outline-none focus:border-primary focus:ring-2 focus:ring-[rgba(43,184,206,0.18)]" placeholder={"危险因素\t预防建议\n呼吸衰竭\t使用PPIs\n凝血功能障碍\t^"} /></label>
-            <div className={`rounded-lg border px-3 py-2 text-xs ${parsed.error ? "border-danger-border bg-danger-bg text-danger-fg" : "border-success-border bg-success-bg text-success-fg"}`}>{parsed.error || `${parsed.rowCount} 行 × ${parsed.columnCount} 列；${parsed.inheritedCount} 个纵向继承格。`}</div>
-            {!parsed.error ? <div className="max-h-64 overflow-auto rounded-lg border border-border"><table className="w-full border-collapse text-xs"><tbody>{parsed.matrix.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, columnIndex) => <td key={columnIndex} className="border border-faint px-2 py-1.5 align-top">{cell === "^" ? <span className="text-muted-foreground">↳ 合并继承</span> : cell || <span className="text-muted-foreground">[源为空]</span>}</td>)}</tr>)}</tbody></table></div> : null}
-            <label className="block text-sm font-medium">表下注释（可选，每行一项）<textarea value={footnote} onChange={(event) => setFootnote(event.target.value)} rows={3} className="mt-1.5 w-full rounded-md border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-[rgba(43,184,206,0.18)]" /></label>
-            <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-2.5 text-xs text-warning-fg">提交后会生成新的不可变解析版本；只有原 PDF 文本层能够逐项验证的内容才会被接受。</div>
+            <div className="rounded-lg border border-info-border bg-info-bg px-3 py-2.5 text-xs text-info-fg">请根据左侧原文整理表格结构；系统将在提交时逐项核对 PDF 文本层。</div>
+            <label className="block text-sm font-medium">表题（可选，每行一项）<textarea ref={captionRef} value={caption} onChange={(event) => { setCaption(event.target.value); if (sourceLocation?.field === "caption") setSourceLocation(null); }} rows={2} className={`mt-1.5 w-full rounded-md border bg-card px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-[rgba(43,184,206,0.18)] ${sourceLocation?.field === "caption" ? "border-danger" : "border-border"}`} placeholder="表4 应激性溃疡的危险因素及预防用药建议" /></label>
+            <DocumentTableMatrixEditor matrix={matrix} onChange={(next) => { setMatrix(next); setSourceLocation(null); setError(null); }} cellError={cellError} />
+            {matrixValidation.error ? <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">{matrixValidation.error}</div> : null}
+            {payloadTooLarge ? <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">表格修复内容超过 256 KiB，请精简后再提交。</div> : null}
+            <label className="block text-sm font-medium">表下注释（可选，每行一项）<textarea ref={footnoteRef} value={footnote} onChange={(event) => { setFootnote(event.target.value); if (sourceLocation?.field === "footnote") setSourceLocation(null); }} rows={3} className={`mt-1.5 w-full rounded-md border bg-card px-3 py-2 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-[rgba(43,184,206,0.18)] ${sourceLocation?.field === "footnote" ? "border-danger" : "border-border"}`} /></label>
             {repair ? <p className="text-xs text-muted-foreground">状态：{repair.status} · 阶段：{repair.last_completed_stage || "等待处理"}</p> : null}
             {error ? <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">{error}</div> : null}
-            <div className="flex justify-end gap-2"><Button variant="ghost" disabled={submitting} onClick={() => changeOpen(false)}>取消</Button><Button disabled={Boolean(parsed.error) || submitting} onClick={() => void submit()}>{submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}生成新的解析版本</Button></div>
           </section>
+        </div>
+        </div>
+        <div className="flex shrink-0 items-center justify-between gap-4 border-t border-faint bg-card px-6 py-4">
+          <p className="text-xs text-muted-foreground">只创建新的解析版本，不改动原 PDF、MinerU 原始载荷或旧解析结果。</p>
+          <div className="flex gap-2"><Button variant="ghost" disabled={submitting} onClick={() => changeOpen(false)}>取消</Button><Button disabled={Boolean(matrixValidation.error) || payloadTooLarge || submitting} onClick={() => void submit()}>{submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}生成新的解析版本</Button></div>
+        </div>
         </div>
       </SheetContent>
     </Sheet>
