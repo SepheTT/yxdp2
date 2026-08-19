@@ -21,8 +21,15 @@ export async function applyPostgresSessionMigrations(
   database: Pool | PoolClient,
   options: PostgresMigrationOptions = {},
 ): Promise<void> {
-  const schema = quoteIdentifier(options.schema ?? "public");
-  await database.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+  const schemaName = validateSchemaName(options.schema ?? "public");
+  const schema = quoteIdentifier(schemaName);
+  const existingSchema = await database.query<{ exists: boolean }>(
+    "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS exists",
+    [schemaName],
+  );
+  if (!existingSchema.rows[0]?.exists) {
+    await database.query(`CREATE SCHEMA ${schema}`);
+  }
   await database.query(`
     CREATE TABLE IF NOT EXISTS ${schema}.agent_sessions (
       session_id TEXT PRIMARY KEY,
