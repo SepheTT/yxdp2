@@ -68,6 +68,18 @@ function toolResult(overrides: Record<string, unknown> = {}): string {
   });
 }
 
+function compactTerminalResult(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    run_id: "agent-run-compact",
+    status: "success",
+    final_message_ref: "entry:compact-final",
+    finalization_receipt_id: "assistant-finalization-compact",
+    completion_receipt_id: "completion-compact",
+    error_code: null,
+    ...overrides,
+  });
+}
+
 function blocks(message: MessageLike, progress: Record<string, RunProgressState> = {}) {
   return deriveMessageBlocks({
     message,
@@ -169,6 +181,161 @@ test("default agent chat_inline keeps full body and does not promote artifact pa
   assert(!view.summary);
   assert(!view.autoOpenCandidate);
   assert(view.consumedToolCallIds.includes("tool-inline"));
+});
+
+test("Pi compact terminal promotes the unique following Markdown text without summary or duplication", () => {
+  const output = [
+    "## 奥美拉唑注射剂适应症",
+    "",
+    "| 适应症 | 奥美拉唑 |",
+    "|---|---|",
+    "| GERD | ✔ |",
+    "",
+    ...Array.from({ length: 9 }, (_, index) => `${index + 1}. 口服适应症 ${index + 1}`),
+  ].join("\n");
+  const message: MessageLike = {
+    id: "m-pi-compact",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "tool-pi-compact",
+          toolName: "default_agent",
+          state: "result",
+          result: compactTerminalResult(),
+        },
+      },
+      { type: "text", text: output },
+    ],
+  };
+
+  const view = derive(message);
+  assert(view.kind === "text_result");
+  assert(view.status === "success");
+  assert(view.bodies.length === 1);
+  assert(view.bodies[0].type === "markdown");
+  assert(view.bodies[0].content === output);
+  assert(!view.summary);
+  assert(view.consumedToolCallIds.length === 1);
+  assert(view.consumedBlockIds.length === 2);
+});
+
+test("Pi compact terminal fails closed when canonical text ownership is ambiguous", () => {
+  const cases: Array<{ name: string; parts: NonNullable<MessageLike["parts"]> }> = [
+    {
+      name: "two text parts",
+      parts: [
+        { type: "tool-invocation", toolInvocation: { toolCallId: "tool-a", toolName: "default_agent", state: "result", result: compactTerminalResult() } },
+        { type: "text", text: "first" },
+        { type: "text", text: "second" },
+      ],
+    },
+    {
+      name: "text before tool",
+      parts: [
+        { type: "text", text: "before" },
+        { type: "tool-invocation", toolInvocation: { toolCallId: "tool-b", toolName: "default_agent", state: "result", result: compactTerminalResult() } },
+      ],
+    },
+    {
+      name: "two compact terminals",
+      parts: [
+        { type: "tool-invocation", toolInvocation: { toolCallId: "tool-c", toolName: "default_agent", state: "result", result: compactTerminalResult({ run_id: "run-c" }) } },
+        { type: "text", text: "first" },
+        { type: "tool-invocation", toolInvocation: { toolCallId: "tool-d", toolName: "default_agent", state: "result", result: compactTerminalResult({ run_id: "run-d" }) } },
+        { type: "text", text: "second" },
+      ],
+    },
+  ];
+
+  for (const item of cases) {
+    const view = derive({ id: `m-${item.name}`, role: "assistant", parts: item.parts });
+    assert(view.bodies.length === 0, `${item.name}: body must stay hidden`);
+    assert(!view.summary, `${item.name}: text must not leak through summary`);
+  }
+});
+
+test("Pi compact terminal never promotes adjacent text beside artifact or panel surfaces", () => {
+  const cases: Array<{ name: string; message: MessageLike; options?: Parameters<typeof derive>[1] }> = [
+    {
+      name: "artifact block",
+      message: {
+        id: "m-compact-artifact",
+        role: "assistant",
+        hasArtifact: true,
+        artifact_metas: [meta()],
+        parts: [
+          { type: "tool-invocation", toolInvocation: { toolCallId: "tool-compact-artifact", toolName: "default_agent", state: "result", result: compactTerminalResult() } },
+          { type: "text", text: "must remain hidden<artifact type=\"markdown\" title=\"result\"># artifact</artifact>" },
+        ],
+      },
+    },
+    {
+      name: "live preview",
+      message: {
+        id: "m-compact-preview",
+        role: "assistant",
+        parts: [
+          { type: "tool-invocation", toolInvocation: { toolCallId: "tool-compact-preview", toolName: "default_agent", state: "result", result: compactTerminalResult() } },
+          { type: "text", text: "must remain hidden" },
+        ],
+      },
+      options: { previews: { "tool-compact-preview": preview({ toolCallId: "tool-compact-preview" }) } },
+    },
+    {
+      name: "persisted panel",
+      message: {
+        id: "m-compact-panel",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-invocation",
+            toolInvocation: {
+              toolCallId: "tool-compact-panel",
+              toolName: "default_agent",
+              state: "result",
+              result: compactTerminalResult({
+                artifact_metas: [meta()],
+                answer_projection: { mode: "summary_plus_artifact", primary_artifact: true, artifact_id: "art-1" },
+              }),
+            },
+          },
+          { type: "text", text: "must remain hidden" },
+        ],
+      },
+    },
+  ];
+
+  for (const item of cases) {
+    const view = derive(item.message, item.options);
+    assert(view.bodies.length === 0, `${item.name}: body must stay hidden`);
+    assert(!view.summary?.includes("must remain hidden"), `${item.name}: text must not leak through summary`);
+  }
+});
+
+test("Pi compact terminal failure or incomplete receipts never expose adjacent assistant text", () => {
+  const results = [
+    compactTerminalResult({ status: "failed", error_code: "agent_chat_completion_not_qualified" }),
+    compactTerminalResult({ run_id: undefined }),
+    compactTerminalResult({ status: undefined }),
+    compactTerminalResult({ final_message_ref: null }),
+    compactTerminalResult({ completion_receipt_id: null }),
+    compactTerminalResult({ finalization_receipt_id: null }),
+    compactTerminalResult({ error_code: "agent_chat_completion_not_qualified" }),
+  ];
+  for (const [index, result] of results.entries()) {
+    const view = derive({
+      id: `m-pi-compact-failed-${index}`,
+      role: "assistant",
+      parts: [
+        { type: "tool-invocation", toolInvocation: { toolCallId: `tool-failed-${index}`, toolName: "default_agent", state: "result", result } },
+        { type: "text", text: "must remain hidden" },
+      ],
+    });
+    assert(view.bodies.length === 0);
+    assert(!view.summary);
+  }
 });
 
 test("short default agent chat_inline text renders once without a derived summary", () => {
@@ -580,6 +747,41 @@ test("hidden pinned downloads are consumed by stable run/path keys", () => {
   assert(view.kind === "artifact_result");
   assert(view.consumedHiddenDownloadKeys.includes(hiddenDownloadKey("run-hidden", "out/report.md")));
   assert(view.actions.some((action) => action.kind === "download" && action.runId === "run-hidden"));
+});
+
+test("hidden pinned producer result prevents compact adjacent text promotion", () => {
+  const message: MessageLike = {
+    id: "m-hidden-before-compact",
+    role: "assistant",
+    parts: [
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "pinned-producer-before-compact",
+          toolName: "run_skill",
+          state: "result",
+          result: JSON.stringify({
+            run_id: "run-hidden-before-compact",
+            artifacts: [{ name: "report.md", path: "out/report.md" }],
+          }),
+        },
+      },
+      {
+        type: "tool-invocation",
+        toolInvocation: {
+          toolCallId: "tool-compact-after-producer",
+          toolName: "default_agent",
+          state: "result",
+          result: compactTerminalResult(),
+        },
+      },
+      { type: "text", text: "must remain hidden" },
+    ],
+  };
+  const view = derive(message);
+  assert(view.resultUnits.some((unit) => unit.kind === "hidden_download"));
+  assert(view.bodies.length === 0);
+  assert(!view.summary?.includes("must remain hidden"));
 });
 
 test("running live preview can produce a live auto-open candidate", () => {

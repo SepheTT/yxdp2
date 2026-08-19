@@ -1,16 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MemorySessionRepo, type AgentHarnessTool } from "@earendil-works/pi-agent-core";
+import {
+  MemorySessionRepo,
+  type AgentHarnessTool,
+  type SessionMutator,
+  type Transaction,
+} from "@earendil-works/pi-agent-core";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 
 import { canonicalDomainHash, readRuntimeConstants, uuidV5 } from "../contracts.js";
 import { Phase2ManualDriveAdapter, type Phase2RunPrepareBody } from "../runtime/manual-drive-adapter.js";
+import type { AssistantFinalizationReceiptV1 } from "../providers/yxdp-python-tool-gateway.js";
 
 const ATTEMPT_ID = "0198b0e4-1b40-7000-8000-000000000001";
 const CREATED_AT = "2026-08-15T01:02:03.004000Z";
 const GRANT_EXPIRES_AT = "2026-08-15T02:02:03.004000Z";
+
+function finalizationReceipt(runId: string, attemptId: string): AssistantFinalizationReceiptV1 {
+  return {
+    schema_version: "agent-runtime.v1",
+    receipt_id: `assistant-finalization-${runId}`,
+    request_id: `request-${runId}`,
+    request_hash: "a".repeat(64),
+    run_id: runId,
+    attempt_id: attemptId,
+    finalization_kind: "generic_citation_audit",
+    final_text: "HOST FINAL",
+    final_text_hash: "b".repeat(64),
+    artifact_projection_json: {},
+    evidence_refs: [],
+    tool_receipt_refs: [],
+    model_receipt_refs: ["model-receipt"],
+    created_at: CREATED_AT,
+  };
+}
 
 async function exerciseManualAdapter(
   repository: MemorySessionRepo,
@@ -165,9 +190,138 @@ test("critical finalizer failure never commits the raw assistant candidate", asy
     const assistants = messages.filter((entry) => entry.type === "message" && entry.message.role === "assistant");
     assert.equal(assistants.length, 0);
     assert.equal(JSON.stringify(messages).includes("raw candidate must not commit"), false);
+    const terminals = await session.findEntries({ type: "custom", customType: "yxdp.run-terminal.v1", order: "asc" });
+    assert.equal(terminals.length, 1, JSON.stringify({
+      entries: await session.findEntries({ order: "asc" }),
+      laneState: await session.getRegister("lane.state", "main"),
+      lastResult: await session.getRegister("lane.lastResult", "main"),
+      operationState: await session.getRegister("op.state", prepared.operation_id),
+    }));
+    assert.equal(terminals[0]?.type, "custom");
+    if (terminals[0]?.type !== "custom") throw new Error("expected terminal entry");
+    assert.equal((terminals[0].data as Record<string, unknown>).terminal_outcome, "failed");
+    const lastResult = await session.getRegister("lane.lastResult", "main");
+    assert.equal(lastResult?.value.operationId, prepared.operation_id);
+    assert.equal(lastResult?.value.outcome, "failed");
+    assert.equal((await session.getRegister("lane.state", "main"))?.value.currentOperationId, null);
+    assert.equal(await session.getRegister("op.meta", prepared.operation_id), undefined);
+    assert.equal(await session.getRegister("op.state", prepared.operation_id), undefined);
+    assert.equal(await session.getCustomFact("yxdp.run/run-phase6-finalizer-failure"), undefined);
   } finally {
     await adapter.close();
     await repository.close();
+  }
+});
+
+test("post-Harness finalization failures persist one failed terminal and clear durable ownership", async () => {
+  for (const failurePoint of ["persistedFinalization", "verifyCompletion"] as const) {
+    const repository = new MemorySessionRepo();
+    const session = await repository.create({ id: `session-phase6-${failurePoint}` });
+    const faux = fauxProvider();
+    faux.setResponses([fauxAssistantMessage(`raw candidate ${failurePoint}`)]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+    let receipt: AssistantFinalizationReceiptV1 | undefined;
+    const calls = { finalizeAssistant: 0, persistedFinalization: 0, verifyCompletion: 0 };
+    const adapter = await Phase2ManualDriveAdapter.create({
+      session,
+      models,
+      model: faux.getModel(),
+      hostFinalizer: {
+        beforeModelRequest: async () => undefined,
+        finalizeAssistant: async (identity) => {
+          calls.finalizeAssistant += 1;
+          receipt = finalizationReceipt(identity.run_id, identity.attempt_id);
+          return receipt;
+        },
+        persistedFinalization: async () => {
+          calls.persistedFinalization += 1;
+          if (failurePoint === "persistedFinalization") throw new Error("persisted finalization unavailable");
+          return receipt;
+        },
+        verifyCompletion: async () => {
+          calls.verifyCompletion += 1;
+          if (failurePoint === "verifyCompletion") throw new Error("completion verification unavailable");
+          throw new Error("unexpected completion verification");
+        },
+        terminalMessage: (finalization) => fauxAssistantMessage(
+          finalization.final_text,
+          { responseId: finalization.receipt_id, timestamp: 1 },
+        ),
+      },
+    });
+    const runId = `run-phase6-${failurePoint}`;
+    try {
+      const prepared = await adapter.prepare({
+        body: {
+          run_id: runId,
+          session_id: session.metadata.id,
+          initial_messages: [{ role: "user", content: "finish safely", timestamp: 1 }],
+          initial_grant_id: `grant-${failurePoint}`,
+          prepare_request_id: `prepare-${failurePoint}`,
+        },
+        grantExpiresAt: GRANT_EXPIRES_AT,
+      });
+      session.setCustomFact = async () => {
+        throw new Error("non-atomic run fact cleanup must not be called");
+      };
+      const originalMutate = session.mutate.bind(session);
+      let failTerminalCommit = failurePoint === "verifyCompletion";
+      if (failTerminalCommit) {
+        session.mutate = (<T>(lane: string, mutation: (mutator: SessionMutator) => T | Promise<T>) =>
+          originalMutate(lane, (mutator) => mutation(new Proxy(mutator, {
+            get(target, property, receiver) {
+              if (property === "commit") {
+                return async (transaction: Transaction) => {
+                  const containsTerminal = transaction.writes.some((write) => (
+                    write.kind === "entry"
+                    && write.entry.type === "custom"
+                    && write.entry.customType === "yxdp.run-terminal.v1"
+                  ));
+                  if (containsTerminal && failTerminalCommit) {
+                    failTerminalCommit = false;
+                    throw new Error("injected terminal atomic commit failure");
+                  }
+                  return target.commit(transaction);
+                };
+              }
+              const value = Reflect.get(target, property, receiver) as unknown;
+              return typeof value === "function" ? value.bind(target) : value;
+            },
+          })))
+        ) as typeof session.mutate;
+      }
+      await assert.rejects(
+        adapter.drivePrepared(prepared.operation_id),
+        failurePoint === "verifyCompletion" ? /injected terminal atomic commit failure/ : /unavailable/,
+      );
+      if (failurePoint === "verifyCompletion") {
+        assert.equal((await session.findEntries({ type: "custom", customType: "yxdp.run-terminal.v1" })).length, 0);
+        assert.notEqual(await session.getCustomFact(`yxdp.run/${runId}`), undefined);
+        session.mutate = originalMutate as typeof session.mutate;
+        const retried = await adapter.drivePrepared(prepared.operation_id);
+        assert.equal(retried.ok, true);
+      }
+      const terminals = await session.findEntries({ type: "custom", customType: "yxdp.run-terminal.v1", order: "asc" });
+      assert.equal(terminals.length, 1, `${failurePoint}: exactly one terminal`);
+      assert.equal(terminals[0]?.type, "custom");
+      if (terminals[0]?.type !== "custom") throw new Error("expected terminal entry");
+      assert.equal((terminals[0].data as Record<string, unknown>).terminal_outcome, "failed");
+      const lastResult = await session.getRegister("lane.lastResult", "main");
+      assert.equal(lastResult?.value.operationId, prepared.operation_id);
+      assert.equal(lastResult?.value.outcome, "failed");
+      assert.equal((await session.getRegister("lane.state", "main"))?.value.currentOperationId, null);
+      assert.equal(await session.getRegister("op.meta", prepared.operation_id), undefined);
+      assert.equal(await session.getRegister("op.state", prepared.operation_id), undefined);
+      assert.equal(await session.getCustomFact(`yxdp.run/${runId}`), undefined);
+      assert.equal(JSON.stringify(terminals).includes(`raw candidate ${failurePoint}`), false);
+      assert.equal(calls.finalizeAssistant, 1);
+      assert.equal(calls.persistedFinalization, 1);
+      assert.equal(calls.verifyCompletion, failurePoint === "verifyCompletion" ? 1 : 0);
+    } finally {
+      await adapter.close();
+      await repository.close();
+    }
   }
 });
 

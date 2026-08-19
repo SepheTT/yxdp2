@@ -13,6 +13,7 @@ import unittest
 from app.services.deep_agent_tool_runtime_service import (
     _build_default_agent_kb_receipt_minter,
 )
+from app.services.document_dual_layer_rag_service import _normalize_hit
 from app.services.knowledge_source_projection_service import (
     SCOPE_SYSTEM_KB,
     HostReceiptRegistry,
@@ -68,6 +69,66 @@ def _answer(page_no: int | None = 3) -> str:
 
 
 class DefaultAgentKbReceiptMinterTest(unittest.TestCase):
+    def test_gateway_candidate_promotes_canonical_doc_and_uses_exact_scope_only(self):
+        registry = _registry()
+        mint = _build_default_agent_kb_receipt_minter(registry)
+        exact_scope = {
+            "doc_id": "doc-1",
+            "active_parse_run_id": "parse-1",
+            "active_projection_id": "projection-1",
+            "retrieval_tier": "canonical",
+        }
+        raw = _hit(
+            exact_evidence_scope=exact_scope,
+            source_identity={
+                "doc_id": "doc-1",
+                "evidence_text_hash": "e" * 64,
+                "exact_evidence_scope": exact_scope,
+            },
+        )
+        raw.pop("doc_id")
+
+        candidate = _normalize_hit(raw, tier="source_document")
+        self.assertEqual(candidate["doc_id"], "doc-1")
+        # The normalized gateway hit still carries legacy-looking fields. The
+        # minter must choose the typed exact scope instead of mixing both forms.
+        self.assertEqual(candidate["parse_run_id"], "parse-1")
+        self.assertEqual(candidate["projection_id"], "projection-1")
+        source_ref = mint(candidate)
+
+        self.assertTrue(source_ref)
+        self.assertEqual(len(registry.receipts), 1)
+        receipt = registry.receipts[0]
+        self.assertEqual(receipt.document_id, "doc-1")
+        self.assertEqual(vars(receipt.exact_evidence_scope), exact_scope)
+
+    def test_gateway_identity_conflicts_remain_uncitable(self):
+        exact_scope = {
+            "doc_id": "doc-scope",
+            "active_parse_run_id": "parse-1",
+            "active_projection_id": "projection-1",
+            "retrieval_tier": "canonical",
+        }
+        cases = (
+            _hit(
+                doc_id="doc-top",
+                exact_evidence_scope={**exact_scope, "doc_id": "doc-top"},
+                source_identity={"doc_id": "doc-nested"},
+            ),
+            _hit(
+                doc_id="doc-top",
+                exact_evidence_scope=exact_scope,
+                source_identity={"doc_id": "doc-top"},
+            ),
+        )
+        for raw in cases:
+            with self.subTest(raw=raw):
+                registry = _registry()
+                candidate = _normalize_hit(raw, tier="source_document")
+                self.assertIsNone(candidate["doc_id"])
+                self.assertIsNone(_build_default_agent_kb_receipt_minter(registry)(candidate))
+                self.assertEqual(registry.receipts, ())
+
     def test_hit_without_doc_id_is_not_minted_and_not_displayed(self):
         """file_id is a different identifier space: it must not stand in for doc_id."""
         registry = _registry()

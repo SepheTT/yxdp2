@@ -367,14 +367,27 @@ export class Phase2ManualDriveAdapter {
                 break;
             await new Promise((resolve) => setImmediate(resolve));
         }
-        await this.harness.runToCompletion();
-        const result = await drive;
-        const original = this.runPromises.get(operationId);
-        if (original !== undefined) {
-            await original.catch(() => undefined);
-            this.runPromises.delete(operationId);
+        let result;
+        try {
+            await this.harness.runToCompletion();
+            result = await drive;
         }
-        await this.finalizeRun(operationId);
+        catch (error) {
+            await drive.catch(() => undefined);
+            await this.settleRunPromise(operationId);
+            await this.persistFailedLaneResult(operationId);
+            await this.finalizeRun(operationId);
+            throw error;
+        }
+        await this.settleRunPromise(operationId);
+        try {
+            await this.finalizeRun(operationId);
+        }
+        catch (error) {
+            await this.persistFailedLaneResult(operationId, true);
+            await this.finalizeFailedRun(operationId);
+            throw error;
+        }
         return result;
     }
     inspectExecution() {
@@ -392,13 +405,140 @@ export class Phase2ManualDriveAdapter {
     close() {
         return this.harness.close();
     }
+    async settleRunPromise(operationId) {
+        const original = this.runPromises.get(operationId);
+        if (original === undefined)
+            return;
+        await original.catch(() => undefined);
+        this.runPromises.delete(operationId);
+    }
+    async persistFailedLaneResult(operationId, overwriteSettled = false) {
+        await this.session.mutate("main", async (mutator) => {
+            const [laneLeaf, laneState, priorLastResult, operationState, toolArgs, preparations] = await Promise.all([
+                mutator.getRegister("lane.leaf", "main"),
+                mutator.getRegister("lane.state", "main"),
+                mutator.getRegister("lane.lastResult", "main"),
+                mutator.getRegister("op.state", operationId),
+                mutator.listRegisters("op.tool_args", `${operationId}:`),
+                mutator.listRegisters("op.preparation", `${operationId}:`),
+            ]);
+            const settledForOperation = priorLastResult?.value.operationId === operationId;
+            if (settledForOperation && priorLastResult.value.outcome === "failed")
+                return;
+            if (settledForOperation && !overwriteSettled)
+                return;
+            if (!settledForOperation && laneState?.value.currentOperationId !== operationId) {
+                throw new Error("agent_runtime_failed_run_ownership_lost");
+            }
+            const leafId = settledForOperation ? priorLastResult.value.leafId : laneLeaf?.value;
+            if (typeof leafId !== "string" || leafId.length === 0) {
+                throw new Error("agent_runtime_failed_run_leaf_missing");
+            }
+            const state = operationState?.value;
+            if (!settledForOperation && (state === undefined || state.kind !== "run")) {
+                throw new Error("agent_runtime_failed_run_state_missing");
+            }
+            const runState = state?.kind === "run" ? state : undefined;
+            const pendingIds = runState === undefined ? [] : [
+                ...runState.inbox.steer,
+                ...runState.inbox.followUp,
+                ...runState.inbox.writes,
+                ...(runState.control.status === "cancel_requested"
+                    ? [...runState.control.drainedSteer, ...runState.control.drainedFollowUp]
+                    : []),
+            ];
+            const lastResult = {
+                operationId,
+                kind: "run",
+                outcome: "failed",
+                leafId,
+                error: {
+                    code: "agent_runtime_drive_failed",
+                    message: "Agent Runtime drive failed before terminal finalization",
+                },
+            };
+            await mutator.commit({
+                writes: [
+                    { kind: "register", op: "delete", namespace: "op.meta", key: operationId },
+                    { kind: "register", op: "delete", namespace: "op.state", key: operationId },
+                    ...toolArgs.map((register) => ({
+                        kind: "register",
+                        op: "delete",
+                        namespace: "op.tool_args",
+                        key: register.key,
+                    })),
+                    ...preparations.map((register) => ({
+                        kind: "register",
+                        op: "delete",
+                        namespace: "op.preparation",
+                        key: register.key,
+                    })),
+                    ...pendingIds.map((entryId) => ({
+                        kind: "register",
+                        op: "delete",
+                        namespace: "pending.entry",
+                        key: entryId,
+                    })),
+                    { kind: "register", op: "set", namespace: "lane.lastResult", key: "main", value: lastResult },
+                    {
+                        kind: "register",
+                        op: "set",
+                        namespace: "lane.state",
+                        key: "main",
+                        value: { ...laneState.value, currentOperationId: null },
+                    },
+                ],
+            });
+        });
+    }
+    async finalizeFailedRun(operationId) {
+        const prepared = this.preparedRuns.get(operationId);
+        if (prepared === undefined)
+            throw new Error("agent_runtime_prepared_run_missing");
+        const prior = await this.session.findEntries({ type: "custom", customType: RUN_TERMINAL_CUSTOM_TYPE, order: "desc" });
+        if (prior.some((entry) => entry.type === "custom" && typeof entry.data === "object" && entry.data !== null && !Array.isArray(entry.data) && entry.data.run_id === prepared.run_id)) {
+            await this.session.setCustomFact(`${RUN_FACT_PREFIX}${prepared.run_id}`, undefined);
+            return;
+        }
+        const last = (await this.session.getRegister("lane.lastResult", "main"))?.value;
+        if (last === undefined || last.kind !== "run" || last.operationId !== operationId || last.outcome !== "failed") {
+            throw new Error("agent_runtime_failed_terminal_last_result_missing");
+        }
+        const terminal = {
+            schema_version: "agent-runtime.v1",
+            custom_type: RUN_TERMINAL_CUSTOM_TYPE,
+            run_id: prepared.run_id,
+            operation_id: prepared.operation_id,
+            attempt_id: prepared.attempt_id,
+            terminal_outcome: "failed",
+            lane_last_result: {
+                operationId: last.operationId,
+                kind: "run",
+                leafId: last.leafId,
+                outcome: "failed",
+                error: {
+                    code: String(last.error.code).slice(0, 160),
+                    message: String(last.error.message).slice(0, 2_048),
+                },
+            },
+            qualifying_completion_receipt_ref: null,
+            cancelled_with_committed_effect: false,
+            committed_tool_receipt_refs: [],
+            business_refs: [],
+            terminal_at: isoWithMicroseconds(Date.now()),
+        };
+        const validation = validateContract("run-terminal-entry.schema.json", terminal);
+        if (!validation.valid)
+            throw new Error(`agent_runtime_run_terminal_invalid:${validation.errors.join("|")}`);
+        await this.appendTerminalAtomic(terminal, [`${RUN_FACT_PREFIX}${prepared.run_id}`]);
+    }
     async finalizeRun(operationId) {
         const prepared = this.preparedRuns.get(operationId);
         if (prepared === undefined)
             throw new Error("agent_runtime_prepared_run_missing");
-        const prior = await this.harness.session.findEntries({ type: "custom", customType: RUN_TERMINAL_CUSTOM_TYPE, order: "desc" });
+        const prior = await this.session.findEntries({ type: "custom", customType: RUN_TERMINAL_CUSTOM_TYPE, order: "desc" });
         if (prior.some((entry) => entry.type === "custom" && typeof entry.data === "object" && entry.data !== null && !Array.isArray(entry.data) && entry.data.run_id === prepared.run_id)) {
-            await this.harness.session.setCustomFact(`${RUN_FACT_PREFIX}${prepared.run_id}`, undefined);
+            await this.session.setCustomFact(`${RUN_FACT_PREFIX}${prepared.run_id}`, undefined);
             return;
         }
         const register = await this.session.getRegister("lane.lastResult", "main");
@@ -493,12 +633,42 @@ export class Phase2ManualDriveAdapter {
         const validation = validateContract("run-terminal-entry.schema.json", terminal);
         if (!validation.valid)
             throw new Error(`agent_runtime_run_terminal_invalid:${validation.errors.join("|")}`);
-        await this.harness.session.appendCustomEntry(RUN_TERMINAL_CUSTOM_TYPE, terminal);
-        if (toolReceipt !== undefined) {
-            await this.harness.session.setCustomFact(`${TOOL_RECEIPT_FACT_PREFIX}${toolReceipt.invocation_id}`, undefined);
-            await this.harness.session.setCustomFact(`${COMPLETION_RECEIPT_FACT_PREFIX}${toolReceipt.invocation_id}`, undefined);
-        }
-        await this.harness.session.setCustomFact(`${RUN_FACT_PREFIX}${prepared.run_id}`, undefined);
+        await this.appendTerminalAtomic(terminal, [
+            `${RUN_FACT_PREFIX}${prepared.run_id}`,
+            ...(toolReceipt === undefined ? [] : [
+                `${TOOL_RECEIPT_FACT_PREFIX}${toolReceipt.invocation_id}`,
+                `${COMPLETION_RECEIPT_FACT_PREFIX}${toolReceipt.invocation_id}`,
+            ]),
+        ]);
+    }
+    async appendTerminalAtomic(terminal, factKeys) {
+        await this.session.mutate("main", async (mutator) => {
+            const leaf = await mutator.getRegister("lane.leaf", "main");
+            if (leaf === undefined)
+                throw new Error("agent_runtime_terminal_lane_missing");
+            const terminalEntryId = this.session.idGenerator.next();
+            await mutator.commit({
+                writes: [
+                    {
+                        kind: "entry",
+                        entry: {
+                            id: terminalEntryId,
+                            parentId: leaf.value,
+                            type: "custom",
+                            customType: RUN_TERMINAL_CUSTOM_TYPE,
+                            data: terminal,
+                        },
+                    },
+                    { kind: "register", op: "set", namespace: "lane.leaf", key: "main", value: terminalEntryId },
+                    ...factKeys.map((key) => ({
+                        kind: "register",
+                        op: "delete",
+                        namespace: "fact.custom",
+                        key,
+                    })),
+                ],
+            });
+        });
     }
     identityForOperation(operationId) {
         const prepared = this.preparedRuns.get(operationId);

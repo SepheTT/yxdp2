@@ -328,7 +328,10 @@ def finalize_default_agent_assistant(
     authoritative_model_refs, models_healthy = _model_refs(conn, run_id)
     if list(body["model_receipt_refs"]) != authoritative_model_refs or not authoritative_model_refs or not models_healthy:
         _fatal(conn, run_id, "agent_finalizer_model_receipt_set_invalid", now)
-    registry, kb_events = _host_registry(rows, run_id)
+    try:
+        registry, kb_events = _host_registry(rows, run_id)
+    except (TypeError, ValueError):
+        _fatal(conn, run_id, "agent_finalizer_source_receipt_invalid", now)
     kb_terminal = [
         row for row in rows
         if str((row.get("result_json") or {}).get("terminal_reason") or "") == "default_agent_kb_v2"

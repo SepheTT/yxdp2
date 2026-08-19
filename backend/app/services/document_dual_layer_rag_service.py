@@ -110,6 +110,14 @@ def _normalize_hit(hit: dict[str, Any], *, tier: EvidenceTier) -> dict[str, Any]
         source_identity["exact_evidence_scope"] = dict(
             source_identity["exact_evidence_scope"]
         )
+    top_doc_id = str(hit.get("doc_id") or "").strip()
+    nested_doc_id = str(source_identity.get("doc_id") or "").strip()
+    scope_doc_id = str(exact_evidence_scope.get("doc_id") or "").strip()
+    document_ids = {value for value in (top_doc_id, nested_doc_id, scope_doc_id) if value}
+    # Gateway identities are host-frozen. Promote the nested canonical id for
+    # receipt minting only when every identity surface agrees; conflicts remain
+    # uncitable and are rejected by the strict receipt boundary downstream.
+    canonical_doc_id = next(iter(document_ids)) if len(document_ids) == 1 else None
     # A child id alone is not a retrieval identity: deterministic child ids can
     # survive a projection replacement.  Keep the gateway's exact lifecycle
     # scope in the model-facing candidate id so one support can only select the
@@ -133,7 +141,7 @@ def _normalize_hit(hit: dict[str, Any], *, tier: EvidenceTier) -> dict[str, Any]
         "source_scope": hit.get("source_scope"),
         "source_chunk_id": hit.get("source_chunk_id") or chunk_id,
         "ref_id": hit.get("ref_id"),
-        "doc_id": hit.get("doc_id"),
+        "doc_id": canonical_doc_id,
         "doc_title": str(hit.get("doc_title") or "").strip(),
         "version_id": hit.get("version_id"),
         # Legacy approved candidates have no projected version; their only

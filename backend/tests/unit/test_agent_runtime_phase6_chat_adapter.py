@@ -249,6 +249,16 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
                     sum(chunk.startswith("0:") for chunk in chunks),
                     expected_text_deltas,
                 )
+                if projection["status"] == "success":
+                    tool_call_index = next(i for i, chunk in enumerate(chunks) if chunk.startswith("9:"))
+                    text_index = next(i for i, chunk in enumerate(chunks) if chunk.startswith("0:"))
+                    result_index = next(i for i, chunk in enumerate(chunks) if chunk.startswith("a:"))
+                    finish_index = next(i for i, chunk in enumerate(chunks) if chunk.startswith("d:"))
+                    self.assertLess(tool_call_index, text_index)
+                    self.assertLess(text_index, result_index)
+                    self.assertLess(result_index, finish_index)
+                    self.assertIn("qualified host text", chunks[text_index])
+                    self.assertIn('\\"status\\":\\"success\\"', chunks[result_index])
 
     def test_pi_retry_replays_before_loading_deleted_attachments_or_provisioning(self) -> None:
         from app.api.v1.chat import api_send_message

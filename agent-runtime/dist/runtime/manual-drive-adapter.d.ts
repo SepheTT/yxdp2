@@ -99,7 +99,11 @@ export declare class Phase2ManualDriveAdapter<TContext extends object | undefine
     followUp(message: string | AgentMessage): Promise<import("@earendil-works/pi-agent-core").QueueResult>;
     abort(): Promise<import("@earendil-works/pi-agent-core").AbortResult>;
     close(): Promise<void>;
+    private settleRunPromise;
+    private persistFailedLaneResult;
+    private finalizeFailedRun;
     private finalizeRun;
+    private appendTerminalAtomic;
     private identityForOperation;
     private ensureHostFinalAssistant;
     private waitForAction;
