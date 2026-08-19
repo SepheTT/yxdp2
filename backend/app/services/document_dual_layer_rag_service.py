@@ -15,6 +15,7 @@ from app.core.forbidden_models import ForbiddenModelError
 from app.llm.client import get_llm_client
 from app.llm.model_router import resolve_task_model
 from app.retrieval.reranker import rerank
+from app.retrieval.query_priority_terms import prioritize_candidates
 from app.services.document_distillation_skill_projection_service import projection_asset_id
 from app.services.document_retrieval_gateway import (
     AuthorizationContext,
@@ -360,6 +361,7 @@ def _gateway_kb_candidates(
     deadline_monotonic: float | None = None,
     query_vector: list[float] | None = None,
     query_embedding_status: str | None = None,
+    query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
 ) -> tuple[list[dict[str, Any]], RetrievedContextBundle | None]:
     doc_ids = list(
@@ -396,6 +398,7 @@ def _gateway_kb_candidates(
         deadline_monotonic=deadline_monotonic,
         query_vector=query_vector,
         query_embedding_status=query_embedding_status,
+        query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
     )
     return list(bundle.candidates), bundle
@@ -411,6 +414,9 @@ def retrieve_dual_layer_candidates(
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
     authorization_context: AuthorizationContext | None = None,
     deadline_monotonic: float | None = None,
+    query_vector: list[float] | None = None,
+    query_embedding_status: str | None = None,
+    query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     ordinary_ids = list(scope.get("ordinary_kb_doc_ids") or [])
@@ -425,6 +431,9 @@ def retrieve_dual_layer_candidates(
         authorization_context=authorization_context,
         candidate_budget=SOURCE_CANDIDATE_POOL_LIMIT,
         deadline_monotonic=deadline_monotonic,
+        query_vector=query_vector,
+        query_embedding_status=query_embedding_status,
+        query_embedding_trace=query_embedding_trace,
         semantic_enabled=semantic_enabled,
     )
     approved_hits = [
@@ -482,14 +491,36 @@ def retrieve_dual_layer_candidates(
             score_key="_rerank_score",
         )
     )
+    combined_for_priority: list[dict[str, Any]] = []
+    seen_priority_ids: set[str] = set()
+    for candidate in [*reranked, *rerank_candidates]:
+        identity = str(candidate.get("candidate_id") or candidate.get("chunk_id") or "")
+        if identity and identity in seen_priority_ids:
+            continue
+        if identity:
+            seen_priority_ids.add(identity)
+        combined_for_priority.append(candidate)
+    reranked = prioritize_candidates(
+        query,
+        combined_for_priority,
+        max(1, int(top_k)),
+        score_keys=("_rerank_score", "retrieval_score"),
+        prefer_score_key="_rerank_score",
+    )
     for candidate in reranked:
         candidate.pop("_rerank_text", None)
-    reranker_applied = bool(reranked) and all("_rerank_score" in candidate for candidate in reranked)
+    reranker_applied = retrieval_status != "degraded" and any(
+        "_rerank_score" in candidate for candidate in reranked
+    )
+    reranker_scored_count = sum(
+        1 for candidate in reranked if "_rerank_score" in candidate
+    )
     if reranker_applied:
         for candidate in reranked:
-            candidate["retrieval_scores"]["reranker"] = float(
-                candidate.get("_rerank_score") or 0.0
-            )
+            if "_rerank_score" in candidate:
+                candidate["retrieval_scores"]["reranker"] = float(
+                    candidate.get("_rerank_score") or 0.0
+                )
     attached_parent_context_count = _attach_model_parent_context(
         reranked,
         list(gateway_bundle.parent_contexts) if gateway_bundle else [],
@@ -514,6 +545,14 @@ def retrieve_dual_layer_candidates(
         "deadline_exceeded": bool(retrieval_receipt.get("deadline_exceeded")),
         "deadline_stage": retrieval_receipt.get("deadline_stage"),
         "reranker_applied": reranker_applied,
+        "reranker_coverage": (
+            "complete"
+            if reranker_scored_count == len(reranked) and bool(reranked)
+            else "partial"
+            if reranker_scored_count
+            else "none"
+        ),
+        "reranker_scored_count": reranker_scored_count,
         "source_embedding_status": source_meta.get("embedding_status"),
         "retrieval_contract_version": (
             gateway_bundle.trace.get("retrieval_contract_version") if gateway_bundle else None

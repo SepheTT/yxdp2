@@ -115,6 +115,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             deadline_monotonic,
             query_vector,
             query_embedding_status,
+            query_embedding_trace,
             semantic_enabled,
         ):
             calls.append({
@@ -126,6 +127,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 "deadline_monotonic": deadline_monotonic,
                 "query_vector": query_vector,
                 "query_embedding_status": query_embedding_status,
+                "query_embedding_trace": query_embedding_trace,
                 "semantic_enabled": semantic_enabled,
             })
             return _bundle([])

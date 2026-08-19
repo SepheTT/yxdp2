@@ -183,6 +183,57 @@ function formatMessageTime(date: Date): string {
   return `${dateLabel} ${time}`;
 }
 
+const ignoreKnowledgeSourceSelection = () => undefined;
+
+export function PendingChatTurnStatus({
+  runtimeKind,
+  status,
+  lastMessage,
+  pendingUserMessage,
+  assistantHasDefaultAgentTool = false,
+  runProgressByToolCall,
+}: {
+  runtimeKind?: string | null;
+  status: string;
+  lastMessage?: Pick<Message, "id" | "role"> | null;
+  pendingUserMessage?: Pick<Message, "id" | "role"> | null;
+  assistantHasDefaultAgentTool?: boolean;
+  runProgressByToolCall: Record<string, RunProgressState>;
+}) {
+  if (status !== "submitted" && status !== "streaming") {
+    return null;
+  }
+  if (runtimeKind !== "pi_v1") {
+    if (lastMessage?.role !== "user") return null;
+    return (
+      <div className="mt-6 inline-flex items-center gap-2 rounded-sm border border-border bg-surface px-4 py-2 text-sm text-muted-foreground shadow-sm">
+        <span className="animate-pulse text-primary">●</span>
+        {status === "submitted" ? "正在思考..." : "正在生成回复..."}
+      </div>
+    );
+  }
+
+  if (assistantHasDefaultAgentTool) return null;
+  const activeUserMessage = lastMessage?.role === "user" ? lastMessage : pendingUserMessage;
+  if (!activeUserMessage || activeUserMessage.role !== "user") return null;
+  // The backend Default Agent tool call uses the submitted user message id as
+  // client_message_id, so this provisional id is the same id the stream will use.
+  const toolCallId = `default-agent:${activeUserMessage.id}`;
+  return (
+    <div
+      className="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"
+      data-testid="pi-provisional-turn"
+      data-tool-call-id={toolCallId}
+    >
+      <div className="hidden xl:block" aria-hidden="true" />
+      <PiChatExecutionRail
+        activity={runProgressByToolCall[toolCallId]?.activity}
+        onSelectRef={ignoreKnowledgeSourceSelection}
+      />
+    </div>
+  );
+}
+
 // ─── File attachment state ──────────────────────────────────────────
 
 let _batchCounter = 0;
@@ -1365,13 +1416,20 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                 </div>
               )}
 
-              {(status === "submitted" || status === "streaming") &&
-                messages[messages.length - 1]?.role === "user" && (
-                  <div className="mt-6 inline-flex items-center gap-2 rounded-sm border border-border bg-surface px-4 py-2 text-sm text-muted-foreground shadow-sm">
-                    <span className="animate-pulse text-primary">●</span>
-                    {status === "submitted" ? "正在思考..." : "正在生成回复..."}
-                  </div>
+              <PendingChatTurnStatus
+                runtimeKind={session.runtime_kind}
+                status={status}
+                lastMessage={messages[messages.length - 1]}
+                pendingUserMessage={[...messages].reverse().find((message) => message.role === "user")}
+                assistantHasDefaultAgentTool={Boolean(
+                  messages[messages.length - 1]?.role === "assistant"
+                  && messages[messages.length - 1]?.parts?.some((part: any) => (
+                    part.type === "tool-invocation"
+                    && part.toolInvocation?.toolName === "default_agent"
+                  )),
                 )}
+                runProgressByToolCall={runProgressByToolCall}
+              />
 
               {(streamError || error) && (
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger-border bg-danger-bg px-4 py-3 text-sm text-danger-fg">

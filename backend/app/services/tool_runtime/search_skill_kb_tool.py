@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any, Callable
 
 from app.core.database import fetch_all
@@ -229,6 +230,8 @@ def build_search_skill_kb_runtime_tool(
 
 
 def _record_kb_search_audit(args: dict[str, Any], payload: dict[str, Any], dispatch_ctx: Any) -> None:
+    from app.retrieval.query_priority_terms import dosage_evidence_sufficient
+
     audit = getattr(dispatch_ctx, "kb_search_audit", None)
     if not isinstance(audit, list):
         return
@@ -260,6 +263,7 @@ def _record_kb_search_audit(args: dict[str, Any], payload: dict[str, Any], dispa
             ),
         })
         return
+    sufficiency = dosage_evidence_sufficient(query, results)
     audit.append(
         {
             "query": query,
@@ -282,6 +286,18 @@ def _record_kb_search_audit(args: dict[str, Any], payload: dict[str, Any], dispa
                 for item in results
                 if isinstance(item, dict)
             ],
+            **(
+                {
+                    "dosage_evidence_sufficient": bool(sufficiency),
+                    "dosage_evidence_reason": (
+                        "entity_and_dosage_signal_present"
+                        if sufficiency
+                        else "entity_or_dosage_signal_missing"
+                    ),
+                }
+                if sufficiency is not None
+                else {}
+            ),
         }
     )
 
@@ -300,14 +316,24 @@ def display_document_rag_search(
     safe_payload = payload if isinstance(payload, dict) else {}
     retrieval_status = str(safe_payload.get("retrieval_status") or "")
     if safe_payload.get("ok") is False or retrieval_status == "failed":
+        limitations = set(safe_payload.get("limitations") or [])
         return {
             "display_title": "检索文献依据",
-            "display_summary": "知识库检索超时",
+            "display_summary": (
+                "知识库检索超时"
+                if not limitations or "retrieval_deadline_exceeded" in limitations
+                else "知识库检索未完成"
+            ),
         }
     if retrieval_status == "degraded":
+        limitations = set(safe_payload.get("limitations") or [])
         return {
             "display_title": "检索文献依据",
-            "display_summary": "语义检索超时，已使用词法结果",
+            "display_summary": (
+                "语义检索超时，已使用词法结果"
+                if not limitations or "semantic_timeout_degraded" in limitations
+                else "语义检索不可用，已使用词法结果"
+            ),
         }
     results = safe_payload.get("results")
     tiers = {
@@ -379,28 +405,61 @@ def build_search_skill_kb_payload_executor(
         )
         try:
             if dual_layer_scope is not None:
+                from app.core.config import get_settings
+                from app.services.document_retrieval_gateway import (
+                    MAX_RETRIEVAL_DEADLINE_SECONDS,
+                )
+                from app.services.default_agent_query_embedding_service import (
+                    embed_default_agent_query,
+                )
                 from app.services.document_dual_layer_rag_service import (
                     retrieve_dual_layer_candidates,
                 )
 
+                retrieval_deadline = time.monotonic() + min(
+                    MAX_RETRIEVAL_DEADLINE_SECONDS,
+                    max(
+                        0.1,
+                        float(get_settings().default_agent_kb_retrieval_deadline_seconds),
+                    ),
+                )
+                query_embedding = embed_default_agent_query(
+                    query,
+                    deadline_monotonic=retrieval_deadline,
+                )
                 returned_candidates, retrieval_meta = retrieve_dual_layer_candidates(
                     conn,
                     query=query,
                     scope=dual_layer_scope,
                     top_k=max(8, top_k * 2),
                     authorization_context=authorization_context,
+                    deadline_monotonic=retrieval_deadline,
+                    query_vector=query_embedding.vector,
+                    query_embedding_status=query_embedding.status,
+                    query_embedding_trace=query_embedding.trace,
+                    semantic_enabled=query_embedding.vector is not None,
                 )
                 returned_candidates = returned_candidates[: min(top_k, _MAX_MODEL_VISIBLE_EVIDENCE)]
                 retrieval_status = str(
                     retrieval_meta.get("retrieval_status") or "complete"
                 )
                 if retrieval_status == "failed" and not returned_candidates:
+                    limitations = list(retrieval_meta.get("limitations") or [])
+                    deadline_failed = "retrieval_deadline_exceeded" in limitations
                     return {
                         "ok": False,
-                        "error": "知识库检索超时，请稍后重新提问。",
-                        "error_code": "retrieval_deadline_exceeded",
+                        "error": (
+                            "知识库检索超时，请稍后重新提问。"
+                            if deadline_failed
+                            else "语义检索不可用，且词法检索未找到可核验证据。"
+                        ),
+                        "error_code": (
+                            "retrieval_deadline_exceeded"
+                            if deadline_failed
+                            else "semantic_retrieval_failed"
+                        ),
                         "retrieval_status": "failed",
-                        "limitations": list(retrieval_meta.get("limitations") or []),
+                        "limitations": limitations,
                         "retrieval_meta": retrieval_meta,
                     }
                 results = [

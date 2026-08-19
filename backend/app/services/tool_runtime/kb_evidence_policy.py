@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import re
 from typing import Any
+
+from app.retrieval.query_priority_terms import DOSAGE_INTENT_RE
 
 
 DOSAGE_RETRIEVAL_FAILED_TEXT = (
@@ -11,12 +12,6 @@ DOSAGE_RETRIEVAL_FAILED_TEXT = (
 DOSAGE_EVIDENCE_NOT_FOUND_TEXT = (
     "⚠️ 知识库中未找到可核验的具体用药剂量，暂不能提供具体剂量建议。"
 )
-
-_DOSAGE_INTENT_RE = re.compile(
-    r"(?:用法用量|剂量|用量|mg\s*/\s*kg|\bdosage\b|\bdose\b)",
-    re.IGNORECASE,
-)
-
 
 def enforce_dosage_evidence_policy(
     output_text: str,
@@ -32,15 +27,24 @@ def enforce_dosage_evidence_policy(
     dosage_events = [
         event
         for event in events
-        if _DOSAGE_INTENT_RE.search(str(event.get("query") or ""))
+        if DOSAGE_INTENT_RE.search(str(event.get("query") or ""))
     ]
     if not dosage_events:
         return str(output_text or "")
-    if any(
-        event.get("status") == "success" and bool(event.get("results"))
+    successful_events = [
+        event
         for event in dosage_events
-    ):
+        if event.get("status") == "success" and bool(event.get("results"))
+    ]
+    if any(event.get("dosage_evidence_sufficient") is True for event in successful_events):
         return str(output_text or "")
+    if any("dosage_evidence_sufficient" not in event for event in successful_events):
+        # Historical and transition-period audit rows predate the host-side
+        # sufficiency bit. Preserve their previous interpretation rather than
+        # retroactively blocking already-produced answers.
+        return str(output_text or "")
+    if successful_events:
+        return DOSAGE_EVIDENCE_NOT_FOUND_TEXT
     if any(
         event.get("status") == "error"
         for event in dosage_events

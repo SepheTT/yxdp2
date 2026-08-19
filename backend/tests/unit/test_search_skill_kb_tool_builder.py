@@ -93,7 +93,18 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         with patch(
             "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
             return_value=([candidate], {"retrieval_mode": "hybrid", "reranker_applied": True}),
-        ) as retrieve:
+        ) as retrieve, patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(default_agent_kb_retrieval_deadline_seconds=99.0),
+        ), patch(
+            "app.services.default_agent_query_embedding_service.embed_default_agent_query",
+            return_value=SimpleNamespace(
+                vector=None,
+                status="budget_exhausted",
+                trace={"status": "budget_exhausted", "attempt_count": 0},
+            ),
+        ):
+            before = __import__("time").monotonic()
             builder = build_search_skill_kb_runtime_tool(
                 object(),
                 skill_id="platform-default-agent-chat",
@@ -124,6 +135,9 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertTrue(second["search_limit_reached"])
         retrieve.assert_called_once()
         self.assertEqual(retrieve.call_args.kwargs["query"], "办理时限是多久？")
+        self.assertLessEqual(retrieve.call_args.kwargs["deadline_monotonic"], before + 8.01)
+        self.assertEqual(retrieve.call_args.kwargs["query_embedding_status"], "budget_exhausted")
+        self.assertFalse(retrieve.call_args.kwargs["semantic_enabled"])
         authorization = retrieve.call_args.kwargs["authorization_context"]
         self.assertEqual(authorization.kind, "user_chat")
         self.assertIsNone(authorization.persisted_run_id)
@@ -166,7 +180,7 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
             "evidence_tier": "source_document",
             "doc_title": "儿童流感诊疗及预防指南",
             "page_no": 8,
-            "text": "体重小于20 kg者，2 mg/kg单次口服。",
+            "text": "玛巴洛沙韦：体重小于20 kg者，2 mg/kg单次口服。",
             "source_chunk_id": "chunk-1",
             "retrieval_scores": {"lexical": 1.0},
         }
@@ -196,6 +210,12 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertEqual(result["results"][0]["score"], 1.0)
         self.assertEqual(audit[0]["status"], "success")
         self.assertEqual(audit[0]["retrieval_status"], "degraded")
+        self.assertTrue(audit[0]["dosage_evidence_sufficient"])
+        self.assertEqual(
+            audit[0]["results"],
+            [{"doc_title": "儿童流感诊疗及预防指南", "page_no": 8}],
+        )
+        self.assertNotIn("content", audit[0]["results"][0])
         self.assertEqual(
             builder.display_projection({}, result)["display_summary"],
             "语义检索超时，已使用词法结果",
