@@ -85,11 +85,20 @@ def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
             if row.get("receipt_id") and not failed_search
             else None
         )
+        limitations = set(result.get("limitations") or [])
         if failed_search:
-            summary = "知识库检索超时"
+            summary = (
+                "知识库检索超时"
+                if not limitations or "retrieval_deadline_exceeded" in limitations
+                else "知识库检索未完成"
+            )
         elif retrieval_status == "degraded":
             summary = "知识库检索" + (f" · {total} 条结果" if total is not None else "")
-            summary += " · 语义检索超时，已使用词法结果"
+            summary += (
+                " · 语义检索超时，已使用词法结果"
+                if not limitations or "semantic_timeout_degraded" in limitations
+                else " · 语义检索不可用，已使用词法结果"
+            )
         else:
             summary = "知识库检索" + (f" · {total} 条结果" if total is not None else "")
         kind = "knowledge_search"

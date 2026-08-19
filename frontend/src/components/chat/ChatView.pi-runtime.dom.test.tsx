@@ -44,7 +44,7 @@ Object.defineProperty(globalThis, "React", { value: React, configurable: true })
 async function main() {
   const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
   const { ChatInputArea } = await import("./ChatInputArea");
-  const { MessageBubble } = await import("./ChatView");
+  const { MessageBubble, PendingChatTurnStatus } = await import("./ChatView");
   const { useChat } = await import("@ai-sdk/react");
   const { deriveMessageBlocks } = await import("../../lib/messageBlocks");
   const { deriveAssistantTurnView } = await import("../../lib/assistantTurnView");
@@ -85,6 +85,104 @@ async function main() {
   assert.equal(modelButton.hasAttribute("disabled"), true);
   fireEvent.click(modelButton);
   assert.equal(modelChanges, 0);
+  cleanup();
+
+  const pendingPi = render(
+    <PendingChatTurnStatus
+      runtimeKind="pi_v1"
+      status="submitted"
+      lastMessage={{ id: "client-pending", role: "user" } as never}
+      runProgressByToolCall={{}}
+    />,
+  );
+  assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-provisional-turn"]').length, 1);
+  assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-execution-rail"]').length, 1);
+  assert.equal(pendingPi.container.querySelectorAll('[data-testid="pi-execution-mobile"]').length, 1);
+  assert.equal(pendingPi.container.textContent?.includes("已提交，正在开始"), true);
+  assert.equal(pendingPi.container.textContent?.includes("正在思考..."), false);
+  assert.equal(
+    pendingPi.container.querySelector('[data-testid="pi-provisional-turn"]')?.getAttribute("data-tool-call-id"),
+    "default-agent:client-pending",
+  );
+  cleanup();
+
+  const runningActivity = {
+    contract_version: "pi_chat_activity/v1",
+    snapshot_seq: 1,
+    revision: "a".repeat(64),
+    run_status: "running",
+    actions: [{
+      action_id: "search-1",
+      kind: "knowledge_search",
+      title: "正在检索知识库",
+      status: "running",
+    }],
+    summary: { tool_calls: 1, adopted_documents: 0, verification: "pending" },
+  };
+  const currentProgress = render(
+    <PendingChatTurnStatus
+      runtimeKind="pi_v1"
+      status="streaming"
+      lastMessage={{ id: "client-current", role: "user" } as never}
+      runProgressByToolCall={{
+        "default-agent:client-stale": { runId: "stale", events: [], activity: { ...runningActivity, actions: [{ ...runningActivity.actions[0], title: "旧任务不应显示" }] } as never },
+        "default-agent:client-current": { runId: "current", events: [], activity: runningActivity as never },
+      }}
+    />,
+  );
+  assert.equal(currentProgress.container.textContent?.includes("正在检索知识库"), true);
+  assert.equal(currentProgress.container.textContent?.includes("旧任务不应显示"), false);
+  cleanup();
+
+  const assistantGap = render(
+    <PendingChatTurnStatus
+      runtimeKind="pi_v1"
+      status="streaming"
+      lastMessage={{ id: "assistant-shell", role: "assistant" } as never}
+      pendingUserMessage={{ id: "client-gap", role: "user" } as never}
+      assistantHasDefaultAgentTool={false}
+      runProgressByToolCall={{}}
+    />,
+  );
+  assert.equal(assistantGap.container.querySelectorAll('[data-testid="pi-execution-rail"]').length, 1);
+  assert.equal(
+    assistantGap.container.querySelector('[data-testid="pi-provisional-turn"]')?.getAttribute("data-tool-call-id"),
+    "default-agent:client-gap",
+  );
+  assistantGap.rerender(
+    <PendingChatTurnStatus
+      runtimeKind="pi_v1"
+      status="streaming"
+      lastMessage={{ id: "assistant-shell", role: "assistant" } as never}
+      pendingUserMessage={{ id: "client-gap", role: "user" } as never}
+      assistantHasDefaultAgentTool
+      runProgressByToolCall={{}}
+    />,
+  );
+  assert.equal(assistantGap.container.innerHTML, "");
+  cleanup();
+
+  const legacyPending = render(
+    <PendingChatTurnStatus
+      runtimeKind="legacy"
+      status="submitted"
+      lastMessage={{ id: "legacy-pending", role: "user" } as never}
+      runProgressByToolCall={{}}
+    />,
+  );
+  assert.equal(legacyPending.container.textContent?.includes("正在思考..."), true);
+  assert.equal(legacyPending.container.querySelectorAll('[data-testid="pi-execution-rail"]').length, 0);
+  cleanup();
+
+  const readyPi = render(
+    <PendingChatTurnStatus
+      runtimeKind="pi_v1"
+      status="ready"
+      lastMessage={{ id: "client-done", role: "user" } as never}
+      runProgressByToolCall={{}}
+    />,
+  );
+  assert.equal(readyPi.container.innerHTML, "");
   cleanup();
 
   const fullMarkdown = [

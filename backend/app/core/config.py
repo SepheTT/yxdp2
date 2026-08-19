@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -9,6 +10,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.core.forbidden_models import assert_api_base_allowed, assert_model_allowed
+
+
+logger = logging.getLogger(__name__)
 
 
 def _parse_optional_bool(val: str | None) -> bool | None:
@@ -26,6 +30,21 @@ def _parse_bool_env(name: str, default: bool = False) -> bool:
 def _parse_csv_env(name: str) -> tuple[str, ...]:
     raw = os.getenv(name, "") or ""
     return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
+def _bounded_float_env(name: str, default: float, *, minimum: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return max(float(minimum), float(default))
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        logger.warning("invalid %s; using safe default", name)
+        return max(float(minimum), float(default))
+    if not math.isfinite(value):
+        logger.warning("non-finite %s; using safe default", name)
+        return max(float(minimum), float(default))
+    return max(float(minimum), value)
 
 
 def _parse_json_mapping_env(raw: str | None, *, field_name: str) -> dict[str, str]:
@@ -592,23 +611,15 @@ def _get_settings_cached() -> Settings:
         embedding_api_key=os.getenv("EMBEDDING_API_KEY", "").strip(),
         embedding_dim=int(os.getenv("EMBEDDING_DIM", "1024")),
         embedding_timeout_seconds=int(os.getenv("EMBEDDING_TIMEOUT_SECONDS", "30")),
-        default_agent_kb_query_embedding_timeout_seconds=max(
-            0.1,
-            float(
-                os.getenv(
-                    "DEFAULT_AGENT_KB_QUERY_EMBEDDING_TIMEOUT_SECONDS",
-                    "2.5",
-                )
-            ),
+        default_agent_kb_query_embedding_timeout_seconds=_bounded_float_env(
+            "DEFAULT_AGENT_KB_QUERY_EMBEDDING_TIMEOUT_SECONDS",
+            2.5,
+            minimum=0.1,
         ),
-        default_agent_kb_retrieval_deadline_seconds=max(
-            0.1,
-            float(
-                os.getenv(
-                    "DEFAULT_AGENT_KB_RETRIEVAL_DEADLINE_SECONDS",
-                    "3.5",
-                )
-            ),
+        default_agent_kb_retrieval_deadline_seconds=_bounded_float_env(
+            "DEFAULT_AGENT_KB_RETRIEVAL_DEADLINE_SECONDS",
+            8.0,
+            minimum=0.1,
         ),
         reranker_enabled=os.getenv("RERANKER_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         reranker_model_name=os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3").strip(),

@@ -63,6 +63,28 @@ class KbEvidencePolicyTests(TestCase):
             output,
         )
 
+    def test_new_audit_sufficiency_bit_distinguishes_relevant_and_irrelevant_results(self) -> None:
+        output = "建议一次口服40 mg。"
+        self.assertEqual(
+            enforce_dosage_evidence_policy(output, [{
+                "query": "玛巴洛沙韦儿童剂量",
+                "status": "success",
+                "retrieval_status": "degraded",
+                "results": [{"doc_title": "儿童流感指南", "page_no": 8}],
+                "dosage_evidence_sufficient": True,
+            }]),
+            output,
+        )
+        blocked = enforce_dosage_evidence_policy(output, [{
+            "query": "玛巴洛沙韦儿童剂量",
+            "status": "success",
+            "retrieval_status": "complete",
+            "results": [{"doc_title": "网络安全规范", "page_no": 1}],
+            "dosage_evidence_sufficient": False,
+        }])
+        self.assertEqual(blocked, DOSAGE_EVIDENCE_NOT_FOUND_TEXT)
+        self.assertNotIn("40 mg", blocked)
+
     def test_non_dosage_query_is_out_of_scope(self) -> None:
         output = "模型回答。"
         self.assertEqual(

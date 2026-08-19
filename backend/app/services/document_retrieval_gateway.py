@@ -34,13 +34,15 @@ from app.services.library_access_service import (
     resolve_readable_doc_ids_for_skill,
 )
 from app.services.document_ingest_contract import unicode_tokenizer_v1
+from app.retrieval.query_priority_terms import prioritize_candidates
 
 
 RETRIEVAL_CONTRACT_VERSION = "document_retrieval_gateway/v3"
 RETRIEVAL_RECEIPT_VERSION = "document_retrieval_receipt/v1"
 MAX_CANDIDATE_BUDGET = 36
 MAX_CONTEXT_TOKEN_BUDGET = 3200
-MAX_RETRIEVAL_DEADLINE_SECONDS = 3.5
+DEFAULT_RETRIEVAL_DEADLINE_SECONDS = 3.5
+MAX_RETRIEVAL_DEADLINE_SECONDS = 8.0
 # Lazy provider imports and analyzer initialization are synchronous. A caller
 # deadline below this floor cannot safely start any ranked provider, so fail
 # closed before doing work that cannot be cancelled. Normal requests retain
@@ -1565,6 +1567,33 @@ def _degraded_deadline_bundle(
     )
 
 
+def _rank_validated_candidates(
+    query: str,
+    candidates: list[dict[str, Any]],
+    limit: int,
+) -> list[dict[str, Any]]:
+    ordered = sorted(
+        candidates,
+        key=lambda item: (
+            0 if item.get("exact_clause_anchor") else 1,
+            -float(item.get("retrieval_score") or 0.0),
+            str(item.get("child_id") or ""),
+        ),
+    )
+    anchors = [item for item in ordered if item.get("exact_clause_anchor")]
+    regular = [item for item in ordered if not item.get("exact_clause_anchor")]
+    remaining = max(0, int(limit) - len(anchors))
+    return [
+        *anchors[: int(limit)],
+        *prioritize_candidates(
+            query,
+            regular,
+            remaining,
+            score_keys=("retrieval_score", "_semantic_score", "_lexical_score"),
+        ),
+    ][: int(limit)]
+
+
 def search(
     conn: Any,
     *,
@@ -1577,11 +1606,13 @@ def search(
     deadline_monotonic: float | None = None,
     query_vector: list[float] | None = None,
     query_embedding_status: str | None = None,
+    query_embedding_trace: dict[str, Any] | None = None,
     semantic_enabled: bool = True,
 ) -> RetrievedContextBundle:
     """Retrieve evidence children and optional parent context under one scope."""
     started = time.monotonic()
-    default_deadline = started + MAX_RETRIEVAL_DEADLINE_SECONDS
+    default_deadline = started + DEFAULT_RETRIEVAL_DEADLINE_SECONDS
+    maximum_deadline = started + MAX_RETRIEVAL_DEADLINE_SECONDS
     if deadline_monotonic is None:
         effective_deadline = default_deadline
     else:
@@ -1590,12 +1621,12 @@ def search(
         except (TypeError, ValueError):
             requested_deadline = started
         if math.isfinite(requested_deadline):
-            effective_deadline = min(requested_deadline, default_deadline)
+            effective_deadline = min(requested_deadline, maximum_deadline)
         else:
             # Positive infinity means "no caller cap" and is still clamped to
             # 3.5s. NaN / negative infinity are invalid and fail closed now.
             effective_deadline = (
-                default_deadline if requested_deadline > 0 else started
+                maximum_deadline if requested_deadline > 0 else started
             )
     deadline_budget = _DeadlineBudget(effective_deadline)
     guarded_conn = _deadline_connection(conn, deadline_budget)
@@ -1711,6 +1742,7 @@ def search(
                                 top_k=candidate_limit,
                                 conn=guarded_conn,
                                 deadline_monotonic=effective_deadline,
+                                candidate_postprocessor=prioritize_candidates,
                                 **hybrid_embedding_kwargs,
                             )
                         )
@@ -1737,6 +1769,7 @@ def search(
                         top_k=candidate_limit,
                         conn=guarded_conn,
                         deadline_monotonic=effective_deadline,
+                        candidate_postprocessor=prioritize_candidates,
                         **hybrid_embedding_kwargs,
                     )
                     provider_meta = {"provider": "hybrid"}
@@ -1761,20 +1794,15 @@ def search(
                         ),
                         "document_source": dict(source_meta),
                     }
+                if query_embedding_trace:
+                    provider_meta["query_embedding"] = dict(query_embedding_trace)
     except _RetrievalDeadlineExceeded as exc:
         if authorization_context.kind in {"user_chat", "admin_diagnostic"}:
             candidates = [
                 *_validated_candidates([*clause_anchor_hits, *hits], scope),
                 *_validated_document_source_candidates(source_hits, scope),
             ]
-            candidates.sort(
-                key=lambda item: (
-                    0 if item.get("exact_clause_anchor") else 1,
-                    -float(item.get("retrieval_score") or 0.0),
-                    str(item.get("child_id") or ""),
-                )
-            )
-            candidates = candidates[:candidate_limit]
+            candidates = _rank_validated_candidates(query, candidates, candidate_limit)
             if candidates:
                 return _degraded_deadline_bundle(
                     scope=scope,
@@ -1799,14 +1827,7 @@ def search(
         *_validated_candidates([*clause_anchor_hits, *hits], scope),
         *_validated_document_source_candidates(source_hits, scope),
     ]
-    candidates.sort(
-        key=lambda item: (
-            0 if item.get("exact_clause_anchor") else 1,
-            -float(item.get("retrieval_score") or 0.0),
-            str(item.get("child_id") or ""),
-        )
-    )
-    candidates = candidates[:candidate_limit]
+    candidates = _rank_validated_candidates(query, candidates, candidate_limit)
     try:
         with deadline_budget.in_stage("parent_hydration_sql"):
             parent_contexts, context_truncated, omitted_parent_ids = _expand_parent_contexts(
@@ -1843,6 +1864,28 @@ def search(
     if context_truncated:
         limitations.append("context_truncated")
     deadline_exceeded = False
+    embedding_status = str(query_embedding_status or "")
+    semantic_degraded = bool(embedding_status) and embedding_status not in {
+        "remote_ok",
+        "skipped_supplemental_lexical",
+    }
+    retrieval_status = (
+        "degraded"
+        if semantic_degraded and candidates
+        else "failed"
+        if semantic_degraded
+        else "complete"
+    )
+    if semantic_degraded:
+        semantic_limitation = {
+            "timeout": "semantic_timeout_degraded",
+            "budget_exhausted": "semantic_budget_exhausted_degraded",
+            "error": "semantic_error_degraded",
+            "dimension_mismatch": "semantic_dimension_mismatch_degraded",
+            "invalid_vectors": "semantic_invalid_vectors_degraded",
+            "placeholder": "semantic_placeholder_degraded",
+        }.get(embedding_status, "semantic_unavailable_degraded")
+        limitations.append(semantic_limitation)
 
     trace = {
         "retrieval_contract_version": RETRIEVAL_CONTRACT_VERSION,
@@ -1854,11 +1897,11 @@ def search(
         "parent_context_count": len(parent_contexts),
         "context_truncated": context_truncated,
         "omitted_parent_ids": omitted_parent_ids,
-        "deadline_ms": int(MAX_RETRIEVAL_DEADLINE_SECONDS * 1000) if deadline_monotonic is None else max(
+        "deadline_ms": int(DEFAULT_RETRIEVAL_DEADLINE_SECONDS * 1000) if deadline_monotonic is None else max(
             0, int((effective_deadline - started) * 1000)
         ),
         "deadline_exceeded": deadline_exceeded,
-        "retrieval_status": "complete",
+        "retrieval_status": retrieval_status,
         "provider": provider_meta,
         "explicit_clause_references": list(clause_references),
         "explicit_clause_anchor_count": len(clause_anchor_hits),
@@ -1878,7 +1921,7 @@ def search(
         "context_truncated": context_truncated,
         "omitted_parent_ids": omitted_parent_ids,
         "deadline_exceeded": deadline_exceeded,
-        "retrieval_status": "complete",
+        "retrieval_status": retrieval_status,
         "limitations": list(dict.fromkeys(limitations)),
     }
     receipt["receipt_hash"] = _stable_hash(receipt)

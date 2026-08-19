@@ -1326,12 +1326,16 @@ class GatewayScopeTests(unittest.TestCase):
                 candidate_budget=200,
                 context_token_budget=9999,
                 deadline_monotonic=10**12,
+                query_embedding_status="budget_exhausted",
+                semantic_enabled=False,
             )
 
         self.assertEqual(hybrid.call_args.kwargs["top_k"], 36)
         self.assertEqual(bundle.trace["candidate_budget"], 36)
         self.assertEqual(bundle.trace["context_token_budget"], 3200)
-        self.assertLessEqual(bundle.trace["deadline_ms"], 3500)
+        self.assertLessEqual(bundle.trace["deadline_ms"], 8000)
+        self.assertEqual(bundle.receipt["retrieval_status"], "failed")
+        self.assertIn("semantic_budget_exhausted_degraded", bundle.limitations)
 
     @patch(
         "app.services.document_retrieval_gateway.resolve_document_version_scope",
