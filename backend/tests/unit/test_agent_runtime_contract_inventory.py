@@ -5,13 +5,27 @@ from pathlib import Path
 import re
 import unittest
 
-from app.services.agent_runtime_contracts import CONTRACT_ROOT, _validators
+from app.services.agent_runtime_contracts import (
+    CONTRACT_ROOT,
+    _validators,
+    default_agent_system_prompt,
+    default_agent_system_prompt_sha256,
+)
 
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 class AgentRuntimeContractInventoryTests(unittest.TestCase):
+    def test_default_agent_system_prompt_matches_locked_sha256(self) -> None:
+        prompt = default_agent_system_prompt()
+
+        self.assertTrue(prompt.strip())
+        self.assertEqual(
+            default_agent_system_prompt_sha256(),
+            "be6f6846fa8f150a9aa2f2491fff0d92a0ad0b61695f43469d98458ece9fe33d",
+        )
+
     def test_schema_directory_python_and_typescript_inventories_are_exact(self) -> None:
         directory = {path.name for path in CONTRACT_ROOT.glob("*.schema.json")}
         python_tree = ast.parse((CONTRACT_ROOT / "verify_python.py").read_text(encoding="utf-8"))
