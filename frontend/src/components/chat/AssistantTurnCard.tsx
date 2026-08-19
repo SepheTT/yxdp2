@@ -35,6 +35,8 @@ import {
 } from "@/lib/assistantTurnView";
 import { cn } from "@/lib/utils";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { GroundedCitationMarkdown } from "./GroundedCitationMarkdown";
+import type { KnowledgeGrounding } from "@/lib/knowledge-grounding";
 import { useSavedArtifacts } from "./useSavedArtifacts";
 import type { ArtifactPanelData } from "./ArtifactPanel";
 import ArtifactCard from "./ArtifactCard";
@@ -58,6 +60,9 @@ type AssistantTurnCardProps = {
   ) => void;
   chatArtifactsEnabled?: boolean;
   onOpenSessionFiles?: () => void;
+  piExperience?: boolean;
+  knowledgeGrounding?: KnowledgeGrounding | null;
+  onSelectKnowledgeSource?: (sourceRef: string) => void;
 };
 
 function statusLabel(status: AssistantTurnView["status"], view: AssistantTurnView): string {
@@ -214,7 +219,17 @@ function TurnActionButton({
   return <CopyAction action={action} />;
 }
 
-function TurnBodyBlock({ body, showTitle }: { body: TurnBody; showTitle: boolean }) {
+function TurnBodyBlock({
+  body,
+  showTitle,
+  knowledgeGrounding,
+  onSelectKnowledgeSource,
+}: {
+  body: TurnBody;
+  showTitle: boolean;
+  knowledgeGrounding?: KnowledgeGrounding | null;
+  onSelectKnowledgeSource?: (sourceRef: string) => void;
+}) {
   return (
     <div className={cn(showTitle && "rounded-xl border border-faint bg-background/55 px-3 py-3")}>
       {showTitle ? (
@@ -224,10 +239,18 @@ function TurnBodyBlock({ body, showTitle }: { body: TurnBody; showTitle: boolean
         </div>
       ) : null}
       {body.type === "markdown" ? (
-        <MarkdownRenderer
-          content={body.content}
-          className="prose prose-sm max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words"
-        />
+        knowledgeGrounding ? (
+          <GroundedCitationMarkdown
+            content={body.content}
+            grounding={knowledgeGrounding}
+            onSelectSource={onSelectKnowledgeSource}
+          />
+        ) : (
+          <MarkdownRenderer
+            content={body.content}
+            className="prose prose-sm max-w-none overflow-x-hidden prose-table:w-full prose-table:table-fixed prose-th:break-words prose-td:break-words prose-pre:whitespace-pre-wrap prose-pre:break-words prose-code:break-words"
+          />
+        )
       ) : body.type === "text" ? (
         <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
           {body.content}
@@ -423,6 +446,9 @@ export function AssistantTurnCard({
   selectionSubmitting = false,
   onSelectCapability,
   chatArtifactsEnabled = false,
+  piExperience = false,
+  knowledgeGrounding = null,
+  onSelectKnowledgeSource,
 }: AssistantTurnCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const hasDetails = view.activityDetails.length > 0 || view.warningDetails.length > 0;
@@ -497,7 +523,13 @@ export function AssistantTurnCard({
         {!selection && !isFailure && view.bodies.length > 0 ? (
           <div className="space-y-2">
             {view.bodies.map((body) => (
-              <TurnBodyBlock key={body.key} body={body} showTitle={view.bodies.length > 1} />
+              <TurnBodyBlock
+                key={body.key}
+                body={body}
+                showTitle={view.bodies.length > 1}
+                knowledgeGrounding={knowledgeGrounding}
+                onSelectKnowledgeSource={onSelectKnowledgeSource}
+              />
             ))}
           </div>
         ) : null}
@@ -512,7 +544,7 @@ export function AssistantTurnCard({
           />
         ) : null}
 
-        {!selection && view.status === "running" ? (
+        {!selection && view.status === "running" && !piExperience ? (
           <div className="flex items-center gap-2 text-xs leading-5 text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin text-primary" />
             <span>{view.flags?.runningWithResult ? "仍在继续处理" : activitySummary || "正在处理你的请求"}</span>
@@ -526,7 +558,7 @@ export function AssistantTurnCard({
           </div>
         ) : null}
 
-        {hasDetails ? (
+        {hasDetails && !piExperience ? (
           <button
             type="button"
             className="inline-flex w-fit items-center gap-1 rounded-md px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-surface-subtle hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -540,7 +572,7 @@ export function AssistantTurnCard({
         ) : null}
       </div>
 
-      {hasDetails ? (
+      {hasDetails && !piExperience ? (
         <Collapsible open={detailsOpen} onOpenChange={setDetailsOpen}>
           <CollapsibleContent>
             <div className="mt-2 space-y-1.5 rounded-xl bg-surface-subtle/70 px-3 py-2">

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 from fastapi import HTTPException
 
@@ -78,6 +79,98 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 503)
         self.assertEqual(raised.exception.detail, "agent_default_runtime_not_ready")
         create.assert_not_called()
+
+    def test_history_activity_survives_node_progress_unavailability(self) -> None:
+        from app.services.agent_runtime_chat_adapter import session_progress
+
+        node = MagicMock()
+        node.events.side_effect = RuntimeError("node unavailable")
+        activity = {
+            "contract_version": "pi_chat_activity/v1",
+            "snapshot_seq": 4,
+            "revision": "a" * 64,
+            "run_status": "running",
+            "actions": [],
+            "summary": {"tool_calls": 0, "adopted_documents": 0, "verification": "pending"},
+        }
+        with patch(
+            "app.services.agent_runtime_chat_adapter.fetch_all",
+            return_value=[{
+                "client_message_id": "client-1",
+                "runtime_run_id": "run-1",
+                "state": "running",
+                "last_heartbeat_at": None,
+            }],
+        ), patch(
+            "app.services.agent_runtime_chat_activity_service.project_pi_chat_activity",
+            return_value=activity,
+        ) as project:
+            result = session_progress(
+                MagicMock(), chat_session_id="chat-1", is_admin=True, node=node,
+            )
+
+        self.assertEqual(result["default-agent:client-1"]["activity"], activity)
+        self.assertEqual(result["default-agent:client-1"]["events"], [])
+        project.assert_called_once_with(
+            ANY,
+            run_id="run-1",
+            run_status="running",
+            is_admin=True,
+        )
+
+    def test_history_terminal_uses_persisted_product_outcome_when_node_is_down(self) -> None:
+        from app.services.agent_runtime_chat_adapter import session_progress
+
+        for status in ("success", "failed", "cancelled"):
+            with self.subTest(status=status):
+                node = MagicMock()
+                node.events.side_effect = RuntimeError("node unavailable")
+                run_id = f"run-{status}"
+                client_id = f"client-{status}"
+                activity = {
+                    "contract_version": "pi_chat_activity/v1",
+                    "snapshot_seq": 8,
+                    "revision": "b" * 64,
+                    "run_status": status,
+                    "actions": [],
+                    "summary": {"tool_calls": 0, "adopted_documents": 0, "verification": "pending"},
+                }
+                with patch(
+                    "app.services.agent_runtime_chat_adapter.fetch_all",
+                    return_value=[{
+                        "client_message_id": client_id,
+                        "runtime_run_id": run_id,
+                        "state": "terminal",
+                        "error_code": None if status == "success" else f"agent_run_{status}",
+                        "last_heartbeat_at": None,
+                    }],
+                ), patch(
+                    "app.services.agent_runtime_chat_adapter.fetch_one",
+                    return_value={
+                        "tool_result_json": json.dumps({
+                            "contract_version": "pi_default_agent_terminal/v1",
+                            "run_id": run_id,
+                            "status": status,
+                            "error_code": None if status == "success" else f"agent_run_{status}",
+                        }),
+                    },
+                ), patch(
+                    "app.services.agent_runtime_chat_activity_service.project_pi_chat_activity",
+                    return_value=activity,
+                ) as project:
+                    result = session_progress(
+                        MagicMock(), chat_session_id="chat-1", node=node,
+                    )
+
+                restored = result[f"default-agent:{client_id}"]
+                self.assertEqual(restored["status"], status)
+                self.assertEqual(restored["activity"]["run_status"], status)
+                project.assert_called_once_with(
+                    ANY,
+                    run_id=run_id,
+                    run_status=status,
+                    is_admin=False,
+                )
 
     def test_initial_provision_failure_archives_only_the_empty_session(self) -> None:
         from app.api.v1.chat import api_create_session
@@ -208,16 +301,27 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
         cases = (
             (
                 {"status": "failed", "final_text": "", "safe_result": {
+                    "contract_version": "pi_default_agent_terminal/v1",
                     "run_id": "run-1", "status": "failed",
                     "error_code": "agent_chat_completion_not_qualified",
                 }},
                 0,
             ),
             (
-                {"status": "success", "final_text": "qualified host text", "safe_result": {
-                    "run_id": "run-1", "status": "success",
-                    "completion_receipt_id": "completion-1",
-                }},
+                {
+                    "status": "success",
+                    "final_text": "qualified host text",
+                    "knowledge_grounding_message_id": "assistant-message-1",
+                    "knowledge_grounding": {
+                        "status": "used",
+                        "scope": "skill_kb",
+                        "sources": [{"source_ref": "source-1"}],
+                    },
+                    "safe_result": {
+                        "contract_version": "pi_default_agent_terminal/v1",
+                        "run_id": "run-1", "status": "success", "error_code": None,
+                    },
+                },
                 1,
             ),
         )
@@ -239,6 +343,9 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
                 ), patch(
                     "app.services.agent_runtime_chat_adapter.project_terminal_turn",
                     return_value=projection,
+                ), patch(
+                    "app.services.agent_runtime_chat_activity_service.project_pi_chat_activity",
+                    return_value=None,
                 ):
                     chunks = asyncio.run(self._collect(_handle_pi_default_agent_turn(
                         turn_id="turn-1",
@@ -249,15 +356,27 @@ class AgentRuntimePhase6ChatAdapterTests(unittest.TestCase):
                     sum(chunk.startswith("0:") for chunk in chunks),
                     expected_text_deltas,
                 )
+                grounding_chunks = [
+                    chunk for chunk in chunks
+                    if chunk.startswith("2:") and '"type": "knowledge_grounding"' in chunk
+                ]
+                self.assertEqual(len(grounding_chunks), 1 if projection["status"] == "success" else 0)
+                serialized_stream = "".join(chunks)
+                self.assertNotIn("final_message_ref", serialized_stream)
+                self.assertNotIn("finalization_receipt_id", serialized_stream)
+                self.assertNotIn("completion_receipt_id", serialized_stream)
                 if projection["status"] == "success":
                     tool_call_index = next(i for i, chunk in enumerate(chunks) if chunk.startswith("9:"))
                     text_index = next(i for i, chunk in enumerate(chunks) if chunk.startswith("0:"))
+                    grounding_index = chunks.index(grounding_chunks[0])
                     result_index = next(i for i, chunk in enumerate(chunks) if chunk.startswith("a:"))
                     finish_index = next(i for i, chunk in enumerate(chunks) if chunk.startswith("d:"))
                     self.assertLess(tool_call_index, text_index)
-                    self.assertLess(text_index, result_index)
+                    self.assertLess(text_index, grounding_index)
+                    self.assertLess(grounding_index, result_index)
                     self.assertLess(result_index, finish_index)
                     self.assertIn("qualified host text", chunks[text_index])
+                    self.assertIn("assistant-message-1", grounding_chunks[0])
                     self.assertIn('\\"status\\":\\"success\\"', chunks[result_index])
 
     def test_pi_retry_replays_before_loading_deleted_attachments_or_provisioning(self) -> None:

@@ -638,8 +638,10 @@ function isDefaultAgentCompactEnvelope(
   if (toolName !== "default_agent" || !parsed) return false;
   const payload = asRecord(parsed);
   if (cleanString(payload.output) || cleanString(payload.answer_surface)) return false;
-  return ["final_message_ref", "finalization_receipt_id", "completion_receipt_id"]
-    .some((key) => Object.prototype.hasOwnProperty.call(payload, key));
+  return cleanString(payload.contract_version) === "pi_default_agent_terminal/v1"
+    || ["final_message_ref", "finalization_receipt_id", "completion_receipt_id"].some(
+      (key) => Object.prototype.hasOwnProperty.call(payload, key),
+    );
 }
 
 function isSuccessfulDefaultAgentCompactTerminal(
@@ -652,10 +654,7 @@ function isSuccessfulDefaultAgentCompactTerminal(
   return cleanString(block.invocation.state).toLowerCase() === "result"
     && Boolean(cleanString(payload.run_id))
     && cleanString(payload.status).toLowerCase() === "success"
-    && payload.error_code === null
-    && Boolean(cleanString(payload.final_message_ref))
-    && Boolean(cleanString(payload.finalization_receipt_id))
-    && Boolean(cleanString(payload.completion_receipt_id));
+    && payload.error_code === null;
 }
 
 function panelFromMeta(meta: ArtifactMeta, toolCallId: string): ArtifactPanelData | null {

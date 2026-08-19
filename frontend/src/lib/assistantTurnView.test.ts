@@ -70,11 +70,9 @@ function toolResult(overrides: Record<string, unknown> = {}): string {
 
 function compactTerminalResult(overrides: Record<string, unknown> = {}): string {
   return JSON.stringify({
+    contract_version: "pi_default_agent_terminal/v1",
     run_id: "agent-run-compact",
     status: "success",
-    final_message_ref: "entry:compact-final",
-    finalization_receipt_id: "assistant-finalization-compact",
-    completion_receipt_id: "completion-compact",
     error_code: null,
     ...overrides,
   });
@@ -319,9 +317,6 @@ test("Pi compact terminal failure or incomplete receipts never expose adjacent a
     compactTerminalResult({ status: "failed", error_code: "agent_chat_completion_not_qualified" }),
     compactTerminalResult({ run_id: undefined }),
     compactTerminalResult({ status: undefined }),
-    compactTerminalResult({ final_message_ref: null }),
-    compactTerminalResult({ completion_receipt_id: null }),
-    compactTerminalResult({ finalization_receipt_id: null }),
     compactTerminalResult({ error_code: "agent_chat_completion_not_qualified" }),
   ];
   for (const [index, result] of results.entries()) {

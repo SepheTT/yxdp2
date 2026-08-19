@@ -1,3 +1,5 @@
+import { parsePiChatActivity, type PiChatActivity } from "@/lib/pi-chat-activity";
+
 export type RunProgressEvent = {
   seq: number;
   event_type: string;
@@ -14,6 +16,7 @@ export type RunProgressState = {
   events: RunProgressEvent[];
   /** ISO 8601 timestamp of last heartbeat UPDATE (null when absent). */
   last_heartbeat_at?: string | null;
+  activity?: PiChatActivity;
 };
 
 export type RunProgressByToolCall = Record<string, RunProgressState>;
@@ -183,6 +186,8 @@ export function mergeRunProgressState(
     runId: string;
     status?: string;
     events: RunProgressEvent[];
+    activity?: unknown;
+    last_heartbeat_at?: string | null;
   },
 ): RunProgressState {
   const seen = new Set<number>((current?.events || []).map((event) => event.seq));
@@ -199,10 +204,39 @@ export function mergeRunProgressState(
   merged.sort((a, b) => a.seq - b.seq);
   const latest = merged.length > 0 ? merged[merged.length - 1] : null;
 
+  const parsedActivity = parsePiChatActivity(incoming.activity);
+  const currentActivity = current?.activity;
+  const nextActivity = parsedActivity && (
+    !currentActivity
+    || parsedActivity.snapshot_seq > currentActivity.snapshot_seq
+    || (
+      parsedActivity.snapshot_seq === currentActivity.snapshot_seq
+      && parsedActivity.revision !== currentActivity.revision
+    )
+  )
+    ? parsedActivity
+    : currentActivity;
+  const currentHeartbeat = current?.last_heartbeat_at;
+  const incomingHeartbeat = incoming.last_heartbeat_at;
+  const nextHeartbeat = (() => {
+    if (incomingHeartbeat === undefined) return currentHeartbeat;
+    if (incomingHeartbeat === null) return currentHeartbeat ?? null;
+    if (!currentHeartbeat) return incomingHeartbeat;
+    const currentTime = Date.parse(currentHeartbeat);
+    const incomingTime = Date.parse(incomingHeartbeat);
+    if (Number.isNaN(currentTime) || Number.isNaN(incomingTime)) return currentHeartbeat;
+    return incomingTime >= currentTime ? incomingHeartbeat : currentHeartbeat;
+  })();
+
   return {
     runId: incoming.runId || current?.runId || "",
-    status: incoming.status || latest?.status || current?.status,
+    // For Pi, Python's activity projection owns product terminal truth.  A
+    // generic Node event or stale turn row must not relabel failed Completion
+    // as success (or keep a restored terminal turn looking active).
+    status: nextActivity?.run_status || incoming.status || latest?.status || current?.status,
     events: merged,
+    last_heartbeat_at: nextHeartbeat,
+    ...(nextActivity ? { activity: nextActivity } : {}),
   };
 }
 
@@ -213,12 +247,40 @@ export function mergeRunProgressByToolCall(
     runId: string;
     status?: string;
     events: RunProgressEvent[];
+    activity?: unknown;
+    last_heartbeat_at?: string | null;
   },
 ): RunProgressByToolCall {
   return {
     ...current,
     [toolCallId]: mergeRunProgressState(current[toolCallId], incoming),
   };
+}
+
+/**
+ * Rebuild history/bootstrap progress through the same strict boundary used by
+ * live SSE.  In particular, never trust a server-provided `activity` object
+ * merely because it arrived in the typed page response.
+ */
+export function normalizeRunProgressByToolCall(value: unknown): RunProgressByToolCall {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const normalized: RunProgressByToolCall = {};
+  for (const [toolCallId, candidate] of Object.entries(value as Record<string, unknown>)) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+    const raw = candidate as Record<string, unknown>;
+    const runId = typeof raw.runId === "string" ? raw.runId.trim() : "";
+    if (!toolCallId.trim() || !runId || !Array.isArray(raw.events)) continue;
+    normalized[toolCallId] = mergeRunProgressState(undefined, {
+      runId,
+      status: typeof raw.status === "string" ? raw.status : undefined,
+      events: raw.events as RunProgressEvent[],
+      activity: raw.activity,
+      last_heartbeat_at: typeof raw.last_heartbeat_at === "string" || raw.last_heartbeat_at === null
+        ? raw.last_heartbeat_at
+        : undefined,
+    });
+  }
+  return normalized;
 }
 
 function getRunProgressSortKey(runProgress: RunProgressState): number {

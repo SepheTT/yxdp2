@@ -34,6 +34,7 @@ import {
   shouldIgnoreCapabilitySelectionStop,
 } from "@/components/chat/capabilitySelection";
 import { AssistantTurnCard } from "@/components/chat/AssistantTurnCard";
+import { PiChatExecutionRail } from "@/components/chat/PiChatExecutionRail";
 import { MessageBlockRenderer } from "@/components/chat/MessageBlockRenderer";
 import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
@@ -129,6 +130,7 @@ import {
   pickLatestActiveRunProgress,
   type RunProgressEvent,
   type RunProgressState,
+  normalizeRunProgressByToolCall,
 } from "@/lib/run-progress";
 import { isSafeToCompactDefaultAgentActivity } from "@/lib/default-agent-activity";
 import { useAuth } from "@/lib/auth-context";
@@ -148,10 +150,12 @@ import {
   type DocumentInteractionMode,
 } from "@/lib/document-grounded-chat";
 import { AnswerSourcesWithPreview } from "@/components/knowledge-sources/AnswerSourcesWithPreview";
+import { KnowledgeSourcePreviewDialog } from "@/components/knowledge-sources/KnowledgeSourcePreviewDialog";
 import { chatKnowledgeSourceOwner, runSkillResultKnowledgeSourceOwner, type KnowledgeSourceOwner } from "@/lib/knowledge-source-preview";
 import {
   bindLiveKnowledgeGrounding,
   boundKnowledgeGroundingFromMessage,
+  knowledgeSourceForRef,
   type BoundKnowledgeGrounding,
   type KnowledgeGrounding,
 } from "@/lib/knowledge-grounding";
@@ -317,7 +321,11 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   }, [artifactData?.livePreviewId, closeArtifact]);
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
-  const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
+  const normalizedInitialRunProgress = useMemo(
+    () => normalizeRunProgressByToolCall(initialRunProgressByToolCall),
+    [initialRunProgressByToolCall],
+  );
+  const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(normalizedInitialRunProgress);
   const [lifecycleBusy, setLifecycleBusy] = useState(false);
   const [modelLocked, setModelLocked] = useState(modelSelectionLocked);
 
@@ -414,8 +422,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const initialSubmissionAcceptedRef = useRef(false);
 
   useEffect(() => {
-    setRunProgressByToolCall(initialRunProgressByToolCall);
-  }, [initialRunProgressByToolCall]);
+    setRunProgressByToolCall(normalizedInitialRunProgress);
+  }, [normalizedInitialRunProgress]);
 
   const currentModel = session.model_name
     || models.find((m) => m.default)?.id
@@ -653,11 +661,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         const events = Array.isArray((progressPart as { events?: unknown[] }).events)
           ? ((progressPart as { events: unknown[] }).events as RunProgressEvent[])
           : [];
-        if (toolCallId && runId && events.length > 0) {
+        const activity = (progressPart as { activity?: unknown }).activity;
+        if (toolCallId && runId && (events.length > 0 || activity !== undefined)) {
           setRunProgressByToolCall((prev) => {
             return mergeRunProgressByToolCall(prev, toolCallId, {
               runId,
               events,
+              activity,
             });
           });
         }
@@ -821,8 +831,20 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         if (cancelled) {
           return;
         }
-        const progressMap = full.runProgressByToolCall ?? {};
-        setRunProgressByToolCall(progressMap);
+        const progressMap = normalizeRunProgressByToolCall(full.runProgressByToolCall ?? {});
+        setRunProgressByToolCall((current) => {
+          let merged = current;
+          for (const [toolCallId, progress] of Object.entries(progressMap)) {
+            merged = mergeRunProgressByToolCall(merged, toolCallId, {
+              runId: progress.runId,
+              status: progress.status,
+              events: progress.events,
+              activity: progress.activity,
+              last_heartbeat_at: progress.last_heartbeat_at,
+            });
+          }
+          return merged;
+        });
 
         // Pending-cancel retry on each poll tick.
         //
@@ -1244,7 +1266,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </div>
           </div>
           <div ref={scrollRef} onScroll={handleMessageScroll} className="flex-1 overflow-auto px-4 py-6 md:px-6">
-            <div className="mx-auto max-w-3xl">
+            <div className={cn(
+              "mx-auto",
+              session.runtime_kind === "pi_v1" ? "max-w-[80rem]" : "max-w-3xl",
+            )}>
               {messages.length === 0 ? (
                 <div className="rounded-md border border-dashed border-border bg-surface px-6 py-12 text-center shadow-sm">
                   <div className="mx-auto flex size-14 items-center justify-center rounded-sm border border-faint bg-surface-subtle text-primary">
@@ -1628,6 +1653,8 @@ function runProgressRenderSignature(progress?: RunProgressState): string {
     progress.runId || "",
     progress.status || "",
     progress.events?.length ?? 0,
+    progress.activity?.snapshot_seq ?? -1,
+    progress.activity?.revision ?? "",
     events.join("\u0002"),
   ].join("\u0003");
 }
@@ -1772,6 +1799,16 @@ export const MessageBubble = React.memo(function MessageBubble({
     isInitialHistoryMessage,
     runProgressByToolCall,
   ]);
+  const piDefaultAgentBlock = useMemo(() => messageBlocks.find((block) => (
+    block.type === "tool" && block.invocation.toolName === "default_agent"
+  )) as ChatToolBlock | undefined, [messageBlocks]);
+  const isPiDefaultAgentTurn = !isUser && Boolean(piDefaultAgentBlock);
+  const piActivity = piDefaultAgentBlock?.runProgress?.activity;
+  const [selectedKnowledgeSourceRef, setSelectedKnowledgeSourceRef] = useState<string | null>(null);
+  const [previewKnowledgeSourceRef, setPreviewKnowledgeSourceRef] = useState<string | null>(null);
+  const previewKnowledgeSource = previewKnowledgeSourceRef
+    ? knowledgeSourceForRef(knowledgeGrounding, previewKnowledgeSourceRef)
+    : null;
   const turnView = useMemo(() => deriveAssistantTurnView({
     message: message as unknown as MessageLike,
     blocks: messageBlocks,
@@ -1887,6 +1924,9 @@ export const MessageBubble = React.memo(function MessageBubble({
       selectionSubmitting={capabilitySelectionSubmitting}
       onSelectCapability={onSelectCapability}
       chatArtifactsEnabled={chatArtifactsEnabled}
+      piExperience={isPiDefaultAgentTurn}
+      knowledgeGrounding={isPiDefaultAgentTurn ? knowledgeGrounding : null}
+      onSelectKnowledgeSource={setSelectedKnowledgeSourceRef}
     />
   ) : null;
 
@@ -1969,14 +2009,18 @@ export const MessageBubble = React.memo(function MessageBubble({
       data-assistant-turn-root={isUser ? undefined : "true"}
       data-assistant-message-id={isUser ? undefined : message.id}
     >
-      <div className={cn("flex max-w-[min(100%,48rem)] gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
+      <div className={cn(
+        "flex gap-3",
+        isPiDefaultAgentTurn ? "w-full max-w-[min(100%,80rem)]" : "max-w-[min(100%,48rem)]",
+        isUser ? "flex-row-reverse" : "flex-row",
+      )}>
         <Avatar className={cn("mt-1 size-8 shadow-sm", isUser ? "bg-surface-subtle" : "bg-transparent")}>
           <AvatarFallback className={cn(isUser ? "bg-surface-subtle text-primary" : "bg-transparent text-muted-foreground")}>
             {isUser ? <UserRound className="size-4" /> : <Bot className="size-4" />}
           </AvatarFallback>
         </Avatar>
 
-        <div className={cn("min-w-0", isUser ? "items-end text-right" : "items-start text-left")}>
+        <div className={cn("min-w-0", isPiDefaultAgentTurn && "flex-1", isUser ? "items-end text-right" : "items-start text-left")}>
           {!isUser && isStreaming && !turnCardNode ? (
             <div className={cn("mb-2 flex items-center gap-2", "justify-start")}>
               <Badge variant="info">生成中</Badge>
@@ -1991,38 +2035,64 @@ export const MessageBubble = React.memo(function MessageBubble({
                 : "px-1 py-1",
             )}
       >
-        {!isUser && documentAnswerEnvelope ? (
-          <div
-            data-assistant-primary-surface="true"
-            data-assistant-primary-kind="grounded_answer"
-          >
-            <DocumentGroundedAnswerCard
-              sessionId={sessionId}
-              envelope={documentAnswerEnvelope}
-              feedbackEnabled={documentFeedbackEnabled && documentAnswerEnvelope.answer.contract_version !== "grounded_fact_set/v1"}
-              allowFullSource={documentFeedbackEnabled || documentAnswerEnvelope.answer.contract_version === "grounded_fact_set/v1"}
-              feedbackCaseHrefBase={documentFeedbackHrefBase}
-              onRequestModelGeneral={
-                modelGeneralQuestion && onRequestModelGeneral
-                  ? () => onRequestModelGeneral(modelGeneralQuestion)
-                  : undefined
-              }
-              modelGeneralSubmitting={modelGeneralSubmitting}
-            />
-            {fallbackHiddenPinnedRunDownloads.length > 0 ? (
+        <div className={cn(isPiDefaultAgentTurn && "grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]")}>
+          <div className="min-w-0">
+            {!isUser && documentAnswerEnvelope ? (
+              <div
+                data-assistant-primary-surface="true"
+                data-assistant-primary-kind="grounded_answer"
+              >
+                <DocumentGroundedAnswerCard
+                  sessionId={sessionId}
+                  envelope={documentAnswerEnvelope}
+                  feedbackEnabled={documentFeedbackEnabled && documentAnswerEnvelope.answer.contract_version !== "grounded_fact_set/v1"}
+                  allowFullSource={documentFeedbackEnabled || documentAnswerEnvelope.answer.contract_version === "grounded_fact_set/v1"}
+                  feedbackCaseHrefBase={documentFeedbackHrefBase}
+                  onRequestModelGeneral={
+                    modelGeneralQuestion && onRequestModelGeneral
+                      ? () => onRequestModelGeneral(modelGeneralQuestion)
+                      : undefined
+                  }
+                  modelGeneralSubmitting={modelGeneralSubmitting}
+                />
+                {fallbackHiddenPinnedRunDownloads.length > 0 ? (
+                  <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
+                ) : null}
+              </div>
+            ) : (
+              <>
+                {renderedMessageBlocks}
+                {!isUser && !isPiDefaultAgentTurn ? (
+                  <AnswerSourcesWithPreview grounding={knowledgeGrounding} owner={knowledgeSourceOwner} />
+                ) : null}
+              </>
+            )}
+            {!isUser && !documentAnswerEnvelope && fallbackHiddenPinnedRunDownloads.length > 0 ? (
               <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
             ) : null}
           </div>
-        ) : (
-          <>
-            {renderedMessageBlocks}
-            {!isUser ? <AnswerSourcesWithPreview grounding={knowledgeGrounding} owner={knowledgeSourceOwner} /> : null}
-          </>
-        )}
-        {!isUser && !documentAnswerEnvelope && fallbackHiddenPinnedRunDownloads.length > 0 ? (
-          <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
-        ) : null}
+          {isPiDefaultAgentTurn ? (
+            <PiChatExecutionRail
+              activity={piActivity}
+              grounding={knowledgeGrounding}
+              selectedRef={selectedKnowledgeSourceRef}
+              onSelectRef={setSelectedKnowledgeSourceRef}
+              onOpenOriginal={knowledgeSourceOwner ? setPreviewKnowledgeSourceRef : undefined}
+            />
+          ) : null}
+        </div>
       </div>
+
+      {isPiDefaultAgentTurn ? (
+        <KnowledgeSourcePreviewDialog
+          open={Boolean(previewKnowledgeSourceRef)}
+          onOpenChange={(open) => { if (!open) setPreviewKnowledgeSourceRef(null); }}
+          owner={knowledgeSourceOwner}
+          sourceRef={previewKnowledgeSourceRef}
+          initialPage={previewKnowledgeSource?.page_no}
+          docTitle={previewKnowledgeSource?.document_name}
+        />
+      ) : null}
 
       {isUser || !turnCardNode ? (
         <div

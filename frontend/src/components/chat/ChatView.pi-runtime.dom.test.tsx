@@ -98,11 +98,9 @@ async function main() {
   ].join("\n");
   const toolCallId = "default-agent:client-stream";
   const safeResult = JSON.stringify({
+    contract_version: "pi_default_agent_terminal/v1",
     run_id: "agent-run-stream",
     status: "success",
-    final_message_ref: "entry:stream-final",
-    finalization_receipt_id: "assistant-finalization-stream",
-    completion_receipt_id: "completion-stream",
     error_code: null,
   });
   const streamPayload = [

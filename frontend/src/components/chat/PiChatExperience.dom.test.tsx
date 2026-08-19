@@ -1,0 +1,171 @@
+/**
+ * Run with: npx tsx src/components/chat/PiChatExperience.dom.test.tsx
+ */
+import assert from "node:assert/strict";
+import React from "react";
+import { JSDOM } from "jsdom";
+
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://127.0.0.1/chat/session-1" });
+Object.defineProperty(globalThis, "window", { value: dom.window, configurable: true });
+Object.defineProperty(globalThis, "document", { value: dom.window.document, configurable: true });
+Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+Object.defineProperty(globalThis, "React", { value: React, configurable: true });
+for (const name of ["HTMLElement", "Element", "Node", "Event", "CustomEvent", "MutationObserver"]) {
+  Object.defineProperty(globalThis, name, {
+    value: (dom.window as unknown as Record<string, unknown>)[name],
+    configurable: true,
+  });
+}
+Object.defineProperty(globalThis, "getComputedStyle", {
+  value: dom.window.getComputedStyle.bind(dom.window),
+  configurable: true,
+});
+Object.defineProperty(globalThis, "requestAnimationFrame", {
+  value: (callback: FrameRequestCallback) => window.setTimeout(() => callback(Date.now()), 0),
+  configurable: true,
+});
+Object.defineProperty(globalThis, "cancelAnimationFrame", {
+  value: (handle: number) => window.clearTimeout(handle),
+  configurable: true,
+});
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+async function main() {
+  const { cleanup, fireEvent, render, within } = await import("@testing-library/react");
+  const { GroundedCitationMarkdown } = await import("./GroundedCitationMarkdown");
+  const { PiChatExecutionRail } = await import("./PiChatExecutionRail");
+
+  const grounding = {
+    status: "used" as const,
+    scope: "skill_kb",
+    sources: [
+      {
+        source_ref: "source-secret-a",
+        source_kind: "kb" as const,
+        document_id: "document-secret-a",
+        document_name: "抗菌药物临床应用指导原则",
+        chunk_id: "chunk-secret-a",
+        page_no: 12,
+        locator_kind: "chunk" as const,
+        excerpt: "围手术期预防用药一般不超过 24 小时。",
+        usage: "citation" as const,
+      },
+      {
+        source_ref: "source-secret-b",
+        source_kind: "kb" as const,
+        document_id: "document-secret-b",
+        document_name: "头孢曲松说明书",
+        chunk_id: "chunk-secret-b",
+        page_no: 8,
+        locator_kind: "chunk" as const,
+        excerpt: "应根据患者情况调整给药方案。",
+        usage: "citation" as const,
+      },
+    ],
+  };
+
+  let selected = "";
+  const cited = render(
+    <GroundedCitationMarkdown
+      content={'结论依据：《抗菌药物临床应用指导原则》第12页；并依据：《头孢曲松说明书》第8页。\n\n[普通链接](#pi-citation-1-0)\n\n`依据：《头孢曲松说明书》第8页`'}
+      grounding={grounding}
+      onSelectSource={(sourceRef) => { selected = sourceRef; }}
+    />,
+  );
+  const citations = cited.getAllByTestId("pi-inline-citation");
+  assert.equal(citations.length, 2, "each uniquely bound prose citation becomes interactive; code stays literal");
+  assert.equal(cited.getByRole("link", { name: "普通链接" }).getAttribute("href"), "#pi-citation-1-0");
+  fireEvent.click(citations[1]);
+  assert.equal(selected, "source-secret-b");
+  assert.equal(cited.container.textContent?.includes("source-secret-a"), false);
+  assert.equal(cited.container.textContent?.includes("document-secret-a"), false);
+  cleanup();
+
+  const activity = {
+    contract_version: "pi_chat_activity/v1" as const,
+    snapshot_seq: 4,
+    revision: "a".repeat(64),
+    run_status: "success" as const,
+    duration_ms: 4200,
+    actions: [
+      {
+        action_id: "tool:1",
+        kind: "knowledge_search" as const,
+        title: "检索：奥美拉唑适应证",
+        summary: "知识库检索 · 5 条结果",
+        status: "success" as const,
+        duration_ms: 1200,
+      },
+      {
+        action_id: "finalize:1",
+        kind: "finalization" as const,
+        title: "生成并验证回答",
+        status: "success" as const,
+        duration_ms: 800,
+      },
+    ],
+    summary: { tool_calls: 1, adopted_documents: 2, verification: "passed" as const },
+    admin: {
+      run_id: "run-admin-only",
+      finalization_receipt_id: "finalization-admin-only",
+      completion_receipt_id: "completion-admin-only",
+      model_calls: 2,
+      verification: "passed" as const,
+    },
+  };
+  const rail = render(
+    <PiChatExecutionRail
+      activity={activity}
+      grounding={grounding}
+      selectedRef="source-secret-b"
+      onSelectRef={() => {}}
+    />,
+  );
+  const desktop = within(rail.getByTestId("pi-execution-rail"));
+  assert.equal(desktop.getAllByTestId("pi-activity-action").length, 2);
+  assert.ok(desktop.getByText("检索：奥美拉唑适应证"));
+  assert.equal(desktop.getAllByText(/已完成/).length >= 2, true);
+  assert.ok(desktop.getByText("2 份"));
+  assert.ok(desktop.getByText("应根据患者情况调整给药方案。"));
+  assert.equal(desktop.queryByText("run-admin-only"), null);
+  fireEvent.click(desktop.getByRole("button", { name: /技术详情/ }));
+  assert.ok(desktop.getByText("run-admin-only"));
+  cleanup();
+
+  const statusRail = render(
+    <PiChatExecutionRail
+      activity={{
+        ...activity,
+        run_status: "running",
+        actions: [
+          { ...activity.actions[0], action_id: "running", title: "动作进行", status: "running" },
+          { ...activity.actions[0], action_id: "success", title: "动作成功", status: "success" },
+          { ...activity.actions[0], action_id: "failed", title: "动作失败", status: "failed" },
+          { ...activity.actions[0], action_id: "cancelled", title: "动作停止", status: "cancelled" },
+        ],
+      }}
+      grounding={null}
+      onSelectRef={() => {}}
+    />,
+  );
+  const statusRows = within(statusRail.getByTestId("pi-execution-rail")).getAllByTestId("pi-activity-action");
+  assert.ok(within(statusRows[0]).getByText(/进行中/));
+  assert.ok(within(statusRows[1]).getByText(/已完成/));
+  assert.ok(within(statusRows[2]).getByText(/未完成/));
+  assert.ok(within(statusRows[3]).getByText(/已停止/));
+  cleanup();
+
+  const starting = render(
+    <PiChatExecutionRail activity={undefined} grounding={null} onSelectRef={() => {}} />,
+  );
+  const startingDesktop = within(starting.getByTestId("pi-execution-rail"));
+  assert.ok(startingDesktop.getByTestId("pi-activity-skeleton"));
+  assert.equal(startingDesktop.queryByTestId("pi-activity-action"), null);
+  assert.equal(startingDesktop.queryByText("理解问题"), null);
+  cleanup();
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

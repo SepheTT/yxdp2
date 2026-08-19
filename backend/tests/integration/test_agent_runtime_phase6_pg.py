@@ -51,6 +51,7 @@ from app.services.agent_runtime_chat_adapter import (
     accept_turn,
     project_terminal_turn,
 )
+from app.services.agent_runtime_chat_activity_service import project_pi_chat_activity
 from app.services.agent_runtime_node_client import AgentRuntimeNodeError
 
 
@@ -355,6 +356,55 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         )
         return turn
 
+    def test_pi_chat_activity_uses_exact_production_rows_and_admin_boundary(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-0000-0000-000000000101",
+            receipt_id="activity-receipt-1",
+            tool_name="search_skill_kb",
+            result={"total": 5, "unsafe_body": "must-not-project"},
+        )
+        self._insert_tool_receipt(
+            invocation_id="00000000-0000-0000-0000-000000000102",
+            receipt_id="activity-receipt-2",
+            tool_name="search_skill_kb",
+            result={"total": 2},
+        )
+        self.conn.execute(
+            "UPDATE domain_tool_invocations SET args_json=%s::jsonb WHERE invocation_id=%s",
+            (json.dumps({"query": "奥美拉唑适应证", "raw_prompt": "must-not-project"}),
+             "00000000-0000-0000-0000-000000000101"),
+        )
+        self.conn.execute(
+            "UPDATE domain_tool_invocations SET args_json=%s::jsonb WHERE invocation_id=%s",
+            (json.dumps({"query": "质子泵抑制剂疗程"}),
+             "00000000-0000-0000-0000-000000000102"),
+        )
+        self.conn.commit()
+
+        member = project_pi_chat_activity(
+            self.conn, run_id="runtime-run-1", run_status="running", is_admin=False, now=self.now,
+        )
+        admin = project_pi_chat_activity(
+            self.conn, run_id="runtime-run-1", run_status="running", is_admin=True, now=self.now,
+        )
+
+        self.assertIsNotNone(member)
+        self.assertEqual(member["contract_version"], "pi_chat_activity/v1")
+        self.assertEqual(member["summary"]["tool_calls"], 2)
+        self.assertEqual(
+            [item["title"] for item in member["actions"]],
+            ["检索：奥美拉唑适应证", "检索：质子泵抑制剂疗程"],
+        )
+        self.assertEqual([item["status"] for item in member["actions"]], ["success", "success"])
+        serialized_member = json.dumps(member, ensure_ascii=False)
+        self.assertNotIn("unsafe_body", serialized_member)
+        self.assertNotIn("raw_prompt", serialized_member)
+        self.assertNotIn("admin", member)
+        self.assertEqual(admin["admin"]["run_id"], "runtime-run-1")
+        self.assertEqual(admin["admin"]["model_calls"], 1)
+
     def _create_generic_finalization(self) -> dict:
         self._start_host()
         self._insert_model_audit()
@@ -441,10 +491,10 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
 
         self.assertEqual(first["status"], "success")
         self.assertEqual(first["final_text"], finalization["final_text"])
-        self.assertEqual(
-            first["safe_result"]["completion_receipt_id"],
-            completion["completion_receipt_id"],
-        )
+        self.assertEqual(first["safe_result"]["contract_version"], "pi_default_agent_terminal/v1")
+        self.assertNotIn("final_message_ref", first["safe_result"])
+        self.assertNotIn("finalization_receipt_id", first["safe_result"])
+        self.assertNotIn("completion_receipt_id", first["safe_result"])
         self.assertTrue(repeated["deduplicated"])
         self.assertEqual(repeated["status"], "success")
         counts = self.conn.execute(

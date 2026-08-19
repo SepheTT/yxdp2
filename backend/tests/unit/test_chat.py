@@ -39,6 +39,30 @@ class TestDataStreamFormat(unittest.TestCase):
         parsed = json.loads(result[2:].strip())
         self.assertEqual(parsed, [{"type": "keepalive"}])
 
+    def test_run_progress_activity_and_grounding_are_optional_data_parts(self):
+        from app.llm.data_stream_format import format_knowledge_grounding, format_run_progress
+
+        legacy = json.loads(format_run_progress("tool-1", "run-1", [])[2:].strip())[0]
+        self.assertNotIn("activity", legacy)
+        activity = {"contract_version": "pi_chat_activity/v1", "snapshot_seq": 3}
+        enriched = json.loads(
+            format_run_progress("tool-1", "run-1", [], activity=activity)[2:].strip()
+        )[0]
+        self.assertEqual(enriched["activity"], activity)
+
+        grounding = {"status": "used", "scope": "skill_kb", "sources": []}
+        projected = json.loads(
+            format_knowledge_grounding(
+                message_id="assistant-message-1",
+                knowledge_grounding=grounding,
+            )[2:].strip()
+        )[0]
+        self.assertEqual(projected, {
+            "type": "knowledge_grounding",
+            "message_id": "assistant-message-1",
+            "knowledge_grounding": grounding,
+        })
+
     def test_format_artifact_preview_event_is_metadata_only(self):
         from app.llm.data_stream_format import format_artifact_preview_event
 
@@ -379,11 +403,15 @@ class TestChatMessageAdapter(unittest.TestCase):
     def test_pi_terminal_history_rebuilds_result_tool_before_canonical_text(self):
         from app.services.chat_message_adapter import core_to_ui_messages
 
-        safe_result = (
+        persisted_safe_result = (
             '{"run_id":"agent-run-1","status":"success",'
             '"final_message_ref":"entry:final",'
             '"finalization_receipt_id":"assistant-finalization-1",'
             '"completion_receipt_id":"completion-1","error_code":null}'
+        )
+        safe_result = (
+            '{"contract_version":"pi_default_agent_terminal/v1",'
+            '"run_id":"agent-run-1","status":"success","error_code":null}'
         )
         canonical_text = "## 完整回答\n\n| 项目 | 结论 |\n|---|---|\n| A | B |"
         core = [
@@ -408,8 +436,8 @@ class TestChatMessageAdapter(unittest.TestCase):
                 "message_id": "terminal-row",
                 "role": "assistant",
                 "message_type": "tool_result",
-                "content": safe_result,
-                "tool_result_json": safe_result,
+                "content": persisted_safe_result,
+                "tool_result_json": persisted_safe_result,
                 "tool_call_id": "default-agent:client-1",
                 "tool_name": "default_agent",
                 "created_at": "t3",
@@ -425,6 +453,35 @@ class TestChatMessageAdapter(unittest.TestCase):
         self.assertEqual(invocation["state"], "result")
         self.assertEqual(invocation["result"], safe_result)
         self.assertEqual(ui[0]["parts"][1]["text"], canonical_text)
+
+    def test_default_agent_legacy_output_is_not_misclassified_as_pi_terminal(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        legacy = '{"run_id":"legacy-run","status":"success","output":"legacy answer"}'
+        core = [
+            {
+                "message_id": "legacy-call",
+                "role": "assistant",
+                "message_type": "tool_call",
+                "tool_call_id": "legacy-default-agent",
+                "tool_name": "default_agent",
+                "tool_args_json": "{}",
+                "created_at": "t1",
+            },
+            {
+                "message_id": "legacy-result",
+                "role": "assistant",
+                "message_type": "tool_result",
+                "tool_call_id": "legacy-default-agent",
+                "tool_name": "default_agent",
+                "content": legacy,
+                "tool_result_json": legacy,
+                "created_at": "t2",
+            },
+        ]
+
+        ui = core_to_ui_messages(core)
+        self.assertEqual(ui[0]["parts"][0]["toolInvocation"]["result"], legacy)
 
     def test_assistant_text_strips_internal_tool_markup(self):
         from app.services.chat_message_adapter import core_to_ui_messages

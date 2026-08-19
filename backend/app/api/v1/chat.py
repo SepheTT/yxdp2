@@ -54,6 +54,7 @@ from app.llm.data_stream_format import (
     format_data_part,
     format_finish,
     format_keepalive,
+    format_knowledge_grounding,
     format_run_progress,
     format_text_delta,
     format_tool_call,
@@ -1463,7 +1464,11 @@ def api_get_session(session_id: str, current_user: CurrentUser = Depends(get_cur
             from app.services.agent_runtime_chat_adapter import session_progress
 
             try:
-                run_progress = session_progress(conn, chat_session_id=session_id)
+                run_progress = session_progress(
+                    conn,
+                    chat_session_id=session_id,
+                    is_admin=(current_user.role or "").lower() == "admin",
+                )
             except Exception:
                 logger.exception("pi chat progress rebuild failed session=%s", session_id)
                 run_progress = {}
@@ -2637,6 +2642,7 @@ async def _handle_pi_default_agent_turn(
     turn_id: str,
     client_message_id: str,
     request: Request,
+    is_admin: bool = False,
 ) -> AsyncGenerator[str, None]:
     """Drive/rejoin one durable Pi turn and expose only host-finalized text."""
 
@@ -2646,11 +2652,40 @@ async def _handle_pi_default_agent_turn(
         project_terminal_turn,
     )
     from app.services.agent_runtime_node_client import AgentRuntimeNodeClient
+    from app.services.agent_runtime_chat_activity_service import project_pi_chat_activity
 
     tool_call_id = f"default-agent:{client_message_id}"
     node = AgentRuntimeNodeClient()
     last_event_seq = 0
+    last_activity_marker: tuple[int, str] | None = None
     run_id = ""
+
+    def load_activity(status: str) -> dict[str, Any] | None:
+        with get_conn() as conn:
+            return project_pi_chat_activity(
+                conn,
+                run_id=run_id,
+                run_status=status,
+                is_admin=is_admin,
+            )
+
+    async def safe_activity(status: str) -> dict[str, Any] | None:
+        try:
+            return await asyncio.to_thread(load_activity, status)
+        except Exception:
+            logger.exception("pi chat activity projection failed turn=%s run=%s", turn_id, run_id)
+            return None
+
+    def is_new_activity(activity: dict[str, Any] | None) -> bool:
+        nonlocal last_activity_marker
+        if activity is None:
+            return False
+        marker = (int(activity.get("snapshot_seq") or 0), str(activity.get("revision") or ""))
+        if marker == last_activity_marker:
+            return False
+        last_activity_marker = marker
+        return True
+
     try:
         yield format_tool_call(
             tool_call_id,
@@ -2666,10 +2701,13 @@ async def _handle_pi_default_agent_turn(
             run_id = str((row or {}).get("runtime_run_id") or "")
         if not run_id:
             raise RuntimeError("agent_chat_runtime_run_id_missing")
+        initial_activity = await safe_activity("running")
+        is_new_activity(initial_activity)
         yield format_run_progress(
             tool_call_id,
             run_id,
             [{"seq": 0, "event_type": "announce", "status": "running", "label": "已发起"}],
+            activity=initial_activity,
         )
         while True:
             if await request.is_disconnected():
@@ -2680,9 +2718,24 @@ async def _handle_pi_default_agent_turn(
             if raw_events:
                 last_event_seq = max(last_event_seq, max(int(item.get("seq") or 0) for item in raw_events))
                 mapped = progress_events({"events": raw_events})
-                if mapped:
-                    yield format_run_progress(tool_call_id, run_id, mapped)
+            else:
+                mapped = []
             lookup = await asyncio.to_thread(node.lookup_run, run_id)
+            lookup_status = (
+                "success" if lookup.get("terminal_outcome") == "succeeded"
+                else "cancelled" if lookup.get("terminal_outcome") in {"cancelled", "aborted"}
+                else "failed" if lookup.get("engine_state") == "terminal"
+                else "running"
+            )
+            activity = await safe_activity(lookup_status)
+            activity_changed = is_new_activity(activity)
+            if mapped or activity_changed:
+                yield format_run_progress(
+                    tool_call_id,
+                    run_id,
+                    mapped,
+                    activity=activity if activity_changed else None,
+                )
             if lookup.get("engine_state") == "terminal":
                 projected = await asyncio.to_thread(
                     project_terminal_turn,
@@ -2690,9 +2743,24 @@ async def _handle_pi_default_agent_turn(
                     lookup=lookup,
                     node=node,
                 )
+                terminal_activity = await safe_activity(str(projected.get("status") or "failed"))
+                if is_new_activity(terminal_activity):
+                    yield format_run_progress(
+                        tool_call_id,
+                        run_id,
+                        [],
+                        activity=terminal_activity,
+                    )
                 final_text = str(projected.get("final_text") or "")
                 if final_text:
                     yield format_text_delta(final_text)
+                grounding = projected.get("knowledge_grounding")
+                grounding_message_id = str(projected.get("knowledge_grounding_message_id") or "")
+                if grounding_message_id and isinstance(grounding, dict):
+                    yield format_knowledge_grounding(
+                        message_id=grounding_message_id,
+                        knowledge_grounding=grounding,
+                    )
                 safe_result = projected.get("safe_result") or {
                     "run_id": run_id,
                     "status": projected.get("status") or "failed",
@@ -2870,6 +2938,7 @@ async def api_send_message(
                     turn_id=str(replay["turn_id"]),
                     client_message_id=req.client_message_id,
                     request=request,
+                    is_admin=(current_user.role or "").lower() == "admin",
                 ),
                 headers=data_stream_headers(),
             )
@@ -3051,6 +3120,7 @@ async def api_send_message(
                 turn_id=str(turn["turn_id"]),
                 client_message_id=req.client_message_id,
                 request=request,
+                is_admin=(current_user.role or "").lower() == "admin",
             ),
             headers=data_stream_headers(),
         )

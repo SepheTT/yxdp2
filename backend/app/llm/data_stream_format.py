@@ -62,18 +62,40 @@ def format_keepalive() -> str:
     return f'2:{json.dumps([{"type": "keepalive"}])}\n'
 
 
-def format_run_progress(tool_call_id: str, run_id: str, events: list[dict]) -> str:
+def format_run_progress(
+    tool_call_id: str,
+    run_id: str,
+    events: list[dict],
+    *,
+    activity: dict | None = None,
+) -> str:
     """2: custom data part for incremental run_skill progress events."""
+    payload = {
+        "type": "run_progress",
+        "toolCallId": tool_call_id,
+        "runId": run_id,
+        "events": events,
+    }
+    if activity is not None:
+        payload["activity"] = activity
     return format_data_part(
-        [
-            {
-                "type": "run_progress",
-                "toolCallId": tool_call_id,
-                "runId": run_id,
-                "events": events,
-            }
-        ]
+        [payload]
     )
+
+
+def format_knowledge_grounding(
+    *,
+    message_id: str,
+    knowledge_grounding: dict,
+) -> str:
+    """2: host-qualified KB sources bound to one persisted Chat message."""
+    return format_data_part([
+        {
+            "type": "knowledge_grounding",
+            "message_id": message_id,
+            "knowledge_grounding": knowledge_grounding,
+        }
+    ])
 
 
 def format_artifact_preview_event(

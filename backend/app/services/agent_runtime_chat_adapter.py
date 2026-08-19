@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import logging
 import re
 import time
 import uuid
@@ -25,6 +26,11 @@ from app.services.default_agent_model_governance import (
     list_qualified_models,
     resolve_qualified_model,
 )
+
+
+logger = logging.getLogger(__name__)
+
+PI_DEFAULT_AGENT_TERMINAL_CONTRACT = "pi_default_agent_terminal/v1"
 
 
 class AgentChatAdapterError(ValueError):
@@ -503,7 +509,7 @@ def _existing_terminal_projection(
 ) -> dict[str, Any]:
     final = fetch_one(
         conn,
-        "SELECT content FROM chat_messages WHERE session_id=%s AND runtime_ref_id=%s",
+        "SELECT message_id,content,artifact_json FROM chat_messages WHERE session_id=%s AND runtime_ref_id=%s",
         (chat_session_id, f"run:{runtime_run_id}:final"),
     )
     terminal = fetch_one(
@@ -517,11 +523,22 @@ def _existing_terminal_projection(
             payload = json.loads(payload)
         except json.JSONDecodeError:
             payload = {}
-    safe_result = dict(payload) if isinstance(payload, dict) else {}
+    stored_result = dict(payload) if isinstance(payload, dict) else {}
+    safe_result = {
+        "contract_version": PI_DEFAULT_AGENT_TERMINAL_CONTRACT,
+        "run_id": str(stored_result.get("run_id") or runtime_run_id),
+        "status": str(stored_result.get("status") or "failed"),
+        "error_code": stored_result.get("error_code"),
+    }
+    from app.services.chat_artifact_service import extract_knowledge_grounding
+
+    grounding = extract_knowledge_grounding((final or {}).get("artifact_json"))
     return {
-        "status": str(safe_result.get("status") or "failed"),
+        "status": safe_result["status"],
         "final_text": str((final or {}).get("content") or ""),
         "safe_result": safe_result,
+        "knowledge_grounding_message_id": (final or {}).get("message_id") if grounding else None,
+        "knowledge_grounding": grounding,
         "deduplicated": True,
     }
 
@@ -625,11 +642,9 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
     finalization = dict((final_item or {}).get("finalization") or {})
     final_text = str((final_item or {}).get("qualified_final_text") or "") if qualified else ""
     safe_result = {
+        "contract_version": PI_DEFAULT_AGENT_TERMINAL_CONTRACT,
         "run_id": runtime_run_id,
         "status": terminal_status,
-        "final_message_ref": final_item.get("ref_id") if final_item else None,
-        "finalization_receipt_id": finalization.get("receipt_id"),
-        "completion_receipt_id": (completion or {}).get("completion_receipt_id"),
         "error_code": (
             None if terminal_status == "success"
             else error_code or f"agent_run_{terminal_status}"
@@ -647,11 +662,13 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
             )
             conn.commit()
             return result
+        final_message_id: str | None = None
         if qualified:
             artifact = finalization.get("artifact_projection_json") or {}
+            final_message_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-final:{runtime_run_id}"))
             _insert_message(
                 conn,
-                message_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"chat-final:{runtime_run_id}")),
+                message_id=final_message_id,
                 session_id=str(locked["chat_session_id"]),
                 role="assistant",
                 content=final_text,
@@ -686,7 +703,21 @@ def project_terminal_turn(*, turn_id: str, lookup: dict[str, Any], node: AgentRu
             ),
         )
         conn.commit()
-    return {"status": terminal_status, "final_text": final_text, "safe_result": safe_result, "deduplicated": False}
+    from app.services.chat_artifact_service import validate_knowledge_grounding
+
+    grounding = validate_knowledge_grounding(
+        finalization.get("artifact_projection_json", {}).get("knowledge_grounding")
+        if isinstance(finalization.get("artifact_projection_json"), dict)
+        else None
+    ) if qualified else None
+    return {
+        "status": terminal_status,
+        "final_text": final_text,
+        "safe_result": safe_result,
+        "knowledge_grounding_message_id": final_message_id if grounding else None,
+        "knowledge_grounding": grounding,
+        "deduplicated": False,
+    }
 
 
 def reconcile_session(*, chat_session_id: str, node: AgentRuntimeNodeClient | None = None) -> dict[str, int]:
@@ -741,7 +772,13 @@ def reconcile_session(*, chat_session_id: str, node: AgentRuntimeNodeClient | No
             client.close()
 
 
-def session_progress(conn, *, chat_session_id: str, node: AgentRuntimeNodeClient | None = None) -> dict[str, dict[str, Any]]:
+def session_progress(
+    conn,
+    *,
+    chat_session_id: str,
+    is_admin: bool = False,
+    node: AgentRuntimeNodeClient | None = None,
+) -> dict[str, dict[str, Any]]:
     owned = node is None
     client = node or AgentRuntimeNodeClient()
     try:
@@ -766,11 +803,52 @@ def session_progress(conn, *, chat_session_id: str, node: AgentRuntimeNodeClient
                 )
                 mapped = progress_events(events)
             except Exception:
-                status, mapped = str(turn.get("state") or "running"), []
+                mapped = []
+                turn_state = str(turn.get("state") or "")
+                if turn_state == "terminal":
+                    terminal = fetch_one(
+                        conn,
+                        """SELECT tool_result_json,content FROM chat_messages
+                             WHERE session_id=%s AND runtime_ref_id=%s""",
+                        (chat_session_id, f"run:{run_id}:terminal"),
+                    )
+                    raw_terminal: Any = (
+                        (terminal or {}).get("tool_result_json")
+                        or (terminal or {}).get("content")
+                        or {}
+                    )
+                    if isinstance(raw_terminal, str):
+                        try:
+                            raw_terminal = json.loads(raw_terminal)
+                        except json.JSONDecodeError:
+                            raw_terminal = {}
+                    persisted_status = str(
+                        raw_terminal.get("status") if isinstance(raw_terminal, dict) else ""
+                    )
+                    status = persisted_status if persisted_status in {
+                        "success", "failed", "cancelled",
+                    } else "failed"
+                elif turn_state in {"projection_failed", "lifecycle_blocked"}:
+                    status = "failed"
+                else:
+                    status = "running"
+            try:
+                from app.services.agent_runtime_chat_activity_service import project_pi_chat_activity
+
+                activity = project_pi_chat_activity(
+                    conn,
+                    run_id=run_id,
+                    run_status=status,
+                    is_admin=is_admin,
+                )
+            except Exception:
+                logger.exception("pi chat activity history projection failed run=%s", run_id)
+                activity = None
             result[f"default-agent:{turn['client_message_id']}"] = {
                 "runId": run_id,
                 "status": status,
                 "events": mapped,
+                **({"activity": activity} if activity is not None else {}),
                 "last_heartbeat_at": (
                     turn["last_heartbeat_at"].isoformat()
                     if hasattr(turn.get("last_heartbeat_at"), "isoformat")
