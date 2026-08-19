@@ -20,15 +20,17 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
             default_task_model_map()["document_rag_answerability"],
             "qwen3.6-27b",
         )
-        self.assertEqual(_task_max_tokens("document_rag_answerability", 2000), 900)
+        self.assertEqual(_task_max_tokens("document_rag_answerability", 2000), 1800)
+        self.assertEqual(_task_max_tokens("document_model_general_answer", 2000), 900)
 
-    def test_document_answer_prompt_is_normal_rag_not_extractive_gate(self):
+    def test_document_answer_prompt_requires_claim_target_and_exact_support(self):
         prompt_dir = _BACKEND_DIR / "app" / "llm" / "prompts" / "tasks"
         prompt = (prompt_dir / "document_rag_answerability.md").read_text(encoding="utf-8")
 
-        self.assertIn("可以归纳、改写和组织语言", prompt)
-        self.assertIn("普通文档问答任务", prompt)
-        self.assertNotIn("exact_quote", prompt)
+        self.assertIn("question_targets", prompt)
+        self.assertIn("exact_quote", prompt)
+        self.assertIn("target_relation", prompt)
+        self.assertIn("宿主", prompt)
 
     def test_force_default_model_for_tasks_overrides_legacy_hardcoded_task_default(self):
         from app.llm.model_router import resolve_task_model
@@ -587,6 +589,33 @@ class TestLlmModelSwitchSettings(unittest.TestCase):
         fetch_targets.assert_not_called()
         upsert.assert_not_called()
         execute.assert_not_called()
+
+    def test_existing_model_general_route_is_preserved_as_operator_configuration(self):
+        from app.services import llm_registry_service as service
+
+        existing = {
+            "task_name": service.DOCUMENT_MODEL_GENERAL_TASK,
+            "capability": "chat",
+            "model_id": "model-custom",
+            "model_name": "custom-chat-model",
+            "capabilities": ["chat"],
+            "model_status": "enabled",
+            "provider_status": "enabled",
+            "is_bootstrap": False,
+        }
+        with patch.object(service, "fetch_one", return_value=existing), patch.object(
+            service, "fetch_all"
+        ) as fetch_targets, patch.object(
+            service, "upsert_task_route"
+        ) as upsert, patch.object(
+            service, "get_config_version", return_value=31
+        ):
+            result = service.ensure_document_model_general_task_route(object())
+
+        self.assertFalse(result["changed"])
+        self.assertEqual(result["model_id"], "model-custom")
+        fetch_targets.assert_not_called()
+        upsert.assert_not_called()
 
     def test_connect_provider_persists_discovered_models_with_one_version_bump(self):
         from app.core.forbidden_models import ForbiddenModelError

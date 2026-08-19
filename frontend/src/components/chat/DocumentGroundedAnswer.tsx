@@ -26,6 +26,7 @@ import {
   type DocumentSourceRef,
 } from "@/lib/document-grounded-chat";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -325,14 +326,23 @@ export function DocumentGroundedAnswerCard({
   feedbackEnabled = true,
   allowFullSource = true,
   feedbackCaseHrefBase,
+  onRequestModelGeneral,
+  modelGeneralSubmitting = false,
 }: {
   sessionId: string;
   envelope: DocumentAnswerEnvelope;
   feedbackEnabled?: boolean;
   allowFullSource?: boolean;
   feedbackCaseHrefBase?: string;
+  onRequestModelGeneral?: () => void;
+  modelGeneralSubmitting?: boolean;
 }) {
   const { answer } = envelope;
+  const modelGeneral = answer.answer_status === "model_general_answer"
+    || answer.answer_origin === "model_general_knowledge";
+  const partialWithMissing = (
+    answer.answerability === "partial" || answer.answer_status === "partial"
+  ) && Boolean(answer.missing_information);
   const groundedFacts = answer.contract_version === "grounded_fact_set/v1";
   const failureText = documentAnswerFailureText(answer);
   const evidenceValidationFailed = Boolean(failureText);
@@ -348,6 +358,8 @@ export function DocumentGroundedAnswerCard({
   const gap = !modern && answer.answer_status === "possible_distillation_gap";
   const heading = groundedFacts
     ? "结构化事实抽取"
+    : modelGeneral
+    ? "模型通用知识补充"
     : modern
     ? evidenceValidationFailed
       ? answer.decision_status === "contract_invalid"
@@ -379,6 +391,8 @@ export function DocumentGroundedAnswerCard({
           : "文档内暂未检索到依据";
   const headerTone = evidenceValidationFailed
     ? "text-warning-fg"
+    : modelGeneral
+    ? "text-warning-fg"
     : approved || multiApproved || answer.evidence_tier === "approved_knowledge"
     ? "text-success-fg"
     : gap || answer.evidence_tier === "source_document"
@@ -394,10 +408,16 @@ export function DocumentGroundedAnswerCard({
     <div className="min-w-0 text-left" data-testid="document-grounded-answer">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-faint pb-2">
         <span className={cn("text-sm font-semibold", headerTone)}>{heading}</span>
+        {modelGeneral ? (
+          <span className="rounded-full bg-warning-bg px-2 py-0.5 text-xs text-warning-fg">未经当前文献验证</span>
+        ) : null}
         {modern && answer.evidence_tier === "source_document" ? (
           <span className="text-xs text-muted-foreground">尚未整理为已审核知识</span>
         ) : null}
-        {!evidenceValidationFailed && (approved || multiApproved || modern) && answer.evidence_tier !== "none" ? (
+        {!evidenceValidationFailed && (
+          modelGeneral
+          || ((approved || multiApproved || modern) && answer.evidence_tier !== "none")
+        ) ? (
           <span className="text-xs text-muted-foreground">不替代患者个体化临床判断。</span>
         ) : null}
       </div>
@@ -561,7 +581,33 @@ export function DocumentGroundedAnswerCard({
         </div>
       ) : null}
 
-      {feedbackEnabled ? <FeedbackBar sessionId={sessionId} envelope={envelope} feedbackCaseHrefBase={feedbackCaseHrefBase} /> : null}
+      {!modelGeneral
+      && onRequestModelGeneral
+      && (
+        answer.answer_status === "not_found_in_document"
+        || answer.answer_status === "not_found_in_selected_documents"
+        || partialWithMissing
+      ) ? (
+        <div className="mt-4 border-t border-faint pt-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={modelGeneralSubmitting}
+            onClick={onRequestModelGeneral}
+          >
+            {modelGeneralSubmitting ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+            {partialWithMissing
+              ? "用模型补充未覆盖部分"
+              : "使用模型通用知识补充"}
+          </Button>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            将新增一条独立回答，并明确标记为未经当前文献验证。
+          </p>
+        </div>
+      ) : null}
+
+      {feedbackEnabled && !modelGeneral ? <FeedbackBar sessionId={sessionId} envelope={envelope} feedbackCaseHrefBase={feedbackCaseHrefBase} /> : null}
     </div>
   );
 }

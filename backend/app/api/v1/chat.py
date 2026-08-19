@@ -82,6 +82,7 @@ from app.services.chat_service import (
 )
 from app.services.document_grounded_chat_service import (
     build_document_grounded_answer,
+    build_document_model_general_answer,
     build_multi_document_grounded_answer,
     load_document_answer_source,
     set_document_message_feedback,
@@ -2256,6 +2257,8 @@ async def _handle_document_grounded_turn(
     session: dict[str, Any],
     user_message: str,
     user_id: str,
+    document_answer_mode: str = "document_only",
+    source_user_message_id: str = "",
 ) -> AsyncGenerator[str, None]:
     context = _document_context(session)
     from app.services.document_distillation_lifecycle_service import (
@@ -2284,14 +2287,21 @@ async def _handle_document_grounded_turn(
                 yield format_text_delta("文档上下文已变化，已阻止本次回答。")
                 yield format_finish(finish_reason="error")
                 return
-            result = build_document_grounded_answer(
-                conn,
-                context,
-                user_message,
-                run_dir,
-                actor_user_id=user_id,
-                session_id=session_id,
-            )
+            if document_answer_mode == "model_general":
+                result = build_document_model_general_answer(
+                    user_message,
+                    actor_user_id=user_id,
+                    source_user_message_id=source_user_message_id,
+                )
+            else:
+                result = build_document_grounded_answer(
+                    conn,
+                    context,
+                    user_message,
+                    run_dir,
+                    actor_user_id=user_id,
+                    session_id=session_id,
+                )
             assistant = append_message(
                 conn,
                 session_id,
@@ -2325,6 +2335,8 @@ async def _handle_multi_document_grounded_turn(
     session: dict[str, Any],
     user_message: str,
     user_id: str,
+    document_answer_mode: str = "document_only",
+    source_user_message_id: str = "",
 ) -> AsyncGenerator[str, None]:
     context = _document_set_context(session)
     from app.services.document_distillation_lifecycle_service import validate_document_set_context
@@ -2340,13 +2352,20 @@ async def _handle_multi_document_grounded_turn(
                 yield format_text_delta("所选文档上下文已变化，已阻止本次回答。")
                 yield format_finish(finish_reason="error")
                 return
-            result = build_multi_document_grounded_answer(
-                conn,
-                context,
-                user_message,
-                actor_user_id=user_id,
-                session_id=session_id,
-            )
+            if document_answer_mode == "model_general":
+                result = build_document_model_general_answer(
+                    user_message,
+                    actor_user_id=user_id,
+                    source_user_message_id=source_user_message_id,
+                )
+            else:
+                result = build_multi_document_grounded_answer(
+                    conn,
+                    context,
+                    user_message,
+                    actor_user_id=user_id,
+                    session_id=session_id,
+                )
             assistant = append_message(
                 conn,
                 session_id,
@@ -2767,6 +2786,14 @@ def _accept_specialized_user_message(
         raise
 
 
+def _validate_document_answer_mode(ingress_owner: str, mode: str) -> None:
+    if mode == "model_general" and ingress_owner not in {"document", "document_set"}:
+        raise HTTPException(
+            status_code=422,
+            detail="document_model_general_requires_document_session",
+        )
+
+
 @router.post("/sessions/{session_id}/messages")
 async def api_send_message(
     session_id: str,
@@ -2793,6 +2820,7 @@ async def api_send_message(
     with get_conn() as conn:
         session = _require_session_owner(conn, session_id, user_id)
     ingress_owner = _classify_chat_message_ingress(session)
+    _validate_document_answer_mode(ingress_owner, req.document_answer_mode)
     if ingress_owner == "legacy_ordinary":
         raise HTTPException(status_code=409, detail="legacy_default_agent_removed")
     if ingress_owner == "notify":
@@ -3048,7 +3076,7 @@ async def api_send_message(
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     with get_conn() as conn:
-        _accept_specialized_user_message(
+        accepted_user_message = _accept_specialized_user_message(
             conn,
             session_id=session_id,
             content=req.content,
@@ -3076,6 +3104,8 @@ async def api_send_message(
                 session=specialized_session,
                 user_message=req.content,
                 user_id=user_id,
+                document_answer_mode=req.document_answer_mode,
+                source_user_message_id=str(accepted_user_message.get("message_id") or ""),
             ),
             headers=data_stream_headers(),
         )
@@ -3090,6 +3120,8 @@ async def api_send_message(
                 session=specialized_session,
                 user_message=req.content,
                 user_id=user_id,
+                document_answer_mode=req.document_answer_mode,
+                source_user_message_id=str(accepted_user_message.get("message_id") or ""),
             ),
             headers=data_stream_headers(),
         )

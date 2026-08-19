@@ -73,6 +73,9 @@ DOCUMENT_RAG_ANSWER_TASK = "document_rag_answerability"
 RETIRED_DOCUMENT_RAG_V2_TASK = "document_rag_answerability_v2"
 DOCUMENT_RAG_ANSWER_MODEL = "qwen3.6-27b"
 DOCUMENT_RAG_ANSWER_ROUTE_DESCRIPTION = "Ordinary document-grounded answer generation"
+DOCUMENT_MODEL_GENERAL_TASK = "document_model_general_answer"
+DOCUMENT_MODEL_GENERAL_MODEL = DOCUMENT_RAG_ANSWER_MODEL
+DOCUMENT_MODEL_GENERAL_ROUTE_DESCRIPTION = "Explicit model-general supplement for document chat"
 DOCUMENT_VISUAL_STRUCTURE_TASK = "document_visual_structure_extract_v1"
 DOCUMENT_VISUAL_STRUCTURE_MODEL = DOCUMENT_RAG_ANSWER_MODEL
 DOCUMENT_VISUAL_STRUCTURE_ROUTE_DESCRIPTION = "Document visual structure extraction"
@@ -759,6 +762,83 @@ def ensure_document_rag_answer_task_route(conn) -> dict[str, Any]:
     route_result["model_id"] = target_model_id
     route_result["model_name"] = DOCUMENT_RAG_ANSWER_MODEL
     route_result["changed"] = True
+    return route_result
+
+
+def ensure_document_model_general_task_route(conn) -> dict[str, Any]:
+    """Provision only the missing explicit model-general document route."""
+
+    existing = fetch_one(
+        conn,
+        """
+        SELECT r.task_name, r.capability, r.model_id, r.description, r.is_bootstrap,
+               m.model_name, m.capabilities, m.status AS model_status,
+               p.status AS provider_status
+        FROM llm_task_routing r
+        LEFT JOIN llm_model_registry m ON m.model_id = r.model_id
+        LEFT JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE r.task_name = %s
+        """,
+        (DOCUMENT_MODEL_GENERAL_TASK,),
+    )
+    if existing:
+        model_name = str(existing.get("model_name") or "")
+        if model_name:
+            assert_model_allowed(model_name, where="document_model_general_task_route")
+        return {
+            "task_name": DOCUMENT_MODEL_GENERAL_TASK,
+            "model_id": str(existing.get("model_id") or ""),
+            "model_name": model_name,
+            "changed": False,
+            "global_config_version": get_config_version(conn),
+        }
+
+    targets = fetch_all(
+        conn,
+        """
+        SELECT m.model_id, m.model_name, m.capabilities
+        FROM llm_model_registry m
+        JOIN llm_provider p ON p.provider_id = m.provider_id
+        WHERE m.model_name = %s
+          AND m.status = 'enabled'
+          AND p.status = 'enabled'
+        ORDER BY m.is_default_chat DESC, m.is_bootstrap DESC, m.sort_order ASC, m.model_id ASC
+        """,
+        (DOCUMENT_MODEL_GENERAL_MODEL,),
+    )
+    chat_targets = [
+        row for row in targets if "chat" in _capability_json(row.get("capabilities"))
+    ]
+    if len(chat_targets) != 1:
+        logger.warning(
+            "Document model-general route not created: expected one enabled %s chat model, found %s",
+            DOCUMENT_MODEL_GENERAL_MODEL,
+            len(chat_targets),
+        )
+        return {
+            "task_name": DOCUMENT_MODEL_GENERAL_TASK,
+            "model_id": None,
+            "model_name": None,
+            "changed": False,
+            "global_config_version": get_config_version(conn),
+        }
+    model_name = str(chat_targets[0].get("model_name") or "")
+    assert_model_allowed(model_name, where="document_model_general_task_route")
+    model_id = str(chat_targets[0].get("model_id") or "")
+    route_result = upsert_task_route(
+        conn,
+        task_name=DOCUMENT_MODEL_GENERAL_TASK,
+        model_id=model_id,
+        capability="chat",
+        description=DOCUMENT_MODEL_GENERAL_ROUTE_DESCRIPTION,
+    )
+    route_result.update(
+        {
+            "model_id": model_id,
+            "model_name": model_name,
+            "changed": True,
+        }
+    )
     return route_result
 
 

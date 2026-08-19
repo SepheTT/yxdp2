@@ -9,7 +9,11 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict
+
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.llm.client import get_llm_client
+from app.llm.model_router import resolve_task_model
 from app.services.knowledge_item_service import (
     SOURCE_GROUNDING_RAW_COVERAGE_FLOOR,
     analyze_source_grounding_text,
@@ -33,6 +37,73 @@ from app.services.document_visual_qa_service import (
     validate_visual_page_source,
 )
 from app.skills_runtime.structured_asset_provenance import quote_hash
+
+
+DOCUMENT_MODEL_GENERAL_TASK = "document_model_general_answer"
+
+
+class DocumentModelGeneralResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer_text: str = ""
+    uncertainty_note: str = ""
+
+
+def build_document_model_general_answer(
+    question: str,
+    *,
+    actor_user_id: str,
+    source_user_message_id: str,
+) -> dict[str, Any]:
+    """Generate a separately labelled, uncited model-knowledge answer."""
+
+    parsed, meta = get_llm_client().call_structured(
+        task_name=DOCUMENT_MODEL_GENERAL_TASK,
+        context={
+            "source_kind": "document_model_general",
+            "source_id": str(source_user_message_id or ""),
+            "question": str(question or "").strip(),
+        },
+        output_model=DocumentModelGeneralResult,
+        model_override=resolve_task_model(
+            DOCUMENT_MODEL_GENERAL_TASK,
+            fallback="qwen3.6-27b",
+        ),
+        deterministic=True,
+        response_json_schema=DocumentModelGeneralResult.model_json_schema(),
+    )
+    result = DocumentModelGeneralResult.model_validate(parsed)
+    answer_text = result.answer_text.strip()
+    if not answer_text:
+        raise ValueError("document_model_general_generation_failed")
+    label = "模型通用知识补充（未经当前文献验证）"
+    return {
+        "answer_status": "model_general_answer",
+        "answer_origin": "model_general_knowledge",
+        "answerability": "none",
+        "answer_text": answer_text,
+        "answer_markdown": f"**{label}**\n\n{answer_text}",
+        "evidence_tier": "none",
+        "knowledge_citations": [],
+        "raw_block_matches": [],
+        "clarifying_question": "",
+        "missing_information": "",
+        "limitations": ["model_general_knowledge", "not_verified_by_document"],
+        "safe_actions": [],
+        "absence_proven": False,
+        "answer_interpretation": "model_general_knowledge_only",
+        "uncertainty_note": result.uncertainty_note.strip(),
+        "audit": {
+            "trigger": "user",
+            "trigger_user_id": str(actor_user_id or ""),
+            "source_user_message_id": str(source_user_message_id or ""),
+            "task": DOCUMENT_MODEL_GENERAL_TASK,
+            "model_name": meta.get("model_name"),
+            "model_id": meta.get("model_id"),
+            "prompt_hash": meta.get("prompt_hash"),
+            "llm_mode": meta.get("llm_mode"),
+        },
+    }
 
 
 EXCLUDED_SOURCE_ROLES = {"bibliography", "author", "metadata", "publication_metadata", "reference"}
@@ -1041,14 +1112,17 @@ def _format_dual_layer_answer(
     document_contexts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if str(result.get("contract_version") or "") == V2_CONTRACT_VERSION:
-        return project_v2_document_answer(
+        projected = project_v2_document_answer(
             result,
             document_contexts=list(document_contexts or []),
         )
-    return _format_legacy_dual_layer_answer(
-        result,
-        selected_document_count=selected_document_count,
-    )
+    else:
+        projected = _format_legacy_dual_layer_answer(
+            result,
+            selected_document_count=selected_document_count,
+        )
+    projected.setdefault("answer_origin", "document_evidence")
+    return projected
 
 
 def _format_legacy_dual_layer_answer(

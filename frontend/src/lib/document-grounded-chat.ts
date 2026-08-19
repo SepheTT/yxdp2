@@ -113,10 +113,12 @@ export type DocumentGroundedAnswer = {
     | "covered_by_approved_multi_document_knowledge"
     | "possible_distillation_gap"
     | "evidence_validation_failed"
+    | "model_general_answer"
     | "not_found_in_document"
     | "not_found_in_selected_documents";
   answer_markdown?: string;
   answer_text?: string;
+  answer_origin?: "document_evidence" | "model_general_knowledge";
   answerability?: "direct" | "partial" | "none" | "needs_clarification" | "conflict";
   decision_status?: "ok" | "schema_invalid" | "model_error" | "contract_invalid";
   /** Present on answers projected from the V2 evidence decision. */
@@ -204,10 +206,16 @@ export function isDocumentGroundedAnswer(value: unknown): value is DocumentGroun
     && status !== "covered_by_approved_multi_document_knowledge"
     && status !== "possible_distillation_gap"
     && status !== "evidence_validation_failed"
+    && status !== "model_general_answer"
     && status !== "not_found_in_document"
     && status !== "not_found_in_selected_documents"
   ) return false;
   return Array.isArray(value.knowledge_citations) && Array.isArray(value.raw_block_matches);
+}
+
+function withDocumentAnswerOrigin(answer: DocumentGroundedAnswer): DocumentGroundedAnswer {
+  if (answer.answer_origin) return answer;
+  return { ...answer, answer_origin: "document_evidence" };
 }
 
 export function documentAnswerEnvelopeFromDataPart(value: unknown): DocumentAnswerEnvelope | null {
@@ -222,7 +230,7 @@ export function documentAnswerEnvelopeFromDataPart(value: unknown): DocumentAnsw
     : isDocumentGroundedAnswer(value)
       ? value
       : null;
-  return answer ? { messageId: value.message_id, answer } : null;
+  return answer ? { messageId: value.message_id, answer: withDocumentAnswerOrigin(answer) } : null;
 }
 
 export function isDocumentAnswerDataPart(value: unknown): boolean {
@@ -236,7 +244,7 @@ export function documentAnswerEnvelopeFromMessage(message: unknown): DocumentAns
   const feedback = isRecord(message.documentFeedback)
     ? message.documentFeedback as DocumentFeedbackState
     : null;
-  return { messageId: message.id, answer, feedback };
+  return { messageId: message.id, answer: withDocumentAnswerOrigin(answer), feedback };
 }
 
 export function documentAnswerCopyText(answer: DocumentGroundedAnswer): string {

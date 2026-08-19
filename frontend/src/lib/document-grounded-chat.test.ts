@@ -185,5 +185,22 @@ test("a modern direct answer copies its answer text, not the not-found copy", ()
   assert.equal(text.includes("未检索到足够依据"), false);
 });
 
+test("persisted model-general answers keep their distinct origin", () => {
+  const envelope = documentAnswerEnvelopeFromMessage({
+    id: "m-model-general",
+    documentGroundedAnswer: {
+      answer_status: "model_general_answer",
+      answer_origin: "model_general_knowledge",
+      answer_text: "模型通用知识回答",
+      evidence_tier: "none",
+      knowledge_citations: [],
+      raw_block_matches: [],
+      limitations: ["model_general_knowledge", "not_verified_by_document"],
+    },
+  });
+  assert.equal(envelope?.answer.answer_origin, "model_general_knowledge");
+  assert.deepEqual(envelope?.answer.knowledge_citations, []);
+});
+
 if (failed > 0) process.exit(1);
 console.log(`${passed} passed, ${failed} failed`);

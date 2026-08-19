@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import time
+import unicodedata
 from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.database import fetch_all
+from app.core.forbidden_models import ForbiddenModelError
 from app.llm.client import get_llm_client
 from app.llm.model_router import resolve_task_model
 from app.retrieval.reranker import rerank
@@ -33,16 +37,52 @@ ANSWERABILITY_RETRY_TEXT_LIMIT = 800
 MODEL_PARENT_CONTEXT_TEXT_LIMIT = 1600
 EvidenceTier = Literal["approved_knowledge", "source_document"]
 Answerability = Literal["direct", "partial", "none", "needs_clarification", "conflict"]
+TargetRelation = Literal["same_target", "related_other", "uncertain"]
+
+
+class DocumentRagClaimSupport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_id: str = ""
+    exact_quote: str = ""
+    evidence_subject: str = Field(
+        "",
+        description=(
+            "The smallest complete subject copied from exact_quote. "
+            "For same_target it must equal the claim target_text exactly; "
+            "leading and trailing modifiers stay only in exact_quote."
+        ),
+    )
+    target_relation: TargetRelation = "uncertain"
+
+
+class DocumentRagResolvedClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = ""
+    target_text: str = Field(
+        "",
+        description="One exact value from question_targets, without added modifiers.",
+    )
+    supports: list[DocumentRagClaimSupport] = Field(default_factory=list)
+
+
+class DocumentRagUnresolvedClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = ""
+    reason: str = ""
 
 
 class DocumentRagAnswerabilityResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    answerability: Answerability = "none"
-    answer_text: str = ""
-    selected_candidate_ids: list[str] = Field(default_factory=list)
-    missing_information: str = ""
+    question_targets: list[str] = Field(default_factory=list)
+    retrieval_focus_terms: list[str] = Field(default_factory=list)
+    disposition_hint: Literal["none", "needs_clarification", "conflict"] = "none"
     clarifying_question: str = ""
+    resolved_claims: list[DocumentRagResolvedClaim] = Field(default_factory=list)
+    unresolved_claims: list[DocumentRagUnresolvedClaim] = Field(default_factory=list)
 
 
 class DocumentRagGenerationError(RuntimeError):
@@ -370,6 +410,8 @@ def retrieve_dual_layer_candidates(
     top_k: int = 12,
     rerank_fn: Callable[..., list[dict[str, Any]]] = rerank,
     authorization_context: AuthorizationContext | None = None,
+    deadline_monotonic: float | None = None,
+    semantic_enabled: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     ordinary_ids = list(scope.get("ordinary_kb_doc_ids") or [])
     distilled_ids = list(scope.get("distilled_kb_doc_ids") or [])
@@ -382,6 +424,8 @@ def retrieve_dual_layer_candidates(
         scope=scope,
         authorization_context=authorization_context,
         candidate_budget=SOURCE_CANDIDATE_POOL_LIMIT,
+        deadline_monotonic=deadline_monotonic,
+        semantic_enabled=semantic_enabled,
     )
     approved_hits = [
         hit for hit in kb_hits
@@ -534,19 +578,213 @@ def keep_retrieval_order(
     return [dict(document) for document in documents[: max(0, int(top_k))]]
 
 
+_COMPOUND_CONNECTORS = frozenset("-‐‑‒–—―−/／+＋")
+
+
+def _normalize_target(value: Any) -> str:
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _raw_substring(value: Any, container: Any) -> bool:
+    needle = str(value or "")
+    return bool(needle) and needle in str(container or "")
+
+
+def _subject_is_compound_member(quote: str, subject: str) -> bool:
+    """Reject a subject that is joined to another name through -, / or +."""
+
+    start = 0
+    while True:
+        index = quote.find(subject, start)
+        if index < 0:
+            return False
+        before = quote[:index].rstrip()
+        after = quote[index + len(subject):].lstrip()
+        if before and before[-1] in _COMPOUND_CONNECTORS and before[:-1].rstrip():
+            return True
+        if after and after[0] in _COMPOUND_CONNECTORS and after[1:].lstrip():
+            return True
+        start = index + max(1, len(subject))
+
+
+def _dedupe_texts(values: list[str], *, container: str | None = None) -> list[str]:
+    output: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        text = str(value or "").strip()
+        key = _normalize_target(text)
+        if not text or not key or key in seen:
+            continue
+        if container is not None and text not in container:
+            continue
+        seen.add(key)
+        output.append(text)
+    return output
+
+
+def _validate_answerability_result(
+    raw_result: dict[str, Any],
+    *,
+    question: str,
+    visible_candidates: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Turn model-proposed claims into a host-owned, extractively bound answer."""
+
+    question_targets = _dedupe_texts(
+        list(raw_result.get("question_targets") or []),
+        container=question,
+    )
+    focus_terms = _dedupe_texts(
+        list(raw_result.get("retrieval_focus_terms") or []),
+        container=question,
+    )
+    targets_by_normalized = {
+        _normalize_target(value): value for value in question_targets
+    }
+    candidates_by_id = {
+        str(candidate.get("candidate_id") or ""): candidate
+        for candidate in visible_candidates
+        if str(candidate.get("candidate_id") or "")
+    }
+    resolved: list[dict[str, Any]] = []
+    unresolved: list[dict[str, str]] = []
+    selected_candidate_ids: list[str] = []
+    seen_claims: set[str] = set()
+    relation_counts = {"same_target": 0, "related_other": 0, "uncertain": 0}
+
+    for claim in list(raw_result.get("resolved_claims") or []):
+        claim_text = str(claim.get("text") or "").strip()
+        claim_key = _normalize_target(claim_text)
+        if not claim_text or not claim_key or claim_key in seen_claims:
+            continue
+        seen_claims.add(claim_key)
+        target_text = str(claim.get("target_text") or "").strip()
+        target_key = _normalize_target(target_text)
+        valid_target = targets_by_normalized.get(target_key)
+        valid_supports: list[dict[str, Any]] = []
+        for support in list(claim.get("supports") or []):
+            relation = str(support.get("target_relation") or "uncertain")
+            if relation not in relation_counts:
+                relation = "uncertain"
+            candidate_id = str(support.get("candidate_id") or "")
+            quote = str(support.get("exact_quote") or "")
+            subject = str(support.get("evidence_subject") or "")
+            candidate = candidates_by_id.get(candidate_id)
+            host_relation = relation
+            if (
+                not valid_target
+                or candidate is None
+                or not _raw_substring(quote, candidate.get("text"))
+                or not _raw_substring(subject, quote)
+                or relation != "same_target"
+                or _normalize_target(subject) != target_key
+            ):
+                host_relation = "related_other" if relation == "related_other" else "uncertain"
+            elif _subject_is_compound_member(quote, subject):
+                host_relation = "related_other"
+            relation_counts[host_relation] += 1
+            if host_relation != "same_target":
+                continue
+            valid_supports.append(
+                {
+                    "candidate_id": candidate_id,
+                    "exact_quote": quote,
+                    "evidence_subject": subject,
+                    "target_relation": "same_target",
+                }
+            )
+            if candidate_id not in selected_candidate_ids:
+                selected_candidate_ids.append(candidate_id)
+        if valid_supports:
+            resolved.append(
+                {
+                    "text": claim_text,
+                    "target_text": valid_target,
+                    "supports": valid_supports,
+                }
+            )
+        else:
+            unresolved.append(
+                {
+                    "text": claim_text,
+                    "reason": "未找到可逐字回查的同对象证据",
+                }
+            )
+
+    for claim in list(raw_result.get("unresolved_claims") or []):
+        text = str(claim.get("text") or "").strip()
+        key = _normalize_target(text)
+        if not text or not key or key in seen_claims:
+            continue
+        seen_claims.add(key)
+        unresolved.append(
+            {
+                "text": text,
+                "reason": str(claim.get("reason") or "文献候选未充分支持").strip(),
+            }
+        )
+
+    if resolved:
+        answerability: Answerability = "partial" if unresolved else "direct"
+    else:
+        hint = str(raw_result.get("disposition_hint") or "none")
+        answerability = hint if hint in {"needs_clarification", "conflict"} else "none"
+    claim_texts = [item["text"] for item in resolved]
+    answer_text = (
+        claim_texts[0]
+        if len(claim_texts) == 1
+        else "\n".join(f"{index}. {text}" for index, text in enumerate(claim_texts, start=1))
+    )
+    missing_information = "；".join(
+        item["text"] for item in unresolved
+    )[:2000]
+    return {
+        "answerability": answerability,
+        "answer_text": answer_text,
+        "selected_candidate_ids": selected_candidate_ids,
+        "missing_information": missing_information,
+        "clarifying_question": (
+            str(raw_result.get("clarifying_question") or "").strip()
+            if answerability == "needs_clarification"
+            else ""
+        ),
+        "question_targets": question_targets,
+        "retrieval_focus_terms": focus_terms,
+        "resolved_claims": resolved,
+        "unresolved_claims": unresolved,
+        "object_relation_counts": relation_counts,
+    }
+
+
 def assess_answerability(
     *,
     question: str,
     candidates: list[dict[str, Any]],
     call_fn: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_call,
     retry_call_fn: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] | None = None,
+    allow_retry: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     if not candidates:
-        return DocumentRagAnswerabilityResult().model_dump(), {"llm_mode": "not_called"}
-    attempts = (
+        return {
+            "answerability": "none",
+            "answer_text": "",
+            "selected_candidate_ids": [],
+            "missing_information": "本轮候选未覆盖该问题",
+            "clarifying_question": "",
+            "question_targets": [],
+            "retrieval_focus_terms": [],
+            "resolved_claims": [],
+            "unresolved_claims": [],
+            "object_relation_counts": {"same_target": 0, "related_other": 0, "uncertain": 0},
+        }, {"llm_mode": "not_called", "answerability_call_count": 0, "structured_retry_count": 0}
+    attempts = [
         (ANSWERABILITY_PRIMARY_CANDIDATE_LIMIT, ANSWERABILITY_PRIMARY_TEXT_LIMIT),
-        (ANSWERABILITY_RETRY_CANDIDATE_LIMIT, ANSWERABILITY_RETRY_TEXT_LIMIT),
-    )
+    ]
+    if allow_retry:
+        attempts.append(
+            (ANSWERABILITY_RETRY_CANDIDATE_LIMIT, ANSWERABILITY_RETRY_TEXT_LIMIT)
+        )
     last_error: Exception | None = None
     result: dict[str, Any] | None = None
     meta: dict[str, Any] = {}
@@ -584,9 +822,7 @@ def assess_answerability(
             }
             active_call_fn = call_fn if attempt_index == 0 else (retry_call_fn or call_fn)
             raw, current_meta = active_call_fn(call_context)
-            current_result = DocumentRagAnswerabilityResult.model_validate(
-                raw
-            ).model_dump()
+            current_result = DocumentRagAnswerabilityResult.model_validate(raw).model_dump()
         except Exception as exc:  # noqa: BLE001 - one bounded retry is intentional
             last_error = exc
             attempt_modes.append("exception")
@@ -605,6 +841,7 @@ def assess_answerability(
             }
             meta["structured_retry_count"] = attempt_index
             meta["structured_attempt_modes"] = list(attempt_modes)
+            meta["answerability_call_count"] = attempt_index + 1
             break
         last_error = DocumentRagGenerationError(
             "document_answer_generation_failed"
@@ -612,21 +849,16 @@ def assess_answerability(
     if result is None:
         raise DocumentRagGenerationError("document_answer_generation_failed") from last_error
 
-    selected = list(
-        dict.fromkeys(
-            str(value or "")
-            for value in result["selected_candidate_ids"]
-            if str(value or "") in visible_candidate_ids
-        )
-    )
-    if result["answerability"] in {"none", "needs_clarification", "conflict"}:
-        result["answer_text"] = ""
-        result["selected_candidate_ids"] = []
-    else:
-        result["selected_candidate_ids"] = selected
-        if not selected:
-            raise DocumentRagGenerationError("document_answer_missing_source_selection")
-    return result, meta
+    visible_candidates = [
+        candidate
+        for candidate in candidates
+        if str(candidate.get("candidate_id") or "") in visible_candidate_ids
+    ]
+    return _validate_answerability_result(
+        result,
+        question=str(question or "").strip(),
+        visible_candidates=visible_candidates,
+    ), meta
 
 
 def run_dual_layer_rag(
@@ -641,9 +873,10 @@ def run_dual_layer_rag(
     answerability_call: Callable[[dict[str, Any]], tuple[dict[str, Any], dict[str, Any]]] = _default_answerability_call,
     authorization_context: AuthorizationContext | None = None,
 ) -> dict[str, Any]:
+    initial_query = str(retrieval_query or question)
     candidates, retrieval_meta = retrieve_dual_layer_candidates(
         conn,
-        query=str(retrieval_query or question),
+        query=initial_query,
         scope=scope,
         collection_id=collection_id,
         top_k=top_k,
@@ -660,7 +893,83 @@ def run_dual_layer_rag(
             else answerability_call
         ),
     )
-    by_id = {candidate["candidate_id"]: candidate for candidate in candidates}
+    winning_candidates = candidates
+    winning_retrieval_meta = retrieval_meta
+    winning_model_meta = model_meta
+    target_rescue_applied = False
+    rescue_skip_reason = ""
+    rescue_query = " ".join(decision.get("retrieval_focus_terms") or []).strip()
+    question_targets = list(decision.get("question_targets") or [])
+    rescue_eligible = (
+        os.getenv("DOCUMENT_RAG_TARGET_RESCUE_ENABLED", "true").lower()
+        in {"1", "true", "yes", "on"}
+        and decision.get("answerability") == "none"
+        and int(model_meta.get("structured_retry_count") or 0) == 0
+        and bool(rescue_query)
+        and _normalize_target(rescue_query) != _normalize_target(initial_query)
+        and any(target in rescue_query for target in question_targets)
+    )
+    if rescue_eligible:
+        try:
+            rescue_candidates, rescue_retrieval_meta = retrieve_dual_layer_candidates(
+                conn,
+                query=rescue_query,
+                scope=scope,
+                collection_id=collection_id,
+                top_k=top_k,
+                rerank_fn=rerank_fn,
+                authorization_context=authorization_context,
+                deadline_monotonic=time.monotonic() + 1.2,
+                semantic_enabled=False,
+            )
+            rescue_decision, rescue_model_meta = assess_answerability(
+                question=question,
+                candidates=rescue_candidates,
+                call_fn=answerability_call,
+                retry_call_fn=None,
+                allow_retry=False,
+            )
+            target_rescue_applied = True
+            initial_score = (
+                len(decision.get("resolved_claims") or []),
+                {"direct": 2, "partial": 1, "none": 0}.get(
+                    str(decision.get("answerability") or "none"), 0
+                ),
+            )
+            rescue_score = (
+                len(rescue_decision.get("resolved_claims") or []),
+                {"direct": 2, "partial": 1, "none": 0}.get(
+                    str(rescue_decision.get("answerability") or "none"), 0
+                ),
+            )
+            if rescue_score > initial_score:
+                decision = rescue_decision
+                winning_candidates = rescue_candidates
+                winning_retrieval_meta = rescue_retrieval_meta
+                winning_model_meta = rescue_model_meta
+            retrieval_meta = {
+                **retrieval_meta,
+                "initial_candidate_ids": [
+                    str(candidate.get("candidate_id") or "") for candidate in candidates
+                ],
+                "rescue_candidate_ids": [
+                    str(candidate.get("candidate_id") or "")
+                    for candidate in rescue_candidates
+                ],
+            }
+            model_meta["answerability_call_count"] = int(
+                model_meta.get("answerability_call_count") or 0
+            ) + int(rescue_model_meta.get("answerability_call_count") or 0)
+        except ForbiddenModelError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - rescue is bounded and optional
+            rescue_skip_reason = type(exc).__name__
+    elif decision.get("answerability") == "none":
+        rescue_skip_reason = "ineligible_focus_or_retry"
+
+    by_id = {
+        candidate["candidate_id"]: candidate for candidate in winning_candidates
+    }
     selected = [by_id[value] for value in decision["selected_candidate_ids"] if value in by_id]
     tiers = {candidate["evidence_tier"] for candidate in selected}
     evidence_tier = (
@@ -689,8 +998,26 @@ def run_dual_layer_rag(
         "missing_information": decision["missing_information"],
         "evidence_tier": evidence_tier,
         "selected_candidates": selected,
-        "retrieval_mode": retrieval_meta["retrieval_mode"],
-        "reranker_applied": retrieval_meta["reranker_applied"],
-        "retrieval_meta": retrieval_meta,
-        "answerability_model_mode": model_meta.get("llm_mode"),
+        "retrieval_mode": winning_retrieval_meta.get("retrieval_mode", "lexical_only"),
+        "reranker_applied": bool(winning_retrieval_meta.get("reranker_applied")),
+        "retrieval_meta": {
+            **winning_retrieval_meta,
+            **{
+                key: value
+                for key, value in retrieval_meta.items()
+                if key in {"initial_candidate_ids", "rescue_candidate_ids"}
+            },
+            "target_rescue_applied": target_rescue_applied,
+            "target_rescue_skip_reason": rescue_skip_reason or None,
+            "initial_query_hash": hashlib.sha256(initial_query.encode("utf-8")).hexdigest(),
+            "rescue_query_hash": (
+                hashlib.sha256(rescue_query.encode("utf-8")).hexdigest()
+                if rescue_query
+                else None
+            ),
+            "object_relation_counts": decision.get("object_relation_counts") or {},
+            "answerability_call_count": int(model_meta.get("answerability_call_count") or 0),
+            "structured_retry_count": int(model_meta.get("structured_retry_count") or 0),
+        },
+        "answerability_model_mode": winning_model_meta.get("llm_mode"),
     }
