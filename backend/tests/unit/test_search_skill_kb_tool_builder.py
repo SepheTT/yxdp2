@@ -128,6 +128,79 @@ class TestSearchSkillKbToolBuilder(unittest.TestCase):
         self.assertEqual(authorization.kind, "user_chat")
         self.assertIsNone(authorization.persisted_run_id)
 
+    def test_default_agent_timeout_is_error_not_empty_success(self):
+        from app.services.tool_runtime.search_skill_kb_tool import (
+            build_search_skill_kb_runtime_tool,
+        )
+
+        audit = []
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=([], {
+                "retrieval_status": "failed",
+                "limitations": ["retrieval_deadline_exceeded"],
+            }),
+        ):
+            builder = build_search_skill_kb_runtime_tool(
+                object(), skill_id="platform-default-agent-chat", user_id="u1",
+                is_admin=False, kb_scope=None, linearrag_trace=[],
+                bound_doc_ids=["doc-1"],
+                dual_layer_scope={"ordinary_kb_doc_ids": ["doc-1"]},
+            )
+            result = builder.build_executor(
+                _run_context(), SimpleNamespace(kb_search_audit=audit)
+            )({"query": "玛巴洛沙韦 用法用量"}).payload
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error_code"], "retrieval_deadline_exceeded")
+        self.assertEqual(audit[0]["status"], "error")
+        self.assertEqual(audit[0]["retrieval_status"], "failed")
+        self.assertNotIn("total", result)
+
+    def test_default_agent_degraded_hits_remain_grounded_success(self):
+        from app.services.tool_runtime.search_skill_kb_tool import (
+            build_search_skill_kb_runtime_tool,
+        )
+
+        candidate = {
+            "evidence_tier": "source_document",
+            "doc_title": "儿童流感诊疗及预防指南",
+            "page_no": 8,
+            "text": "体重小于20 kg者，2 mg/kg单次口服。",
+            "source_chunk_id": "chunk-1",
+            "retrieval_scores": {"lexical": 1.0},
+        }
+        audit = []
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            return_value=([candidate], {
+                "retrieval_status": "degraded",
+                "retrieval_mode": "lexical_only",
+                "limitations": ["semantic_timeout_degraded"],
+                "reranker_applied": False,
+            }),
+        ):
+            builder = build_search_skill_kb_runtime_tool(
+                object(), skill_id="platform-default-agent-chat", user_id="u1",
+                is_admin=False, kb_scope=None, linearrag_trace=[],
+                bound_doc_ids=["doc-1"],
+                dual_layer_scope={"ordinary_kb_doc_ids": ["doc-1"]},
+            )
+            result = builder.build_executor(
+                _run_context(), SimpleNamespace(kb_search_audit=audit)
+            )({"query": "玛巴洛沙韦 用法用量"}).payload
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["retrieval_status"], "degraded")
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["results"][0]["score"], 1.0)
+        self.assertEqual(audit[0]["status"], "success")
+        self.assertEqual(audit[0]["retrieval_status"], "degraded")
+        self.assertEqual(
+            builder.display_projection({}, result)["display_summary"],
+            "语义检索超时，已使用词法结果",
+        )
+
     @patch("app.services.library_access_service.resolve_readable_doc_ids_for_skill")
     def test_resolves_readable_docs_with_user_and_scope(self, mock_resolve):
         from app.services.tool_runtime.search_skill_kb_tool import _resolve_bound_doc_ids

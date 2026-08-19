@@ -452,6 +452,8 @@ def retrieve_dual_layer_candidates(
     ]
     _hydrate_approved_source_refs(conn, candidates)
     candidates = _dedupe_candidates(candidates)
+    retrieval_receipt = gateway_bundle.receipt if gateway_bundle else {}
+    retrieval_status = str(retrieval_receipt.get("retrieval_status") or "complete")
     # Preserve document-title context through reranking. Named-document
     # questions otherwise lose the metadata signal after lexical recall because
     # the cross-encoder used to see only the chunk body.
@@ -469,12 +471,16 @@ def retrieve_dual_layer_candidates(
         }
         for candidate in candidates
     ]
-    reranked = rerank_fn(
-        query,
-        rerank_candidates,
-        top_k=max(1, int(top_k)),
-        text_key="_rerank_text",
-        score_key="_rerank_score",
+    reranked = (
+        rerank_candidates[: max(1, int(top_k))]
+        if retrieval_status == "degraded"
+        else rerank_fn(
+            query,
+            rerank_candidates,
+            top_k=max(1, int(top_k)),
+            text_key="_rerank_text",
+            score_key="_rerank_score",
+        )
     )
     for candidate in reranked:
         candidate.pop("_rerank_text", None)
@@ -504,6 +510,9 @@ def retrieve_dual_layer_candidates(
     )
     return reranked, {
         "retrieval_mode": retrieval_mode,
+        "retrieval_status": retrieval_status,
+        "deadline_exceeded": bool(retrieval_receipt.get("deadline_exceeded")),
+        "deadline_stage": retrieval_receipt.get("deadline_stage"),
         "reranker_applied": reranker_applied,
         "source_embedding_status": source_meta.get("embedding_status"),
         "retrieval_contract_version": (
@@ -512,7 +521,7 @@ def retrieve_dual_layer_candidates(
         "authorization_scope_hash": (
             gateway_bundle.trace.get("authorization_scope_hash") if gateway_bundle else None
         ),
-        "retrieval_receipt": gateway_bundle.receipt if gateway_bundle else None,
+        "retrieval_receipt": retrieval_receipt if gateway_bundle else None,
         "parent_context_count": (
             len(gateway_bundle.parent_contexts) if gateway_bundle else 0
         ),

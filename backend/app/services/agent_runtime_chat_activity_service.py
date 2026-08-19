@@ -78,8 +78,20 @@ def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
     if tool_name == "search_skill_kb":
         query = _safe_query(args.get("query"))
         title = f"检索：{query}" if query else "检索知识库"
-        total = _valid_total(result.get("total")) if row.get("receipt_id") else None
-        summary = "知识库检索" + (f" · {total} 条结果" if total is not None else "")
+        retrieval_status = str(result.get("retrieval_status") or "")
+        failed_search = result.get("ok") is False or retrieval_status == "failed"
+        total = (
+            _valid_total(result.get("total"))
+            if row.get("receipt_id") and not failed_search
+            else None
+        )
+        if failed_search:
+            summary = "知识库检索超时"
+        elif retrieval_status == "degraded":
+            summary = "知识库检索" + (f" · {total} 条结果" if total is not None else "")
+            summary += " · 语义检索超时，已使用词法结果"
+        else:
+            summary = "知识库检索" + (f" · {total} 条结果" if total is not None else "")
         kind = "knowledge_search"
     else:
         kind, title = _TOOL_PRESENTATION.get(tool_name, ("other_tool", "执行工具"))
@@ -87,7 +99,13 @@ def _tool_action(row: dict[str, Any]) -> dict[str, Any]:
 
     receipt_status = str(row.get("receipt_status") or "")
     job_state = str(row.get("job_state") or "")
-    if receipt_status == "succeeded":
+    if tool_name == "search_skill_kb" and (
+        result.get("ok") is False or str(result.get("retrieval_status") or "") == "failed"
+    ):
+        status = "failed"
+    elif tool_name == "search_skill_kb" and str(result.get("retrieval_status") or "") == "degraded":
+        status = "degraded"
+    elif receipt_status == "succeeded":
         status = "success"
     elif receipt_status == "cancelled":
         status = "cancelled"

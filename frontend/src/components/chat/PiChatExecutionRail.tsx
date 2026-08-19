@@ -31,6 +31,7 @@ function durationLabel(ms: number | undefined): string {
 
 function statusLabel(status: PiChatActivityStatus): string {
   if (status === "success") return "已完成";
+  if (status === "degraded") return "已降级完成";
   if (status === "failed") return "未完成";
   if (status === "cancelled") return "已停止";
   return "进行中";
@@ -39,6 +40,7 @@ function statusLabel(status: PiChatActivityStatus): string {
 function StatusIcon({ status, small = false }: { status: PiChatActivityStatus; small?: boolean }) {
   const cls = small ? "size-3.5" : "size-4";
   if (status === "success") return <CheckCircle2 className={cn(cls, "text-success-fg")} aria-hidden="true" />;
+  if (status === "degraded") return <AlertTriangle className={cn(cls, "text-warning-fg")} aria-hidden="true" />;
   if (status === "failed") return <XCircle className={cn(cls, "text-danger-fg")} aria-hidden="true" />;
   if (status === "cancelled") return <Square className={cn(cls, "text-muted-foreground")} aria-hidden="true" />;
   return <Loader2 className={cn(cls, "motion-safe:animate-spin text-primary")} aria-hidden="true" />;

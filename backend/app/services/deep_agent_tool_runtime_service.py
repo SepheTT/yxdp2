@@ -5027,6 +5027,13 @@ def run_tool_runtime_agent(
                     )
                 kb_audit_outcome = audit_kb_citations(output_text, dispatch_ctx.kb_search_audit)
                 output_text = kb_audit_outcome.new_text
+                from app.services.tool_runtime.kb_evidence_policy import (
+                    enforce_dosage_evidence_policy,
+                )
+
+                output_text = enforce_dosage_evidence_policy(
+                    output_text, dispatch_ctx.kb_search_audit
+                )
                 for warning in kb_audit_outcome.warnings:
                     if warning not in warnings:
                         warnings.append(warning)

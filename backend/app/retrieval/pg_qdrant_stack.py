@@ -5,6 +5,7 @@ import time
 from typing import Any, Callable, Optional
 
 from app.core.config import get_settings
+from app.retrieval.deadline import RetrievalDeadlineExceeded
 from app.retrieval.pg_fts import ensure_pg_schema, pg_available, search_retrieval_chunks_fts, upsert_retrieval_chunks
 from app.retrieval.vector_qdrant import (
     search_document_source_semantic_remote,
@@ -603,57 +604,60 @@ def search_kb_hybrid(
     )
 
     semantic: list[dict[str, Any]] = []
-    if (
-        semantic_enabled
-        and
-        ordinary_doc_ids
-        and (
-            deadline_monotonic is None
-            or time.monotonic() < deadline_monotonic
-        )
-    ):
-        ordinary_scope = exact_scope or _resolve_kb_version_scope(conn, ordinary_doc_ids)
-        semantic.extend(
-            _grouped_semantic_candidates(
-                query,
-                scope=ordinary_scope,
-                candidate_limit=candidate_limit,
-                require_searchable=require_searchable,
-                deadline_monotonic=deadline_monotonic,
-                query_vector=query_vector if query_vector_is_authoritative else None,
-                query_vector_is_authoritative=query_vector_is_authoritative,
+    try:
+        if (
+            semantic_enabled
+            and ordinary_doc_ids
+            and (
+                deadline_monotonic is None
+                or time.monotonic() < deadline_monotonic
             )
-        )
-    if (
-        semantic_enabled
-        and
-        distilled_doc_ids
-        and conn is not None
-        and (
-            deadline_monotonic is None
-            or time.monotonic() < deadline_monotonic
-        )
-    ):
-        distilled_semantic_kwargs: dict[str, Any] = {
-            "query": query,
-            "doc_ids": distilled_doc_ids,
-            "limit": candidate_limit,
-            "deadline_monotonic": deadline_monotonic,
-        }
-        if query_vector_is_authoritative:
-            distilled_semantic_kwargs.update({
-                "query_vector": query_vector,
-                "query_vector_is_authoritative": True,
-                "query_embedding_status": query_embedding_status,
-            })
-        strict_hits, strict_meta = search_distilled_semantic_remote(
-            conn,
-            **distilled_semantic_kwargs,
-        )
-        for hit in strict_hits:
-            allowed, _ = hard_context_allows(query, str(hit.get("text") or ""))
-            if allowed:
-                semantic.append(hit)
+        ):
+            ordinary_scope = exact_scope or _resolve_kb_version_scope(conn, ordinary_doc_ids)
+            semantic.extend(
+                _grouped_semantic_candidates(
+                    query,
+                    scope=ordinary_scope,
+                    candidate_limit=candidate_limit,
+                    require_searchable=require_searchable,
+                    deadline_monotonic=deadline_monotonic,
+                    query_vector=query_vector if query_vector_is_authoritative else None,
+                    query_vector_is_authoritative=query_vector_is_authoritative,
+                )
+            )
+        if (
+            semantic_enabled
+            and distilled_doc_ids
+            and conn is not None
+            and (
+                deadline_monotonic is None
+                or time.monotonic() < deadline_monotonic
+            )
+        ):
+            distilled_semantic_kwargs: dict[str, Any] = {
+                "query": query,
+                "doc_ids": distilled_doc_ids,
+                "limit": candidate_limit,
+                "deadline_monotonic": deadline_monotonic,
+            }
+            if query_vector_is_authoritative:
+                distilled_semantic_kwargs.update({
+                    "query_vector": query_vector,
+                    "query_vector_is_authoritative": True,
+                    "query_embedding_status": query_embedding_status,
+                })
+            strict_hits, strict_meta = search_distilled_semantic_remote(
+                conn,
+                **distilled_semantic_kwargs,
+            )
+            for hit in strict_hits:
+                allowed, _ = hard_context_allows(query, str(hit.get("text") or ""))
+                if allowed:
+                    semantic.append(hit)
+    except RetrievalDeadlineExceeded:
+        # Preserve any ordinary semantic block that completed before a later
+        # distilled block exhausted the shared deadline.
+        pass
 
     ranked = _merge_hybrid_hits(
         lexical,
@@ -685,13 +689,25 @@ def search_kb_hybrid(
         # readers. The legacy distillation hydrator uses a different version /
         # projection-asset contract and must not reclassify these rows.
         return ranked
-    return enrich_kb_search_hits(
-        conn,
-        ranked,
-        version_by_doc=version_by_doc,
-        distilled_doc_ids=set(distilled_doc_ids),
-        deadline_monotonic=deadline_monotonic,
-    ) if conn is not None else ranked
+    if not ranked:
+        return []
+    if conn is None:
+        return ranked
+    try:
+        return enrich_kb_search_hits(
+            conn,
+            ranked,
+            version_by_doc=version_by_doc,
+            distilled_doc_ids=set(distilled_doc_ids),
+            deadline_monotonic=deadline_monotonic,
+        )
+    except RetrievalDeadlineExceeded:
+        distilled_set = set(distilled_doc_ids)
+        return [
+            hit
+            for hit in ranked
+            if str(hit.get("doc_id") or "") not in distilled_set
+        ]
 
 
 def enrich_kb_search_hits(
@@ -868,10 +884,13 @@ def search_kb_linearrag_with_meta(
             and _time.monotonic() >= deadline_monotonic
         )
 
+    lexical_baseline: list[dict[str, Any]] = []
+
     def _deadline_result() -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        return [], {
+        return list(lexical_baseline), {
             "fallback_reason": "retrieval_deadline_exceeded",
             "deadline_exceeded": True,
+            "retrieval_mode": "lexical_only" if lexical_baseline else "none",
         }
 
     if _deadline_expired():
@@ -886,7 +905,7 @@ def search_kb_linearrag_with_meta(
     if _deadline_expired():
         return _deadline_result()
 
-    def _hybrid_fallback() -> list[dict[str, Any]]:
+    def _hybrid_fallback(*, semantic_enabled: bool = True) -> list[dict[str, Any]]:
         if _deadline_expired():
             return []
         exact_triples = list(getattr(scope, "canonical_triples", ()) or ())
@@ -910,6 +929,7 @@ def search_kb_linearrag_with_meta(
                 top_k=top_k,
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
+                semantic_enabled=semantic_enabled,
             )
         if exact_pairs:
             return search_kb_hybrid(
@@ -919,6 +939,7 @@ def search_kb_linearrag_with_meta(
                 top_k=top_k,
                 conn=conn,
                 deadline_monotonic=deadline_monotonic,
+                semantic_enabled=semantic_enabled,
             )
         # Legacy direct callers remain compatible. v3 gateway scopes never use
         # this branch because projection-less/null-run evidence fails closed.
@@ -928,7 +949,15 @@ def search_kb_linearrag_with_meta(
             top_k=top_k,
             conn=conn,
             deadline_monotonic=deadline_monotonic,
+            semantic_enabled=semantic_enabled,
         )
+
+    # Always establish a cheap, scope-pinned lexical safety net before graph
+    # activation or semantic embedding. Later deadline exits may return only
+    # this baseline, but never fabricate or expose an unvalidated partial row.
+    lexical_baseline = _hybrid_fallback(semantic_enabled=False)
+    if _deadline_expired():
+        return _deadline_result()
 
     # ── Domain-aware NER + routing ──
     if _deadline_expired():

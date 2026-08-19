@@ -579,7 +579,7 @@ def preview_retrieval(
             deadline_monotonic=deadline,
             query_vector=query_vector,
             query_embedding_status=str(embedding_status or "embedding_failed"),
-            semantic_enabled=True,
+            semantic_enabled=query_vector is not None,
         )
     except DocumentRetrievalGatewayError as exc:
         status = 403 if str(exc) == "admin_diagnostic_forbidden" else 409

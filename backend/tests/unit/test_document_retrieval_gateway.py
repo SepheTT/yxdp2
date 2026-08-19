@@ -1831,6 +1831,100 @@ class GatewayHardDeadlineTests(unittest.TestCase):
         self.assertEqual(bundle.limitations, ("retrieval_deadline_exceeded",))
         self.assertEqual(bundle.trace["deadline_stage"], "provider_retrieval")
 
+    def test_user_chat_linearrag_deadline_preserves_lexical_baseline(self) -> None:
+        scope = MagicMock()
+        scope.is_empty.return_value = False
+        scope.authorization_scope_hash = "sha256:scope"
+        scope.canonical_scopes = (
+            CanonicalDocumentScope("doc-1", "parse-1", "projection-1"),
+        )
+        scope.approved_derived_scopes = ()
+        scope.seed_scopes = ()
+        scope.document_source_scopes = ()
+        scope.authoritative_doc_title.return_value = "儿童流感诊疗及预防指南"
+        hit = {
+            "doc_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "projection_id": "projection-1",
+            "retrieval_tier": "canonical",
+            "chunk_id": "dose-child",
+            "evidence_text": "体重小于20 kg者，2 mg/kg单次口服。",
+            "retrieval_score": 1.0,
+        }
+        with patch(
+            "app.services.document_retrieval_gateway.resolve_retrieval_scope",
+            return_value=scope,
+        ), patch(
+            "app.services.document_retrieval_gateway._explicit_clause_anchor_hits",
+            return_value=([], ()),
+        ), patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=True),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_linearrag_with_meta",
+            return_value=([hit], {
+                "fallback_reason": "retrieval_deadline_exceeded",
+                "deadline_exceeded": True,
+                "retrieval_mode": "lexical_only",
+            }),
+        ):
+            bundle = search(
+                object(),
+                query="玛巴洛沙韦 儿童 用法用量",
+                authorization_context=AuthorizationContext(
+                    kind="user_chat", actor_user_id="user-1"
+                ),
+                requested_scope=RequestedScope(requested_doc_ids=("doc-1",)),
+            )
+
+        self.assertEqual([item["chunk_id"] for item in bundle.candidates], ["dose-child"])
+        self.assertEqual(bundle.receipt["retrieval_status"], "degraded")
+        self.assertTrue(bundle.receipt["deadline_exceeded"])
+        self.assertIn("semantic_timeout_degraded", bundle.limitations)
+
+    def test_review_run_linearrag_deadline_keeps_fail_closed_semantics(self) -> None:
+        scope = MagicMock()
+        scope.is_empty.return_value = False
+        scope.authorization_scope_hash = "sha256:scope"
+        scope.canonical_scopes = (
+            CanonicalDocumentScope("doc-1", "parse-1", "projection-1"),
+        )
+        scope.approved_derived_scopes = ()
+        scope.seed_scopes = ()
+        scope.document_source_scopes = ()
+        hit = {
+            "doc_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "projection_id": "projection-1",
+            "retrieval_tier": "canonical",
+            "chunk_id": "child-1",
+            "evidence_text": "证据",
+        }
+        with patch(
+            "app.services.document_retrieval_gateway.resolve_retrieval_scope",
+            return_value=scope,
+        ), patch(
+            "app.services.document_retrieval_gateway._explicit_clause_anchor_hits",
+            return_value=([], ()),
+        ), patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(feature_linearrag=True),
+        ), patch(
+            "app.retrieval.pg_qdrant_stack.search_kb_linearrag_with_meta",
+            return_value=([hit], {"deadline_exceeded": True}),
+        ):
+            bundle = search(
+                object(),
+                query="问题",
+                authorization_context=AuthorizationContext(
+                    kind="review_run", persisted_run_id="review-1"
+                ),
+                requested_scope=RequestedScope(requested_doc_ids=("doc-1",)),
+            )
+
+        self.assertEqual(bundle.candidates, ())
+        self.assertEqual(bundle.receipt["retrieval_status"], "failed")
+
     def test_tiny_caller_budget_fails_before_any_sync_provider_start(self) -> None:
         scope = MagicMock()
         scope.is_empty.return_value = False
@@ -2134,6 +2228,47 @@ class LinearRagProjectionTests(unittest.TestCase):
             build_trigraph_for_document(
                 object(), doc_id="doc-1", projection_id="projection-1"
             )
+
+    @patch(
+        "app.retrieval.linearrag.query_router.should_use_linearrag",
+        return_value=SimpleNamespace(use_linearrag=True, reason="test"),
+    )
+    @patch("app.retrieval.linearrag.entity_activation.activate_entities")
+    @patch("app.retrieval.pg_qdrant_stack.search_kb_hybrid")
+    def test_linearrag_activation_deadline_returns_lexical_baseline(
+        self, hybrid: MagicMock, activate: MagicMock, _router: MagicMock
+    ) -> None:
+        from app.retrieval.pg_qdrant_stack import search_kb_linearrag_with_meta
+
+        baseline = [{
+            "chunk_id": "lexical-1",
+            "doc_id": "doc-1",
+            "parse_run_id": "parse-1",
+            "projection_id": "projection-1",
+            "retrieval_tier": "canonical",
+            "text": "玛巴洛沙韦剂量原文",
+        }]
+        hybrid.return_value = baseline
+        activate.return_value = ({}, "deadline_timeout")
+        scope = DocumentVersionScope(
+            canonical_pairs=(("doc-1", "parse-1"),),
+            canonical_scopes=(
+                CanonicalDocumentScope("doc-1", "parse-1", "projection-1"),
+            ),
+        )
+
+        hits, meta = search_kb_linearrag_with_meta(
+            query="玛巴洛沙韦 儿童 用法用量",
+            doc_ids=["doc-1"],
+            conn=object(),
+            resolved_scope=scope,
+            deadline_monotonic=time.monotonic() + 1.0,
+        )
+
+        self.assertEqual(hits, baseline)
+        self.assertTrue(meta["deadline_exceeded"])
+        self.assertEqual(meta["retrieval_mode"], "lexical_only")
+        self.assertFalse(hybrid.call_args_list[0].kwargs["semantic_enabled"])
 
     @patch("app.retrieval.linearrag.trigraph_builder.fetch_all", return_value=[])
     @patch("app.retrieval.linearrag.trigraph_builder.execute")

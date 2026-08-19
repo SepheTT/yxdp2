@@ -391,7 +391,11 @@ def finalize_default_agent_assistant(
         if not candidate.strip():
             raise AgentAssistantFinalizationError("agent_finalizer_candidate_text_required")
         audit = audit_kb_citations(candidate, kb_events)
-        final_text = audit.new_text
+        from app.services.tool_runtime.kb_evidence_policy import (
+            enforce_dosage_evidence_policy,
+        )
+
+        final_text = enforce_dosage_evidence_policy(audit.new_text, kb_events)
         grounding = project_audited_kb_citations(audit, registry, kb_events)
         if grounding is not None:
             artifact_projection["knowledge_grounding"] = grounding.knowledge_grounding

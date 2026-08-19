@@ -159,6 +159,37 @@ class DocumentRetrievalDiagnosticsServiceTests(unittest.TestCase):
             result["candidates"][0]["section_path"],
         )
 
+    def test_preview_embedding_timeout_switches_gateway_to_lexical_only(self) -> None:
+        snapshot = _snapshot()
+        bundle = SimpleNamespace(
+            resolved_scope=SimpleNamespace(doc_ids=("doc-1",)),
+            candidates=(),
+            parent_contexts=(),
+            trace={"retrieval_status": "complete"},
+            limitations=(),
+        )
+        with patch(
+            "app.services.document_retrieval_diagnostics_service.load_active_structural_snapshot",
+            return_value=snapshot,
+        ), patch(
+            "app.services.document_retrieval_diagnostics_service.embed_texts_with_status",
+            return_value=([], "timeout"),
+        ), patch(
+            "app.services.document_retrieval_diagnostics_service.search_documents",
+            return_value=bundle,
+        ) as search, patch(
+            "app.services.document_retrieval_diagnostics_service._active_row",
+            return_value=snapshot["row"],
+        ):
+            result = preview_retrieval(
+                MagicMock(), "doc-1", actor_user_id="admin-1", query="玛巴洛沙韦"
+            )
+
+        self.assertFalse(search.call_args.kwargs["semantic_enabled"])
+        self.assertIsNone(search.call_args.kwargs["query_vector"])
+        self.assertEqual(search.call_args.kwargs["query_embedding_status"], "timeout")
+        self.assertFalse(result["semantic_enabled"])
+
 
 if __name__ == "__main__":
     unittest.main()
