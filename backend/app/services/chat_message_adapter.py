@@ -19,6 +19,31 @@ def _sanitize_tool_payload_text(content: str) -> str:
     return strip_internal_tool_markup(content)
 
 
+def _public_default_agent_terminal_result(content: str) -> str:
+    """Remove host-only receipt identifiers from persisted Pi terminal rows."""
+
+    try:
+        payload = json.loads(content)
+    except (json.JSONDecodeError, TypeError):
+        return content
+    if not isinstance(payload, dict):
+        return content
+    is_public_terminal = payload.get("contract_version") == "pi_default_agent_terminal/v1"
+    is_legacy_terminal = any(
+        key in payload
+        for key in ("final_message_ref", "finalization_receipt_id", "completion_receipt_id")
+    )
+    if not is_public_terminal and not is_legacy_terminal:
+        return content
+    public = {
+        "contract_version": "pi_default_agent_terminal/v1",
+        "run_id": payload.get("run_id"),
+        "status": payload.get("status"),
+        "error_code": payload.get("error_code"),
+    }
+    return json.dumps(public, ensure_ascii=False, separators=(",", ":"))
+
+
 def _document_answer_from_artifact(value: Any) -> Optional[dict[str, Any]]:
     if not value:
         return None
@@ -197,6 +222,8 @@ def core_to_ui_messages(
                 result_content = _sanitize_tool_payload_text(
                     result_row.get("content") or result_row.get("tool_result_json") or ""
                 )
+                if tool_name == "default_agent":
+                    result_content = _public_default_agent_terminal_result(result_content)
                 part = {
                     "type": "tool-invocation",
                     "toolInvocation": {
@@ -238,6 +265,13 @@ def core_to_ui_messages(
             if row.get("message_id", "") in matched_result_ids:
                 continue
             # Unmatched tool_result — render as text (graceful degradation)
+            if row.get("tool_name") == "default_agent":
+                row = dict(row)
+                row["content"] = _public_default_agent_terminal_result(
+                    _sanitize_tool_payload_text(
+                        row.get("content") or row.get("tool_result_json") or ""
+                    )
+                )
             msg_type = "text"
 
         # Regular text message — handle artifact placeholder
