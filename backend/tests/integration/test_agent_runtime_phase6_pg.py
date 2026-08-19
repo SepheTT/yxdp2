@@ -440,6 +440,7 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
             "message": {
                 "role": "assistant",
                 "content": [{"type": "text", "text": text}],
+                "stopReason": "stop",
             },
         }
 
@@ -912,6 +913,52 @@ class AgentRuntimePhase6PostgresTests(unittest.TestCase):
         )
         self.assertEqual(replay["completion_receipt_id"], receipt["completion_receipt_id"])
         self.assertTrue(replay["qualified"])
+
+    def test_default_completion_rejects_a_length_truncated_committed_message(self) -> None:
+        self._start_host()
+        self._insert_model_audit()
+        candidate = "truncated candidate"
+        request = {
+            "schema_version": "agent-runtime.v1", "request_id": "finalize-length", "request_hash": "",
+            "attempt_id": "attempt-1", "candidate_text": candidate,
+            "candidate_text_hash": hashlib.sha256(candidate.encode("utf-8")).hexdigest(),
+            "tool_receipt_refs": [], "model_receipt_refs": ["audit-1"],
+        }
+        request["request_hash"] = canonical_domain_hash("assistant_finalization_request_hash", request)
+        finalization = finalize_default_agent_assistant(
+            self.conn, run_id="runtime-run-1", body=request, now=self.now,
+            allow_default_agent=True,
+        )
+        message = {
+            "role": "assistant", "content": [{"type": "text", "text": finalization["final_text"]}],
+            "api": "yxdp-python-gateway", "provider": "yxdp-python", "model": "default_agent_turn_v1",
+            "usage": {"input": 0, "output": 2000, "cacheRead": 0, "cacheWrite": 0, "totalTokens": 2000,
+                      "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0}},
+            "stopReason": "length", "timestamp": 1,
+        }
+        self.conn.execute(
+            sql.SQL("INSERT INTO {}.agent_entries (session_id,id,entry_type,payload) VALUES (%s,%s,'message',%s::jsonb)")
+            .format(sql.Identifier(self.schema)),
+            ("runtime-session-1", "entry-final-length", json.dumps({"message": message}, ensure_ascii=False)),
+        )
+        completion = {
+            "schema_version": "agent-runtime.v1", "verification_id": "verify-length", "request_hash": "",
+            "run_id": "runtime-run-1", "completion_kind": "default_agent_turn_v1",
+            "tool_receipt_refs": [], "model_receipt_refs": ["audit-1"],
+            "business_refs": [
+                f"assistant_finalization:{finalization['receipt_id']}", "entry:entry-final-length",
+            ],
+        }
+        completion["request_hash"] = canonical_domain_hash("completion_request_hash", completion)
+        receipt = verify_completion(
+            self.conn, body=completion, now=self.now, allow_default_agent=True,
+        )
+        self.assertFalse(receipt["qualified"])
+        self.assertIn("completion_default_committed_message_not_complete", receipt["failure_codes"])
+        host = self.conn.execute(
+            "SELECT state FROM agent_host_runs WHERE runtime_run_id='runtime-run-1'"
+        ).fetchone()
+        self.assertEqual(host["state"], "lifecycle_blocked")
 
     def test_finalizer_is_unique_per_attempt_even_when_retry_changes_request_id(self) -> None:
         self._start_host()

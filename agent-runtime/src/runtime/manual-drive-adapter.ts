@@ -218,7 +218,10 @@ export class Phase2ManualDriveAdapter<TContext extends object | undefined = obje
       this.harness.hooks.on(
         "after_response",
         async ({ runId, message }) => {
-          if (message.stopReason !== "stop" && message.stopReason !== "length") return undefined;
+          if (message.stopReason === "length") {
+            throw new Error("agent_finalizer_terminal_output_truncated");
+          }
+          if (message.stopReason !== "stop") return undefined;
           if (message.content.some((item) => item.type === "toolCall")) {
             throw new Error("agent_finalizer_terminal_message_contains_tool_call");
           }
