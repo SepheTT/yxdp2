@@ -507,6 +507,7 @@ class HostReceiptRegistry:
         self.run_id = _text(run_id, max_chars=120) or None
         self.registry_token = _text(registry_token, max_chars=32) or uuid.uuid4().hex[:12]
         self._receipts: dict[str, SourceReceipt] = {}
+        self._aliases: dict[str, SourceReceipt] = {}
         self._identity_index: dict[tuple[Any, ...], str] = {}
         self._accesses: list[dict[str, Any]] = []
 
@@ -621,13 +622,24 @@ class HostReceiptRegistry:
     def restore_public(self, payload: Mapping[str, Any]) -> SourceReceipt:
         """Restore one host-owned durable receipt without trusting model fields."""
 
-        expected = frozenset(SourceReceipt(
+        if not verify_persisted_source_receipt_seal(payload):
+            raise ValueError("host_receipt_restore_seal_invalid")
+        legacy_expected = frozenset(SourceReceipt(
             source_ref="x", registry_id="x", document_id="x", document_name="x",
             locator_kind=LOCATOR_KIND_CHUNK, usage=USAGE_CITATION,
             runtime_owner=RUNTIME_OWNER_TOOL_RUNTIME, chunk_id="x",
         ).to_public())
-        if set(payload) != expected:
+        typed_expected = legacy_expected | {
+            "retrieval_tier", "lifecycle_identity", "lifecycle_hash",
+        }
+        payload_keys = frozenset(payload)
+        if payload_keys not in {legacy_expected, typed_expected}:
             raise ValueError("host_receipt_restore_shape_invalid")
+        exact_evidence_scope = _persisted_exact_scope(payload)
+        if payload_keys == typed_expected and exact_evidence_scope is None:
+            raise ValueError("host_receipt_restore_exact_scope_invalid")
+        if payload_keys == legacy_expected and exact_evidence_scope is not None:
+            raise ValueError("host_receipt_restore_mixed_scope")
         source_ref = _text(payload.get("source_ref"), max_chars=120)
         if not re.fullmatch(r"src[1-9][0-9]*-[A-Za-z0-9]{1,32}", source_ref):
             raise ValueError("host_receipt_restore_ref_invalid")
@@ -639,19 +651,34 @@ class HostReceiptRegistry:
             runtime_owner=str(payload.get("runtime_owner") or ""),
             locator_kind=str(payload.get("locator_kind") or ""),
             chunk_id=payload.get("chunk_id"), page_no=payload.get("page_no"),
+            exact_evidence_scope=exact_evidence_scope,
             excerpt=payload.get("excerpt"), origin_run_id=payload.get("origin_run_id"),
+            evidence_text_hash=payload.get("evidence_text_hash"),
         )
         identity = (
             normalized.document_id, normalized.locator_kind,
             normalized.chunk_id, normalized.page_no,
+            normalized.exact_evidence_scope,
         )
         existing_ref = self._identity_index.get(identity)
         if existing_ref is not None:
             existing = self._receipts[existing_ref]
-            if existing.to_public() != dict(payload):
+            if (
+                existing.document_name != normalized.document_name
+                or existing.usage != normalized.usage
+                or existing.runtime_owner != normalized.runtime_owner
+                or existing.excerpt != normalized.excerpt
+                or existing.evidence_text_hash != normalized.evidence_text_hash
+                or existing.origin_run_id != normalized.origin_run_id
+            ):
                 raise ValueError("host_receipt_restore_identity_conflict")
+            if source_ref in self._receipts or source_ref in self._aliases:
+                if self.get(source_ref) is not existing:
+                    raise ValueError("host_receipt_restore_ref_conflict")
+                return existing
+            self._aliases[source_ref] = existing
             return existing
-        if source_ref in self._receipts:
+        if source_ref in self._receipts or source_ref in self._aliases:
             raise ValueError("host_receipt_restore_ref_conflict")
         receipt = SourceReceipt(
             source_ref=source_ref, registry_id=self.registry_id,
@@ -659,6 +686,8 @@ class HostReceiptRegistry:
             locator_kind=normalized.locator_kind, usage=normalized.usage,
             runtime_owner=normalized.runtime_owner, chunk_id=normalized.chunk_id,
             page_no=normalized.page_no, excerpt=normalized.excerpt,
+            exact_evidence_scope=normalized.exact_evidence_scope,
+            evidence_text_hash=normalized.evidence_text_hash,
             origin_run_id=normalized.origin_run_id,
         )
         self._receipts[source_ref] = receipt
@@ -692,7 +721,8 @@ class HostReceiptRegistry:
         return tuple(dict(entry) for entry in self._accesses)
 
     def get(self, source_ref: Any) -> SourceReceipt | None:
-        return self._receipts.get(_text(source_ref, max_chars=120))
+        ref = _text(source_ref, max_chars=120)
+        return self._receipts.get(ref) or self._aliases.get(ref)
 
     def is_foreign_ref(self, source_ref: Any) -> bool:
         """True when the ref is well-formed but minted by a *different* registry."""
@@ -734,6 +764,30 @@ class HostReceiptRegistry:
             candidates = [receipt for receipt in candidates if receipt.page_no == page]
             if not candidates:
                 return None, REJECT_PAGE_NOT_SERVED
+            if len(candidates) > 1:
+                page_scope = {
+                    (
+                        receipt.document_id,
+                        receipt.document_name,
+                        receipt.exact_evidence_scope,
+                        receipt.usage,
+                        receipt.runtime_owner,
+                        receipt.origin_run_id,
+                    )
+                    for receipt in candidates
+                }
+                if len(page_scope) == 1:
+                    representative = candidates[0]
+                    return self.mint(
+                        document_id=representative.document_id,
+                        document_name=representative.document_name,
+                        usage=representative.usage,
+                        runtime_owner=representative.runtime_owner,
+                        locator_kind=LOCATOR_KIND_PAGE,
+                        page_no=page,
+                        exact_evidence_scope=representative.exact_evidence_scope,
+                        origin_run_id=representative.origin_run_id,
+                    ), ""
         if len(candidates) > 1:
             return None, REJECT_AMBIGUOUS_DOCUMENT_NAME
         (receipt,) = candidates

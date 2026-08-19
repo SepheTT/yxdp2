@@ -2187,15 +2187,22 @@ def _build_default_agent_kb_receipt_minter(
         document_id = str(hit.get("doc_id") or "").strip()
         document_name = str(hit.get("doc_title") or "").strip()
         chunk_id = str(hit.get("source_chunk_id") or hit.get("chunk_id") or "").strip()
-        parse_run_id = str(hit.get("parse_run_id") or hit.get("run_id") or "").strip()
-        projection_id = str(hit.get("projection_id") or "").strip()
         exact_evidence_scope = hit.get("exact_evidence_scope")
+        has_exact_evidence_scope = isinstance(exact_evidence_scope, dict)
+        parse_run_id = (
+            "" if has_exact_evidence_scope
+            else str(hit.get("parse_run_id") or hit.get("run_id") or "").strip()
+        )
+        projection_id = (
+            "" if has_exact_evidence_scope
+            else str(hit.get("projection_id") or "").strip()
+        )
         if (
             not document_id
             or not document_name
             or not chunk_id
             or (
-                not isinstance(exact_evidence_scope, dict)
+                not has_exact_evidence_scope
                 and (not parse_run_id or not projection_id)
             )
         ):
@@ -2212,9 +2219,7 @@ def _build_default_agent_kb_receipt_minter(
                 parse_run_id=parse_run_id,
                 projection_id=projection_id,
                 exact_evidence_scope=(
-                    exact_evidence_scope
-                    if isinstance(exact_evidence_scope, dict)
-                    else None
+                    exact_evidence_scope if has_exact_evidence_scope else None
                 ),
                 excerpt=hit.get("text") or hit.get("chunk_text"),
                 evidence_text_hash=(
@@ -2252,15 +2257,22 @@ def _build_generic_kb_receipt_minter(
         document_id = str(hit.get("doc_id") or "").strip()
         document_name = str(hit.get("doc_title") or "").strip()
         chunk_id = str(hit.get("source_chunk_id") or hit.get("chunk_id") or "").strip()
-        parse_run_id = str(hit.get("parse_run_id") or hit.get("run_id") or "").strip()
-        projection_id = str(hit.get("projection_id") or "").strip()
         exact_evidence_scope = hit.get("exact_evidence_scope")
+        has_exact_evidence_scope = isinstance(exact_evidence_scope, dict)
+        parse_run_id = (
+            "" if has_exact_evidence_scope
+            else str(hit.get("parse_run_id") or hit.get("run_id") or "").strip()
+        )
+        projection_id = (
+            "" if has_exact_evidence_scope
+            else str(hit.get("projection_id") or "").strip()
+        )
         if (
             not document_id
             or not document_name
             or not chunk_id
             or (
-                not isinstance(exact_evidence_scope, dict)
+                not has_exact_evidence_scope
                 and (not parse_run_id or not projection_id)
             )
         ):
@@ -2277,9 +2289,7 @@ def _build_generic_kb_receipt_minter(
                 parse_run_id=parse_run_id,
                 projection_id=projection_id,
                 exact_evidence_scope=(
-                    exact_evidence_scope
-                    if isinstance(exact_evidence_scope, dict)
-                    else None
+                    exact_evidence_scope if has_exact_evidence_scope else None
                 ),
                 excerpt=hit.get("text") or hit.get("chunk_text"),
                 evidence_text_hash=(

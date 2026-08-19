@@ -358,6 +358,24 @@ class VisibleCitationTests(unittest.TestCase):
         self.assertEqual(payload["status"], STATUS_NOT_USED)
         self.assertEqual(validation.rejected[0]["reason"], REJECT_AMBIGUOUS_DOCUMENT_NAME)
 
+    def test_exact_page_citation_collapses_same_document_passages_to_page_receipt(self) -> None:
+        registry = _registry()
+        first = _mint_kb(registry, chunk_id="chunk-a", page_no=12)
+        _mint_kb(registry, chunk_id="chunk-b", page_no=12)
+
+        claims, _ = parse_visible_citations([
+            {"document_name": first.document_name, "page_no": 12},
+        ])
+        validation = validate_citation_claims(registry, claims)
+        payload = project_knowledge_grounding(registry, validation)
+
+        self.assertEqual(len(validation.accepted), 1)
+        self.assertEqual(validation.accepted[0].locator_kind, LOCATOR_KIND_PAGE)
+        self.assertIsNone(validation.accepted[0].chunk_id)
+        self.assertIsNone(validation.accepted[0].excerpt)
+        self.assertEqual(payload["status"], STATUS_USED)
+        self.assertEqual(payload["sources"][0]["page_no"], 12)
+
     def test_ambiguous_title_stays_resolvable_by_the_opaque_ref(self) -> None:
         registry = _registry()
         shared_title = "《抗菌药物临床应用指导原则》"
@@ -583,8 +601,68 @@ class RegistryGuardTests(unittest.TestCase):
                 )
                 public = project_model_citations(registry, [receipt.source_ref])["sources"][0]
                 self.assertEqual(public["retrieval_tier"], expected[0])
+                restored_registry = _registry(request_id=f"restored-{index}")
+                restored = restored_registry.restore_public(public)
+                self.assertEqual(restored.to_public(), public)
                 self.assertEqual(public["lifecycle_identity"], expected[3])
                 self.assertEqual(public["lifecycle_hash"], expected[4])
+
+    def test_restore_public_round_trips_legacy_receipt_and_rejects_tampered_seal(self) -> None:
+        registry = _registry(request_id="legacy-source")
+        source = _mint_kb(registry).to_public()
+        restored = _registry(request_id="legacy-restored").restore_public(source)
+        self.assertEqual(restored.to_public(), source)
+
+        tampered = {**source, "document_name": "篡改后的标题"}
+        with self.assertRaisesRegex(ValueError, "host_receipt_restore_seal_invalid"):
+            _registry(request_id="tampered-restored").restore_public(tampered)
+
+    def test_restore_public_deduplicates_equivalent_cross_request_aliases(self) -> None:
+        first = _registry(request_id="search-1", registry_token="searchone")
+        second = _registry(request_id="search-2", registry_token="searchtwo")
+        first_public = _mint_kb(first).to_public()
+        second_public = _mint_kb(second).to_public()
+        self.assertNotEqual(first_public["source_ref"], second_public["source_ref"])
+
+        restored = _registry(request_id="finalizer")
+        canonical = restored.restore_public(first_public)
+        alias = restored.restore_public(second_public)
+        self.assertIs(alias, canonical)
+        self.assertEqual(len(restored.receipts), 1)
+        self.assertIs(restored.get(first_public["source_ref"]), canonical)
+        self.assertIs(restored.get(second_public["source_ref"]), canonical)
+        visible, reason = restored.find_by_document_name(canonical.document_name, canonical.page_no)
+        self.assertIs(visible, canonical)
+        self.assertEqual(reason, "")
+
+        conflicting = _registry(request_id="search-3", registry_token="searchthree").mint(
+            document_id=canonical.document_id,
+            document_name=canonical.document_name,
+            usage=canonical.usage,
+            runtime_owner=canonical.runtime_owner,
+            chunk_id=canonical.chunk_id,
+            page_no=canonical.page_no,
+            parse_run_id=canonical.parse_run_id,
+            projection_id=canonical.projection_id,
+            excerpt="different host-served excerpt",
+        ).to_public()
+        with self.assertRaisesRegex(ValueError, "host_receipt_restore_identity_conflict"):
+            restored.restore_public(conflicting)
+
+        same_ref_conflict = _registry(
+            request_id="search-4", registry_token="searchone",
+        ).mint(
+            document_id=canonical.document_id,
+            document_name=canonical.document_name,
+            usage=canonical.usage,
+            runtime_owner=canonical.runtime_owner,
+            chunk_id=canonical.chunk_id,
+            page_no=canonical.page_no,
+            excerpt="different content behind the same opaque ref",
+        ).to_public()
+        self.assertEqual(same_ref_conflict["source_ref"], first_public["source_ref"])
+        with self.assertRaisesRegex(ValueError, "host_receipt_restore_identity_conflict"):
+            restored.restore_public(same_ref_conflict)
 
     def test_typed_scope_missing_mixed_or_tampered_identity_fails_closed(self) -> None:
         registry = _registry()

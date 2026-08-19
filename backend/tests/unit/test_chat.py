@@ -376,6 +376,56 @@ class TestChatMessageAdapter(unittest.TestCase):
         self.assertEqual(inv["state"], "result")
         self.assertEqual(inv["result"], '{"output":"BMI=22.9"}')
 
+    def test_pi_terminal_history_rebuilds_result_tool_before_canonical_text(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        safe_result = (
+            '{"run_id":"agent-run-1","status":"success",'
+            '"final_message_ref":"entry:final",'
+            '"finalization_receipt_id":"assistant-finalization-1",'
+            '"completion_receipt_id":"completion-1","error_code":null}'
+        )
+        canonical_text = "## 完整回答\n\n| 项目 | 结论 |\n|---|---|\n| A | B |"
+        core = [
+            {
+                "message_id": "call-row",
+                "role": "assistant",
+                "message_type": "tool_call",
+                "content": "",
+                "tool_call_id": "default-agent:client-1",
+                "tool_name": "default_agent",
+                "tool_args_json": '{"mode":"default_agent_chat"}',
+                "created_at": "t1",
+            },
+            {
+                "message_id": "final-row",
+                "role": "assistant",
+                "message_type": "text",
+                "content": canonical_text,
+                "created_at": "t2",
+            },
+            {
+                "message_id": "terminal-row",
+                "role": "assistant",
+                "message_type": "tool_result",
+                "content": safe_result,
+                "tool_result_json": safe_result,
+                "tool_call_id": "default-agent:client-1",
+                "tool_name": "default_agent",
+                "created_at": "t3",
+            },
+        ]
+
+        ui = core_to_ui_messages(core)
+
+        self.assertEqual(len(ui), 1)
+        self.assertEqual(ui[0]["content"], canonical_text)
+        self.assertEqual([part["type"] for part in ui[0]["parts"]], ["tool-invocation", "text"])
+        invocation = ui[0]["parts"][0]["toolInvocation"]
+        self.assertEqual(invocation["state"], "result")
+        self.assertEqual(invocation["result"], safe_result)
+        self.assertEqual(ui[0]["parts"][1]["text"], canonical_text)
+
     def test_assistant_text_strips_internal_tool_markup(self):
         from app.services.chat_message_adapter import core_to_ui_messages
 

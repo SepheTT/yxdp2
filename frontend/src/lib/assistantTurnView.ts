@@ -256,6 +256,8 @@ type ToolAnalysis = {
   toolCallId: string;
   toolName: string;
   isDefaultAgentChatInline: boolean;
+  isDefaultAgentCompactTerminal: boolean;
+  isDefaultAgentCompactEnvelope: boolean;
   parsed: RunSkillResultPayload | null;
   panelData: ArtifactPanelData | null;
   panels: ArtifactPanelData[];
@@ -629,6 +631,33 @@ function isLegacyDefaultAgentChatInline(
   return buildRunSkillPanelData(parsed, toolCallId) === null;
 }
 
+function isDefaultAgentCompactEnvelope(
+  toolName: string,
+  parsed: RunSkillResultPayload | null,
+): boolean {
+  if (toolName !== "default_agent" || !parsed) return false;
+  const payload = asRecord(parsed);
+  if (cleanString(payload.output) || cleanString(payload.answer_surface)) return false;
+  return ["final_message_ref", "finalization_receipt_id", "completion_receipt_id"]
+    .some((key) => Object.prototype.hasOwnProperty.call(payload, key));
+}
+
+function isSuccessfulDefaultAgentCompactTerminal(
+  block: ChatToolBlock,
+  toolName: string,
+  parsed: RunSkillResultPayload | null,
+): boolean {
+  if (!isDefaultAgentCompactEnvelope(toolName, parsed)) return false;
+  const payload = asRecord(parsed);
+  return cleanString(block.invocation.state).toLowerCase() === "result"
+    && Boolean(cleanString(payload.run_id))
+    && cleanString(payload.status).toLowerCase() === "success"
+    && payload.error_code === null
+    && Boolean(cleanString(payload.final_message_ref))
+    && Boolean(cleanString(payload.finalization_receipt_id))
+    && Boolean(cleanString(payload.completion_receipt_id));
+}
+
 function panelFromMeta(meta: ArtifactMeta, toolCallId: string): ArtifactPanelData | null {
   return buildArtifactMetaPanelData(meta, toolCallId);
 }
@@ -962,6 +991,12 @@ function analyzeTool(
       cleanString(parsed?.answer_surface).toLowerCase() === "chat_inline"
       || isLegacyDefaultAgentChatInline(parsed, toolCallId)
     );
+  const isDefaultAgentCompactEnvelopeValue = isDefaultAgentCompactEnvelope(toolName, parsed);
+  const isDefaultAgentCompactTerminal = isSuccessfulDefaultAgentCompactTerminal(
+    block,
+    toolName,
+    parsed,
+  );
   const panels: ArtifactPanelData[] = [];
 
   addPanelUnique(panels, !isDefaultAgentChatInline && preview ? panelForPreview(preview) : null);
@@ -1057,6 +1092,8 @@ function analyzeTool(
     toolCallId,
     toolName,
     isDefaultAgentChatInline,
+    isDefaultAgentCompactTerminal,
+    isDefaultAgentCompactEnvelope: isDefaultAgentCompactEnvelopeValue,
     parsed,
     panelData,
     panels,
@@ -1072,6 +1109,43 @@ function analyzeTool(
     statusHints,
     sessionFileArtifactIds,
     sessionFilesAutoOpen: parsed?.session_files_auto_open !== false && sessionFileArtifactIds.length > 0,
+  };
+}
+
+function compactTerminalBody(
+  blocks: ChatMessageBlock[],
+  tools: ToolAnalysis[],
+): TurnBody | null {
+  const compactTools = tools.filter((tool) => tool.isDefaultAgentCompactTerminal);
+  if (compactTools.length !== 1) return null;
+  const tool = compactTools[0];
+  if (
+    tools.length !== 1
+    || blocks.some((block) => block.type === "artifact")
+    || tool.panels.length > 0
+    || tool.artifacts.length > 0
+    || tool.canAutoOpenPanel !== null
+  ) return null;
+  const toolIndex = blocks.findIndex((block) => block.id === tool.block.id);
+  if (toolIndex < 0) return null;
+
+  const allText = blocks.filter(
+    (block): block is ChatTextBlock => block.type === "text" && Boolean(cleanString(block.text)),
+  );
+  if (allText.length !== 1) return null;
+
+  const following: ChatTextBlock[] = [];
+  for (const block of blocks.slice(toolIndex + 1)) {
+    if (block.type === "tool" || block.type === "artifact") break;
+    if (block.type === "text" && cleanString(block.text)) following.push(block);
+  }
+  if (following.length !== 1 || following[0].id !== allText[0].id) return null;
+
+  return {
+    key: `${tool.toolCallId}:compact-terminal:${following[0].id}`,
+    type: "markdown",
+    content: following[0].text,
+    charCount: following[0].text.length,
   };
 }
 
@@ -1417,16 +1491,25 @@ export function deriveAssistantTurnView(input: DeriveAssistantTurnViewInput): As
     ...consumedTools.flatMap((tool) => tool.details),
     ...diagnosticToolDetails,
   ]);
-  const bodies = consumedTools.map(bodyFromTool).filter((body): body is TurnBody => Boolean(body));
+  const resultUnits = Array.from(resultUnitMap.values());
+  const compactBody = resultUnits.length === 0
+    ? compactTerminalBody(input.blocks, consumedTools)
+    : null;
+  const bodies = [
+    ...consumedTools.map(bodyFromTool).filter((body): body is TurnBody => Boolean(body)),
+    ...(compactBody ? [compactBody] : []),
+  ];
   const hasDefaultAgentChatInlineBody = consumedTools.some((tool) => (
     tool.isDefaultAgentChatInline
     && bodies.some((body) => body.key === `${tool.toolCallId}:formatted-output`)
   ));
-  const resultUnits = Array.from(resultUnitMap.values());
   // chat_inline already renders the model output as the canonical turn body.
   // Its adjacent assistant text is the streaming/persistence copy, not a second
   // user-facing summary.
-  const summaryFromText = hasDefaultAgentChatInlineBody
+  const hasCompactTerminalEnvelope = consumedTools.some((tool) => (
+    tool.isDefaultAgentCompactEnvelope || tool.isDefaultAgentCompactTerminal
+  ));
+  const summaryFromText = hasDefaultAgentChatInlineBody || compactBody || hasCompactTerminalEnvelope
     ? ""
     : textSummaryFromBlocks(assistantText, { allowStructured: !resultUnits.length && bodies.length === 0 });
   const outputSummary = summarizeText(consumedTools.map((tool) => tool.formattedOutput).filter(Boolean).join("\n\n"));
