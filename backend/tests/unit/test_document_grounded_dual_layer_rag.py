@@ -101,6 +101,59 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             all("reranker" not in item["retrieval_scores"] for item in candidates)
         )
 
+    def test_retrieval_forwards_deadline_and_semantic_mode_to_gateway(self) -> None:
+        calls: list[dict] = []
+
+        def strict_search(
+            _conn,
+            *,
+            query,
+            authorization_context,
+            requested_scope,
+            candidate_budget,
+            context_token_budget,
+            deadline_monotonic,
+            query_vector,
+            query_embedding_status,
+            semantic_enabled,
+        ):
+            calls.append({
+                "query": query,
+                "authorization_context": authorization_context,
+                "requested_scope": requested_scope,
+                "candidate_budget": candidate_budget,
+                "context_token_budget": context_token_budget,
+                "deadline_monotonic": deadline_monotonic,
+                "query_vector": query_vector,
+                "query_embedding_status": query_embedding_status,
+                "semantic_enabled": semantic_enabled,
+            })
+            return _bundle([])
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.search_documents",
+            side_effect=strict_search,
+        ):
+            retrieve_dual_layer_candidates(
+                object(),
+                query="首轮",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                authorization_context=AUTH,
+            )
+            retrieve_dual_layer_candidates(
+                object(),
+                query="救援",
+                scope={"ordinary_kb_doc_ids": ["doc-1"]},
+                authorization_context=AUTH,
+                deadline_monotonic=123.0,
+                semantic_enabled=False,
+            )
+
+        self.assertIsNone(calls[0]["deadline_monotonic"])
+        self.assertTrue(calls[0]["semantic_enabled"])
+        self.assertEqual(calls[1]["deadline_monotonic"], 123.0)
+        self.assertFalse(calls[1]["semantic_enabled"])
+
     @patch("app.services.document_dual_layer_rag_service.resolve_task_model", return_value="qwen3.6-27b")
     @patch("app.services.document_dual_layer_rag_service.get_llm_client")
     def test_json_retry_transport_does_not_send_internal_marker(
@@ -299,15 +352,23 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             }
         ]
         result, _ = assess_answerability(
-            question="问题",
+            question="答案材料是什么？",
             candidates=candidates,
             call_fn=lambda _context: (
                 {
-                    "answerability": "direct",
-                    "answer_text": "自然回答",
-                    "selected_candidate_ids": ["unknown", "candidate-1"],
-                    "missing_information": "",
+                    "question_targets": ["答案材料"],
+                    "retrieval_focus_terms": [],
+                    "disposition_hint": "none",
                     "clarifying_question": "",
+                    "resolved_claims": [{
+                        "text": "自然回答",
+                        "target_text": "答案材料",
+                        "supports": [
+                            {"candidate_id": "unknown", "exact_quote": "答案材料", "evidence_subject": "答案材料", "target_relation": "same_target"},
+                            {"candidate_id": "candidate-1", "exact_quote": "答案材料", "evidence_subject": "答案材料", "target_relation": "same_target"},
+                        ],
+                    }],
+                    "unresolved_claims": [],
                 },
                 {"llm_mode": "remote"},
             ),
@@ -323,11 +384,16 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             captured.update(context)
             return (
                 {
-                    "answerability": "direct",
-                    "answer_text": "新地址。",
-                    "selected_candidate_ids": ["candidate-1"],
-                    "missing_information": "",
+                    "question_targets": ["新机房"],
+                    "retrieval_focus_terms": [],
+                    "disposition_hint": "none",
                     "clarifying_question": "",
+                    "resolved_claims": [{
+                        "text": "新地址。",
+                        "target_text": "新机房",
+                        "supports": [{"candidate_id": "candidate-1", "exact_quote": "新机房：新地址。", "evidence_subject": "新机房", "target_relation": "same_target"}],
+                    }],
+                    "unresolved_claims": [],
                 },
                 {"llm_mode": "remote"},
             )
@@ -338,7 +404,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 {
                     "candidate_id": "candidate-1",
                     "evidence_tier": "source_document",
-                    "text": "新地址。",
+                    "text": "新机房：新地址。",
                     "parent_context": {
                         "text": "老机房：旧地址。新机房：新地址。",
                         "context_is_evidence": False,
@@ -353,6 +419,11 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             captured["candidates"][0]["parent_context"]["text"],
             "老机房：旧地址。新机房：新地址。",
         )
+        self.assertEqual(
+            set(captured),
+            {"source_kind", "source_id", "question", "candidates"},
+        )
+        self.assertNotIn("模型通用知识", str(captured))
 
     def test_generation_failure_is_not_rewritten_as_document_miss(self) -> None:
         calls = 0
@@ -384,21 +455,30 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
             if len(contexts) == 1:
                 return (
                     {
-                        "answerability": "none",
-                        "answer_text": "",
-                        "selected_candidate_ids": [],
-                        "missing_information": "",
+                        "question_targets": ["444"],
+                        "retrieval_focus_terms": [],
+                        "disposition_hint": "none",
                         "clarifying_question": "",
+                        "resolved_claims": [],
+                        "unresolved_claims": [],
                     },
                     {"llm_mode": "remote_fallback", "validation_error": "invalid json"},
                 )
             return (
                 {
-                    "answerability": "direct",
-                    "answer_text": "降载后生成成功。",
-                    "selected_candidate_ids": ["candidate-4", "candidate-5"],
-                    "missing_information": "",
+                    "question_targets": ["444"],
+                    "retrieval_focus_terms": [],
+                    "disposition_hint": "none",
                     "clarifying_question": "",
+                    "resolved_claims": [{
+                        "text": "降载后生成成功。",
+                        "target_text": "444",
+                        "supports": [
+                            {"candidate_id": "candidate-4", "exact_quote": "444", "evidence_subject": "444", "target_relation": "same_target"},
+                            {"candidate_id": "candidate-5", "exact_quote": "444", "evidence_subject": "444", "target_relation": "same_target"},
+                        ],
+                    }],
+                    "unresolved_claims": [],
                 },
                 {"llm_mode": "remote"},
             )
@@ -424,7 +504,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         ]
 
         result, meta = assess_answerability(
-            question="问题",
+            question="444 是什么？",
             candidates=candidates,
             call_fn=generate,
         )
@@ -470,11 +550,16 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 scope={},
                 answerability_call=lambda _context: (
                     {
-                        "answerability": "direct",
-                        "answer_text": "办理时限为五个工作日。",
-                        "selected_candidate_ids": ["candidate-1"],
-                        "missing_information": "",
+                        "question_targets": ["办理时限"],
+                        "retrieval_focus_terms": [],
+                        "disposition_hint": "none",
                         "clarifying_question": "",
+                        "resolved_claims": [{
+                            "text": "办理时限为五个工作日。",
+                            "target_text": "办理时限",
+                            "supports": [{"candidate_id": "candidate-1", "exact_quote": "办理时限为五个工作日", "evidence_subject": "办理时限", "target_relation": "same_target"}],
+                        }],
+                        "unresolved_claims": [],
                     },
                     {"llm_mode": "remote"},
                 ),
@@ -484,6 +569,153 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(result["answer_status"], "answered")
         self.assertEqual(result["evidence_tier"], "source_document")
         self.assertEqual(result["answer_text"], "办理时限为五个工作日。")
+
+    def test_compound_connector_cannot_be_mislabeled_as_same_target(self) -> None:
+        result, _ = assess_answerability(
+            question="头孢他啶如何给药？",
+            candidates=[{
+                "candidate_id": "compound",
+                "evidence_tier": "source_document",
+                "text": "头孢他啶-阿维巴坦推荐剂量为 2.5 g。",
+            }],
+            call_fn=lambda _context: ({
+                "question_targets": ["头孢他啶"],
+                "retrieval_focus_terms": ["头孢他啶"],
+                "disposition_hint": "none",
+                "clarifying_question": "",
+                "resolved_claims": [{
+                    "text": "推荐剂量为 2.5 g。",
+                    "target_text": "头孢他啶",
+                    "supports": [{
+                        "candidate_id": "compound",
+                        "exact_quote": "头孢他啶-阿维巴坦推荐剂量为 2.5 g。",
+                        "evidence_subject": "头孢他啶",
+                        "target_relation": "same_target",
+                    }],
+                }],
+                "unresolved_claims": [],
+            }, {"llm_mode": "remote"}),
+        )
+
+        self.assertEqual(result["answerability"], "none")
+        self.assertEqual(result["selected_candidate_ids"], [])
+        self.assertEqual(result["object_relation_counts"]["related_other"], 1)
+
+    def test_model_relation_blocks_non_connector_cross_domain_mismatches(self) -> None:
+        cases = [
+            ("Model 3 的续航？", "Model 3", "Model 3 Performance 续航为 623 km。", "Model 3 Performance"),
+            ("PM2.5 的限值？", "PM2.5", "PM10 的日均限值为 150。", "PM10"),
+        ]
+        for question, target, quote, subject in cases:
+            with self.subTest(question=question):
+                result, _ = assess_answerability(
+                    question=question,
+                    candidates=[{"candidate_id": "other", "evidence_tier": "source_document", "text": quote}],
+                    call_fn=lambda _context, target=target, quote=quote, subject=subject: ({
+                        "question_targets": [target],
+                        "retrieval_focus_terms": [target],
+                        "disposition_hint": "none",
+                        "clarifying_question": "",
+                        "resolved_claims": [{
+                            "text": quote,
+                            "target_text": target,
+                            "supports": [{
+                                "candidate_id": "other",
+                                "exact_quote": quote,
+                                "evidence_subject": subject,
+                                "target_relation": "related_other",
+                            }],
+                        }],
+                        "unresolved_claims": [],
+                    }, {"llm_mode": "remote"}),
+                )
+                self.assertEqual(result["answerability"], "none")
+
+    def test_same_target_modifier_stays_in_quote_without_changing_subject(self) -> None:
+        result, _ = assess_answerability(
+            question="Model 3 的保修期？",
+            candidates=[{
+                "candidate_id": "modifier",
+                "evidence_tier": "source_document",
+                "text": "全新款 Model 3 的整车保修期为 4 年。",
+            }],
+            call_fn=lambda _context: ({
+                "question_targets": ["Model 3"],
+                "retrieval_focus_terms": [],
+                "disposition_hint": "none",
+                "clarifying_question": "",
+                "resolved_claims": [{
+                    "text": "整车保修期为 4 年。",
+                    "target_text": "Model 3",
+                    "supports": [{
+                        "candidate_id": "modifier",
+                        "exact_quote": "全新款 Model 3 的整车保修期为 4 年。",
+                        "evidence_subject": "Model 3",
+                        "target_relation": "same_target",
+                    }],
+                }],
+                "unresolved_claims": [],
+            }, {"llm_mode": "remote"}),
+        )
+
+        self.assertEqual(result["answerability"], "direct")
+        self.assertEqual(result["selected_candidate_ids"], ["modifier"])
+
+    def test_one_lexical_rescue_can_replace_an_off_target_miss(self) -> None:
+        initial = {"candidate_id": "compound", "evidence_tier": "source_document", "text": "头孢他啶-阿维巴坦剂量。"}
+        rescued = {"candidate_id": "single", "evidence_tier": "source_document", "text": "头孢他啶在 CRRT 时推荐 2 g。"}
+        retrieval_calls: list[dict] = []
+
+        def retrieve(_conn, **kwargs):
+            retrieval_calls.append(kwargs)
+            return (
+                ([initial] if len(retrieval_calls) == 1 else [rescued]),
+                {"retrieval_mode": "lexical_only", "reranker_applied": False},
+            )
+
+        def answer(context):
+            candidate_id = context["candidates"][0]["candidate_id"]
+            common = {
+                "question_targets": ["头孢他啶"],
+                "retrieval_focus_terms": ["头孢他啶", "CRRT", "剂量"],
+                "disposition_hint": "none",
+                "clarifying_question": "",
+                "unresolved_claims": [],
+            }
+            if candidate_id == "compound":
+                return ({**common, "resolved_claims": []}, {"llm_mode": "remote"})
+            return ({
+                **common,
+                "resolved_claims": [{
+                    "text": "CRRT 时推荐 2 g。",
+                    "target_text": "头孢他啶",
+                    "supports": [{
+                        "candidate_id": "single",
+                        "exact_quote": "头孢他啶在 CRRT 时推荐 2 g。",
+                        "evidence_subject": "头孢他啶",
+                        "target_relation": "same_target",
+                    }],
+                }],
+            }, {"llm_mode": "remote"})
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            side_effect=retrieve,
+        ):
+            result = run_dual_layer_rag(
+                object(),
+                question="CRRT 时头孢他啶剂量？",
+                scope={},
+                answerability_call=answer,
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual(result["answer_status"], "answered")
+        self.assertEqual(result["selected_candidates"][0]["candidate_id"], "single")
+        self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 2)
+        self.assertTrue(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertFalse(retrieval_calls[1]["semantic_enabled"])
+        self.assertIsNotNone(retrieval_calls[1]["deadline_monotonic"])
 
 
 if __name__ == "__main__":

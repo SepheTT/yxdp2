@@ -76,6 +76,7 @@ const TASK_LABELS: Record<string, string> = {
   compile_skill: "能力编译",
   document_distillation_extract: "文档整理与提取",
   document_rag_answerability: "文档问答生成",
+  document_model_general_answer: "文档模型知识补充",
   extract_segment_facts: "分段信息提取",
   general_capability_authoring_v1: "能力制作",
   extract_patient_facts: "提取患者信息",

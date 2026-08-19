@@ -7982,6 +7982,7 @@ export type ChatSessionDetail = ChatSession & {
 export type SendChatMessageBody = {
   content: string;
   client_message_id?: string;
+  document_answer_mode?: "document_only" | "model_general";
   requested_skill_id?: string;
   /**
    * Exact published version the 「在对话中使用」 handoff opened with. Only honoured

@@ -288,6 +288,74 @@ class TestPiAndSpecializedIngress(unittest.TestCase):
         finally:
             self._stop(patchers)
 
+    def test_document_answer_mode_reaches_handler_with_accepted_message_id(self):
+        import asyncio
+
+        from app.api.v1.chat import api_send_message
+        from app.schemas.auth import CurrentUser
+        from app.schemas.chat import SendMessageRequest
+
+        context = {
+            "context_type": "document_source_qa",
+            "source_document_id": "doc-1",
+            "parse_run_id": "parse-1",
+        }
+        patchers, mocks = self._patch_common({
+            "session_id": "s1",
+            "runtime_kind": "legacy",
+            "session_type": "chat",
+            "document_context_json": json.dumps(context),
+            "message_count": 2,
+            "status": "active",
+        })
+        captured: list[dict] = []
+        patchers.update({
+            "prepare": patch(
+                "app.api.v1.chat._prepare_document_context_for_stream",
+                return_value=context,
+            ),
+            "accept": patch(
+                "app.api.v1.chat._accept_specialized_user_message",
+                return_value={"message_id": "user-message-1"},
+            ),
+            "handler": patch("app.api.v1.chat._handle_document_grounded_turn"),
+        })
+        for name in ("prepare", "accept", "handler"):
+            mocks[name] = patchers[name].start()
+
+        def handler(**kwargs):
+            captured.append(kwargs)
+
+            async def stream():
+                yield "data: document\n\n"
+
+            return stream()
+
+        mocks["handler"].side_effect = handler
+        user = CurrentUser("u1", "member", "U1", "debug")
+
+        async def run(mode: str):
+            response = await api_send_message(
+                "s1",
+                SendMessageRequest(
+                    content="同一个问题",
+                    client_message_id=f"client-{mode}",
+                    document_answer_mode=mode,
+                ),
+                _dummy_request(),
+                user,
+            )
+            return [chunk async for chunk in response.body_iterator]
+
+        try:
+            self.assertEqual(asyncio.run(run("model_general")), ["data: document\n\n"])
+            self.assertEqual(captured[-1]["document_answer_mode"], "model_general")
+            self.assertEqual(captured[-1]["source_user_message_id"], "user-message-1")
+            self.assertEqual(asyncio.run(run("document_only")), ["data: document\n\n"])
+            self.assertEqual(captured[-1]["document_answer_mode"], "document_only")
+        finally:
+            self._stop(patchers)
+
 
 if __name__ == "__main__":
     unittest.main()

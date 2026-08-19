@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from app.services.document_grounded_chat_service import (
     build_document_grounded_answer,
+    build_document_model_general_answer,
     build_multi_document_grounded_answer,
     create_remediation_case,
     load_document_answer_source,
@@ -2290,6 +2291,56 @@ class RetrievalChunkColumnContractTests(unittest.TestCase):
         self.assertEqual(detail["source_kind"], "raw_locator")
         self.assertEqual(detail["source_text"], self.CHUNK_TEXT)
         self.assertTrue(detail["complete_block_available"])
+
+
+class DocumentModelGeneralAnswerTests(unittest.TestCase):
+    def test_document_answer_context_does_not_read_prior_model_general_messages(self) -> None:
+        for builder in (
+            build_document_grounded_answer,
+            build_multi_document_grounded_answer,
+        ):
+            source = inspect.getsource(builder)
+            self.assertNotIn("get_session_messages", source)
+            self.assertNotIn("build_core_messages_for_llm", source)
+            self.assertIn("question=question", source)
+
+    def test_model_general_mode_is_rejected_outside_document_ingress(self) -> None:
+        for owner in ("pi_ordinary", "pinned", "legacy_ordinary"):
+            with self.subTest(owner=owner), self.assertRaises(Exception) as captured:
+                chat_api._validate_document_answer_mode(owner, "model_general")
+            self.assertEqual(captured.exception.status_code, 422)
+        chat_api._validate_document_answer_mode("document", "model_general")
+        chat_api._validate_document_answer_mode("document_set", "model_general")
+
+    def test_model_general_answer_is_uncited_and_persistently_labelled(self) -> None:
+        client = SimpleNamespace(call_structured=lambda **_kwargs: (
+            {"answer_text": "这是模型通用知识回答。", "uncertainty_note": "需结合具体条件。"},
+            {
+                "model_name": "qwen3.6-27b",
+                "model_id": "model-1",
+                "prompt_hash": "sha256:test",
+                "llm_mode": "remote",
+            },
+        ))
+        with patch(
+            "app.services.document_grounded_chat_service.get_llm_client",
+            return_value=client,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_task_model",
+            return_value="qwen3.6-27b",
+        ):
+            answer = build_document_model_general_answer(
+                "问题",
+                actor_user_id="user-1",
+                source_user_message_id="message-user-1",
+            )
+
+        self.assertEqual(answer["answer_status"], "model_general_answer")
+        self.assertEqual(answer["answer_origin"], "model_general_knowledge")
+        self.assertEqual(answer["knowledge_citations"], [])
+        self.assertEqual(answer["raw_block_matches"], [])
+        self.assertIn("未经当前文献验证", answer["answer_markdown"])
+        self.assertEqual(answer["audit"]["source_user_message_id"], "message-user-1")
 
 
 if __name__ == "__main__":

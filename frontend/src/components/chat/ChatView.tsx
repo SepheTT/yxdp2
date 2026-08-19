@@ -201,6 +201,13 @@ export function requestedSkillIdForCurrentRequest(requestBody: unknown): string 
   return value.trim() || null;
 }
 
+export function documentAnswerModeForCurrentRequest(requestBody: unknown): "model_general" | null {
+  if (!requestBody || typeof requestBody !== "object") return null;
+  return (requestBody as Record<string, unknown>).document_answer_mode === "model_general"
+    ? "model_general"
+    : null;
+}
+
 export interface ChatViewHandle {
   openArtifact: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   closeArtifact: () => void;
@@ -476,6 +483,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       if (requestedSkillId) {
         body.requested_skill_id = requestedSkillId;
       }
+      const requestedDocumentMode = documentAnswerModeForCurrentRequest(requestBody);
+      if (requestedDocumentMode) {
+        body.document_answer_mode = requestedDocumentMode;
+      }
       return body;
     },
     onFinish: (_message, options) => {
@@ -547,6 +558,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   statusRef.current = status;
   const capabilitySelectionSubmittingRef = useRef(false);
   const [capabilitySelectionSubmitting, setCapabilitySelectionSubmitting] = useState(false);
+  const modelGeneralSubmittingRef = useRef(false);
+  const [modelGeneralSubmitting, setModelGeneralSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (status !== "ready") return;
+    modelGeneralSubmittingRef.current = false;
+    setModelGeneralSubmitting(false);
+  }, [status]);
 
   const selectCapability = useCallback((
     candidate: AgentActivitySelectionCandidate,
@@ -564,6 +583,27 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       },
     });
   }, [append, router, setInput]);
+
+  const requestModelGeneral = useCallback((question: string) => {
+    const normalized = question.trim();
+    if (
+      !normalized
+      || statusRef.current !== "ready"
+      || modelGeneralSubmittingRef.current
+    ) return;
+    modelGeneralSubmittingRef.current = true;
+    setModelGeneralSubmitting(true);
+    const id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `model-general-${Date.now()}`;
+    void append(
+      { id, role: "user", content: normalized },
+      { body: { document_answer_mode: "model_general" } },
+    ).catch(() => {
+      modelGeneralSubmittingRef.current = false;
+      setModelGeneralSubmitting(false);
+    });
+  }, [append]);
 
   useEffect(() => {
     liveArtifactPreviewsRef.current = liveArtifactPreviews;
@@ -1258,6 +1298,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     const knowledgeSourceOwner = boundKnowledgeGrounding
                       ? chatKnowledgeSourceOwner(sessionId, boundKnowledgeGrounding.messageId)
                       : null;
+                    const modelGeneralQuestion = message.role === "assistant"
+                      ? [...messages.slice(0, idx)].reverse().find((item) => item.role === "user")?.content || ""
+                      : "";
                     return (
                       <MessageBubble
                         key={message.id}
@@ -1287,6 +1330,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                         sessionId={sessionId}
                         onSelectCapability={selectCapability}
                         capabilitySelectionSubmitting={capabilitySelectionSubmitting}
+                        modelGeneralQuestion={modelGeneralQuestion}
+                        onRequestModelGeneral={requestModelGeneral}
+                        modelGeneralSubmitting={modelGeneralSubmitting || status === "submitted" || status === "streaming"}
                         knowledgeSourceOwner={knowledgeSourceOwner}
                       />
                     );
@@ -1663,6 +1709,9 @@ export const MessageBubble = React.memo(function MessageBubble({
   sessionId,
   onSelectCapability,
   capabilitySelectionSubmitting = false,
+  modelGeneralQuestion = "",
+  onRequestModelGeneral,
+  modelGeneralSubmitting = false,
 }: {
   message: Message;
   chatStatus?: string;
@@ -1691,6 +1740,9 @@ export const MessageBubble = React.memo(function MessageBubble({
   sessionId: string;
   onSelectCapability?: CapabilitySelectionHandler;
   capabilitySelectionSubmitting?: boolean;
+  modelGeneralQuestion?: string;
+  onRequestModelGeneral?: (question: string) => void;
+  modelGeneralSubmitting?: boolean;
 }) {
   const isUser = message.role === "user";
   const localCreatedAtRef = useRef<Date>(new Date());
@@ -1950,6 +2002,12 @@ export const MessageBubble = React.memo(function MessageBubble({
               feedbackEnabled={documentFeedbackEnabled && documentAnswerEnvelope.answer.contract_version !== "grounded_fact_set/v1"}
               allowFullSource={documentFeedbackEnabled || documentAnswerEnvelope.answer.contract_version === "grounded_fact_set/v1"}
               feedbackCaseHrefBase={documentFeedbackHrefBase}
+              onRequestModelGeneral={
+                modelGeneralQuestion && onRequestModelGeneral
+                  ? () => onRequestModelGeneral(modelGeneralQuestion)
+                  : undefined
+              }
+              modelGeneralSubmitting={modelGeneralSubmitting}
             />
             {fallbackHiddenPinnedRunDownloads.length > 0 ? (
               <GeneratedFileDownloadStrip entries={fallbackHiddenPinnedRunDownloads} />
@@ -1997,6 +2055,9 @@ export const MessageBubble = React.memo(function MessageBubble({
   if (prev.sessionId !== next.sessionId) return false;
   if (prev.onSelectCapability !== next.onSelectCapability) return false;
   if (prev.capabilitySelectionSubmitting !== next.capabilitySelectionSubmitting) return false;
+  if (prev.modelGeneralQuestion !== next.modelGeneralQuestion) return false;
+  if (prev.onRequestModelGeneral !== next.onRequestModelGeneral) return false;
+  if (prev.modelGeneralSubmitting !== next.modelGeneralSubmitting) return false;
   if (prev.documentAnswerEnvelope !== next.documentAnswerEnvelope) return false;
   if (prev.knowledgeGrounding !== next.knowledgeGrounding) return false;
   if (prev.artifactPanelOpen !== next.artifactPanelOpen) return false;

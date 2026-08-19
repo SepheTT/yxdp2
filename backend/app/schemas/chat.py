@@ -37,6 +37,7 @@ class UpdateSessionRequest(BaseModel):
 class SendMessageRequest(BaseModel):
     content: str
     client_message_id: Optional[str] = None
+    document_answer_mode: Literal["document_only", "model_general"] = "document_only"
     requested_skill_id: Optional[str] = None
     #: Exact published version the "在对话中使用" handoff opened with. It is only
     #: honoured together with ``requested_skill_id``; the host re-validates that

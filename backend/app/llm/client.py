@@ -268,7 +268,8 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "generate_report": 1200,
         "generate_artifact_from_blueprint": 4000,
         "skill_platform_product_intent_resolution": 600,
-        "document_rag_answerability": 900,
+        "document_rag_answerability": 1800,
+        "document_model_general_answer": 900,
     }
     cap = caps.get(task_name, default_value)
     return max(200, min(default_value, cap))
@@ -1176,6 +1177,24 @@ class LLMClient:
                 raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
 
     def _mock_response(self, task_name: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        if task_name == "document_rag_answerability":
+            return {
+                "question_targets": [],
+                "retrieval_focus_terms": [],
+                "disposition_hint": "none",
+                "clarifying_question": "",
+                "resolved_claims": [],
+                "unresolved_claims": [
+                    {"text": "mock mode 未执行文档事实判定", "reason": "mock_mode"}
+                ],
+            }
+
+        if task_name == "document_model_general_answer":
+            return {
+                "answer_text": "当前为 mock 模式，未生成模型通用知识答案。",
+                "uncertainty_note": "mock_mode",
+            }
+
         if task_name == "skill_platform_product_intent_resolution":
             return {
                 "product_id": None,

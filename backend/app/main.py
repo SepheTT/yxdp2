@@ -243,6 +243,7 @@ async def startup() -> None:
             from app.services.llm_registry_service import (
                 bootstrap_llm_registry,
                 effective_model_registry_mode,
+                ensure_document_model_general_task_route,
                 ensure_document_rag_answer_task_route,
                 ensure_document_visual_qa_task_route,
                 ensure_document_visual_structure_task_route,
@@ -280,6 +281,7 @@ async def startup() -> None:
                 if registry_mode == "true":
                     with conn.transaction():
                         ensure_document_rag_answer_task_route(conn)
+                        ensure_document_model_general_task_route(conn)
                 visual_enabled = (
                     settings.knowledge_document_visual_policy != "disabled"
                     and settings.knowledge_document_visual_mode != "off"

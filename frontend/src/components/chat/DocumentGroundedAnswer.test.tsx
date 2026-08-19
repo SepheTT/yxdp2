@@ -433,6 +433,77 @@ async function run() {
     }
   });
 
+  await test("document miss exposes one explicit model-general action", () => {
+    let requested = 0;
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-message-80",
+          answer: {
+            answer_status: "not_found_in_document",
+            answerability: "none",
+            evidence_tier: "none",
+            knowledge_citations: [],
+            raw_block_matches: [],
+          },
+        }}
+        onRequestModelGeneral={() => { requested += 1; }}
+      />,
+    );
+    fireEvent.click(view.getByRole("button", { name: "使用模型通用知识补充" }));
+    assert.equal(requested, 1);
+  });
+
+  await test("partial answer exposes the narrower supplement action once", () => {
+    let requested = 0;
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-message-80-partial",
+          answer: {
+            answer_status: "partial",
+            answerability: "partial",
+            answer_text: "文献已覆盖的部分。",
+            missing_information: "尚未覆盖的部分",
+            evidence_tier: "source_document",
+            knowledge_citations: [],
+            raw_block_matches: [],
+          },
+        }}
+        onRequestModelGeneral={() => { requested += 1; }}
+      />,
+    );
+    fireEvent.click(view.getByRole("button", { name: "用模型补充未覆盖部分" }));
+    assert.equal(requested, 1);
+  });
+
+  await test("model-general answer keeps its warning label and never renders sources", () => {
+    const view = render(
+      <DocumentGroundedAnswerCard
+        sessionId="session-1"
+        envelope={{
+          messageId: "assistant-message-81",
+          answer: {
+            answer_status: "model_general_answer",
+            answer_origin: "model_general_knowledge",
+            answerability: "none",
+            answer_text: "这是模型通用知识。",
+            evidence_tier: "none",
+            knowledge_citations: [],
+            raw_block_matches: [],
+            limitations: ["model_general_knowledge", "not_verified_by_document"],
+          },
+        }}
+      />,
+    );
+    assert.ok(view.getByText("模型通用知识补充"));
+    assert.ok(view.getByText("未经当前文献验证"));
+    assert.equal(view.queryByText("查看依据"), null);
+    assert.equal(view.queryByRole("button", { name: "使用模型通用知识补充" }), null);
+  });
+
   cleanup();
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed > 0 ? 1 : 0);

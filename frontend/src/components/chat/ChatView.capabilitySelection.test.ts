@@ -13,7 +13,10 @@ import {
   parseCapabilitySelectionOrdinal,
   shouldIgnoreCapabilitySelectionStop,
 } from "./capabilitySelection";
-import { requestedSkillIdForCurrentRequest } from "./ChatView";
+import {
+  documentAnswerModeForCurrentRequest,
+  requestedSkillIdForCurrentRequest,
+} from "./ChatView";
 import type { RunProgressState } from "@/lib/run-progress";
 
 const childCandidate: AgentActivitySelectionCandidate = {
@@ -140,6 +143,16 @@ async function main() {
     requestedSkillIdForCurrentRequest({ requested_skill_id: 42, unrelated: "value" }),
     null,
     "only a current string target is allowlisted",
+  );
+  assert.equal(
+    documentAnswerModeForCurrentRequest({ document_answer_mode: "model_general" }),
+    "model_general",
+    "an explicit model-general click should bind only its current request",
+  );
+  assert.equal(
+    documentAnswerModeForCurrentRequest({ document_answer_mode: "document_only" }),
+    null,
+    "ordinary document turns should keep the default request shape",
   );
 
   const positiveOrdinals = [
