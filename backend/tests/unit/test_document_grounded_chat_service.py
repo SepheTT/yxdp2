@@ -605,6 +605,136 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
         self.assertIs(structural, answer)
         rag.assert_not_called()
 
+    def test_implicit_table_slot_does_not_short_circuit_open_enumeration(self) -> None:
+        structural = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "表5：并发症 × 流感 = 多见。",
+            "answer_markdown": "表5：并发症 × 流感 = 多见。",
+            "retrieval_path": "table_deterministic_adapter",
+            "raw_block_matches": [{"source_key": "table-slot", "unit_kind": "table_slot"}],
+        }
+        source = {
+            "candidate_id": "section-3.3",
+            "evidence_tier": "source_document",
+            "text": "流感的并发症包括呼吸系统、中枢神经系统、肌肉骨骼、心血管系统、耳鼻喉和其他系统并发症。",
+            "page_no": 4,
+            "paragraph_id": "block:section-3.3:window:1",
+            "source_type": "paragraph",
+        }
+        rag_result = {
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "流感并发症分为六类：呼吸系统、中枢神经系统、肌肉骨骼、心血管系统、耳鼻喉和其他系统。",
+            "evidence_tier": "source_document",
+            "selected_candidates": [source],
+            "retrieval_mode": "lexical_only",
+            "reranker_applied": False,
+            "retrieval_meta": {
+                "retrieved_candidate_count": 8,
+                "visible_candidate_count": 8,
+                "support_reason_codes": [],
+                "target_rescue_applied": False,
+            },
+        }
+        context = {"source_document_id": "doc-1", "parse_run_id": "parse-1"}
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=structural,
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value=rag_result,
+        ) as rag, patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+        ) as visual:
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                context,
+                "流感的并发症有哪些？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        rag.assert_called_once()
+        visual.assert_not_called()
+        self.assertEqual(answer["answerability"], "direct")
+        self.assertIn("六类", answer["answer_text"])
+        self.assertEqual(answer["routing_trace"]["structural_disposition"], "candidate_only")
+        self.assertEqual(answer["routing_trace"]["final_route"], "prose_rag")
+
+    def test_implicit_scalar_table_slot_still_short_circuits_prose(self) -> None:
+        structural = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "奥美拉唑 × GERD = +。",
+            "retrieval_path": "table_deterministic_adapter",
+            "raw_block_matches": [{"source_key": "table-slot", "unit_kind": "table_slot"}],
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=structural,
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+        ) as rag:
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                "奥美拉唑用于GERD吗？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        self.assertIs(answer, structural)
+        rag.assert_not_called()
+        self.assertEqual(answer["routing_trace"]["structural_disposition"], "terminal")
+
+    def test_candidate_only_table_becomes_partial_when_prose_support_is_none(self) -> None:
+        structural = {
+            "contract_version": "document_structure_answer/v1",
+            "answer_status": "answered",
+            "answerability": "direct",
+            "answer_text": "表5：并发症 × 流感 = 多见。",
+            "answer_markdown": "表5：并发症 × 流感 = 多见。",
+            "retrieval_path": "table_deterministic_adapter",
+            "raw_block_matches": [{"source_key": "table-slot", "unit_kind": "table_slot"}],
+        }
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=structural,
+        ), patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={
+                "answer_status": "not_found_in_document",
+                "answerability": "none",
+                "answer_text": "",
+                "selected_candidates": [],
+                "retrieval_mode": "lexical_only",
+                "reranker_applied": False,
+                "retrieval_meta": {
+                    "retrieved_candidate_count": 8,
+                    "visible_candidate_count": 8,
+                    "support_reason_codes": ["model_returned_no_support"],
+                },
+            },
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+        ) as visual:
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                "流感的并发症有哪些？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        visual.assert_not_called()
+        self.assertEqual(answer["answerability"], "partial")
+        self.assertEqual(answer["answer_status"], "partial")
+        self.assertIn("仅提供摘要", answer["answer_markdown"])
+        self.assertEqual(answer["routing_trace"]["final_route"], "structural_partial")
+
     def test_flow_question_reads_original_page_before_graph_execution(self) -> None:
         visual = {
             "contract_version": "document_visual_page_qa/v1",
@@ -793,14 +923,52 @@ class DocumentGroundedChatServiceTests(unittest.TestCase):
                 actor_user_id=_TEST_ACTOR_USER_ID,
                 session_id=_TEST_SESSION_ID,
             )
-        self.assertEqual(2, visual_call.call_count)
+        self.assertEqual(1, visual_call.call_count)
         self.assertEqual(
-            [("flow", True), ("table", True)],
+            [("flow", True)],
             [
                 (item.kwargs["kind"], item.kwargs["require_anchor"])
                 for item in visual_call.call_args_list
             ],
         )
+
+    def test_prose_none_never_attempts_table_visual_from_a_generic_column_anchor(self) -> None:
+        with patch(
+            "app.services.document_grounded_chat_service.resolve_structural_question",
+            return_value=None,
+        ), patch(
+            "app.services.document_grounded_chat_service.resolve_visual_page_question",
+            side_effect=lambda _conn, _context, _question, *, kind, **_kwargs: (
+                {"answerability": "direct", "answer_text": "错误第6页答案"}
+                if kind == "table"
+                else None
+            ),
+        ) as visual_call, patch(
+            "app.services.document_grounded_chat_service.run_dual_layer_rag",
+            return_value={
+                "answer_status": "not_found_in_document",
+                "answerability": "none",
+                "answer_text": "",
+                "selected_candidates": [],
+                "retrieval_mode": "lexical_only",
+                "reranker_applied": False,
+                "retrieval_meta": {
+                    "retrieved_candidate_count": 8,
+                    "visible_candidate_count": 8,
+                },
+            },
+        ):
+            answer = build_document_grounded_answer(
+                _trusted_chat_conn(),
+                {"source_document_id": "doc-1", "parse_run_id": "parse-1"},
+                "能否联合使用抗IFV药物治疗儿童流感？",
+                actor_user_id=_TEST_ACTOR_USER_ID,
+                session_id=_TEST_SESSION_ID,
+            )
+
+        self.assertEqual([item.kwargs["kind"] for item in visual_call.call_args_list], ["flow"])
+        self.assertEqual(answer["answerability"], "none")
+        self.assertNotEqual(answer.get("answer_text"), "错误第6页答案")
 
     def test_rag_none_retries_strict_visual_for_numeric_flow_anchor(self) -> None:
         visual = {
@@ -1731,8 +1899,16 @@ class DocumentViewV2ProjectionTests(unittest.TestCase):
             V2_PUBLIC_ANSWER_FIELDS,
         )
 
+        result = _v2_result(resolved=[_raw_claim()], candidates=[_raw_candidate()])
+        result["routing_trace"] = {
+            "retrieved_candidate_count": 12,
+            "visible_candidate_count": 8,
+            "support_outcome": "direct",
+            "support_reason_codes": [],
+            "final_route": "prose_rag",
+        }
         answer = self._project(
-            _v2_result(resolved=[_raw_claim()], candidates=[_raw_candidate()]),
+            result,
             [SOURCE_CONTEXT],
         )
         self.assertLessEqual(set(answer), set(V2_PUBLIC_ANSWER_FIELDS))
@@ -1741,6 +1917,7 @@ class DocumentViewV2ProjectionTests(unittest.TestCase):
         self.assertNotIn("resolved_claims", answer)
         self.assertNotIn("unresolved_claims", answer)
         self.assertEqual(answer["retrieval_meta"]["answerability_call_count"], 1)
+        self.assertEqual(answer["routing_trace"]["final_route"], "prose_rag")
 
         # Worst case within the bound: 12 distinct supports still project.
         big_candidates = []

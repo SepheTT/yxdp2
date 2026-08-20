@@ -668,6 +668,122 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(result["selected_candidate_ids"], [])
         self.assertEqual(result["object_relation_counts"]["related_other"], 1)
 
+    def test_related_other_auxiliary_claim_does_not_downgrade_direct_support(self) -> None:
+        result, _ = assess_answerability(
+            question="能否联合使用抗IFV药物治疗儿童流感？",
+            candidates=[
+                {
+                    "candidate_id": "recommendation-8",
+                    "evidence_tier": "source_document",
+                    "text": "推荐意见 8: 不推荐联合使用抗 IFV 药物治疗儿童流感(1A)。",
+                },
+                {
+                    "candidate_id": "background",
+                    "evidence_tier": "source_document",
+                    "text": "奥司他韦联合扎那米韦未显示较单用 NAIs 有更好疗效。",
+                },
+            ],
+            call_fn=lambda _context: (
+                {
+                    "question_targets": ["抗IFV药物"],
+                    "retrieval_focus_terms": [],
+                    "disposition_hint": "none",
+                    "clarifying_question": "",
+                    "resolved_claims": [
+                        {
+                            "text": "不推荐联合使用抗IFV药物治疗儿童流感。",
+                            "question_span": "能否联合使用抗IFV药物治疗儿童流感",
+                            "target_text": "抗IFV药物",
+                            "supports": [{
+                                "candidate_id": "recommendation-8",
+                                "exact_quote": "推荐意见 8: 不推荐联合使用抗 IFV 药物治疗儿童流感(1A)。",
+                                "evidence_subject": "抗 IFV 药物",
+                                "target_relation": "same_target",
+                            }],
+                        },
+                        {
+                            "text": "其他联合方案未显示更好疗效。",
+                            "question_span": "能否联合使用抗IFV药物治疗儿童流感",
+                            "target_text": "抗IFV药物",
+                            "supports": [{
+                                "candidate_id": "background",
+                                "exact_quote": "奥司他韦联合扎那米韦未显示较单用 NAIs 有更好疗效。",
+                                "evidence_subject": "奥司他韦联合扎那米韦",
+                                "target_relation": "related_other",
+                            }],
+                        },
+                    ],
+                    "unresolved_claims": [],
+                },
+                {"llm_mode": "remote"},
+            ),
+        )
+
+        self.assertEqual(result["answerability"], "direct")
+        self.assertEqual(
+            result["answer_text"],
+            "不推荐联合使用抗IFV药物治疗儿童流感。",
+        )
+        self.assertEqual(result["unresolved_claims"], [])
+        self.assertEqual(result["selected_candidate_ids"], ["recommendation-8"])
+        self.assertEqual(result["object_relation_counts"]["related_other"], 1)
+
+    def test_distinct_unanswered_question_unit_keeps_answer_partial(self) -> None:
+        result, _ = assess_answerability(
+            question="抗IFV药物对儿童流感和妊娠期流感分别怎么用？",
+            candidates=[
+                {
+                    "candidate_id": "child-guidance",
+                    "evidence_tier": "source_document",
+                    "text": "抗 IFV 药物用于儿童流感时应尽早给药。",
+                },
+                {
+                    "candidate_id": "other-population",
+                    "evidence_tier": "source_document",
+                    "text": "抗 IFV 药物用于老年流感患者时需评估肾功能。",
+                },
+            ],
+            call_fn=lambda _context: (
+                {
+                    "question_targets": ["抗IFV药物"],
+                    "retrieval_focus_terms": [],
+                    "disposition_hint": "none",
+                    "clarifying_question": "",
+                    "resolved_claims": [
+                        {
+                            "text": "儿童流感应尽早使用抗IFV药物。",
+                            "question_span": "儿童流感",
+                            "target_text": "抗IFV药物",
+                            "supports": [{
+                                "candidate_id": "child-guidance",
+                                "exact_quote": "抗 IFV 药物用于儿童流感时应尽早给药。",
+                                "evidence_subject": "抗 IFV 药物",
+                                "target_relation": "same_target",
+                            }],
+                        },
+                        {
+                            "text": "妊娠期流感需评估肾功能。",
+                            "question_span": "妊娠期流感",
+                            "target_text": "抗IFV药物",
+                            "supports": [{
+                                "candidate_id": "other-population",
+                                "exact_quote": "抗 IFV 药物用于老年流感患者时需评估肾功能。",
+                                "evidence_subject": "老年流感患者",
+                                "target_relation": "related_other",
+                            }],
+                        },
+                    ],
+                    "unresolved_claims": [],
+                },
+                {"llm_mode": "remote"},
+            ),
+        )
+
+        self.assertEqual(result["answerability"], "partial")
+        self.assertEqual(result["answer_text"], "儿童流感应尽早使用抗IFV药物。")
+        self.assertEqual(result["selected_candidate_ids"], ["child-guidance"])
+        self.assertEqual(result["unresolved_claims"][0]["question_span"], "妊娠期流感")
+
     def test_model_relation_blocks_non_connector_cross_domain_mismatches(self) -> None:
         cases = [
             ("Model 3 的续航？", "Model 3", "Model 3 Performance 续航为 623 km。", "Model 3 Performance"),
@@ -728,7 +844,75 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(result["answerability"], "direct")
         self.assertEqual(result["selected_candidate_ids"], ["modifier"])
 
-    def test_one_lexical_rescue_can_replace_an_off_target_miss(self) -> None:
+    def test_same_target_accepts_cjk_ascii_layout_spaces_without_rewriting_quote(self) -> None:
+        quote = "推荐意见 8: 不推荐联合使用抗 IFV 药物治疗儿童流感(1A)。"
+        result, _ = assess_answerability(
+            question="能否联合使用抗IFV药物治疗儿童流感？",
+            candidates=[{
+                "candidate_id": "recommendation-8",
+                "evidence_tier": "source_document",
+                "text": quote,
+            }],
+            call_fn=lambda _context: ({
+                "question_targets": ["抗IFV药物", "儿童流感"],
+                "retrieval_focus_terms": [],
+                "disposition_hint": "none",
+                "clarifying_question": "",
+                "resolved_claims": [{
+                    "text": "不推荐联合使用抗IFV药物治疗儿童流感。",
+                    "target_text": "抗IFV药物",
+                    "supports": [{
+                        "candidate_id": "recommendation-8",
+                        "exact_quote": quote,
+                        "evidence_subject": "抗 IFV 药物",
+                        "target_relation": "same_target",
+                    }],
+                }],
+                "unresolved_claims": [],
+            }, {"llm_mode": "remote"}),
+        )
+
+        self.assertEqual(result["answerability"], "direct")
+        self.assertEqual(result["selected_candidate_ids"], ["recommendation-8"])
+        self.assertEqual(result["resolved_claims"][0]["supports"][0]["exact_quote"], quote)
+
+    def test_layout_normalization_does_not_merge_distinct_medical_targets(self) -> None:
+        cases = [
+            ("儿童流感", "成人流感"),
+            ("抗IFV药物", "抗 IFV 联合制剂"),
+            ("抗IFV药物", "奥司他韦"),
+        ]
+        for target, subject in cases:
+            with self.subTest(target=target, subject=subject):
+                quote = f"{subject}可用于治疗。"
+                result, _ = assess_answerability(
+                    question=f"{target}如何治疗？",
+                    candidates=[{
+                        "candidate_id": "different-target",
+                        "evidence_tier": "source_document",
+                        "text": quote,
+                    }],
+                    call_fn=lambda _context, target=target, subject=subject, quote=quote: ({
+                        "question_targets": [target],
+                        "retrieval_focus_terms": [],
+                        "disposition_hint": "none",
+                        "clarifying_question": "",
+                        "resolved_claims": [{
+                            "text": "可用于治疗。",
+                            "target_text": target,
+                            "supports": [{
+                                "candidate_id": "different-target",
+                                "exact_quote": quote,
+                                "evidence_subject": subject,
+                                "target_relation": "same_target",
+                            }],
+                        }],
+                        "unresolved_claims": [],
+                    }, {"llm_mode": "remote"}),
+                )
+                self.assertEqual(result["answerability"], "none")
+
+    def test_one_lexical_rescue_appends_without_replacing_initial_candidates(self) -> None:
         initial = {"candidate_id": "compound", "evidence_tier": "source_document", "text": "头孢他啶-阿维巴坦剂量。"}
         rescued = {"candidate_id": "single", "evidence_tier": "source_document", "text": "头孢他啶在 CRRT 时推荐 2 g。"}
         retrieval_calls: list[dict] = []
@@ -740,8 +924,11 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 {"retrieval_mode": "lexical_only", "reranker_applied": False},
             )
 
+        answer_contexts: list[dict] = []
+
         def answer(context):
-            candidate_id = context["candidates"][0]["candidate_id"]
+            answer_contexts.append(context)
+            candidate_ids = [item["candidate_id"] for item in context["candidates"]]
             common = {
                 "question_targets": ["头孢他啶"],
                 "retrieval_focus_terms": ["头孢他啶", "CRRT", "剂量"],
@@ -749,7 +936,7 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
                 "clarifying_question": "",
                 "unresolved_claims": [],
             }
-            if candidate_id == "compound":
+            if "single" not in candidate_ids:
                 return ({**common, "resolved_claims": []}, {"llm_mode": "remote"})
             return ({
                 **common,
@@ -781,8 +968,60 @@ class DocumentGroundedDualLayerRagTests(unittest.TestCase):
         self.assertEqual(result["selected_candidates"][0]["candidate_id"], "single")
         self.assertEqual(result["retrieval_meta"]["answerability_call_count"], 2)
         self.assertTrue(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(
+            [item["candidate_id"] for item in answer_contexts[1]["candidates"]],
+            ["compound", "single"],
+        )
         self.assertFalse(retrieval_calls[1]["semantic_enabled"])
         self.assertIsNotNone(retrieval_calls[1]["deadline_monotonic"])
+
+    def test_full_answerability_window_skips_target_rescue(self) -> None:
+        candidates = [
+            {
+                "candidate_id": f"candidate-{index}",
+                "evidence_tier": "source_document",
+                "text": f"相关但不足的材料 {index}",
+            }
+            for index in range(8)
+        ]
+        retrieval_calls = 0
+        answer_calls = 0
+
+        def retrieve(_conn, **_kwargs):
+            nonlocal retrieval_calls
+            retrieval_calls += 1
+            return candidates, {"retrieval_mode": "lexical_only", "reranker_applied": False}
+
+        def answer(_context):
+            nonlocal answer_calls
+            answer_calls += 1
+            return ({
+                "question_targets": ["头孢他啶"],
+                "retrieval_focus_terms": ["头孢他啶", "CRRT", "剂量"],
+                "disposition_hint": "none",
+                "clarifying_question": "",
+                "resolved_claims": [],
+                "unresolved_claims": [],
+            }, {"llm_mode": "remote"})
+
+        with patch(
+            "app.services.document_dual_layer_rag_service.retrieve_dual_layer_candidates",
+            side_effect=retrieve,
+        ):
+            result = run_dual_layer_rag(
+                object(),
+                question="CRRT 时头孢他啶剂量？",
+                scope={},
+                answerability_call=answer,
+                authorization_context=AUTH,
+            )
+
+        self.assertEqual(retrieval_calls, 1)
+        self.assertEqual(answer_calls, 1)
+        self.assertFalse(result["retrieval_meta"]["target_rescue_applied"])
+        self.assertEqual(result["retrieval_meta"]["target_rescue_skip_reason"], "window_full")
+        self.assertEqual(result["retrieval_meta"]["retrieved_candidate_count"], 8)
+        self.assertEqual(result["retrieval_meta"]["visible_candidate_count"], 8)
 
 
 if __name__ == "__main__":
